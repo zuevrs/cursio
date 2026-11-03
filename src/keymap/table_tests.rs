@@ -156,7 +156,7 @@ fn the_reference_lists_every_command_the_keys_table_takes_and_nothing_that_is_no
 }
 
 #[test]
-fn the_reference_says_which_three_commands_the_page_shows_and_does_not_change() {
+fn the_reference_says_which_commands_the_page_shows_and_does_not_change() {
     let reference = include_str!("../../docs/REFERENCE.md");
     for row in ROWS.iter().filter(|row| !row.rebindable) {
         let line = reference.lines().find(|line| line.contains("are shown on the page and are not changed there")).expect("the sentence");

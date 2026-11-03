@@ -87,6 +87,9 @@ impl std::fmt::Debug for Row {
 
 const ANY: &str = "";
 const WORKSPACE: &str = "Workspace";
+/// The key context of the change and of the file that are looked at over the panes (`workspace/peek.rs`, `workspace/card/preview.rs`): the one place
+/// where `add-to-prompt` is bound, so that the key is the Thread's own Quote in a Thread and this where one of those two has the keyboard.
+pub(crate) const PEEK_CONTEXT: &str = "Peek";
 const TERMINAL: &str = "Terminal";
 
 const fn at(context: &'static str, chords: &'static [&'static str]) -> Bind {
@@ -197,6 +200,12 @@ pub static ROWS: &[Row] = &[
     Row {
         rebindable: false,
         ..row("quote-selection", "Quote the selection", Group::App, || Box::new(crate::chat_ui::QuoteSelection), &[at(crate::chat_ui::BAR_CONTEXT, &["cmd-l"])])
+    },
+    // The same chord for the change and the file that are looked at over the panes: the key of their button `Add to prompt` and no second button (b509,
+    // his answer "as a key only"). It is bound in the context that those two have and in no other, as Quote's is, and the page shows it and does not change it.
+    Row {
+        rebindable: false,
+        ..row("add-to-prompt", "Add to prompt", Group::App, || Box::new(AddToPrompt), &[at(PEEK_CONTEXT, &["cmd-l"])])
     },
     // The same key in the Settings' own context: pressed again while they have the keyboard, it puts them away.
     row("open-settings", "Open settings", Group::App, || Box::new(OpenSettings), &[at(WORKSPACE, &["cmd-,"]), at("Settings", &["cmd-,"])]),

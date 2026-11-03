@@ -132,6 +132,8 @@ actions!(
         FocusPreviousArea,
         // The Help menu's Copy Version Info: one line with the version, the build, the system and the chip, on the clipboard (`version_info.rs`).
         CopyVersionInfo,
+        // ⌘L in the change and in the file that are looked at over the panes: the act of their button `Add to prompt`, as a key only (`keymap::PEEK_CONTEXT`, b509).
+        AddToPrompt,
     ]
 );
 

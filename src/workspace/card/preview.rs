@@ -58,6 +58,8 @@ mod front_matter_tests;
 mod at_revision_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod at_line_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod add_key_tests;
 
 /// What is known of the file that is looked at.
 pub(super) enum Shown {
@@ -1065,6 +1067,15 @@ impl Workspace {
         cx.notify();
     }
 
+    /// ⌘L (`add-to-prompt`): the act of the button `Add to prompt` of the head, as a key and no second button (b509). A file that is shown as it was at a
+    /// revision has no such button (it is not the file in the folder), so it has no such key.
+    fn preview_add_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.files.card.preview.as_ref().is_none_or(|preview| preview.at.is_some()) {
+            return cx.propagate();
+        }
+        self.preview_send(window, cx);
+    }
+
     /// The choice between a Markdown file set as a page and the text it is written in, in the head: one control, which a click
     /// anywhere on it flips.
     fn preview_toggle(&self, page: Page, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -1496,6 +1507,8 @@ impl Workspace {
             .h(px(area.h))
             .occlude()
             .track_focus(&self.peek_focus)
+            .key_context(crate::keymap::table::PEEK_CONTEXT)
+            .on_action(cx.listener(|this, _: &crate::actions::AddToPrompt, window, cx| this.preview_add_key(window, cx)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.preview_key(event, window, cx)))
             .child(widgets::arrive(
                 widgets::card(theme).size_full().flex().flex_col().child(header).children(note).children(not_pdf).children(at_line).child(body),

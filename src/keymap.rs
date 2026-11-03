@@ -39,3 +39,5 @@ mod presets_tests;
 mod chains_tests;
 #[cfg(test)]
 mod taps_tests;
+#[cfg(test)]
+mod add_to_prompt_tests;

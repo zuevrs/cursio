@@ -303,6 +303,7 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | Show every stretch whole | ⇧Z |
 | Next and previous file | ] and [ |
 | Put the change away | Esc |
+| Add to prompt, as the button of that name does (a key only, no second button): the lines picked in the kit's viewer, or else the comments written; in a file that is open, the file or the lines picked in it | ⌘L |
 
 Z and ⇧Z are for the usual view of a change; the kit's viewer (`diff_kit`, a prototype) keeps its own keys.
 
@@ -316,7 +317,7 @@ Z and ⇧Z are for the usual view of a change; the kit's viewer (`diff_kit`, a p
 
 The keys that work from anywhere (show the window, answer agents, dictation, point at the screen, the quick-entry bar) are in `[hotkey]`, `[rail]`, `[voice]`, `[region]` and `[quick_entry]` of the config, and the [guide](GUIDE.md#from-anywhere) lists them.
 
-**The ids of the commands** (the names that `[keys]` takes; `emoji-and-symbols`, `quote-selection` and `context-menu` are shown on the page and are not changed there)
+**The ids of the commands** (the names that `[keys]` takes; `emoji-and-symbols`, `quote-selection`, `add-to-prompt` and `context-menu` are shown on the page and are not changed there)
 
 - Tabs: `new-tab`, `new-thread`, `new-terminal`, `close-tab`, `reopen-closed-tab`, `pin-tab`, `next-tab`, `previous-tab`, `show-all-tabs`, `rename-tab`, `move-tab-left`, `move-tab-right`, `move-tab-up`, `move-tab-down`, `tab-1` to `tab-9`
 - Panes: `close-pane`, `split-right`, `split-down`, `next-pane`, `previous-pane`, `focus-pane-left`, `focus-pane-right`, `focus-pane-up`, `focus-pane-down`, `equalize-panes`, `park-pane`, `parked-panes`, `resize-pane-left`, `resize-pane-right`, `resize-pane-up`, `resize-pane-down`, `move-pane-left`, `move-pane-right`, `move-pane-up`, `move-pane-down`, `zoom-pane`, `pop-out-pane`
@@ -324,7 +325,7 @@ The keys that work from anywhere (show the window, answer agents, dictation, poi
 - Go to: `next-attention`, `next-computer`, `previous-computer`, `command-palette`, `command-history`, `toggle-files`, `go-to-project`, `go-to-tab`, `go-to-session`, `ask-agent`, `focus-sessions`, `focus-files`, `focus-changes`, `ask-on-the-side`, `next-unviewed-file`, `go-back`, `go-forward`, `focus-next-area`, `focus-previous-area`
 - Find: `find`, `find-next`, `find-previous`, `find-file`
 - Look: `bigger-text`, `smaller-text`, `actual-text-size`, `bigger-interface`, `smaller-interface`, `reset-interface`, `toggle-appearance`
-- Cursio: `quit`, `quit-and-end-sessions`, `hide`, `hide-others`, `minimize`, `quote-selection`, `open-settings`, `context-menu`
+- Cursio: `quit`, `quit-and-end-sessions`, `hide`, `hide-others`, `minimize`, `quote-selection`, `add-to-prompt`, `open-settings`, `context-menu`
 
 A key is written as GPUI writes it, the modifiers in the order `ctrl`, `alt`, `cmd`, `shift` and then the key: `cmd-shift-]`, `alt-cmd-left`, `ctrl-tab`, `f5`. A word that is no key, and an id that is no command, are told on the Keyboard page and left out; the rest of the table still works.
 

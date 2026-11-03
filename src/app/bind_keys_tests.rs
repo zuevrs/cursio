@@ -75,8 +75,10 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // and the quiet line of each in the palette; `build99` t1: Back and Forward with their quiet keys of the palette, two lines each; `build99` t2:
     // F6 and Shift-F6 in the Workspace, alt-F6 and alt-Shift-F6 in the Terminal, and the quiet line of each in the Palette and the Terminal: eight lines).
     // Mended in r141 to the new fact: the two packs met, 215 + 4 + 8 = 227.
+    // Mended again to the new fact in `fix180_thread_quality` t5 (b509): one line more, `cmd-l` for Add to prompt in the context of the change and the file that
+    // are looked at, put beside Quote's line where the table binds it: 227 + 1 = 228, and the last line is the one that it always was, one place later.
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 227);
+    assert_eq!(lines.len(), 228);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
-    assert_eq!(lines[226], "escape\tcursio::OfferClose\tOffering > Input");
+    assert_eq!(lines[227], "escape\tcursio::OfferClose\tOffering > Input");
 }
