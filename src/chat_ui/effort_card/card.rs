@@ -17,7 +17,8 @@
 //! Names for scripts: the block `chat-effort-card`, the track `chat-effort-track`, each stop's zone `chat-effort-stop-N` and also the name that
 //! the rows of the list had (`chat-setting-{id}-{value}`), the handle `chat-effort-handle`, the lit level's name `chat-effort-name`,
 //! `chat-effort-recommended`, the ends `chat-effort-faster` and `chat-effort-smarter`, the agent's words about the lit level `chat-effort-note`
-//! and its refusal `chat-effort-refusal`; the menu names the hairline over the block `chat-effort-rule`.
+//! (under the head, over the ends, and there only where some level has words) and its refusal `chat-effort-refusal` (under `Recommended`, only while
+//! there is one); the menu names the hairline over the block `chat-effort-rule`.
 
 use super::arrival;
 use super::colours::{self, Colours};
@@ -45,6 +46,9 @@ const RECOMMENDED_NEAR: f32 = 40.0;
 pub const NAME_MOST: usize = 20;
 /// How big the arrow that puts the level back on the agent's default is, a square of the small ladder's corner (`design::R_SMALL`).
 const RESET: f32 = 22.0;
+/// The most lines of the agent's words about a level that the card has room for; a longer text is cut with an ellipsis. The agents' own are a clause of
+/// a line or two at 264 points.
+const TIP_LINES: usize = 3;
 
 /// What the card tells the menu it stands in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -614,26 +618,29 @@ impl Render for EffortCard {
                 row.child(div().absolute().top_0().left(px(x)).w_0().flex().justify_center().child(words))
             }
         });
-        // Two lines are kept for the agent's words where it words its levels, so that the card is as tall on a level with a short note as on
-        // one with a long one (a note of its own height would move the track under the hand).
-        let room = if stops.stops.iter().any(|stop| stop.tip.is_some()) { 2.0 * MENU_SMALL_LINE } else { 0.0 };
-        let note = match refusal {
-            Some(said) => Some(named(
-                div().w_full().min_h(px(room.max(16.0))).text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(theme.danger).child(SharedString::from(said)),
-                || "chat-effort-refusal".to_string(),
-            )),
-            None if room > 0.0 => Some(named(
-                div()
-                    .w_full()
-                    .min_h(px(room))
-                    .text_size(px(META))
-                    .line_height(px(MENU_SMALL_LINE))
-                    .text_color(theme.text_dim)
-                    .children(stop.tip.clone().map(SharedString::from)),
-                || "chat-effort-note".to_string(),
-            )),
-            None => None,
+        // The agent's words about the lit level stand UNDER THE HEAD, over the ends of the track, and not under `Recommended`: the two lines that were kept
+        // for them down there (always, on every level of an agent that words any of its levels) were an empty floor of 30 points under every level that has
+        // no words and under every short one. Where some level has words the room is as tall as the tallest of them (each is laid out at the width of the
+        // card's inside in a row that is cut at that width and drawn by nobody, so the row is as tall as the tallest and no more), so the card is as tall on
+        // a level with short words or none as on one with long words, and the track never moves under the hand; where no level has words nothing is kept.
+        let tips: Vec<SharedString> = stops.stops.iter().filter_map(|stop| stop.tip.clone()).map(SharedString::from).collect();
+        let tip_of = |words: SharedString| {
+            div().w(px(CARD_W - 2.0 * CARD_PAD)).text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(theme.text_dim).line_clamp(TIP_LINES).text_ellipsis().child(words)
         };
+        let tip = (!tips.is_empty()).then(|| {
+            let lit = stop.tip.clone().map(SharedString::from);
+            let room = div().invisible().w_full().flex().overflow_hidden().children(tips.into_iter().map(|words| tip_of(words).flex_none()));
+            div()
+                .flex()
+                .flex_col()
+                .child(named(div().relative().w_full().child(room).children(lit.map(|words| div().absolute().top_0().left_0().child(tip_of(words)))), || "chat-effort-note".to_string()))
+                .child(div().h(px(GAP)))
+        });
+        // The agent's no to a level is worded under `Recommended` and only while it is there: the menu stands over its chip and grows up by its height, as
+        // `a_level_that_the_agent_refuses_takes_the_handle_back_and_the_agents_words_stand_under_the_track` (`window_tests/effort_card.rs`) says.
+        let refusal = refusal.map(|said| {
+            named(div().w_full().min_h(px(16.0)).text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(theme.danger).child(SharedString::from(said)), || "chat-effort-refusal".to_string())
+        });
 
         // ---- the keys: one stop at a time, the ends. Up and Down give the keyboard back to the rows of the first menu, Return is the end of the
         // menu and so is Escape (the menu takes it: there is no card to shut first).
@@ -686,12 +693,13 @@ impl Render for EffortCard {
                 .flex()
                 .flex_col()
                 .child(head)
+                .children(tip)
                 .child(ends)
                 .child(div().h(px(GAP + 2.0)))
                 .child(track)
                 .child(div().h(px(GAP)))
                 .children(recommended)
-                .children(note),
+                .children(refusal),
             || "chat-effort-card".to_string(),
         )
         .into_any_element()
