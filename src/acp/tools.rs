@@ -204,6 +204,17 @@ impl ToolScope {
     }
 }
 
+/// Whether the agent of a chat that is begun with `--tools SPEC` has the tool that reads an earlier Thread of the project (`thread_read`, a tool of the project
+/// group of `cursio mcp`). What a scope gives is what `serve_args` says: the words that `cursio mcp` is started with, which that program reads as it reads any
+/// of its own. A scope of none, or one that cannot be read, gives no tool at all. The brief of a switch names the tool only where this is so (b627, `fix179` t8).
+pub(crate) fn scope_reads_threads(spec: &str) -> bool {
+    let Some(args) = ToolScope::parse(spec).ok().and_then(|scope| scope.serve_args()) else {
+        return false;
+    };
+    // The first word is `mcp`; the rest is what `cursio mcp` takes.
+    args.get(1..).and_then(|flags| crate::mcp::Options::parse(flags).ok()).is_some_and(|options| options.groups.contains(&crate::mcp::Group::Project))
+}
+
 thread_local! {
     static LAST_PARSED_SCOPE: RefCell<Option<ToolScope>> = const { RefCell::new(None) };
     static LAST_SKIPPED_MCP_NOTES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };

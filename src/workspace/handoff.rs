@@ -110,6 +110,13 @@ impl Workspace {
         self.panes.get(&id).and_then(|pane| pane.chat.as_ref()).map(|chat| chat.read(cx).handoff_choice_with(default, cx)).unwrap_or_default()
     }
 
+    /// Whether the Thread that `line` starts in `cwd` has Cursio's tool that reads an earlier Thread (`thread_read`), so that the foot of the brief that is made for
+    /// it names the tool only where it is there (b627, `fix179` t8). It is asked of the line as the pane will be given it: `spawn_pane_with_program` adds the level
+    /// of tools that the settings say for the folder (`with_chat_tools`), and a Thread that is begun with none has no such tool.
+    pub(super) fn thread_reads_threads(&self, line: &str, cwd: Option<&std::path::Path>) -> bool {
+        crate::agents::chat_line_reads_threads(&crate::agents::with_chat_tools(line, self.settings_in(cwd).chat_tools))
+    }
+
     /// What goes along when a Thread is switched to another agent, or handed off, and nothing was chosen on the switch of the hand-off door for it: what
     /// Settings say (`switch_carries`, `When I switch agent, carry`), all of it unless the person changed that.
     pub(super) fn switch_default(&self) -> HandoffMode {
@@ -184,6 +191,7 @@ impl Workspace {
                 .find(|t| t.product == source.product)
                 .map(|t| t.command)
         });
+        let extras = Extras { reads_threads: command.as_deref().is_some_and(|line| self.thread_reads_threads(line, source.cwd.as_deref())), ..extras };
         let markdown = brief.to_markdown_for(mode, &extras, handoff::DEFAULT_LIMIT);
         let folder = source.cwd.as_deref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
         let prompt = handoff::first_prompt(source.product.name(), &folder, Where::Inline(&markdown));
@@ -289,6 +297,7 @@ impl Workspace {
             .or_else(|| (!log_cwd.is_empty()).then(|| PathBuf::from(&log_cwd)));
         let folder_str = cwd.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| log_cwd.clone());
         let (mode, extras) = self.handoff_choice(id, cx);
+        let extras = Extras { reads_threads: self.thread_reads_threads(&command, cwd.as_deref()), ..extras };
         seed.brief.origin = Origin {
             product: who_name.clone(),
             session: log_session,
@@ -513,6 +522,8 @@ impl Workspace {
         if !self.folder_is_there(source.cwd.as_deref(), cx) {
             return;
         }
+        // The agent's own screen that takes the brief has no Cursio tools, and a Thread has them only as the line that starts it gives them.
+        let extras = Extras { reads_threads: target.chat && self.thread_reads_threads(&target.command, source.cwd.as_deref()), ..extras };
         let cwd = source.cwd.clone();
         let save_locally = self.machine.is_none();
         let handoffs_dir = crate::config::data_dir().join("handoffs");

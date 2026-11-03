@@ -513,6 +513,10 @@ mod across_title_window_tests;
 #[cfg(test)]
 mod proc_rows_hook_tests;
 
+// The foot of the brief that a switch writes: the tool that reads the earlier Thread is named only where the new Thread has it (`fix179`, t8, b627).
+#[cfg(all(test, feature = "offscreen"))]
+mod brief_foot_window_tests;
+
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
 use crate::agents::{self, Agent, Form};
