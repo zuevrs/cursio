@@ -100,3 +100,63 @@ fn every_row_of_the_list_has_an_x_and_the_one_of_the_row_in_front_stands_where_t
     settle(cx, handle);
     assert_eq!(row(cx, &view), vec![2, 3], "the x of the row in front closed it");
 }
+
+// ---- the room between the title and the x (`build129`, t2, b507) ----------------------------------------------------------------------
+
+/// A window of 1000 x 700 with one tab for each of `names`, the first in front, the tabs along the top.
+fn open_named(cx: &mut TestAppContext, names: &[&str]) -> Opened {
+    let clock = crate::widgets::step_clock_in_test();
+    let names: Vec<String> = names.iter().map(|name| name.to_string()).collect();
+    let (guard, handle, view) = window(cx, move |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        for (n, name) in names.iter().enumerate() {
+            tab_of(&mut ws, &[n as PaneId + 1], name, window, cx);
+        }
+        ws.active = 0;
+        ws.config.tabs = crate::config::TabsLayout::Horizontal;
+        ws
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(1000.0), gpui_kit::px(700.0)));
+        window.bounds_changed(cx);
+        view.update(cx, |ws, cx| ws.focus_current(window, cx));
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    (guard, handle, view, clock)
+}
+
+/// How far the cross of the x of tab `ix` stands from where the last letter of its title ends, in points. The x is a picture of 12 points whose cross
+/// is its middle half (the strokes of the icon stand between 6 and 18 of 24), drawn in the middle of the box that the probe `tab-close-N` names.
+fn gap_to_the_cross(boxes: &std::collections::BTreeMap<String, [f32; 4]>, ix: usize) -> f32 {
+    let (title, x) = (boxes[&format!("tabs-title-name-{ix}")], boxes[&format!("tab-close-{ix}")]);
+    (x[0] + x[2] / 2.0 - controls::ICON_SMALL / 4.0) - (title[0] + title[2])
+}
+
+#[gpui_kit::test]
+fn the_cross_of_the_x_is_six_points_from_the_last_letter_of_a_title_long_or_short(cx: &mut TestAppContext) {
+    let long = "A title that is far too long for any tab of the strip to hold";
+    let (_guard, handle, _view, _clock) = open_named(cx, &[long, "Claude Code", "zsh", "~"]);
+    let boxes = spots(cx, handle, "tab");
+    let gaps: Vec<f32> = (0..4).map(|ix| gap_to_the_cross(&boxes, ix)).collect();
+    for (ix, gap) in gaps.iter().enumerate() {
+        assert!((gap - 6.0).abs() <= 0.5, "tab {ix}: the cross is {gap} points from the last letter, not 6 (the four: {gaps:?})");
+    }
+}
+
+#[gpui_kit::test]
+fn a_tab_that_is_cut_to_a_cell_keeps_its_x_at_its_edge_and_cuts_the_title_before_the_room_of_the_x(cx: &mut TestAppContext) {
+    // Eighteen tabs do not fit in 1000 points: they are of one width, in cells, and every title is cut.
+    let names: Vec<String> = (0..18).map(|n| format!("A long title number {n} for a cell")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let (_guard, handle, _view, _clock) = open_named(cx, &names);
+    let boxes = spots(cx, handle, "tab");
+    let first = x_in_its_tab(&boxes, "tab-0", "tab-close-0");
+    for ix in 1..4 {
+        assert_eq!(x_in_its_tab(&boxes, &format!("tab-{ix}"), &format!("tab-close-{ix}")), first, "tab {ix}: the x of a cell stands in the cell where the x of the first does");
+    }
+    for ix in 0..4 {
+        let gap = gap_to_the_cross(&boxes, ix);
+        assert!(gap >= 5.5, "tab {ix}: the cross is {gap} points from the last letter of a title that is cut: the title is cut before the x");
+    }
+}
