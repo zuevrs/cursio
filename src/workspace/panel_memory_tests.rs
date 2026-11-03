@@ -327,3 +327,61 @@ fn the_panel_of_a_tab_that_is_closed_is_not_kept_and_the_others_are_not_moved(cx
     assert!(drawn(cx, scene.handle, "files-").iter().any(|name| name == "files-edge"));
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// The plugin that `plugins_first_gui.sh` runs (`open-prs`, one panel): what the window must know of it to list its tab.
+fn open_prs() -> crate::plugin_proto::PluginSummary {
+    use crate::plugin_proto::{PluginPanelSpec, PluginStatus, PluginSummary};
+    PluginSummary {
+        id: "open-prs".into(),
+        name: "Open PRs".into(),
+        status: PluginStatus::Running,
+        panels: vec![PluginPanelSpec { id: "prs".into(), title: "Open PRs".into() }],
+        ..PluginSummary::default()
+    }
+}
+
+#[gpui_kit::test]
+fn the_pick_of_a_plugins_panel_gives_its_page_in_a_tab_whose_page_was_something_else_first(cx: &mut TestAppContext) {
+    // b709. `plugins_first_gui.sh` was red on r163's binary with the dock at the right open on its Files list and no page of the plugin, and the suspect was
+    // this memory of a page for each Tab. It was not: the page was the plugin's, and the plugin's document was lost on the way to the window (`session`'s
+    // `what_a_plugins_panel_held_before_the_window_listened_is_told_to_it_when_it_does`). The page is pinned here all the same, for each page a Tab may
+    // have shown first and for a Tab that is not the first, since a person who picks `Open PRs panel` must get the plugin's page on every Tab.
+    let dir = folder("plugin-page", true);
+    let scene = scene(cx, &dir, 2);
+    scene.view.update(cx, |ws, _| {
+        ws.plugins = vec![open_prs()];
+        ws.plugin_state.panels.listed = true;
+    });
+    let pick = |cx: &mut TestAppContext| {
+        cx.update_window(scene.handle, |_, window, cx| scene.view.update(cx, |ws, cx| ws.plugin_panel_open("open-prs", "prs", window, cx))).expect("the window is open");
+        settle(cx, &scene, 1200.0);
+    };
+    let plugin_page = "plugin:open-prs:prs";
+    for first in ["files", "changes", "staged"] {
+        match first {
+            "changes" => click(cx, scene.handle, "card-", "card-changes"),
+            "staged" => {
+                click(cx, scene.handle, "card-", "card-changes");
+                click(cx, scene.handle, "changes-scope", "changes-scope-staged");
+            }
+            _ => {}
+        }
+        assert_eq!(page(cx, &scene), first, "the Tab shows the {first} before the pick");
+        pick(cx);
+        assert_eq!(page(cx, &scene), plugin_page, "after the {first}: the pick gives the plugin's page");
+        let names = drawn(cx, scene.handle, "plugin-panel-");
+        assert!(names.iter().any(|name| name == "plugin-panel-open-prs-prs"), "after the {first}: the dock draws the plugin's panel; seen {names:?}");
+        assert!(scene.view.read_with(cx, |ws, _| ws.files.open), "after the {first}: the dock is open");
+        assert_eq!(kept(cx, &scene, 0).and_then(|panel| panel.page).as_deref(), Some(plugin_page), "after the {first}: the layout keeps the plugin's page for the Tab");
+    }
+    // The second Tab, whose own page was the Files, and a pick made there; the first Tab is as it was left.
+    go_to_tab(cx, &scene, 1);
+    click(cx, scene.handle, "card-", "card-files");
+    assert_eq!(page(cx, &scene), "files", "the second Tab shows the Files before the pick");
+    pick(cx);
+    assert_eq!(page(cx, &scene), plugin_page, "in the second Tab too");
+    go_to_tab(cx, &scene, 0);
+    assert_eq!(page(cx, &scene), plugin_page, "the first Tab keeps the plugin's page");
+    assert_eq!(kept(cx, &scene, 1).and_then(|panel| panel.page).as_deref(), Some(plugin_page), "and the layout keeps it for the second");
+    let _ = fs::remove_dir_all(&dir);
+}
