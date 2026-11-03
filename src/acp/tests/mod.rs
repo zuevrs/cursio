@@ -732,3 +732,4 @@ mod plan_body;
 mod codex_waits;
 mod plan_holds;
 mod stop_marker_replay;
+mod claude_helpers_visible;

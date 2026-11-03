@@ -592,6 +592,13 @@ pub trait VendorAcpQuirks: Send + Sync {
     fn waits_for_person(&self) -> &'static [&'static str] {
         &[]
     }
+
+    /// Whether a Thread says in `initialize` that the client takes subagents (`capabilities.subagents` and `_meta.subagents`). Every agent is
+    /// told so unless its card says it must not be: an adapter that picks the way it shows a helper from this word, and shows it in a form that
+    /// nothing here reads, is kept on the form that is read (Claude Code's, `fix185` t1).
+    fn says_subagents(&self) -> bool {
+        true
+    }
 }
 
 pub struct NoQuirks;

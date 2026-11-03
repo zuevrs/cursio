@@ -122,7 +122,8 @@ impl Cassette {
 
     /// The same, and the words of what did not meet as the error.
     pub(super) fn try_play(&self, talk: &mut Talk) -> Result<Vec<chat::Event>, String> {
-        let mut player = Player { bridge: self.is_rpc().then(OmpRpcBridge::new), ..Player::default() };
+        let kept_back = if crate::vendors::acp_vendor(&self.command(), "", self.is_rpc()).is_some_and(|card| !card.acp_quirks.says_subagents()) { SUBAGENTS } else { &[] };
+        let mut player = Player { bridge: self.is_rpc().then(OmpRpcBridge::new), kept_back, ..Player::default() };
         talk.ev(Ev::Start);
         player.settle(talk);
         for line in &self.lines {
@@ -157,7 +158,31 @@ struct Player {
     ids: HashMap<String, Value>,
     /// The ids of the requests that the wire has and the engine never sends (`NEVER_SENT`): their answers are left out.
     left_out: HashSet<String>,
+    /// The keys of the client's capabilities that the wire was recorded with and that the card of its agent has stopped saying since (`SUBAGENTS`).
+    kept_back: &'static [&'static str],
     told: Vec<chat::Event>,
+}
+
+/// What the recording of Claude Code's `initialize` says of the client and its card keeps back now: `subagents` makes the adapter show a helper in
+/// a form that nothing here reads, so `VendorAcpQuirks::says_subagents` is false for it (`fix185` t1, b737). The recorded fact stays as it was
+/// recorded, a fact about what was said then, and the pin is mended to the new one: the engine must say the wire's keys but these, and a card that
+/// says one of them again is an extra key of the engine that the player refuses.
+const SUBAGENTS: &[&str] = &["subagents", "_meta.subagents"];
+
+/// The value with the key at this path (`_meta.subagents`) taken out of it, when it has one.
+fn without(value: &mut Value, path: &str) {
+    match path.split_once('.') {
+        Some((head, rest)) => {
+            if let Some(inner) = value.get_mut(head) {
+                without(inner, rest);
+            }
+        }
+        None => {
+            if let Some(map) = value.as_object_mut() {
+                map.remove(path);
+            }
+        }
+    }
 }
 
 /// What names a request or a notice: its method, and in omp's own protocol its type.
@@ -216,6 +241,12 @@ impl Player {
             let sent: Vec<&str> = self.sent.iter().map(|sent| kind(&sent.value).unwrap_or("(an answer)")).collect();
             return Err(format!("the wire has the engine send {want}; the engine did not send it, it has sent {}", sent.join(", ")));
         };
+        let mut wire = wire;
+        if want == "initialize" {
+            for path in self.kept_back {
+                without(&mut wire["params"]["clientCapabilities"], path);
+            }
+        }
         compare(&want, &wire, &self.sent[at].value)?;
         self.sent[at].met = true;
         if let (Some(id), Some(used)) = (id_of(&wire), self.sent[at].value.get("id")) {
