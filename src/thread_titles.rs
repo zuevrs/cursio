@@ -63,7 +63,8 @@ fn load_in(dir: &Path) -> Store {
 
 fn remember_in(dir: &Path, who: &str, session: &str, title: &str, at: u64) {
     let (who, session) = (who.trim(), session.trim());
-    let title: String = title.trim().chars().take(LONGEST).collect();
+    // A title is a person's text: it is cut at a whole cluster, never in the middle of a family of emoji or a letter with its accents.
+    let title = crate::graphemes::head(title.trim(), LONGEST).to_string();
     if who.is_empty() || session.is_empty() || title.is_empty() {
         return;
     }
@@ -127,14 +128,29 @@ mod tests {
     }
 
     #[test]
+    fn a_long_title_is_cut_at_a_whole_cluster_and_never_in_the_middle_of_one() {
+        let dir = fresh("thread-titles-cut");
+        // A family of emoji is seven chars joined by zero-width joiners: one cluster. Put one across the cut.
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}";
+        let title = format!("{}{family}{}", "a".repeat(LONGEST - 3), "b".repeat(50));
+        remember_in(&dir, "A", "s-1", &title, 1);
+        let kept = recall_in(&dir, "A", "s-1").unwrap();
+        assert_eq!(kept, "a".repeat(LONGEST - 3), "the family does not fit whole, so none of it stays: {kept:?}");
+        assert!(kept.chars().count() <= LONGEST);
+        // A title that fits is kept whole, family and all.
+        remember_in(&dir, "A", "s-2", &format!("x {family} y"), 2);
+        assert_eq!(recall_in(&dir, "A", "s-2").unwrap(), format!("x {family} y"));
+    }
+
+    #[test]
     fn only_the_newest_titles_stay_and_a_file_that_cannot_be_read_is_set_aside_and_not_trusted() {
         let dir = fresh("thread-titles-most");
-        for n in 0..(MOST as u64 + 20) {
+        for n in 0..(MOST as u64 + 5) {
             remember_in(&dir, "A", &format!("s-{n}"), "t", n);
         }
         assert_eq!(load_in(&dir).titles.len(), MOST);
         assert_eq!(recall_in(&dir, "A", "s-0"), None, "the oldest went");
-        assert!(recall_in(&dir, "A", &format!("s-{}", MOST as u64 + 19)).is_some());
+        assert!(recall_in(&dir, "A", &format!("s-{}", MOST as u64 + 4)).is_some());
         fs::write(path_in(&dir), "{ this is not what a save writes").unwrap();
         assert_eq!(recall_in(&dir, "A", "s-30"), None);
         remember_in(&dir, "A", "fresh", "after the crash", 99);

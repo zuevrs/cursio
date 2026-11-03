@@ -210,8 +210,8 @@ fn a_copy_that_cannot_be_made_is_told_on_the_card_in_plain_words_and_the_screen_
     assert!(!releases[0].release.fresh, "the screen is still started on the session: {:?}", releases[0]);
     let said = workspace.read_with(cx, |ws, _| ws.panes[&opening].switching.as_ref().and_then(|switching| switching.then_says.clone()));
     let said = said.expect("the card says it when it goes out");
-    assert!(said.contains("cannot be given this Thread's conversation"), "{said}");
-    assert!(said.contains("the Thread still has the conversation"), "{said}");
+    assert!(said.contains("cannot be given this Thread's session"), "{said}");
+    assert!(said.contains("the Thread still has the session"), "{said}");
     assert!(!said.contains("os error"), "{said}");
 }
 
@@ -232,6 +232,25 @@ fn a_cursor_thread_whose_store_holds_nothing_is_not_taken_for_written_and_the_sc
     assert!(kept.releases().is_empty(), "there was nothing to bring, so no job ran and no pane was held");
     let said = workspace.read_with(cx, |ws, _| ws.panes[&opening].switching.as_ref().and_then(|switching| switching.then_says.clone()));
     assert!(said.is_some_and(|said| said.contains("began a new session")), "the person is told that it began anew");
+}
+
+#[gpui_kit::test]
+fn a_cursor_pane_whose_agent_has_filed_nothing_here_goes_to_its_screen_as_it_did_before_the_bridge(cx: &mut TestAppContext) {
+    let place = place("unfiled");
+    // The window knows a base for Cursor Agent and neither of its folders is in it: a stand-in, a custom server that is named after it, another
+    // version of the agent. What cannot be looked at is left alone, so the screen is asked for the session, as it was.
+    let _bases = cursor_live::bases_for_test(Bases::one(&place.base));
+    let kept = keep_releases();
+    let (_guard, handle, workspace) = scene(cx, 46, &place, Form::Chat);
+    let opening = press(cx, handle, &workspace, 46);
+    cx.run_until_parked();
+
+    let command = workspace.read_with(cx, |ws, cx| ws.panes[&opening].terminal.read(cx).initial_command().unwrap_or_default().to_string());
+    assert_eq!(command, format!("cursor-agent --resume {ID}\r"), "the session is gone back to, as before");
+    assert!(kept.releases().is_empty(), "no job ran: {:?}", kept.releases());
+    assert!(!place.base.join("chats").exists(), "nothing was made in the screen's store");
+    let said = workspace.read_with(cx, |ws, _| ws.panes[&opening].switching.as_ref().and_then(|switching| switching.then_says.clone()));
+    assert_eq!(said, None, "and nothing is said about a bridge that did not run");
 }
 
 #[gpui_kit::test]

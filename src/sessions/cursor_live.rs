@@ -20,16 +20,17 @@ const POLL: Duration = Duration::from_millis(25);
 const BLIND: Duration = Duration::from_millis(400);
 
 /// Whether the Thread's session `id` of `product` has anything said in it, so that the agent's own screen can go on from it. True for every
-/// agent but Cursor Agent, and for Cursor Agent wherever its files cannot be looked at, so that what was done before is still done there; false
-/// only where the Thread's store was looked at and has no session in it, or one in which nothing says that anything was asked. A store with
-/// no title is not taken for empty: losing a conversation is worse than resuming an empty one, which the screen opens as an empty chat.
+/// agent but Cursor Agent, and for Cursor Agent wherever its files cannot be looked at (no home folder, or no folder of Thread sessions in it:
+/// `cursor_store::layout_there`), so that what was done before is still done there; false only where the Thread's store was looked at and has
+/// no session in it, or one in which nothing says that anything was asked. A store with no title is not taken for empty: losing a conversation
+/// is worse than resuming an empty one, which the screen opens as an empty chat.
 pub fn thread_written(product: Product, id: &str) -> bool {
     if product != Product::Cursor {
         return true;
     }
     match bases_here() {
-        Some(bases) => cursor_store::thread_holds(&bases.thread, id) != Has::No,
-        None => true,
+        Some(bases) if cursor_store::layout_there(Way::ToScreen, &bases) => cursor_store::thread_holds(&bases.thread, id) != Has::No,
+        _ => true,
     }
 }
 
@@ -45,9 +46,11 @@ pub struct Job {
 }
 
 impl Job {
-    /// The job, where there are files to look in (a window of this computer with a home folder).
+    /// The job, where there are files to look in: a window of this computer with a home folder, in which Cursor Agent has filed what `way`
+    /// brings over (`cursor_store::layout_there`). Elsewhere there is no job, and the pane is not held for one.
     pub fn new(way: Way, folder: PathBuf, id: String, old_pid: Option<u32>) -> Option<Job> {
-        Some(Job { way, folder, id, bases: bases_here()?, old_pid })
+        let bases = bases_here().filter(|bases| cursor_store::layout_there(way, bases))?;
+        Some(Job { way, folder, id, bases, old_pid })
     }
 
     /// Waits for the program that was in the pane to end, then brings the session over. It sleeps, so it is for a thread of its own.
@@ -62,9 +65,9 @@ impl Job {
     }
 }
 
-/// Whether there is somewhere to look: no home folder, no bridge.
-pub fn can_bridge() -> bool {
-    bases_here().is_some()
+/// Whether there is something to bring a session of `way` from: no home folder, and no folder that Cursor Agent has filed it in, no bridge.
+pub fn can_bridge(way: Way) -> bool {
+    bases_here().is_some_and(|bases| cursor_store::layout_there(way, &bases))
 }
 
 /// Waits until the program `pid` is gone, for `within` at most. Where the number is not known, a short while that is longer than the hang-up
@@ -140,7 +143,9 @@ mod tests {
         // No place named: nothing to look in, so it is taken as written, as every agent that keeps no files was.
         assert!(thread_written(Product::Cursor, ID));
         let _places = bases_for_test(Bases::one(&base));
-        assert!(!thread_written(Product::Cursor, ID), "a session that the agent never filed has nothing to go back to");
+        assert!(thread_written(Product::Cursor, ID), "no folder of Thread sessions at all: an agent that files them elsewhere cannot be looked at");
+        fs::create_dir_all(base.join("acp-sessions")).unwrap();
+        assert!(!thread_written(Product::Cursor, ID), "the folder is there and the session is not in it: the agent never filed it, nothing to go back to");
         thread_with(&base, None);
         assert!(thread_written(Product::Cursor, ID), "a store with no title is not taken for empty");
         thread_with(&base, Some("Code Word Remembered"));
@@ -156,11 +161,12 @@ mod tests {
         let base = fresh("cursor-live-written").join(".cursor");
         let cwd = std::path::Path::new("/p");
         let _places = bases_for_test(Bases::one(&base));
-        assert!(!super::live::written_of(Product::Cursor, None, cwd, ID), "a Thread that never filed its session has nothing to go back to");
+        fs::create_dir_all(base.join("acp-sessions")).unwrap();
+        assert!(!crate::sessions::live::written_of(Product::Cursor, None, cwd, ID), "a Thread that never filed its session has nothing to go back to");
         thread_with(&base, Some("Code Word Remembered"));
-        assert!(super::live::written_of(Product::Cursor, None, cwd, ID));
+        assert!(crate::sessions::live::written_of(Product::Cursor, None, cwd, ID));
         // OpenCode is still taken as written: its own screen does see a Thread's session (the orchestrator's check in the window said so).
-        assert!(super::live::written_of(Product::OpenCode, None, cwd, "no-such-session"));
+        assert!(crate::sessions::live::written_of(Product::OpenCode, None, cwd, "no-such-session"));
     }
 
     #[test]
@@ -170,7 +176,13 @@ mod tests {
         assert!(Job::new(Way::ToScreen, folder.clone(), ID.into(), None).is_none(), "no place named, no job");
         let base = root.join(".cursor");
         let _places = bases_for_test(Bases::one(&base));
+        for way in [Way::ToScreen, Way::ToThread] {
+            assert!(Job::new(way, folder.clone(), ID.into(), None).is_none(), "{way:?}: a place with none of Cursor Agent's folders, no job");
+            assert!(!can_bridge(way));
+        }
         thread_with(&base, Some("T"));
+        assert!(can_bridge(Way::ToScreen), "the Thread's sessions are filed here");
+        assert!(!can_bridge(Way::ToThread), "no chat of the screen is filed here: nothing is brought from it");
         let job = Job::new(Way::ToScreen, folder.clone(), ID.into(), None).expect("a place is named");
         assert_eq!(job.run(), Outcome::Copied);
         let chat = chat_dir(&base, &cursor_store::chat_hash(&base, &folder), ID);
