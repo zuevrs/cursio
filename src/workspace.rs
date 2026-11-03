@@ -502,6 +502,9 @@ mod plus_door_tests;
 mod tab_mute;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_mute_tests;
+// The list of what goes on in two orders, by session or with what needs the person first (`eye_group`, `build129` t4).
+#[cfg(all(test, feature = "offscreen"))]
+mod eye_group_tests;
 
 // The home that a window test has of its own (`t4`, b644).
 #[cfg(all(test, feature = "offscreen"))]

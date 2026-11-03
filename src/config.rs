@@ -1750,6 +1750,29 @@ impl TabsHide {
     }
 }
 
+/// How the list of what goes on (the eye at the top of the vertical tabs) is put in order, as `eye_group` says it (build129, t4, b677):
+/// `session` is the list as it always was (the tabs in the order of their sessions, under their projects), `needs_you` puts what needs the
+/// person first (what asks, what failed, what finished unseen, what works, the rest: the one order of agents, `activity::rank`), the
+/// tabs of one state staying in the order they have. It changes the list of what goes on only: with the eye off every tab is listed in
+/// the order of the tabs, whatever this says.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum EyeGroup {
+    #[default]
+    Session,
+    NeedsYou,
+}
+
+impl EyeGroup {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            EyeGroup::Session => "session",
+            EyeGroup::NeedsYou => "needs_you",
+        }
+    }
+}
+
 /// Which edge of the screen the rail is on.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -3016,6 +3039,9 @@ pub struct Config {
     /// `never` or `auto`: whether the list of the vertical tabs hides until the pointer is at the left edge of the window (`workspace/sidebar_hide.rs`).
     /// `never` until the file says otherwise; it does nothing with the tabs along the top.
     pub tabs_hide: TabsHide,
+    /// `session` or `needs_you`: how the list of what goes on (the eye of the vertical tabs) is put in order (`workspace/sidebar.rs`,
+    /// `sidebar::by_need`). `session` until the file says otherwise; the list with the eye off is not changed by it.
+    pub eye_group: EyeGroup,
     /// The ids of the buttons of the bar over the panes that a person hid (`chrome_buttons`): a list; an id that is none of ours is kept and
     /// does nothing. Not written, the calm set (a new task and the board are hidden; the board comes back with its number while something
     /// waits); `[]` hides nothing. Read it through `bar_buttons`.
@@ -3193,6 +3219,7 @@ impl Default for Config {
             tab_bounce: false,
             interface_style: InterfaceStyle::Classic,
             tabs_hide: TabsHide::Never,
+            eye_group: EyeGroup::Session,
             bar_buttons_hidden: None,
             pane_buttons_hidden: None,
         }
@@ -7363,3 +7390,6 @@ mod interface_style_tests;
 
 #[cfg(test)]
 mod tabs_hide_tests;
+
+#[cfg(test)]
+mod eye_group_tests;
