@@ -601,6 +601,13 @@ impl Workspace {
         };
         let note = format!("{CONTINUED}{} \u{b7} {}", entry.name, mode.word());
         self.note_agent_used(cwd.as_deref(), &entry.id, cx);
+        // Where the last turn ended well and nothing waits in the field, the new agent has nothing to answer yet: the pointer goes as the first part of
+        // the person's next message, and the field is ready at once (`quiet_switch`).
+        if self.switch_is_quiet(pane, cx) {
+            let prelude = handoff::quiet_prelude(&prompt);
+            self.replace_chat_in_pane(pane, &entry.start_line(), cwd, entry.name.clone(), &kept, note, Some(prelude), None, window, cx);
+            return;
+        }
         let unsent = unsent_brief_words(saved.as_deref());
         self.replace_chat_in_pane(pane, &entry.start_line(), cwd, entry.name.clone(), &kept, note, None, Some((prompt, Vec::new(), unsent)), window, cx);
     }

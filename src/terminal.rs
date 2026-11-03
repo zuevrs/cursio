@@ -30,6 +30,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+mod across;
+
 /// How a quiet carry-on note tells the person where to find another session: in the one search (`⌘⇧S`, `Command::GotoSessions`)
 /// or in the Sessions panel at the left of the window.
 pub(crate) const OPEN_SESSIONS_HINT: &str = "open Sessions in the search (\u{2318}\u{21e7}S) or in the Sessions panel";
@@ -310,6 +312,9 @@ pub struct Terminal {
     /// not gone yet. What a person said while the agent started waits for it, so that the agent reads the brief before the words that follow it
     /// (`ChatView::flush_held`). It is set where that message is waited for and cleared where it went or was given up (`say_files_when_up`).
     pub pointer_waits: bool,
+    /// What the Thread keeps of itself when it goes on with another agent: its one title, the rows above the agent's own session, the pointer that
+    /// waits for the person's first words (`across`, `fix176_thread_across_agents`).
+    across: across::Across,
     /// What this window knows of who tells it the conversation: whether
     /// the program speaks, and whether what was heard is all of it (the
     /// program keeps it, and says it again when it is asked).
@@ -580,6 +585,7 @@ impl Terminal {
             pending_seam: None,
             pending_words: Vec::new(),
             pointer_waits: false,
+            across: across::Across::default(),
             chat_hearing: chat::Hearing::default(),
             status_since: None,
             status_heard: None,
@@ -642,12 +648,18 @@ impl Terminal {
                 Incoming::Pty(PtyEvent::Title(title)) => {
                     // A program sets the title, and it reaches the tab strip, the pane's head, the palette and the window's title: cleaned
                     // as a name a person types for a tab is (one line, nothing unseen, not a megabyte), and no title at all when nothing is left.
-                    self.title = crate::tabs::clean_title(&title);
-                    cx.emit(TerminalEvent::Title);
+                    // A Thread that went on with another agent keeps the title it has (`across`): the new agent names the session after the pointer.
+                    let title = crate::tabs::clean_title(&title);
+                    if self.takes_title(title.as_deref()) {
+                        self.title = title;
+                        cx.emit(TerminalEvent::Title);
+                    }
                 }
                 Incoming::Pty(PtyEvent::ResetTitle) => {
-                    self.title = None;
-                    cx.emit(TerminalEvent::Title);
+                    if self.takes_title(None) {
+                        self.title = None;
+                        cx.emit(TerminalEvent::Title);
+                    }
                 }
                 Incoming::Pty(PtyEvent::Bell) => {
                     self.bell = Some(Instant::now());
@@ -772,8 +784,31 @@ impl Terminal {
         let old_ready = self.chat.as_ref().is_some_and(|chat| chat.ready);
         let old_over = self.chat.as_ref().is_some_and(|chat| chat.over);
         let old_asleep = self.chat.as_ref().is_some_and(|chat| chat.asleep);
-        let seam = &mut self.pending_seam;
-        self.chat.get_or_insert_with(|| ChatLog { seam: seam.take(), ..ChatLog::default() }).apply(event);
+        let (reset, ready_in) = (
+            matches!(event, chat::Event::Reset),
+            match &event {
+                chat::Event::Hello { ready: true, session: Some(session), .. } => Some(session.clone()),
+                _ => None,
+            },
+        );
+        let said_pointer = matches!(&event, chat::Event::User { text, queued: false, .. } if crate::handoff::split_pointer(text).is_some());
+        if self.chat.is_none() {
+            let log = self.across.into_log(self.pending_seam.take());
+            self.chat = Some(log);
+        }
+        if let Some(log) = self.chat.as_mut() {
+            log.apply(event);
+        }
+        // The session is told from its beginning again: the rows above it are put in the log that was made new, and filed once the session is known.
+        if reset {
+            self.put_above_again();
+        }
+        if let Some(session) = ready_in {
+            self.file_above(&session);
+        }
+        if said_pointer {
+            self.pointer_said();
+        }
         let new_session = changes_identity
             .then(|| self.chat.as_ref().and_then(|chat| chat.session.clone()))
             .flatten();
@@ -959,6 +994,10 @@ impl Terminal {
 
     /// A row that the window makes for the conversation (what an undo of a turn did), which the program that tells it knows nothing of.
     pub fn chat_put(&mut self, item: chat::Item, cx: &mut Context<Self>) {
+        // The note of a switch of agent is a row above the agent's own session, and is put again where the session is told from its beginning.
+        if matches!(&item, chat::Item::Note { text, bad: false } if text.starts_with(crate::handoff::CONTINUED)) {
+            self.keep_above(&item, "");
+        }
         let begins = self.chat.is_none();
         self.chat.get_or_insert_with(ChatLog::default).put(item);
         if begins {
@@ -970,6 +1009,7 @@ impl Terminal {
 
     /// `chat_put`, for a row that `author` said before the conversation went on with the agent it is with now (`ChatLog::put_by`).
     pub fn chat_put_by(&mut self, item: chat::Item, author: &str, cx: &mut Context<Self>) {
+        self.keep_above(&item, author);
         let begins = self.chat.is_none();
         self.chat.get_or_insert_with(ChatLog::default).put_by(item, author);
         if begins {
@@ -1027,6 +1067,7 @@ impl Terminal {
         self.resuming_until = Some(Instant::now() + Duration::from_secs(4));
         if let Some(id) = session.as_ref() {
             self.resumed_from = Some(id.clone());
+            self.load_above(id);
         }
         self.status = Some(PaneStatus {
             state: AgentState::Working,
@@ -1077,6 +1118,8 @@ impl Terminal {
     /// The agent that is about to run in the pane goes back to a session: it is the pane's until the agent says
     /// another, or the program ends.
     pub fn resumes(&mut self, session: String) {
+        // A Thread that went on with another agent has the rows above the session filed with it (`across::load_above`).
+        self.load_above(&session);
         self.resumed_from = Some(session);
     }
 
@@ -1112,6 +1155,7 @@ impl Terminal {
         }
         if let Some(session) = session {
             self.began_anew = false;
+            self.load_above(&session);
             self.resumed_from = Some(session);
         }
         self.launch();
@@ -1265,6 +1309,8 @@ impl Terminal {
         }
         // What the user has already moved on from is not news again.
         let status = status.filter(|status| status.serial > self.settled);
+        // The naming of a session is not the agent's last words (`across::unnamed`).
+        let status = self.unnamed(status);
         if self.status != status {
             // Only its helpers, or what it does (a call that began or ended), are different: the same agent in the same
             // state, which is not to be told of again.
@@ -1360,7 +1406,8 @@ impl Terminal {
     }
 
     fn apply_process(&mut self, process: String, cwd: Option<String>, cx: &mut Context<Self>) {
-        let cwd = cwd.map(PathBuf::from);
+        // An agent that moves its own process has said where its session is filed, and nothing of where the pane is (`across::folder_while_agent`).
+        let cwd = self.folder_while_agent(&process, cwd.map(PathBuf::from));
         if self.process.as_deref() != Some(process.as_str()) || self.cwd != cwd {
             let finished = notify::program_finished(self.process.as_deref(), &process, is_shell)
                 .map(str::to_string);
@@ -2549,6 +2596,11 @@ mod link_news_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "term_tab_title_tests.rs"]
 mod term_tab_title_tests;
+
+/// What a Thread keeps of itself when it goes on with another agent (`fix176_thread_across_agents`: title, naming, rows above the session, folder).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_across_tests.rs"]
+mod across_tests;
 
 #[cfg(test)]
 mod tests {

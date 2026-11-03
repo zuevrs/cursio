@@ -94,8 +94,12 @@ pub fn restart_prompt(brief_markdown: &str, say: Option<&str>) -> String {
     }
 }
 
-/// Consumes `prelude` once, prepending it to `say` when present and non-empty.
+/// Consumes `prelude` once, prepending it to `say` when present and non-empty. The pointer of a quiet switch (`handoff::quiet_prelude`) is not
+/// given to a command (`/compact`): a command is a command only at the start of what is said, so it waits for the first words that are none.
 pub fn take_prelude(prelude: &mut Option<String>, say: &str) -> String {
+    if say.trim_start().starts_with('/') && prelude.as_deref().is_some_and(|p| crate::handoff::pointer_of_prelude(p).is_some()) {
+        return say.to_string();
+    }
     if let Some(p) = prelude.take().filter(|p| !p.trim().is_empty()) {
         format!("{p}\n\n{say}")
     } else {

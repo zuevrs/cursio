@@ -722,6 +722,32 @@ pub fn carried_from(text: &str) -> Option<Carried> {
     }
 }
 
+/// What stands between the pointer to a brief and the person's own words where a switch did not say the pointer at once (`workspace::quiet_switch`,
+/// `fix176_thread_across_agents` t7): the pointer goes as the first part of the person's next message. The line is for the agent, who reads it as
+/// the end of the brief; the window reads it as the place to cut the message in two, the card of the pointer and the person's words (`split_pointer`).
+pub const FIRST_WORDS_MARK: &str = "\n\n---\nThe person's first message to you follows.";
+
+/// The prelude of a quiet switch: the pointer and the line that says that the person's words come after it (`chat_restart::take_prelude` adds them).
+pub fn quiet_prelude(pointer: &str) -> String {
+    format!("{pointer}{FIRST_WORDS_MARK}")
+}
+
+/// The pointer inside a prelude that `quiet_prelude` made, and none for any other text (the brief that an arrow back puts in front of a message
+/// is a prelude too, and it has no pointer).
+pub fn pointer_of_prelude(prelude: &str) -> Option<&str> {
+    let pointer = prelude.strip_suffix(FIRST_WORDS_MARK)?;
+    carried_from(pointer).map(|_| pointer)
+}
+
+/// A message that went with the pointer of a quiet switch, in its two parts: the pointer and the person's own words. None for every other message,
+/// and for one with no words of the person's after the line (it is the pointer alone, which the window shows as it always showed it).
+pub fn split_pointer(text: &str) -> Option<(&str, &str)> {
+    let (pointer, rest) = text.split_once(FIRST_WORDS_MARK)?;
+    carried_from(pointer)?;
+    let words = rest.strip_prefix("\n\n").unwrap_or(rest);
+    (!words.trim().is_empty()).then_some((pointer, words))
+}
+
 /// A word as a shell takes it: as it is when it is plain, else in single quotes.
 pub fn shell_word(word: &str) -> String {
     let plain = |ch: char| ch.is_ascii_alphanumeric() || "_@%+=:,./-".contains(ch);
@@ -1612,3 +1638,6 @@ mod disk_failure_tests;
 
 #[cfg(test)]
 mod earlier_thread_tests;
+
+#[cfg(test)]
+mod quiet_pointer_tests;

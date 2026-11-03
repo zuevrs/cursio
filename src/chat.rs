@@ -1850,8 +1850,23 @@ impl ChatLog {
             Event::User { text, queued: false, files } => {
                 self.dropped_queue = None;
                 let text = crate::chat_restart::displayed_user_text(&text).to_string();
-                self.put_seam_above(&text);
-                self.add(Item::User { text, queued: false, files });
+                match crate::handoff::split_pointer(&text) {
+                    // A message that went with the pointer of a quiet switch is two rows, the card of the pointer and the person's own words. The
+                    // Thread has the card already where the switch made it, and a card that is there is not made twice (a session told again from
+                    // its beginning has the rows above it put first: `Terminal::put_above_again`).
+                    Some((pointer, words)) => {
+                        let (pointer, words) = (pointer.to_string(), words.to_string());
+                        self.put_seam_above(&pointer);
+                        if !matches!(self.items.last(), Some(Item::User { text: last, queued: false, .. }) if *last == pointer) {
+                            self.add(Item::User { text: pointer, queued: false, files: Vec::new() });
+                        }
+                        self.add(Item::User { text: words, queued: false, files });
+                    }
+                    None => {
+                        self.put_seam_above(&text);
+                        self.add(Item::User { text, queued: false, files });
+                    }
+                }
             }
             Event::Said { text, fresh } => match self.last_mut() {
                 Some(Item::Said(said)) if !fresh => said.push_str(&text),
