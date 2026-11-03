@@ -3,8 +3,11 @@
 //! with `$/cancel_request`. The stand-ins (`fake_acp_ask.py`, `fake_acp_errors.py`, `fake_cursor_agent.py`) and these tests carry the same lines,
 //! so a script and a unit test can no longer disagree about what the wire looks like.
 //!
-//! Most of these pin what the engine already does right, so there is no red step for them. The one that follows a gap another item mends is
-//! `a_request_that_the_agent_withdraws_is_not_taken_back_yet` (b743): when the card is withdrawn, that test is the one to turn to the new fact.
+//! Most of these pin what the engine already does right, so there is no red step for them. Two follow a gap that another item mends (b743: a card
+//! is taken back when the agent withdraws its request, or when the time that the adapter gave it has passed):
+//! `a_request_that_the_agent_withdraws_is_not_taken_back_yet` and
+//! `a_card_that_the_adapter_would_answer_for_itself_is_not_taken_back_at_its_time_yet`. When b743 lands, those two are the tests to turn to the new
+//! fact, and each says so over its line.
 
 use super::*;
 
@@ -124,10 +127,11 @@ fn words_typed_for_the_free_row_go_back_in_the_note_field_with_the_keys_beside_t
 }
 
 #[test]
-fn the_time_after_which_the_adapter_answers_for_itself_is_no_reason_to_give_the_card_up_early() {
+fn a_card_that_the_adapter_would_answer_for_itself_is_not_taken_back_at_its_time_yet() {
+    // The gap of b743: the adapter says that it answers the question by itself after `autoResolutionMs`, and nothing here reads the key. Ten minutes
+    // and a second on the engine's clock are past that limit, and the card stays until a person answers it or the turn ends. When the card is taken
+    // back at its time, this test is the one to turn to the new fact: the card is gone, and the answer below is no longer sent.
     let (mut talk, told) = asked_codex(true);
-    // The window's clock is the engine's: ten minutes and a second are far past the adapter's own limit, and the card stays until a person answers
-    // it or the turn ends (b743 reads the key and takes the card back at the limit).
     talk.later(Duration::from_secs(601));
     talk.ev(Ev::Tick);
     assert!(!talk.asks_is_empty());
@@ -222,7 +226,8 @@ fn a_withdrawn_request_is_a_notification_that_nothing_answers_and_nothing_says()
 #[test]
 fn a_request_that_the_agent_withdraws_is_not_taken_back_yet() {
     // The gap of b743: the adapter's SDK names the request it no longer wants, and the card stays on the screen. It is still answered, with the
-    // request's own id, which the agent drops. When the card is withdrawn, this test says that, and the answer below is no longer sent.
+    // request's own id, which the agent drops. When the card is taken back, this test is the one to turn to the new fact: the card is gone, and the
+    // answer below is no longer sent.
     let (mut talk, ask) = card_open();
     talk.hears(withdraw(77));
     talk.heard();
@@ -281,8 +286,8 @@ fn helper_lines(session: &str) -> Vec<(String, Value)> {
 
 #[test]
 fn the_form_of_the_rfd_leaves_no_words_of_the_helper_in_the_parents_answer() {
-    // This form is not read: the card of Claude Code does not state `subagents` (t1), so the adapter sends the launch call as it did, and every
-    // other agent that says the RFD's words would get this. What must hold is that the helper's own words never become the parent's answer.
+    // This form is not read. The card of Claude Code no longer states `subagents` (t1), so its adapter does not send these lines, but an agent that
+    // is told `subagents` and speaks the form would. What must hold is that the helper's own words never become the parent's answer.
     let mut talk = thread(&["/opt/fake/agent"]);
     say(&mut talk, "ask a helper");
     talk.heard();
