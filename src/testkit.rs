@@ -4,7 +4,6 @@
 
 pub mod alloc;
 pub mod git;
-pub mod home;
 pub mod hostile;
 pub mod matrix;
 pub mod mutate;
@@ -17,5 +16,6 @@ pub mod scratch;
 pub mod scale;
 pub mod wall;
 pub mod slack;
+pub mod home;
 
 pub use slack::{slack, slack_below, slack_for};
