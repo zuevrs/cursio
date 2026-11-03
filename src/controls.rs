@@ -548,13 +548,16 @@ fn picture_inks(state: State, chrome: bool, theme: &Theme) -> (Hsla, Option<Hsla
 // test reads it (`pictures_drawn`), to say what a button wears, for GPUI keeps the ink that it paints to itself. A window is one thread, so
 // this is a list for each test.
 #[cfg(test)]
+pub type Drawn = std::collections::BTreeMap<String, (Hsla, Option<Hsla>)>;
+
+#[cfg(test)]
 thread_local! {
-    static PICTURES: std::cell::RefCell<std::collections::BTreeMap<String, (Hsla, Option<Hsla>)>> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+    static PICTURES: std::cell::RefCell<Drawn> = const { std::cell::RefCell::new(Drawn::new()) };
 }
 
 /// The pictures that the icon buttons drew in since the last `forget_pictures`, by the id of the button.
 #[cfg(test)]
-pub fn pictures_drawn() -> std::collections::BTreeMap<String, (Hsla, Option<Hsla>)> {
+pub fn pictures_drawn() -> Drawn {
     PICTURES.with(|list| list.borrow().clone())
 }
 
