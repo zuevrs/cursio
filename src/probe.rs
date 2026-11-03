@@ -448,6 +448,10 @@ impl ProcessFlags {
 /// The controls of a window are known to one registry (`SEEN`): one window test at a time opens a window.
 #[cfg(all(test, feature = "offscreen"))]
 pub struct WindowGuard {
+    /// The home of the window test (b644): an empty folder made for it, which `procinfo::home()` gives on this thread until the test lets go, so that a window that lists projects, shows
+    /// `~` or reads what an agent keeps at home does not read the folders of whoever runs the test. Dropped first, so the home is the one it was before the lock goes. A test that took a
+    /// home of its own before it took the lock keeps that one (`None` here).
+    _home: Option<crate::testkit::home::ThrowawayHome>,
     _mutex: std::sync::MutexGuard<'static, ()>,
     _file: Option<std::fs::File>,
     /// When the lock was taken: how long it was kept is what a window test costs the gate (see `Drop`).
@@ -519,7 +523,8 @@ pub fn lock_window() -> WindowGuard {
     }
     let mutex = WINDOW_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     forget();
-    WindowGuard { _mutex: mutex, _file: file, taken: std::time::Instant::now(), found: ProcessFlags::read() }
+    let home = (!crate::procinfo::home_is_pinned_in_test()).then(|| crate::testkit::home::ThrowawayHome::new("window-home"));
+    WindowGuard { _home: home, _mutex: mutex, _file: file, taken: std::time::Instant::now(), found: ProcessFlags::read() }
 }
 
 #[cfg(all(test, feature = "offscreen"))]

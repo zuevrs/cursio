@@ -8,7 +8,46 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 pub fn home() -> Option<PathBuf> {
+    #[cfg(test)]
+    if let Some(pinned) = TEST_HOME.with(|slot| slot.borrow().clone()) {
+        return Some(pinned);
+    }
     std::env::var_os("HOME").map(PathBuf::from)
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// What `home()` says on this test thread while a `HomePin` is held (none: the `HOME` of the process, as anywhere that is not a test).
+    static TEST_HOME: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Holds `home()` of ONE test thread at a folder, and puts back what it said before when it is dropped, also when the test panics.
+#[cfg(test)]
+pub(crate) struct HomePin {
+    prev: Option<PathBuf>,
+}
+
+#[cfg(test)]
+impl Drop for HomePin {
+    fn drop(&mut self) {
+        let prev = self.prev.take();
+        TEST_HOME.with(|slot| *slot.borrow_mut() = prev);
+    }
+}
+
+/// Whether a `HomePin` is held on this test thread: a window test that took a home of its own before it opened its window keeps it (`probe::lock_window`).
+#[cfg(test)]
+pub(crate) fn home_is_pinned_in_test() -> bool {
+    TEST_HOME.with(|slot| slot.borrow().is_some())
+}
+
+/// Pins `home()` on this test thread to `folder`. The `HOME` of the process is one for every test that runs at the same time (and a test that
+/// changes it changes it for them too), so a test that needs a home of its own takes this and not `set_var` (b644: the palette's list of projects
+/// was read from the folders of whoever ran the test).
+#[cfg(test)]
+pub(crate) fn pin_home_in_test(folder: PathBuf) -> HomePin {
+    let prev = TEST_HOME.with(|slot| slot.borrow_mut().replace(folder));
+    HomePin { prev }
 }
 
 pub fn is_shell(name: &str) -> bool {
@@ -631,6 +670,9 @@ fn single_process_rss_bytes(pid: Pid) -> Option<u64> {
     let _ = pid;
     None
 }
+
+#[cfg(test)]
+mod home_pin_tests;
 
 #[cfg(test)]
 mod tests {

@@ -138,6 +138,8 @@ mod rules_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod open_folder_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod home_isolation_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod omp_door_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_door_tests;
