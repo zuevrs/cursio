@@ -573,14 +573,16 @@ impl Workspace {
         }
     }
 
-    /// A tab with a new shell, as when the last one was closed.
+    /// The tab that a window puts back when its last tab is closed and it stays up (`Shell::emptied`: it is always at hand, or other computers are
+    /// open), in the start folder: the very tab that the New Tab key makes (`open_first_tab`), so an empty Thread with the agent that a new Thread
+    /// takes, and the Terminal, running `terminal_command`, where `new_tab = "terminal"` says so. It was a plain shell whatever `new_tab` said (b694):
+    /// a person who closed the last tab and came back with the key found a prompt where every other New Tab gives a Thread.
     pub fn open_fresh_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let cwd = start_directory();
-        self.open_tab(cwd, None, window, cx);
+        self.open_first_tab(start_directory(), window, cx);
     }
 
     /// The menu bar's New Tab, with the window brought forward: a tab of the kind that `new_tab` says (a Thread, unless it says `terminal`),
-    /// in the start folder. The fresh shell that a window keeps for the next time (`open_fresh_tab`) stays a shell: nobody asked for an agent.
+    /// in the start folder. Its Terminal is the tab that a window puts back (`open_fresh_tab`), which runs `terminal_command` as New Terminal does.
     pub fn open_new_tab_at_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.config.new_tab() {
             crate::config::NewTabOpens::Thread => {

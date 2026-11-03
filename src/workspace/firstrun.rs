@@ -48,6 +48,12 @@ impl Workspace {
         self.terminal_of(self.tabs.get(self.active)?.focused)
     }
 
+    /// The number of the pane that has the keyboard in the tab in front, for a test of the shell that closes it.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn active_pane_of_test(&self) -> Option<PaneId> {
+        Some(self.tabs.get(self.active)?.focused)
+    }
+
     #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn close_pane_of_test(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         self.close_pane_by_id(pane, window, cx);

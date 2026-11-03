@@ -190,7 +190,8 @@ impl Workspace {
         self.open_tab_with_program(cwd, None, program, window, cx);
     }
 
-    /// The first tab of a window that has no tab to restore (a new home, or saved tabs that are all gone), and of nothing else. Where a new tab
+    /// The first tab of a window that has no tab to restore (a new home, or saved tabs that are all gone), and the tab that a window puts back when
+    /// its last tab is closed and it stays up (`open_fresh_tab`, b694), and of nothing else. Where a new tab
     /// is a Thread (`new_tab`, which a person's window has unless the config says `terminal`) it is an EMPTY Thread, with the agent that a new
     /// Thread takes (`agent_for_new_thread`): the window opens on the room that the plus makes, not on a shell that has to be left first. With no
     /// agent that can be started the Thread has none, says so and has the list of agents open on the lines that install them; nothing is run

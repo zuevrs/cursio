@@ -72,6 +72,9 @@ mod system_look_tests;
 // The notification grid asked of the real paths: the banner, the tone and the number on the Dock for each state (`build106`).
 #[cfg(all(test, feature = "offscreen"))]
 mod grid_paths_tests;
+// The tab that a window that stays up puts back when its last tab is closed is the one the New Tab key makes (`fix178`, b694).
+#[cfg(all(test, feature = "offscreen"))]
+mod last_tab_tests;
 use point_words::{picture_added_to, picture_on_the_line};
 use watching::{FarJob, Watching};
 
@@ -993,12 +996,12 @@ impl Shell {
             return;
         }
         if self.resident {
-            // The window is always at hand: it goes away, with a fresh shell
+            // The window is always at hand: it goes away, with the tab that a new tab is
             // waiting in it for the next time.
             source.update(cx, |workspace, cx| workspace.open_fresh_tab(window, cx));
             self.hide(window, cx);
         } else if self.list.len() > 1 {
-            // Other machines are open: this Mac keeps a shell to come back to.
+            // Other machines are open: this Mac keeps a tab to come back to, the one that a new tab is.
             source.update(cx, |workspace, cx| workspace.open_fresh_tab(window, cx));
         } else {
             source.update(cx, |workspace, cx| workspace.rest_empty(window, cx));
