@@ -349,6 +349,12 @@ const SHEET: SettingsSheet = SettingsSheet {
 };
 
 impl VendorAcpQuirks for CodexQuirks {
+    /// The titles that the thoughts had in the two runs of the raw wire of 2026-11-03 (C63), word for word and in lower case: `Waiting for your
+    /// response`, `Waiting for your answer`, `Waiting for user input` and `Waiting for user response`.
+    fn waits_for_person(&self) -> &'static [&'static str] {
+        &["waiting for your response", "waiting for your answer", "waiting for user input", "waiting for user response"]
+    }
+
     fn steer_turn_request(&self, session_id: &str, expected_turn_id: &str, text: &str) -> Option<(&'static str, Value)> {
         if session_id.trim().is_empty() || expected_turn_id.trim().is_empty() || text.trim().is_empty() {
             return None;
