@@ -1912,18 +1912,39 @@ impl Workspace {
                         }),
                 );
             }
-            let this = this.clone();
-            menu.separator().item(
-                PopupMenuItem::element(move |_, _| {
-                    let look = controls::MenuLook { icon: Some(other_icon), keys: Some(other_keys.into()), ..Default::default() };
-                    probe::named(controls::menu_line(other, look, true, theme), move || other_name.to_string())
-                })
-                .on_click(move |_, window, cx| {
-                    this.update(cx, |this, cx| this.closed_menu_other(window, cx)).ok();
-                }),
-            )
+            let (this, view_this) = (this.clone(), this.clone());
+            menu.separator()
+                .item(
+                    PopupMenuItem::element(move |_, _| {
+                        let look = controls::MenuLook { icon: Some(other_icon), keys: Some(other_keys.into()), ..Default::default() };
+                        probe::named(controls::menu_line(other, look, true, theme), move || other_name.to_string())
+                    })
+                    .on_click(move |_, window, cx| {
+                        this.update(cx, |this, cx| this.closed_menu_other(window, cx)).ok();
+                    }),
+                )
+                // The foot of every menu that opens from the strip or the list is Customize view, as the menu of a tab ends with it (`build129`, t1).
+                .separator()
+                .item(
+                    PopupMenuItem::element(move |_, _| {
+                        let look = controls::MenuLook { icon: Some(assets::EYE), ..Default::default() };
+                        probe::named(controls::menu_line("Customize view\u{2026}", look, true, theme), || "closed-menu-customize".to_string())
+                    })
+                    .on_click(move |_, window, cx| {
+                        view_this.update(cx, |this, cx| this.closed_menu_customize(window, cx)).ok();
+                    }),
+                )
         });
         self.show_tab_menu("closed-menu", None, at, popup, window, cx);
+    }
+
+    /// The line `Customize view` at the foot of the menu of the plus was picked: the menu goes, and Customize view opens where the menu was.
+    fn closed_menu_customize(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (x, y) = self.sidebar.menu.as_ref().map(|menu| menu.at).unwrap_or_default();
+        self.sidebar.menu = None;
+        self.focus_current(window, cx);
+        self.open_customize_view(gpui_kit::point(px(x), px(y)), window, cx);
+        cx.notify();
     }
 
     /// The line at the foot of the menu of the plus was picked: the menu goes, and the kind of tab that the plus does not open opens.
