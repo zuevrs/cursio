@@ -959,7 +959,9 @@ impl Transcript {
                 // does not hit the per-turn MOST_TOOLS cap across the whole conversation.
                 self.tools.retain(|_, tool| !tool.ended);
                 self.recount();
-                if is_subagent_wake_prompt(&said) {
+                // A line of the session that nobody typed is no message of the person: the wake report of a helper, and the stop that Claude Code
+                // wrote where the person stopped it (a message with a picture is a message, whatever its words say).
+                if is_subagent_wake_prompt(&said) || (files.is_empty() && crate::sessions::is_stop_marker(&said)) {
                     Vec::new()
                 } else {
                     vec![Draw::Asked(cut(&said, MOST_ASKED), files)]

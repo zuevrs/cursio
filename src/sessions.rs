@@ -1912,6 +1912,14 @@ pub fn title_of(text: &str) -> Option<String> {
     Some(shorten(&squeezed, TITLE))
 }
 
+/// Whether `text` is the whole of what Claude Code writes into its session where the person stopped it: `[Request interrupted by user]`, and
+/// `[Request interrupted by user for tool use]` where the stop came while a tool was asked about. It is a line of the session that nobody typed,
+/// and a replay of the session says it as a message of the person, so what shows a session's messages leaves it out (`acp::transcript`) as
+/// `title_of` does not take it for a title. Only the whole text is one: a message that has these words in a longer sentence is a message.
+pub(crate) fn is_stop_marker(text: &str) -> bool {
+    matches!(text.trim(), "[Request interrupted by user]" | "[Request interrupted by user for tool use]")
+}
+
 /// The words of a line, one space between them: what is not a word is what parts them. Control characters are not (a title is
 /// shown in cards and menus, and an escape in one could act on a terminal that shows it), and nor are the marks that turn text
 /// round (a title that reads backwards under a name that does not).
