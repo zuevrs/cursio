@@ -731,7 +731,9 @@ impl Workspace {
 
     /// Refreshes `session/list` in the background (up to [`crate::asked::WITHIN_SWITCH`]) when a Terminal pane of an agent
     /// whose sessions live in `VendorSpec::asked_sessions` is switched to a Thread without a known session, and then releases
-    /// the held pane either resuming the discovered session or starting a new Thread.
+    /// the held pane either resuming the discovered session or starting a new Thread. Where the pane is Cursor Agent's, the session that
+    /// was found is first brought to the store of the form that opens (`cursor_bridge`).
+    #[allow(clippy::too_many_arguments)]
     fn lookup_switched_session(
         &mut self,
         id: PaneId,

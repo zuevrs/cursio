@@ -9,11 +9,13 @@
 //! The order of a switch, in a window of this Mac: the window makes the new pane and holds its start; the old pane is ended (its program
 //! gets the hang-up); the job waits for the old shell to be gone, copies (`cursor_store::to_screen` or `to_thread`, under the same id), and the
 //! window releases the new pane with the command it was made with, or with another one when the copy could not be made (`release_for`).
-//! A Computer over ssh does nothing of this: its files are not these.
+//! A Computer over ssh does nothing of this: its files are not these. Nor does a window in which Cursor Agent has filed nothing of the kind
+//! that is to be taken over (`cursor_store::layout_there`: a stand-in, a custom server named after it, another version of the agent): what
+//! cannot be seen is left alone, and the pane does what it did before there was a bridge.
 
 use super::*;
 use crate::cursor_store::{Outcome, Way as BridgeWay};
-use crate::sessions::cursor_live::Job;
+use crate::sessions::{Product, cursor_live::Job};
 
 /// How long what a pane says of the bridge stays on it, when the switch's card is not there to say it.
 const SAYS_FOR: Duration = Duration::from_secs(8);
@@ -69,24 +71,25 @@ pub(super) fn release_for(way: BridgeWay, outcome: &Outcome, who: &str) -> Relea
         (BridgeWay::ToThread, Outcome::Refused(words)) => Release {
             fresh: true,
             begins_anew: true,
-            says: Some(format!("{words} A new Thread began; the conversation is still in the agent's own screen.")),
+            says: Some(format!("{words} A new Thread began; the session is still in the agent's own screen.")),
         },
         (BridgeWay::ToScreen, Outcome::Refused(words)) => Release {
             fresh: false,
             begins_anew: false,
-            says: Some(format!("{words} The screen may open empty; the Thread still has the conversation.")),
+            says: Some(format!("{words} The screen may open empty; the Thread still has the session.")),
         },
     }
 }
 
 impl Workspace {
     /// What the switch of pane `id` to `input` carries for the bridge, when the pane is a Cursor Agent of this Mac that goes to its other
-    /// form. It is read before the old pane is taken away, as it is read from it.
+    /// form and Cursor Agent has filed what that form is to be given (`cursor_live::can_bridge`: where it has not, the pane does what it did
+    /// before). It is read before the old pane is taken away, as it is read from it.
     pub(super) fn bridging_for(&self, id: PaneId, input: &str, cwd: Option<&PathBuf>, cx: &gpui_kit::App) -> Option<Bridging> {
-        if self.machine.is_some() || !crate::sessions::cursor_live::can_bridge() {
+        if self.machine.is_some() {
             return None;
         }
-        let switch = self.switch_of(id, cx).filter(|switch| switch.product == sessions::Product::Cursor)?;
+        let switch = self.switch_of(id, cx).filter(|switch| switch.product == Product::Cursor)?;
         let to = agents::form_of(input.trim());
         if to == switch.from {
             return None;
@@ -103,6 +106,9 @@ impl Workspace {
             }
             _ => (BridgeWay::ToScreen, switch.product.terminal(None).map(|command| format!("{command}\r"))),
         };
+        if !crate::sessions::cursor_live::can_bridge(way) {
+            return None;
+        }
         Some(Bridging { way, folder, old_pid: self.session.shell_pid(id), fresh, who: switch.product.name().to_string() })
     }
 
@@ -247,7 +253,7 @@ pub(super) mod tests {
 
     #[test]
     fn a_refused_copy_is_told_in_plain_words_and_never_ends_in_the_agents_own_session_not_found() {
-        let cause = refused("Cursor Agent cannot open this conversation in a Thread: its folder is a link, which is left alone.");
+        let cause = refused("Cursor Agent cannot open this session in a Thread: its folder is a link, which is left alone.");
         let thread = release_for(BridgeWay::ToThread, &cause, "Cursor Agent");
         assert!(thread.fresh && thread.begins_anew, "a Thread on a session that it cannot load is not started: {thread:?}");
         let words = thread.says.expect("the cause is said");
@@ -255,10 +261,10 @@ pub(super) mod tests {
         assert!(words.contains("still in the agent's own screen"), "the way to the screen is told: {words}");
         assert!(!words.contains("not found") && !words.contains("Invalid params"), "{words}");
 
-        let cause = refused("Cursor Agent's own screen cannot be given this Thread's conversation: Cursor Agent is still writing to it.");
+        let cause = refused("Cursor Agent's own screen cannot be given this Thread's session: Cursor Agent is still writing to it.");
         let screen = release_for(BridgeWay::ToScreen, &cause, "Cursor Agent");
         assert!(!screen.fresh, "the screen is still started on the session, which the agent may know something of: {screen:?}");
         let words = screen.says.expect("the cause is said");
-        assert!(words.contains("still writing to it") && words.contains("the Thread still has the conversation"), "{words}");
+        assert!(words.contains("still writing to it") && words.contains("the Thread still has the session"), "{words}");
     }
 }

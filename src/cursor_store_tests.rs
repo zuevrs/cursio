@@ -494,3 +494,69 @@ fn the_bases_are_the_variable_then_the_account_then_the_home_folder() {
     assert_eq!(thread_base_of(Some(PathBuf::from("/accounts/work")), base.clone()), Some(PathBuf::from("/accounts/work")));
     assert_eq!(thread_base_of(None, base.clone()), base);
 }
+
+#[test]
+fn what_a_session_is_brought_from_is_there_only_where_cursor_agent_has_filed_it() {
+    let place = place("layout");
+    let bases = Bases::one(&place.base);
+    for way in [Way::ToScreen, Way::ToThread] {
+        assert!(!layout_there(way, &bases), "{way:?}: an agent that has filed nothing here has no layout to bring from");
+    }
+    write_thread(&place.base, &place.folder, Some("T"), "thread", ago(100));
+    assert!(layout_there(Way::ToScreen, &bases), "the Thread's sessions are filed here");
+    assert!(!layout_there(Way::ToThread, &bases), "and no chat of the screen is, so there is none to bring to a Thread");
+    write_chat(&place.base, &place.folder, true, "screen", ago(50));
+    assert!(layout_there(Way::ToThread, &bases));
+    // Two bases: the Thread's account folder and the screen's own are asked each for what it keeps.
+    let account = place.base.parent().unwrap().join("account-profile");
+    let apart = Bases { thread: account.clone(), screen: place.base.clone() };
+    assert!(!layout_there(Way::ToScreen, &apart), "the account folder has no sessions of the Thread");
+    assert!(layout_there(Way::ToThread, &apart));
+    // A file where the folder should be is no folder.
+    fs::remove_dir_all(place.base.join("acp-sessions")).unwrap();
+    fs::write(place.base.join("acp-sessions"), "not a folder").unwrap();
+    assert!(!layout_there(Way::ToScreen, &bases));
+}
+
+#[test]
+fn a_meta_that_cannot_be_read_is_no_conversation_and_never_costs_one() {
+    let place = place("garbled-meta");
+    let thread = write_thread(&place.base, &place.folder, Some("T"), "thread", ago(100));
+    // The newer chat's meta is not JSON: that chat brings nothing, and the Thread keeps what it holds.
+    let chat = write_chat(&place.base, &place.folder, true, "screen", ago(5));
+    fs::write(chat.join("meta.json"), "{ this is not json").unwrap();
+    assert_eq!(to_thread(&place.base, &place.folder, ID), Outcome::AlreadyThere);
+    assert_eq!(read(&thread, "store.db"), "SQLite format 3 thread");
+    // A meta too big to be a few facts is the same, and is never read whole.
+    fs::write(chat.join("meta.json"), format!("{{\"hasConversation\":true,\"pad\":\"{}\"}}", "x".repeat(2 << 20))).unwrap();
+    assert_eq!(to_thread(&place.base, &place.folder, ID), Outcome::AlreadyThere);
+    assert_eq!(read(&thread, "store.db"), "SQLite format 3 thread");
+    // A meta that is JSON and not an object, or that does not say whether the chat holds a conversation, is the same too.
+    for odd in ["[1, 2, 3]", "\"text\"", "null", "{ \"cwd\": \"/somewhere\" }", "{ \"hasConversation\": \"yes\" }"] {
+        fs::write(chat.join("meta.json"), odd).unwrap();
+        assert_eq!(to_thread(&place.base, &place.folder, ID), Outcome::AlreadyThere, "{odd}");
+        assert_eq!(read(&thread, "store.db"), "SQLite format 3 thread", "{odd}");
+    }
+    // A Thread whose own meta is garbage holds nothing that can be told, and a chat that holds a conversation takes its place, with a meta
+    // the Thread can read.
+    write_chat(&place.base, &place.folder, true, "screen", ago(5));
+    fs::write(thread.join("meta.json"), "[1, 2").unwrap();
+    assert_eq!(to_thread(&place.base, &place.folder, ID), Outcome::Copied);
+    assert_eq!(read(&thread, "store.db"), "SQLite format 3 screen");
+    assert_eq!(meta(&thread)["cwd"], json!(place.folder.to_string_lossy()));
+    assert_eq!(meta(&thread)["title"], json!("Cursor Agent"));
+}
+
+#[test]
+fn a_store_that_is_a_folder_or_has_no_database_is_no_conversation() {
+    let place = place("odd-store");
+    let thread = write_thread(&place.base, &place.folder, Some("T"), "thread", ago(100));
+    // A log and a shared-memory file of a database that is not there say nothing.
+    fs::remove_file(thread.join("store.db")).unwrap();
+    assert_eq!(to_screen(&place.base, &place.folder, ID), Outcome::NothingToCopy);
+    // A folder where the database should be is no database either.
+    fs::create_dir(thread.join("store.db")).unwrap();
+    assert_eq!(to_screen(&place.base, &place.folder, ID), Outcome::NothingToCopy);
+    assert!(!place.base.join("chats").exists(), "nothing was made for it");
+    assert_eq!(thread_holds(&place.base, ID), Has::No);
+}

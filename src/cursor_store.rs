@@ -79,9 +79,9 @@ const CHATS: &str = "chats";
 const STORE: [&str; 3] = ["store.db", "store.db-wal", "store.db-shm"];
 const META: &str = "meta.json";
 /// How long the files of the side that is copied from must stay as they are for the copy to be of one moment, and how many times that is
-/// looked at before a source that never stays is given up.
+/// looked at before a source that never stays is given up (about a second and a half: a program that was told to end may still be flushing).
 const QUIET: Duration = Duration::from_millis(120);
-const QUIET_TRIES: u32 = 4;
+const QUIET_TRIES: u32 = 12;
 /// A folder that a copy left beside its target when it was cut short is cleared when it is this old, so that a copy that runs now in another
 /// window is never taken from.
 const STALE: Duration = Duration::from_secs(60);
@@ -108,7 +108,9 @@ impl Bases {
         Bases { thread: base.to_path_buf(), screen: base.to_path_buf() }
     }
 
-    /// Where they are for this window: none where there is no home folder to say.
+    /// Where they are for this window: none where there is no home folder to say. A test names its places (`cursor_live::bases_for_test`) and
+    /// never reads the person's own, so only the app asks.
+    #[cfg(not(test))]
     pub fn here() -> Option<Bases> {
         Some(Bases { thread: thread_base()?, screen: base()? })
     }
@@ -116,6 +118,7 @@ impl Bases {
 
 /// Where the agent's own screen keeps its files: the folder that `CURSOR_CONFIG_DIR` names where Cursio runs, else `.cursor` in the home
 /// folder. None where there is neither.
+#[cfg(not(test))]
 pub fn base() -> Option<PathBuf> {
     base_of(std::env::var_os("CURSOR_CONFIG_DIR"), crate::procinfo::home())
 }
@@ -126,6 +129,7 @@ pub(crate) fn base_of(own: Option<std::ffi::OsString>, home: Option<PathBuf>) ->
 
 /// Where a Thread's agent keeps its sessions: what `cursio acp` gives it, which is the folder of the account in use unless the person has set
 /// the variable where Cursio runs, and `base` otherwise. The screen is never given the account's folder, so the two can be apart.
+#[cfg(not(test))]
 pub fn thread_base() -> Option<PathBuf> {
     let own = std::env::var_os("CURSOR_CONFIG_DIR").filter(|own| !own.is_empty());
     let account = own.is_none().then(|| crate::accounts::active_dir(crate::sessions::Product::Cursor)).flatten();
@@ -144,6 +148,17 @@ pub fn thread_dir(base: &Path, id: &str) -> PathBuf {
 /// The folder of a screen's chat: `hash` is `chat_hash` of the folder the screen runs in.
 pub fn chat_dir(base: &Path, hash: &str, id: &str) -> PathBuf {
     base.join(CHATS).join(hash).join(id)
+}
+
+/// Whether the folder that a session of `way` is brought FROM is there in `bases` at all: the folder of a Thread's sessions for one that goes
+/// to the screen, the folder of the screen's chats for one that comes back. An agent that keeps its files somewhere else (another version of
+/// it, a custom server that is named after it, a stand-in) has neither, and what cannot be seen is left alone: the caller does then what it did
+/// before there was a bridge. Where the folder is there and the session is not in it, that is a fact about the session.
+pub fn layout_there(way: Way, bases: &Bases) -> bool {
+    match way {
+        Way::ToScreen => bases.thread.join(THREADS).is_dir(),
+        Way::ToThread => bases.screen.join(CHATS).is_dir(),
+    }
 }
 
 /// What the Thread's session `id` holds, for the question of whether there is a conversation to go back to.
@@ -272,8 +287,8 @@ pub fn carry(way: Way, bases: &Bases, folder: &Path, id: &str) -> Outcome {
 
 fn refused(way: Way, cause: impl Display) -> Outcome {
     Outcome::Refused(match way {
-        Way::ToScreen => format!("Cursor Agent's own screen cannot be given this Thread's conversation: {cause}."),
-        Way::ToThread => format!("Cursor Agent cannot open this conversation in a Thread: {cause}."),
+        Way::ToScreen => format!("Cursor Agent's own screen cannot be given this Thread's session: {cause}."),
+        Way::ToThread => format!("Cursor Agent cannot open this session in a Thread: {cause}."),
     })
 }
 
