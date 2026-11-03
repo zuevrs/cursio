@@ -248,7 +248,8 @@ impl Engine {
                 let answer = compact_note
                     .as_ref()
                     .map(|(note, _)| note.clone())
-                    .or_else(|| first_line(self.transcript.answer()))
+                    // The first line of the answer that says words, as a person reads it: not a table, a fence or a rule, and no marks of Markdown.
+                    .or_else(|| Some(crate::facts::plain_line(self.transcript.answer())).filter(|line| !line.is_empty()))
                     .unwrap_or_else(|| "Done".to_string());
                 let words = result
                     .as_ref()

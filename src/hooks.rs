@@ -13,7 +13,7 @@ use crate::activity::{Act, Note, Verb};
 use crate::config;
 use crate::plugins;
 use crate::server;
-use crate::wire::{AgentState, Request, SubagentNote, tidy_message};
+use crate::wire::{AgentState, Request, SubagentNote, tidy_message, tidy_said};
 use serde_json::Value;
 use std::io::Read as _;
 use std::path::PathBuf;
@@ -656,20 +656,23 @@ fn target(pane: Option<u32>) -> Option<Target> {
 }
 
 fn tell(target: &Target, told: Told) -> std::io::Result<()> {
-    server::tell(
-        &target.socket,
-        Request::Status {
-            pane: target.pane,
-            state: told.state,
-            message: told.message.as_deref().and_then(tidy_message),
-            task: told.task,
-            activity: told.activity,
-            agent: told.agent,
-            subagent: told.subagent,
-            session: told.session,
-            act: told.act,
-        },
-    )
+    server::tell(&target.socket, status_request(target.pane, told))
+}
+
+/// What a pane is told of an agent that said `told`. The message is kept by what the agent says it is in (`wire::tidy_said`): the words of an
+/// answer for one that is done, the one line of what was said for the others.
+pub(crate) fn status_request(pane: u32, told: Told) -> Request {
+    Request::Status {
+        pane,
+        state: told.state,
+        message: told.message.as_deref().and_then(|text| tidy_said(told.state, text)),
+        task: told.task,
+        activity: told.activity,
+        agent: told.agent,
+        subagent: told.subagent,
+        session: told.session,
+        act: told.act,
+    }
 }
 
 // ---- agents that were not started in a pane ------------------------------------
@@ -709,7 +712,7 @@ fn tell_outside(agent: &str, socket: &std::path::Path, report: &Value, verdict: 
         agent: told.agent.clone().unwrap_or_else(|| agent_name(agent)),
         key: crate::outside::key_of(agent, session.as_deref(), &tty, pid),
         state: told.state,
-        message: told.message.as_deref().and_then(tidy_message),
+        message: told.message.as_deref().and_then(|text| tidy_said(told.state, text)),
         task: told.task,
         activity: told.activity,
         session,

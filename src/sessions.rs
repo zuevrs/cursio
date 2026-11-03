@@ -1767,16 +1767,10 @@ pub(crate) fn last_words(content: &Value) -> Option<String> {
 /// A line to tell how a session ended by, out of the last thing the agent said:
 /// its first sentence. A heading or a bullet or a fence is not words.
 pub fn recap_of(said: &str) -> Option<String> {
-    let words = |line: &str| line.trim().trim_start_matches(['#', '*', '-', '>', '`', ' ']).trim().to_string();
-    let has_words = |line: &String| line.chars().any(char::is_alphanumeric);
-    // A heading says what the words under it are about, not what was done: the first words that are not one, if there are any.
-    let line = said
-        .lines()
-        .filter(|line| !line.trim_start().starts_with('#'))
-        .map(words)
-        .find(has_words)
-        .or_else(|| said.lines().map(words).find(has_words))?;
-    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    // A heading says what the words under it are about, not what was done: the first words that are not one, if there are any. Which line
+    // of an answer is its first is `facts::plain_lines`' to say (b717), as it is for the head and the rail: a table, a fence and a rule say none.
+    let under_headings: Vec<&str> = said.lines().filter(|line| !line.trim_start().starts_with('#')).collect();
+    let line = crate::facts::plain_lines(&under_headings.join("\n")).next().or_else(|| crate::facts::plain_lines(said).next())?;
     // To the end of the first sentence, when it is not too short to be one.
     let mut end = line.len();
     for (at, ch) in line.char_indices() {

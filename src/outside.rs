@@ -352,7 +352,7 @@ impl Table {
             self.entries.retain(|entry| entry.key != key);
             return self.entries.len() != before;
         };
-        let message = word.message.as_deref().and_then(wire::tidy_message);
+        let message = word.message.as_deref().and_then(|text| wire::tidy_said(Some(state), text));
         let task = word.task.as_deref().and_then(wire::tidy_task);
         let step = word.activity.as_deref().and_then(wire::tidy_message);
         let agent = wire::tidy_name_of_agent(&word.agent).unwrap_or_else(|| "Agent".to_string());
