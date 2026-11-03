@@ -896,9 +896,14 @@ impl Terminal {
         if let Some(chat) = self.chat.as_mut() {
             chat.title = Some(kept.clone());
         }
-        // What a title said through the screen does (`PtyEvent::Title`): the head, the tab and the window take it.
-        self.title = crate::tabs::clean_title(&kept);
-        cx.emit(TerminalEvent::Title);
+        // What a title said through the screen does (`PtyEvent::Title`): the head, the tab and the window take it, and so it asks `takes_title` as
+        // that does (mended at the merge of r164, where `thread_titles` and `across` met): a Thread that went on with another agent keeps the title it
+        // carries, and what the new agent named its own session after the pointer (`Continue Codex handoff`, kept for that session) is not the Thread's.
+        let title = crate::tabs::clean_title(&kept);
+        if self.takes_title(title.as_deref()) {
+            self.title = title;
+            cx.emit(TerminalEvent::Title);
+        }
     }
 
     /// Whether the agent's own sign-in goes on at the screen of the pane (see `chat::Event::Login`): what the keys type

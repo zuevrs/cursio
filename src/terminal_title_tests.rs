@@ -122,3 +122,27 @@ fn a_window_that_names_no_folder_to_keep_titles_in_keeps_none(cx: &mut TestAppCo
     opens(cx, &second, "Cursor Agent", "s-1");
     assert_eq!(named(cx, &second), ("Cursor Agent".to_string(), None));
 }
+
+#[gpui_kit::test]
+fn a_thread_that_went_on_with_another_agent_keeps_its_own_title_and_not_the_one_kept_for_the_new_agents_session(cx: &mut TestAppContext) {
+    // Mended at the merge of r164 (`thread_titles` of fix175 met `across` of fix176): each was right alone, and together a trip to the agent's own
+    // screen and back, or a window that is opened again, put the name that the new agent gave its session after the pointer over the Thread's title.
+    let _titles = crate::thread_usage::use_test_dir("thread-titles-carried");
+    // The third agent named its session after the pointer, and the window wrote that down under the agent and the session.
+    let (_first_session, first) = pane(103, cx);
+    opens(cx, &first, "OpenCode", "s-3");
+    titled(cx, &first, "Continue Codex handoff");
+
+    // The same session opens in the Thread that went on with it, which carries the title that it had.
+    let (_second_session, second) = pane(104, cx);
+    cx.update(|cx| second.update(cx, |terminal, _| terminal.carries_title(Some("Arithmetic".into()))));
+    opens(cx, &second, "OpenCode", "s-3");
+    let (heading, told) = named(cx, &second);
+    assert_eq!(heading, "Arithmetic", "the Thread is called by its own title");
+    assert_eq!(told.as_deref(), Some("Continue Codex handoff"), "what the agent called its session stays the session's");
+
+    // A Thread that never went on takes what was kept, as before.
+    let (_third_session, third) = pane(105, cx);
+    opens(cx, &third, "OpenCode", "s-3");
+    assert_eq!(named(cx, &third).0, "Continue Codex handoff");
+}
