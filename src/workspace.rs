@@ -495,6 +495,9 @@ mod glass_tint_tests;
 mod sidebar_hide_tests;
 // The drawer of that list: the pointer's ear, the frame, the doors of a hand and the mark of a waiting tab (`tabs_hide`, `build124` t3).
 mod sidebar_hide;
+// The door of the `+` button: a right press on it ends with Customize view, under the other kind of new tab (`build129`, t1).
+#[cfg(all(test, feature = "offscreen"))]
+mod plus_door_tests;
 
 // The home that a window test has of its own (`t4`, b644).
 #[cfg(all(test, feature = "offscreen"))]
