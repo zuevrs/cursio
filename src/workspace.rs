@@ -138,8 +138,6 @@ mod rules_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod open_folder_tests;
 #[cfg(all(test, feature = "offscreen"))]
-mod home_isolation_tests;
-#[cfg(all(test, feature = "offscreen"))]
 mod omp_door_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_door_tests;
@@ -494,6 +492,10 @@ mod glass_tint_tests;
 mod sidebar_hide_tests;
 // The drawer of that list: the pointer's ear, the frame, the doors of a hand and the mark of a waiting tab (`tabs_hide`, `build124` t3).
 mod sidebar_hide;
+
+// The home that a window test has of its own (`t4`, b644).
+#[cfg(all(test, feature = "offscreen"))]
+mod home_isolation_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

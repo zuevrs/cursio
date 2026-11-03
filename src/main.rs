@@ -994,9 +994,6 @@ mod release_version_tests;
 mod workflow_tests;
 
 #[cfg(test)]
-mod gitignore_tests;
-
-#[cfg(test)]
 mod term_combining_tests;
 
 #[cfg(test)]
@@ -1004,6 +1001,9 @@ mod win_rules;
 
 #[cfg(test)]
 mod release_floor_tests;
+
+#[cfg(test)]
+mod gitignore_tests;
 
 #[cfg(test)]
 mod tests {
