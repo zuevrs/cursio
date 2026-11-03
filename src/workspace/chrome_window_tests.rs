@@ -456,3 +456,29 @@ fn the_palette_row_opens_customize_view_and_the_board_has_a_row_of_its_own(cx: &
     cx.run_until_parked();
     assert!(drawn(cx, handle, "customize-").contains(&"customize-button-pane-zoom".to_string()), "the row of Settings opens the list of the head's buttons");
 }
+
+// ---- Customize View from a tab -------------------------------------------------------------------------------------------------------------
+
+/// build127 t5, "a right press on a tab": the menu of a tab ends with a line under a hairline, `Customize view...`, and a press on it puts that
+/// menu away and opens Customize View where the tab's menu was, as the right press on the bar's free part does.
+#[gpui_kit::test]
+fn the_menu_of_a_tab_ends_with_customize_view_and_the_line_opens_it(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = scene(cx, 900.0, &[1], Some(&[]), Some(&[]));
+    handle
+        .update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                let tab = ws.tabs[0].id;
+                ws.open_tab_menu(tab, gpui_kit::point(gpui_kit::px(120.0), gpui_kit::px(50.0)), window, cx);
+            })
+        })
+        .expect("the window is open");
+    cx.run_until_parked();
+    let lines = spots(cx, handle, "tab-menu-");
+    let lowest = lines.iter().filter(|(name, _)| !name.starts_with("tab-menu-color")).max_by(|a, b| a.1[1].total_cmp(&b.1[1])).map(|(name, _)| name.clone());
+    assert_eq!(lowest.as_deref(), Some("tab-menu-customize"), "the line is the foot of the menu; drawn: {:?}", lines.keys().collect::<Vec<_>>());
+    click(cx, handle, "tab-menu-", "tab-menu-customize");
+    cx.run_until_parked();
+    let now = drawn(cx, handle, "");
+    assert!(!now.iter().any(|name| name.starts_with("tab-menu-")), "the menu of the tab is put away: {now:?}");
+    assert!(now.contains(&"customize-tab-buttons".to_string()), "Customize View is open in its place: {now:?}");
+}
