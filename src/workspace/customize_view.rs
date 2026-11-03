@@ -95,7 +95,7 @@ pub(super) struct Line {
     pub what: Do,
     /// `Some(true)` is a tick, `Some(false)` the empty place where a tick stands, `None` no such column.
     pub tick: Option<bool>,
-    /// The line opens a list: a `›` ends it.
+    /// The line opens a list: a chevron ends it.
     pub opens: bool,
     /// What the line says faintly after its words: how things stand now.
     pub note: Option<String>,
@@ -486,7 +486,7 @@ fn line_item(line: Line, level: Level, at: gpui_kit::Point<gpui_kit::Pixels>, th
         let look = controls::MenuLook { icon, keys: keys.clone().map(Into::into), ..Default::default() };
         let row = controls::menu_line(label.clone(), look, enabled, theme)
             .children(note.clone().map(|note| div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(note))))
-            .when(opens, |row| row.child(div().flex_none().text_color(theme.text_dim).child("\u{203a}")));
+            .when(opens, |row| row.child(glyph(assets::CHEVRON_RIGHT, controls::ICON_SMALL, theme.text_dim)));
         probe::named(row, move || name.clone()).into_any_element()
     })
     .disabled(!enabled)
