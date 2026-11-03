@@ -47,6 +47,8 @@ pub(crate) use filed::off_for_test as by_id_off_for_test;
 mod where_agents_file_it_tests;
 #[cfg(test)]
 mod thread_filed_tests;
+// Cursor Agent's Thread store as the bridge sees it (`cursor_store`): whether a Thread has said anything, and the job of bringing a session over.
+pub mod cursor_live;
 // What the last exchanges of a session said, read from the agent's own file at the moment a Thread goes back to it (build89).
 pub mod tail;
 // The window's side of going back to a session: a build with no window has no use for them.

@@ -673,6 +673,10 @@ impl Workspace {
         } else {
             None
         };
+        // Cursor Agent's two forms keep a conversation in two stores: what is needed to take it over is read from the old pane while it is
+        // there (`cursor_bridge`), and a pane that goes back to a session is held until the copy is made.
+        let bridging = self.bridging_for(id, &input, cwd.as_ref(), cx);
+        let bridge_now = bridging.as_ref().zip(session.as_deref()).and_then(|(bridging, session)| bridging.job_for(session));
         // The old one goes first: a session is not to be in two agents at once, and its children stay running under the
         // pane that takes its place.
         super::panes::forget_pane_hud(id);
@@ -693,7 +697,7 @@ impl Workspace {
                 if let Some(session) = session {
                     terminal.resumes(session);
                 }
-                if lookup.is_some() {
+                if lookup.is_some() || bridge_now.is_some() {
                     terminal.hold_for_switch_lookup();
                 }
             });
@@ -717,7 +721,9 @@ impl Workspace {
         self.focus_current(window, cx);
         self.touch(cx);
         if let Some((product, lookup_cwd, since, held)) = lookup {
-            self.lookup_switched_session(new, product, lookup_cwd, since, held, cx);
+            self.lookup_switched_session(new, product, lookup_cwd, since, held, bridging, cx);
+        } else if let (Some(bridging), Some(job)) = (bridging, bridge_now) {
+            self.bridge_switched_pane(new, bridging, job, cx);
         }
         cx.notify();
         Some(new)
@@ -733,6 +739,7 @@ impl Workspace {
         cwd: PathBuf,
         since: std::time::SystemTime,
         held: Vec<String>,
+        bridging: Option<super::cursor_bridge::Bridging>,
         cx: &mut Context<Self>,
     ) {
         let recorded = self
@@ -744,14 +751,18 @@ impl Workspace {
             .and_then(|chat| crate::asked::asker_of(product.name(), &chat));
         let dir = crate::config::data_dir();
         let folder = cwd.clone();
+        let kept = bridging.clone();
         cx.spawn(async move |this, cx| {
-            let found = cx
+            let (found, bridged) = cx
                 .background_executor()
                 .spawn(async move {
                     if let Some(asker) = &asker {
                         let _ = crate::asked::refresh_direct(&dir, &cwd, asker, crate::asked::WITHIN_SWITCH);
                     }
-                    sessions::live_of(product, None, &dir, &cwd, since, &held)
+                    let found = sessions::live_of(product, None, &dir, &cwd, since, &held);
+                    // The session that was found is brought to the store of the form that opens, once the old program has ended.
+                    let bridged = found.as_ref().zip(bridging.as_ref()).and_then(|(past, bridging)| bridging.job_for(&past.id)).map(|job| job.run());
+                    (found, bridged)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -771,6 +782,10 @@ impl Workspace {
                 {
                     back.command = command;
                     back.session = Some(id.to_string());
+                }
+                if let Some((outcome, bridging)) = bridged.zip(kept) {
+                    this.release_after_bridge(id, &outcome, &bridging, resume_input, session, cx);
+                    return;
                 }
                 pane.terminal.update(cx, |terminal, cx| {
                     terminal.finish_switch_lookup(resume_input, session, cx);

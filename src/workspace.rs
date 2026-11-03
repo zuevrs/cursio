@@ -87,6 +87,7 @@ mod ship_text;
 mod ship_write;
 mod nav_history;
 mod focus_areas;
+mod cursor_bridge;
 mod quiet_switch;
 mod kept_rows;
 #[cfg(all(test, feature = "offscreen"))]
