@@ -512,17 +512,9 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
     let top_gap = if slot.fresh { 0.0 } else { slot.gap };
     // A row that says what Command-F looks for is lit (see `find_light`), and so is the message that a search of the words took the Thread to.
     let lit = view.read_with(cx, |this, _| this.find.hit(ix).or_else(|| this.hit_light(ix))).ok().flatten().map(|hit| find_light(hit, top_gap, ix, theme));
-    // The time of a message that this window saw come (`when`): over its top edge while the pointer rests on it. What was only told again has
-    // none, and so has the first message of a Thread that went on with another agent, which is a card.
-    let moment = if (matches!(item, Item::Said(_)) && matches!(slot.shown, Shown::Plain)) || matches!(item, Item::User { queued: false, .. }) {
-        view.read_with(cx, |this, cx| this.moment_of(ix, cx)).ok().flatten()
-    } else {
-        None
-    };
-    let time_label = moment.filter(|(_, shows)| *shows).map(|(at, _)| {
-        let words = when::time_words(at, when::wall(), &crate::sessions::utc_offset);
-        when::label(ix, words, matches!(item, Item::User { .. }), top_gap, theme)
-    });
+    // A message that this window saw come (`when`) is one that may begin a new day: an answer in its plain place, and what the user said. Its time
+    // is not drawn over its top edge (`build126`, t5): the buttons under an answer and the corner of his box say it, once.
+    let stamped = (matches!(item, Item::Said(_)) && matches!(slot.shown, Shown::Plain)) || matches!(item, Item::User { queued: false, .. });
     let outer = in_column(
         div()
             .relative()
@@ -535,8 +527,7 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
             .children(head)
             .child(body)
             .children(strip)
-            .children(lit)
-            .children(time_label),
+            .children(lit),
     );
     // What the agent ends a turn with, what it asks, and what the user said come up from a little below as they clear (see `motion::arrive`;
     // a message that the agent took from the queue comes up from the line over the field as that line goes). Every other row comes whole, in the
@@ -548,10 +539,8 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
         Shown::Inside(_) => reveal_whole(come, ("chat-fold-row", ix), moving, widgets::Tempo::OPEN),
         _ => come,
     };
-    // A message that has a time is held by the place that watches where the pointer rests (`when::holding`).
-    let row = if moment.is_some() { when::holding(row, ix, 0, view) } else { row };
     // The first message of a new day has the quiet line of that day over it (`when::with_day_line`), over the New line where it has one.
-    let day = if moment.is_some() { view.read_with(cx, |this, cx| this.day_words_of(ix, cx)).ok().flatten() } else { None };
+    let day = if stamped { view.read_with(cx, |this, cx| this.day_words_of(ix, cx)).ok().flatten() } else { None };
     when::with_day_line(with_new_line(row, slot.fresh, slot.gap, inside, theme), ix, day, slot.gap, inside, theme)
 }
 

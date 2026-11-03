@@ -1001,7 +1001,7 @@ pub(super) fn said_part_row(
     _window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let Some((slot, block, open_block, hit, who, moment, motion)) = view
+    let Some((slot, block, open_block, hit, who, motion)) = view
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat()?;
             let Item::Said(text) = log.items.get(ix)? else { return None };
@@ -1016,10 +1016,8 @@ pub(super) fn said_part_row(
                 .filter(|_| cached.first_part_with(this.find.query()) == part)
                 .or_else(|| this.hit_light(ix).filter(|_| cached.first_part_with(this.hit_word()) == part));
             let who = (part == 0 && slot.head).then(|| log.author_of(ix).to_string());
-            // Every block of the answer holds its time (the pointer goes from one block to the next), and the first one shows it.
-            let moment = this.moment_of(ix, cx);
             let motion = reveal::motion_for(this.said_blocks.cut(), ix);
-            Some((slot, block, open_block, hit, who, moment, motion))
+            Some((slot, block, open_block, hit, who, motion))
         })
         .ok()
         .flatten()
@@ -1063,9 +1061,6 @@ pub(super) fn said_part_row(
         BLOCK_GAP
     };
     let lit = hit.map(|hit| find_light(hit, top_gap, ix, theme));
-    let time_label = moment.filter(|(_, shows)| part == 0 && *shows).map(|(at, _)| {
-        super::when::label(ix, super::when::time_words(at, super::when::wall(), &crate::sessions::utc_offset), false, top_gap, theme)
-    });
     let outer = in_column(
         div()
             .relative()
@@ -1077,13 +1072,11 @@ pub(super) fn said_part_row(
             .children(head)
             .child(body)
             .children(strip)
-            .children(lit)
-            .children(time_label),
+            .children(lit),
     );
     let row = outer.into_any_element();
-    let row = if moment.is_some() { super::when::holding(row, ix, part, view) } else { row };
     // The first message of a new day has the quiet line of that day over it (`when::with_day_line`), over the New line where it has one.
-    let day = if part == 0 && moment.is_some() { view.read_with(cx, |this, cx| this.day_words_of(ix, cx)).ok().flatten() } else { None };
+    let day = if part == 0 { view.read_with(cx, |this, cx| this.day_words_of(ix, cx)).ok().flatten() } else { None };
     super::when::with_day_line(with_new_line(row, fresh, slot.gap, false, theme), ix, day, slot.gap, false, theme)
 }
 

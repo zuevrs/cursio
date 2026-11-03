@@ -1,5 +1,7 @@
-//! When a message came, as this window saw it come, and the quiet time over the top edge of a message while the pointer rests on it
-//! (`t1` of `build98_g2_threads_small_hands`); the day that a Thread turns over a night (`t7`) reads the same stamps.
+//! When a message came, as this window saw it come: the line that a Thread draws over the first message of a new day (`t7` of
+//! `build98_g2_threads_small_hands`) reads these stamps. The time of a message is NOT drawn over its top edge any more (`build126`, t5:
+//! the owner asked why the time shows in several places at once while the pointer is on a message): it is said once, quietly, by the buttons
+//! under an answer (`cards::message_strip`) and by the corner of his own box (`cards::message_corner`), from their own stamps.
 //!
 //! A message carries no time of its own (`chat::Item` has none, and the agent's frames do not say it), so the only true time there is
 //! is the one at which the window SAW the message come. That is true for a message that comes while the window looks, and it is a
@@ -12,10 +14,6 @@ use super::*;
 use crate::zone;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// How long the pointer rests on a message before its time shows. Where no motion is wanted (a script, someone who asked for less) the
-/// time shows as soon as the pointer is on the message.
-pub(super) const REST: Duration = Duration::from_millis(300);
-
 /// How long after a view began nothing is stamped: what a window that attaches to a Thread that already runs is told, it is told in the
 /// first moments (the agent says the whole conversation again), and none of it came while the window looked.
 pub(super) const ATTACH: Duration = Duration::from_millis(1500);
@@ -27,13 +25,6 @@ const BURST: usize = 2;
 /// How many places before the end of the items a look goes back to: a message that waited for its turn is taken in its place, which is
 /// among the last of the items (`Event::Started`), and is a message from then on.
 const WAITING_SLACK: usize = 64;
-
-/// How long the pointer may be off a message before its label goes: a long answer is a row for each of its blocks and the pointer goes from
-/// one row to the next, which is two events (it left one, it came onto the other) in no fixed order, and the time must not blink for it.
-const LEAVE: Duration = Duration::from_millis(90);
-
-/// How high the label is: a line of `THREAD_META`, which stands in the room above the message.
-pub(super) const LABEL_H: f32 = 14.0;
 
 /// The wall clock that the time of a message and the line between two days are read at: the system's, and, in an offscreen build or a test,
 /// moved on by what the virtual clock was moved by (`tick` of a script, `advance_clock`), so that a night can pass in a script. Where nothing
@@ -96,16 +87,6 @@ fn date_words(day: i64, today: i64) -> String {
     let (year, month, date) = zone::civil_from_days(day);
     let month = MONTHS[usize::try_from(month.clamp(1, 12) - 1).unwrap_or(0)];
     if year == zone::civil_from_days(today).0 { format!("{month} {date}") } else { format!("{month} {date}, {year}") }
-}
-
-/// The time of a message as the label says it: `14:07` for a message of today, `Oct 28, 14:07` for one of another day (`Oct 28, 2025, 14:07`
-/// of another year).
-pub(super) fn time_words(at: SystemTime, now: SystemTime, offset_of: &dyn Fn(SystemTime) -> i64) -> String {
-    let local = local_secs(at, offset_of);
-    let (day, today) = (local.div_euclid(zone::DAY), day_of(now, offset_of));
-    let clock = local.rem_euclid(zone::DAY);
-    let clock = format!("{:02}:{:02}", clock / 3600, clock % 3600 / 60);
-    if day == today { clock } else { format!("{}, {clock}", date_words(day, today)) }
 }
 
 /// What the line between two days says: `Today`, `Yesterday`, or the date.
@@ -198,159 +179,17 @@ impl Whens {
     }
 }
 
-/// What the pointer does over the messages: which one it is on, since when, when it left it, and the task that makes the label come after
-/// `REST` and the one that makes it go after `LEAVE`.
-#[derive(Default)]
-pub(super) struct Rest {
-    over: Option<usize>,
-    /// Which block of `over` the pointer is on (a long answer is a row for each of its blocks; a message that is one row is its block 0).
-    part: usize,
-    since: Option<Instant>,
-    /// When the pointer left `over`: the label stays for `LEAVE` more, so that the pointer can go on to the next block of the same message
-    /// (a long answer is a row for each of its blocks) without the time blinking.
-    left: Option<Instant>,
-    _wake: Option<gpui_kit::Task<()>>,
-}
-
-/// What a Thread keeps of the time of its messages (a field of the view, at the end of its list).
+/// What a Thread keeps of the time of its messages (a field of the view, at the end of its list). It had the place of the pointer's rest as
+/// well, for the label that stood over a message (`build126`, t5: the time is said once, by the strip under an answer and the corner of his
+/// box), and that is gone.
 pub(super) struct Moments {
     pub(super) whens: Whens,
-    pub(super) rest: Rest,
 }
 
 impl Moments {
     pub(super) fn begin(len: usize) -> Self {
-        Moments { whens: Whens::begin(len, widgets::now()), rest: Rest::default() }
+        Moments { whens: Whens::begin(len, widgets::now()) }
     }
-}
-
-impl ChatView {
-    /// The time at which the message at `ix` came, if this window saw it come.
-    pub(super) fn when_of(&self, ix: usize, items: &[Item]) -> Option<SystemTime> {
-        self.moments.whens.of(ix, items)
-    }
-
-    /// What a row of the message at `ix` knows of its time: when it came, if this window saw it, and whether its label shows now. None for the
-    /// first message of a Thread that went on with another agent, which is a card.
-    pub(super) fn moment_of(&self, ix: usize, cx: &App) -> Option<(SystemTime, bool)> {
-        let log = self.terminal.read(cx).chat()?;
-        let at = self.when_of(ix, &log.items).filter(|_| carried::facts_of(&log.items, ix).is_none())?;
-        Some((at, self.time_shows(ix)))
-    }
-
-    /// The pointer came onto the block `part` of the message at `ix`, or left it. The label comes once the pointer has rested there (at once
-    /// where no motion is wanted), and goes `LEAVE` after the pointer left (at once where no motion is wanted). The two blocks of a message
-    /// between which the pointer goes are told in no fixed order, and the label stays through either: a word that a block was left is no news
-    /// once the pointer is on another block of the same message.
-    pub(super) fn message_over(&mut self, ix: usize, part: usize, over: bool, cx: &mut Context<Self>) {
-        let (now, moves) = (widgets::now(), widgets::moves());
-        let rest = &mut self.moments.rest;
-        if !over {
-            if rest.over != Some(ix) || rest.part != part || rest.left.is_some() {
-                return;
-            }
-            if !moves {
-                *rest = Rest::default();
-                cx.notify();
-                return;
-            }
-            rest.left = Some(now);
-            rest._wake = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(LEAVE).await;
-                this.update(cx, |_, cx| cx.notify()).ok();
-            }));
-            return;
-        }
-        // The pointer came onto another block of the message that it is on, before the block that it left was told so: that block is the one now.
-        if rest.over == Some(ix) && rest.left.is_none() {
-            rest.part = part;
-            return;
-        }
-        // The pointer is back on the message that it was on a moment ago (the next block of it): the label that shows goes on showing.
-        if rest.over == Some(ix) && rest.left.is_some_and(|left| now.saturating_duration_since(left) < LEAVE) {
-            (rest.left, rest.part) = (None, part);
-            return;
-        }
-        if rest.over != Some(ix) || rest.left.is_some() {
-            *rest = Rest { over: Some(ix), part, ..Rest::default() };
-            self.message_rests(cx);
-        }
-    }
-
-    /// The pointer moved on the message at `ix`: it has not rested yet, and the label that has not come waits for `REST` from now.
-    pub(super) fn message_moved(&mut self, ix: usize, cx: &mut Context<Self>) {
-        if self.moments.rest.over == Some(ix) && !self.time_shows(ix) {
-            self.message_rests(cx);
-        }
-    }
-
-    /// Starts to wait for the pointer to rest on the message that it is on.
-    fn message_rests(&mut self, cx: &mut Context<Self>) {
-        let rest = &mut self.moments.rest;
-        rest.since = Some(widgets::now());
-        rest._wake = None;
-        if widgets::moves() {
-            rest._wake = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(REST).await;
-                this.update(cx, |_, cx| cx.notify()).ok();
-            }));
-        }
-        cx.notify();
-    }
-
-    /// Whether the label of the message at `ix` shows now: the pointer is on it (or left it less than `LEAVE` ago) and has rested for `REST`, or
-    /// no motion is wanted.
-    pub(super) fn time_shows(&self, ix: usize) -> bool {
-        let rest = &self.moments.rest;
-        if rest.over != Some(ix) {
-            return false;
-        }
-        let now = widgets::now();
-        if rest.left.is_some_and(|left| now.saturating_duration_since(left) >= LEAVE) {
-            return false;
-        }
-        !widgets::moves() || rest.since.is_some_and(|since| now.saturating_duration_since(since) >= REST)
-    }
-}
-
-/// The label itself: the time in the quiet words of the Thread, in the room over the top edge of the message (`top` is where the message
-/// begins in its row), at its right edge for what the user said and at its left for what the agent said. It is a thing of its own beside
-/// the words and holds no part of them, so that a selection, a find and the copy of a message never take it.
-pub(super) fn label(ix: usize, words: String, right: bool, top: f32, theme: Theme) -> AnyElement {
-    named(
-        div()
-            .absolute()
-            .top(px(top - LABEL_H))
-            .when(right, |this| this.right(px(0.0)))
-            .when(!right, |this| this.left(px(0.0)))
-            .h(px(LABEL_H))
-            .flex()
-            .items_center()
-            .whitespace_nowrap()
-            .text_size(px(THREAD_META))
-            .text_color(dim(theme))
-            .child(SharedString::from(words)),
-        move || format!("chat-time-{ix}"),
-    )
-    .into_any_element()
-}
-
-/// The row of a message that has a time, held by the place where the pointer's rest is watched: the whole width of the column is the message,
-/// as it is for the buttons under it. A long answer is a row for each block (`part`), and every one of them holds the message `ix`.
-pub(super) fn holding(row: AnyElement, ix: usize, part: usize, view: &WeakEntity<ChatView>) -> AnyElement {
-    let (over, moved) = (view.clone(), view.clone());
-    div()
-        .id(("chat-when", ix * 1000 + part))
-        .w_full()
-        .on_hover(move |hovered: &bool, _, cx| {
-            let hovered = *hovered;
-            over.update(cx, |this, cx| this.message_over(ix, part, hovered, cx)).ok();
-        })
-        .on_mouse_move(move |_, _, cx| {
-            moved.update(cx, |this, cx| this.message_moved(ix, cx)).ok();
-        })
-        .child(row)
-        .into_any_element()
 }
 
 /// What the line between two days is made of: the word in the dim ink of the Thread's quiet words, and a hairline of the same at a third of
