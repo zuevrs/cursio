@@ -1,16 +1,32 @@
 use super::*;
 
-/// What a tool took, as the window saw it: from when it was seen at work to when it was seen done. A tool that was never seen at work
-/// (a conversation that was taken up again) has none, and nothing is said of its time.
+/// What a tool took, as the window saw it: from when it was seen at work to when it was seen done, less the time that a person took to say yes
+/// to it. A tool that was never seen at work (a conversation that was taken up again) has none, and nothing is said of its time.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Took {
     /// What tool it was told of, so that a conversation that begins again does not lend its times to the one that follows.
     pub(super) id: u64,
     pub(super) began: Instant,
     pub(super) took: Option<Duration>,
+    /// How long the agent waited for the person's yes to this call, of the times that it asked and was answered: the tool was not at work in
+    /// them, and a row that said `30s` for a command that ran for one second said what the person's coffee took (b719).
+    pub(super) waited: Duration,
+    /// Since when the call is asked and not yet answered, while it is.
+    pub(super) asking: Option<Instant>,
 }
 
 impl Took {
+    /// A tool that is seen at work from `began`, and is asked about when `asked`.
+    pub(super) fn begun(id: u64, began: Instant, asked: bool) -> Took {
+        Took { id, began, took: None, waited: Duration::ZERO, asking: asked.then_some(began) }
+    }
+
+    /// How long it was at work by `now`: the time since it began, less the waits for a yes (the one that is going on too).
+    pub(super) fn at_work(&self, now: Instant) -> Duration {
+        let open = self.asking.map_or(Duration::ZERO, |since| now.saturating_duration_since(since));
+        now.saturating_duration_since(self.began).saturating_sub(self.waited + open)
+    }
+
     /// How long it has been at work, or was.
     pub(super) fn how_long(&self) -> Duration {
         #[cfg(feature = "offscreen")]
@@ -18,7 +34,7 @@ impl Took {
             // A golden picture is the same every time: every tool in it took as long as `Dur::SLOW`.
             return widgets::Dur::SLOW;
         }
-        self.took.unwrap_or_else(|| self.began.elapsed())
+        self.took.unwrap_or_else(|| self.at_work(Instant::now()))
     }
 }
 
@@ -28,8 +44,40 @@ pub(super) fn note_times(took: &mut HashMap<usize, Took>, items: &[Item]) {
 }
 
 pub(super) fn note_times_from(took: &mut HashMap<usize, Took>, items: &[Item], from: usize) {
+    note_times_at(took, items, from, Instant::now());
+}
+
+/// The places of the calls that wait for a person's yes: the ones whose permission is asked and not answered.
+fn asked_calls(items: &[Item]) -> Vec<usize> {
+    // The agent that is waited for has nothing more to say, so an ask that is open is near the end: a Thread with none is not read through
+    // for it twice (the pairing is made only where there is one).
+    let open_here = items.iter().rev().take_while(|item| !matches!(item, Item::User { .. })).any(|item| matches!(item, Item::Ask(ask) if ask.answer.is_none()));
+    if !open_here {
+        return Vec::new();
+    }
+    let pairs = super::govern::PermissionPairs::of(items);
+    let open = |ask: usize| matches!(items.get(ask), Some(Item::Ask(ask)) if ask.answer.is_none());
+    (0..items.len())
+        .filter(|&at| matches!(&items[at], Item::Tool(tool) if tool.state == ToolState::Running) && pairs.ask_for_tool(at).is_some_and(open))
+        .collect()
+}
+
+/// `note_times_from` at a time that is given, so that a test of the clock need not wait for it.
+pub(super) fn note_times_at(took: &mut HashMap<usize, Took>, items: &[Item], from: usize, now: Instant) {
     let count = items.len();
     let start = from.min(count);
+    let asked = asked_calls(items);
+    // The calls that are seen at work already: a yes that is waited for opens a wait, and the answer to it closes it.
+    for (at, seen) in took.iter_mut().filter(|(_, seen)| seen.took.is_none()) {
+        match (seen.asking, asked.contains(at)) {
+            (None, true) => seen.asking = Some(now),
+            (Some(since), false) => {
+                seen.waited += now.saturating_duration_since(since);
+                seen.asking = None;
+            }
+            _ => {}
+        }
+    }
     for (offset, item) in items[start..].iter().enumerate() {
         let at = start + offset;
         let (id, running) = match item {
@@ -48,11 +96,11 @@ pub(super) fn note_times_from(took: &mut HashMap<usize, Took>, items: &[Item], f
         match took.get_mut(&at).filter(|seen| seen.id == id) {
             Some(seen) => {
                 if !running && seen.took.is_none() {
-                    seen.took = Some(seen.began.elapsed());
+                    seen.took = Some(seen.at_work(now));
                 }
             }
             None if running => {
-                took.insert(at, Took { id, began: Instant::now(), took: None });
+                took.insert(at, Took::begun(id, now, asked.contains(&at)));
             }
             None => {
                 took.remove(&at);

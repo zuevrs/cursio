@@ -661,9 +661,10 @@ impl ChatView {
         if !self.took.is_empty() || log.working.is_some() {
             note_times_from(&mut self.took, &log.items, stamp_from);
             if log.working.is_none() {
+                let now = std::time::Instant::now();
                 for seen in self.took.values_mut() {
                     if seen.took.is_none() {
-                        seen.took = Some(seen.began.elapsed());
+                        seen.took = Some(seen.at_work(now));
                     }
                 }
             }
