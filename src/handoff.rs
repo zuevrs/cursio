@@ -761,6 +761,36 @@ pub fn split_pointer(text: &str) -> Option<(&str, &str)> {
     (!words.trim().is_empty()).then_some((pointer, words))
 }
 
+/// The fewest letters of a title that can be taken for a cut of a pointer: a shorter one says too little to be told from any other text.
+pub const CUT_LEAST: usize = 16;
+
+/// The most letters of a title, and of the beginning of a message, that are looked at for a cut: a title is a line, and a brief that a pointer carries
+/// inline is not read for it.
+const CUT_LOOKED_AT: usize = 4096;
+
+/// Whether `title` is a CUT of the pointer in one of `messages` (`b715`): what an agent that names its session after its first message makes of a first
+/// message that is the pointer of a switch, its first letters and an ellipsis (`You are continuing work that was started in omp, in /Users/zuevrs. Read the
+/// h...`), whether the pointer went alone or with the person's first words after it. There is ONE reading of what a pointer is, `carried_from`: only a
+/// message that it reads, the lead and the place and the form that names the brief, counts, and so only among the messages that this Thread's own switch made.
+/// A message of the person's that merely begins with the same words is none of them, and a title that is a cut of it is a title. The words are compared
+/// with each run of spaces and line breaks made one space (an agent that names a session makes one line of it), a cut of fewer than `CUT_LEAST` letters is
+/// not looked at, and no text makes it panic.
+pub fn is_cut_of_a_pointer<'a>(title: &str, messages: impl IntoIterator<Item = &'a str>) -> bool {
+    let cut = squashed(title.trim().trim_end_matches(['\u{2026}', '.']));
+    if !(CUT_LEAST..=CUT_LOOKED_AT).contains(&cut.chars().count()) {
+        return false;
+    }
+    messages
+        .into_iter()
+        .filter(|text| carried_from(text).is_some())
+        .any(|text| squashed(&text.chars().take(CUT_LOOKED_AT * 2).collect::<String>()).starts_with(&cut))
+}
+
+/// The words of `text` with each run of spaces and line breaks made one space, and none at either end.
+fn squashed(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// A word as a shell takes it: as it is when it is plain, else in single quotes.
 pub fn shell_word(word: &str) -> String {
     let plain = |ch: char| ch.is_ascii_alphanumeric() || "_@%+=:,./-".contains(ch);
@@ -1667,6 +1697,9 @@ mod earlier_thread_tests;
 
 #[cfg(test)]
 mod quiet_pointer_tests;
+
+#[cfg(test)]
+mod pointer_cut_tests;
 
 #[cfg(test)]
 mod own_screen_line_tests;

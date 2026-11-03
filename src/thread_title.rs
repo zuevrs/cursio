@@ -75,7 +75,8 @@ pub fn is_naming(said: &str, asked: &str, known: &[&str]) -> bool {
 /// Whether a title is what an agent names its session after the pointer message alone: the pointer says `You are continuing work that was started in
 /// Claude Code` and points to a handoff file, and Codex (and others) name the session `Continue Claude Code handoff` (c58_04). It is the words of the
 /// pointer made into a title, never the Thread's work; a Thread that went on and has no title of its own does not take it (`Terminal::takes_title`).
-/// It begins with a word of going on and speaks of a handoff: a title that does only one of them is a title.
+/// It begins with a word of going on and speaks of a handoff: a title that does only one of them is a title. A title that is only the first letters of
+/// the pointer's own message is no title either, and is told by the messages of the Thread (`handoff::is_cut_of_a_pointer`, `Terminal::takes_title`).
 pub fn of_a_pointer(title: &str) -> bool {
     let low = title.trim().to_lowercase();
     let going_on = ["continue", "continuing", "resume", "resuming", "pick up", "picking up", "carry on", "carrying on"];

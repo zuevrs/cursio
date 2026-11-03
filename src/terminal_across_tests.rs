@@ -453,3 +453,7 @@ fn the_pointer_that_waits_goes_to_a_field_that_is_made_again_once_and_is_gone_wh
     assert_eq!(the_pointer_goes_to_the_field(cx, &again), None);
     assert!(crate::chat_kept::load("t7-beta-a").is_some_and(|kept| kept.pointer.is_none()), "the file no longer says that the words wait");
 }
+
+/// A cut of the pointer that an agent names its session after is no title (`fix181_agents_by_hand`, t3).
+#[path = "terminal_across_tests/pointer_title_tests.rs"]
+mod pointer_title_tests;

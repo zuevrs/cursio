@@ -55,6 +55,14 @@ impl Across {
     }
 }
 
+/// The words of a message of the person's side of the conversation (what the person said, and the pointer, which is said as theirs).
+fn user_text(item: &Item) -> Option<&str> {
+    match item {
+        Item::User { text, .. } => Some(text.as_str()),
+        _ => None,
+    }
+}
+
 impl Terminal {
     // ---- t1: one title ------------------------------------------------------------------------------------------------------------
 
@@ -88,12 +96,23 @@ impl Terminal {
         let Some(said) = said else {
             return true;
         };
-        if !self.person_spoke_here() || crate::thread_title::of_a_pointer(said) {
+        if !self.person_spoke_here() || crate::thread_title::of_a_pointer(said) || self.cuts_the_pointer(said) {
             return false;
         }
         self.across.title = Title::Kept(said.to_string());
         self.save_above();
         true
+    }
+
+    /// Whether `title` is a cut of a pointer that a switch of this Thread made (`handoff::is_cut_of_a_pointer`, b715): an agent that names a session after
+    /// its first message takes the first letters of it, and the first message of a Thread that went on is the pointer, alone or with the person's first
+    /// words after it. The pointers are the messages that `handoff::carried_from` reads as one among the rows above the session, the words that wait for
+    /// the person's first message and the Thread's own messages; a message of the person's that merely begins with the same words is none of them.
+    pub(super) fn cuts_the_pointer(&self, title: &str) -> bool {
+        let said = self.chat().into_iter().flat_map(|log| log.items.iter());
+        let items = self.across.above.iter().map(|(item, _)| item).chain(said);
+        let waiting = self.across.pointer.as_deref().and_then(handoff::pointer_of_prelude);
+        handoff::is_cut_of_a_pointer(title, items.filter_map(user_text).chain(waiting))
     }
 
     /// The person said something of their own in this Thread since the switch: a message that is not the pointer.
@@ -251,8 +270,12 @@ impl Terminal {
         self.across.switched = true;
         self.across.filed = Some(session.to_string());
         if let Some(title) = kept.title {
-            self.title = Some(title.clone());
-            self.across.title = Title::Kept(title);
+            // A title that an older Cursio filed and that is only a cut of the pointer is no title (b715): the Thread is called by its agent again.
+            let pointers = kept.rows.iter().filter_map(|(item, _)| user_text(item)).chain(kept.pointer.as_deref().and_then(handoff::pointer_of_prelude));
+            if !handoff::is_cut_of_a_pointer(&title, pointers) {
+                self.title = Some(title.clone());
+                self.across.title = Title::Kept(title);
+            }
         }
         self.across.pointer = kept.pointer;
         // The field of this pane is a new one: it has not been given the words yet (`pointer_for_a_new_field`).
