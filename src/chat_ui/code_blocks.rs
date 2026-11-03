@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::component::text::TextViewMotion;
 
 /// How much more light the lighter of two colours has than the darker, as the web counts contrast: 1 for none, 21 for black on
 /// white. What is written in `ink` is laid over `ground` first when it lets some through.
@@ -911,17 +912,18 @@ pub(super) fn shared_block_view(
     mono: &SharedString,
     view: &WeakEntity<ChatView>,
     cx: &App,
+    motion: Option<&TextViewMotion>,
 ) -> AnyElement {
     let id = part_id(ix, at);
     match block {
-        SharedBlock::Prose(words) => prose_view_shared(("said", id), words.clone(), theme, view),
+        SharedBlock::Prose(words) => prose_view_moving(("said", id), words.clone(), theme, view, motion),
         SharedBlock::Heading(level, words) => div()
             .w_full()
             .when(at > 0, |this| this.mt(px(S2)))
             .text_size(px(heading_size(*level)))
             .font_weight(FontWeight::SEMIBOLD)
             .line_height(relative(1.3))
-            .child(prose_view_shared(("said-head", id), words.clone(), theme, view))
+            .child(prose_view_moving(("said-head", id), words.clone(), theme, view, motion))
             .into_any_element(),
         SharedBlock::Quote(words) => div()
             .w_full()
@@ -929,9 +931,9 @@ pub(super) fn shared_block_view(
             .border_l_2()
             .border_color(mix(pane(theme), theme.text, 0.3))
             .text_color(dim(theme))
-            .child(prose_view_shared(("said-quote", id), words.clone(), theme, view))
+            .child(prose_view_moving(("said-quote", id), words.clone(), theme, view, motion))
             .into_any_element(),
-        SharedBlock::List(bullets) => shared_list_view(bullets, id, theme, view),
+        SharedBlock::List(bullets) => shared_list_view(bullets, id, theme, view, motion),
         SharedBlock::Code { lang, code } => match visual::Visual::of_fence(lang) {
             Some(kind) => visual::card(kind, lang, code, id, open_block, theme, mono, view, cx),
             None => code_view(lang, code, id, theme, mono, view, cx),
@@ -943,9 +945,12 @@ pub(super) fn shared_block_view(
 /// (see `footer_row`); a block of code has a way to copy itself, and a block of a diagram, a picture or a table is a card with the
 /// drawing of it (see `visual`). `writing` is the agent still saying it: a block that is not closed yet is shown as its source.
 pub(super) fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
-    let cached = view
-        .read_with(cx, |this, _| ensure_said(&this.said_blocks, ix, text))
-        .ok();
+    // The motion that the views of this row are given: the library fades the words that an update adds, and only the answer that is paced has them (`reveal::fade`).
+    let (cached, motion) = view
+        .read_with(cx, |this, _| (ensure_said(&this.said_blocks, ix, text), reveal::motion_for(this.said_blocks.cut(), ix)))
+        .ok()
+        .unzip();
+    let motion = motion.flatten();
     let (parts, ends_open): (Arc<[SharedBlock]>, bool) = match cached {
         Some(c) => (c.blocks, c.ends_open),
         None => (
@@ -971,12 +976,15 @@ pub(super) fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono:
             cx.stop_propagation();
             on_menu.update(cx, |this, cx| this.open_msg_menu(ix, event.position, window, cx)).ok();
         })
-        .children((0..parts.len()).map(|at| shared_block_view(&parts[at], ix, at, open_at == Some(at), theme, mono, view, cx)));
+        .children((0..parts.len()).map(|at| shared_block_view(&parts[at], ix, at, open_at == Some(at), theme, mono, view, cx, motion.as_ref())));
     let body = match view.read_with(cx, |this, cx| this.stop_handle(&format!("msg-row-{ix}"), cx)).ok() {
         Some(stop) => crate::controls::key_stop(body, &stop, format!("msg-row-{ix}"), &theme),
         None => body,
     };
-    named(named(body, move || format!("msg-row-{ix}")), move || format!("chat-said-{ix}")).into_any_element()
+    let row = named(named(body, move || format!("msg-row-{ix}")), move || format!("chat-said-{ix}"));
+    // A scripted run and a test know that the words of this row were given the fade by this name (nothing in a build for people).
+    let row = if motion.is_some() { named(row, move || reveal::fade_mark(ix)) } else { row };
+    row.into_any_element()
 }
 
 /// One block of a long answer of the agent (`parts_len > 1`), as its own row of the virtual list: the first block carries the room and
@@ -993,7 +1001,7 @@ pub(super) fn said_part_row(
     _window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let Some((slot, block, open_block, hit, who, moment)) = view
+    let Some((slot, block, open_block, hit, who, moment, motion)) = view
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat()?;
             let Item::Said(text) = log.items.get(ix)? else { return None };
@@ -1010,7 +1018,8 @@ pub(super) fn said_part_row(
             let who = (part == 0 && slot.head).then(|| log.author_of(ix).to_string());
             // Every block of the answer holds its time (the pointer goes from one block to the next), and the first one shows it.
             let moment = this.moment_of(ix, cx);
-            Some((slot, block, open_block, hit, who, moment))
+            let motion = reveal::motion_for(this.said_blocks.cut(), ix);
+            Some((slot, block, open_block, hit, who, moment, motion))
         })
         .ok()
         .flatten()
@@ -1031,7 +1040,8 @@ pub(super) fn said_part_row(
             cx.stop_propagation();
             on_menu.update(cx, |this, cx| this.open_msg_menu(ix, event.position, window, cx)).ok();
         })
-        .child(shared_block_view(&block, ix, part, open_block, theme, mono, view, cx));
+        .child(shared_block_view(&block, ix, part, open_block, theme, mono, view, cx, motion.as_ref()));
+    let one = if motion.is_some() { named(one, move || reveal::fade_mark(ix)) } else { one };
     let body = if part == 0 {
         let one = match view.read_with(cx, |this, cx| this.stop_handle(&format!("msg-row-{ix}"), cx)).ok() {
             Some(stop) => crate::controls::key_stop(one, &stop, format!("msg-row-{ix}"), &theme),
@@ -1085,11 +1095,21 @@ pub(super) fn prose_view_shared(id: (&'static str, usize), words: SharedString, 
 /// The same, in the colour `ink` when there is one (the library sets the words of a view that has a style of its own in the text colour of
 /// the theme, whatever colour the box round it has: a quiet or a red line needs the colour on the view).
 pub(super) fn prose_view_inked(id: (&'static str, usize), words: SharedString, theme: Theme, ink: Option<gpui_kit::Hsla>, door: &WeakEntity<ChatView>) -> AnyElement {
+    prose_view_with(id, words, theme, ink, None, door)
+}
+
+/// The same, for the words of the answer: when `motion` is one, the library fades in the words that an update adds to them (`reveal::fade`).
+pub(super) fn prose_view_moving(id: (&'static str, usize), words: SharedString, theme: Theme, door: &WeakEntity<ChatView>, motion: Option<&TextViewMotion>) -> AnyElement {
+    prose_view_with(id, words, theme, None, motion, door)
+}
+
+fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme, ink: Option<gpui_kit::Hsla>, motion: Option<&TextViewMotion>, door: &WeakEntity<ChatView>) -> AnyElement {
     let ix = id.1;
     let door = door.clone();
-    let build = move |id: gpui_kit::ElementId, words: SharedString| {
+    let motion = motion.cloned();
+    let build = move |view_id: gpui_kit::ElementId, words: SharedString| {
         let door = door.clone();
-        TextView::markdown(id, words)
+        let view = TextView::markdown(view_id, words)
             .style(prose_style(theme))
             .when_some(ink, |view, ink| view.text_color(ink))
             // The pictures it draws itself, and the chips of the links that GitHub has answered for (`issue_chip`).
@@ -1103,7 +1123,8 @@ pub(super) fn prose_view_inked(id: (&'static str, usize), words: SharedString, t
                 let mut hasher = DefaultHasher::new();
                 code.hash(&mut hasher);
                 Clipboard::new(SharedString::from(format!("copy-code-{ix}-{:x}", hasher.finish()))).value(code).tooltip("Copy the code")
-            })
+            });
+        reveal::given_to(view, id, motion.as_ref())
     };
     if words.len() <= MOST_PIECE {
         return build(id.into(), soft_breaks::shared(angles::shared(words))).into_any_element();
@@ -1137,7 +1158,7 @@ pub(crate) fn in_pieces(id: (&'static str, usize), words: &str, view: impl Fn(gp
 }
 
 /// A list: each item stands in from the text by its depth, its marker is quiet, and the items are a little apart.
-pub(super) fn shared_list_view(bullets: &[SharedBullet], id: usize, theme: Theme, door: &WeakEntity<ChatView>) -> AnyElement {
+pub(super) fn shared_list_view(bullets: &[SharedBullet], id: usize, theme: Theme, door: &WeakEntity<ChatView>, motion: Option<&TextViewMotion>) -> AnyElement {
     div()
         .w_full()
         .flex()
@@ -1151,7 +1172,7 @@ pub(super) fn shared_list_view(bullets: &[SharedBullet], id: usize, theme: Theme
                 .pl(px(S2 + bullet.depth as f32 * S4))
                 // The box of a task is read as a word of the item, in the colour of its words, and the other markers are quiet.
                 .child(div().min_w(px(S4)).flex_none().text_color(if is_task_box(&bullet.marker) { theme.text } else { theme.text_faint }).child(bullet.marker.clone()))
-                .child(div().flex_1().min_w_0().child(prose_view_shared(("said-item", item_id(id, at)), bullet.text.clone(), theme, door)))
+                .child(div().flex_1().min_w_0().child(prose_view_moving(("said-item", item_id(id, at)), bullet.text.clone(), theme, door, motion)))
         }))
         .into_any_element()
 }
