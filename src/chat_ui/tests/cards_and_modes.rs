@@ -324,9 +324,9 @@ use super::*;
     #[test]
     fn a_tool_that_was_seen_to_end_keeps_the_time_it_took_and_one_at_work_goes_on_counting() {
         let began = Instant::now().checked_sub(Duration::from_secs(10)).expect("up for more than ten seconds");
-        let ended = Took { id: 1, began, took: Some(Duration::from_secs(4)) };
+        let ended = Took { took: Some(Duration::from_secs(4)), ..Took::begun(1, began, false) };
         assert_eq!(ended.how_long(), Duration::from_secs(4));
-        let at_work = Took { id: 1, began, took: None };
+        let at_work = Took::begun(1, began, false);
         assert!(at_work.how_long() >= Duration::from_secs(10), "{:?}", at_work.how_long());
     }
 

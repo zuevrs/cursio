@@ -78,7 +78,7 @@ fn drawn_open(window: &mut Window, cx: &mut App, terminal: &Entity<Terminal>, vi
         view.folds.insert(1, true);
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         "command".to_string().hash(&mut hasher);
-        view.took.insert(command, rows::Took { id: hasher.finish(), began: std::time::Instant::now(), took: Some(std::time::Duration::from_secs(3)) });
+        view.took.insert(command, rows::Took { took: Some(std::time::Duration::from_secs(3)), ..rows::Took::begun(hasher.finish(), std::time::Instant::now(), false) });
         cx.notify();
     });
     drawn_at(window, cx, width);
