@@ -52,6 +52,7 @@ pub(super) const NOT_HEARD: &[(&str, &str)] = &[
     ("MoveTabUp", "there is no tab to move"),
     ("MoveTabDown", "there is no tab to move"),
     ("ToggleTabLayout", "no strip and no list of tabs is drawn in this window"),
+    ("CustomizeView", "the buttons it dresses are the bar's and a pane's head, and this window has neither"),
     ("OpenTabs", "its list is the open tabs, and none is open: an empty box that could not say so without a new word"),
     ("FocusNextPane", "there is no pane to go to"),
     ("FocusPreviousPane", "there is no pane to go to"),

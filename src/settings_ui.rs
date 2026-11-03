@@ -125,6 +125,9 @@ pub enum SettingsEvent {
     PickForProject { folder: String, pick: Pick },
     /// A project's own setting is to go back to the general one (`Reset to general`): the key is taken out of the project's table.
     ResetForProject { folder: String, key: config::project::Key },
+    /// The list of the buttons of the top bar, or of a pane's head, is asked for in the window, and the settings put away to let it be seen
+    /// (the row `Buttons` of Appearance, `build127_calm_chrome_rex_model`).
+    CustomizeButtons(crate::chrome_buttons::Place),
 }
 
 impl EventEmitter<SettingsEvent> for SettingsView {}
@@ -3530,6 +3533,7 @@ impl SettingsView {
                     None,
                 ),
                 ("Interface style", String::new(), terminal_page::INTERFACE_STYLE_WORDS, None),
+                ("Buttons", terminal_page::BUTTONS_ABOUT.to_string(), terminal_page::BUTTONS_WORDS, None),
                 (
                     "Import from another terminal",
                     String::new(),

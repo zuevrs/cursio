@@ -56,6 +56,32 @@ pub(super) struct HeaderChips {
     pub find: bool,
     /// The Thread's agent was let go of while it was quiet (`asleep.rs`): the head has the quiet chip that says so and wakes it.
     pub asleep: bool,
+    /// The buttons the person hid (`chrome_buttons`): the head counts no room for them.
+    pub hidden: PaneHide,
+}
+
+/// What the person hid of the head's own buttons, as the width arithmetic and the drawing ask it (`chrome_buttons::Hidden` is what the file
+/// says; the buttons of plugins are told apart by their own names and are not here). The mark, the name, the folder, the switch and the
+/// close button cannot be hidden.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct PaneHide {
+    pub find: bool,
+    pub zoom: bool,
+    pub split_right: bool,
+    pub split_down: bool,
+    pub float: bool,
+}
+
+impl PaneHide {
+    pub(super) fn of(hidden: &crate::chrome_buttons::Hidden) -> PaneHide {
+        PaneHide {
+            find: hidden.has("chat-find-open"),
+            zoom: hidden.has("pane-zoom"),
+            split_right: hidden.has("pane-split-right"),
+            split_down: hidden.has("pane-split-down"),
+            float: hidden.has("pane-float"),
+        }
+    }
 }
 
 /// What the buttons of a pane's head do when the head is narrow: all of them are in it, or only the `...` and the close button. The close
@@ -290,7 +316,53 @@ pub(super) struct QuietWords {
 /// without the marks of Markdown the answer was written with (`# Heading one` is `Heading one`). An answer with no words says nothing.
 fn head_sentence(message: &str) -> Option<String> {
     let line = crate::facts::plain_line(&crate::activity::said_words(message));
-    (!line.is_empty()).then_some(line)
+    if line.is_empty() {
+        return None;
+    }
+    // The calm head carries a short title and no sentence (`short_title`); a window that a script drives has the whole line, as it had.
+    if crate::chrome_buttons::calm_window() { short_title(&line) } else { Some(line) }
+}
+
+/// The most letters of the title that the calm head shows after the folder.
+const TITLE_LETTERS: usize = 36;
+
+/// What the calm head keeps of the agent's last line: the first clause of it, and not more than `TITLE_LETTERS` letters, cut at a word with
+/// an ellipsis. A line that ends in a colon announces something that is not there (`Let me look at these files:`) and says nothing, so the
+/// head has none. A clause ends at a comma, a semicolon, a colon, a full stop, a question or an exclamation mark that is followed by a
+/// space, at a dash with a space on each side, and at a new line; a mark inside a word (`v1.2.3`, `src/a.rs`) ends nothing.
+fn short_title(line: &str) -> Option<String> {
+    let line = line.trim();
+    if line.is_empty() || line.ends_with(':') || line.ends_with('\u{ff1a}') {
+        return None;
+    }
+    let chars: Vec<(usize, char)> = line.char_indices().collect();
+    let mut end = line.len();
+    for (n, (at, ch)) in chars.iter().enumerate() {
+        let before = n.checked_sub(1).map(|before| chars[before].1);
+        let next = chars.get(n + 1).map(|(_, next)| *next);
+        let ends = match ch {
+            ',' | ';' | ':' | '.' | '!' | '?' | '\u{2014}' | '\u{2013}' => next.is_none_or(char::is_whitespace),
+            '-' => before == Some(' ') && next == Some(' '),
+            '\n' => true,
+            _ => false,
+        };
+        if ends && *at > 0 {
+            end = *at;
+            break;
+        }
+    }
+    let clause = line[..end].trim();
+    if clause.is_empty() {
+        return None;
+    }
+    if clause.chars().count() <= TITLE_LETTERS {
+        return Some(clause.to_string());
+    }
+    // One letter is the ellipsis; the cut falls between words, unless the first word alone is longer than the room.
+    let head = crate::graphemes::head(clause, TITLE_LETTERS - 1);
+    let whole_word = clause[head.len()..].starts_with(char::is_whitespace);
+    let cut = if whole_word { head } else { head.rfind(char::is_whitespace).map_or(head, |at| &head[..at]) };
+    Some(format!("{}\u{2026}", cut.trim_end()))
 }
 
 /// The words of the quiet line: where the pane is, its branch, and what the agent said last. What became of a pane is all it says:
@@ -439,7 +511,7 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
         manager: present(chips.manager),
         heading_max: 340.0,
         plugins: present(plugin_buttons > 0),
-        find: present(chips.find),
+        find: present(chips.find && !chips.hidden.find),
         asleep: present(chips.asleep),
     };
     let heading_w = (chips.heading_chars as f32 * 7.4 + 5.0).clamp(30.0, 96.0);
@@ -453,11 +525,18 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
         head.pad() + TILE + (3 + chips_here) as f32 * head.gap
     };
     // 24 points for each button and 2 between them: the `...` and the close button, or all six (four when the pane is alone in its tab: no zoom
-    // and no picture in picture).
-    let buttons_w = |fit: &HeaderFit| match (fit.buttons, chips.zoomable) {
-        (Buttons::Folded, _) => 50.0,
-        (Buttons::Full, true) => 154.0,
-        (Buttons::Full, false) => 102.0,
+    // and no picture in picture), less the ones that the person hid.
+    let buttons_w = |fit: &HeaderFit| {
+        let count = match fit.buttons {
+            Buttons::Folded => 2,
+            Buttons::Full => {
+                let hidden = chips.hidden;
+                let own = usize::from(!hidden.split_right) + usize::from(!hidden.split_down);
+                let company = if chips.zoomable { usize::from(!hidden.zoom) + usize::from(!hidden.float) } else { 0 };
+                2 + own + company
+            }
+        };
+        count as f32 * 24.0 + (count - 1) as f32 * 2.0
     };
     let line_w = |fit: &HeaderFit| -> f32 {
         let letters = |on: ChipFit, count: usize, extra: usize| if on == ChipFit::Hidden { 0.0 } else { (count + extra) as f32 * LETTER };
@@ -627,7 +706,10 @@ impl Workspace {
         let services = self.pane_has_services(id, shows_chat, dead, cx);
         let state = link_chip(self.session.is_quiet(), dead).or_else(|| state_chip(said, &chip, dead));
         let letters = |words: &Option<String>| words.as_deref().map_or(0, |words| words.chars().count());
-        let plugin_buttons = self.pane_plugin_buttons(id, cx);
+        // The buttons of plugins that the person hid are lines of the menu, as the ones that had no room are; the head counts only the rest.
+        let pane_hidden = self.config.pane_buttons();
+        let (plugin_buttons, plugins_off): (Vec<_>, Vec<_>) =
+            self.pane_plugin_buttons(id, cx).into_iter().partition(|button| !pane_hidden.has(&button.pane_probe()));
         let fit = header_fit_with(
             width,
             HeaderChips {
@@ -645,6 +727,7 @@ impl Workspace {
                 manager: self.session.is_manager(id),
                 find: self.head_has_find(id, cx),
                 asleep: self.is_asleep(id, cx),
+                hidden: PaneHide::of(&pane_hidden),
             },
             plugin_buttons.len(),
         );
@@ -733,9 +816,11 @@ impl Workspace {
             rows.push((label.to_string(), settings_row_key(label).to_string(), HeaderMenuDo::OmpSettings, true));
         }
         // The buttons that plugins put in the head and that had no room: a line for each, with the plugin's name beside it.
+        // The ones that the person hid have their lines whatever the room is.
         if fit.plugins == ChipFit::Hidden {
             rows.extend(plugins::plugin_menu_rows(&plugin_buttons));
         }
+        rows.extend(plugins::plugin_menu_rows(&plugins_off));
         rows.extend(button_rows(fit.buttons));
         rows
     }
@@ -760,7 +845,8 @@ impl Workspace {
                     cx.stop_propagation();
                     this.focus_pane(id, window, cx);
                     this.run_command(Command::Find, window, cx);
-                })),
+                }))
+                .on_mouse_down(MouseButton::Right, self.hide_on_right_press("chat-find-open", cx)),
             || "chat-find-open".to_string(),
         )
         .into_any_element()
@@ -1072,7 +1158,11 @@ impl Workspace {
         let state = link_chip(quiet_link, dead).or_else(|| state_chip(active_said.map(|(word, _)| word), &chip, dead));
         let letters = |words: &Option<String>| words.as_deref().map_or(0, |words| words.chars().count());
         // What plugins put in the head: icons before its own buttons, as many as the head has room for (else the pane's menu has them).
-        let plugin_buttons = self.pane_plugin_buttons(id, cx);
+        // The head draws what the person did not hide (`chrome_buttons`); the buttons of plugins that are hidden are lines of the pane's menu.
+        let pane_hidden = self.config.pane_buttons();
+        let hide = PaneHide::of(&pane_hidden);
+        let (plugin_buttons, _): (Vec<_>, Vec<_>) =
+            self.pane_plugin_buttons(id, cx).into_iter().partition(|button| !pane_hidden.has(&button.pane_probe()));
         let fit = header_fit_with(
             rect.w,
             HeaderChips {
@@ -1090,6 +1180,7 @@ impl Workspace {
                 manager: self.session.is_manager(id),
                 find: self.head_has_find(id, cx),
                 asleep: asleep && !dead,
+                hidden: hide,
             },
             plugin_buttons.len(),
         );
@@ -1130,10 +1221,10 @@ impl Workspace {
         if zoom.is_none() {
             probe::forget_exact(&format!("pane-float-{id}"));
         }
-        if !buttons_full {
-            // Buttons that are not drawn are not where they were: a script that looks for them by their names finds nothing. Their
-            // lines are in the pane's menu (`header_menu_rows`). The close button is drawn at every width, so it is not one of them.
-            for button in ["zoom", "split-right", "split-down", "float"] {
+        // Buttons that are not drawn (no room, or the person hid them) are not where they were: a script that looks for them by their names
+        // finds nothing. Their lines are in the pane's menu (`header_menu_rows`). The close button is drawn at every width, so it is not one of them.
+        for (button, hid) in [("zoom", hide.zoom), ("split-right", hide.split_right), ("split-down", hide.split_down), ("float", hide.float)] {
+            if !buttons_full || hid {
                 probe::forget_exact(&format!("pane-{button}-{id}"));
             }
         }
@@ -1144,14 +1235,88 @@ impl Workspace {
         } else {
             plugin_buttons.iter().enumerate().map(|(at, button)| self.pane_plugin_button(id, at, button, group.clone(), cx)).collect()
         };
+        // The head's right group, in one place for every pane: what a pane can do stands first (each shows while the pointer is on the pane:
+        // the buttons stay where they are, and only their pictures come), then the `...`, then the switch between the Thread and the agent's
+        // screen, then the close button. The switch is always the second from the right edge, whatever else is drawn, so it is never alone
+        // in the middle of the head (build127, t4). The sign of Find is the first of the group, before the switch, as it was.
+        let find_sign = (fit.find != ChipFit::Hidden).then(|| self.find_sign(id, group.clone(), menu_open, cx));
+        // An agent that has both forms (Claude Code, Codex, omp, pi, Cursor Agent, OpenCode) can be switched between its thread and its
+        // own screen; a thread-only agent has no terminal form to switch to. One button, 24 points, as the head's others are, that
+        // shows the place it goes to (the speech bubble in a terminal, the prompt in a thread) and is there at rest: a person looks for
+        // a way to the thread before the pointer comes. While the other form opens it still says the place it goes to, which is the one
+        // the pane came from, and a press there goes back (`forms::press_of_switch`); it is dimmed only where it cannot.
+        let switch_button = (has_form_switch && fit.form != ChipFit::Hidden).then(|| {
+            let flip = cx.listener(move |this, event: &ClickEvent, window, cx| {
+                this.switch_form_with(id, Some(switch.to), event.click_count() > 1, window, cx);
+            });
+            probe::named(
+                controls::icon_button(("pane-form", id), switch.picture, theme)
+                    .disabled(no_way_back)
+                    .when(!menu_open, |btn| btn.tip(if still_opening { forms::STILL_OPENING_TIP } else { switch.tip }, None))
+                    .on_click(flip),
+                move || format!("{}-{id}", switch.probe),
+            )
+            .into_any_element()
+        });
+        let (zoom_on, split_right_on, split_down_on, float_on) =
+            (buttons_full && !hide.zoom, buttons_full && !hide.split_right, buttons_full && !hide.split_down, buttons_full && !hide.float);
         let controls = div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(2.0))
+            .children(find_sign)
             .children(plugin_icons)
-            // What a pane can do shows while the pointer is on it: the buttons stay where they are, and only their pictures come.
-            .when_some(zoom.filter(|_| buttons_full), |this, zoomed| this.child(self.zoom_button(id, zoomed, group.clone(), cx)))
+            .when_some(zoom.filter(|_| zoom_on), |this, zoomed| {
+                // A right press on the zoom button hides it: the wrapper takes the press that the button does not.
+                this.child(div().flex_none().on_mouse_down(MouseButton::Right, self.hide_on_right_press("pane-zoom", cx)).child(self.zoom_button(id, zoomed, group.clone(), cx)))
+            })
+            .when(split_right_on, |this| {
+                this.child(probe::named(
+                    controls::icon_button(("pane-split-right", id), assets::SPLIT_RIGHT, theme)
+                        .shown_with(group.clone())
+                        .when(!menu_open, |btn| btn.tooltip(widgets::tip("Split right", None, Some("\u{2318}D".to_string()), theme)))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.focus_pane(id, window, cx);
+                            this.split(Axis::Columns, window, cx);
+                        }))
+                        .on_mouse_down(MouseButton::Right, self.hide_on_right_press("pane-split-right", cx)),
+                    move || format!("pane-split-right-{id}"),
+                ))
+            })
+            .when(split_down_on, |this| {
+                this.child(probe::named(
+                    controls::icon_button(("pane-split-down", id), assets::SPLIT_DOWN, theme)
+                        .shown_with(group.clone())
+                        .when(!menu_open, |btn| btn.tooltip(widgets::tip("Split down", None, Some("\u{21e7}\u{2318}D".to_string()), theme)))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.focus_pane(id, window, cx);
+                            this.split(Axis::Rows, window, cx);
+                        }))
+                        .on_mouse_down(MouseButton::Right, self.hide_on_right_press("pane-split-down", cx)),
+                    move || format!("pane-split-down-{id}"),
+                ))
+            })
+            .when(float_on && zoom.is_some(), |this| {
+                this.child(probe::named(
+                    controls::icon_button(("pane-float", id), assets::PIP, theme)
+                        .shown_with(group.clone())
+                        .disabled(float_why.is_some())
+                        .when(!menu_open, |btn| match float_why {
+                            Some(why) => btn.tooltip(widgets::tip(why, None, None, theme)),
+                            None => btn.tooltip(widgets::tip("Picture in picture", None, Some("\u{2303}\u{2318}P".to_string()), theme)),
+                        })
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.focus_pane(id, window, cx);
+                            this.toggle_float(id, window, cx);
+                        }))
+                        .on_mouse_down(MouseButton::Right, self.hide_on_right_press("pane-float", cx)),
+                    move || format!("pane-float-{id}"),
+                ))
+            })
             .child(probe::named(
                 controls::icon_button(("pane-move", id), assets::MORE, theme)
                     .shown_with(group.clone())
@@ -1163,47 +1328,7 @@ impl Workspace {
                     })),
                 move || format!("pane-move-{id}"),
             ))
-            .when(buttons_full, |this| {
-                this.child(probe::named(
-                    controls::icon_button(("pane-split-right", id), assets::SPLIT_RIGHT, theme)
-                        .shown_with(group.clone())
-                        .when(!menu_open, |btn| btn.tooltip(widgets::tip("Split right", None, Some("\u{2318}D".to_string()), theme)))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.focus_pane(id, window, cx);
-                            this.split(Axis::Columns, window, cx);
-                        })),
-                    move || format!("pane-split-right-{id}"),
-                ))
-                .child(probe::named(
-                    controls::icon_button(("pane-split-down", id), assets::SPLIT_DOWN, theme)
-                        .shown_with(group.clone())
-                        .when(!menu_open, |btn| btn.tooltip(widgets::tip("Split down", None, Some("\u{21e7}\u{2318}D".to_string()), theme)))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.focus_pane(id, window, cx);
-                            this.split(Axis::Rows, window, cx);
-                        })),
-                    move || format!("pane-split-down-{id}"),
-                ))
-                .when(zoom.is_some(), |this| {
-                    this.child(probe::named(
-                        controls::icon_button(("pane-float", id), assets::PIP, theme)
-                            .shown_with(group.clone())
-                            .disabled(float_why.is_some())
-                            .when(!menu_open, |btn| match float_why {
-                                Some(why) => btn.tooltip(widgets::tip(why, None, None, theme)),
-                                None => btn.tooltip(widgets::tip("Picture in picture", None, Some("\u{2303}\u{2318}P".to_string()), theme)),
-                            })
-                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                cx.stop_propagation();
-                                this.focus_pane(id, window, cx);
-                                this.toggle_float(id, window, cx);
-                            })),
-                        move || format!("pane-float-{id}"),
-                    ))
-                })
-            })
+            .children(switch_button)
             // The last of the head, and in it at every width: a pane is not closed by two clicks and a search through a menu.
             .child(probe::named(
                 controls::icon_button(("pane-close", id), assets::CLOSE, theme)
@@ -1577,26 +1702,6 @@ impl Workspace {
                     .when_some(words.sentence.clone().filter(|_| fit.sentence != ChipFit::Hidden), |line, sentence| {
                         line.child(div().flex_1().min_w_0().truncate().text_color(theme.text_faint).child(SharedString::from(sentence)))
                     })
-            })
-            // The Find of a Thread: the sign is before the switch, so that the switch stays where it is in both forms of the pane, and is seen
-            // while the pointer is on the pane (its room is kept at rest, as the other signs'). A Terminal's pane has none: its find is the key's.
-            .when(fit.find != ChipFit::Hidden, |this| this.child(self.find_sign(id, group.clone(), menu_open, cx)))
-            // An agent that has both forms (Claude Code, Codex, omp, pi, Cursor Agent, OpenCode) can be switched between its thread and its
-            // own screen; a thread-only agent has no terminal form to switch to. One button, 24 points, as the head's others are, that
-            // shows the place it goes to (the speech bubble in a terminal, the prompt in a thread) and is there at rest: a person looks for
-            // a way to the thread before the pointer comes. While the other form opens it still says the place it goes to, which is the one
-            // the pane came from, and a press there goes back (`forms::press_of_switch`); it is dimmed only where it cannot.
-            .when(has_form_switch && fit.form != ChipFit::Hidden, |this| {
-                let flip = cx.listener(move |this, event: &ClickEvent, window, cx| {
-                    this.switch_form_with(id, Some(switch.to), event.click_count() > 1, window, cx);
-                });
-                this.child(probe::named(
-                    controls::icon_button(("pane-form", id), switch.picture, theme)
-                        .disabled(no_way_back)
-                        .when(!menu_open, |btn| btn.tip(if still_opening { forms::STILL_OPENING_TIP } else { switch.tip }, None))
-                        .on_click(flip),
-                    move || format!("{}-{id}", switch.probe),
-                ))
             })
             .child(controls)
             .when_some(progress, |head, (shown, since)| head.child(crate::progress_bar::bar(shown, since, id, &theme)));

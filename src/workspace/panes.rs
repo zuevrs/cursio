@@ -135,6 +135,7 @@ impl Workspace {
             spare: Rc::default(),
             strip_folded: Default::default(),
             strip_listed: Default::default(),
+            bar_away: Default::default(),
             chip_width: Rc::default(),
             files: {
                 let (sessions, files) = files_panel::docks_saved(&state);

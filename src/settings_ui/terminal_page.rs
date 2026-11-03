@@ -156,6 +156,9 @@ pub(super) fn tabs_hide_words(vertical: bool) -> &'static str {
 fn tabs_hide_pick(on: bool) -> Pick {
     Pick::TabsHide(if on { config::TabsHide::Auto } else { config::TabsHide::Never })
 }
+/// What the row `Buttons` says under its title, and what the search matches it against: the page's row and the search's table share them.
+pub(super) const BUTTONS_ABOUT: &str = "Which buttons the top bar and a pane\u{2019}s head show";
+pub(super) const BUTTONS_WORDS: &str = "buttons top bar head pane hide show customize customise toolbar icons calm quiet clutter tab buttons pane buttons split float zoom find board new task";
 pub(super) const PANE_STYLE_WORDS: &str = "pane style compact comfortable head header title bar tight spacing dense roomy panes padding lower smaller";
 
 impl SettingsView {
@@ -217,6 +220,16 @@ impl SettingsView {
             config.pane_style,
             Pick::PaneStyle,
             cx,
+        );
+        let buttons = div().flex().items_center().gap(px(controls::SM)).children(
+            [("customize-bar-buttons", "Top bar\u{2026}", crate::chrome_buttons::Place::Bar), ("customize-pane-buttons", "Pane head\u{2026}", crate::chrome_buttons::Place::Pane)]
+                .map(|(name, label, place)| {
+                    named(
+                        widgets::button(name, label, Kind::Secondary, self.theme)
+                            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::CustomizeButtons(place)))),
+                        move || name.to_string(),
+                    )
+                }),
         );
         let menu_bar = self.switch("menubar-icon", config.menubar.icon, Pick::MenuBarIcon, cx);
         let swipe = self.segments(
@@ -327,6 +340,8 @@ impl SettingsView {
             // in a window 700 high (`what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it`), as the row `Pane style` does.
             Item::Heading("Window style"),
             self.row_chips("Interface style", "", INTERFACE_STYLE_WORDS, interface_style),
+            // Two buttons, one for each list of Customize View; each puts the settings away and opens its list over the window.
+            self.row("Buttons", BUTTONS_ABOUT, BUTTONS_WORDS, buttons),
             // An action more than a setting: a group of its own, last.
             Item::Break,
             self.row(
