@@ -413,6 +413,8 @@ pub struct IconButton {
     /// A press on it opens a list, and whether that list is open now (`opens_list`).
     list: Option<bool>,
     reveal: Option<SharedString>,
+    /// It stands on the window's own frame (`chrome`): its picture rests in `Theme::chrome_rest`.
+    chrome: bool,
 }
 
 /// An icon button with this picture (a path of the assets).
@@ -444,6 +446,7 @@ pub fn icon_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -
         tipped: false,
         list: None,
         reveal: None,
+        chrome: false,
     }
 }
 
@@ -519,6 +522,46 @@ impl IconButton {
         self.reveal = Some(group.into());
         self
     }
+
+    /// It is a button of the window's own frame (the bar, the list of tabs at the side, the head of a pane), which stands on the ground and
+    /// not on a card, a menu or a chip: while nobody points at it its picture is drawn in `Theme::chrome_rest`, and once the pointer is on its
+    /// box in the quiet ink that an icon button has always had (`picture_inks`; build128, b674). Picked, pressed and disabled it is drawn as any
+    /// other icon button is, and so is every button that does not say this: a card's, a menu's, a Thread's and a form's keep their ink.
+    pub fn chrome(mut self) -> Self {
+        self.chrome = true;
+        self
+    }
+}
+
+/// What the picture of an icon button is drawn in, as `(now, pointed_at)`. A button of the frame at rest (`IconButton::chrome`) is drawn in
+/// `Theme::chrome_rest` and, once the pointer is on its box, in the quiet ink that every icon button at rest has always worn (`ink`); in any other
+/// state, and for any other button, there is one ink and `pointed_at` is `None` (a picked button wears the text's colour as it did, a button that
+/// cannot be used the faintest words').
+fn picture_inks(state: State, chrome: bool, theme: &Theme) -> (Hsla, Option<Hsla>) {
+    if chrome && state == State::Rest {
+        return (theme.chrome_rest, Some(ink(State::Rest, theme)));
+    }
+    (ink(state, theme), None)
+}
+
+// What the icon buttons drew their pictures in the last time, by the id of the button: `(now, pointed_at)` as `picture_inks` says. Only a
+// test reads it (`pictures_drawn`), to say what a button wears, for GPUI keeps the ink that it paints to itself. A window is one thread, so
+// this is a list for each test.
+#[cfg(test)]
+thread_local! {
+    static PICTURES: std::cell::RefCell<std::collections::BTreeMap<String, (Hsla, Option<Hsla>)>> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+/// The pictures that the icon buttons drew in since the last `forget_pictures`, by the id of the button.
+#[cfg(test)]
+pub fn pictures_drawn() -> std::collections::BTreeMap<String, (Hsla, Option<Hsla>)> {
+    PICTURES.with(|list| list.borrow().clone())
+}
+
+/// Puts the list of `pictures_drawn` away, so that what a test reads is what the next frame drew.
+#[cfg(test)]
+pub fn forget_pictures() {
+    PICTURES.with(|list| list.borrow_mut().clear());
 }
 
 impl Styled for IconButton {
@@ -557,18 +600,28 @@ impl RenderOnce for IconButton {
         } else {
             State::Rest
         };
-        let colour = ink(state, &theme);
+        let (colour, pointed) = picture_inks(state, self.chrome, &theme);
+        #[cfg(test)]
+        PICTURES.with(|list| list.borrow_mut().insert(self.id.to_string(), (colour, pointed)));
+        // The box's own group, which `lit_face` names the same way: it is how the picture is told that the pointer is on the button, on any point of its
+        // box and not only on the 16 points that are drawn.
+        let box_group = SharedString::from(format!("{}-box", self.id));
+        let el = if pointed.is_some() { self.el.group(box_group.clone()) } else { self.el };
         let fills = if self.lifted {
             (design::selected(&theme, self.on), design::pressed(&theme, self.on))
         } else {
             (fill_on(State::Hover, &theme, self.on), fill_on(State::Pressed, &theme, self.on))
         };
         let gate = self.list.filter(|_| self.tipped).map(|open| list_gate(&self.anchor, self.id.clone(), open, window, cx));
-        let el = lit_with(self.el, self.id, self.selected || self.disabled, self.radius, fills, self.pad, window, cx);
+        let el = lit_with(el, self.id, self.selected || self.disabled, self.radius, fills, self.pad, window, cx);
         let el = el.when_some(gate, pressed_gate);
         let mark = self.tipped.then(|| self.anchor.mark());
         // look-allow: the picture of an icon button is the size the caller gave `IconButton::size`, which is one of the three
         let picture = glyph(self.icon, self.size, colour);
+        let picture = match pointed {
+            Some(full) => picture.group_hover(box_group, move |style| style.text_color(full)),
+            None => picture,
+        };
         let picture = match self.reveal {
             Some(group) => div()
                 .flex_none()
@@ -1271,6 +1324,10 @@ mod states_look_tests;
 #[cfg(test)]
 #[path = "controls/hostile_tests.rs"]
 mod hostile_tests;
+// The ink that an icon button of the frame wears at rest and once pointed at (build128, b674).
+#[cfg(test)]
+#[path = "controls/chrome_rest_tests.rs"]
+mod chrome_rest_tests;
 
 /// What the tests of the hit areas ask of a frame: the controls it drew under their names for the scripts (`probe::all`) that are under
 /// `HIT` in a side, as `name: width x height` lines, but the ones that `excused` names, each with the reason that it is not hit with

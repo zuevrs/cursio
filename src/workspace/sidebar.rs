@@ -1260,6 +1260,7 @@ impl Workspace {
                 .child(probe::named(
                     controls::icon_button("session-new", assets::PLUS, theme)
                         .on(Tone::Ground)
+                        .chrome()
                         .tooltip(widgets::tip_for_icon("New session", None, theme))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_palette(window, cx))),
                     || "session-new".to_string(),
@@ -1595,6 +1596,7 @@ impl Workspace {
             .child(probe::named(
                 controls::icon_button("side-eye", assets::EYE, theme)
                     .on(Tone::Ground)
+                    .chrome()
                     .selected(activity)
                     .tooltip(widgets::tip(
                         if activity { "Every tab" } else { "Only what the agents do" },
@@ -1648,6 +1650,7 @@ impl Workspace {
         let foot = div().flex_none().h(px(FOOT)).px(px(14.0)).flex().items_center().child(probe::named(
             controls::icon_button("new-tab", assets::PLUS, theme)
                 .on(Tone::Ground)
+                .chrome()
                 .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {
                     btn.tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), Some("\u{2318}T".to_string()), theme))
                 })

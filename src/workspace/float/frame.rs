@@ -306,6 +306,7 @@ impl Workspace {
         );
         let back = probe::named(
             controls::icon_button(("float-return-button", id), assets::PIP_BACK, theme)
+                .chrome()
                 .shown_with(group.clone())
                 .tooltip(widgets::tip("Return to split", None, Some("\u{2303}\u{2318}P".to_string()), theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -316,6 +317,7 @@ impl Workspace {
         );
         let close = probe::named(
             controls::icon_button(("float-close-button", id), assets::CLOSE, theme)
+                .chrome()
                 .shown_with(group)
                 .tip("Close pane", Some("\u{2318}W"))
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {

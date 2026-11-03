@@ -102,6 +102,7 @@ impl Workspace {
         let theme = self.theme;
         probe::named(
             controls::icon_button(("pane-zoom", id), if zoomed { assets::MINIMIZE } else { assets::MAXIMIZE }, theme)
+                .chrome()
                 .shown_with(group)
                 .tooltip(widgets::tip(if zoomed { "Unzoom" } else { "Zoom" }, None, Some("\u{21e7}\u{2318}\u{21a9}".to_string()), theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
