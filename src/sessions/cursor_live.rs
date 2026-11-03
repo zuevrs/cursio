@@ -122,6 +122,7 @@ mod tests {
     use super::*;
     use crate::cursor_store::{chat_dir, thread_dir};
     use crate::testkit::scratch::fresh;
+    use crate::testkit::{slack_below, slack_for};
     use std::fs;
 
     const ID: &str = "7a1d9b3c-0e5f-4c2a-8d41-5b6c7d8e9f01";
@@ -207,18 +208,19 @@ mod tests {
 
     #[test]
     fn the_program_of_a_pane_is_waited_for_until_it_is_gone_and_no_longer_than_asked() {
-        // A number that no process has: nothing to wait for.
+        // A number that no process has: nothing to wait for, so nothing of the 5 s that were allowed is waited.
         let began = Instant::now();
         wait_for_end(Some(i32::MAX as u32), Duration::from_secs(5));
-        assert!(began.elapsed() < Duration::from_millis(300), "{:?}", began.elapsed());
-        // One that is here, and stays: waited for as long as was said, and not longer.
+        assert!(began.elapsed() < slack_below(Duration::from_millis(300), Duration::from_secs(5)), "{:?}", began.elapsed());
+        // One that is here, and stays: waited for as long as was said, and not much longer.
         let began = Instant::now();
         wait_for_end(Some(std::process::id()), Duration::from_millis(200));
         let waited = began.elapsed();
-        assert!(waited >= Duration::from_millis(200) && waited < Duration::from_millis(1_500), "{waited:?}");
-        // A number that is not known: a short while, never the whole of what was allowed.
+        assert!(waited >= Duration::from_millis(200), "{waited:?}");
+        assert!(waited < slack_for(Duration::from_millis(1_500)), "{waited:?}");
+        // A number that is not known: a short while, never the whole of the 10 s that were allowed.
         let began = Instant::now();
-        wait_for_end(None, Duration::from_millis(100));
-        assert!(began.elapsed() < Duration::from_millis(600), "{:?}", began.elapsed());
+        wait_for_end(None, Duration::from_secs(10));
+        assert!(began.elapsed() < slack_below(Duration::from_millis(2_000), Duration::from_secs(10)), "{:?}", began.elapsed());
     }
 }
