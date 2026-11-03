@@ -242,7 +242,10 @@ fn an_agent_that_moves_itself_to_another_folder_does_not_move_the_pane(cx: &mut 
     let (_session, terminal) = pane(7300, cx);
     info(cx, &terminal, "zsh", Some("/work/app"), None);
     assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/app")));
-    // omp starts in the folder and relocates itself from `~` to `/tmp`: the process says where it is now.
+    // omp starts in the folder (the first word of it says the folder that the shell was in) and relocates itself from `~` to `/tmp`: the process
+    // says where it is now.
+    info(cx, &terminal, "omp", Some("/work/app"), None);
+    assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/app")));
     info(cx, &terminal, "omp", Some("/private/tmp"), None);
     assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/app")), "the folder of the pane is the one it had");
     info(cx, &terminal, "omp", Some("/private/tmp/deeper"), None);
@@ -252,6 +255,83 @@ fn an_agent_that_moves_itself_to_another_folder_does_not_move_the_pane(cx: &mut 
     assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/other")), "a shell says where it is");
     info(cx, &terminal, "vim", Some("/work/third"), None);
     assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/third")), "a program that is no agent says where it is");
+}
+
+/// `cd ~/projects/alpha && opencode` is ONE line: the first word with the agent in front already carries the folder that the shell moved to, and
+/// the pane has it (the first form of the rule kept the folder from before the `cd`, so the Board's cards lost their project, r164).
+#[gpui_kit::test]
+fn an_agent_that_a_shell_started_after_a_cd_has_the_folder_the_cd_made(cx: &mut TestAppContext) {
+    for (n, agent) in ["opencode", "claude", "codex", "omp", "gemini"].into_iter().enumerate() {
+        let (_session, terminal) = pane(7310 + n as u32, cx);
+        info(cx, &terminal, "zsh", Some("/work/beta"), None);
+        assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/beta")));
+        info(cx, &terminal, agent, Some("/work/alpha"), None);
+        assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/alpha")), "{agent}: the line that started it moved the shell first");
+        info(cx, &terminal, agent, Some("/private/tmp"), None);
+        assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/alpha")), "{agent}: and what it does to its own process after that is not the pane's");
+    }
+}
+
+/// An agent that is the pane's own program (a Thread's: nothing was in front before it) keeps the folder that the pane was made with, whatever the
+/// first word says of its process (omp had already gone to `/tmp`).
+#[gpui_kit::test]
+fn an_agent_that_is_the_panes_own_program_keeps_the_folder_the_pane_was_made_with(cx: &mut TestAppContext) {
+    let session = Session::connect(false).expect("a server inside the test");
+    session.close();
+    let palette = Theme::new(Appearance::Dark).term;
+    let mut made = pane_info_for_test(7320);
+    made.process = "omp".into();
+    made.cwd = Some("/work/app".into());
+    let terminal = cx.update(|cx| cx.new(|cx| Terminal::attach(&session, &made, palette, cx)));
+    session.unregister(7320);
+    assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/app")));
+    info(cx, &terminal, "omp", Some("/private/tmp"), None);
+    assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/app")), "the agent was the program of the pane from the start");
+}
+
+/// A new tab of the window has been told nothing of its program until it CHANGES (the server says what changes), so the first word of it is the agent
+/// itself, and `cd ~/projects/alpha && opencode` typed into a shell that nobody heard of yet is the Board's case (r164: `board_gui.sh`).
+#[gpui_kit::test]
+fn the_first_word_of_a_new_shell_tab_that_names_an_agent_carries_the_folder_the_line_moved_to(cx: &mut TestAppContext) {
+    let (_session, terminal) = pane(7330, cx);
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, _| {
+            terminal.process = None;
+            terminal.initial_command = None;
+            terminal.cwd = Some(PathBuf::from("/work/q"));
+        })
+    });
+    info(cx, &terminal, "claude", Some("/work/q-worktrees/board-dirty"), None);
+    assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/q-worktrees/board-dirty")), "nothing was said of the tab, and it has no command of its own");
+    info(cx, &terminal, "claude", Some("/private/tmp"), None);
+    assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/q-worktrees/board-dirty")), "and the agent's own move after that is not the pane's");
+}
+
+/// A Thread's pane has no shell: what stood in front before the agent's name came is the client that runs it (`cursio acp`), and that is no shell
+/// that a line was typed into, so the folder of the pane stays what it was made with (`thread_first_gui.sh` and `thread_first_next_gui.sh` of r164).
+#[gpui_kit::test]
+fn a_thread_pane_whose_client_stood_in_front_before_the_agent_keeps_the_folder_it_was_made_with(cx: &mut TestAppContext) {
+    let (_session, terminal) = pane(7332, cx);
+    info(cx, &terminal, "cursio", Some("/work/app"), None);
+    assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/app")), "a program that is no agent says where it is");
+    info(cx, &terminal, "codex-acp", Some("/private/tmp"), None);
+    assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/app")), "the agent that the client runs does not move the pane");
+}
+
+/// A pane that was made WITH the agent's command (a Thread's, the agent's own screen after a trip) is the agent's from the first word: it keeps the
+/// folder it was made with, whatever the first word says of the process (omp had gone to `/tmp` already).
+#[gpui_kit::test]
+fn the_first_word_of_a_pane_made_with_an_agents_command_keeps_the_folder_it_was_made_with(cx: &mut TestAppContext) {
+    let (_session, terminal) = pane(7331, cx);
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, _| {
+            terminal.process = None;
+            terminal.initial_command = Some("omp".to_string());
+            terminal.cwd = Some(PathBuf::from("/work/app"));
+        })
+    });
+    info(cx, &terminal, "omp", Some("/private/tmp"), None);
+    assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/app")), "the pane was made for the agent");
 }
 
 #[gpui_kit::test]
