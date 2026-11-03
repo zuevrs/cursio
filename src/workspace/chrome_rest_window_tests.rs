@@ -39,12 +39,16 @@ const OF_THE_FRAME: &[&str] = &[
     "float-close-button-",
 ];
 
-/// Whether the button of this name is of the frame in a window with the tabs laid out so. The funnel of the Sessions list is: it stands in the
-/// sidebar's first row when the tabs are in the list at the side, and is a button of a card, with the card's ink, in the panel at the left
-/// when they are along the top.
-fn of_the_frame(name: &str, layout: TabsLayout) -> bool {
-    (name == "sessions-filter" && layout == TabsLayout::Vertical)
-        || OF_THE_FRAME.iter().any(|known| if known.ends_with('-') { name.starts_with(known) } else { name == *known })
+/// The one name that two buttons of two places share: the funnel of the Sessions list stands in the sidebar's first row when the tabs are in the
+/// list at the side (a button of the frame) and in the panel at the left when that is open (a card's, with the card's ink). The window tells its
+/// pictures by name, so the one that was drawn last stands for both, and which that is depends on how far the panel's slide has come (found in the
+/// whole group of window tests: alone it never showed). With the tabs along the top there is only the panel's, and it is read as a card's;
+/// with the tabs at the side the painted pixel is what says (the pack's `pictures/numbers.md`: that funnel is 0.70 of what it was).
+const TWIN: &str = "sessions-filter";
+
+/// Whether the button of this name is of the frame.
+fn of_the_frame(name: &str) -> bool {
+    OF_THE_FRAME.iter().any(|known| if known.ends_with('-') { name.starts_with(known) } else { name == *known })
 }
 
 /// What a window `width` points wide, with `tabs` in the strip or in the list at the side, and two panes in its one tab, drew its icon
@@ -94,7 +98,8 @@ fn the_bar_and_a_head_wear_the_rest_ink_and_no_other_button_of_the_window_does(c
     for (width, layout) in [(1100.0, TabsLayout::Horizontal), (700.0, TabsLayout::Horizontal), (1100.0, TabsLayout::Vertical)] {
         let (told, theme) = pictures(cx, width, layout, true);
         let what = format!("{width} points, {layout:?}");
-        let (frame, others): (Vec<_>, Vec<_>) = told.iter().partition(|(name, _)| of_the_frame(name, layout));
+        let twin_unread = |name: &String| layout == TabsLayout::Vertical && name.as_str() == TWIN;
+        let (frame, others): (Vec<_>, Vec<_>) = told.iter().filter(|(name, _)| !twin_unread(name)).partition(|(name, _)| of_the_frame(name));
         eprintln!("{what}: of the frame {:?}", frame.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>());
         eprintln!("{what}: the others {:?}", others.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>());
         for (name, inks) in &frame {
