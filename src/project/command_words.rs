@@ -125,7 +125,7 @@ fn script_of<'a>(program: &str, rest: &'a [String]) -> (Vec<String>, &'a [String
 
 /// Whether these arguments start one of Cursio's own helper programs: the one that speaks an agent's protocol in a Thread's pane
 /// (`cursio acp`), the tools it hands the agent (`cursio mcp`), what an agent's hooks call (`cursio hook`, and `cursio hooks`), and the status
-/// line that Claude Code runs (`cursio statusline`), and the shell that an agent runs a hook through, for as long as it stays (`fix179` t4, b697:
+/// line that Claude Code runs (`cursio statusline`), the relay that joins Codex's shared server (`cursio app-server`, which the Thread's start for Codex runs: the head's card listed it with a Stop, b716), and the shell that an agent runs a hook through, for as long as it stays (`fix179` t4, b697:
 /// Codex's `notify` is `sh -c '... "$CURSIO_BIN" hook codex "$1"'`, and a look that fell on it listed `[` as a program of the person's, and `1
 /// running` stood in the head for the seconds that the window keeps a look). They run beside an agent and are no program of the person's. The
 /// program is Cursio by the rule that every place that has a path asks
@@ -146,7 +146,7 @@ fn is_cursios_program(word: &str) -> bool {
 /// Cursio's program with a verb that is its own plumbing for an agent.
 fn runs_a_helper_verb(args: &[String]) -> bool {
     args.first().is_some_and(|program| is_cursios_program(program.trim_start_matches('-')))
-        && args.get(1).is_some_and(|verb| matches!(verb.as_str(), "acp" | "mcp" | "hooks" | "hook" | "statusline"))
+        && args.get(1).is_some_and(|verb| matches!(verb.as_str(), "acp" | "mcp" | "hooks" | "hook" | "statusline" | "app-server"))
 }
 
 /// A shell that was given the line of an agent's hook: `-c LINE` (or a cluster of flags that has the `c`: `-lc`) and the line RUNS Cursio's `hook` for an
@@ -165,4 +165,48 @@ fn is_the_shell_of_a_hook(args: &[String]) -> bool {
     };
     let words: Vec<&str> = line.split_whitespace().map(|word| word.trim_matches(['"', '\''])).collect();
     words.windows(3).any(|at| at[1] == "hook" && (matches!(at[0], "$CURSIO_BIN" | "${CURSIO_BIN}") || is_cursios_program(at[0])))
+}
+
+/// Programs that an agent starts for its own tools and that a person does not run in a pane: language servers, by the name of the program.
+const LANGUAGE_SERVERS: &[&str] =
+    &["rust-analyzer", "gopls", "typescript-language-server", "pyright-langserver", "basedpyright-langserver", "pylsp", "clangd", "lua-language-server"];
+
+/// How many of the first arguments of a process are looked at for the name of a tool's server: the package, the module or the script come first.
+const MACHINERY_ARGS: usize = 12;
+
+/// The longest argument that is looked at: the path of a package is far shorter, and one this long is data that a program was given.
+const MACHINERY_ARG_LONGEST: usize = 2048;
+
+/// Whether these arguments start a program that an agent keeps for ITSELF: the server of one of its tools (the servers of the Model Context Protocol,
+/// which an agent starts from its own list, by the names that their packages and scripts have), a kernel for its code tool, or a language server. They
+/// run below an agent while it is at rest and are no work that a person began or that a tool of the agent was asked to run, so the rows of a Thread's
+/// pane do not count them (`workspace/proc_rows.rs`, b716). It is told by the NAMES in the arguments and no more: a server that is called by a name nobody
+/// knows is a row, as is everything that a person or a tool ran, because a program that cannot be stopped from the list is worse than a row too many.
+pub fn is_agent_machinery(args: &[String]) -> bool {
+    let Some(program) = args.first().map(|arg| base(arg)) else { return false };
+    if LANGUAGE_SERVERS.iter().any(|name| program.eq_ignore_ascii_case(name)) {
+        return true;
+    }
+    args.iter().take(MACHINERY_ARGS).filter(|arg| arg.len() <= MACHINERY_ARG_LONGEST).any(|arg| names_a_tool_server(arg))
+}
+
+/// Whether one argument names a tool's server: a package of the protocol's own set, a package or script whose name says that it serves the protocol
+/// (`mcp-server-git`, `exa-mcp-server`, `chrome-devtools-mcp@latest`, `@playwright/mcp`), or the module of a kernel.
+fn names_a_tool_server(arg: &str) -> bool {
+    let low = arg.to_ascii_lowercase();
+    if low.contains("@modelcontextprotocol/") || low.contains("ipykernel_launcher") || low.contains("kernel_gateway") {
+        return true;
+    }
+    let parts: Vec<&str> = low.split('/').collect();
+    parts.iter().enumerate().any(|(at, part)| {
+        // A version after the name (`chrome-devtools-mcp@latest`) is no part of it; a scope (`@playwright`) is not cut.
+        let name = if part.starts_with('@') { part } else { part.split('@').next().unwrap_or(part) };
+        name.starts_with("mcp-server")
+            || name.starts_with("mcp_server")
+            || name == "mcp-remote"
+            || name.ends_with("-mcp")
+            || name.ends_with("_mcp")
+            || name.ends_with("-mcp-server")
+            || (name == "mcp" && at > 0 && parts[at - 1].starts_with('@'))
+    })
 }

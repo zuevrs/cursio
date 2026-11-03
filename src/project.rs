@@ -16,7 +16,7 @@ use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 mod command_words;
-pub use command_words::{command_words, is_cursio_helper};
+pub use command_words::{command_words, is_agent_machinery, is_cursio_helper};
 pub mod threads;
 #[cfg(test)]
 mod command_words_tests;
@@ -674,9 +674,13 @@ pub struct ProcStat {
     /// The folder it works in, when the system said.
     #[serde(default)]
     pub cwd: Option<String>,
-    /// It is one of Cursio's own helper programs (`cursio acp|mcp|hooks`), which runs beside an agent and is no program of the person's.
+    /// It is one of Cursio's own helper programs (`cursio acp|mcp|hooks|app-server`), which runs beside an agent and is no program of the person's.
     #[serde(default)]
     pub own: bool,
+    /// It is what an agent keeps for itself, by the names in its arguments (`is_agent_machinery`: the server of a tool, a kernel, a language server).
+    /// A server of the build before does not say it, and its rows are counted as they were.
+    #[serde(default)]
+    pub machinery: bool,
 }
 
 impl ProcStat {
@@ -780,9 +784,10 @@ pub fn proc_stat_of(pid: u32, ppid: u32) -> Option<ProcStat> {
         let name = args.as_deref().map(|args| crate::procinfo::friendly_name(args, &fallback)).unwrap_or_else(|| fallback.clone());
         let command = args.as_deref().map_or_else(|| fallback.clone(), |args| command_words(args, &fallback));
         let own = args.as_deref().is_some_and(is_cursio_helper);
+        let machinery = args.as_deref().is_some_and(is_agent_machinery);
         let rss_bytes = info.pti_resident_size;
         let cpu_ms = cpu_ms_of(info.pti_total_user.saturating_add(info.pti_total_system));
-        Some(ProcStat { pid, ppid, name, rss_bytes, cpu_ms, command, cwd: cwd_of(pid), own })
+        Some(ProcStat { pid, ppid, name, rss_bytes, cpu_ms, command, cwd: cwd_of(pid), own, machinery })
     }
 }
 
@@ -837,6 +842,7 @@ pub fn proc_stat_of(pid: u32, ppid: u32) -> Option<ProcStat> {
     let name = args.as_deref().map(|args| crate::procinfo::friendly_name(args, &fallback)).unwrap_or_else(|| fallback.clone());
     let command = args.as_deref().map_or_else(|| fallback.clone(), |args| command_words(args, &fallback));
     let own = args.as_deref().is_some_and(is_cursio_helper);
+    let machinery = args.as_deref().is_some_and(is_agent_machinery);
     let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap_or_default();
     let rss_kb = status
         .lines()
@@ -844,7 +850,7 @@ pub fn proc_stat_of(pid: u32, ppid: u32) -> Option<ProcStat> {
         .and_then(|rest| rest.split_whitespace().next())
         .and_then(|num| num.parse::<u64>().ok())
         .unwrap_or(0);
-    Some(ProcStat { pid, ppid, name, rss_bytes: rss_kb * 1024, cpu_ms: 0, command, cwd: cwd_of(pid), own })
+    Some(ProcStat { pid, ppid, name, rss_bytes: rss_kb * 1024, cpu_ms: 0, command, cwd: cwd_of(pid), own, machinery })
 }
 
 /// Pure breadth-first walk of a shell's descendant process tree, bounded by [`PROC_TREE_MOST`] and [`PROC_TREE_DEEP`].

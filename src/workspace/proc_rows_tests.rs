@@ -1,7 +1,7 @@
 //! What a pane says it runs: the rows of `rows_of` for the trees of processes that panes really have. A table of trees, no window.
 
 use super::proc_rows::{DONE_FOR, PaneFacts, ProcRow, Roster, RowKind, RowState, STOP_WAIT, rows_of};
-use crate::project::{ProcStat, command_words, is_cursio_helper};
+use crate::project::{ProcStat, command_words, is_agent_machinery, is_cursio_helper};
 use crate::vendors::VendorId;
 use std::time::{Duration, Instant};
 
@@ -21,6 +21,7 @@ pub(super) fn proc(pid: u32, ppid: u32, mb: u64, line: &[&str]) -> ProcStat {
         command: command_words(&args, &fallback),
         cwd: Some("/Users/me/app".to_string()),
         own: is_cursio_helper(&args),
+        machinery: is_agent_machinery(&args),
     }
 }
 

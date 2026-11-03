@@ -98,6 +98,8 @@ mod hostile_tests;
 mod proc_rows_tests;
 #[cfg(test)]
 mod proc_rows_agent_tests;
+#[cfg(test)]
+mod proc_rows_own_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod proc_card_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
