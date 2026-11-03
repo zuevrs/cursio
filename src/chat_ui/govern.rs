@@ -98,13 +98,19 @@ fn inside_project(file: &str, cwd: &str) -> bool {
 
 /// The program, and its subcommand where it has them, of a command line that only looks or builds: `cargo test`, `git diff`, `ls`. Nothing
 /// for what could do more than it says, or more than one thing: a line that chains, redirects, substitutes, sets a variable or names its
-/// program by a path, a program that is not on the lists, a subcommand that is not, and a line that is longer than the agent shows.
+/// program by a path, a line whose words the shell turns into other words before the program sees them (a glob with `*`, `?` or `[`, and a word
+/// that begins with `~`: `cat .e*` is `cat .env`, and a remembered `cat` would have covered it, b626), a program that is not on the lists, a
+/// subcommand that is not, and a line that is longer than the agent shows.
 pub(super) fn safe_command(command: &str) -> Option<String> {
     let command = command.trim();
     if command.is_empty() || command.chars().count() > MOST_COMMAND || command.contains('\u{2026}') {
         return None;
     }
-    if command.chars().any(|ch| matches!(ch, ';' | '&' | '|' | '`' | '$' | '<' | '>' | '(' | ')' | '{' | '}' | '\\' | '\n' | '\r' | '\0')) {
+    if command.chars().any(|ch| matches!(ch, ';' | '&' | '|' | '`' | '$' | '<' | '>' | '(' | ')' | '{' | '}' | '\\' | '\n' | '\r' | '\0' | '*' | '?' | '[')) {
+        return None;
+    }
+    // A `~` that begins a word is a home folder (`cat ~/.ssh/id_rsa`, `ls ~root`); one inside a word (`git diff HEAD~1`) is a letter.
+    if command.split_whitespace().any(|word| word.starts_with('~')) {
         return None;
     }
     let mut words = command.split_whitespace();
@@ -835,6 +841,60 @@ mod tests {
         assert_eq!(category("delete", "Delete a.rs", &[], &[], cwd), None);
         assert_eq!(category("move", "Move a.rs", &[], &[], cwd), None);
         assert_eq!(category("other", "Something", &[], &[], cwd), None);
+    }
+
+    /// b626: what "Always allow" remembers is a program, and what it covers later is a line of the same shape: the program and plain words
+    /// after it. A line in which the shell would put other words in the place of one (a glob, the home folder, a substitution) or run a second
+    /// command is not that shape, so it is asked about as it was before anything was remembered.
+    #[test]
+    fn a_remembered_command_covers_plain_words_and_no_glob_no_expansion_no_substitution_and_no_second_command() {
+        let cwd = "/work/app";
+        // What is remembered by saying yes to a plain `cat`: the program.
+        assert_eq!(category("execute", "cat README.md", &run("cat README.md"), &[], cwd).as_deref(), Some("execute:cat"));
+        for covered in [
+            "cat README.md",
+            "cat -n README.md docs/notes.md",
+            "cat src/chat_ui/govern.rs",
+            "ls",
+            "ls -la src",
+            "grep -rn fn src",
+            "git diff HEAD~1 -- src/main.rs",
+            "cargo test --release -p cursio",
+        ] {
+            assert!(category("execute", covered, &run(covered), &[], cwd).is_some(), "{covered} is the plain shape and stays covered");
+        }
+        for wider in [
+            // A glob: the words that stand in its place are whatever the folder has.
+            "cat .e*",
+            "ls *",
+            "cat src/*.rs",
+            "ls ?.txt",
+            "cat [a-c].txt",
+            "grep -rn fn **/*.rs",
+            // The home folder, and what the shell makes of a name.
+            "cat ~/.*",
+            "cat ~/notes.txt",
+            "cat ~root/.profile",
+            "ls ~",
+            "cat $HOME/.ssh/*",
+            "cat $HOME/notes.txt",
+            "cat ${HOME}",
+            // Substitution and a second command.
+            "cat $(whoami)",
+            "cat `whoami`",
+            "cat README.md | sh",
+            "cat README.md | wc -l",
+            "cat README.md; rm x",
+            "cat README.md && rm x",
+            "cat README.md & rm x",
+            "cat README.md > out.txt",
+            "cat < README.md",
+            "cat README.md\nrm x",
+            "cat {a,b}",
+        ] {
+            assert_eq!(safe_command(wider), None, "{wider} is wider than the plain shape");
+            assert_eq!(category("execute", wider, &run(wider), &[], cwd), None, "{wider} is asked about again");
+        }
     }
 
     #[test]
