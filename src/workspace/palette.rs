@@ -227,7 +227,7 @@ impl Workspace {
     /// The tabs, by the names they have, as rows to go to. A tab whose agent
     /// asks something of the user, or has failed, comes first and says what it
     /// asks: the list is the inbox too, with the tabs after it in their order.
-    fn tab_entries(&self, cx: &gpui_kit::App) -> Vec<Entry> {
+    pub(super) fn tab_entries(&self, cx: &gpui_kit::App) -> Vec<Entry> {
         let agents = self.agents(cx);
         let tints = self.tab_tints();
         let roots: Vec<Option<&Path>> =
@@ -274,6 +274,10 @@ impl Workspace {
                 (None, None) => folder,
             };
             let mut entry = Entry::tab(index, &heading, detail.as_deref());
+            // A Thread is not a terminal: its row wears the mark of its agent, as a session of that agent does (b720).
+            if let Some(log) = terminal.chat().filter(|_| pane.shows_chat()) {
+                entry = entry.marked(mark::auto_logo(&log.who).unwrap_or(crate::assets::BOT));
+            }
             // A tab is found by what is in it too: the agents, its folder and project, what its screen last said.
             // What it says of what it does now, and the word of how it stands, which a tab that works has no more in the first.
             let mut words: Vec<String> = badges.iter().flat_map(|badge| [badge.said.clone(), badge.look.word().to_string()]).collect();

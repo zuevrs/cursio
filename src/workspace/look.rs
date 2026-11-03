@@ -453,6 +453,7 @@ pub(super) fn theme_rows() -> Vec<Entry> {
                 tint: None,
                 show: Show::Nothing,
                 copy: None,
+                logo: None,
             }),
         }
     }

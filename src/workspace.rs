@@ -534,6 +534,10 @@ mod brief_foot_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod provider_failure_window_tests;
 
+// The Go-to list's row of a Thread's tab wears the mark of its agent (`fix182` t4, b720).
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_mark_window_tests;
+
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
 use crate::agents::{self, Agent, Form};
