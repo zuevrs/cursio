@@ -95,6 +95,14 @@ pub struct Tool {
 type Facts = (String, String, Option<String>, Option<String>, Option<String>);
 
 impl Tool {
+    /// The file that the call is on, in the places that its title is read from (its input, its output, its `locations`): none for a call that
+    /// names no file or one that is not a path (an address, omp's own).
+    pub(super) fn named_file(&self) -> Option<String> {
+        let span_in = self.input.as_ref().or(self.locations.as_ref());
+        let span_out = self.output.as_ref().or(self.locations.as_ref());
+        dialect::file_span_of(span_in, span_out).map(|span| span.path)
+    }
+
     /// What the call is, as a window is told: a call that starts a child agent is of the kind `subagent`, whatever kind the agent gave it;
     /// the arguments are told for calls of tools of a server (their title says nothing of what they were given).
     fn facts(&self) -> Facts {

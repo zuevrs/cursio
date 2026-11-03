@@ -183,6 +183,10 @@ pub struct Shape {
     /// The id of the `Tool` call this permission is about, when the agent's protocol names it (`toolCall.toolCallId`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call: Option<String>,
+    /// The file that the call is on, for a permission whose question and lines do not name it: the card says it in one dim line under the
+    /// question (b628). A window that does not know the field reads none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 fn is_zero(count: &usize) -> bool {
@@ -3542,6 +3546,7 @@ mod tests {
                     typed: Some("and more".into()),
                     files: vec!["/w/a.png".into(), "/w/b.log".into()],
                     call: None,
+                    path: Some("/w/src/a.rs".into()),
                 },
             },
             Event::Over,

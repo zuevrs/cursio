@@ -530,6 +530,9 @@ impl Engine {
             if shape.call.is_none() && !pending.ask.call.is_empty() {
                 shape.call = Some(pending.ask.call.clone());
             }
+            if shape.path.is_none() {
+                shape.path = pending.ask.path.clone();
+            }
         }
         if shape.pictures.is_empty() {
             shape.pictures = pending.ask.pictures.clone();

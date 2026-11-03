@@ -508,6 +508,7 @@ fn standing_in(call: &str, title: &str) -> Ask {
         details: Vec::new(),
         offers: Vec::new(),
         pictures: Vec::new(),
+        path: None,
     }
 }
 
