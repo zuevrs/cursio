@@ -367,6 +367,22 @@ pub(super) fn with_mute_line(mut items: Vec<(&'static str, &'static str, TabDo)>
     items
 }
 
+/// One line of the menu of the eye: the name scripts know it by, its words, the order it picks, and whether it is the one in force.
+pub(super) struct EyeLine {
+    pub(super) key: &'static str,
+    pub(super) label: &'static str,
+    pub(super) group: crate::config::EyeGroup,
+    pub(super) ticked: bool,
+}
+
+/// The two lines under `Group by` in the menu of the eye (`eye_group`, `build129` t4), in the order they stand, the one in force ticked.
+pub(super) fn eye_menu_lines(_now: crate::config::EyeGroup) -> [EyeLine; 2] {
+    [
+        EyeLine { key: "eye-menu-session", label: "Session", group: crate::config::EyeGroup::Session, ticked: false },
+        EyeLine { key: "eye-menu-needs-you", label: "Needs you first", group: crate::config::EyeGroup::NeedsYou, ticked: false },
+    ]
+}
+
 /// What the list of the closed tabs says when there is none to bring back.
 const NONE_CLOSED: &str = "No tab was closed lately";
 

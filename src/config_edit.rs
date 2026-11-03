@@ -468,6 +468,9 @@ pub enum Pick {
     InterfaceStyle(config::InterfaceStyle),
     /// Whether the list of the vertical tabs hides until the pointer is at the left edge (`tabs_hide`).
     TabsHide(config::TabsHide),
+    /// How the list of what goes on (the eye of the vertical tabs) is put in order (`eye_group`, build129 t4): by session, or what needs the
+    /// person first.
+    EyeGroup(config::EyeGroup),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -798,6 +801,7 @@ impl Pick {
             Pick::TabBounce(on) => one("", "tab_bounce", Setting::Bool(*on)),
             Pick::NotifyCell(state, way, on) => one("notifications", config::grid::key(*state, *way), Setting::Bool(*on)),
             Pick::TabsHide(mode) => one("", "tabs_hide", Setting::Text(mode.word().to_string())),
+            Pick::EyeGroup(_) => Vec::new(),
         }
     }
 
