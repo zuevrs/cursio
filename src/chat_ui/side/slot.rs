@@ -62,7 +62,8 @@ impl ChatView {
     pub(crate) fn side_refusal(&self, cx: &App) -> Option<String> {
         let why = self.side_offer(cx).err()?;
         let who = self.terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
-        Some(why.words(&who))
+        // The reasons of `Why` are plain already; a failure that a program worded is said in the sentence of `words` (`fix174`, t5).
+        Some(super::words::in_a_toast(&who, &why.words(&who)))
     }
 
     /// Whether a side is open beside this Thread.
@@ -131,6 +132,15 @@ impl ChatView {
     #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn side_field(&self, cx: &App) -> Option<Entity<TextareaState>> {
         Some(self.side.open.as_ref()?.card.read(cx).field.clone())
+    }
+
+    /// What a card that failed says, for the tests: its one sentence, and the agent's own words that are behind `Details` (empty where there are none).
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn side_failure(&self, cx: &App) -> Option<(String, String)> {
+        let card = self.side.open.as_ref()?.card.read(cx);
+        let Phase::Failed(why) = &card.phase else { return None };
+        let said = super::words::said(&card.who, why);
+        Some((said.line, said.details))
     }
 
     /// What the card says of itself, for the tests: the phase's word and the reason when it failed.

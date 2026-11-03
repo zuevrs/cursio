@@ -7,7 +7,10 @@
 //! - `switch_session` with the file of a session of the same folder works;
 //! - `switch_session` with the file of a session of ANOTHER folder answers `success` with `cancelled`, and leaves a lock file;
 //! - `--resume <id, the start of an id, or a file>` at the start opens that session from any folder; a session that is not there ends omp with
-//!   code 1 and a line on its error output.
+//!   code 1 and a line on its error output;
+//! - where it is told which folder it files its sessions in (`files_in_folder`, fix174: omp started in `~` moves to `/tmp` and files under
+//!   `--private-tmp--`), a `switch_session` to a real file of THAT folder opens it (its header's id, its messages), and one to a real file of another
+//!   folder answers `cancelled`, as C54 measured.
 
 use super::*;
 use crate::acp::omp_rpc::OmpRpcBridge;
@@ -54,6 +57,8 @@ pub(super) struct FakeOmp {
     /// Whether something in omp (an extension that is asked before a session is left) says no to every switch of session: it answers
     /// `success` with `cancelled`, and the session stays the one it was.
     pub(super) cancels: bool,
+    /// The folder it files its sessions in, where a test says it (`files_in_folder`): a real file that is in it can be switched to.
+    files_in: Option<PathBuf>,
     begun: u32,
 }
 
@@ -62,7 +67,7 @@ impl FakeOmp {
     pub(super) fn start(folder: &Path, kept: Vec<OmpSession>, argv: &[String]) -> FakeOmp {
         let asked = argv.windows(2).find(|pair| pair[0] == "--resume").map(|pair| pair[1].clone());
         let mut omp =
-            FakeOmp { folder: folder.to_path_buf(), kept, current: OmpSession::new("fresh-0", folder, &[]), got: Vec::new(), ended: None, cancels: false, begun: 0 };
+            FakeOmp { folder: folder.to_path_buf(), kept, current: OmpSession::new("fresh-0", folder, &[]), got: Vec::new(), ended: None, cancels: false, files_in: None, begun: 0 };
         if let Some(asked) = asked {
             match omp.kept.iter().find(|one| one.id == asked || one.id.starts_with(&asked) || one.file == asked) {
                 Some(found) => omp.current = found.clone(),
@@ -70,6 +75,34 @@ impl FakeOmp {
             }
         }
         omp
+    }
+
+    /// omp files its sessions in `folder` (`<sessions>/--private-tmp--`): the session that it is in now is filed there, and a file of that folder
+    /// is one that it can open.
+    pub(super) fn files_in_folder(&mut self, folder: &Path) {
+        self.files_in = Some(folder.to_path_buf());
+        self.current.file = folder.join(format!("2026-11-02T10-00-00-000Z_{}.jsonl", self.current.id)).to_string_lossy().into_owned();
+    }
+
+    /// The session that a real file holds: the id of its header and what was said in it.
+    fn read_file(&self, path: &str) -> Option<OmpSession> {
+        let text = std::fs::read_to_string(path).ok()?;
+        let (mut id, mut said) = (None, Vec::new());
+        for row in text.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()) {
+            match row["type"].as_str() {
+                Some("session") => id = row["id"].as_str().map(str::to_string),
+                Some("message") => {
+                    let role = match row["message"]["role"].as_str() {
+                        Some("user") => "user",
+                        Some("assistant") => "assistant",
+                        _ => continue,
+                    };
+                    said.push((role, row["message"]["content"][0]["text"].as_str().unwrap_or_default().to_string()));
+                }
+                _ => {}
+            }
+        }
+        Some(OmpSession { id: id?, folder: self.folder.clone(), file: path.to_string(), said })
     }
 
     /// The `type` of every command that reached it.
@@ -133,6 +166,18 @@ impl FakeOmp {
                         let _ = std::fs::write(self.folder.join(format!(".{}.lock.os", found.id)), b"");
                         json!({"cancelled": true})
                     }
+                    None if Path::new(&path).is_file() => {
+                        // A file that no test has put in the memory of the stand-in, but that is on the disk: omp opens it if it files in that folder.
+                        let of_its_folder = self.files_in.as_deref().is_some() && Path::new(&path).parent() == self.files_in.as_deref();
+                        match self.read_file(&path) {
+                            Some(found) if of_its_folder && !self.cancels => {
+                                self.current = found;
+                                json!({"cancelled": false})
+                            }
+                            Some(_) => json!({"cancelled": true}),
+                            None => return vec![json!({"id": id, "type": "response", "command": kind, "success": false, "error": "not a session file"}).to_string()],
+                        }
+                    }
                     None => return vec![json!({"id": id, "type": "response", "command": kind, "success": false, "error": "no such session file"}).to_string()],
                 }
             }
@@ -156,9 +201,15 @@ impl Wired {
     /// bridge is told it, omp is started with it in `folder`, and what the engine says first is said. If omp ends at its start, the engine
     /// hears the lines it printed, and then that it is gone, as the program's own threads tell it.
     pub(super) fn start(options: Options, kept: Vec<OmpSession>) -> Wired {
+        Wired::start_with(options, kept, |_| {})
+    }
+
+    /// `start`, with omp set up by `setup` before the engine says anything (where it files its sessions, whether it cancels a switch).
+    pub(super) fn start_with(options: Options, kept: Vec<OmpSession>, setup: impl FnOnce(&mut FakeOmp)) -> Wired {
         let folder = options.cwd.clone();
         let started = crate::acp::cli::command_to_start(&options);
-        let omp = FakeOmp::start(&folder, kept, &started);
+        let mut omp = FakeOmp::start(&folder, kept, &started);
+        setup(&mut omp);
         let bridge = OmpRpcBridge::for_command(&started);
         let mut wired = Wired { talk: Talk::new(options), bridge, omp, fed: 0 };
         wired.talk.ev(Ev::Start);

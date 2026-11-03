@@ -12,18 +12,22 @@
 //!
 //! Here: `offer` (whether a Thread may have a side now, and what starts it), `line` (that start line), `phase` (the states a side goes through, as
 //! data), `layout` (where the card stands over its pane, as data), `slot` (what a Thread holds of its side and the doors into it), `card` (the card
-//! itself) and `body` (its rows).
+//! itself), `body` (its rows) and `words` (what a failed side says: one plain sentence, the agent's own text behind `Details`).
 
 use super::*;
 
 mod body;
 mod card;
+// The copy of a session that a side of omp ran in goes when the side ends.
+mod copies;
 // The card's place over its pane is pure arithmetic, which the tests of the Thread read (`chat_ui/tests/side.rs`).
 pub(in crate::chat_ui) mod layout;
 mod line;
 mod offer;
 mod phase;
 mod slot;
+// What a failed side says to a person (`fix174`, t5): a sentence for each failure that is known, the agent's own words one press away.
+mod words;
 // How tall a card with rows is: its rows' own height up to the room (`fix113` p6), measured by the paint and worked out as data.
 pub(in crate::chat_ui) mod fit;
 
@@ -39,3 +43,7 @@ pub(in crate::chat_ui) use slot::Slot;
 mod tests;
 #[cfg(test)]
 mod running_tests;
+#[cfg(test)]
+mod words_tests;
+#[cfg(test)]
+mod flags_tests;

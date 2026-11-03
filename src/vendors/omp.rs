@@ -87,13 +87,20 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its mode `plan`. omp's own words say it "drafts a plan to a markdown file before any code changes": the mode is read-only for the project, and
     // where that file is was not read (the caveat). It is true of `omp acp` ONLY: the fixtures are the session start of omp's ACP, which names the mode.
     // `omp --mode rpc`, the way a Thread runs omp first, names none and has no command that enters it (the mode belongs to omp's own screen), so a
-    // side over rpc is refused whole by the engine (`hold_for_side`: "says no such setting, and not `plan` for its `mode`") and never run in a mode
+    // side over rpc was refused whole by the engine (`hold_for_side`: "says no such setting, and not `plan` for its `mode`"), and never run in a mode
     // that is not there (fix170: it used to be asked as a `/plan` prompt, which omp's model answered as words, and the side was not read-only).
-    side: Some(super::side::plan(
-        "Read-only planning mode that drafts a plan to a markdown file before any code changes",
-        "chat_options.rs, fixtures::omp_non_reasoning and omp_reasoning (the mode `plan` of `omp acp`; `omp --mode rpc` has none)",
-        Some("its plan mode drafts a plan to a markdown file of its own, and where that file is was not read; only `omp acp` has the mode, over `omp --mode rpc` a side is refused"),
-    )),
+    // Since fix174 a side over rpc is held to reading by what omp is started WITHOUT: `omp --help` lists `--no-tools` ("Disable all built-in tools")
+    // and `--no-extensions` ("Disable extension discovery"), both on the side's line (`flags`), and the bridge tells the engine the mode `plan` only for
+    // a start that has both (`OmpRpcBridge::config_options`). That the two flags leave omp nothing that changes a file (an MCP tool of Cursio's own
+    // is not given to a side: `--tools none`) was not run against a real omp: it is owed (`.par/ref/real_checks_owed.md`).
+    side: Some(
+        super::side::plan(
+            "Read-only planning mode that drafts a plan to a markdown file before any code changes",
+            "chat_options.rs, fixtures::omp_non_reasoning and omp_reasoning (the mode `plan` of `omp acp`); over `omp --mode rpc` `--no-tools --no-extensions` of `.par/ref/omp/help.txt`",
+            Some("over `omp --mode rpc` a side runs with no tools and no extensions and is told the mode `plan` by Cursio, not by omp; only a real omp can prove that it then changes nothing"),
+        )
+        .with_flags(&["--no-tools", "--no-extensions"]),
+    ),
     // `omp acp` says `loadSession` and `sessionCapabilities.resume` (`traces/omp`), and omp's session files are read by `sessions`.
     wake: super::wake::Wake::Load,
     tools_door: super::ToolsDoor::Stdio,
