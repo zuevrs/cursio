@@ -560,3 +560,48 @@ fn a_store_that_is_a_folder_or_has_no_database_is_no_conversation() {
     assert!(!place.base.join("chats").exists(), "nothing was made for it");
     assert_eq!(thread_holds(&place.base, ID), Has::No);
 }
+
+#[test]
+fn a_chat_is_found_by_its_id_when_the_folder_given_is_not_the_one_it_is_filed_under() {
+    let place = place("by-id");
+    write_chat(&place.base, &place.folder, true, "chat", ago(5));
+    let elsewhere = place.folder.parent().unwrap().join("elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
+    // A pane whose folder could not be read says another one, or the one it was started in: the id is what names a session.
+    assert_eq!(to_thread(&place.base, &elsewhere, ID), Outcome::Copied);
+    let thread = thread_dir(&place.base, ID);
+    assert_eq!(read(&thread, "store.db"), "SQLite format 3 chat");
+    assert_eq!(meta(&thread)["cwd"], json!(place.folder.to_string_lossy()), "it says the folder the chat is of, not the one that was given");
+}
+
+#[test]
+fn a_chat_that_comes_back_needs_no_folder_at_all() {
+    let first = place("no-folder");
+    write_chat(&first.base, &first.folder, true, "chat", ago(5));
+    assert_eq!(carry_in(Way::ToThread, &Bases::one(&first.base), None, ID), Outcome::Copied);
+    assert_eq!(read(&thread_dir(&first.base, ID), "store.db"), "SQLite format 3 chat");
+    assert_eq!(meta(&thread_dir(&first.base, ID))["cwd"], json!(first.folder.to_string_lossy()));
+    // A session that no chat has is nothing to copy, whatever is said of the folder.
+    let other = place("no-folder-none");
+    assert_eq!(carry_in(Way::ToThread, &Bases::one(&other.base), None, ID), Outcome::NothingToCopy);
+    assert_eq!(to_thread(&other.base, &other.folder, ID), Outcome::NothingToCopy);
+}
+
+#[test]
+fn a_thread_cannot_go_to_a_screen_whose_folder_is_not_known_and_is_told_so() {
+    let place = place("thread-no-folder");
+    write_thread(&place.base, &place.folder, Some("A title"), "thread", ago(5));
+    let words = refusal(carry_in(Way::ToScreen, &Bases::one(&place.base), None, ID));
+    assert!(words.contains("the folder it runs in is not known"), "{words}");
+    assert!(!place.base.join("chats").exists(), "nothing is made in the screen's store, in a folder that is guessed");
+}
+
+#[test]
+fn only_folders_named_as_the_screen_names_them_are_looked_in_for_an_id() {
+    let place = place("by-id-hostile");
+    let stray = place.base.join("chats").join("not-a-hash").join(ID);
+    write_store(&stray, "stray", ago(5));
+    fs::write(stray.join("meta.json"), json!({ "hasConversation": true, "cwd": "/" }).to_string()).unwrap();
+    assert_eq!(carry_in(Way::ToThread, &Bases::one(&place.base), None, ID), Outcome::NothingToCopy);
+    assert!(!thread_dir(&place.base, ID).exists(), "nothing was brought from a folder that is no screen's");
+}

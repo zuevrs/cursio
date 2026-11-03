@@ -678,7 +678,7 @@ impl Workspace {
         let bridging = self.bridging_for(id, &input, cwd.as_ref(), cx);
         let bridge_now = bridging.as_ref().zip(session.as_deref()).and_then(|(bridging, session)| bridging.job_for(session));
         // The other form runs in the folder the conversation is filed under, also where the old pane did not know its own.
-        let cwd = cwd.or_else(|| bridging.as_ref().map(|bridging| bridging.folder().clone()));
+        let cwd = cwd.or_else(|| bridging.as_ref().and_then(|bridging| bridging.folder().cloned()));
         // The old one goes first: a session is not to be in two agents at once, and its children stay running under the
         // pane that takes its place.
         super::panes::forget_pane_hud(id);
