@@ -10,6 +10,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 mod interactions_side;
+mod failed_words;
+mod omp_side;
 
 pub(super) type Boxes = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;
 

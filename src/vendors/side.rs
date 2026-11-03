@@ -31,11 +31,20 @@ pub struct SideWay {
     pub source: &'static str,
     /// What a fork of a session that is AT WORK holds, said from code or not said: it begins `seen:` or `not seen:`, and a `seen:` line names the
     /// file it was seen in. Cursio asks every agent to fork the whole session by its id and names no entry (`acp/engine/session.rs`, `session/fork`;
-    /// omp's `Fork { entry_id }` in `acp/omp_rpc.rs` is given that same id), so the answer for a turn that has not ended is the agent's own.
+    /// omp's bridge copies that session's FILE for it, as it is when the copy is made, `acp/omp_copy.rs`: a row that is being written is left out
+    /// whole), so the answer for a turn that has not ended is the agent's own.
     pub at_work: &'static str,
     /// Something a person should know of this agent's side that the mode's words do not say, or none.
     pub caveat: Option<&'static str>,
+    /// Words of the agent's own that the line of a side adds, where reading only is held by what the agent is started WITHOUT and not by a mode of
+    /// its own (`chat_ui/side/line.rs`). omp over its own protocol has no mode that only reads, and is started with no tools and no extensions;
+    /// the window then tells the engine that the mode is there (`OmpRpcBridge::config_options`), and only a start that has both words is told so.
+    /// Empty for every agent whose mode is the guard.
+    pub flags: &'static [&'static str],
 }
+
+/// No words are added to the line of a side: the agent's mode is what holds it to reading.
+pub const NO_FLAGS: &[&str] = &[];
 
 /// What every card says of a fork of a session at work, until one is seen: no agent's fork was read here, only asked for.
 pub const AT_WORK_NOT_SEEN: &str = "not seen: Cursio forks the whole session by its id and names no entry, and no agent's answer for a turn that has not ended was read";
@@ -46,5 +55,12 @@ pub const NO_SIDE: Option<SideWay> = None;
 /// The mode `plan` of an agent that has no tool that changes anything in it (Claude, Gemini, OpenCode, omp and dsh word theirs so); `words` and
 /// `source` are the agent's own and are given.
 pub const fn plan(words: &'static str, source: &'static str, caveat: Option<&'static str>) -> SideWay {
-    SideWay { setting: "mode", value: "plan", held: Held::Refuses, words, source, at_work: AT_WORK_NOT_SEEN, caveat }
+    SideWay { setting: "mode", value: "plan", held: Held::Refuses, words, source, at_work: AT_WORK_NOT_SEEN, caveat, flags: NO_FLAGS }
+}
+
+impl SideWay {
+    /// The same way, with `flags` added to the line of the side (see `SideWay::flags`).
+    pub const fn with_flags(self, flags: &'static [&'static str]) -> SideWay {
+        SideWay { flags, ..self }
+    }
 }

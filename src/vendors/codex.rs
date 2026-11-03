@@ -94,6 +94,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         words: "Codex can read files, but asks before edits or commands",
         source: "chat_options.rs, fixtures::codex (and fixtures::codex_new, adapter 2.2.2: \"Requires approval to edit files and access the internet.\")",
         at_work: super::side::AT_WORK_NOT_SEEN,
+        flags: super::side::NO_FLAGS,
         caveat: Some("its read-only preset asks before it changes anything instead of refusing, so a side of it is held by the refusal of every ask"),
     }),
     // The Sessions panel already goes back to a Codex session through the adapter (`thread/resume`; `codex_bridge` is built for that

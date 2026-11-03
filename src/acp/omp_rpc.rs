@@ -2534,15 +2534,12 @@ pub fn translate_acp_to_rpc(message: &Message, streaming: bool) -> Vec<RpcComman
                     _ => Vec::new(),
                 }
             }
-            "session/fork" => {
-                let entry_id = params
-                    .get("entryId")
-                    .or_else(|| params.get("sessionId"))
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                vec![RpcCommand::Fork { entry_id }]
-            }
+            // omp's `fork` takes the id of an ENTRY of the session it is in and nothing else: a session id is no entry (`Invalid entry ID for forking`),
+            // and a fork by a session id is a copy of its file that the bridge makes (`OmpRpcBridge::fork_from_state`), never this command.
+            "session/fork" => match params.get("entryId").and_then(Value::as_str).filter(|entry| !entry.is_empty()) {
+                Some(entry_id) => vec![RpcCommand::Fork { entry_id: entry_id.to_string() }],
+                None => Vec::new(),
+            },
             "session/load" | "session/resume" => {
                 let session_path = params.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_string();
                 vec![RpcCommand::SwitchSession { session_path }]
@@ -3045,6 +3042,15 @@ fn mcp_result_to_host_tool_result(id: impl Into<String>, res: Value) -> HostTool
     }
 }
 
+/// A fork of a session by its id, kept until omp has said where it files its sessions (`fork_from_state`).
+#[derive(Debug)]
+struct ForkByCopy {
+    /// The request of the engine, which is answered when the program is in the copy.
+    acp_id: Value,
+    /// The session that is copied, by its id.
+    source: String,
+}
+
 /// Stateful bridge between Cursio's `Engine` (which speaks ACP JSON-RPC 2.0 `Message`) and an `omp --mode rpc` child process.
 #[derive(Debug)]
 pub struct OmpRpcBridge {
@@ -3071,6 +3077,14 @@ pub struct OmpRpcBridge {
     pending_model: Option<String>,
     pending_fast: Option<bool>,
     pending_fork_acp_id: Option<Value>,
+    /// A fork of a session by its id waits for the `get_state` in which omp says which folder it files its sessions in: the copy is made there.
+    pending_fork_copy: Option<ForkByCopy>,
+    /// The copy that the program was sent into and has not yet said it is in, and the session it is a copy of: a switch that omp will not make
+    /// takes the copy away again, so that a failed fork leaves no file in the folder of omp's sessions.
+    fork_copy_file: Option<(std::path::PathBuf, String)>,
+    /// Whether the program was started with no tools and no extensions, so that it can change nothing: omp's protocol has no mode that only reads
+    /// (`PLAN_IS_IN_ITS_OWN_SCREEN`), and a side (`vendors::side`) asks for one. Only this start is told as a mode of `plan`, never another.
+    cannot_change: bool,
     pending_branch_turn: Option<usize>,
     /// The turns of the way were asked for, for the tree window (`get_branch_messages`): the answer is the window's, and no rewind's.
     tree_way_pending: bool,
@@ -3104,6 +3118,8 @@ impl OmpRpcBridge {
         if let Some(session) = resume_flag_of(command) {
             bridge.session_id = session;
         }
+        let has = |flag: &str| command.iter().any(|word| word == flag);
+        bridge.cannot_change = has("--no-tools") && has("--no-extensions");
         bridge
     }
 
@@ -3153,6 +3169,9 @@ impl OmpRpcBridge {
             pending_model: None,
             pending_fast: None,
             pending_fork_acp_id: None,
+            pending_fork_copy: None,
+            fork_copy_file: None,
+            cannot_change: false,
             pending_branch_turn: None,
             tree_way_pending: false,
             tree_way: Vec::new(),
@@ -3341,7 +3360,16 @@ impl OmpRpcBridge {
     }
 
     pub fn config_options(&self) -> Vec<Value> {
-        build_config_options_of(&self.model, &self.models, self.thinking, &self.thinking_levels, self.fast_mode)
+        let mut options = build_config_options_of(&self.model, &self.models, self.thinking, &self.thinking_levels, self.fast_mode);
+        if self.cannot_change {
+            // The one start that is told to the engine as a mode that only reads: a program with no tools and no extensions answers and changes nothing, which
+            // is what a side asks of its agent (`Options::side`). The mode is no switch: it is the only value there is.
+            options.push(json!({
+                "id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "plan",
+                "options": [{"value": "plan", "name": "Read only", "description": "omp was started with no tools: it answers and changes nothing"}],
+            }));
+        }
+        options
     }
 
     /// Processes a JSON-RPC 2.0 line emitted by `Engine` (`Out::Agent`), returning `(rpc_lines_to_send, acp_messages_for_engine)`.
@@ -3419,15 +3447,26 @@ impl OmpRpcBridge {
                 }
                 "session/fork" => {
                     self.configure_mcp_servers(&params, &mut to_rpc);
-                    let target = params
-                        .get("entryId")
-                        .or_else(|| params.get("sessionId"))
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_string();
-                    self.pending_fork_acp_id = Some(id);
-                    self.send_cmd(RpcCommand::GetForkMessages, &mut to_rpc);
-                    self.send_cmd(RpcCommand::Fork { entry_id: target }, &mut to_rpc);
+                    let named = |key: &str| params.get(key).and_then(Value::as_str).filter(|name| !name.is_empty()).map(str::to_string);
+                    match (named("entryId"), named("sessionId")) {
+                        // A MESSAGE of the session that the program is in: omp's own `fork`, which moves the program into the fork. It takes the id of
+                        // an entry and nothing else (`Invalid entry ID for forking`), so it is asked for no other name.
+                        (Some(entry), _) => {
+                            self.pending_fork_acp_id = Some(id);
+                            self.send_cmd(RpcCommand::GetForkMessages, &mut to_rpc);
+                            self.send_cmd(RpcCommand::Fork { entry_id: entry }, &mut to_rpc);
+                        }
+                        // A SESSION by its id (a Thread's Fork, a side): omp cannot fork what it is not in, so the session's file is copied into the folder
+                        // omp files in (`omp_copy`) and omp is sent into the copy. Where that folder is, omp says in `get_state`.
+                        (None, Some(source)) => {
+                            self.pending_fork_copy = Some(ForkByCopy { acp_id: id, source });
+                            self.send_cmd(RpcCommand::GetState, &mut to_rpc);
+                        }
+                        (None, None) => to_engine.push(Message::Response {
+                            id,
+                            result: Err(Failure { code: -32602, message: "omp could not fork: no session was named".to_string(), data: None }),
+                        }),
+                    }
                 }
                 "session/set_config_option" => {
                     let config_id = params.get("configId").or_else(|| params.get("id")).and_then(Value::as_str).unwrap_or_default().to_string();
@@ -3980,6 +4019,30 @@ impl OmpRpcBridge {
         }
     }
 
+    /// omp has said where it files its sessions (the folder of `sessionFile` in `get_state`): the session that a fork names is copied into that folder
+    /// and omp is sent into the copy by its file, which is the one way that omp opens a session by a request (`omp_copy`). The request of the engine is
+    /// answered when omp is in the copy (the `get_state` that follows the switch), or with the plain words of what could not be done.
+    fn fork_from_state(&mut self, fork: ForkByCopy, resp: &RpcResponseFrame, to_rpc: &mut Vec<String>, to_engine: &mut Vec<Message>) {
+        let ForkByCopy { acp_id, source } = fork;
+        let made = match (&resp.data, resp.success) {
+            (Some(data), true) => {
+                self.apply_state(data);
+                super::omp_copy::fork_by_copy(&source, Some(data), std::time::SystemTime::now())
+            }
+            _ => Err(format!("omp could not copy the session {source}: it did not say where it keeps its sessions")),
+        };
+        match made {
+            Ok(made) => {
+                self.switching_from = Some(std::mem::replace(&mut self.session_id, made.id.clone()));
+                self.fork_copy_file = Some((made.path.clone(), source));
+                self.send_cmd(RpcCommand::SwitchSession { session_path: made.path.to_string_lossy().into_owned() }, to_rpc);
+                self.pending_session_open = Some((acp_id, "session/fork".to_string()));
+                self.send_cmd(RpcCommand::GetState, to_rpc);
+            }
+            Err(message) => to_engine.push(Message::Response { id: acp_id, result: Err(Failure { code: -32603, message, data: None }) }),
+        }
+    }
+
     fn apply_state(&mut self, data: &Value) {
         if let Some(sid) = data.get("sessionId").and_then(Value::as_str).filter(|s| !s.is_empty()) {
             self.session_id = sid.to_string();
@@ -4070,23 +4133,29 @@ impl OmpRpcBridge {
                 // omp stays in the session it was in when it will not switch: so does the bridge, and what it was asked to read of the other
                 // one is not told (`drop_replay`).
                 let before = self.switching_from.take();
+                // The switch into the copy of a fork (`fork_from_state`): when omp would not make it the copy is of no use, and goes. No replay was
+                // asked for with it, so none is to be dropped.
+                let copy = self.fork_copy_file.take();
                 if (!resp.success || cancelled)
                     && let Some(before) = before
                 {
                     self.session_id = before;
-                    self.drop_replay = true;
+                    self.drop_replay = copy.is_none();
                 }
+                let said_by_omp = resp.error.clone();
                 if (!resp.success || cancelled)
                     && let Some((acp_id, _)) = self.pending_session_open.take()
                 {
-                    to_engine.push(Message::Response {
-                        id: acp_id,
-                        result: Err(Failure {
-                            code: -32603,
-                            message: switch_failed_words(resp.error, cancelled, &resp.command),
-                            data: None,
-                        }),
-                    });
+                    let message = match &copy {
+                        Some((_, source)) => format!("omp could not go to the copy of the session {source}: {}", switch_failed_words(said_by_omp, cancelled, &resp.command)),
+                        None => switch_failed_words(resp.error, cancelled, &resp.command),
+                    };
+                    to_engine.push(Message::Response { id: acp_id, result: Err(Failure { code: -32603, message, data: None }) });
+                }
+                if (!resp.success || cancelled)
+                    && let Some((file, _)) = copy
+                {
+                    let _ = std::fs::remove_file(file);
                 }
             }
             "get_messages" => {
@@ -4199,6 +4268,9 @@ impl OmpRpcBridge {
                 }
             }
             "get_state" => {
+                if let Some(fork) = self.pending_fork_copy.take() {
+                    return self.fork_from_state(fork, &resp, to_rpc, to_engine);
+                }
                 if !resp.success {
                     if let Some((acp_id, _)) = self.pending_session_open.take() {
                         to_engine.push(Message::Response {

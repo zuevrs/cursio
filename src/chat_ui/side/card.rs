@@ -7,7 +7,7 @@ use super::*;
 use crate::assets;
 use crate::controls;
 use crate::design::card as anatomy;
-use crate::design::{R_CONTROL, Tone};
+use crate::design::{R_CONTROL, R_SMALL, Tone};
 use crate::scale;
 use gpui_kit::{ClickEvent, EventEmitter, FocusHandle, KeyDownEvent, Task, canvas};
 use std::cell::Cell;
@@ -37,6 +37,15 @@ pub(in crate::chat_ui) struct SideCard {
     /// The stop of the Tab key that the close button is.
     close_focus: FocusHandle,
     pub(super) phase: Phase,
+    /// The agent's name as the Thread says it: a failure is said with it (`words::said`).
+    pub(super) who: String,
+    /// The font of the program's own words, which are set under `Details` when a failure has them.
+    mono: SharedString,
+    /// Whether the agent's own words of a failure are shown under its sentence.
+    details_open: bool,
+    /// The session of the Thread that this side is a fork of, for an agent whose fork is a COPY of the session's file (omp, `acp::omp_copy`): the
+    /// copy is no part of the person's work and is taken away when the side ends (`copies`). None for every other agent.
+    copy_of: Option<String>,
     began: Instant,
     /// The questions of the side's agent that were answered with no, by their number.
     refused: HashSet<u64>,
@@ -57,9 +66,9 @@ impl EventEmitter<Closed> for SideCard {}
 
 impl SideCard {
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn new(made: Made, _plan: &Plan, parent: Entity<Terminal>, theme: Theme, mono: SharedString, room: Rc<Cell<(f32, f32)>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(made: Made, plan: &Plan, parent: Entity<Terminal>, theme: Theme, mono: SharedString, room: Rc<Cell<(f32, f32)>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let Made { terminal, mark } = made;
-        let view = cx.new(|cx| ChatView::new(terminal.clone(), theme, mono, true, window, cx));
+        let view = cx.new(|cx| ChatView::new(terminal.clone(), theme, mono.clone(), true, window, cx));
         let field = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, FIELD_LINES).submit_on_enter(true).placeholder("Ask on the side"));
         let field_focus = gpui_kit::Focusable::focus_handle(&field, cx);
         let listening = vec![
@@ -104,6 +113,10 @@ impl SideCard {
             field_focus,
             close_focus: cx.focus_handle(),
             phase: Phase::Starting,
+            who: plan.who.clone(),
+            mono,
+            details_open: false,
+            copy_of: (plan.card.id == crate::vendors::VendorId::Omp).then(|| plan.session.clone()),
             began: Instant::now(),
             refused: HashSet::new(),
             said: None,
@@ -197,7 +210,12 @@ impl SideCard {
     fn end_pane(&mut self, cx: &mut App) {
         if !self.ended {
             self.ended = true;
+            // The session that the side ran in is the one its program told (`Hello`): for omp that is the copy that was made for it.
+            let copy = self.copy_of.take().zip(self.terminal.read(cx).chat().and_then(|log| log.session.clone()));
             self.terminal.read(cx).close();
+            if let Some((parent, copy)) = copy {
+                copies::leave_none(parent, copy);
+            }
         }
     }
 
@@ -317,10 +335,47 @@ impl Render for SideCard {
         };
         let state = match &self.phase {
             Phase::Starting => Some(padded("Opening the side\u{2026}", theme.text_dim, "chat-side-starting")),
-            Phase::Failed(why) => Some(named(
-                anatomy::sub(theme.danger).flex_none().px(px(anatomy::PAD)).pb(px(anatomy::GAP)).child(phase::sentence(why)),
-                || "chat-side-failed".to_string(),
-            )),
+            Phase::Failed(why) => {
+                // One plain sentence for a failure that is known, and the agent's own words one press away (`words`); any other is said as it was.
+                let said = words::said(&self.who, why);
+                let sentence = named(
+                    anatomy::sub(theme.danger).flex_none().px(px(anatomy::PAD)).pb(px(anatomy::GAP)).child(said.line),
+                    || "chat-side-failed".to_string(),
+                );
+                let fold = (!said.details.is_empty()).then(|| {
+                    let open = self.details_open;
+                    let toggle = named(
+                        div()
+                            .id("chat-side-fold")
+                            .flex()
+                            .items_center()
+                            .gap(px(S1))
+                            .cursor_pointer()
+                            .text_size(px(THREAD_META))
+                            .text_color(theme.text_dim)
+                            .child(SharedString::from(format!("{} {}", if open { "\u{25be}" } else { "\u{25b8}" }, chat_states::words::DETAILS)))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.details_open = !this.details_open;
+                                cx.notify();
+                            })),
+                        || "chat-side-details".to_string(),
+                    );
+                    // The agent's words, selectable: what a person copies to look the failure up or to send it on.
+                    let shown = open.then(|| {
+                        named(
+                            div()
+                                .w_full()
+                                .p(px(S2))
+                                .rounded(px(R_SMALL))
+                                .tone(&theme, Tone::Sunken)
+                                .child(controls::said_words(&said.details, self.mono.clone(), THREAD_META - 1.0, 16.0, theme.text_dim)),
+                            || "chat-side-detail-lines".to_string(),
+                        )
+                    });
+                    div().flex_none().flex().flex_col().gap(px(S1)).px(px(anatomy::PAD)).pb(px(anatomy::GAP)).child(toggle).children(shown)
+                });
+                Some(div().flex_none().flex().flex_col().child(sentence).children(fold))
+            }
             _ => None,
         };
         let note = self.said.map(|words| padded(words, theme.text_dim, "chat-side-note"));

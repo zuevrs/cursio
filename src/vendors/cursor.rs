@@ -90,6 +90,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         words: "Q&A mode - no edits or command execution",
         source: "chat_options.rs, fixtures::cursor_select (the mode `ask`)",
         at_work: super::side::AT_WORK_NOT_SEEN,
+        flags: super::side::NO_FLAGS,
         caveat: None,
     }),
     // The recorded handshake of `cursor-agent acp` says `loadSession: true` (`traces/cursor`), and its `session/list` is what the card

@@ -25,6 +25,8 @@ mod git_roots;
 #[cfg(test)]
 mod fuzz;
 mod list;
+// A session copied for a fork of omp (`session/fork` by a session id): the copy, and the removing of it when a side ends.
+pub(crate) mod omp_copy;
 mod omp_facts;
 pub mod omp_rpc;
 mod omp_tree;

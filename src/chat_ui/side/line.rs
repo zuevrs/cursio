@@ -153,6 +153,12 @@ pub(crate) fn start_line(command: Option<&str>, session: &str, way: &SideWay, ca
     line.push(format!("{}={}", way.setting, way.value));
     line.push("--".to_string());
     line.extend(without_raising_words(agent, card));
+    // What holds an agent to reading where it has no mode that does (`SideWay::flags`): after its own words, once.
+    for flag in way.flags {
+        if !line.iter().any(|word| word == flag) {
+            line.push((*flag).to_string());
+        }
+    }
     let line = line.join(" ");
     // The check that does not depend on the above: what the start words of this line ask for is no more than reading.
     matches!(crate::vendors::power::asked_by(&line), Level::Safe | Level::Unknown).then_some(line)
