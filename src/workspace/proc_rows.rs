@@ -242,6 +242,8 @@ fn thread_agents(procs: &[ProcStat], is: &[Is], parent: &[Option<usize>], vendor
 ///   ran and the server). What an agent started is a row of its own: a server that an agent began is what a person wants to see and stop.
 /// - Cursio's own helpers are no rows. What they hold is added to the agent they work for: the nearest above them, or else the nearest
 ///   below. A helper with no agent in the pane is dropped.
+/// - What an agent keeps for itself below a Thread's engine (the server of a tool, a kernel, a language server: `ProcStat::machinery`) is the agent's, not a
+///   row, where a card knows the agent (`PaneFacts::agent`): the Thread at rest runs nothing (b716). What a tool or the person ran is a row as it was.
 /// - In a Thread the agent that `cursio acp` works for is the pane itself, and has no row (`PaneFacts::thread`): the one place that says
 ///   so, for the card, the word in the head and the card of the tab alike. An engine that is not a known agent (an adapter of one's own)
 ///   keeps its row: it cannot be told from a program, and a row too many is better than a program that a person cannot stop.
@@ -273,6 +275,19 @@ pub(super) fn rows_of(procs: &[ProcStat], pane: &PaneFacts) -> Vec<ProcRow> {
         found
     };
     let above: Vec<Vec<usize>> = (0..n).map(above).collect();
+    // What an agent keeps for itself below the Thread's engine is the agent's, as `cursio mcp` is: the server of a tool, a kernel, a language server
+    // (`ProcStat::machinery`, told by `command_words::is_agent_machinery`) and what such a program started in turn. A Thread at rest has nothing running,
+    // whatever its agent keeps beside it (b716). Only where a card knows the agent: for any other, and in a Terminal, they are programs as they were.
+    if pane.thread && pane.agent.is_some() {
+        let under_an_engine = |at: usize| above[at].iter().any(|up| is[*up] == Is::Helper && speaks_for_a_thread(&procs[*up]));
+        let kept: Vec<usize> = (0..n)
+            .filter(|at| is[*at] == Is::Program && under_an_engine(*at))
+            .filter(|at| procs[*at].machinery || above[*at].iter().any(|up| is[*up] == Is::Program && procs[*up].machinery))
+            .collect();
+        for at in kept {
+            is[at] = Is::Helper;
+        }
+    }
     // `home[at]`: the row that the process belongs to, by the place of the process that is that row.
     let mut home: Vec<Option<usize>> = vec![None; n];
     // The agents. One that has the same vendor's agent above it belongs to the top-most of them.

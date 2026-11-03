@@ -128,3 +128,6 @@ fn the_same_agent_on_a_terminal_screen_keeps_its_row_and_its_question(cx: &mut T
     let asked = drawn(cx, handle, "pane-proc-");
     assert!(asked.contains(&format!("pane-proc-confirm-{pane}-{AGENT}")), "its Stop asks first: {asked:?}");
 }
+
+/// What a Thread's agent keeps for itself is no running program of the person's (`fix181_agents_by_hand`, t4).
+mod own_machinery_tests;

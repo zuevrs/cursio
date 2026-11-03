@@ -1,6 +1,6 @@
 //! What a program of a pane is called: the words a person typed, read back from the arguments of the process.
 
-use super::{command_words, is_cursio_helper};
+use super::{command_words, is_agent_machinery, is_cursio_helper};
 
 fn args(line: &[&str]) -> Vec<String> {
     line.iter().map(|word| (*word).to_string()).collect()
@@ -73,6 +73,7 @@ fn only_cursios_own_helpers_are_helpers() {
     assert!(is_cursio_helper(&args(&["cursio", "acp", "--name", "omp", "--", "omp"])));
     assert!(is_cursio_helper(&args(&["/Applications/Cursio.app/Contents/MacOS/cursio", "mcp"])));
     assert!(is_cursio_helper(&args(&["cursio", "hooks", "event"])));
+    assert!(is_cursio_helper(&args(&["cursio", "app-server"])), "the relay that Codex's Thread starts is Cursio's own (b716)");
     // What a person runs of Cursio's command line is a program of theirs, and so is a program that is only called alike.
     assert!(!is_cursio_helper(&args(&["cursio", "screen"])));
     assert!(!is_cursio_helper(&args(&["cursio"])));
@@ -171,6 +172,35 @@ fn the_hook_that_an_agent_runs_is_a_helper_as_the_program_and_as_the_shell_that_
     }
 }
 
+// ---- what an agent keeps for itself (fix181_agents_by_hand, t4, b716) -------------------------------------------------------------------------------
+
+/// The arguments of a process as the system keeps them: a line split at its spaces.
+fn line(text: &str) -> Vec<String> {
+    text.split_whitespace().map(str::to_string).collect()
+}
+
+#[test]
+fn the_server_of_a_tool_a_kernel_and_a_language_server_are_what_an_agent_keeps_for_itself() {
+    for kept in [
+        "npx -y @modelcontextprotocol/server-memory",
+        "node /Users/me/.nvm/versions/node/v22/lib/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js /work",
+        "uvx mcp-server-git --repository /work",
+        "node /Users/me/.npm/_npx/abc/node_modules/@playwright/mcp/cli.js",
+        "bunx @upstash/context7-mcp",
+        "npx -y chrome-devtools-mcp@latest",
+        "npx -y exa-mcp-server",
+        "npx mcp-remote https://mcp.example.com/sse",
+        "python3 -m mcp_server_time",
+        "python3 -m ipykernel_launcher -f /tmp/kernel-1.json",
+        "/usr/local/bin/python3.12 -m kernel_gateway --KernelGatewayApp.port=0",
+        "typescript-language-server --stdio",
+        "/Users/me/.cargo/bin/rust-analyzer",
+        "gopls serve",
+    ] {
+        assert!(is_agent_machinery(&line(kept)), "{kept}");
+    }
+}
+
 #[test]
 fn what_only_speaks_of_a_hook_or_runs_another_command_of_cursio_is_a_program_of_the_person() {
     // The line has to RUN Cursio's `hook`: the word beside it is Cursio's own program, and it is followed by the agent's name.
@@ -194,4 +224,37 @@ fn what_only_speaks_of_a_hook_or_runs_another_command_of_cursio_is_a_program_of_
     assert!(!is_cursio_helper(&args(&["my-cursio", "hook", "codex"])));
     assert!(!is_cursio_helper(&args(&["cursio", "screen", "windows"])));
     assert!(!is_cursio_helper(&args(&["cursio", "statusline-x"])));
+}
+
+#[test]
+fn what_a_person_or_a_tool_runs_is_not_machinery_even_when_its_name_has_mcp_in_it() {
+    for shown in [
+        "cargo build",
+        "npm run dev",
+        "node server.js",
+        "python3 manage.py runserver",
+        "sleep 600",
+        "jupyter lab",
+        "bun run mcpx-style-dev-thing",
+        "make",
+        "node /Users/me/tools/mcp-inspector/cli.js",
+        "vim mcp",
+        "cursio mcp",
+        "omp",
+        "claude -p hello",
+        "docker compose up",
+    ] {
+        assert!(!is_agent_machinery(&line(shown)), "{shown}");
+    }
+    assert!(!is_agent_machinery(&[]));
+}
+
+#[test]
+fn a_hostile_text_is_never_machinery_by_accident_and_never_panics() {
+    for (name, text) in crate::testkit::hostile::texts() {
+        let one = vec![text.clone()];
+        let many = line(&text);
+        let _ = (is_agent_machinery(&one), is_agent_machinery(&many));
+        assert!(!is_agent_machinery(&one), "{name}: a program of that name is no tool's server");
+    }
 }
