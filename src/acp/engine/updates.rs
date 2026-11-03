@@ -563,11 +563,13 @@ impl Engine {
         if let Some(task) = title.clone()
             && !self.is_replaying()
         {
-            // Nor is it a `Done` for a Thread that has had no turn and was not gone back to: nothing is finished in it, so a name that an agent
-            // gives a new session as it opens it is only a name (told with `Done` it said `Finished`, rang the pane and marked the tab of an empty
-            // Thread: b586). A session with work behind it (loaded, resumed or forked) is at rest and says `Done` with its name.
-            let behind_it = self.opts.resume.is_some() || self.forked.is_some() || self.replayed > 0;
-            let state = self.told.as_ref().and_then(|told| told.state).or(behind_it.then_some(AgentState::Done));
+            // Nor is it a `Done` for a Thread that has run no turn of its own: nothing is finished in it, so a name that an agent gives a session as
+            // it opens it is only a name (told with `Done` it said `Finished`, rang the pane and marked the tab of an empty Thread: b586). That holds
+            // for a session that was loaded, resumed or forked too: its work was done before this window looked at it, and a name that comes after
+            // the load is the agent's own title for that old work, not an end of a turn that the person ran (b638: the banner, the ring and the
+            // mark came once more for it). The state that was told is kept (a turn that ended in this Thread says the same end again), and with
+            // none told there is none to say.
+            let state = self.told.as_ref().and_then(|told| told.state);
             let message = self.told.as_ref().and_then(|told| told.message.clone());
             let activity = self.told.as_ref().and_then(|told| told.activity.clone());
             self.tell(
