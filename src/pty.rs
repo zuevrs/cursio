@@ -124,7 +124,12 @@ fn shell_file_name(path: &str) -> String {
 ///   a login shell reads, which are read again in the pane.
 /// * The size of a screen that is not this one, and the name of the terminal,
 ///   multiplexer or editor that started it, are not true here.
+/// * What an agent reads for itself is not about the starter, whatever its name begins with (`an_agent_reads`): the prefix `CURSOR_` is the Cursor
+///   IDE's (`CURSOR_TRACE_ID`, `CURSOR_AGENT`), and also the folder where Cursor Agent keeps its login and its sessions.
 fn belongs_to_the_starter(name: &str) -> bool {
+    if an_agent_reads(name) {
+        return false;
+    }
     const NAMES: &[&str] = &[
         "NO_COLOR",
         "FORCE_COLOR",
@@ -153,6 +158,16 @@ fn belongs_to_the_starter(name: &str) -> bool {
     ];
     const PREFIXES: &[&str] = &["ITERM_", "KITTY_", "WEZTERM_", "GHOSTTY_", "ALACRITTY_", "WARP_", "VSCODE_", "CURSOR_"];
     NAMES.contains(&name) || PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+}
+
+/// Whether a variable is one that an agent reads for itself: the folder that a card says it keeps its files in (`config_env_vars` of every card:
+/// `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `CURSOR_CONFIG_DIR` ...), and what Cursor Agent names for itself: its key and its endpoint (`cursor-agent --help`:
+/// `CURSOR_API_KEY`, `CURSOR_API_ENDPOINT`) and the folder that it keeps its data in (`CURSOR_DATA_DIR`). The window reads the same folder (`cursor_store::base`),
+/// so a pane that did not see it had an agent that looked in `~/.cursor` while the window looked in the folder that the person named (`fix179`, b698).
+/// Every other name that begins with `CURSOR_` stays the IDE's: it says what the IDE or a hook of Cursor Agent knows of ITS session.
+fn an_agent_reads(name: &str) -> bool {
+    const CURSOR_AGENT_READS: &[&str] = &["CURSOR_API_KEY", "CURSOR_API_ENDPOINT", "CURSOR_DATA_DIR"];
+    CURSOR_AGENT_READS.contains(&name) || crate::vendors::all().iter().any(|vendor| vendor.spec().config_env_vars.contains(&name))
 }
 
 /// Takes out of what a program is started with, of the variables named, those
@@ -600,6 +615,47 @@ mod tests {
         for name in ["PATH", "HOME", "LANG", "SSH_AUTH_SOCK", "CLICOLOR", "XCURSOR_SIZE", "EDITOR", "CURSIO_HOME", "OLLAMA_API_KEY"] {
             assert!(!belongs_to_the_starter(name), "{name}");
         }
+    }
+
+    #[test]
+    fn what_an_agent_reads_for_itself_is_the_persons_and_reaches_a_pane_where_the_ides_word_of_itself_does_not() {
+        // The names that Cursor Agent reads: its own help names the key and the endpoint (`cursor-agent --help`), and the folders that it keeps its
+        // login, its sessions and its data in are what a window reads too (`cursor_store::base`): a pane that does not see them looks in `~/.cursor`.
+        for name in ["CURSOR_CONFIG_DIR", "CURSOR_DATA_DIR", "CURSOR_API_KEY", "CURSOR_API_ENDPOINT"] {
+            assert!(!belongs_to_the_starter(name), "{name}");
+        }
+        // The folder that a card says an agent keeps its files in is never a word of whatever started Cursio, whatever the card is called.
+        for vendor in crate::vendors::all() {
+            for name in vendor.spec().config_env_vars {
+                assert!(!belongs_to_the_starter(name), "{name}");
+            }
+        }
+        // What the Cursor IDE and the hooks of Cursor Agent say about the session that they are in is not true in a pane, and a name that is new
+        // with that prefix is the IDE's until a card says it is an agent's.
+        for name in [
+            "CURSOR_TRACE_ID",
+            "CURSOR_AGENT",
+            "CURSOR_PROJECT_DIR",
+            "CURSOR_VERSION",
+            "CURSOR_USER_EMAIL",
+            "CURSOR_TRANSCRIPT_PATH",
+            "CURSOR_CODE_REMOTE",
+            "CURSOR_PLUGIN_ROOT",
+            "CURSOR_SOMETHING_NEW",
+        ] {
+            assert!(belongs_to_the_starter(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_pane_that_is_started_is_told_to_forget_the_ides_words_and_keeps_the_ones_an_agent_reads() {
+        let mut command = Command::new("/usr/bin/env");
+        let names = ["HOME", "CURSOR_CONFIG_DIR", "CURSOR_TRACE_ID", "CURSOR_API_KEY", "CURSOR_AGENT", "CURSOR_DATA_DIR", "VSCODE_PID"].map(std::ffi::OsString::from);
+        forget_the_starter(&mut command, names);
+        // `env_remove` is what the command remembers of a name that it is told to forget: nothing is run.
+        let mut forgotten: Vec<String> = command.get_envs().filter(|(_, value)| value.is_none()).map(|(name, _)| name.to_string_lossy().into_owned()).collect();
+        forgotten.sort();
+        assert_eq!(forgotten, ["CURSOR_AGENT", "CURSOR_TRACE_ID", "VSCODE_PID"]);
     }
 
     #[test]
