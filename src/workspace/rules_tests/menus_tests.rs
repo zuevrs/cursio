@@ -83,7 +83,7 @@ fn no_in_window_menu_mixes_title_case_with_sentences(cx: &mut TestAppContext) {
         }
     }
     for computers in [false, true] {
-        let facts = MoreFacts { schedules: "2 automations".to_string(), computers };
+        let facts = MoreFacts { schedules: "2 automations".to_string(), computers, ..Default::default() };
         for line in more_lines(&facts) {
             said.push(("the bar's menu".to_string(), line.label.to_string()));
         }

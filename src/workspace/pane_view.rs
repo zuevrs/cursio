@@ -330,7 +330,7 @@ const TITLE_LETTERS: usize = 36;
 /// an ellipsis. A line that ends in a colon announces something that is not there (`Let me look at these files:`) and says nothing, so the
 /// head has none. A clause ends at a comma, a semicolon, a colon, a full stop, a question or an exclamation mark that is followed by a
 /// space, at a dash with a space on each side, and at a new line; a mark inside a word (`v1.2.3`, `src/a.rs`) ends nothing.
-fn short_title(line: &str) -> Option<String> {
+pub(super) fn short_title(line: &str) -> Option<String> {
     let line = line.trim();
     if line.is_empty() || line.ends_with(':') || line.ends_with('\u{ff1a}') {
         return None;
@@ -2109,6 +2109,7 @@ mod tests {
             manager: false,
             find: false,
             asleep: false,
+            hidden: PaneHide::default(),
         };
         // The widest at which a piece is no longer whole, or None when it stays whole to the narrowest head.
         let mut gone: std::collections::BTreeMap<&str, f32> = std::collections::BTreeMap::new();
@@ -2472,6 +2473,7 @@ mod tests {
                 manager: true,
                 find: false,
                 asleep: false,
+                hidden: PaneHide::default(),
             },
         ];
         for head in heads {
@@ -2523,6 +2525,7 @@ mod tests {
             manager: true,
             find: false,
             asleep: false,
+            hidden: PaneHide::default(),
         }
     }
 

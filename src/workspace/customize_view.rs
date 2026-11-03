@@ -307,6 +307,13 @@ impl Workspace {
         }
     }
 
+    /// What `describe` says of the buttons, for a script: the names of what is hidden in the bar and in a head now, in the order of the list
+    /// that is kept, or `none`.
+    pub(super) fn buttons_report(&self) -> String {
+        let say = |hidden: Hidden| if hidden.written().is_empty() { "none".to_string() } else { hidden.written().join(", ") };
+        format!("bar buttons hidden: {}\npane buttons hidden: {}\n", say(self.config.bar_buttons()), say(self.config.pane_buttons()))
+    }
+
     /// Opens Customize View where a right press, or the button, asked for it.
     pub(super) fn open_customize_view(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         self.open_customize_level(Level::Top, at, window, cx);

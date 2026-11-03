@@ -1,0 +1,457 @@
+//! The calm chrome in a window (`build127_calm_chrome_rex_model`): where the switch of a pane's head stands whatever else the head has, which
+//! buttons the head and the bar draw when the person hid some, the lines of the menu that stand for what is not drawn, and the arithmetic of
+//! the widths of both. The windows are GPUI's test platform and the panes are stand-ins: nothing runs in them. What each list of Customize
+//! View says is data and is tested beside it (`customize_view.rs`); here the menu is opened in a window and pressed.
+
+use super::bar::{bar_draws, bar_keeps};
+use super::door_tests::{quiet_workspace, tab_of};
+use super::menus::{PaneMenuKind, pane_menu_lines};
+use super::pane_view::{Buttons, HeaderChips, PaneHide, header_fit, short_title};
+use super::popover_kit::{click, drawn, spots, window};
+use super::*;
+use crate::chrome_buttons::{Hidden, Place};
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AnyWindowHandle, TestAppContext};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+
+/// Every button of a pane's head that a person can hide (`chrome_buttons`): the sign of Find and the four of the calm set.
+const EVERY_HIDEABLE_PANE_BUTTON: [&str; 5] = ["chat-find-open", "pane-zoom", "pane-split-right", "pane-split-down", "pane-float"];
+
+fn strings(list: &[&str]) -> Vec<String> {
+    list.iter().map(|word| word.to_string()).collect()
+}
+
+/// A window `width` points wide with one tab of `ids` side by side (stand-ins), the keys bound as the app binds them, and the two lists of
+/// hidden buttons as the file would say them (`None` is a file that says nothing: nothing hidden in a test).
+fn scene(cx: &mut TestAppContext, width: f32, ids: &[PaneId], bar: Option<&[&str]>, pane: Option<&[&str]>) -> Scene {
+    let ids = ids.to_vec();
+    let (bar, pane) = (bar.map(strings), pane.map(strings));
+    let (guard, handle, workspace) = window(cx, move |window, cx| {
+        crate::app::bind_keys(cx);
+        let mut ws = quiet_workspace(window, cx);
+        ws.config.bar_buttons_hidden = bar;
+        ws.config.pane_buttons_hidden = pane;
+        tab_of(&mut ws, &ids, "calm", window, cx);
+        ws.focus_current(window, cx);
+        ws
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(700.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    let time = Duration::from_millis(600);
+    cx.executor().advance_clock(time);
+    crate::widgets::advance_clock(time);
+    cx.run_until_parked();
+    (guard, handle, workspace)
+}
+
+/// What the agent says of a session that is ready: a first question and its answer, so that the Thread has a list.
+fn a_thread(pane: PaneId, said: &str) -> Vec<crate::chat::Event> {
+    vec![
+        crate::chat::Event::Reset,
+        crate::chat::Event::Hello { who: "Claude".into(), cwd: format!("/w/{pane}"), ready: true, session: Some(format!("calm-{pane}")) },
+        crate::chat::Event::User { text: "Which file calls new()?".into(), queued: false, files: Vec::new() },
+        crate::chat::Event::Said { text: said.into(), fresh: true },
+        crate::chat::Event::Done { how: crate::chat::How::Fine, words: "done".into(), secs: 1 },
+    ]
+}
+
+/// A Thread that is ready and has nothing in it yet.
+fn an_empty_thread(pane: PaneId) -> Vec<crate::chat::Event> {
+    vec![
+        crate::chat::Event::Reset,
+        crate::chat::Event::Hello { who: "Claude".into(), cwd: format!("/w/{pane}"), ready: true, session: Some(format!("calm-{pane}")) },
+    ]
+}
+
+/// The pane `pane` hears `events`, and the window is drawn again.
+fn hear(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, pane: PaneId, events: &[crate::chat::Event]) {
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&pane].terminal.clone();
+        terminal.update(cx, |terminal, cx| terminal.hears(events, cx));
+    });
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+}
+
+/// Where the head of `pane`, its `...`, its switch (`pane-term` over a Thread, `pane-chat` over an agent's own screen) and its close button
+/// stand: `(head, more, switch, close)`, each as left, top, width and height.
+fn head_of(cx: &mut TestAppContext, handle: AnyWindowHandle, pane: PaneId, switch: &str) -> ([f32; 4], [f32; 4], [f32; 4], [f32; 4]) {
+    let boxes = spots(cx, handle, "pane-");
+    let at = |name: String| *boxes.get(&name).unwrap_or_else(|| panic!("no {name}; what is drawn: {:?}", boxes.keys().collect::<Vec<_>>()));
+    (at(format!("pane-head-{pane}")), at(format!("pane-move-{pane}")), at(format!("{switch}-{pane}")), at(format!("pane-close-{pane}")))
+}
+
+/// The keys of the lines of the head menu of this pane, in the order they are shown.
+fn head_menu_keys(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) -> Vec<String> {
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        pane_menu_lines(PaneMenuKind::Head, ws.pane_facts(pane, PaneMenuKind::Head, cx)).groups.into_iter().flatten().map(|line| line.key).collect()
+    })
+}
+
+fn near(a: f32, b: f32) -> bool {
+    (a - b).abs() <= 0.5
+}
+
+// ---- the head ----------------------------------------------------------------------------------------------------------------------------
+
+/// build127 t4, the fault that was there: the switch stood BEFORE the head's hover-only buttons, which keep their room while they are not
+/// drawn, so at rest it floated 100 points from the end of the head, and its distance from the close button changed with the number of
+/// buttons (a pane that is alone in its tab has no zoom and no float; a narrow one has folded its buttons). Now the switch is the second
+/// from the end of the head, one button and a gap before the close button, in every head.
+#[gpui_kit::test]
+fn the_switch_stands_just_before_the_close_button_whatever_else_the_head_has(cx: &mut TestAppContext) {
+    let long = "The parser keeps its own copy of the tokens, so the second pass reads the same list again and the cost doubles for long files.";
+    type Case<'a> = (&'a str, f32, &'a [PaneId], Option<&'a [&'a str]>, Vec<crate::chat::Event>);
+    let cases: [Case; 7] = [
+        ("a Thread alone in its tab: no zoom, no float", 1100.0, &[91], None, a_thread(91, "src/main.rs calls it twice.")),
+        ("a Thread with company: zoom and float are drawn", 1500.0, &[91, 92], None, a_thread(91, "src/main.rs calls it twice.")),
+        ("the same with every button that can be hidden hidden", 1500.0, &[91, 92], Some(&EVERY_HIDEABLE_PANE_BUTTON), a_thread(91, "src/main.rs calls it twice.")),
+        ("a narrow pane alone", 380.0, &[91], None, a_thread(91, "src/main.rs calls it twice.")),
+        ("a narrow pane with company", 760.0, &[91, 92], None, a_thread(91, "src/main.rs calls it twice.")),
+        ("an empty Thread", 1100.0, &[91], None, an_empty_thread(91)),
+        ("a Thread with a long sentence", 1100.0, &[91], None, a_thread(91, long)),
+    ];
+    let mut offsets = Vec::new();
+    for (what, width, ids, hidden, events) in cases {
+        let (_guard, handle, workspace) = scene(cx, width, ids, None, hidden);
+        hear(cx, handle, &workspace, 91, &events);
+        let (head, more, switch, close) = head_of(cx, handle, 91, "pane-term");
+        let step = controls::ICON_BUTTON + 2.0;
+        assert!(near(close[0] - switch[0], step), "{what}: the switch is one button and a gap before the close button: {switch:?} {close:?}");
+        assert!(near(switch[0] - more[0], step), "{what}: the `...` is right before the switch: {more:?} {switch:?}");
+        offsets.push((what, head[0] + head[2] - (switch[0] + switch[2])));
+    }
+    let first = offsets[0].1;
+    for (what, offset) in &offsets {
+        assert!(near(*offset, first), "{what}: the switch is {offset} points from the end of the head, and {first} in the first scene: {offsets:?}");
+    }
+}
+
+/// The screen of an agent has the same arrangement, with the switch that goes to its Thread.
+#[gpui_kit::test]
+fn the_switch_of_an_agents_own_screen_is_in_the_same_place(cx: &mut TestAppContext) {
+    let mut offsets = Vec::new();
+    for (width, ids) in [(1100.0, &[91][..]), (1500.0, &[91, 92][..]), (380.0, &[91][..])] {
+        let (_guard, handle, workspace) = scene(cx, width, ids, None, None);
+        cx.update(|cx| {
+            let screen = workspace.read(cx).panes[&91].terminal.clone();
+            screen.update(cx, |terminal, _| terminal.process = Some("claude".to_string()));
+        });
+        let (head, more, switch, close) = head_of(cx, handle, 91, "pane-chat");
+        let step = controls::ICON_BUTTON + 2.0;
+        assert!(near(close[0] - switch[0], step) && near(switch[0] - more[0], step), "at {width}: {more:?} {switch:?} {close:?}");
+        offsets.push(head[0] + head[2] - (switch[0] + switch[2]));
+    }
+    assert!(offsets.iter().all(|offset| near(*offset, offsets[0])), "{offsets:?}");
+}
+
+/// The head's right group in a roomy head, from the left: Find, Zoom, Split right, Split down, Picture in picture, the `...`, the switch and
+/// Close, each one button and a gap from the next, so that nothing stands alone in the middle of the head.
+#[gpui_kit::test]
+fn the_right_group_of_a_roomy_head_is_one_run_of_buttons_with_the_switch_second_from_the_end(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = scene(cx, 1500.0, &[91, 92], None, None);
+    hear(cx, handle, &workspace, 91, &a_thread(91, "src/main.rs calls it twice."));
+    let boxes = spots(cx, handle, "");
+    let names = ["chat-find-open", "pane-zoom-91", "pane-split-right-91", "pane-split-down-91", "pane-float-91", "pane-move-91", "pane-term-91", "pane-close-91"];
+    let at: Vec<[f32; 4]> =
+        names.iter().map(|name| *boxes.get(*name).unwrap_or_else(|| panic!("no {name}; what is drawn: {:?}", boxes.keys().collect::<Vec<_>>()))).collect();
+    for (pair, words) in at.windows(2).zip(names.windows(2)) {
+        assert!(near(pair[1][0] - pair[0][0], controls::ICON_BUTTON + 2.0), "{} then {}: {:?} {:?}", words[0], words[1], pair[0], pair[1]);
+        assert!(near(pair[1][1], pair[0][1]), "{} and {} are on one line: {:?} {:?}", words[0], words[1], pair[0], pair[1]);
+    }
+}
+
+/// A button that the person hid is not drawn, in any pane, and the head's menu has a line for it (the key and the menu stay).
+#[gpui_kit::test]
+fn a_button_the_person_hid_is_not_drawn_and_its_line_is_in_the_menu_of_the_head(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = scene(cx, 1500.0, &[91, 92], None, Some(&EVERY_HIDEABLE_PANE_BUTTON));
+    hear(cx, handle, &workspace, 91, &a_thread(91, "src/main.rs calls it twice."));
+    let names = drawn(cx, handle, "");
+    for gone in ["chat-find-open", "pane-zoom-91", "pane-split-right-91", "pane-split-down-91", "pane-float-91", "pane-zoom-92", "pane-split-right-92", "pane-float-92"] {
+        assert!(!names.contains(&gone.to_string()), "{gone} is hidden and not drawn: {names:?}");
+    }
+    for stays in ["pane-move-91", "pane-close-91", "pane-term-91", "pane-move-92", "pane-close-92"] {
+        assert!(names.contains(&stays.to_string()), "{stays} cannot be hidden: {names:?}");
+    }
+    let keys = head_menu_keys(cx, &workspace, 91);
+    for line in ["split-right", "split-down", "float", "zoom", "find-in-thread"] {
+        assert!(keys.contains(&line.to_string()), "the menu has a line `{line}`: {keys:?}");
+    }
+}
+
+/// The calm head: the sign of Find, the switch, the `...` and Close; no split, no zoom, no picture in picture.
+#[gpui_kit::test]
+fn the_calm_head_draws_find_the_switch_the_menu_and_close_and_nothing_to_split_zoom_or_float(cx: &mut TestAppContext) {
+    let calm = Hidden::calm(Place::Pane);
+    let calm: Vec<&str> = calm.written().iter().map(String::as_str).collect();
+    let (_guard, handle, workspace) = scene(cx, 1500.0, &[91, 92], None, Some(&calm));
+    hear(cx, handle, &workspace, 91, &a_thread(91, "src/main.rs calls it twice."));
+    let names = drawn(cx, handle, "");
+    let head: Vec<&String> = names.iter().filter(|name| name.starts_with("pane-") && name.ends_with("-91")).collect();
+    assert!(names.contains(&"chat-find-open".to_string()), "Find stays where there is a Thread: {names:?}");
+    for stays in ["pane-move-91", "pane-term-91", "pane-close-91"] {
+        assert!(names.contains(&stays.to_string()), "{stays}: {head:?}");
+    }
+    for gone in ["pane-zoom-91", "pane-split-right-91", "pane-split-down-91", "pane-float-91"] {
+        assert!(!names.contains(&gone.to_string()), "{gone} is not in the calm head: {head:?}");
+    }
+}
+
+/// A hidden button gives its room back and takes nothing from the rest: at no width does anything else of the head go that stayed without the
+/// hiding, and the buttons fold at a narrower head.
+#[test]
+fn hiding_a_button_never_takes_anything_else_from_the_head() {
+    let heads = [
+        HeaderChips { heading_chars: 12, form: true, folder_chars: 16, branch_chars: 4, sentence_chars: 40, find: true, zoomable: true, ..Default::default() },
+        HeaderChips { heading_chars: 3, form: true, state_chars: Some(9), zoomable: true, find: true, running: true, ..Default::default() },
+        HeaderChips { heading_chars: 30, form: true, folder_chars: 30, branch_chars: 12, sentence_chars: 80, zoomable: true, ..Default::default() },
+    ];
+    let hide = PaneHide { find: false, zoom: true, split_right: true, split_down: true, float: true };
+    for head in heads {
+        for width in (120..1400).step_by(4) {
+            let width = width as f32;
+            let (before, after) = (header_fit(width, head), header_fit(width, HeaderChips { hidden: hide, ..head }));
+            assert!(
+                after.sentence >= before.sentence
+                    && after.branch >= before.branch
+                    && after.folder >= before.folder
+                    && after.state >= before.state
+                    && after.form >= before.form
+                    && after.find >= before.find
+                    && after.zoomed >= before.zoomed
+                    && after.running >= before.running,
+                "at {width}: hiding took something: {before:?} {after:?}"
+            );
+            assert!(!(before.buttons == Buttons::Full && after.buttons == Buttons::Folded), "at {width}: the buttons fold sooner for hiding some");
+        }
+    }
+    let head = heads[0];
+    let folds = |chips: HeaderChips| (120..1400).rev().find(|width| header_fit(*width as f32, chips).buttons == Buttons::Folded);
+    let (all, fewer) = (folds(head).expect("the buttons fold somewhere"), folds(HeaderChips { hidden: hide, ..head }));
+    assert!(fewer.is_none_or(|fewer| fewer < all), "four buttons less: the head folds the rest at a narrower width ({all} before)");
+}
+
+/// A sign of Find that the person hid counts for no room, the same as a sign that never was.
+#[test]
+fn a_hidden_sign_of_find_takes_no_room_and_a_hidden_button_that_is_not_there_takes_none() {
+    let head = HeaderChips { heading_chars: 12, form: true, folder_chars: 16, branch_chars: 4, sentence_chars: 40, find: true, ..Default::default() };
+    let bare = HeaderChips { find: false, ..head };
+    let hidden = HeaderChips { hidden: PaneHide { find: true, ..Default::default() }, ..head };
+    for width in (120..1400).step_by(4) {
+        assert_eq!(header_fit(width as f32, hidden), header_fit(width as f32, bare), "at {width}");
+    }
+    // A pane that is alone in its tab has no zoom and no float, so hiding them changes nothing there.
+    let alone = HeaderChips { zoomable: false, ..head };
+    let alone_hidden = HeaderChips { hidden: PaneHide { zoom: true, float: true, ..Default::default() }, ..alone };
+    for width in (120..1400).step_by(4) {
+        assert_eq!(header_fit(width as f32, alone), header_fit(width as f32, alone_hidden), "at {width}");
+    }
+}
+
+/// The calm head's title: the first clause of the agent's last line and not more than 36 letters, nothing for a line that ends in a colon.
+#[test]
+fn the_title_of_a_calm_head_is_the_first_clause_cut_at_36_letters_and_never_a_line_that_ends_in_a_colon() {
+    let table: [(&str, Option<&str>); 17] = [
+        ("Fixed the failing test", Some("Fixed the failing test")),
+        ("Fixed the failing test, then ran the suite", Some("Fixed the failing test")),
+        ("Done.", Some("Done")),
+        ("Let me look at these files:", None),
+        ("Fixed it. Next, let me check these:", None),
+        ("Updated v1.2.3 of the parser", Some("Updated v1.2.3 of the parser")),
+        ("Read src/a.rs, then src/b.rs", Some("Read src/a.rs")),
+        ("It is slow - the second pass reads the list again", Some("It is slow")),
+        ("Why does it fail? Let me check.", Some("Why does it fail")),
+        ("First line\nsecond line", Some("First line")),
+        ("Wait: a moment", Some("Wait")),
+        ("", None),
+        ("   ", None),
+        ("Renamed the module and moved its tests next to the code they cover", Some("Renamed the module and moved its\u{2026}")),
+        ("Supercalifragilisticexpialidocious_and_more_letters_here", Some("Supercalifragilisticexpialidociou\u{2026}")),
+        ("\u{418}\u{441}\u{43f}\u{440}\u{430}\u{432}\u{438}\u{43b} \u{442}\u{435}\u{441}\u{442}, \u{43f}\u{43e}\u{442}\u{43e}\u{43c} \u{437}\u{430}\u{43f}\u{443}\u{441}\u{442}\u{438}\u{43b}", Some("\u{418}\u{441}\u{43f}\u{440}\u{430}\u{432}\u{438}\u{43b} \u{442}\u{435}\u{441}\u{442}")),
+        ("A line of exactly thirty-six letters!", Some("A line of exactly thirty-six letters")),
+    ];
+    for (line, title) in table {
+        assert_eq!(short_title(line).as_deref(), title, "{line:?}");
+    }
+    for line in ["a very long first clause that goes on and on without any mark at all for many words", "Renamed the module and moved its tests next to the code"] {
+        let title = short_title(line).expect("a title");
+        assert!(title.chars().count() <= 36, "{title:?} is {} letters", title.chars().count());
+    }
+}
+
+// ---- the bar -----------------------------------------------------------------------------------------------------------------------------
+
+/// With nothing hidden the bar's right side draws what it drew before a person could hide a button, at every room.
+#[test]
+fn with_nothing_hidden_the_bar_draws_what_it_always_drew_at_every_room() {
+    let nothing = Hidden::saved(&[]);
+    for room in (-60..800).map(|room| room as f32) {
+        let (old, now) = (bar_keeps(room), bar_draws(room, &nothing, false, true));
+        assert_eq!((now.project, now.new_task, now.board, now.files), (old.project, old.tasks, old.tasks, old.files), "at a room of {room}");
+        assert!(now.palette, "the search is never taken away ({room})");
+        let without_project = bar_draws(room, &nothing, false, false);
+        assert!(!without_project.project && (without_project.new_task, without_project.files) == (old.tasks, old.files), "at a room of {room}");
+    }
+}
+
+/// The calm bar has no new task and no board, and they are lines of the one menu; its project gives way 72 points of room later, because a
+/// new task and the board are not in front of it.
+#[test]
+fn the_calm_bar_leaves_the_new_task_and_the_board_to_the_menu_and_gives_up_the_project_then_the_files() {
+    let (nothing, calm) = (Hidden::saved(&[]), Hidden::calm(Place::Bar));
+    for room in (-60..800).map(|room| room as f32) {
+        let now = bar_draws(room, &calm, false, true);
+        assert!(!now.new_task && !now.board, "hidden by the person: not drawn at {room}");
+        assert!(now.away.contains(&"bar-new-task") && now.away.contains(&"bar-board"), "each has its line in the one menu: {:?}", now.away);
+        assert!(now.palette);
+        assert!(!now.project || now.files, "the project goes before the files at {room}: {now:?}");
+    }
+    let first_with_project = |hidden: &Hidden| (0..900).map(|room| room as f32).find(|room| bar_draws(*room, hidden, false, true).project).expect("a room that holds it");
+    // A new task and the board take 72 points (two buttons, their gaps and the room of the number).
+    assert_eq!(first_with_project(&nothing) - first_with_project(&calm), 72.0);
+    let first_with_files = |hidden: &Hidden| (0..900).map(|room| room as f32).find(|room| bar_draws(*room, hidden, false, true).files).expect("a room that holds it");
+    assert_eq!(first_with_files(&nothing), first_with_files(&calm), "the files' button goes at the room it went at");
+}
+
+/// The board comes back, with its number, while something waits for the person, though the button is hidden; the new task does not.
+#[test]
+fn the_board_comes_back_while_something_waits_and_goes_again() {
+    let calm = Hidden::calm(Place::Bar);
+    let waiting = bar_draws(700.0, &calm, true, true);
+    assert!(waiting.board && !waiting.new_task, "{waiting:?}");
+    assert!(!waiting.away.contains(&"bar-board") && waiting.away.contains(&"bar-new-task"), "{:?}", waiting.away);
+    let quiet = bar_draws(700.0, &calm, false, true);
+    assert!(!quiet.board, "{quiet:?}");
+}
+
+/// The buttons of the bar, by their names: none of them may lie over another, or outside the window, at any width, with nothing hidden or with
+/// the calm set; and each width draws what the old rule drew (the new task and the board down to a window of 380, the files down to 340).
+#[gpui_kit::test]
+fn the_buttons_of_the_bar_never_overlap_at_any_width(cx: &mut TestAppContext) {
+    const NAMES: [&str; 10] = ["sessions", "tabs-layout", "tabs-all", "new-tab", "projects-chip", "palette", "files", "bar-new-task", "bar-board", "bar-more"];
+    let calm = Hidden::calm(Place::Bar);
+    let calm: Vec<&str> = calm.written().iter().map(String::as_str).collect();
+    for (set, hidden) in [("nothing hidden", Some(&[][..])), ("the calm set", Some(&calm[..]))] {
+        for width in [300.0, 360.0, 410.0, 520.0, 700.0, 1100.0] {
+            let (_guard, handle, _workspace) = scene(cx, width, &[1], hidden, None);
+            let boxes = spots(cx, handle, "");
+            let there: Vec<(&str, [f32; 4])> = NAMES.iter().filter_map(|name| boxes.get(*name).map(|at| (*name, *at))).collect();
+            let has = |name: &str| there.iter().any(|(there, _)| *there == name);
+            assert!(has("palette") && has("bar-more"), "{set} at {width}: the search and the one menu are never taken away: {there:?}");
+            assert_eq!(has("bar-new-task"), set == "nothing hidden" && width >= 380.0, "{set} at {width}: {there:?}");
+            assert_eq!(has("bar-board"), has("bar-new-task"), "{set} at {width}: the board goes and comes with the new task: {there:?}");
+            for (n, (name, at)) in there.iter().enumerate() {
+                assert!(at[0] >= -0.5 && at[0] + at[2] <= width + 0.5, "{set} at {width}: {name} {at:?} is outside the window");
+                for (other, over) in &there[n + 1..] {
+                    assert!(at[0] + at[2] <= over[0] + 0.5 || over[0] + over[2] <= at[0] + 0.5, "{set} at {width}: {name} {at:?} lies over {other} {over:?}");
+                }
+            }
+        }
+    }
+}
+
+// ---- Customize View in a window ------------------------------------------------------------------------------------------------------------
+
+/// The settings that the window asks the shell to write, in order, while the returned handle is kept.
+fn listen(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> (Rc<RefCell<Vec<Pick>>>, gpui_kit::Subscription) {
+    let heard = Rc::new(RefCell::new(Vec::<Pick>::new()));
+    let ears = heard.clone();
+    let listening = cx.update(|cx| {
+        cx.subscribe(workspace, move |_, event: &WorkspaceEvent, _| {
+            if let WorkspaceEvent::Setting(pick) = event {
+                ears.borrow_mut().push(pick.clone());
+            }
+        })
+    });
+    (heard, listening)
+}
+
+/// Opens Customize View at a place of the bar, as a right press there would.
+fn open_customize(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
+    handle
+        .update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| ws.open_customize_view(gpui_kit::point(gpui_kit::px(300.0), gpui_kit::px(30.0)), window, cx))
+        })
+        .expect("the window is open");
+    cx.run_until_parked();
+}
+
+/// The menu has the six lists in Rex's order, and a list opens in the place of the menu with a line for each button, with its Reset last.
+#[gpui_kit::test]
+fn customize_view_opens_its_six_lists_and_the_list_of_buttons_has_a_line_for_each_button_and_a_reset(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = scene(cx, 900.0, &[1], Some(&[]), Some(&[]));
+    open_customize(cx, handle, &workspace);
+    let top = drawn(cx, handle, "customize-");
+    for list in ["customize-color-scheme", "customize-tab-style", "customize-pane-style", "customize-interface-style", "customize-tab-buttons", "customize-pane-buttons"] {
+        assert!(top.contains(&list.to_string()), "{list}: {top:?}");
+    }
+    click(cx, handle, "customize-", "customize-tab-buttons");
+    let bar = drawn(cx, handle, "customize-");
+    for line in [
+        "customize-button-sessions",
+        "customize-button-tabs-layout",
+        "customize-button-new-tab",
+        "customize-button-projects-chip",
+        "customize-button-palette",
+        "customize-button-bar-new-task",
+        "customize-button-bar-board",
+        "customize-button-files",
+        "customize-reset-bar",
+    ] {
+        assert!(bar.contains(&line.to_string()), "{line}: {bar:?}");
+    }
+    assert!(!bar.contains(&"customize-button-bar-more".to_string()), "the one menu cannot be hidden, so it has no line: {bar:?}");
+    click(cx, handle, "customize-", "customize-back");
+    click(cx, handle, "customize-", "customize-pane-buttons");
+    let pane = drawn(cx, handle, "customize-");
+    for line in ["customize-button-chat-find-open", "customize-button-pane-zoom", "customize-button-pane-split-right", "customize-button-pane-split-down", "customize-button-pane-float", "customize-reset-pane"] {
+        assert!(pane.contains(&line.to_string()), "{line}: {pane:?}");
+    }
+    for line in ["customize-button-pane-move", "customize-button-pane-close"] {
+        assert!(!pane.contains(&line.to_string()), "the `...` and Close cannot be hidden, so they have no line: {pane:?}");
+    }
+}
+
+/// A press on the line of a button writes the list WITH that one button hidden, a second press takes it out, Reset takes the key out of the
+/// file; the bar changes behind the open menu and the menu stays.
+#[gpui_kit::test]
+fn a_press_on_a_line_hides_or_shows_that_one_button_and_reset_takes_the_key_out(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = scene(cx, 900.0, &[1], Some(&[]), Some(&[]));
+    let (heard, _listening) = listen(cx, &workspace);
+    open_customize(cx, handle, &workspace);
+    click(cx, handle, "customize-", "customize-tab-buttons");
+    click(cx, handle, "customize-", "customize-button-bar-new-task");
+    assert_eq!(*heard.borrow(), [Pick::BarButtons(Some(vec!["bar-new-task".to_string()]))], "one button hidden, the list is the file's own");
+    assert!(drawn(cx, handle, "customize-").contains(&"customize-button-bar-new-task".to_string()), "the menu stays open");
+    // The shell has not written it in a test, so the window is told what the file now says.
+    workspace.update(cx, |ws, _| ws.config.bar_buttons_hidden = Some(vec!["bar-new-task".to_string()]));
+    let names = drawn(cx, handle, "");
+    assert!(!names.contains(&"bar-new-task".to_string()), "the new task is gone from the bar: {names:?}");
+    click(cx, handle, "customize-", "customize-button-bar-new-task");
+    assert_eq!(heard.borrow().last(), Some(&Pick::BarButtons(Some(Vec::new()))), "a second press shows it again");
+    click(cx, handle, "customize-", "customize-reset-bar");
+    assert_eq!(heard.borrow().last(), Some(&Pick::BarButtons(None)), "Reset is no list at all: the file has no key, which is the calm set");
+}
+
+/// The palette and the View menu reach the same menu, and so does the row of Settings, for each list.
+#[gpui_kit::test]
+fn the_palette_row_opens_customize_view_and_the_board_has_a_row_of_its_own(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = scene(cx, 900.0, &[1], Some(&[]), Some(&[]));
+    assert!(Command::ALL.contains(&Command::CustomizeView) && Command::ALL.contains(&Command::OpenBoard));
+    assert_eq!((Command::CustomizeView.title(), Command::OpenBoard.title()), ("Customize view", "Open the Board"));
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(Command::CustomizeView, window, cx))).expect("the window is open");
+    cx.run_until_parked();
+    assert!(drawn(cx, handle, "customize-").contains(&"customize-tab-buttons".to_string()), "the palette's row opens the menu");
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_customize_buttons(Place::Pane, window, cx))).expect("the window is open");
+    cx.run_until_parked();
+    assert!(drawn(cx, handle, "customize-").contains(&"customize-button-pane-zoom".to_string()), "the row of Settings opens the list of the head's buttons");
+}
