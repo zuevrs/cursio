@@ -368,6 +368,7 @@ pub(super) fn with_mute_line(mut items: Vec<(&'static str, &'static str, TabDo)>
 }
 
 /// One line of the menu of the eye: the name scripts know it by, its words, the order it picks, and whether it is the one in force.
+#[derive(Clone, Copy)]
 pub(super) struct EyeLine {
     pub(super) key: &'static str,
     pub(super) label: &'static str,
@@ -376,10 +377,11 @@ pub(super) struct EyeLine {
 }
 
 /// The two lines under `Group by` in the menu of the eye (`eye_group`, `build129` t4), in the order they stand, the one in force ticked.
-pub(super) fn eye_menu_lines(_now: crate::config::EyeGroup) -> [EyeLine; 2] {
+pub(super) fn eye_menu_lines(now: crate::config::EyeGroup) -> [EyeLine; 2] {
+    use crate::config::EyeGroup;
     [
-        EyeLine { key: "eye-menu-session", label: "Session", group: crate::config::EyeGroup::Session, ticked: false },
-        EyeLine { key: "eye-menu-needs-you", label: "Needs you first", group: crate::config::EyeGroup::NeedsYou, ticked: false },
+        EyeLine { key: "eye-menu-session", label: "Session", group: EyeGroup::Session, ticked: now == EyeGroup::Session },
+        EyeLine { key: "eye-menu-needs-you", label: "Needs you first", group: EyeGroup::NeedsYou, ticked: now == EyeGroup::NeedsYou },
     ]
 }
 
@@ -513,7 +515,15 @@ impl Workspace {
             return None;
         }
         let rows = self.sidebar_rows(cx);
-        Some(model::top_to_bottom(&rows, &model::sections(&rows, self.sidebar.activity, &[])))
+        Some(model::top_to_bottom(&rows, &self.sidebar_sections(&rows)))
+    }
+
+    /// The sections of the list as it is drawn, for the rows `rows`: the tabs by project as `model::sections` makes them, and, while the eye is on
+    /// and `eye_group` says `needs_you`, what needs the person first (`model::by_need`, `build129` t4). What is drawn, what the keys step along and
+    /// what a script reads of the list are this one; moving a tab or a project works on the order of the tabs and asks `model::sections`.
+    pub(super) fn sidebar_sections(&self, rows: &[Row]) -> Vec<model::Section> {
+        let sections = model::sections(rows, self.sidebar.activity, &[]);
+        if self.sidebar.activity && self.config.eye_group == crate::config::EyeGroup::NeedsYou { model::by_need(rows, sections) } else { sections }
     }
 
     /// What the config says of the tabs was changed.
@@ -1441,7 +1451,7 @@ impl Workspace {
                 let machines = self.machines.read(cx);
                 (machines.chips.len(), machines.active)
             };
-            let sections = model::sections(&rows, activity, &[]);
+            let sections = self.sidebar_sections(&rows);
             // While Cmd is held the rows that a key goes to wear its number: the keys count down the list as it stands (`listed_tabs`).
             let numbers = self.tab_numbers_for(|| model::top_to_bottom(&rows, &sections), window);
             // A hop that is in the air asks for the next frame (`tab_bounce`).
@@ -1637,17 +1647,28 @@ impl Workspace {
                     .on(Tone::Ground)
                     .chrome()
                     .selected(activity)
-                    .tooltip(widgets::tip(
-                        if activity { "Every tab" } else { "Only what the agents do" },
-                        Some(if activity {
-                            "Back to all the tabs, a line each"
-                        } else {
-                            "List only the tabs with an agent in them, and how each is"
+                    // No tip over the menu of the eye while it is open.
+                    .when(self.sidebar.menu.is_none(), |btn| {
+                        btn.tooltip(widgets::tip(
+                            if activity { "Every tab" } else { "Only what the agents do" },
+                            Some(if activity {
+                                "Back to all the tabs, a line each"
+                            } else {
+                                "List only the tabs with an agent in them, and how each is"
+                            }),
+                            None,
+                            theme,
+                        ))
+                    })
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_activity(cx)))
+                    // The order of the list: `Group by` (`eye_group`). A left press is what it always was.
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.open_eye_menu(event.position, window, cx);
                         }),
-                        None,
-                        theme,
-                    ))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_activity(cx))),
+                    ),
                 || "side-eye".to_string(),
             ))
             .when(news > 0, |this| {
@@ -1989,6 +2010,42 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Opens the menu of the eye where it was asked for (a right press on it): `Group by` over the two ways the list of what goes on can be put in
+    /// order, the one in force ticked (`eye_group`, `build129` t4). A line writes the key and the menu goes; the line in force writes nothing.
+    pub(super) fn open_eye_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let (theme, this, now) = (self.theme, cx.entity().downgrade(), self.config.eye_group);
+        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+            menu = menu.min_w(px(200.0));
+            menu = menu.item(
+                PopupMenuItem::element(move |_, _| probe::named(super::popover_kit::caption("Group by", theme), || "eye-menu-heading".to_string())).disabled(true),
+            );
+            for line in eye_menu_lines(now) {
+                let this = this.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        let look = controls::MenuLook { icon: Some(if line.ticked { assets::CHECK } else { assets::BLANK }), ..Default::default() };
+                        probe::named(controls::menu_line(line.label, look, true, theme), move || line.key.to_string())
+                    })
+                    .on_click(move |_, window, cx| {
+                        this.update(cx, |this, cx| this.eye_menu_do(line.group, window, cx)).ok();
+                    }),
+                );
+            }
+            menu
+        });
+        self.show_tab_menu("eye-menu", None, at, popup, window, cx);
+    }
+
+    /// A line of the menu of the eye was picked: the menu goes, and the key is written unless the line is the one in force already.
+    fn eye_menu_do(&mut self, group: crate::config::EyeGroup, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar.menu = None;
+        self.focus_current(window, cx);
+        if group != self.config.eye_group {
+            cx.emit(WorkspaceEvent::Setting(Pick::EyeGroup(group)));
+        }
+        cx.notify();
+    }
+
     /// The line at the foot of the menu of the plus was picked: the menu goes, and the kind of tab that the plus does not open opens.
     fn closed_menu_other(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sidebar.menu = None;
@@ -2181,7 +2238,7 @@ impl Workspace {
             if !front {
                 continue;
             }
-            for section in model::sections(&rows, self.sidebar.activity, &[]) {
+            for section in self.sidebar_sections(&rows) {
                 for group in &section.groups {
                     if group.headed {
                         let locked = group.project.as_deref().is_some_and(|root| self.is_project_locked(root));

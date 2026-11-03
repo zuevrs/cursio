@@ -3767,6 +3767,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # the top, and it does not change `tabs`.
 # tabs_hide = "never"
 
+# "session" or "needs_you": how the list of what goes on (the eye at the top of the vertical tabs) is put in order. "session" is the
+# list as it always was: the tabs in the order of their sessions, under their projects. "needs_you" puts what needs you first: what
+# asks, then what failed, then what finished and was not looked at, then what works; tabs in one state stay in the order of the
+# tabs. A right press on the eye opens its menu, Group by, which writes this. With the eye off every tab is listed as it was.
+# eye_group = "session"
+
 # The buttons of the bar over the panes, and of the head of a pane, that you hid: lists of ids (Settings, Appearance, Buttons and Customize
 # View in the View menu write them). A hidden button is a line, with its key, in the `...` menu. Not written, the bar hides "bar-new-task"
 # and "bar-board" (the board comes back with its number while something waits) and the head hides "pane-zoom", "pane-split-right",

@@ -411,8 +411,22 @@ pub fn sections(rows: &[Row], activity: bool, others: &[String]) -> Vec<Section>
 /// made, with the rows of each group in the one order of agents (`activity::rank`, which `Look::urgency` says for a look: what asks, what failed,
 /// what finished unseen, what works, the rest) and the tabs of one state in the order they had. A project whose most pressing row is more pressing
 /// than another's stands before it, the pinned group stays first and a machine keeps its place: nothing is added, dropped or renamed.
-pub fn by_need(_rows: &[Row], sections: Vec<Section>) -> Vec<Section> {
+pub fn by_need(rows: &[Row], mut sections: Vec<Section>) -> Vec<Section> {
+    for section in &mut sections {
+        // `sort_by_key` is stable: what stands alike keeps the order the tabs have, and projects that are alike the order of their first tab.
+        for group in &mut section.groups {
+            group.rows.sort_by_key(|at| urgency(&rows[*at]));
+        }
+        section.groups.sort_by_key(|group| (!group.pinned, group.rows.first().map_or(u8::MAX, |at| urgency(&rows[*at]))));
+    }
     sections
+}
+
+/// How pressing a row is, from the one order of agents (`activity::rank`, the one `Look::urgency` reads for a look): what its leading pane says, and a
+/// program that ended in a tab with no agent and has not been looked at is a finish that nobody has looked at (`Idle::Ended`, the quiet dot that an
+/// agent's own end has too).
+fn urgency(row: &Row) -> u8 {
+    crate::activity::rank(row.look.state(), row.look == Look::Done || matches!(row.idle, Idle::Ended(_)))
 }
 
 /// Where the row at place `at` stands in the list: the group it is in (whether the pinned one, and the project) and the

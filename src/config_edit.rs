@@ -801,7 +801,7 @@ impl Pick {
             Pick::TabBounce(on) => one("", "tab_bounce", Setting::Bool(*on)),
             Pick::NotifyCell(state, way, on) => one("notifications", config::grid::key(*state, *way), Setting::Bool(*on)),
             Pick::TabsHide(mode) => one("", "tabs_hide", Setting::Text(mode.word().to_string())),
-            Pick::EyeGroup(_) => Vec::new(),
+            Pick::EyeGroup(group) => one("", "eye_group", Setting::Text(group.word().to_string())),
         }
     }
 
