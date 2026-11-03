@@ -113,8 +113,9 @@ fn window_with(cx: &mut TestAppContext, manager: PaneId, helpers: &[Helper]) -> 
         }
     }
     ChatView::forget_told();
-    // The bar of the helpers is the card of the chip `Agents` over the Manager's field (build125): a person opens it, and so does a test that looks into it.
-    popover_kit::press_chip(cx, opened.1, "chat-foot-chip-agents");
+    // The bar of the helpers is the card of the chip `Agents` over the Manager's field (build125): a person opens it, and so does a test that looks into it, unless
+    // the helper that asks has opened it already (fix177 t1: a press on the chip would shut it).
+    popover_kit::open_chip(cx, opened.1, "chat-foot-chip-agents", "chat-family-card");
     opened
 }
 

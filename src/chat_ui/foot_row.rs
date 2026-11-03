@@ -273,10 +273,14 @@ pub(super) enum Slot {
 }
 
 /// Which card is open over the row. One at a time: a press on another chip changes it, a press on the open one shuts it, and a card whose chip is gone is shut
-/// with it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// with it. It also remembers which asks of the panes that the Thread started it has had its say about (`ask`), so that the card that a person shut for an ask
+/// is not opened again for that same ask.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Hold {
     open: Option<Slot>,
+    /// The asks that are up and that the row has seen, each the pane and the words of its question. An ask that is in here opened the card when it came, and
+    /// what the person did with the card since is his.
+    asked: Vec<(u32, String)>,
 }
 
 impl Hold {
@@ -310,6 +314,27 @@ impl Hold {
             self.open = None;
         }
         !there
+    }
+
+    /// Looks at the asks of the panes that the Thread started as they are in this frame (`now`: each the pane and the words of its question). What needs the
+    /// person is never left behind a chip that he has to find, so an ask that the row has not seen opens the card of the agents in this very frame, in the
+    /// place of the card that was open, which is not brought back. An ask is NEW when it is another pane, the same pane asking again after it was answered, or
+    /// the same pane asking something else. An ask that is already known opens nothing, so a card that was shut by a press, by Escape or by a press away stays
+    /// shut for it; an ask that has ended is forgotten, so that the pane asking again is new. Where something else stands over the field (`waits`: the Thread's
+    /// own question, which wins, or the list of what can be named) the card would stand under it: a new ask waits, unseen, for the first frame in which it can
+    /// open. Says whether a card was opened.
+    pub(super) fn ask(&mut self, now: &[(u32, String)], row: &Row, waits: bool) -> bool {
+        self.asked.retain(|ask| now.contains(ask));
+        if waits || !row.has(Kind::Agents) {
+            return false;
+        }
+        let fresh: Vec<(u32, String)> = now.iter().filter(|ask| !self.asked.contains(ask)).cloned().collect();
+        if fresh.is_empty() {
+            return false;
+        }
+        self.asked.extend(fresh);
+        self.open = Some(Slot::Chip(Kind::Agents));
+        true
     }
 }
 
@@ -550,5 +575,60 @@ mod tests {
         // The card of `+N` is shut where nothing is folded any more.
         hold.toggle(Slot::More);
         assert!(hold.keep(&plan(&all_facts(), 1100.0, None)));
+    }
+
+    /// The asks of the panes that the Thread started, as the bar tells them: the pane and the words of its question.
+    fn asks(list: &[(u32, &str)]) -> Vec<(u32, String)> {
+        list.iter().map(|(pane, words)| (*pane, words.to_string())).collect()
+    }
+
+    /// A row that has the chip `Agents` with the dot of a pane that asks.
+    fn row_of_an_ask() -> Row {
+        plan(&Facts { agents: AgentsFacts { running: 1, asks: true, refused: false, listed: false }, ..Facts::default() }, 700.0, None)
+    }
+
+    #[test]
+    fn a_new_ask_opens_the_card_of_the_agents_in_the_place_of_the_card_that_was_open_and_a_known_one_opens_nothing() {
+        let (mut hold, row) = (Hold::default(), row_of_an_ask());
+        hold.toggle(Slot::Chip(Kind::Plan));
+        assert!(hold.ask(&asks(&[(4, "Run the tests?")]), &row, false), "an ask that the row has not seen opens the card");
+        assert!(hold.is_open(Kind::Agents) && !hold.is_open(Kind::Plan), "in the place of the card that was open");
+        assert!(hold.close(), "the person shuts it");
+        assert!(!hold.ask(&asks(&[(4, "Run the tests?")]), &row, false), "the same ask opens nothing again");
+        assert_eq!(hold.open(), None, "and the card that gave way is not brought back");
+        // Another pane that asks, and the same pane asking something else, are new asks.
+        assert!(hold.ask(&asks(&[(4, "Run the tests?"), (5, "Which folder?")]), &row, false), "another pane asks");
+        assert!(hold.close());
+        assert!(hold.ask(&asks(&[(4, "Run the tests?"), (5, "And this?")]), &row, false), "the same pane asks something else");
+    }
+
+    #[test]
+    fn a_pane_that_stops_asking_is_forgotten_so_that_asking_again_is_a_new_ask() {
+        let (mut hold, row) = (Hold::default(), row_of_an_ask());
+        assert!(hold.ask(&asks(&[(4, "Run the tests?")]), &row, false));
+        hold.close();
+        assert!(!hold.ask(&asks(&[]), &row, false), "nothing asks: nothing opens");
+        assert!(hold.ask(&asks(&[(4, "Run the tests?")]), &row, false), "the same words from the same pane, after it was answered, are a new ask");
+    }
+
+    #[test]
+    fn where_something_else_stands_over_the_field_a_new_ask_waits_unseen_and_opens_in_the_first_frame_that_it_can() {
+        let (mut hold, row) = (Hold::default(), row_of_an_ask());
+        assert!(!hold.ask(&asks(&[(4, "Run the tests?")]), &row, true), "the Thread's own question is the one thing over the field");
+        assert_eq!(hold.open(), None);
+        assert!(!hold.ask(&asks(&[(4, "Run the tests?")]), &row, true), "and it waits as long as that stands");
+        assert!(hold.ask(&asks(&[(4, "Run the tests?")]), &row, false), "the ask was never seen, so it opens when the field is free");
+        // An ask that ended while it waited is gone and has nothing to open.
+        let mut hold = Hold::default();
+        assert!(!hold.ask(&asks(&[(4, "Run the tests?")]), &row, true));
+        assert!(!hold.ask(&asks(&[]), &row, false));
+    }
+
+    #[test]
+    fn an_ask_is_not_taken_as_seen_while_its_chip_is_not_in_the_row() {
+        let mut hold = Hold::default();
+        let none = plan(&Facts::default(), 700.0, None);
+        assert!(!hold.ask(&asks(&[(4, "Run the tests?")]), &none, false), "no chip, no card");
+        assert!(hold.ask(&asks(&[(4, "Run the tests?")]), &row_of_an_ask(), false), "the chip comes: the ask is new to the row");
     }
 }
