@@ -509,6 +509,10 @@ mod carried_thread_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod across_title_window_tests;
 
+// What the rows of a pane say while an agent's hook runs (`fix179`, t4, b697).
+#[cfg(test)]
+mod proc_rows_hook_tests;
+
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
 use crate::agents::{self, Agent, Form};
