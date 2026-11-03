@@ -344,7 +344,7 @@ const KEYS: &[&str] = &["a", "enter", "escape", "tab", "backspace", "up", "down"
 /// What the subscription heard of the workspace's own words that the walk answers as the shell does.
 #[derive(Clone, Debug)]
 enum Heard {
-    /// The last tab was closed (`Shell::emptied`: the window stays, with a fresh shell or with nothing).
+    /// The last tab was closed (`Shell::emptied`: the window stays, with the tab that a new tab is, or with nothing).
     Emptied,
     /// The tabs go down the side or along the top (`Shell::pick` writes it and every machine takes it up).
     Tabs(crate::config::TabsLayout),
@@ -1334,10 +1334,10 @@ impl Walk {
             match word {
                 Heard::Emptied => {
                     self.tally.empties += 1;
-                    // `Shell::emptied`: with other machines open, or a resident window, a fresh shell stands in the place; else the window rests empty.
+                    // `Shell::emptied`: with other machines open, or a resident window, the tab that a new tab is stands in the place; else the window rests empty.
                     let fresh = self.step.get().is_multiple_of(2);
                     self.on(cx, |ws, window, cx| if fresh { ws.open_fresh_tab(window, cx) } else { ws.rest_empty(window, cx) });
-                    self.note(format!("(the shell answers Emptied: {})", if fresh { "a fresh shell" } else { "rests empty" }));
+                    self.note(format!("(the shell answers Emptied: {})", if fresh { "a tab put back" } else { "rests empty" }));
                 }
                 Heard::Tabs(layout) => {
                     self.on(cx, |ws, _, cx| {
