@@ -2,7 +2,7 @@
 //! candidates are scored and put in order, how many rows each kind gets, and what was picked lately. Nothing here draws
 //! or knows a window: it works on text, so that it can be tried on fifty thousand files.
 
-use super::{firm, fuzzy_folded, loose, lower};
+use super::{boundary, firm, fuzzy_folded, loose, lower};
 
 // ---- the kinds of thing, and the prefixes that narrow to them ----------------------------------------------------
 
@@ -277,6 +277,32 @@ impl Wanted {
         self.letters.is_empty()
     }
 
+    /// The query is one word of three letters or more (`changes`): not words typed with a space between them, and not the one or two letters
+    /// that stand for the first letters of a title (`nt` is `New tab`), which are never taken for a word.
+    pub(crate) fn is_a_word(&self) -> bool {
+        self.letters.len() >= 3 && !self.query.trim().contains(char::is_whitespace)
+    }
+
+    /// How the letters stand in a text that has them all in order (`Run`): read as `score` reads the text, a letter and its small form alike.
+    fn run_in(&self, text: &str) -> Run {
+        let text: Vec<char> = crate::fold::form(text).chars().map(lower).collect();
+        let mut inside = false;
+        for start in 0..text.len() {
+            if !text[start..].starts_with(&self.letters) {
+                continue;
+            }
+            if start == 0 || boundary(text[start - 1]) {
+                return Run::Word;
+            }
+            inside = true;
+        }
+        if inside {
+            Run::Inside
+        } else {
+            Run::Spread
+        }
+    }
+
     /// How well the letters fit the text, as `fuzzy` scores it, and whether the match reads as intended (see `firm`); none when they
     /// are not in the text in order.
     pub fn score(&self, text: &str) -> Option<(i32, bool)> {
@@ -378,14 +404,32 @@ const EXACT: i32 = 50;
 const BEGUN: i32 = 25;
 
 /// How a title scores: as intended (a name, a word, a run of letters), well above any other; letters strewn through it, never above
-/// a better kind of match (the words of the second line, the keywords).
-fn title_score(wanted: &Wanted, title: &str) -> Option<i32> {
+/// a better kind of match (the words of the second line, the keywords). And whether it was read as intended, which `rank_reaching`
+/// asks of it for a query that is one word.
+fn title_match(wanted: &Wanted, title: &str) -> Option<(i32, bool)> {
     let (score, intended) = wanted.score(title)?;
-    Some(if intended {
+    let score = if intended {
         FIRM + score + if wanted.is_exactly(title) { EXACT } else if wanted.is_begun_by(title) { BEGUN } else { 0 }
     } else {
         score.clamp(1, 80)
-    })
+    };
+    Some((score, intended))
+}
+
+fn title_score(wanted: &Wanted, title: &str) -> Option<i32> {
+    title_match(wanted, title).map(|(score, _)| score)
+}
+
+/// How the letters of a query that has them all in order stand in a title that was read as intended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Run {
+    /// All together from the first letter of a word of the title: `chang` in `Show changes`.
+    Word,
+    /// All together, but from inside a word: `hange` in `Change`.
+    Inside,
+    /// With other letters between them: the first letters of several words (`gst` for `Git Status`), or the letters of one word and then
+    /// of another (`changes` for `Change interface style`: `Change`, then the `s` of `style`).
+    Spread,
 }
 
 // ---- ranking -----------------------------------------------------------------------------------------------------
@@ -416,7 +460,9 @@ pub struct Ranked {
 
 /// The candidates that match the query, the best `most` of them first. A title that the query follows closely comes first (all of
 /// it, then the beginning of it, then the beginnings of its words), then a word of the keywords or of the second line that the query
-/// begins, and last a title in which the letters are only scattered. Of two that are as good the one that comes first in the list
+/// begins, and last a title in which the letters are only scattered. One exception, for a query that is one word of three letters or
+/// more and is a word of some row (of its title, its keywords or its second line): a title that only spells it across several words
+/// comes after the rows that have it (`rank_reaching`). Of two that are as good the one that comes first in the list
 /// comes first: the lists are newest first, which makes it a tie by recency. With nothing to look for all of them match, in the
 /// order given.
 pub fn rank<'a>(query: &str, cands: impl Iterator<Item = Cand<'a>>, most: usize) -> Ranked {
@@ -437,30 +483,77 @@ pub enum Reach {
 /// words of the second line and of the keywords 90 and over.
 const MEANT_FROM: i32 = 90;
 
+/// Where the title that has the letters of a word only across several words is put, when a row has the word (`rank_reaching`): the best of
+/// them just under what the second line gives (100), each next one a point lower, down to `MEANT_FROM`, so that a list of what is meant
+/// still has them and the keywords stay above them.
+const SPREAD_TOP: i32 = 99;
+const SPREAD_SPAN: usize = (SPREAD_TOP - MEANT_FROM) as usize;
+
+/// What one candidate is to a query, before the rows are set against each other.
+struct Look {
+    /// How its title scores, as `title_match` says.
+    title: Option<i32>,
+    /// How the letters stand in the title, where it was read as intended and the query is one word.
+    run: Option<Run>,
+    keywords: Option<i32>,
+    detail: Option<i32>,
+}
+
+impl Look {
+    fn of(wanted: &Wanted, query: &str, cand: &Cand) -> Look {
+        let title = title_match(wanted, cand.title);
+        let run = match title {
+            Some((_, true)) if wanted.is_a_word() => Some(wanted.run_in(cand.title)),
+            _ => None,
+        };
+        Look {
+            title: title.map(|(score, _)| score),
+            run,
+            keywords: if cand.keywords.is_empty() { None } else { loose(query, cand.keywords) },
+            detail: if cand.detail.is_empty() { None } else { loose(query, cand.detail) },
+        }
+    }
+
+    /// The row has the word that was typed: as a word of its title, or as a word of its own words (its keywords, its second line).
+    fn has_word(&self) -> bool {
+        self.run == Some(Run::Word) || self.keywords == Some(10) || self.detail == Some(10)
+    }
+}
+
 /// `rank` for how far a match may reach. It is the one ranking: the scores are found as they always were and the cut of what is only strewn
 /// is made on them, so what is listed stands in the same order whatever the reach.
+///
+/// One thing is read across the rows (`changes`, b692): a title that has the letters of a word across several of its words (`Change`, then
+/// the `s` of `style`) is read as intended, and above every row that has the word only in its keywords. Where some row HAS the word (in its
+/// title, its keywords or its second line) such a title is put below the rows that have it, in `SPREAD_TOP` and under, in the order its
+/// score gave it. Where no row has the word (`gst` is `Git Status` and nothing's word) nothing is moved, and a query of one or two letters
+/// is never taken for a word: `nt` is `New tab`.
 pub fn rank_reaching<'a>(query: &str, cands: impl Iterator<Item = Cand<'a>>, most: usize, reach: Reach) -> Ranked {
     let wanted = Wanted::new(query);
-    let mut scored = Vec::new();
-    for (at, cand) in cands.enumerate() {
-        if wanted.is_empty() {
-            scored.push(Match { at, score: 0, in_title: false });
-            continue;
+    if wanted.is_empty() {
+        return top(cands.enumerate().map(|(at, _)| Match { at, score: 0, in_title: false }).collect(), most);
+    }
+    let looks: Vec<Look> = cands.map(|cand| Look::of(&wanted, query, &cand)).collect();
+    let mut lowered: Vec<Option<i32>> = vec![None; looks.len()];
+    if looks.iter().any(Look::has_word) {
+        let mut spread: Vec<usize> = (0..looks.len()).filter(|&at| looks[at].run == Some(Run::Spread)).collect();
+        spread.sort_by(|&a, &b| looks[b].title.cmp(&looks[a].title).then(a.cmp(&b)));
+        for (place, at) in spread.into_iter().enumerate() {
+            lowered[at] = Some(SPREAD_TOP - place.min(SPREAD_SPAN) as i32);
         }
-        let mut best = title_score(&wanted, cand.title).map(|score| (score, true));
+    }
+    let mut scored = Vec::new();
+    for (at, look) in looks.iter().enumerate() {
+        let mut best = look.title.map(|score| (lowered[at].unwrap_or(score), true));
         let mut consider = |score: i32| {
             if best.is_none_or(|(top, _)| score > top) {
                 best = Some((score, false));
             }
         };
-        if !cand.keywords.is_empty()
-            && let Some(score) = loose(query, cand.keywords)
-        {
+        if let Some(score) = look.keywords {
             consider(100 + score);
         }
-        if !cand.detail.is_empty()
-            && let Some(score) = loose(query, cand.detail)
-        {
+        if let Some(score) = look.detail {
             consider(90 + score);
         }
         if let Some((score, in_title)) = best
@@ -1080,3 +1173,6 @@ mod tests {
 #[path = "goto_rank_tests.rs"]
 mod goto_rank_tests;
 
+#[cfg(test)]
+#[path = "goto_words_tests.rs"]
+mod goto_words_tests;
