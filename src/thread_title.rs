@@ -177,7 +177,7 @@ mod tests {
         assert!(!is_naming(object, "Write the title of the post as JSON", &["Parser work", ""]), "another title: it is the answer");
         assert!(is_naming(object, "Write the title of the post as JSON", &["Release notes"]), "the pane's own title");
         assert!(is_naming(object, "Write the title of the post as JSON", &[" Release notes "]), "spaces round a known title are not a difference");
-        assert!(!is_naming(r#"{"title":""}"#, "title", &[""]), "no words are no title to know: the empty object is not matched with an empty title");
+        assert!(!is_naming(r#"{"title":""}"#, "Write the title of the post as JSON", &[""]), "no words are no title to know: the empty object is not matched with an empty title");
     }
 
     #[test]
