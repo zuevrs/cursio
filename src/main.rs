@@ -24,6 +24,7 @@ mod ask;
 mod asked;
 mod browser;
 mod chat;
+mod chat_kept;
 mod chat_options;
 mod chat_restart;
 mod checkpoint;
@@ -127,6 +128,7 @@ mod wall_clock_bound_tests;
 mod term_hostile_window_tests;
 #[cfg(test)]
 mod term_cancelled_sequence_tests;
+mod thread_title;
 mod thread_usage;
 mod tsp;
 mod tsp_cards;

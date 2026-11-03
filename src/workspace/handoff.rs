@@ -334,12 +334,15 @@ impl Workspace {
             .panes
             .get(&id)
             .and_then(|pane| pane.chat.as_ref().map(|chat| chat.read(cx).carry_over(cx)));
+        // The Thread keeps its title: what the new agent names its session after (the pointer, or the first words) is not the Thread's name.
+        let title = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).title.clone());
         let log_cwd = cwd.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         let Some(new_pane) = self.replace_pane(id, format!("{command}\r"), cwd, None, window, cx) else {
             return;
         };
         if let Some(pane) = self.panes.get(&new_pane) {
             pane.terminal.update(cx, |terminal, cx| {
+                terminal.carries_title(title);
                 terminal.seed_chat_meta(who, log_cwd, cx);
                 // Each row is put with the agent that said it: the Thread is with `who` now, and the rows before it may be another's.
                 for (item, by) in items {
@@ -348,6 +351,10 @@ impl Workspace {
                 // A switch of the agent in a Thread that has said nothing has no line to leave: there is nothing above it.
                 if !note.is_empty() {
                     terminal.chat_put(chat::Item::Note { text: note, bad: false }, cx);
+                }
+                // A switch that kept the pointer back shows its card now, and the pointer goes with the person's next message (`quiet_switch`).
+                if let Some(prelude) = prelude.as_deref() {
+                    terminal.waits_with_pointer(prelude, cx);
                 }
             });
         }

@@ -282,6 +282,8 @@ impl Workspace {
     }
 
     pub(super) fn close_pane_by_id(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        // The rows kept above the Thread's session go with a pane that is closed for good, not with one whose tab can be reopened (`kept_rows`).
+        let kept = self.kept_session_of(id, cx);
         let Some(ix) = self.tabs.iter().position(|tab| self.float.holds(tab, id)) else {
             // A parked pane has no tab: closing it ends its program and takes its card away.
             self.close_parked(id, cx);
@@ -296,6 +298,9 @@ impl Workspace {
             self.float.take(tab_id, id);
             self.tabs[ix].focused = if self.tabs[ix].focused == id { owner } else { self.tabs[ix].focused };
             self.drop_pane(id, cx);
+            if let Some(session) = &kept {
+                self.forget_kept(session, cx);
+            }
             self.focus_current(window, cx);
             self.touch(cx);
             cx.notify();
@@ -343,6 +348,9 @@ impl Workspace {
             }
         }
         self.drop_pane(id, cx);
+        if let Some(session) = &kept {
+            self.forget_kept(session, cx);
+        }
         self.focus_current(window, cx);
         self.touch(cx);
         cx.notify();
@@ -850,7 +858,12 @@ impl Workspace {
     /// moment on its way out (see `Leaving`).
     fn note_closing(&mut self, ix: usize, cx: &mut Context<Self>) {
         if let Some(record) = self.closed_record(ix, cx) {
+            let before: Vec<String> = self.closed.iter().filter_map(|closed| closed.session.clone()).collect();
             tabs::remember(&mut self.closed, record);
+            // A tab that fell off the list of the closed is closed for good: the rows kept above its Thread's session go with it (`kept_rows`).
+            for session in before {
+                self.forget_kept(&session, cx);
+            }
         }
         let Some(tab) = self.tabs.get(ix) else {
             return;

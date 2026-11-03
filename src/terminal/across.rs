@@ -1,0 +1,258 @@
+//! What a Thread keeps of itself when it goes on with another agent, on the window's side of one pane (`fix176_thread_across_agents`: t1 the one
+//! title, t2 a name is not an answer, t4 the rows that stand above the agent's own session, t8 the folder).
+//!
+//! A switch of agent makes a new pane with a new program, and everything that the pane's own conversation knew was in the old one. The pieces that
+//! must outlive the switch (and a trip to the agent's own screen and back, and a window that is opened again) are kept here, in one struct, so that
+//! the lines that `terminal.rs` has for them are calls: `Across` is the state, and the methods are of `Terminal` because they touch its fields.
+
+use super::*;
+use crate::chat::Item;
+use crate::handoff;
+
+/// The Thread's one title (t1). A Thread that went on with another agent has the title it had, or the first one that is a title, and no agent
+/// after it names the session again.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) enum Title {
+    /// No title is kept: what the program says is the title, as it is for a Thread that never went on.
+    #[default]
+    Free,
+    /// This is the title, whatever the program says next.
+    Kept(String),
+}
+
+/// What the window keeps of a Thread that went on with another agent.
+#[derive(Default)]
+pub(super) struct Across {
+    /// The rows above the agent's own session, each with the agent that said it (`chat_kept`): what the switch put (`Terminal::chat_put_by`, and the
+    /// note of the switch) or what the file of the session gave back. They are put again where the session is told from its beginning.
+    pub(super) above: Vec<(Item, String)>,
+    /// The session whose file holds `above` (a file is written once for each session, and again when the title is settled).
+    filed: Option<String>,
+    /// The session that `load_above` looked for a file of last, so that it is not looked for twice.
+    looked_for: Option<String>,
+    /// The Thread went on with another agent (or was restarted from its rows): the new agent's naming of the pointer is no title (`takes_title`).
+    switched: bool,
+    title: Title,
+    /// The words that go first in the person's next message where the switch did not say the pointer to the brief at once (t7, `handoff::quiet_prelude`):
+    /// the card of the pointer is in the Thread already, and the words wait here until the echo of that message comes (`pointer_said`).
+    pointer: Option<String>,
+}
+
+impl Across {
+    /// The rows are put in a log that is made new, with each agent that said them.
+    pub(super) fn into_log(&self, seam: Option<String>) -> ChatLog {
+        let mut log = ChatLog { seam, ..ChatLog::default() };
+        for (item, by) in &self.above {
+            log.put_by(item.clone(), by);
+        }
+        log
+    }
+}
+
+impl Terminal {
+    // ---- t1: one title ------------------------------------------------------------------------------------------------------------
+
+    /// The Thread is in a new pane after a switch, and carries the title it had (none when it had none). Everything that the new agent names the
+    /// session after is then no title: the head, the tab, the rail and the notices say what they said (`takes_title`).
+    pub fn carries_title(&mut self, title: Option<String>) {
+        self.across.switched = true;
+        if let Some(title) = title.map(|title| title.trim().to_string()).filter(|title| !title.is_empty()) {
+            self.title = Some(title.clone());
+            self.across.title = Title::Kept(title);
+        }
+    }
+
+    /// Whether the program's word for the title is taken (`None` is a title taken away). A Thread that went on keeps the title it has; one that had
+    /// none takes the first title that is one: what the new agent names the session after the pointer alone is not (it says `Continue Claude Code
+    /// handoff`), nor is anything that comes before the person has said a word of their own to it.
+    pub(super) fn takes_title(&mut self, said: Option<&str>) -> bool {
+        if let Title::Kept(_) = self.across.title {
+            return false;
+        }
+        if !self.across.switched {
+            return true;
+        }
+        let Some(said) = said else {
+            return true;
+        };
+        if !self.person_spoke_here() || crate::thread_title::of_a_pointer(said) {
+            return false;
+        }
+        self.across.title = Title::Kept(said.to_string());
+        self.save_above();
+        true
+    }
+
+    /// The person said something of their own in this Thread since the switch: a message that is not the pointer.
+    fn person_spoke_here(&self) -> bool {
+        let Some(log) = self.chat() else { return false };
+        log.items
+            .iter()
+            .rev()
+            .take_while(|item| !matches!(item, Item::Note { text, bad: false } if text.starts_with(handoff::CONTINUED)))
+            .any(|item| matches!(item, Item::User { text, queued: false, .. } if handoff::carried_from(text).is_none()))
+    }
+
+    // ---- t2: a name is not an answer ----------------------------------------------------------------------------------------------
+
+    /// The status of the pane with the naming of the session taken out of the words that stand for the answer: an agent that names its session
+    /// leaves `{"title":"..."}` as the last words that it said (Codex does it after every first message), and the head's grey line says them. The
+    /// line is dropped, and the head says what it says without it. A person who asked for such an object (words of theirs that speak of a title)
+    /// has it shown, unless it is the very title that the pane has (the naming's own turn is told what to say and speaks of a title too).
+    pub(super) fn unnamed(&self, status: Option<PaneStatus>) -> Option<PaneStatus> {
+        let mut status = status?;
+        let Some(said) = status.message.as_deref() else {
+            return Some(status);
+        };
+        let asked = self.last_asked();
+        let known: Vec<&str> = [self.title.as_deref(), self.chat().and_then(|log| log.title.as_deref())].into_iter().flatten().collect();
+        if crate::thread_title::is_naming(said, &asked, &known) {
+            status.message = None;
+        }
+        Some(status)
+    }
+
+    /// What the person last asked of the agent in this Thread (nothing for a pane that has no Thread): what decides whether an object with a
+    /// `title` in it is the answer to it.
+    fn last_asked(&self) -> String {
+        self.chat()
+            .and_then(|log| {
+                log.items.iter().rev().find_map(|item| match item {
+                    // The pointer of a switch is the window's words and not the person's: what they asked is the message before it.
+                    Item::User { text, queued: false, .. } if handoff::carried_from(text).is_none() => Some(text.clone()),
+                    _ => None,
+                })
+            })
+            .unwrap_or_default()
+    }
+
+    // ---- t7: the pointer that waits for the person's first words -----------------------------------------------------------------
+
+    /// The switch kept the pointer back (`workspace::quiet_switch`): `prelude` is what goes in front of the person's next message, and the card of the
+    /// pointer is put in the Thread now, where the message that says it at once would have made it. Both are kept with the rows above the session.
+    pub fn waits_with_pointer(&mut self, prelude: &str, cx: &mut Context<Self>) {
+        let Some(pointer) = handoff::pointer_of_prelude(prelude) else { return };
+        let card = Item::User { text: pointer.to_string(), queued: false, files: Vec::new() };
+        self.across.pointer = Some(prelude.to_string());
+        self.chat_put(card.clone(), cx);
+        self.keep_above(&card, "");
+    }
+
+    /// What goes in front of the person's next message, where the switch kept the pointer back (a window that is opened again is given it from the
+    /// file of the session and puts it in the field's own place, `ChatView::restart_prelude`).
+    pub fn pending_pointer(&self) -> Option<&str> {
+        self.across.pointer.as_deref()
+    }
+
+    /// The message that carried the pointer was said (its echo came): nothing waits any more, and the file of the session says so.
+    pub(super) fn pointer_said(&mut self) {
+        if self.across.pointer.take().is_some() {
+            self.save_above();
+        }
+    }
+
+    // ---- t4: the rows above the session -------------------------------------------------------------------------------------------
+
+    /// A row that the window put above the agent's own session (a row of the agent before, and the note of the switch): kept, to be put again
+    /// where the session is told from its beginning, and filed with the session.
+    pub(super) fn keep_above(&mut self, item: &Item, author: &str) {
+        self.across.above.push((item.clone(), author.to_string()));
+        self.across.switched = true;
+    }
+
+    /// The log is told from its beginning again (`Event::Reset`): the rows above the session are put in the log that is made new.
+    pub(super) fn put_above_again(&mut self) {
+        let rows = self.across.above.clone();
+        if let Some(log) = self.chat.as_mut().filter(|log| log.items.is_empty()) {
+            for (item, by) in rows {
+                log.put_by(item, &by);
+            }
+        }
+    }
+
+    /// The Thread's session is known (`Event::Hello`): the rows above it are filed with it, once, so that a trip to the agent's own screen and
+    /// back, and a window that is opened again, find them (`chat_kept`).
+    pub(super) fn file_above(&mut self, session: &str) {
+        if self.across.above.is_empty() || self.across.filed.as_deref() == Some(session) {
+            return;
+        }
+        self.across.filed = Some(session.to_string());
+        self.save_above();
+    }
+
+    /// The session whose file holds the rows above (`file_above`), for a window that lets go of the pane for good (`Workspace::forget_kept`).
+    pub fn kept_session(&self) -> Option<&str> {
+        self.across.filed.as_deref()
+    }
+
+    fn save_above(&self) {
+        let Some(session) = self.across.filed.as_deref() else { return };
+        let title = match &self.across.title {
+            Title::Kept(title) => Some(title.clone()),
+            Title::Free => None,
+        };
+        let kept = crate::chat_kept::Kept { title, pointer: self.across.pointer.clone(), rows: self.across.above.clone() };
+        if let Err(error) = crate::chat_kept::save(session, &kept) {
+            eprintln!("cursio: the rows above a Thread could not be kept: {}", crate::io_words::why(&error));
+        }
+    }
+
+    /// The pane goes back to `session` (`resumes`, `mark_resuming`, `finish_switch_lookup`): the rows that were above it when it began, and the
+    /// title it had, are given back from the file of the session. A file that is not there, or is not of this session, gives nothing, and the Thread
+    /// shows what the agent's own session holds.
+    pub fn load_above(&mut self, session: &str) {
+        if self.across.looked_for.as_deref() == Some(session) || !self.across.above.is_empty() {
+            return;
+        }
+        self.across.looked_for = Some(session.to_string());
+        let Some(kept) = crate::chat_kept::load(session) else { return };
+        self.across.switched = true;
+        self.across.filed = Some(session.to_string());
+        if let Some(title) = kept.title {
+            self.title = Some(title.clone());
+            self.across.title = Title::Kept(title);
+        }
+        self.across.pointer = kept.pointer;
+        self.across.above = kept.rows;
+        self.put_above_again();
+    }
+
+    // ---- t8: the folder -----------------------------------------------------------------------------------------------------------
+
+    /// The folder of the pane while an agent is in front: an agent that moves its own process (omp goes from `~` to `/tmp`) has said where its
+    /// session is filed, and nothing of where the Thread is. The pane keeps the folder it had; a shell, and every program that is not an agent,
+    /// says where it is as before.
+    pub(super) fn folder_while_agent(&self, process: &str, said: Option<PathBuf>) -> Option<PathBuf> {
+        match (&self.cwd, crate::vendors::by_binary(process)) {
+            (Some(kept), Some(_)) => Some(kept.clone()),
+            _ => said,
+        }
+    }
+
+    // ---- what the tests of the window feed ------------------------------------------------------------------------------------------
+
+    /// What the server says is in front of the pane, and where, and the pane's state: the word that the pane's pump gets (for the tests of the window).
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn info_is(&mut self, process: &str, cwd: Option<&str>, status: Option<PaneStatus>, cx: &mut Context<Self>) {
+        let incoming = Incoming::Info { process: process.to_string(), cwd: cwd.map(str::to_string), status, ports: Vec::new(), password: false };
+        self.handle_events(vec![incoming], cx);
+    }
+
+    /// A program in the pane sets its title (an escape sequence of the terminal), for the tests of the window.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn title_is(&mut self, title: &str, cx: &mut Context<Self>) {
+        self.handle_events(vec![Incoming::Pty(PtyEvent::Title(title.to_string()))], cx);
+    }
+
+    /// What the pane is called (the title that it says), for the tests of the window.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn title_now(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+
+    /// The rows that stand above the session, for the tests of the window.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn above_rows(&self) -> &[(Item, String)] {
+        &self.across.above
+    }
+}
