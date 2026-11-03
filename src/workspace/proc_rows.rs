@@ -139,9 +139,13 @@ fn is_a_shell(word: &str) -> bool {
     matches!(word.trim_start_matches('-'), "sh" | "bash" | "zsh" | "fish" | "dash" | "ksh" | "tcsh" | "csh" | "nu" | "pwsh")
 }
 
-/// A program that runs a script: an adapter is such a script, and the agent's own program is one below it.
+/// A program that runs a script: an adapter is such a script, and the agent's own program is one below it. Python is `Python` on a Mac (the
+/// framework's own program, which `python3` becomes), and has its version in its name where it is not the one that the system chose
+/// (`python3.12`): the e2e script of `fix176_thread_across_agents` showed `1 running` over a Thread whose stand-in was `Python`.
 fn is_interpreter(word: &str) -> bool {
-    matches!(word, "node" | "bun" | "deno" | "python" | "python3" | "tsx" | "ts-node")
+    let word = word.to_ascii_lowercase();
+    matches!(word.as_str(), "node" | "bun" | "deno" | "tsx" | "ts-node")
+        || word.strip_prefix("python").is_some_and(|version| version.chars().all(|ch| ch.is_ascii_digit() || ch == '.'))
 }
 
 /// A program that fetches a package and runs it.

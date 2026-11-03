@@ -75,6 +75,26 @@ fn two_things_that_the_agent_started_are_two_rows_and_a_build_below_a_script_tha
     assert_eq!(names(&omp, &thread_of(VendorId::Omp)), ["cargo build"], "a program of another name below the agent is not part of it");
 }
 
+/// What `ps` of a Mac says of a Python script that was started as `python3 adapter.py`: the program is the framework's own, called `Python`.
+const MAC_PYTHON: &str = "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python";
+
+#[test]
+fn an_adapter_that_python_runs_is_the_agent_under_any_name_of_python() {
+    // The script of an adapter, as the e2e script found it: the stand-in of a Thread's agent is a Python script, and on a Mac its program is `Python`.
+    let on_a_mac = vec![proc(200, 100, 18, &["cursio", "acp", "--name", "Codex", "--", "codex-agent"]), proc(300, 200, 40, &[MAC_PYTHON, "/Users/me/adapters/adapter.py"])];
+    assert_eq!(names(&on_a_mac, &thread_of(VendorId::Codex)), Vec::<String>::new(), "the Python of a Mac");
+    for program in ["python3", "python", "python3.12", "Python3"] {
+        let tree = vec![proc(200, 100, 18, &["cursio", "acp", "--", "codex-agent"]), proc(300, 200, 40, &[program, "/Users/me/adapters/adapter.py"])];
+        assert_eq!(names(&tree, &thread_of(VendorId::Codex)), Vec::<String>::new(), "{program}");
+    }
+    // What a program is that only begins with the same letters is none of them, and what the agent started through Python is still a row.
+    let other = vec![proc(200, 100, 18, &["cursio", "acp", "--", "codex-agent"]), proc(300, 200, 40, &["pythonista", "/Users/me/x.py"])];
+    assert_eq!(names(&other, &thread_of(VendorId::Codex)).len(), 1, "a program that is called something else is a program");
+    let mut started = on_a_mac;
+    started.push(proc(400, 300, 4, &["bash", "-c", "sleep 40"]));
+    assert_eq!(names(&started, &thread_of(VendorId::Codex)), ["sleep 40"]);
+}
+
 #[test]
 fn a_launcher_and_the_adapter_it_began_are_the_agent_too() {
     let tree = vec![
