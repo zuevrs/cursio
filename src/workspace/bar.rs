@@ -1,5 +1,6 @@
 use super::overview::{Alerts, Door};
 use super::*;
+use crate::chrome_buttons::{self, Hidden, Slot};
 use crate::widgets::TipBeside as _;
 use crate::design::{self, Surface, Tone};
 
@@ -57,7 +58,9 @@ pub(super) fn sidebar_rows_drawn(vertical: bool, overview_open: bool, covered: b
     vertical && !overview_open && !covered
 }
 
-/// What the bar's right side keeps when the room for it runs out (`bar_keeps`).
+/// What the bar's right side keeps when the room for it runs out, with nothing hidden: the rule as it was before a person could hide a
+/// button, which `bar_draws` has to give again for every room (`bar_draws_with_nothing_hidden_is_the_old_rule` says so).
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Keeps {
     /// The project's chip: the panes' own heads and the Sessions panel say where a tab is, and the palette goes to another project.
@@ -77,15 +80,54 @@ const KEEPS_FILES: f32 = controls::ICON_BUTTON + controls::XS;
 const KEEPS_TASKS: f32 = 2.0 * (controls::ICON_BUTTON + controls::XS) + 16.0;
 const KEEPS_PROJECT: f32 = 110.0;
 
-/// What the right side of the bar keeps when `room` points are left for it (the bar's width less the traffic lights' room, the sessions'
-/// toggle, and the tabs' least: the list of them and the plus). The project goes first, then the new task and the door, then the
-/// files; the search and the one menu are never taken away. A button that did not fit was cut off at the window's edge, under the
-/// pointer's reach, and was said by nothing.
+/// The old closed rule, as one call: the project goes first, then the new task and the door, then the files; the search and the one menu
+/// are never taken away. A button that did not fit was cut off at the window's edge, under the pointer's reach, and was said by nothing.
+#[cfg(test)]
 pub(super) fn bar_keeps(room: f32) -> Keeps {
     Keeps {
         files: room >= KEEPS_TAIL + KEEPS_FILES,
         tasks: room >= KEEPS_TAIL + KEEPS_FILES + KEEPS_TASKS,
         project: room >= KEEPS_TAIL + KEEPS_FILES + KEEPS_TASKS + KEEPS_PROJECT,
+    }
+}
+
+/// What the right side of the bar draws, and what it leaves to the one menu.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct BarDraws {
+    pub(super) palette: bool,
+    pub(super) new_task: bool,
+    pub(super) board: bool,
+    pub(super) files: bool,
+    pub(super) project: bool,
+    /// The buttons of this side that are not drawn, whether a person hid them or the room took them: the one menu has a line for each.
+    pub(super) away: Vec<&'static str>,
+}
+
+/// What the right side of the bar draws when `room` points are left for it (the bar's width less the traffic lights' room, the sessions'
+/// toggle, and the tabs' least: the list of them and the plus), the buttons that `hidden` has taken away, and the board back while
+/// something `waits` for the person. Under the room each goes in the order of `chrome_buttons::BAR_ORDER`, which is the old rule's:
+/// the project first, then the new task and the door together, then the files. The search and the one menu are never taken away, and with
+/// nothing hidden every room gives what `bar_keeps` gave. `project_asked` is false where the sessions' panel tells the project already.
+pub(super) fn bar_draws(room: f32, hidden: &Hidden, waits: bool, project_asked: bool) -> BarDraws {
+    let hidden = hidden.board_back_when(waits);
+    let slots = [
+        Slot { id: "palette", width: controls::ICON_BUTTON },
+        Slot { id: "files", width: KEEPS_FILES },
+        Slot { id: "bar-new-task", width: controls::ICON_BUTTON + controls::XS },
+        Slot { id: "bar-board", width: KEEPS_TASKS - (controls::ICON_BUTTON + controls::XS) },
+        Slot { id: "projects-chip", width: KEEPS_PROJECT },
+    ];
+    let slots = &slots[..if project_asked { slots.len() } else { slots.len() - 1 }];
+    // What the one menu, the gap between the groups and the right margin take is counted before the buttons are judged.
+    let split = chrome_buttons::visible(room - (KEEPS_TAIL - controls::ICON_BUTTON), slots, &hidden, chrome_buttons::BAR_ORDER);
+    let away = chrome_buttons::buttons(chrome_buttons::Place::Bar).map(|button| button.id).filter(|id| split.undrawn(id)).collect();
+    BarDraws {
+        palette: split.draws("palette"),
+        new_task: split.draws("bar-new-task"),
+        board: split.draws("bar-board"),
+        files: split.draws("files"),
+        project: split.draws("projects-chip"),
+        away,
     }
 }
 
@@ -220,7 +262,8 @@ impl Workspace {
                     None,
                     self.theme,
                 ))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_sessions(window, cx))),
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_sessions(window, cx)))
+                .on_mouse_down(MouseButton::Right, self.hide_on_right_press("sessions", cx)),
             || "sessions".to_string(),
         )
     }
@@ -237,7 +280,8 @@ impl Workspace {
             controls::icon_button("tabs-layout", icon, self.theme)
                 .on(Tone::Ground)
                 .tooltip(widgets::tip(words, None, None, self.theme))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.on_toggle_tab_layout(&ToggleTabLayout, window, cx))),
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.on_toggle_tab_layout(&ToggleTabLayout, window, cx)))
+                .on_mouse_down(MouseButton::Right, self.hide_on_right_press("tabs-layout", cx)),
             || "tabs-layout".to_string(),
         )
     }
@@ -247,6 +291,8 @@ impl Workspace {
         #[cfg(test)]
         STRIP_CHIPS_BUILT.with(|count| count.set(0));
         let theme = self.theme;
+        // What the person hid of the bar's buttons (`chrome_buttons`): the bar asks it for each button and decides nothing of its own.
+        let bar_hidden = self.config.bar_buttons();
         // With the tabs in the sidebar the strip is not drawn. A sidebar that is on screen has the button of the sessions in
         // its first row, and the bar names the tab in front only when its list does not (the eye lists what is going on,
         // and a shell is not that): what the bar keeps is the project, the files, the search and the settings.
@@ -262,7 +308,9 @@ impl Workspace {
 
         let sessions_toggle = self.sessions_toggle(cx);
         // The strip has the layout button, after the sessions' toggle, in a window that the list could be drawn in.
-        let layout_button = draw_strip && layout_button_drawn(window_width);
+        let layout_button = draw_strip && layout_button_drawn(window_width) && !bar_hidden.has("tabs-layout");
+        let sessions_drawn = !top.sessions_in_sidebar && !bar_hidden.has("sessions");
+        let new_tab_drawn = draw_strip && !bar_hidden.has("new-tab");
         let layout_toggle = layout_button.then(|| self.layout_toggle(cx));
         let list_toggle = hides.then(|| self.list_toggle(cx));
         let agents = self.agents(cx);
@@ -731,13 +779,29 @@ impl Workspace {
         // them and the right side has on its far side (it has none of its own when there is no room, but the bar's gap is there on both
         // sides of it); the right side then keeps what the rest is wide enough for.
         let taken = pad_left
-            + if top.sessions_in_sidebar { 0.0 } else { controls::ICON_BUTTON + controls::SM }
+            + if sessions_drawn { controls::ICON_BUTTON + controls::SM } else { 0.0 }
             + if layout_button || hides { controls::ICON_BUTTON + controls::SM } else { 0.0 }
-            + if draw_strip { tabs::ALL_TABS_ROOM + controls::ICON_BUTTON + controls::SM } else { 0.0 }
+            + if draw_strip { tabs::ALL_TABS_ROOM } else { 0.0 }
+            + if new_tab_drawn { controls::ICON_BUTTON + controls::SM } else { 0.0 }
             // The mark that a newer Cursio or agent is out (`update_notice`): a dot and a word, or the dot alone in a window under 480 points.
             + update_notice::mark_room(self.update_mark_count(), window_width)
             + controls::SM;
-        let keeps = bar_keeps(window_width - left - taken);
+        let draws = bar_draws(window_width - left - taken, &bar_hidden, alerts.total() > 0, !self.dock_drawn(files_panel::Side::Left, window));
+        // What is not drawn is a line of the one menu: the right side's, and what the person hid on the left (where the button would stand).
+        let away: Vec<&'static str> = chrome_buttons::buttons(chrome_buttons::Place::Bar)
+            .map(|button| button.id)
+            .filter(|id| {
+                let hid_here = bar_hidden.has(id)
+                    && match *id {
+                        "sessions" => !top.sessions_in_sidebar,
+                        "tabs-layout" => draw_strip && layout_button_drawn(window_width),
+                        "new-tab" => draw_strip,
+                        _ => false,
+                    };
+                hid_here || draws.away.contains(id)
+            })
+            .collect();
+        self.bar_away.replace(away);
         div()
             .absolute()
             .top_0()
@@ -762,7 +826,7 @@ impl Workspace {
                         .on_mouse_down(MouseButton::Left, drag_window),
                 )
             })
-            .when(!top.sessions_in_sidebar, |this| this.child(sessions_toggle))
+            .when(sessions_drawn, |this| this.child(sessions_toggle))
             .children(layout_toggle)
             .children(list_toggle)
             // The machines, only when there is more than one to tell apart.
@@ -824,7 +888,13 @@ impl Workspace {
             .children(front)
             // With nothing named here the free part of the bar is a place to take the window by, as the strip's free end is.
             .when(vertical && !top.front_in_bar, |this| {
-                this.child(div().flex_1().h_full().on_mouse_down(MouseButton::Left, drag_window))
+                this.child(
+                    div()
+                        .flex_1()
+                        .h_full()
+                        .on_mouse_down(MouseButton::Left, drag_window)
+                        .on_mouse_down(MouseButton::Right, self.customize_on_right_press(cx)),
+                )
             })
             .when(hidden && draw_strip, |this| {
                 // How wide it is is what it takes of the strip (`chip_room`): with ten tabs its words are a digit wider than with nine.
@@ -841,7 +911,7 @@ impl Workspace {
                 ))
             })
             .when(draw_strip, |this| {
-                this.child(probe::named(
+                this.when(new_tab_drawn, |this| this.child(probe::named(
                     controls::icon_button("new-tab", assets::PLUS, theme)
                         .on(Tone::Ground)
                         .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {
@@ -885,7 +955,7 @@ impl Workspace {
                             this.drop_paths_on_strip(dropped.paths(), window, cx);
                         })),
                     || "new-tab".to_string(),
-                ))
+                )))
                 .child({
                     let spare = self.spare.clone();
                     probe::named(
@@ -897,6 +967,8 @@ impl Workspace {
                             .when(tab_drop::script_drag_over_strip(), |el| el.bg(design::selected(&theme, Tone::Ground)))
                             .hover(|style| style)
                             .on_mouse_down(MouseButton::Left, drag_window)
+                            // The free part of the bar is where the window is dressed: a right press opens Customize View.
+                            .on_mouse_down(MouseButton::Right, self.customize_on_right_press(cx))
                             // A tab carried to the free space of the strip goes to the end, as on the plus, and the gap of the row is there.
                             .on_drag_move::<DraggedTab>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedTab>, _, cx| {
                                 let inside = event.bounds.contains(&event.event.position);
@@ -934,7 +1006,7 @@ impl Workspace {
             // thing to fold away behind one chip when the window is narrow.
             .children(self.render_plugin_chips(f32::from(crate::scale::viewport(window).width), cx))
             // With the sessions beside the panes, the project is told there, at the head of their panel.
-            .when(keeps.project && !self.dock_drawn(files_panel::Side::Left, window), |this| this.child(self.render_project_chip(cx)))
+            .when(draws.project, |this| this.child(self.render_project_chip(cx)))
             // A newer Cursio is out: its mark stands before the buttons, at the right end of the bar.
             .children(self.render_update_mark(window_width, window, cx))
             // The buttons, in two groups with the room of a gap between them and no line: what is done at once (the search, a new task,
@@ -945,34 +1017,41 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(controls::MD))
+                    // A group with nothing in it (the search hidden, and no new task or board) is not there, with its gap.
+                    .when(draws.palette || draws.new_task || draws.board, |this| {
+                        this.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(controls::XS))
+                                .when(draws.palette, |this| {
+                                    this.child(probe::named(
+                                        controls::icon_button("palette", assets::SEARCH, theme)
+                                            .on(Tone::Ground)
+                                            .tooltip(widgets::tip("Search", None, Some("\u{2318}P".to_string()), theme))
+                                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                                this.toggle_palette(window, cx);
+                                            }))
+                                            .on_mouse_down(MouseButton::Right, self.hide_on_right_press("palette", cx)),
+                                        || "palette".to_string(),
+                                    ))
+                                })
+                                .when(draws.new_task || draws.board, |this| this.child(self.cockpit_strip(alerts, draws.new_task, draws.board, window, cx))),
+                        )
+                    })
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .gap(px(controls::XS))
-                            .child(probe::named(
-                                controls::icon_button("palette", assets::SEARCH, theme)
-                                    .on(Tone::Ground)
-                                    .tooltip(widgets::tip("Search", None, Some("\u{2318}P".to_string()), theme))
-                                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                        this.toggle_palette(window, cx);
-                                    })),
-                                || "palette".to_string(),
-                            ))
-                            .when(keeps.tasks, |this| this.child(self.cockpit_strip(alerts, window, cx))),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(controls::XS))
-                            .when(keeps.files, |this| {
+                            .when(draws.files, |this| {
                                 this.child(probe::named(
                                     controls::icon_button("files", assets::PANEL_RIGHT, theme)
                                         .on(Tone::Ground)
                                         .selected(self.files.open)
                                         .tooltip(widgets::tip("Files and changes", None, Some("\u{2318}B".to_string()), theme))
-                                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx))),
+                                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx)))
+                                        .on_mouse_down(MouseButton::Right, self.hide_on_right_press("files", cx)),
                                     || "files".to_string(),
                                 ))
                             })
@@ -1001,8 +1080,9 @@ impl Workspace {
     /// it), and ONE door to the agents' overview, which opens the form that was used last (the Board the first time) with the number of
     /// what waits for the person said on it in words and in the colour of what it is, and no fill. The Grid is one of the four forms
     /// (the switch inside the overview), and the key `Show All Tabs` and its palette line still open it. The browser, the
-    /// schedules and the rest are in the bar's one menu (`bar_menu.rs`).
-    fn cockpit_strip(&self, alerts: Alerts, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
+    /// schedules and the rest are in the bar's one menu (`bar_menu.rs`). `new_task_on` and `board_on` say which of the two is drawn: a
+    /// person may hide either (`chrome_buttons`), and the room may take them away.
+    fn cockpit_strip(&self, alerts: Alerts, new_task_on: bool, board_on: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
         let remote = self.machine.is_some();
         let open = self.door_is_open(Door::Board);
@@ -1038,14 +1118,16 @@ impl Workspace {
                 .child(glyph(BOARD_ICON, controls::ICON, ink))
                 .children(count)
                 .tip_beside(door_tip(self.overview_last, alerts, theme))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_board(window, cx))),
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_board(window, cx)))
+                .on_mouse_down(MouseButton::Right, self.hide_on_right_press("bar-board", cx)),
             || "bar-board".to_string(),
         );
         let new_task = controls::icon_button("bar-new-task", NEW_TASK_ICON, theme)
             .on(Tone::Ground)
             // The click says why when it is on another computer: a task is made on this Mac.
             .disabled(remote)
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_task(window, cx)));
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_task(window, cx)))
+            .on_mouse_down(MouseButton::Right, self.hide_on_right_press("bar-new-task", cx));
         let new_task = if remote {
             new_task.tooltip(widgets::tip("New task", Some("Tasks are made on this Mac"), None, theme))
         } else {
@@ -1056,8 +1138,8 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(controls::XS))
-            .child(probe::named(new_task, || "bar-new-task".to_string()))
-            .child(board)
+            .children(new_task_on.then(|| probe::named(new_task, || "bar-new-task".to_string())))
+            .children(board_on.then_some(board))
     }
 
     /// The project a tab is in: that of the pane in front of it, or else of

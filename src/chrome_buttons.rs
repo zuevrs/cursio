@@ -1,7 +1,8 @@
 //! Which buttons of the window's chrome are drawn, as data (build127).
 //!
 //! The top bar and the head of a pane each carry buttons. Every one has an id that is also its probe name (a pane's buttons leave out
-//! the pane's number), so that a script, a saved list and a menu all say the same thing. A person hides the ones that may be hidden
+//! the pane's number; the sign of Find keeps the name it had in the strip over the Thread, `chat-find-open`), so that a script, a saved
+//! list and a menu all say the same thing. A person hides the ones that may be hidden
 //! (the config keys `bar_buttons_hidden` and `pane_buttons_hidden` are lists of ids); what is hidden, and what a narrow bar or head has no
 //! room for, is a plain line in the one `...` menu with its key, so nothing is lost by hiding it.
 //!
@@ -65,7 +66,7 @@ pub const BUTTONS: &[Button] = &[
     bar("bar-board", "Board", "", true),
     bar("files", "Files and changes", "toggle-files", false),
     fixed("bar-more", "More", Place::Bar),
-    pane("pane-find", "Find", "find", false),
+    pane("chat-find-open", "Find", "find", false),
     pane("pane-zoom", "Zoom", "zoom-pane", true),
     pane("pane-split-right", "Split right", "split-right", true),
     pane("pane-split-down", "Split down", "split-down", true),
@@ -102,6 +103,14 @@ pub fn calm_ids(place: Place) -> Vec<String> {
     buttons(place).filter(|button| button.calm_hidden).map(|button| button.id.to_string()).collect()
 }
 
+/// Whether this window wears the calm chrome when the person has said nothing: a person's own window always, a window that a script drives
+/// and a unit test only when `CURSIO_CHROME=calm` asks, so that every old script, picture and test keeps the buttons it always clicked.
+/// The pane's short title (`pane_view::head_sentence`) is part of the same calm and asks the same question.
+pub fn calm_window() -> bool {
+    let driven = cfg!(test) || std::env::var_os("CURSIO_SCRIPT").is_some();
+    !driven || std::env::var_os("CURSIO_CHROME").is_some_and(|word| word == "calm")
+}
+
 /// What a person has hidden in one place: the ids as the file wrote them, in the file's order, with the ones that are no button of ours
 /// kept (a file is the person's own, and a later Cursio may know them) and ignored (`has`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -133,15 +142,9 @@ impl Hidden {
     pub fn of(place: Place, saved: Option<&[String]>) -> Hidden {
         match saved {
             Some(words) => Hidden::saved(words),
-            None if Hidden::unsaid_is_calm() => Hidden::calm(place),
+            None if calm_window() => Hidden::calm(place),
             None => Hidden::default(),
         }
-    }
-
-    /// Whether a key that is not written means the calm set here: in a person's window always, in a driven window and a test only when asked.
-    pub fn unsaid_is_calm() -> bool {
-        let driven = cfg!(test) || std::env::var_os("CURSIO_SCRIPT").is_some();
-        !driven || std::env::var_os("CURSIO_CHROME").is_some_and(|word| word == "calm")
     }
 
     /// Whether the person hid the button with this id. A button that cannot be hidden is never hidden, whatever the file says.
@@ -164,17 +167,17 @@ impl Hidden {
         &self.ids
     }
 
+    /// The set for a frame in which the board has `waits` things for the person: hidden, the board's button still comes back with its
+    /// number while something waits (the number is the reason to draw a button), and goes again when nothing does.
+    pub fn board_back_when(&self, waits: bool) -> Hidden {
+        if waits { self.with("bar-board", false) } else { self.clone() }
+    }
+
     /// Whether this is what the calm set says in this place, however it is written.
     pub fn is_calm(&self, place: Place) -> bool {
         let calm = Hidden::calm(place);
         buttons(place).all(|button| self.has(button.id) == calm.has(button.id))
     }
-}
-
-/// Whether the board's button is drawn: hidden, it still comes back with its number while something waits for the person (the number is the
-/// reason to draw a button), and it is drawn when nothing hides it.
-pub fn shows_board(hidden: &Hidden, waits: bool) -> bool {
-    waits || !hidden.has("bar-board")
 }
 
 /// A button that is there to be drawn now, and the room it takes with the gap before it.
@@ -211,12 +214,6 @@ impl Split {
 /// the board together (they went together before the person could hide them), then the files' button. The search, the one menu, the new
 /// tab, the Sessions button and the layout button never go: what they take is counted before the right side is judged.
 pub const BAR_ORDER: &[&[&str]] = &[&["projects-chip"], &["bar-new-task", "bar-board"], &["files"]];
-
-/// The order in which a pane's head gives up its own buttons when it is too narrow, the first first: the sign of Find, then the buttons of
-/// plugins, then zoom, the splits and the picture in picture at once (`pane_view::GIVEN_UP` puts the chips of words between them, and its
-/// test reads this list), and the `...` and the close button never. The head's width arithmetic is `pane_view::header_fit_with`; the
-/// person's own choice is `Hidden`.
-pub const PANE_ORDER: &[&[&str]] = &[&["pane-find"], &[PLUGIN_BUTTON], &["pane-zoom", "pane-float", "pane-split-down", "pane-split-right"]];
 
 /// Which of the buttons that are there are drawn in `room` points: those the person did not hide, less the steps of `order` that the room
 /// asks for, each step taking all its buttons at once. A button that is in no step never goes. The ones that are not drawn are told apart
@@ -276,8 +273,9 @@ mod tests {
             words(&["pane-zoom", "pane-split-right", "pane-split-down", "pane-float"]),
             "the head hides what arranges panes: its find, switch, menu and close stay"
         );
-        for kept in ["sessions", "tabs-layout", "new-tab", "projects-chip", "palette", "files", "bar-more", "pane-find", "pane-move", "pane-close"] {
-            assert!(!Hidden::calm(if kept.starts_with("pane") { Place::Pane } else { Place::Bar }).has(kept), "{kept} stays in the calm set");
+        for kept in ["sessions", "tabs-layout", "new-tab", "projects-chip", "palette", "files", "bar-more", "chat-find-open", "pane-move", "pane-close"] {
+            let place = button(kept).expect("a button of ours").place;
+            assert!(!Hidden::calm(place).has(kept), "{kept} stays in the calm set");
         }
     }
 
@@ -325,7 +323,7 @@ mod tests {
     fn a_test_and_a_driven_window_read_an_unsaid_list_as_nothing_hidden() {
         // `cfg!(test)` is true here, and nothing sets CURSIO_CHROME in the tests.
         if std::env::var_os("CURSIO_CHROME").is_none() {
-            assert!(!Hidden::unsaid_is_calm());
+            assert!(!calm_window());
             assert!(Hidden::of(Place::Bar, None).written().is_empty() && Hidden::of(Place::Pane, None).written().is_empty());
         }
     }
@@ -333,10 +331,11 @@ mod tests {
     #[test]
     fn the_board_comes_back_with_its_number_while_something_waits() {
         let calm = Hidden::calm(Place::Bar);
-        assert!(!shows_board(&calm, false), "hidden by default while nothing waits");
-        assert!(shows_board(&calm, true), "the number is the reason to draw it");
-        assert!(shows_board(&Hidden::default(), false), "nothing hides it");
-        assert!(shows_board(&Hidden::default(), true));
+        assert!(calm.board_back_when(false).has("bar-board"), "hidden by default while nothing waits");
+        assert!(!calm.board_back_when(true).has("bar-board"), "the number is the reason to draw it");
+        assert!(calm.board_back_when(true).has("bar-new-task"), "a new task does not come back with it");
+        assert!(!Hidden::default().board_back_when(false).has("bar-board"), "nothing hides it");
+        assert_eq!(calm.board_back_when(true).board_back_when(false).written(), ["bar-new-task"], "and it goes again when nothing waits");
     }
 
     fn bar_slots() -> Vec<Slot<'static>> {
@@ -392,17 +391,5 @@ mod tests {
         let split = visible(0.0, &slots, &Hidden::default(), BAR_ORDER);
         assert_eq!(split.shown, words(&["palette"]));
         assert_eq!(split.overflow, words(&["files"]));
-    }
-
-    #[test]
-    fn the_head_gives_up_find_first_and_the_menu_and_the_close_never() {
-        let flat: Vec<&str> = PANE_ORDER.iter().flat_map(|step| step.iter().copied()).collect();
-        assert_eq!(flat.first(), Some(&"pane-find"));
-        assert!(!flat.contains(&"pane-move") && !flat.contains(&"pane-close"));
-        for step in PANE_ORDER {
-            for id in *step {
-                assert!(id.starts_with(PLUGIN_BUTTON) || button(id).is_some_and(|button| button.hideable && button.place == Place::Pane), "{id}");
-            }
-        }
     }
 }

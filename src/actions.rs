@@ -88,6 +88,8 @@ actions!(
         NewThread,
         ToggleSessions,
         ToggleTabLayout,
+        // The View menu's Customize View: the same menu as the right press on the bar's empty place.
+        CustomizeView,
         // Application and Help menus.
         Hide,
         HideOthers,

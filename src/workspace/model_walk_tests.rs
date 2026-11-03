@@ -130,6 +130,8 @@ const STARTS_AGENTS: &str = "starts the agents that the last session had, which 
 const A_WEB_VIEW: &str = "opens the browser card, whose page is a real web view with a process of its own";
 const ONLY_DRAWN: &str = "draws the sheet of the design's parts over the window: nothing of the model moves, and a frame of it costs more than a hundred steps";
 const A_DIALOG: &str = "asks the system for a folder with a dialog of its own (what is chosen is the OpenFolder event of the walk)";
+const A_MENU: &str = "opens the menu of Customize View over the window, as the right press on the bar does: a menu is no part of the model";
+const THE_OVERVIEW: &str = "opens the overview in its Board form: the steps of Show All Tabs open the overview already, and the Board needs the Managers' own state";
 const NEEDS_A_TURN: &str = "needs a Thread with a finished turn or a selection; a stand-in pane has neither, so the command only says so";
 
 /// Every command, and whether the walk draws it. No `_` arm: a new `Command` is placed here before it compiles.
@@ -225,6 +227,8 @@ fn part_of(command: Command) -> Part {
         ResumeLastSessionAgents => Part::Out(STARTS_AGENTS),
         Browser => Part::Out(A_WEB_VIEW),
         DesignGallery => Part::Out(ONLY_DRAWN),
+        CustomizeView => Part::Out(A_MENU),
+        OpenBoard => Part::Out(THE_OVERVIEW),
         OpenFolder => Part::Out(A_DIALOG),
         // Needs a conversation with something in it.
         AskAgent | UndoLastTurn | HandOff | AskOnTheSide | ContinueFromSummary | BriefManager | PreviousPrompt | NextPrompt | SelectLastOutput

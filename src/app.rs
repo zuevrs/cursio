@@ -518,6 +518,7 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::action("Show or Hide Sessions", ToggleSessions),
             MenuItem::action("Show or Hide Files", ToggleFiles),
             MenuItem::action("Vertical or Horizontal Tabs", ToggleTabLayout),
+            MenuItem::action("Customize View…", CustomizeView),
             MenuItem::action("Find a File…", FindFile),
             MenuItem::action("Go to a Project…", OpenProjects),
             MenuItem::action("Go to a Tab…", OpenTabs),

@@ -6,6 +6,7 @@ mod agent_switch;
 mod attention;
 mod bar;
 mod bar_menu;
+mod customize_view;
 mod browser_view;
 mod card;
 pub mod elsewhere;
@@ -1351,6 +1352,9 @@ pub struct Workspace {
     /// points, 0 until it has been): it takes its room from the strip while it stands, and what the strip does with the room that it
     /// measured has to know that (`tabs::strip_cell`).
     strip_listed: Cell<bool>,
+    /// The buttons of the bar that the last frame did not draw, whether a person hid them or the room took them (`bar::bar_draws`): the
+    /// bar's one menu has a line for each, and is built from here when it opens.
+    bar_away: std::cell::RefCell<Vec<&'static str>>,
     chip_width: Rc<Cell<f32>>,
     files: FilesPanel,
     /// The browser panel: the page an agent drives, shown in the panel at the right.
@@ -2024,6 +2028,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_new_thread))
             .on_action(cx.listener(Self::on_toggle_sessions))
             .on_action(cx.listener(Self::on_toggle_tab_layout))
+            .on_action(cx.listener(Self::on_customize_view))
             .on_action(cx.listener(Self::on_context_menu))
             .on_action(cx.listener(Self::on_ask_on_the_side))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {

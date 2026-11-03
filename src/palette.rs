@@ -401,6 +401,11 @@ pub enum Command {
     HideTabListUntilNeeded,
     /// The list of the vertical tabs stands beside the panes again (`tabs_hide = "never"`). Listed while the list hides.
     AlwaysShowTabList,
+    /// The menu that dresses the window (Customize View): the colour scheme, the tabs, the panes, the look of the interface, and which
+    /// buttons the top bar and the head of a pane show (`build127_calm_chrome_rex_model`).
+    CustomizeView,
+    /// The Board, the overview of the helpers of a Manager, from the palette: the calm top bar has no button for it until something waits.
+    OpenBoard,
 }
 
 impl Command {
@@ -565,6 +570,8 @@ impl Command {
         Command::ToggleEachProcess,
         Command::HideTabListUntilNeeded,
         Command::AlwaysShowTabList,
+        Command::CustomizeView,
+        Command::OpenBoard,
     ];
 
     pub fn title(self) -> &'static str {
@@ -729,6 +736,8 @@ impl Command {
             Command::ChangeInterfaceStyle => "Change interface style...",
             Command::HideTabListUntilNeeded => "Hide the tab list until it is needed",
             Command::AlwaysShowTabList => "Always show the tab list",
+            Command::CustomizeView => "Customize view",
+            Command::OpenBoard => "Open the Board",
         }
     }
 
@@ -856,6 +865,8 @@ impl Command {
             | Command::ToggleExtendedPalette
             | Command::HideTabListUntilNeeded
             | Command::AlwaysShowTabList
+            | Command::CustomizeView
+            | Command::OpenBoard
             | Command::MarkAgent
             | Command::ChangeTheme
             | Command::ToggleGlass
@@ -1148,6 +1159,10 @@ impl Command {
             Command::AlwaysShowTabList => {
                 "always show hide tab tabs list sidebar side column vertical auto edge drawer pin pinned keep open stay visible permanent left never"
             }
+            Command::CustomizeView => {
+                "customize customise view buttons bar head pane tab hide show toolbar icons clutter calm quiet colour color scheme interface style tab style pane style reset rex"
+            }
+            Command::OpenBoard => "open board kanban overview managers helpers tasks waiting cards columns who needs me hidden button bar",
         }
     }
 }

@@ -179,6 +179,9 @@ impl Workspace {
             // One word of the file each, the same the row of Settings writes (`tabs_hide`); `tabs` is not what they change.
             Command::HideTabListUntilNeeded => cx.emit(WorkspaceEvent::Setting(Pick::TabsHide(crate::config::TabsHide::Auto))),
             Command::AlwaysShowTabList => cx.emit(WorkspaceEvent::Setting(Pick::TabsHide(crate::config::TabsHide::Never))),
+            // The two doors that the calm top bar leaves to the palette and the menus (`chrome_buttons`): the menu of Customize View, and the Board.
+            Command::CustomizeView => self.open_customize_default(window, cx),
+            Command::OpenBoard => self.open_board(window, cx),
             // The blocks of a shell that says where its commands are: the pane in front does it.
             Command::PreviousPrompt
             | Command::NextPrompt

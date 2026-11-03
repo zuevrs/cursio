@@ -1,6 +1,7 @@
 //! The bar's one menu: what the bar has no button of its own for. The browser, the schedules, the computers and the
-//! settings are here and in the palette; the bar keeps what a person does all day (the tabs, the search, a new task, the
-//! board, the two panels).
+//! settings are here and in the palette; the bar keeps what a person does all day (the tabs, the search, the two panels).
+//! A button that a person hid, or that a narrow bar had no room for, is a line at the top with its key, under its own name
+//! (`bar-new-task`, `bar-board`, `files`), so nothing that is hidden is lost; `Customize View` is the line that dresses the bar.
 //!
 //! The lines keep the names their buttons had (`bar-browser`, `bar-schedules`, `settings`), so a script that clicked
 //! one opens the menu first (`ctl bar-more`) and then clicks it as before.
@@ -14,6 +15,10 @@ pub(super) enum MoreDo {
     Schedules,
     Computers,
     Settings,
+    /// A button of the bar that is not drawn: the line does what the button did (`press_bar_button`).
+    Button(&'static str),
+    /// Opens Customize View where the menu was.
+    Customize,
 }
 
 /// What the lines are made from: how things stand in the window.
@@ -22,12 +27,20 @@ pub(super) struct MoreFacts {
     pub schedules: String,
     /// There are computers that are known and not open: a line to go to them.
     pub computers: bool,
+    /// The buttons of the bar that are not drawn now, in the order of `chrome_buttons::BUTTONS`.
+    pub away: Vec<&'static str>,
+    /// The window is on another computer: a new task is made on this Mac.
+    pub remote: bool,
+    /// The tabs are in the list at the left (the layout button's line says where it goes).
+    pub vertical: bool,
 }
 
 /// A line of the menu: its words, the name a script knows it by, what it does, its picture, whether that can be done now, the
 /// faint words after its label (why it cannot be done, or how things stand) and the keys that do the same.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct MoreLine {
+    /// A hairline stands before this line.
+    pub rule: bool,
     pub label: &'static str,
     pub key: &'static str,
     pub what: MoreDo,
@@ -37,9 +50,26 @@ pub(super) struct MoreLine {
     pub keys: Option<String>,
 }
 
-/// The lines of the menu, in the order they are shown.
+/// The picture of a bar button in the line that stands for it: the button's own.
+fn away_icon(id: &str, vertical: bool) -> &'static str {
+    match id {
+        "sessions" => assets::PANEL_LEFT,
+        "tabs-layout" => bar::layout_button_face(vertical).0,
+        "new-tab" => assets::PLUS,
+        "projects-chip" => assets::FOLDER,
+        "palette" => assets::SEARCH,
+        "bar-new-task" => assets::SQUARE_PEN,
+        "bar-board" => assets::KANBAN,
+        "files" => assets::PANEL_RIGHT,
+        _ => assets::BLANK,
+    }
+}
+
+/// The lines of the menu, in the order they are shown: the buttons that are not on the bar, then what the bar has no button for, then
+/// Customize View and the settings.
 pub(super) fn more_lines(facts: &MoreFacts) -> Vec<MoreLine> {
     let line = |label, key, what, icon, enabled: bool, detail: Option<String>, keys: Option<String>| MoreLine {
+        rule: false,
         label,
         key,
         what,
@@ -48,14 +78,31 @@ pub(super) fn more_lines(facts: &MoreFacts) -> Vec<MoreLine> {
         detail,
         keys,
     };
-    let mut lines = vec![
+    let mut lines = Vec::new();
+    for id in facts.away.iter().copied() {
+        let Some(button) = crate::chrome_buttons::button(id) else { continue };
+        let label = if id == "tabs-layout" { bar::layout_button_face(facts.vertical).1 } else { button.words };
+        let blocked = id == "bar-new-task" && facts.remote;
+        let keys = if button.key.is_empty() { None } else { crate::keymap::live::hint(button.key).map(str::to_string) };
+        let detail = blocked.then(|| "Tasks are made on this Mac".to_string());
+        lines.push(line(label, id, MoreDo::Button(id), away_icon(id, facts.vertical), !blocked, detail, keys));
+    }
+    let mut rest = vec![
         line("Browser", "bar-browser", MoreDo::Browser, assets::GLOBE, true, None, None),
         line("Automations", "bar-schedules", MoreDo::Schedules, assets::CALENDAR_CLOCK, true, Some(facts.schedules.clone()), None),
     ];
     if facts.computers {
-        lines.push(line("Computers\u{2026}", "bar-computers", MoreDo::Computers, assets::SERVER, true, None, None));
+        rest.push(line("Computers\u{2026}", "bar-computers", MoreDo::Computers, assets::SERVER, true, None, None));
     }
-    lines.push(line("Settings", "settings", MoreDo::Settings, assets::SETTINGS, true, None, crate::keymap::live::hint("open-settings").map(str::to_string)));
+    // Where the bar is dressed, and where the window's settings are.
+    let mut own = vec![
+        line("Customize View\u{2026}", "bar-customize", MoreDo::Customize, assets::EYE, true, None, None),
+        line("Settings", "settings", MoreDo::Settings, assets::SETTINGS, true, None, crate::keymap::live::hint("open-settings").map(str::to_string)),
+    ];
+    rest[0].rule = !lines.is_empty();
+    own[0].rule = true;
+    lines.extend(rest);
+    lines.extend(own);
     lines
 }
 
@@ -65,14 +112,22 @@ impl Workspace {
         let facts = MoreFacts {
             schedules: schedules_view::bar_words(self.config.schedules.list.len(), self.run_news()),
             computers: self.machines.read(cx).unopened().next().is_some(),
+            away: self.bar_away.borrow().clone(),
+            remote: self.machine.is_some(),
+            vertical: self.vertical() && !self.sidebar.away,
         };
         let lines = more_lines(&facts);
         let (theme, this) = (self.theme, cx.entity().downgrade());
+        // Under the bar, at the button.
+        let at = gpui_kit::point(at.x, crate::scale::px(BAR_HEIGHT - 6.0));
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(260.0));
             for line in lines.iter().cloned() {
                 let (what, enabled, key) = (line.what, line.enabled, line.key);
                 let this = this.clone();
+                if line.rule {
+                    menu = menu.separator();
+                }
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
                         let look = controls::MenuLook { icon: Some(line.icon), keys: line.keys.clone().map(Into::into), ..Default::default() };
@@ -83,22 +138,37 @@ impl Workspace {
                     })
                     .disabled(!enabled)
                     .on_click(move |_, window, cx| {
-                        this.update(cx, |this, cx| this.more_do(what, window, cx)).ok();
+                        this.update(cx, |this, cx| this.more_do(what, at, window, cx)).ok();
                     }),
                 );
             }
             menu
         });
-        // Under the bar, at the button.
-        let at = gpui_kit::point(at.x, crate::scale::px(BAR_HEIGHT - 6.0));
         self.show_tab_menu("bar-menu", None, at, popup, window, cx);
     }
 
-    /// Does what was picked in the bar's menu, and closes it.
-    fn more_do(&mut self, what: MoreDo, window: &mut Window, cx: &mut Context<Self>) {
+    /// Does what the button of the bar that is not drawn did.
+    fn press_bar_button(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match id {
+            "sessions" => self.toggle_sessions(window, cx),
+            "tabs-layout" => self.on_toggle_tab_layout(&ToggleTabLayout, window, cx),
+            "new-tab" => self.open_new_tab(window, cx),
+            "projects-chip" => self.open_projects(window, cx),
+            "palette" => self.toggle_palette(window, cx),
+            "bar-new-task" => self.open_new_task(window, cx),
+            "bar-board" => self.open_board(window, cx),
+            "files" => self.toggle_files(window, cx),
+            _ => {}
+        }
+    }
+
+    /// Does what was picked in the bar's menu, and closes it (Customize View opens in its place, where the menu was).
+    fn more_do(&mut self, what: MoreDo, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         self.sidebar.menu = None;
         self.focus_current(window, cx);
         match what {
+            MoreDo::Button(id) => self.press_bar_button(id, window, cx),
+            MoreDo::Customize => self.open_customize_view(at, window, cx),
             MoreDo::Browser => self.toggle_browser_window(window, cx),
             MoreDo::Schedules => self.toggle_schedules(window, cx),
             MoreDo::Computers => {
@@ -116,7 +186,7 @@ mod tests {
     use super::*;
 
     fn facts() -> MoreFacts {
-        MoreFacts { schedules: "2 automations".to_string(), computers: false }
+        MoreFacts { schedules: "2 automations".to_string(), computers: false, away: Vec::new(), remote: false, vertical: false }
     }
 
     fn keys(lines: &[MoreLine]) -> Vec<&'static str> {
@@ -125,13 +195,14 @@ mod tests {
 
     #[test]
     fn the_menu_has_what_the_bar_has_no_button_for_in_the_names_the_buttons_had() {
-        // The browser, the schedules and the settings: one menu, in that order, with no screen pointer.
+        // The browser, the schedules and the settings: one menu, in that order, with no screen pointer. Since build127 Customize View stands
+        // before the settings, and the old lines keep their names.
         let plain = more_lines(&facts());
-        assert_eq!(keys(&plain), ["bar-browser", "bar-schedules", "settings"]);
+        assert_eq!(keys(&plain), ["bar-browser", "bar-schedules", "bar-customize", "settings"]);
         assert!(plain.iter().all(|line| line.key != "point-screen" && !line.label.to_ascii_lowercase().contains("screen")));
         // The line to the computers is there only when there are computers to go to.
         let with = more_lines(&MoreFacts { computers: true, ..facts() });
-        assert_eq!(keys(&with), ["bar-browser", "bar-schedules", "bar-computers", "settings"]);
+        assert_eq!(keys(&with), ["bar-browser", "bar-schedules", "bar-computers", "bar-customize", "settings"]);
         // Each has its own picture, and no name is given twice.
         let mut names = keys(&with);
         names.sort_unstable();
@@ -157,5 +228,44 @@ mod tests {
     fn the_screen_and_settings_lines_have_their_keys() {
         let on = more_lines(&facts());
         assert_eq!(on.last().unwrap().keys.as_deref(), Some("\u{2318},"));
+    }
+
+    #[test]
+    fn a_button_that_is_not_drawn_is_a_line_at_the_top_under_its_own_name_with_its_key() {
+        let away = MoreFacts { away: vec!["bar-new-task", "bar-board", "files"], computers: true, ..facts() };
+        let lines = more_lines(&away);
+        assert_eq!(keys(&lines)[..3], ["bar-new-task", "bar-board", "files"], "the hidden buttons come first, in the order of the table");
+        assert_eq!(lines[3].key, "bar-browser");
+        let rules: Vec<&str> = lines.iter().filter(|line| line.rule).map(|line| line.key).collect();
+        assert_eq!(rules, ["bar-browser", "bar-customize"], "one hairline under the buttons and one over Customize View");
+        let mut icons: Vec<&str> = lines.iter().map(|line| line.icon).collect();
+        let all = icons.len();
+        icons.sort_unstable();
+        icons.dedup();
+        assert_eq!(icons.len(), all, "no two lines share a picture, the buttons' own included");
+        let files = lines.iter().find(|line| line.key == "files").unwrap();
+        assert_eq!((files.label, files.what), ("Files and changes", MoreDo::Button("files")));
+        assert!(files.keys.as_deref().is_some_and(|keys| keys.contains('B')), "the line says the key of the button: {:?}", files.keys);
+        // With nothing away the menu has no hairline above its first line.
+        assert!(!more_lines(&facts())[0].rule);
+        // A name that is none of the bar's buttons is no line.
+        let stray = more_lines(&MoreFacts { away: vec!["no-such-button"], ..facts() });
+        assert_eq!(keys(&stray), keys(&more_lines(&facts())));
+    }
+
+    #[test]
+    fn a_new_task_on_another_computer_is_a_grey_line_that_says_why() {
+        let lines = more_lines(&MoreFacts { away: vec!["bar-new-task", "bar-board"], remote: true, ..facts() });
+        assert!(!lines[0].enabled && lines[0].detail.as_deref() == Some("Tasks are made on this Mac"));
+        assert!(lines[1].enabled && lines[1].detail.is_none(), "the board is seen from any computer");
+        let here = more_lines(&MoreFacts { away: vec!["bar-new-task"], ..facts() });
+        assert!(here[0].enabled && here[0].detail.is_none());
+    }
+
+    #[test]
+    fn the_layout_line_says_where_it_goes_as_the_button_does() {
+        let line = |vertical| more_lines(&MoreFacts { away: vec!["tabs-layout"], vertical, ..facts() })[0].clone();
+        assert_eq!((line(false).label, line(false).icon), ("Vertical tabs", bar::layout_button_face(false).0));
+        assert_eq!((line(true).label, line(true).icon), ("Horizontal tabs", bar::layout_button_face(true).0));
     }
 }

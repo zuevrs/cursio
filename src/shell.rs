@@ -1288,6 +1288,13 @@ impl Shell {
                     workspace.update(cx, |workspace, cx| workspace.open_themes(window, cx));
                 }
             }
+            SettingsEvent::CustomizeButtons(place) => {
+                self.close_settings(window, cx);
+                if let Some(workspace) = self.workspace() {
+                    let place = *place;
+                    workspace.update(cx, |workspace, cx| workspace.open_customize_buttons(place, window, cx));
+                }
+            }
             SettingsEvent::OpenMachine(name) => {
                 self.close_settings(window, cx);
                 self.open_machine(name, true, window, cx);
