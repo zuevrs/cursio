@@ -118,8 +118,11 @@ fn what_has_nothing_to_turn_is_asked_to_the_byte_as_it_was() {
         answer: None,
     };
     let spec = spec_of(&ask, "execute", None, None);
-    assert_eq!(spec.question, "Run `ls -la \u{442}\u{435}\u{441}\u{442} \u{1f600}`?");
+    // Mended to the NEW fact (fix182 t3, b718): the block has the command, so the question over it no longer says it again. It was
+    // `Run `ls -la ...`?`; the command is in the block to the byte, and the line that is left after the answer, which has no block, says it.
+    assert_eq!(spec.question, "Run this command?");
     assert_eq!(spec.code, vec![Detail::Output("$ ls -la \u{442}\u{435}\u{441}\u{442} \u{1f600}".to_string())]);
+    assert_eq!(line_question(&ask, "execute"), "Run `ls -la \u{442}\u{435}\u{441}\u{442} \u{1f600}`?");
 }
 
 #[test]
