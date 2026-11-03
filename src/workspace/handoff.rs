@@ -187,11 +187,18 @@ impl Workspace {
         let markdown = brief.to_markdown_for(mode, &extras, handoff::DEFAULT_LIMIT);
         let folder = source.cwd.as_deref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
         let prompt = handoff::first_prompt(source.product.name(), &folder, Where::Inline(&markdown));
+        // The fork is the Thread going on in another tab (`fork_carry`): it is called as the parent is and asked for the options that the person had
+        // chosen. Where the last turn ended well it does not speak at once either: the brief goes with the first words of the person, as a quiet
+        // switch does (`quiet_switch`; `handoff_starts_at_once` brings the old way back).
+        let parent = self.inheritance_of(id, cx);
+        let quiet = !self.config.handoff_starts_at_once
+            && self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()).is_some_and(|log| super::quiet_switch::waits_for_the_person(log, false));
         self.open_tab(source.cwd.clone(), command.map(|cmd| format!("{cmd}\r")), window, cx);
         if let Some(tab) = self.tabs.get_mut(self.active) {
             tab.name = Some(handoff::forked_name(&source.name));
         }
-        if let Some(new_pane) = self.tabs.get(self.active).map(|tab| tab.focused) {
+        if let Some(new_pane) = self.tabs.get(self.active).map(|tab| tab.focused).filter(|new_pane| *new_pane != id) {
+            self.give_fork_its_parent(new_pane, parent, window, cx);
             if let Some(pane) = self.panes.get(&new_pane) {
                 pane.terminal.update(cx, |terminal, cx| {
                     for item in &seeded {
@@ -200,7 +207,11 @@ impl Workspace {
                 });
             }
             if brief.asks > 0 || !brief.last.is_empty() {
-                self.say_when_up(new_pane, prompt, unsent_brief_words(None), window, cx);
+                if quiet {
+                    self.keep_brief_for_first_words(new_pane, handoff::quiet_prelude(&prompt), window, cx);
+                } else {
+                    self.say_when_up(new_pane, prompt, unsent_brief_words(None), window, cx);
+                }
             }
         }
         let carried = if mode == HandoffMode::Full { String::new() } else { format!(", with {}", mode.label()) };
@@ -389,9 +400,16 @@ impl Workspace {
         }
         // The new tab is not the session it was made from: it is not marked as gone back to it (`pane_resumes`), and the agent says
         // which session it is in once it has made it.
+        // A fork of a Thread that is in a pane is that Thread going on, with its title and the options its person chose (`fork_carry`).
+        let parent = source.pane.filter(|_| route.is_chat()).map(|pane| self.inheritance_of(pane, cx));
         self.open_tab(source.cwd.clone(), Some(format!("{command}\r")), window, cx);
         if let Some(tab) = self.tabs.get_mut(self.active) {
             tab.name = Some(handoff::forked_name(&source.name));
+        }
+        if let Some(parent) = parent
+            && let Some(new_pane) = self.tabs.get(self.active).map(|tab| tab.focused).filter(|new_pane| Some(*new_pane) != source.pane)
+        {
+            self.give_fork_its_parent(new_pane, parent, window, cx);
         }
         let how = if route.is_chat() { "a Thread" } else { "Terminal" };
         cx.emit(WorkspaceEvent::Tell(format!("Forked {} into a new tab, in {how}: from the end of the session", source.product.name())));
