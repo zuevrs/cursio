@@ -151,10 +151,10 @@ fn what_needs_the_person_is_drawn_and_not_folded_behind_a_chip_at_300_410_and_72
                 match need.wanted {
                     Where::AskDock if boxes.contains_key("chat-foot-row") => said.push("the row is drawn while the Thread's own ask is up".to_string()),
                     Where::RowCard => {
-                        if let (Some(card), Some(row)) = (boxes.get("chat-foot-card"), boxes.get("chat-foot-row")) {
-                            if card.1 + card.3 > row.1 + 0.5 {
-                                said.push(format!("the card does not stand over the row: {card:?} over {row:?}"));
-                            }
+                        if let (Some(card), Some(row)) = (boxes.get("chat-foot-card"), boxes.get("chat-foot-row"))
+                            && card.1 + card.3 > row.1 + 0.5
+                        {
+                            said.push(format!("the card does not stand over the row: {card:?} over {row:?}"));
                         }
                     }
                     _ => {}
