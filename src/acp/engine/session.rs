@@ -8,17 +8,21 @@ impl Engine {
         let mut capabilities = json!({
             "fs": {"readTextFile": false, "writeTextFile": false},
             "terminal": false,
-            "subagents": {},
             "session": {
                 "configOptions": {"boolean": {}},
                 "notices": {},
                 "compaction": {},
             },
             "_meta": {
-                "subagents": true,
                 "parameterizedModelPicker": true,
             },
         });
+        // Said to every agent but one whose card keeps it back: Claude Code's adapter shows a helper in a form that is not read here when it is
+        // told that the client takes subagents (`VendorAcpQuirks::says_subagents`).
+        if self.vendor().is_none_or(|card| card.acp_quirks.says_subagents()) {
+            capabilities["subagents"] = json!({});
+            capabilities["_meta"]["subagents"] = json!(true);
+        }
         if self.opts.interactive {
             // The agent may ask the user for words, and for choices, and to open a link (which the user is asked first).
             capabilities["elicitation"] = json!({"form": {}, "url": {}});
