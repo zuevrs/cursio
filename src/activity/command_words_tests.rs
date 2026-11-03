@@ -2,9 +2,14 @@
 //! the Thread, the pill over the field, the live line and the hooks' words ask the one function, so these say it for each of them.
 
 use super::*;
+// The one test that sets the row of the Thread beside the live line and the hooks names `chat_tools`, which only the window has; the headless test
+// build (the Linux job of CI, `h: test` of the push gate) does not have it, so what only that test uses stands under the same condition.
+#[cfg(feature = "gui")]
 use crate::chat::{Tool, ToolState};
+#[cfg(feature = "gui")]
 use serde_json::json;
 
+#[cfg(feature = "gui")]
 fn execute(title: &str) -> Tool {
     Tool {
         id: "1".into(),
@@ -61,6 +66,7 @@ fn the_quotes_the_agent_put_round_a_command_are_left_off() {
     assert_eq!(command_words(""), "");
 }
 
+#[cfg(feature = "gui")]
 #[test]
 fn the_row_the_live_line_and_the_hooks_say_the_same_command() {
     let titles = [
