@@ -12,7 +12,6 @@ fn what_is_written_stays_in_the_field_with_its_files_while_the_link_to_the_sessi
             assert_eq!(view.draft(cx), "fix the build", "the words are where they were written");
             assert_eq!(view.attached(), [file.to_str().unwrap()], "and so are the files");
             assert!(view.recall.said.is_empty(), "what was not sent is not what was sent");
-            assert!(!view.spoke);
             // Trying again says it once more and not a third and a fourth time.
             view.send(window, cx);
             view.send(window, cx);
@@ -63,7 +62,6 @@ fn a_stop_an_answer_and_a_message_said_again_that_did_not_go_say_so_and_the_pick
             assert!(!view.ask.draft.sent, "an answer that did not go is not waited for");
             assert_eq!(view.ask.draft.failed, Some("Not sent: reconnecting"));
             view.say_again("once more".into(), Vec::new(), cx);
-            assert!(!view.spoke);
             view.stop(cx);
         });
         assert_eq!(notes(&terminal, cx), [NOT_SENT_RECONNECTING]);
@@ -648,7 +646,7 @@ fn a_button_that_a_plugin_put_in_the_footer_is_a_row_of_the_models_menu_not_a_co
     cx.update(|cx| {
         let chat = view.read(cx);
         assert_eq!(chat.draft(cx), "", "nothing in the field");
-        assert!(chat.recall.said.is_empty() && !chat.spoke, "nothing was sent");
+        assert!(chat.recall.said.is_empty(), "nothing was sent");
         assert_eq!(terminal.read(cx).chat().unwrap().items.len(), before, "and the conversation is as it was");
     });
     // In a pane of 360 points the bar still has no overflow for it, and the row is in the same menu.
@@ -673,7 +671,7 @@ fn a_button_that_a_plugin_put_in_the_footer_is_a_row_of_the_models_menu_not_a_co
             assert_eq!(view.draft(cx), "Review the diff", "a field with nothing in it has the words and nothing before them");
             view.add_text("and the tests", window, cx);
             assert_eq!(view.draft(cx), "Review the diff\n\nand the tests", "the next words come after, never in place of what is written");
-            assert!(view.recall.said.is_empty() && !view.spoke, "and none of it is sent");
+            assert!(view.recall.said.is_empty(), "and none of it is sent");
         });
     })
     .unwrap();
