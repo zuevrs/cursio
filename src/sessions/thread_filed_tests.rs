@@ -86,7 +86,7 @@ fn the_agents_that_file_under_the_folder_they_work_in_are_not_given_more_than_th
 }
 
 #[test]
-fn listing_the_recorded_sessions_costs_a_name_by_name_pass_and_no_more_than_fifty_milliseconds_through_three_thousand_files() {
+fn listing_the_recorded_sessions_costs_one_name_by_name_pass_through_three_thousand_files() {
     let _store = thread_usage::use_test_dir("t6-time");
     let (dir, homes) = home("t6-time");
     let begun_in = folder_of_the_person(&dir, "zuevrs");
