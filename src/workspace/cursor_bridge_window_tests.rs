@@ -280,3 +280,21 @@ fn a_pane_that_is_not_cursor_agents_or_has_no_store_here_or_is_on_another_comput
     });
     assert!(far, "the files of another computer are not looked at from here");
 }
+
+#[gpui_kit::test]
+fn a_thread_pane_that_does_not_know_its_folder_goes_to_its_screen_in_the_folder_the_agent_said(cx: &mut TestAppContext) {
+    let place = place("no-folder");
+    thread_store(&place);
+    let _bases = cursor_live::bases_for_test(Bases::one(&place.base));
+    let kept = keep_releases();
+    let (_guard, handle, workspace) = scene(cx, 47, &place, Form::Chat);
+    // A pane that was started with no folder has not been told one since (its shell was never looked at); the Thread's agent said where it works.
+    with(cx, handle, &workspace, |ws, _, cx| ws.panes[&47].terminal.update(cx, |terminal, _| terminal.cwd = None));
+    let opening = press(cx, handle, &workspace, 47);
+
+    let cwd = workspace.read_with(cx, |ws, cx| ws.panes[&opening].terminal.read(cx).cwd.clone());
+    assert_eq!(cwd, Some(place.root.clone()), "the screen runs in the folder the Thread's agent works in, which is where its chat is filed");
+    cx.run_until_parked();
+    assert_eq!(kept.releases().len(), 1, "{:?}", kept.releases());
+    assert_eq!(fs::read_to_string(chat_dir(&place).join("store.db")).unwrap(), MARKER, "the Thread's store is where the screen looks");
+}

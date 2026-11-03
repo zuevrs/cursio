@@ -34,6 +34,11 @@ pub(super) struct Bridging {
 }
 
 impl Bridging {
+    /// The folder the conversation is of: the new pane is started in it, so that the screen and the Thread name the same one.
+    pub(super) fn folder(&self) -> &PathBuf {
+        &self.folder
+    }
+
     /// The work of taking the session `id` over, or none where this window has no store of Cursor Agent to look in.
     pub(super) fn job_for(&self, id: &str) -> Option<Job> {
         Job::new(self.way, self.folder.clone(), id.to_string(), self.old_pid)
@@ -94,7 +99,15 @@ impl Workspace {
         if to == switch.from {
             return None;
         }
-        let folder = cwd.cloned().or_else(|| switch.cwd.clone())?;
+        // The folder the screen runs in is the folder of its chat, so it has to be known: the pane's own, else the one the Thread's agent said
+        // it works in (a pane that was started with no folder, and has not been looked at since, does not know its own).
+        let folder = cwd
+            .cloned()
+            .or_else(|| switch.cwd.clone())
+            .or_else(|| {
+                let terminal = self.panes.get(&id)?.terminal.read(cx);
+                terminal.chat().map(|chat| chat.cwd.as_str()).filter(|folder| !folder.is_empty()).map(PathBuf::from)
+            })?;
         let (way, fresh) = match to {
             agents::Form::Chat => {
                 let recorded = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat_command().map(str::to_string));
