@@ -1,0 +1,298 @@
+//! The lines of four gaps, put to the engine as the stand-ins of the e2e suite now say them (`fix185` t5, b748): Codex's question with the keys that
+//! its adapter adds, a refusal to sign in at `session/prompt`, Cursor Agent's own sentences of a failure, and the agent that withdraws a request
+//! with `$/cancel_request`. The stand-ins (`fake_acp_ask.py`, `fake_acp_errors.py`, `fake_cursor_agent.py`) and these tests carry the same lines,
+//! so a script and a unit test can no longer disagree about what the wire looks like.
+//!
+//! Most of these pin what the engine already does right, so there is no red step for them. The one that follows a gap another item mends is
+//! `a_request_that_the_agent_withdraws_is_not_taken_back_yet` (b743): when the card is withdrawn, that test is the one to turn to the new fact.
+
+use super::*;
+
+fn on() -> bool {
+    true
+}
+
+/// A Thread of the agent that `command` starts, up and ready, that sends a failed turn again as the window does.
+fn thread(command: &[&str]) -> Talk {
+    let mut talk = Talk::new(Options { command: command.iter().map(|word| word.to_string()).collect(), ..chatty() });
+    talk.engine.tries_again_by(on, None);
+    talk.up();
+    talk.heard();
+    talk
+}
+
+fn say(talk: &mut Talk, text: &str) {
+    talk.says(chat::Input::Say { text: text.into(), files: vec![] });
+}
+
+/// The agent fails the request that is at work.
+fn fail(talk: &mut Talk, code: i64, message: &str) -> Vec<chat::Event> {
+    let id = last_id(talk);
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}));
+    talk.heard()
+}
+
+fn dones(told: &[chat::Event]) -> Vec<(chat::How, String)> {
+    told.iter()
+        .filter_map(|event| match event {
+            chat::Event::Done { how, words, .. } => Some((*how, words.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn asks(told: &[chat::Event]) -> usize {
+    told.iter().filter(|event| matches!(event, chat::Event::Ask { .. })).count()
+}
+
+fn tries(told: &[chat::Event]) -> usize {
+    told.iter().filter(|event| matches!(event, chat::Event::Retrying { .. })).count()
+}
+
+fn notes(told: &[chat::Event]) -> Vec<String> {
+    told.iter()
+        .filter_map(|event| match event {
+            chat::Event::Note { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+// The question of Codex, with the keys of its adapter ----------------------------------------------------------------------------------------
+
+/// The question as the Plan mode of Codex asks it. With `keys` it carries what the adapter puts beside the fields: the row that is the way to
+/// type words (`isOther`) on the choice, the companion that takes the words (`user_note`), and the time after which the adapter answers the
+/// question by itself (`autoResolutionMs`).
+fn codex_question(id: u64, keys: bool) -> Value {
+    let mut word = json!({
+        "type": "string",
+        "title": "Which word should the file say?",
+        "oneOf": [
+            {"const": "ONE", "title": "ONE", "description": "The first word"},
+            {"const": "TWO", "title": "TWO", "description": "The second word"},
+            {"const": "None of the above", "title": "None of the above", "description": "Provide a different answer in the note field."},
+        ],
+    });
+    let mut note = json!({"type": "string", "title": "Which word should the file say? (note)"});
+    let mut params = json!({
+        "mode": "form",
+        "message": "Codex needs your input to continue.",
+        "requestedSchema": {"type": "object", "properties": {}, "required": ["q_word"]},
+    });
+    if keys {
+        word["_meta"] = json!({"codex": {"questionId": "q_word", "isOther": true}});
+        note["_meta"] = json!({"codex": {"questionId": "q_word", "role": "user_note"}});
+        params["_meta"] = json!({"codex": {"autoResolutionMs": 600_000}});
+    }
+    params["requestedSchema"]["properties"] = json!({"q_word": word, "q_word_note": note});
+    json!({"jsonrpc": "2.0", "id": id, "method": "elicitation/create", "params": params})
+}
+
+fn asked_codex(keys: bool) -> (Talk, Vec<chat::Event>) {
+    let mut talk = Talk::new(Options { chat: true, prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.heard();
+    talk.hears(codex_question(31, keys));
+    let told = talk.heard();
+    (talk, told)
+}
+
+#[test]
+fn the_keys_of_the_adapter_do_not_change_the_card_that_the_person_sees() {
+    let (_, bare) = asked_codex(false);
+    let (_, keyed) = asked_codex(true);
+    assert_eq!(ask_of(&keyed).3, ["ONE", "TWO"], "the adapter's own row is taken out, and the person has the free row");
+    assert_eq!(keyed, bare, "the same events, key for key, with the keys and without them");
+}
+
+#[test]
+fn a_choice_goes_back_as_it_was_with_the_keys_beside_the_fields() {
+    let (mut talk, told) = asked_codex(true);
+    talk.says(chat::Input::Answer { ask: ask_of(&told).0, choice: Some(0) });
+    let answer = talk.sent.last().unwrap();
+    assert_eq!(answer["id"], 31);
+    assert_eq!(answer["result"], json!({"action": "accept", "content": {"q_word": "ONE"}}));
+}
+
+#[test]
+fn words_typed_for_the_free_row_go_back_in_the_note_field_with_the_keys_beside_the_fields() {
+    let (mut talk, told) = asked_codex(true);
+    talk.says(chat::Input::Reply { ask: ask_of(&told).0, text: "THREE".into() });
+    let answer = talk.sent.last().unwrap();
+    assert_eq!(answer["result"], json!({"action": "accept", "content": {"q_word": "None of the above", "q_word_note": "THREE"}}));
+    assert!(talk.asks_is_empty());
+}
+
+#[test]
+fn the_time_after_which_the_adapter_answers_for_itself_is_no_reason_to_give_the_card_up_early() {
+    let (mut talk, told) = asked_codex(true);
+    // The window's clock is the engine's: ten minutes and a second are far past the adapter's own limit, and the card stays until a person answers
+    // it or the turn ends (b743 reads the key and takes the card back at the limit).
+    talk.later(Duration::from_secs(601));
+    talk.ev(Ev::Tick);
+    assert!(!talk.asks_is_empty());
+    talk.says(chat::Input::Answer { ask: ask_of(&told).0, choice: Some(1) });
+    assert_eq!(talk.sent.last().unwrap()["result"], json!({"action": "accept", "content": {"q_word": "TWO"}}));
+}
+
+// A refusal to sign in at the prompt ---------------------------------------------------------------------------------------------------------
+
+const AUTHENTICATION_REQUIRED: &str = "Authentication required";
+
+#[test]
+fn a_refusal_to_sign_in_at_the_prompt_ends_the_turn_as_failed_and_is_not_sent_again() {
+    // The adapter of Claude Code answers a turn this way when its login is gone; an adapter that has no card is the same wire.
+    for command in [&["/opt/fake/agent"][..], &["npx", "-y", "@agentclientprotocol/claude-agent-acp"][..]] {
+        let mut talk = thread(command);
+        say(&mut talk, "go on");
+        talk.heard();
+        let told = fail(&mut talk, -32000, AUTHENTICATION_REQUIRED);
+        assert_eq!(dones(&told), [(chat::How::Failed, format!("it failed: {AUTHENTICATION_REQUIRED}"))], "{command:?}: {told:?}");
+        assert_eq!(tries(&told), 0, "{command:?}: a sign-in is not the service's slip, and waiting does not mend it");
+        talk.later(Duration::from_secs(60));
+        talk.ev(Ev::Tick);
+        assert_eq!(prompts_sent(&talk), ["go on"], "{command:?}: it went once");
+    }
+}
+
+#[test]
+fn a_refusal_to_sign_in_at_the_prompt_opens_no_question_and_the_next_message_goes() {
+    // The sign-in that the window offers belongs to the start of a session. A login that goes in the middle of one ends the turn with the
+    // adapter's words only, and the Thread takes the next message when the person has signed in elsewhere.
+    let mut talk = thread(&["/opt/fake/agent"]);
+    say(&mut talk, "go on");
+    talk.heard();
+    let told = fail(&mut talk, -32000, AUTHENTICATION_REQUIRED);
+    assert_eq!(asks(&told), 0, "{told:?}");
+    assert!(talk.asks_is_empty());
+    say(&mut talk, "once more");
+    assert_eq!(prompts_sent(&talk), ["go on", "once more"]);
+}
+
+// Cursor Agent's sentences of a failure ------------------------------------------------------------------------------------------------------
+
+#[test]
+fn the_sentences_of_cursor_agent_for_a_limit_end_the_turn_as_failed_with_its_own_words_and_are_not_sent_again() {
+    for said in ["rpc error: code = ResourceExhausted desc = resource_exhausted", "You have reached your fast requests limit for the month."] {
+        let mut talk = thread(&["cursor-agent", "acp"]);
+        say(&mut talk, "go on");
+        talk.heard();
+        let told = fail(&mut talk, -32603, said);
+        assert_eq!(dones(&told), [(chat::How::Failed, format!("it failed: {said}"))], "{said}: {told:?}");
+        assert_eq!(tries(&told), 0, "{said}: a limit is not mended by waiting a minute");
+        talk.later(Duration::from_secs(120));
+        talk.ev(Ev::Tick);
+        assert_eq!(prompts_sent(&talk), ["go on"], "{said}: it went once");
+    }
+}
+
+// The agent that withdraws a request ---------------------------------------------------------------------------------------------------------
+
+fn withdraw(id: u64) -> Value {
+    json!({"jsonrpc": "2.0", "method": "$/cancel_request", "params": {"requestId": id}})
+}
+
+/// A Thread with a permission card open: the id of the agent's request and the card's own.
+fn card_open() -> (Talk, u64) {
+    let mut talk = Talk::new(Options { chat: true, prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.heard();
+    talk.update(json!({
+        "sessionUpdate": "tool_call", "toolCallId": "k9", "title": "Run cargo fmt", "kind": "execute", "status": "pending",
+        "rawInput": {"command": "cargo fmt"},
+    }));
+    talk.hears(permission_request(77, "k9", &ALLOW_OR_NOT));
+    let told = talk.heard();
+    assert_eq!(asks(&told), 1, "{told:?}");
+    let ask = ask_of(&told).0;
+    (talk, ask)
+}
+
+#[test]
+fn a_withdrawn_request_is_a_notification_that_nothing_answers_and_nothing_says() {
+    let (mut talk, _) = card_open();
+    let sent = talk.sent.len();
+    talk.hears(withdraw(77));
+    let told = talk.heard();
+    assert_eq!(talk.sent.len(), sent, "a notification has no id: no refusal, no answer, nothing goes back: {:?}", &talk.sent[sent..]);
+    assert!(notes(&told).is_empty(), "{told:?}");
+    assert!(dones(&told).is_empty(), "the turn goes on: {told:?}");
+}
+
+#[test]
+fn a_request_that_the_agent_withdraws_is_not_taken_back_yet() {
+    // The gap of b743: the adapter's SDK names the request it no longer wants, and the card stays on the screen. It is still answered, with the
+    // request's own id, which the agent drops. When the card is withdrawn, this test says that, and the answer below is no longer sent.
+    let (mut talk, ask) = card_open();
+    talk.hears(withdraw(77));
+    talk.heard();
+    assert!(!talk.asks_is_empty());
+    talk.says(chat::Input::Answer { ask, choice: Some(2) });
+    let answer = talk.sent.last().unwrap();
+    assert_eq!(answer["id"], 77);
+    assert_eq!(answer["result"]["outcome"], json!({"outcome": "selected", "optionId": "no"}));
+}
+
+#[test]
+fn a_withdrawn_request_that_is_not_one_of_ours_does_nothing() {
+    let (mut talk, ask) = card_open();
+    for odd in [json!({"requestId": 9999}), json!({}), json!({"requestId": "x"}), json!(null)] {
+        let sent = talk.sent.len();
+        talk.hears(json!({"jsonrpc": "2.0", "method": "$/cancel_request", "params": odd}));
+        let told = talk.heard();
+        assert!(notes(&told).is_empty() && dones(&told).is_empty(), "{odd}: {told:?}");
+        assert_eq!(talk.sent.len(), sent, "{odd}");
+    }
+    assert!(!talk.asks_is_empty(), "the card that was asked is still there");
+    talk.says(chat::Input::Answer { ask, choice: Some(0) });
+    assert_eq!(talk.sent.last().unwrap()["result"]["outcome"], json!({"outcome": "selected", "optionId": "once"}));
+}
+
+// The helper of Claude Code in the form of the RFD -------------------------------------------------------------------------------------------
+
+/// What the adapter says of a helper when the client says `subagents`: the helper is a session of its own, the parent is told of it, and what
+/// is said between them is `session_message` (`native-subagents.js`, adapter 0.99.0). The lines are the stand-in's `claudehelper`.
+fn helper_lines(session: &str) -> Vec<(String, Value)> {
+    let child = "sess-child-1";
+    let prompt = "Read the tests and say what they check";
+    let said = json!({
+        "sessionUpdate": "session_message", "messageId": "toolu_task", "senderSessionId": session, "recipientSessionId": child,
+        "content": [{"type": "text", "text": prompt}],
+    });
+    let mut to_parent = said.clone();
+    to_parent["recipientMessageId"] = json!("toolu_task");
+    let mut to_child = said;
+    to_child["senderMessageId"] = json!("toolu_task");
+    vec![
+        (session.to_string(), json!({
+            "sessionUpdate": "subagent_update", "sessionId": child, "title": "Read the tests", "description": prompt,
+            "capabilities": {"cancel": {}}, "state": {"state": "running"},
+        })),
+        (session.to_string(), to_parent),
+        (child.to_string(), to_child),
+        (child.to_string(), json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Reading the tests. "}})),
+        (session.to_string(), json!({"sessionUpdate": "subagent_update", "sessionId": child, "state": {"state": "idle"}})),
+        (session.to_string(), json!({
+            "sessionUpdate": "session_message", "messageId": "toolu_task:reply", "senderSessionId": child, "recipientSessionId": session,
+            "content": [{"type": "text", "text": "The tests check the parser."}],
+        })),
+    ]
+}
+
+#[test]
+fn the_form_of_the_rfd_leaves_no_words_of_the_helper_in_the_parents_answer() {
+    // This form is not read: the card of Claude Code does not state `subagents` (t1), so the adapter sends the launch call as it did, and every
+    // other agent that says the RFD's words would get this. What must hold is that the helper's own words never become the parent's answer.
+    let mut talk = thread(&["/opt/fake/agent"]);
+    say(&mut talk, "ask a helper");
+    talk.heard();
+    for (session, update) in helper_lines("s1") {
+        talk.hears(json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": session, "update": update}}));
+    }
+    talk.update(json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "The helper says that the tests check the parser."}}));
+    let told = talk.heard();
+    let all = format!("{told:?}");
+    assert!(!all.contains("Reading the tests"), "the helper's words are the helper's: {all}");
+    assert!(all.contains("The helper says that the tests check the parser."), "{all}");
+    assert!(notes(&told).is_empty(), "{told:?}");
+}
