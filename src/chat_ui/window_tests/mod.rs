@@ -306,3 +306,7 @@ mod calls_grouped;
 mod rows_whole;
 mod follow_calm;
 mod foot_height;
+mod foot_ask_opens;
+mod foot_card_empties;
+mod foot_band;
+mod needs_the_person;
