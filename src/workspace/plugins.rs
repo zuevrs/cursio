@@ -820,6 +820,7 @@ impl Workspace {
         let name = button.pane_probe();
         probe::named(
             controls::icon_button(("pane-plugin", (u64::from(id) << 8) | at as u64), icon_of(&button.icon), theme)
+                .chrome()
                 .shown_with(group)
                 .tooltip(widgets::tip_with(button.title.clone(), format!("Plugin \u{b7} {}", button.plugin_name), theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {

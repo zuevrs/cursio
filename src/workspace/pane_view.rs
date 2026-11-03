@@ -840,6 +840,7 @@ impl Workspace {
         let theme = self.theme;
         probe::named(
             controls::icon_button(("pane-find", id), assets::SEARCH, theme)
+                .chrome()
                 .shown_with(group)
                 .when(!menu_open, |btn| btn.tip(FIND_WORDS, Some("\u{2318}F")))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -1253,6 +1254,7 @@ impl Workspace {
             });
             probe::named(
                 controls::icon_button(("pane-form", id), switch.picture, theme)
+                    .chrome()
                     .disabled(no_way_back)
                     .when(!menu_open, |btn| btn.tip(if still_opening { forms::STILL_OPENING_TIP } else { switch.tip }, None))
                     .on_click(flip),
@@ -1276,6 +1278,7 @@ impl Workspace {
             .when(split_right_on, |this| {
                 this.child(probe::named(
                     controls::icon_button(("pane-split-right", id), assets::SPLIT_RIGHT, theme)
+                        .chrome()
                         .shown_with(group.clone())
                         .when(!menu_open, |btn| btn.tooltip(widgets::tip("Split right", None, Some("\u{2318}D".to_string()), theme)))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -1290,6 +1293,7 @@ impl Workspace {
             .when(split_down_on, |this| {
                 this.child(probe::named(
                     controls::icon_button(("pane-split-down", id), assets::SPLIT_DOWN, theme)
+                        .chrome()
                         .shown_with(group.clone())
                         .when(!menu_open, |btn| btn.tooltip(widgets::tip("Split down", None, Some("\u{21e7}\u{2318}D".to_string()), theme)))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -1304,6 +1308,7 @@ impl Workspace {
             .when(float_on && zoom.is_some(), |this| {
                 this.child(probe::named(
                     controls::icon_button(("pane-float", id), assets::PIP, theme)
+                        .chrome()
                         .shown_with(group.clone())
                         .disabled(float_why.is_some())
                         .when(!menu_open, |btn| match float_why {
@@ -1322,6 +1327,7 @@ impl Workspace {
             .children(switch_button)
             .child(probe::named(
                 controls::icon_button(("pane-move", id), assets::MORE, theme)
+                    .chrome()
                     .shown_with(group.clone())
                     .opens_list(menu_open)
                     .when(!menu_open, |btn| btn.tooltip(widgets::tip("More", None, None, theme)))
@@ -1334,6 +1340,7 @@ impl Workspace {
             // The last of the head, and in it at every width: a pane is not closed by two clicks and a search through a menu.
             .child(probe::named(
                 controls::icon_button(("pane-close", id), assets::CLOSE, theme)
+                    .chrome()
                     .shown_with(group.clone())
                     // The one button of the head that ends the pane is named like its neighbours, with the key that does the same.
                     .when(!menu_open, |btn| btn.tip("Close pane", Some("\u{2318}W")))

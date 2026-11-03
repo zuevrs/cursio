@@ -864,7 +864,7 @@ impl Workspace {
                 "sessions-filter",
                 probe::named(
                     controls::icon_button("sessions-filter", assets::FILTER, theme)
-                        .when(in_sidebar, |button| button.on(Tone::Ground))
+                        .when(in_sidebar, |button| button.on(Tone::Ground).chrome())
                         .selected(!card.chips.is_empty() || all)
                         .opens_list(menu_open)
                         .when(!menu_open, |button| button.tooltip(widgets::tip_for_icon(tip, None, theme)))

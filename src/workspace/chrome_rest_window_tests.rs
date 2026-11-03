@@ -1,0 +1,130 @@
+//! The buttons of the window's frame at rest, in a window of the workspace (`IconButton::chrome`; build128, b674): the buttons of the bar, of the
+//! list of tabs at the side and of a pane's head wear `Theme::chrome_rest` while nobody points at them (and the quiet ink that they always had
+//! once the pointer is on them), and no other icon button of the window does: not a card's, not the Files panel's or the Sessions panel's, not
+//! a menu's, not a Thread's. A picked button of the frame is the text's colour as it was. The windows are GPUI's test platform; GPUI keeps the
+//! ink that it paints to itself, so what is read is what each button told its picture to wear (`controls::pictures_drawn`), and the picture of
+//! the pack is where the painted pixel is read.
+
+use super::door_tests::{quiet_workspace, tab_of};
+use super::popover_kit::window;
+use super::*;
+use crate::config::TabsLayout;
+use gpui_kit::TestAppContext;
+use gpui_kit::test::TestWindowExt as _;
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+/// The buttons of the frame that a window of this size draws at rest: the bar's, the list's at the side and a head's. A name that ends in a
+/// dash is the name of a pane's button (`pane-close-91`).
+const OF_THE_FRAME: &[&str] = &[
+    "sessions",
+    "tabs-layout",
+    "tabs-list",
+    "new-tab",
+    "palette",
+    "bar-new-task",
+    "files",
+    "bar-more",
+    "session-new",
+    "side-eye",
+    "pane-find-",
+    "pane-form-",
+    "pane-zoom-",
+    "pane-split-right-",
+    "pane-split-down-",
+    "pane-float-",
+    "pane-move-",
+    "pane-close-",
+    "pane-plugin-",
+    "float-return-button-",
+    "float-close-button-",
+];
+
+/// Whether the button of this name is of the frame in a window with the tabs laid out so. The funnel of the Sessions list is: it stands in the
+/// sidebar's first row when the tabs are in the list at the side, and is a button of a card, with the card's ink, in the panel at the left
+/// when they are along the top.
+fn of_the_frame(name: &str, layout: TabsLayout) -> bool {
+    (name == "sessions-filter" && layout == TabsLayout::Vertical)
+        || OF_THE_FRAME.iter().any(|known| if known.ends_with('-') { name.starts_with(known) } else { name == *known })
+}
+
+/// What a window `width` points wide, with `tabs` in the strip or in the list at the side, and two panes in its one tab, drew its icon
+/// buttons in, by name: `(now, pointed_at)`.
+fn pictures(cx: &mut TestAppContext, width: f32, layout: TabsLayout, panels: bool) -> (BTreeMap<String, (Hsla, Option<Hsla>)>, Theme) {
+    let (_guard, handle, workspace) = window(cx, move |window, cx| {
+        crate::app::bind_keys(cx);
+        let mut ws = quiet_workspace(window, cx);
+        ws.config.tabs = layout;
+        tab_of(&mut ws, &[91, 92], "calm", window, cx);
+        ws.focus_current(window, cx);
+        ws.files.open = panels;
+        // With the tabs at the side the sessions are a section of the sidebar and have no panel of their own to open.
+        ws.files.sessions.open = panels && layout == TabsLayout::Horizontal;
+        ws
+    });
+    let settle = |cx: &mut TestAppContext| {
+        let time = Duration::from_millis(600);
+        cx.executor().advance_clock(time);
+        crate::widgets::advance_clock(time);
+        cx.run_until_parked();
+    };
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(700.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    settle(cx);
+    // What is read is the last frames: the ones that came while the window was being made are not asked.
+    controls::forget_pictures();
+    for _ in 0..2 {
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+        settle(cx);
+    }
+    let theme = cx.update(|cx| workspace.read(cx).theme);
+    (controls::pictures_drawn(), theme)
+}
+
+/// What a button that is of the frame wears at rest.
+fn at_rest(theme: &Theme) -> (Hsla, Option<Hsla>) {
+    (theme.chrome_rest, Some(theme.text_dim))
+}
+
+#[gpui_kit::test]
+fn the_bar_and_a_head_wear_the_rest_ink_and_no_other_button_of_the_window_does(cx: &mut TestAppContext) {
+    for (width, layout) in [(1100.0, TabsLayout::Horizontal), (700.0, TabsLayout::Horizontal), (1100.0, TabsLayout::Vertical)] {
+        let (told, theme) = pictures(cx, width, layout, true);
+        let what = format!("{width} points, {layout:?}");
+        let (frame, others): (Vec<_>, Vec<_>) = told.iter().partition(|(name, _)| of_the_frame(name, layout));
+        eprintln!("{what}: of the frame {:?}", frame.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>());
+        eprintln!("{what}: the others {:?}", others.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>());
+        for (name, inks) in &frame {
+            // A picked one wears the text's colour as it did; the rest wear the ink at rest.
+            let picked = **inks == (theme.text, None);
+            assert!(picked || **inks == at_rest(&theme), "{what}: {name} is of the frame and wears {inks:?}, not {:?}", at_rest(&theme));
+        }
+        for (name, (_, pointed)) in &others {
+            assert!(pointed.is_none(), "{what}: {name} is not of the frame and has a picture that rests in another ink than the one it always had");
+        }
+        assert!(frame.len() >= 6, "{what}: the buttons of the frame that were told: {:?}", frame.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>());
+    }
+}
+
+/// The names that a window of 1100 points with the tabs in the strip must have told, each at rest: the bar's (the sessions, the layout, the
+/// new tab, the search, Files and the `...`) and a head's (the `...` and the close button, which a head always draws).
+#[gpui_kit::test]
+fn the_buttons_that_every_window_draws_are_among_them(cx: &mut TestAppContext) {
+    let (told, theme) = pictures(cx, 1100.0, TabsLayout::Horizontal, false);
+    for name in ["tabs-layout", "new-tab", "palette", "files", "bar-more", "pane-move-91", "pane-close-91"] {
+        assert_eq!(told.get(name).copied(), Some(at_rest(&theme)), "{name}: {:?}", told.keys().collect::<Vec<_>>());
+    }
+}
+
+/// A button that stays lit while what it opens is open is drawn as it was: the text's colour, with no ink to go back to.
+#[gpui_kit::test]
+fn a_picked_button_of_the_bar_is_the_text_colour_as_it_was(cx: &mut TestAppContext) {
+    let (told, theme) = pictures(cx, 1100.0, TabsLayout::Horizontal, true);
+    for name in ["files", "sessions"] {
+        assert_eq!(told.get(name).copied(), Some((theme.text, None)), "{name}: its panel is open: {:?}", told.get(name));
+    }
+}

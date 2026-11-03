@@ -115,6 +115,9 @@ mod door_tests;
 // The calm chrome in a window: where the switch stands, which buttons the head and the bar draw, the lines of the menus (`build127`).
 #[cfg(all(test, feature = "offscreen"))]
 mod chrome_window_tests;
+// The ink that the buttons of the frame wear at rest, in a window (build128, b674).
+#[cfg(all(test, feature = "offscreen"))]
+mod chrome_rest_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod scrollback_door_tests;
 #[cfg(test)]

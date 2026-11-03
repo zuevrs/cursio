@@ -494,6 +494,7 @@ impl Workspace {
         probe::named(
             controls::icon_button("tabs-list", assets::LIST, self.theme)
                 .on(Tone::Ground)
+                .chrome()
                 .selected(up)
                 .tooltip(widgets::tip(if up { "Put the tab list away" } else { "Show the tab list" }, None, None, self.theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_the_drawer(cx))),

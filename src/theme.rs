@@ -137,6 +137,14 @@ pub struct Theme {
     pub text: Hsla,
     pub text_dim: Hsla,
     pub text_faint: Hsla,
+    /// What the picture of an icon button of the window's own frame (the bar, the list of tabs, the head of a pane) is drawn in while nobody
+    /// points at it (`controls::IconButton::chrome`; build128, b674, his A548: the frame carries a heap of icons, and Rex's looks calmer
+    /// because its icons rest at 70 per cent of their ink and a hover brings the whole ink back). It is `text_dim` at `CHROME_REST_SHARE` of its
+    /// alpha, and no fainter than `CHROME_REST_LEAST` to 1 on every ground a button of the frame stands on (`chrome_grounds`): a picture is a
+    /// part of a control that carries meaning, which WCAG 1.4.11 asks 3 to 1 of (the faintest WORDS stay at 4.5, `FAINT_LEAST`), and a person who
+    /// does not see well must still find the button. Pointed at, pressed or picked, the picture has the ink it has always had (`controls::ink`).
+    /// Worked out in `inked` (and again by `glassy_with`) from the quiet words: it is not chosen.
+    pub chrome_rest: Hsla,
     pub pill_active: Hsla,
     pub pill_active_border: Hsla,
     /// What is pointed at: the text's own ink at `HOVER_STEP` of an alpha, laid over whatever the thing stands on. It is `design::wash`
@@ -273,6 +281,7 @@ impl Theme {
             // The quiet words are worked out from the surfaces (`inked`, below), in black: they are not chosen.
             text_dim: text,
             text_faint: text,
+            chrome_rest: text,
             pill_active: white().opacity(0.92),
             pill_active_border: black().opacity(0.06),
             // What is pointed at is the text's own ink at `HOVER_STEP`, as everywhere (`design::wash`).
@@ -360,6 +369,7 @@ impl Theme {
             // The quiet words are worked out from the surfaces (`inked`, below), in white: they are not chosen.
             text_dim: text,
             text_faint: text,
+            chrome_rest: text,
             pill_active: white().opacity(0.15),
             pill_active_border: white().opacity(0.10),
             // What is pointed at is the text's own ink at `HOVER_STEP`, as everywhere (`design::wash`).
@@ -502,6 +512,7 @@ impl Theme {
             // The quiet words are worked out from the surfaces (`inked`, below), in the text's own colour: they are not chosen.
             text_dim: text,
             text_faint: text,
+            chrome_rest: text,
             pill_active,
             pill_active_border: fg.opacity(if dark { 0.10 } else { 0.06 }),
             pill_hover: wash_of(text, HOVER_STEP),
@@ -603,6 +614,8 @@ impl Theme {
         let held: Vec<Hsla> = surfaces.iter().copied().chain(pill).collect();
         theme.text_faint = fit(self.text_faint, &held, FAINT_LEAST);
         theme.text_dim = apart(fit(self.text_dim, &held, DIM_LEAST), theme.text_faint, &held);
+        // The picture of a button of the frame at rest is the quiet ink at 70 per cent, held to 3 : 1 on the glass's own grounds over both desktops.
+        theme.chrome_rest = chrome_rest_of(theme.text_dim, &theme.chrome_grounds());
         // The ring of the keyboard is held to its 3 : 1 on the worst desktop as well: it is the one cue of which field has the keyboard.
         theme.focus = fit(self.focus, &surfaces, FOCUS_LEAST);
         // How an agent stands is told by the same colours as on a solid look, moved only as far as the glass needs: words to 4.5 : 1, dots to 3 : 1.
@@ -862,6 +875,24 @@ fn apart(dim: Hsla, faint: Hsla, surfaces: &[Hsla]) -> Hsla {
     dim
 }
 
+/// How much of the quiet ink the picture of an icon button of the frame keeps while nobody points at it: 70 per cent of its alpha, the
+/// number of Rex's `restingForegroundOpacity` (build128, `research27_rex_chrome_model`; Rex draws the bar's icons at 3.7 to 1 and ours were 6.7
+/// and 11.8, two to three times as far from the ground).
+pub const CHROME_REST_SHARE: f32 = 0.7;
+
+/// The least that such a picture reads on any ground it stands on: 3 to 1, what WCAG 1.4.11 asks of a part of a control that carries meaning.
+/// Rex's head reads 1.6 to 1 and is not taken: a button that is found only by the pointer is not found, and a person who does not see
+/// well has to find it. It is the one place under `FAINT_LEAST` that the ink goes, and it is a picture and no words.
+pub const CHROME_REST_LEAST: f32 = 3.0;
+
+/// The ink of an icon button of the frame at rest: the quiet ink at `CHROME_REST_SHARE` of its alpha, made more of itself in small steps
+/// and no more than it takes until it reads `CHROME_REST_LEAST` on every one of the `grounds`, and never more than the quiet ink whole
+/// (so it is fainter than what a hover brings back, or equal to it where the floor needs all of it).
+fn chrome_rest_of(dim: Hsla, grounds: &[Hsla]) -> Hsla {
+    let rest = firm(dim, grounds, dim.a * CHROME_REST_SHARE, CHROME_REST_LEAST);
+    Hsla { a: rest.a.min(dim.a), ..rest }
+}
+
 impl Theme {
     /// The track of a switch that is off. On a dark scheme it is the well (`sunken`), as it always was. On a paper one the well is a pale grey
     /// that the card all but hides (1.2 to 1 on Cursio Light), so the track is the well taken towards the text, as little as it takes to
@@ -914,6 +945,31 @@ impl Theme {
         (held, pressed)
     }
 
+    /// Every ground that an icon button of the window's frame stands on, each as one solid colour: the window that the bar lies on
+    /// (`Tone::Ground`), a pane (`Tone::Raised`), the pane's card as it is laid on the window (the head's own ground) and on the terminal's
+    /// colour (what the other tables of the ink call a pane's card), and the list of tabs at the side. On the Glass each is taken over the two
+    /// worst desktops there could be, white and black, as every other ink of the glass is: the strip at the top, the window, the pane, the
+    /// sidebar and the panel beside the panes. `chrome_rest` is held to 3 to 1 on all of them.
+    fn chrome_grounds(&self) -> Vec<Hsla> {
+        use crate::design::{self, Tone};
+        if self.glass {
+            return [white(), black()]
+                .into_iter()
+                .flat_map(|desktop| {
+                    [
+                        over(self.bar, desktop),
+                        over(self.ground, desktop),
+                        over(self.card, desktop),
+                        over(self.glass_fills.side, desktop),
+                        over(self.glass_fills.panel, desktop),
+                    ]
+                })
+                .collect();
+        }
+        let ground = Hsla { a: 1.0, ..design::fill(self, Tone::Ground) };
+        vec![ground, Hsla { a: 1.0, ..design::fill(self, Tone::Raised) }, over(self.card, ground), over(self.card, to_hsla(self.term.bg)), self.sidebar]
+    }
+
     /// The quiet words and the faintest, which are not chosen but worked out, once for every theme, from what they lie on: the faintest
     /// are `ink` at the alpha that reads `FAINT_LEAST` on every surface (`ink_surfaces`; starting from 44 per cent, so that a theme
     /// with room gets no more than before), the quiet ones at 4.6 on every surface, a press included, and then further out until they
@@ -928,6 +984,7 @@ impl Theme {
         let dim = firm(ink, &every, if dark { 0.62 } else { 0.60 }, DIM_LEAST);
         self.text_dim = apart(dim, faint, &every);
         self.text_faint = faint;
+        self.chrome_rest = chrome_rest_of(self.text_dim, &self.chrome_grounds());
         // A Project's colour is a mark on the chip, in the list and in the menu that picks it: it is held to the same surfaces as the words, and to the
         // pill of the picked tab, the row of the sidebar that is pointed at and the quiet button's three states: the fills of `contrast_tests::lit_fills` that
         // a mark stands on (not the Board's chips, where it is never drawn).
@@ -1324,6 +1381,10 @@ mod contrast_tests;
 // `caret_ink`: the caret of the library's fields in a picture that must not depend on the time (fix96, p3).
 #[cfg(test)]
 mod caret_tests;
+
+// `chrome_rest`: the picture of an icon button of the frame at rest, in every scheme (build128, b674).
+#[cfg(test)]
+mod chrome_rest_tests;
 
 #[cfg(test)]
 mod tests {

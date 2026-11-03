@@ -255,6 +255,7 @@ impl Workspace {
         probe::named(
             controls::icon_button("sessions", assets::PANEL_LEFT, self.theme)
                 .on(Tone::Ground)
+                .chrome()
                 .selected(self.files.sessions.open)
                 .tooltip(widgets::tip(
                     "Sessions",
@@ -279,6 +280,7 @@ impl Workspace {
         probe::named(
             controls::icon_button("tabs-layout", icon, self.theme)
                 .on(Tone::Ground)
+                .chrome()
                 .tooltip(widgets::tip(words, None, None, self.theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.on_toggle_tab_layout(&ToggleTabLayout, window, cx)))
                 .on_mouse_down(MouseButton::Right, self.hide_on_right_press("tabs-layout", cx)),
@@ -914,6 +916,7 @@ impl Workspace {
                 this.when(new_tab_drawn, |this| this.child(probe::named(
                     controls::icon_button("new-tab", assets::PLUS, theme)
                         .on(Tone::Ground)
+                        .chrome()
                         .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {
                             btn.tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), Some("\u{2318}T".to_string()), theme))
                         })
@@ -1028,6 +1031,7 @@ impl Workspace {
                                     this.child(probe::named(
                                         controls::icon_button("palette", assets::SEARCH, theme)
                                             .on(Tone::Ground)
+                                            .chrome()
                                             .tooltip(widgets::tip("Search", None, Some("\u{2318}P".to_string()), theme))
                                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                                                 this.toggle_palette(window, cx);
@@ -1048,6 +1052,7 @@ impl Workspace {
                                 this.child(probe::named(
                                     controls::icon_button("files", assets::PANEL_RIGHT, theme)
                                         .on(Tone::Ground)
+                                        .chrome()
                                         .selected(self.files.open)
                                         .tooltip(widgets::tip("Files and changes", None, Some("\u{2318}B".to_string()), theme))
                                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx)))
@@ -1062,6 +1067,7 @@ impl Workspace {
                                     .child(probe::named(
                                         controls::icon_button("bar-more", assets::MORE, theme)
                                             .on(Tone::Ground)
+                                            .chrome()
                                             .selected(menu_open)
                                             .opens_list(menu_open)
                                             .tooltip(widgets::tip("More", None, None, theme))
@@ -1124,6 +1130,7 @@ impl Workspace {
         );
         let new_task = controls::icon_button("bar-new-task", NEW_TASK_ICON, theme)
             .on(Tone::Ground)
+            .chrome()
             // The click says why when it is on another computer: a task is made on this Mac.
             .disabled(remote)
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_task(window, cx)))
