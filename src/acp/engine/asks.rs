@@ -992,7 +992,8 @@ impl Engine {
             (Kind::One { .. }, Given::Words(words), _) if other.is_some() && !words.trim().is_empty() => {
                 if let Some(key) = &other {
                     if key.ends_with("_note") {
-                        content.insert(field.key.clone(), json!("Other"));
+                        // The row that the adapter made for it, taken out of the choices (`elicit::form_of`): `Other` or `None of the above`.
+                        content.insert(field.key.clone(), json!(field.spare.as_deref().unwrap_or("Other")));
                     }
                     content.insert(key.clone(), json!(words.trim()));
                 }
