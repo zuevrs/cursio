@@ -249,10 +249,4 @@ impl Terminal {
     pub(crate) fn title_now(&self) -> Option<&str> {
         self.title.as_deref()
     }
-
-    /// The rows that stand above the session, for the tests of the window.
-    #[cfg(all(test, feature = "offscreen"))]
-    pub(crate) fn above_rows(&self) -> &[(Item, String)] {
-        &self.across.above
-    }
 }
