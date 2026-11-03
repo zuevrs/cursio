@@ -222,3 +222,22 @@ fn the_commands_written_by_hand_that_set_something_are_the_ones_the_table_leaves
         assert!(!command.is_setting(), "{command:?} sets nothing that the settings hold");
     }
 }
+
+/// b596: `set sound` lists the four tones of the notification grid in the order of the page (Working, Needs you, Error, Done), and not in the
+/// order of how long their names are (`Error` and `Done` are two letters shorter, and `Disable` one more than `Enable`).
+#[test]
+fn set_sound_lists_the_four_tones_in_the_order_of_the_page_and_not_of_the_length_of_their_names() {
+    use crate::config::grid::{Way, STATES};
+    let page: Vec<String> = STATES.iter().map(|state| switches::cell_id(*state, Way::Sound)).collect();
+    let entries = entries_for(&Config::default());
+    let found = ids(&search(&entries, &nothing_picked(), Narrow::Settings, "sound"));
+    let tones: Vec<&String> = found.iter().filter(|id| page.contains(id)).collect();
+    assert_eq!(tones, page.iter().collect::<Vec<_>>(), "all of `{found:?}`, the tones of the page first");
+    // Whichever tones are on, so that a title says `Disable` and not `Enable`, they stay where the page has them.
+    let mut config = Config::default();
+    config.notifications.working_sound = true;
+    config.notifications.error_sound = true;
+    let found = ids(&search(&entries_for(&config), &nothing_picked(), Narrow::Settings, "sound"));
+    let tones: Vec<&String> = found.iter().filter(|id| page.contains(id)).collect();
+    assert_eq!(tones, page.iter().collect::<Vec<_>>(), "with some tones on: {found:?}");
+}

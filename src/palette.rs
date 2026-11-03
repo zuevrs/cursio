@@ -2971,9 +2971,10 @@ fn within(entries: &[Entry], one: &One, narrow: Narrow, query: &str) -> Vec<Row>
             words_found(one, query, most, &[]).map(|found| found.hits.iter().map(|hit| words_row(hit, now, "")).collect()).unwrap_or_default()
         }
         // `set bell`: the words are looked for among the switches, whose own words (what the page says of each) find them as well.
+        // They are a table with the page's own order: the words decide, not the length of a name (`rank_table`, b596).
         Narrow::Settings => {
             let at: Vec<usize> = (0..entries.len()).filter(|&place| entries[place].choice.is_setting()).collect();
-            goto::rank(query, at.iter().map(|&place| cand(&entries[place])), most)
+            goto::rank_table(query, at.iter().map(|&place| cand(&entries[place])), most)
                 .best
                 .iter()
                 .map(|found| row_for(&entries[at[found.at]], found, query, ""))
