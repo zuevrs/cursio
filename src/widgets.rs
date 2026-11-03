@@ -325,6 +325,8 @@ std::thread_local! {
 #[cfg(test)]
 pub struct TestStepClockGuard {
     prev: Option<Instant>,
+    /// The wall clock that was pinned together with the motion clock (b671); it is put back when the guard is dropped, after `prev`.
+    _wall: crate::sessions::WallPin,
 }
 
 #[cfg(test)]
@@ -335,7 +337,11 @@ impl Drop for TestStepClockGuard {
     }
 }
 
-/// Pins `widgets::now()` on the current test thread so that it advances only via `advance_clock`, never by wall-clock drift.
+/// Pins `widgets::now()` on the current test thread so that it advances only via `advance_clock`, never by wall-clock drift. It pins the wall
+/// clock too (`sessions::wall_now()`, which `chat_ui::when::wall` and the day and age words read) to 12:00 on a fixed day, so that a test that steps
+/// the clock starts at noon wherever and whenever it is run: a Thread that talks for an hour from 23:10 would otherwise cross the real midnight (b671).
+/// A test that needs another hour pins it itself after this (`sessions::pin_wall_in_test`); a pin gives back the one it found, so pins that are
+/// taken one inside another are let go in the reverse order.
 #[cfg(test)]
 pub fn step_clock_in_test() -> TestStepClockGuard {
     let base = *CLOCK_START.get_or_init(Instant::now);
@@ -344,7 +350,7 @@ pub fn step_clock_in_test() -> TestStepClockGuard {
         slot.set(Some(base));
         prev
     });
-    TestStepClockGuard { prev }
+    TestStepClockGuard { prev, _wall: crate::sessions::pin_wall_in_test(crate::sessions::test_noon()) }
 }
 
 /// Puts the process's flag for "the system was asked for less motion" back to where a process starts, which is what a window test that does not

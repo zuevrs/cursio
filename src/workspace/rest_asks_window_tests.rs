@@ -110,7 +110,7 @@ fn past(n: u64) -> crate::sessions::Past {
         id: format!("rest-asks-{n}"),
         title: format!("Session number {n}"),
         cwd: PathBuf::from(ROOT),
-        at: std::time::SystemTime::now() - Duration::from_secs(60 * n),
+        at: crate::sessions::wall_now() - Duration::from_secs(60 * n),
         file: None,
         named: false,
         archived: false,

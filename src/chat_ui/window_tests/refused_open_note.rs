@@ -6,7 +6,6 @@ use super::*;
 use crate::chat::Event;
 use crate::sessions::{Past, Product};
 use std::collections::BTreeMap;
-use std::time::SystemTime;
 
 type Placed = (f32, f32, f32, f32);
 
@@ -20,7 +19,7 @@ fn past() -> Past {
         id: "dddd4444".into(),
         title: "Work on another project".into(),
         cwd: PathBuf::from("/other"),
-        at: SystemTime::now(),
+        at: crate::sessions::wall_now(),
         file: Some(PathBuf::from("/omp/sessions/--other--/2026-10-27T08-00-00-000Z_dddd4444.jsonl")),
         archived: false,
         named: false,
