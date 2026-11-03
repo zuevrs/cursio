@@ -43,11 +43,6 @@ impl Muted {
 }
 
 impl Workspace {
-    /// Whether the tab is muted.
-    pub(super) fn tab_muted(&self, tab: u64) -> bool {
-        self.muted.is(tab)
-    }
-
     /// Whether what the pane would tell the system is held back: the tab that holds it (as a tile or as a float over it) is muted. A pane in the
     /// pile belongs to no tab and speaks. This is the one question that the places that tell the system ask first (`attend`, `work_began`, the
     /// reset of a limit, and, for the asks and the Dock number, the shell).
