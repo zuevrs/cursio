@@ -587,3 +587,31 @@ fn the_four_agents_that_keep_files_are_the_four_that_are_walked() {
     assert_eq!(keepers.len(), FILE_KEEPERS.len(), "{keepers:?}");
     assert!(keepers.iter().all(|product| FILE_KEEPERS.contains(product)), "{keepers:?}");
 }
+
+#[test]
+fn a_thread_with_nothing_written_is_told_in_one_voice_whether_the_switch_or_the_bridge_finds_it_out() {
+    // b707. `Workspace::begins_anew_words` is what a switch says for a Thread whose session was never written (`Back::New`, fix174 t3). The bridge of
+    // Cursor Agent finds the same fact out by another road (neither store holds the conversation: `Outcome::NothingToCopy`) and used to say it in
+    // its own sentence, "began a new session: the Thread had nothing written yet to go back to". Now it says it in the switch's words.
+    use crate::cursor_store::{Outcome, Way};
+    use crate::workspace::cursor_bridge::{join_says, release_for};
+    for name in ["Cursor Agent", "omp", "Claude Code"] {
+        for asked in [false, true] {
+            let release = release_for(Way::ToScreen, &Outcome::NothingToCopy, name, asked);
+            assert_eq!(release.says, Some(Workspace::begins_anew_words(name, asked)), "{name} asked={asked}: the bridge says it as the switch does");
+            assert!(release.fresh && !release.begins_anew, "{name}: the screen is started anew, and the Thread is not told it began anew");
+        }
+    }
+    // A Thread that comes from the screen says nothing of its own: it carries its own line that it began anew.
+    assert_eq!(release_for(Way::ToThread, &Outcome::NothingToCopy, "Cursor Agent", true).says, None);
+    // Where both speak in one pane, the sentence is there once; another fact is added after it; a pane that has said nothing takes the words.
+    let words = Workspace::begins_anew_words("Cursor Agent", false);
+    let mut held = Some(words.clone());
+    join_says(&mut held, words.clone());
+    assert_eq!(held, Some(words.clone()), "the same sentence is not said twice");
+    join_says(&mut held, "The screen may open empty.".to_string());
+    assert_eq!(held, Some(format!("{words} The screen may open empty.")), "another fact follows what is there");
+    let mut none = None;
+    join_says(&mut none, words.clone());
+    assert_eq!(none, Some(words));
+}
