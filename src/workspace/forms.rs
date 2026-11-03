@@ -558,7 +558,9 @@ impl Workspace {
     /// it says which of the two ways that is: nothing was asked in the Thread, so there is nothing to go back to (the old words said so for
     /// every case, and told a person whose Thread had thirteen lines that it was empty), or something was asked and the agent's files do not
     /// hold the session. It is the word of the other direction (`chat_states::anew_line`) for the other form, in the same plain words.
-    fn begins_anew_words(agent: &str, asked: bool) -> String {
+    /// It is the ONE voice for "the Thread had nothing written" (b707): the bridge of Cursor Agent finds the same fact out by another road (neither
+    /// store holds the conversation) and says it in these words too (`cursor_bridge::release_for`), and the two are never said both (`join_says`).
+    pub(super) fn begins_anew_words(agent: &str, asked: bool) -> String {
         if asked {
             format!("{agent} could not find the session of this Thread, so its own screen starts a new one.")
         } else {
