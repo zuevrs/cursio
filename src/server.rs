@@ -5880,6 +5880,10 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
             let Some((process, cwd)) = procinfo::foreground(fd, looked.entry(pane.id).or_default()) else {
                 continue;
             };
+            // While an agent is in front of the shell that a person began, the folder of the pane is the shell's: an agent can move its own process (omp
+            // from the home folder went to `/tmp`, b714) and say nothing of where its Thread is. A pane made with an agent's own command has no such shell
+            // and keeps the folder of the program in front (`pane_folder::to_tell`, b712).
+            let cwd = pane_folder::to_tell(&process, cwd, || procinfo::cwd_of(pane.pid as i32), pane.started_as_agent);
             let cwd = cwd.map(|dir| dir.to_string_lossy().into_owned());
             // The ports its programs listen on: looked for while a window looks at the pane, every `facts::PORTS_EVERY` and
             // sooner when its program changed. It reads the processes under the shell, so it is done without the pane's lock.
@@ -6440,6 +6444,14 @@ mod title_tests;
 #[cfg(test)]
 #[path = "server_answer_line_tests.rs"]
 mod answer_line_tests;
+
+/// The folder that is told of a pane while an agent is in front of its shell: the shell's, which no agent can move (b712, `fix181_agents_by_hand` t5).
+#[path = "server_folder.rs"]
+mod pane_folder;
+
+#[cfg(test)]
+#[path = "server_folder_tests.rs"]
+mod pane_folder_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]

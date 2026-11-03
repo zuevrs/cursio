@@ -394,6 +394,43 @@ pub fn foreground_group(master_fd: i32) -> Option<i32> {
     None
 }
 
+/// The folder that the process `pid` works in, as the system tells it: none for a process that is gone or is not ours, and for a number that no process
+/// has (`fix181_agents_by_hand`, t5: the server asks it of a pane's shell while an agent is in front, and `foreground` of the program in front).
+#[cfg(target_os = "macos")]
+pub fn cwd_of(pid: i32) -> Option<PathBuf> {
+    if pid <= 0 {
+        return None;
+    }
+    // SAFETY: a zero-initialised `proc_vnodepathinfo` passed with its exact size to `libproc`; a process that is gone makes the call fail.
+    unsafe {
+        let mut info: libc::proc_vnodepathinfo = std::mem::zeroed();
+        let size = std::mem::size_of::<libc::proc_vnodepathinfo>() as i32;
+        let got = libc::proc_pidinfo(pid, libc::PROC_PIDVNODEPATHINFO, 0, (&raw mut info).cast(), size);
+        (got == size)
+            .then(|| {
+                let bytes: Vec<u8> = info.pvi_cdir.vip_path.iter().flatten().map(|&c| c as u8).take_while(|&c| c != 0).collect();
+                PathBuf::from(String::from_utf8_lossy(&bytes).into_owned())
+            })
+            .filter(|path| !path.as_os_str().is_empty())
+    }
+}
+
+/// The folder that the process `pid` works in (`/proc/<pid>/cwd`): none for a process that is gone or is not ours, and for a number that no process has.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn cwd_of(pid: i32) -> Option<PathBuf> {
+    if pid <= 0 {
+        return None;
+    }
+    std::fs::read_link(format!("/proc/{pid}/cwd")).ok().filter(|path| !path.as_os_str().is_empty())
+}
+
+/// A Windows console has no folder of a process to ask for here (M4): none.
+#[cfg(windows)]
+pub fn cwd_of(pid: i32) -> Option<PathBuf> {
+    let _ = pid;
+    None
+}
+
 /// The name and working directory of the pty's foreground process. `last` is what the look before this one found of
 /// the same pty (see `Looked`).
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -407,10 +444,7 @@ pub fn foreground(master_fd: i32, last: &mut Looked) -> Option<(String, Option<P
     let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
     let comm = comm.trim_end();
     let name = last.name_of(pid, comm, Instant::now(), || command_name(pid, comm));
-    let cwd = std::fs::read_link(format!("/proc/{pid}/cwd"))
-        .ok()
-        .filter(|path| !path.as_os_str().is_empty());
-    Some((name, cwd))
+    Some((name, cwd_of(pid)))
 }
 
 /// The name and working directory of the pty's foreground process. `last` is what the look before this one found of
@@ -432,30 +466,7 @@ pub fn foreground(master_fd: i32, last: &mut Looked) -> Option<(String, Option<P
         }
         let comm = String::from_utf8_lossy(&name[..len as usize]).into_owned();
         let name = last.name_of(pid, &comm, Instant::now(), || command_name(pid, &comm));
-
-        let mut info: libc::proc_vnodepathinfo = std::mem::zeroed();
-        let size = std::mem::size_of::<libc::proc_vnodepathinfo>() as i32;
-        let got = libc::proc_pidinfo(
-            pid,
-            libc::PROC_PIDVNODEPATHINFO,
-            0,
-            (&raw mut info).cast(),
-            size,
-        );
-        let cwd = (got == size)
-            .then(|| {
-                let bytes: Vec<u8> = info
-                    .pvi_cdir
-                    .vip_path
-                    .iter()
-                    .flatten()
-                    .map(|&c| c as u8)
-                    .take_while(|&c| c != 0)
-                    .collect();
-                PathBuf::from(String::from_utf8_lossy(&bytes).into_owned())
-            })
-            .filter(|path| !path.as_os_str().is_empty());
-        Some((name, cwd))
+        Some((name, cwd_of(pid)))
     }
 }
 
