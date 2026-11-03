@@ -425,7 +425,7 @@ fn a_source_that_is_still_being_written_to_is_not_copied_until_it_stops() {
             while !stop.load(Ordering::Relaxed) {
                 n += 1;
                 let _ = fs::write(&wal, format!("busy wal frames {n}"));
-                std::thread::sleep(Duration::from_millis(15));
+                std::thread::sleep(Duration::from_millis(5));
             }
         })
     };
