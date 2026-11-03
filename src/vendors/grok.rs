@@ -93,6 +93,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     mcp_install: false,
     extension: None,
     hook_words: super::hook_words::HookWords { runs_hook_command: true, ..super::hook_words::HookWords::NONE },
+    launch_folder: super::launch_folder::LaunchFolder::STAYS,
 };
 
 impl VendorHooks for GrokHooks {

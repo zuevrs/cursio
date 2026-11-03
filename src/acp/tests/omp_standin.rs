@@ -59,15 +59,29 @@ pub(super) struct FakeOmp {
     pub(super) cancels: bool,
     /// The folder it files its sessions in, where a test says it (`files_in_folder`): a real file that is in it can be switched to.
     files_in: Option<PathBuf>,
+    /// Whether it reads the folder of a session from the header of its file (omp 18.14.0 does): a `switch_session` to a real file whose header says
+    /// another folder than the one it works in is `cancelled` (C54), and one whose header says its own is opened.
+    pub(super) reads_headers: bool,
     begun: u32,
 }
 
 impl FakeOmp {
     /// omp started with `argv` in `folder`: in the session that `--resume` names, or in a new empty one.
-    pub(super) fn start(folder: &Path, kept: Vec<OmpSession>, argv: &[String]) -> FakeOmp {
+    pub(super) fn start(started_in: &Path, kept: Vec<OmpSession>, argv: &[String]) -> FakeOmp {
+        let folder = Self::runs_in(started_in, argv);
+        let folder = folder.as_path();
         let asked = argv.windows(2).find(|pair| pair[0] == "--resume").map(|pair| pair[1].clone());
-        let mut omp =
-            FakeOmp { folder: folder.to_path_buf(), kept, current: OmpSession::new("fresh-0", folder, &[]), got: Vec::new(), ended: None, cancels: false, files_in: None, begun: 0 };
+        let mut omp = FakeOmp {
+            folder: folder.to_path_buf(),
+            kept,
+            current: OmpSession::new("fresh-0", folder, &[]),
+            got: Vec::new(),
+            ended: None,
+            cancels: false,
+            files_in: None,
+            reads_headers: false,
+            begun: 0,
+        };
         if let Some(asked) = asked {
             match omp.kept.iter().find(|one| one.id == asked || one.id.starts_with(&asked) || one.file == asked) {
                 Some(found) => omp.current = found.clone(),
@@ -75,6 +89,26 @@ impl FakeOmp {
             }
         }
         omp
+    }
+
+    /// The folder omp works in once it has started (omp 18.14.0, C54 of `.par/ref/real_checks_2026-11-02.md`): the one its own flag `--cwd` names, in
+    /// either spelling, and else the folder it was started in, except that omp started in the HOME folder moves itself to `/tmp` before it does anything.
+    fn runs_in(started_in: &Path, argv: &[String]) -> PathBuf {
+        let named = argv.iter().enumerate().find_map(|(at, word)| match word.strip_prefix("--cwd=") {
+            Some(folder) => Some(folder.to_string()),
+            None if word == "--cwd" => argv.get(at + 1).cloned(),
+            None => None,
+        });
+        match named {
+            Some(folder) => PathBuf::from(folder),
+            None if Self::is_home(started_in) => PathBuf::from("/tmp"),
+            None => started_in.to_path_buf(),
+        }
+    }
+
+    /// Whether `folder` is the person's home folder, by its real path (omp asks the system where it is, which names the real folder).
+    fn is_home(folder: &Path) -> bool {
+        crate::procinfo::home().is_some_and(|home| home == folder || matches!((home.canonicalize(), folder.canonicalize()), (Ok(home), Ok(folder)) if home == folder))
     }
 
     /// omp files its sessions in `folder` (`<sessions>/--private-tmp--`): the session that it is in now is filed there, and a file of that folder
@@ -87,10 +121,13 @@ impl FakeOmp {
     /// The session that a real file holds: the id of its header and what was said in it.
     fn read_file(&self, path: &str) -> Option<OmpSession> {
         let text = std::fs::read_to_string(path).ok()?;
-        let (mut id, mut said) = (None, Vec::new());
+        let (mut id, mut said, mut made_in) = (None, Vec::new(), None);
         for row in text.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()) {
             match row["type"].as_str() {
-                Some("session") => id = row["id"].as_str().map(str::to_string),
+                Some("session") => {
+                    id = row["id"].as_str().map(str::to_string);
+                    made_in = row["cwd"].as_str().map(PathBuf::from);
+                }
                 Some("message") => {
                     let role = match row["message"]["role"].as_str() {
                         Some("user") => "user",
@@ -102,7 +139,8 @@ impl FakeOmp {
                 _ => {}
             }
         }
-        Some(OmpSession { id: id?, folder: self.folder.clone(), file: path.to_string(), said })
+        let folder = made_in.filter(|_| self.reads_headers).unwrap_or_else(|| self.folder.clone());
+        Some(OmpSession { id: id?, folder, file: path.to_string(), said })
     }
 
     /// The `type` of every command that reached it.
@@ -169,8 +207,11 @@ impl FakeOmp {
                     None if Path::new(&path).is_file() => {
                         // A file that no test has put in the memory of the stand-in, but that is on the disk: omp opens it if it files in that folder.
                         let of_its_folder = self.files_in.as_deref().is_some() && Path::new(&path).parent() == self.files_in.as_deref();
-                        match self.read_file(&path) {
-                            Some(found) if of_its_folder && !self.cancels => {
+                        let found = self.read_file(&path);
+                        // Where omp reads the header, a file is its own when the header says the folder omp works in; else when it is in its folder.
+                        let opens = found.as_ref().is_some_and(|found| if self.reads_headers { found.folder == self.folder } else { of_its_folder });
+                        match found {
+                            Some(found) if opens && !self.cancels => {
                                 self.current = found;
                                 json!({"cancelled": false})
                             }

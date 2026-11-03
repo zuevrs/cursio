@@ -24,6 +24,7 @@ pub(crate) mod views;
 pub mod extension;
 pub mod hook_words;
 pub mod own_log;
+pub mod launch_folder;
 #[cfg(test)]
 mod effort_look_tests;
 #[cfg(test)]
@@ -310,6 +311,9 @@ pub struct VendorSpec {
     pub extension: Option<extension::Extension>,
     /// What `cursio hook` reads of the card by the agent's name (`hook_words::HookWords`; `NONE` where the agent runs no such command).
     pub hook_words: hook_words::HookWords,
+    /// What the agent does with the folder it is started in, and the flag of its own that keeps it where the Thread says (`launch_folder::LaunchFolder`;
+    /// `STAYS` where it works in the folder it was started in). omp started in the person's home folder works in `/tmp`.
+    pub launch_folder: launch_folder::LaunchFolder,
 }
 
 /// How an agent takes the tool servers of a session.
@@ -733,6 +737,13 @@ pub trait VendorSessionStore: Send + Sync {
 
     /// Whether `session_id` exists in `home` (returns `true` when the store is absent or empty so fresh setups are not pruned).
     fn session_exists(&self, home: &Path, session_id: &str) -> bool;
+
+    /// The folder that the file of the session `session_id` says it was made in (omp's header: `cwd`), where the card keeps sessions in files that say
+    /// so. None where the file is not there or says no folder, and for every agent that files its sessions by folder alone: the answer is for an
+    /// agent that is started again for the session and must work where the session was made (`launch_folder`).
+    fn made_in(&self, _home: &Path, _session_id: &str) -> Option<PathBuf> {
+        None
+    }
 
     /// Lists the sessions of a project (`roots`) under `home`, newest first.
     fn sessions(

@@ -148,6 +148,14 @@ fn header_of(rows: &[Vec<u8>]) -> Option<(usize, Value)> {
     })
 }
 
+/// The folder that the header of the session file `path` says the session was made in (`cwd`): none for a file that cannot be read, has no header among
+/// its first rows, or says no folder. Only the top of the file is read.
+pub fn header_cwd(path: &Path) -> Option<PathBuf> {
+    let rows = top_rows(path, HEADER_WITHIN).ok()?;
+    let (_, header) = header_of(&rows)?;
+    header.get("cwd").and_then(Value::as_str).filter(|cwd| !cwd.is_empty()).map(PathBuf::from)
+}
+
 /// Makes the copy of the session in `original` as the session `new_id`, in `folder` (made if it is not there), at the time `now`. The header of the
 /// copy is the original's with the new id and `parentSession` naming the original's file; every other row is written as it was, byte for byte.
 pub fn make(original: &Path, folder: &Path, new_id: &str, now: SystemTime) -> Result<Made, Unmade> {
