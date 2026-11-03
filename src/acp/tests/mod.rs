@@ -736,3 +736,4 @@ mod claude_helpers_visible;
 mod codex_spare_row;
 mod claude_rate_limit;
 mod omp_fallback_events;
+mod wire_gaps;
