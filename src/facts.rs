@@ -746,27 +746,69 @@ pub fn first_sentence(markdown: &str) -> Option<String> {
     (!first.is_empty()).then_some(first)
 }
 
-/// The first line of what an agent said that has words in it, as a person reads it and not as it was written: no mark of a heading, a
-/// quote, a bullet or a number in front of it, none of emphasis or code round its words, a link as its text, the box of a task as
-/// `\u{2610}` or `\u{2611}`. A `#`, a `*` or a `~` that is part of the words stays (`issue #42`, `C#`, `2 * 3`, `~/app`). Fenced code,
-/// a rule and the blank lines before the words are passed over. Nothing said is an empty line.
+/// The first line of what an agent said that has words in it, as a person reads it and not as it was written (`plain_lines` has them all).
+/// Nothing said is an empty line.
 pub fn plain_line(markdown: &str) -> String {
-    let mut fenced = false;
-    for line in markdown.lines() {
-        let line = line.trim();
-        if line.starts_with("```") || line.starts_with("~~~") {
-            fenced = !fenced;
-            continue;
+    plain_lines(markdown).next().unwrap_or_default()
+}
+
+/// The lines of what an agent said that have words in them, in the order they were said, each as a person reads it and not as it was
+/// written: no mark of a heading, a quote, a bullet or a number in front of it, none of emphasis or code round its words, a link as its text,
+/// the box of a task as `\u{2610}` or `\u{2611}`. A `#`, a `*` or a `~` that is part of the words stays (`issue #42`, `C#`, `2 * 3`, `~/app`).
+/// What says no words is passed over: the blank lines, a fence and all that is in it, a rule, a table with all its rows, and a line that is
+/// only the mark of a list (`-`, `3.`, `- [ ]`). It is the ONE place that says which line of an answer is its first (b717): the grey line of
+/// the head, the rail, the overview card, the Go-to-a-tab row, the recap of a session and the message that a finished agent leaves
+/// (`wire::tidy_answer`) all take it, so that none of them shows the markup of an answer that began with a table. The lines are read as they
+/// are asked for, so that a long answer costs what the first words of it cost.
+pub fn plain_lines(markdown: &str) -> impl Iterator<Item = String> + '_ {
+    let mut lines = markdown.lines().map(str::trim).peekable();
+    // The fence that is open (its mark and how many of it opened it), and whether the line before was a row of a table.
+    let (mut fence, mut table) = (None::<(char, usize)>, false);
+    std::iter::from_fn(move || {
+        while let Some(line) = lines.next() {
+            // What is inside a fence is code, whatever it looks like; only the line of its marks ends it.
+            if let Some((mark, count)) = fence {
+                if closes_fence(line, mark, count) {
+                    fence = None;
+                }
+                continue;
+            }
+            if let Some(opened) = opens_fence(line) {
+                (fence, table) = (Some(opened), false);
+                continue;
+            }
+            // A row of a table begins with a pipe, or has one in a table that began with a header (the row of dashes under it tells it, and
+            // after it every line with a pipe is a row, down to the blank line or the first line that has none). A pipe in a sentence is a word.
+            let row = line.starts_with('|') || (line.contains('|') && (table || lines.peek().is_some_and(|next| is_delimiter_row(next))));
+            table = row;
+            if row || line.is_empty() || line.chars().all(|c| matches!(c, '-' | '=' | '*' | '_' | '|' | ':' | ' ')) {
+                continue;
+            }
+            let plain = plain_words(line);
+            if !plain.is_empty() {
+                return Some(plain);
+            }
         }
-        if fenced || line.is_empty() || line.chars().all(|c| matches!(c, '-' | '=' | '*' | '_' | '|' | ':' | ' ')) {
-            continue;
-        }
-        let plain = plain_words(line);
-        if !plain.is_empty() {
-            return plain;
-        }
-    }
-    String::new()
+        None
+    })
+}
+
+/// The marks and how many of them a line opens a fence with: three or more backticks or tildes, and for backticks no backtick in what
+/// follows them (`` ```a``` `` is code in a line and no fence).
+fn opens_fence(line: &str) -> Option<(char, usize)> {
+    let mark = line.chars().next().filter(|mark| matches!(mark, '`' | '~'))?;
+    let count = line.chars().take_while(|c| *c == mark).count();
+    (count >= 3 && (mark == '~' || !line[count..].contains('`'))).then_some((mark, count))
+}
+
+/// Whether a line ends the fence that `count` of `mark` opened: only marks, and as many as opened it or more.
+fn closes_fence(line: &str, mark: char, count: usize) -> bool {
+    line.chars().all(|c| c == mark) && line.chars().count() >= count
+}
+
+/// Whether a line is the row of dashes under the header of a table: dashes, colons, blanks and at least one pipe (`|---|:---:|`, `--- | ---`).
+fn is_delimiter_row(line: &str) -> bool {
+    line.contains('|') && line.contains('-') && line.chars().all(|c| matches!(c, '-' | ':' | '|' | ' '))
 }
 
 /// One line of Markdown as its words: what stands in front of it is taken off first, then what is round the words.
@@ -779,7 +821,7 @@ fn plain_words(line: &str) -> String {
             rest = quoted;
         } else if let Some(titled) = heading_text(here) {
             (rest, heading) = (titled, true);
-        } else if let Some(bulleted) = ["- ", "* ", "+ "].iter().find_map(|bullet| here.strip_prefix(bullet)) {
+        } else if let Some(bulleted) = bullet_text(here) {
             (rest, item) = (bulleted, true);
         } else if let Some(numbered) = numbered_text(here) {
             (rest, item) = (numbered, true);
@@ -789,8 +831,10 @@ fn plain_words(line: &str) -> String {
         }
     }
     let text = if heading { without_closing_hashes(rest) } else { rest };
-    // The box of a task is only one at the start of a list item: `[x]` in the middle of a line is what it says.
-    let (boxed, text) = match (item, text) {
+    // The box of a task is only one at the start of a list item: `[x]` in the middle of a line is what it says. A box with no words after it
+    // is a list mark that nothing follows.
+    let (boxed, text) = match (item, text.trim_end()) {
+        (true, "[ ]" | "[x]" | "[X]") => (None, ""),
         (true, text) if text.starts_with("[ ] ") => (Some('\u{2610}'), &text[4..]),
         (true, text) if text.starts_with("[x] ") || text.starts_with("[X] ") => (Some('\u{2611}'), &text[4..]),
         (_, text) => (None, text),
@@ -825,7 +869,17 @@ fn numbered_text(line: &str) -> Option<&str> {
     if digits == 0 || digits > 3 {
         return None;
     }
-    rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") "))
+    // A number and its mark and nothing after them is a list mark that nothing follows.
+    rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") ")).or_else(|| matches!(rest, "." | ")").then_some(""))
+}
+
+/// The text of a bulleted item, when the line is one: `- text`, `* text`, `+ text` and `\u{2022} text` without their mark, and none where
+/// the mark stands alone. A mark that is stuck to its word is a word (`-1`, `*bold*`).
+fn bullet_text(line: &str) -> Option<&str> {
+    ["-", "*", "+", "\u{2022}"].iter().find_map(|bullet| {
+        let rest = line.strip_prefix(bullet)?;
+        (rest.is_empty() || rest.starts_with(char::is_whitespace)).then_some(rest)
+    })
 }
 
 /// A part of a line of Markdown while its emphasis is not settled: words as they are, or a run of `*`, `_` or `~` that is a mark
@@ -1218,6 +1272,8 @@ pub fn ports_due(last: Option<Instant>, changed_at: Option<Instant>, now: Instan
 mod hostile_tests;
 #[cfg(test)]
 mod said_tests;
+#[cfg(test)]
+mod answer_line_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

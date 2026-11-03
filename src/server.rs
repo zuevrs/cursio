@@ -3043,7 +3043,7 @@ impl Server {
         if said.subagent.as_ref().is_none_or(|note| note.done) {
             inner.done_held = None;
         }
-        let message = said.message.as_deref().and_then(wire::tidy_message);
+        let message = said.message.as_deref().and_then(|text| wire::tidy_said(said.state, text));
         let task = said.task.as_deref().and_then(wire::tidy_task);
         let step = said.activity.as_deref().and_then(wire::tidy_message);
         let agent = said.agent.as_deref().and_then(wire::tidy_name_of_agent);
@@ -6434,6 +6434,12 @@ mod banner_tests;
 #[cfg(test)]
 #[path = "server_title_tests.rs"]
 mod title_tests;
+
+/// What a status that says an agent is done keeps of its answer (fix182, t2, b717): the words of the first line that has any, and never the markup
+/// of a table that the answer began with.
+#[cfg(test)]
+#[path = "server_answer_line_tests.rs"]
+mod answer_line_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]

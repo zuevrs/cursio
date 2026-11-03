@@ -247,6 +247,36 @@ pub fn tidy_message(text: &str) -> Option<String> {
     tidy(text, MAX_MESSAGE)
 }
 
+/// What an agent said it ended with, as it is kept (the message of a status that says it is done): the words of the answer and not its markup.
+/// `tidy_message` makes ONE line of a text by joining its lines, which is right for what an agent asks or fails with but not for an answer:
+/// one that began with a table was kept as `| File | Size | |---|---:| | a.md | ...`, and every place that shows the first line of an answer then
+/// showed the markup, because the lines were gone before any of them could pass over a table, a fence or a rule (b717). The answer's lines
+/// that say words (`facts::plain_lines`) are joined as the lines of any message are, and cut to the same length. An answer that says no words
+/// (a table alone, code alone) has no message.
+pub fn tidy_answer(text: &str) -> Option<String> {
+    let mut words = String::new();
+    for line in crate::facts::plain_lines(text) {
+        if !words.is_empty() {
+            words.push(' ');
+        }
+        words.push_str(&line);
+        // What lies beyond what is kept is not read: an answer may be as long as a book.
+        if words.chars().count() > MAX_MESSAGE {
+            break;
+        }
+    }
+    tidy(&words, MAX_MESSAGE)
+}
+
+/// The message of a status as it is kept, by what the status says: an agent that is done leaves the words of its answer (`tidy_answer`), and
+/// whatever else it says (a question, a failure, a step) is kept as it was said, in one line (`tidy_message`).
+pub fn tidy_said(state: Option<AgentState>, text: &str) -> Option<String> {
+    match state {
+        Some(AgentState::Done) => tidy_answer(text),
+        _ => tidy_message(text),
+    }
+}
+
 /// What the user asked, as it is kept.
 pub fn tidy_task(text: &str) -> Option<String> {
     tidy(text, MAX_TASK)
@@ -2411,3 +2441,6 @@ mod tests {
 
 #[cfg(test)]
 mod cluster_cut_tests;
+
+#[cfg(test)]
+mod answer_tests;
