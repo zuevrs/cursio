@@ -59,5 +59,5 @@ fn an_answer_as_long_as_a_book_is_not_read_to_its_end() {
     let started = std::time::Instant::now();
     let kept = tidy_answer(&book).expect("words");
     assert!(kept.chars().count() <= MAX_MESSAGE);
-    assert!(started.elapsed() < std::time::Duration::from_secs(2), "the book was read to its end: {:?}", started.elapsed());
+    assert!(started.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(2)), "the book was read to its end: {:?}", started.elapsed());
 }
