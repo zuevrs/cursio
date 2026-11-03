@@ -33,7 +33,7 @@ impl Render for Beside {
 }
 
 /// A window with the Thread of Claude's pane between margins of `left` and `right` points.
-fn in_a_pane(cx: &mut TestAppContext, (left, right): (f32, f32)) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+pub(super) fn in_a_pane(cx: &mut TestAppContext, (left, right): (f32, f32)) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
     let (guard, first, _terminal, view) = chat_window(cx, true, vec![]);
     let theme = Theme::new(Appearance::Dark);
     let terminal = view.read_with(cx, |view, _| view.terminal.clone());
