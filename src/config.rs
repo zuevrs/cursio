@@ -3011,6 +3011,13 @@ pub struct Config {
     /// `never` or `auto`: whether the list of the vertical tabs hides until the pointer is at the left edge of the window (`workspace/sidebar_hide.rs`).
     /// `never` until the file says otherwise; it does nothing with the tabs along the top.
     pub tabs_hide: TabsHide,
+    /// The ids of the buttons of the bar over the panes that a person hid (`chrome_buttons`): a list; an id that is none of ours is kept and
+    /// does nothing. Not written, the calm set (a new task and the board are hidden; the board comes back with its number while something
+    /// waits); `[]` hides nothing. Read it through `bar_buttons`.
+    pub bar_buttons_hidden: Option<Vec<String>>,
+    /// The same for the head of a pane: not written, the calm set hides zoom, the two splits and the picture in picture. Read it through
+    /// `pane_buttons`.
+    pub pane_buttons_hidden: Option<Vec<String>>,
 }
 
 impl Config {
@@ -3180,6 +3187,8 @@ impl Default for Config {
             tab_bounce: false,
             interface_style: InterfaceStyle::Classic,
             tabs_hide: TabsHide::Never,
+            bar_buttons_hidden: None,
+            pane_buttons_hidden: None,
         }
     }
 }
@@ -3205,6 +3214,17 @@ impl Config {
     /// open a tab keep a shell. This is the one place that decides it.
     pub fn new_tab(&self) -> NewTabOpens {
         self.new_tab.unwrap_or_else(|| NewTabOpens::unsaid(cfg!(test) || std::env::var_os("CURSIO_SCRIPT").is_some()))
+    }
+
+    /// The buttons of the bar over the panes that are hidden: what the file says, else the calm set (nothing hidden in a window that a
+    /// script drives and in a unit test, unless `CURSIO_CHROME=calm`). `chrome_buttons::Hidden::of` is the one place that decides it.
+    pub fn bar_buttons(&self) -> crate::chrome_buttons::Hidden {
+        crate::chrome_buttons::Hidden::of(crate::chrome_buttons::Place::Bar, self.bar_buttons_hidden.as_deref())
+    }
+
+    /// The buttons of a pane's head that are hidden, as `bar_buttons` says it of the bar's.
+    pub fn pane_buttons(&self) -> crate::chrome_buttons::Hidden {
+        crate::chrome_buttons::Hidden::of(crate::chrome_buttons::Place::Pane, self.pane_buttons_hidden.as_deref())
     }
 
     /// Whether a chat keeps a checkpoint of the project at each turn, within the limits: unless the config says no.
@@ -3713,6 +3733,13 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # A key, the tab button and the swipe above still bring it and put it away. It does nothing with the tabs along
 # the top, and it does not change `tabs`.
 # tabs_hide = "never"
+
+# The buttons of the bar over the panes, and of the head of a pane, that you hid: lists of ids (Settings, Appearance, Buttons and Customize
+# View in the View menu write them). A hidden button is a line, with its key, in the `...` menu. Not written, the bar hides "bar-new-task"
+# and "bar-board" (the board comes back with its number while something waits) and the head hides "pane-zoom", "pane-split-right",
+# "pane-split-down" and "pane-float". [] shows every button.
+# bar_buttons_hidden = ["bar-new-task", "bar-board"]
+# pane_buttons_hidden = ["pane-zoom", "pane-split-right", "pane-split-down", "pane-float"]
 
 # The command palette (Shift-Command-P) starts coding agents in a new tab, or
 # beside the current pane with Command-Return. The usual ones (claude, codex,

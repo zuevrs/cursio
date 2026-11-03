@@ -397,6 +397,11 @@ pub enum Pick {
     TerminalCommand(String),
     /// How tall the head of a pane is and how much room it keeps (`pane_style`).
     PaneStyle(config::PaneStyle),
+    /// Which buttons of the bar over the panes are hidden (`bar_buttons_hidden`): the ids as `chrome_buttons::Hidden::written` says them; `None`
+    /// takes the key out, so that the calm set answers again.
+    BarButtons(Option<Vec<String>>),
+    /// The same for the head of a pane (`pane_buttons_hidden`).
+    PaneButtons(Option<Vec<String>>),
     /// Which Option key sends Alt (`terminal.option_as_meta`): `alt` and `special` are written as the yes and no that every Cursio reads, the
     /// others as their word.
     OptionKey(config::OptionKey),
@@ -756,6 +761,10 @@ impl Pick {
             Pick::TerminalCommand(text) if text.trim().is_empty() => vec![Change::Unset { table: "", key: "terminal_command" }],
             Pick::TerminalCommand(text) => one("", "terminal_command", Setting::Text(text.trim().to_string())),
             Pick::PaneStyle(style) => one("", "pane_style", Setting::Text(style.word().to_string())),
+            Pick::BarButtons(Some(ids)) => one("", "bar_buttons_hidden", Setting::List(ids.clone())),
+            Pick::BarButtons(None) => vec![Change::Unset { table: "", key: "bar_buttons_hidden" }],
+            Pick::PaneButtons(Some(ids)) => one("", "pane_buttons_hidden", Setting::List(ids.clone())),
+            Pick::PaneButtons(None) => vec![Change::Unset { table: "", key: "pane_buttons_hidden" }],
             Pick::OptionKey(config::OptionKey::Alt) => one("terminal", "option_as_meta", Setting::Bool(true)),
             Pick::OptionKey(config::OptionKey::Special) => one("terminal", "option_as_meta", Setting::Bool(false)),
             Pick::OptionKey(key) => one("terminal", "option_as_meta", Setting::Text(key.word().to_string())),
