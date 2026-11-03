@@ -83,3 +83,36 @@ fn a_pane_that_heard_no_prompt_has_the_naming_left_out_as_it_always_did(cx: &mut
     info(cx, &terminal, "codex", None, Some(told(AgentState::Done, 1, Some(NAMING_PROMPT), Some(r#"{"title":"Parser work"}"#))));
     assert_eq!(message_of(cx, &terminal), None);
 }
+
+// ---- t6: a look that cannot tell the folder ------------------------------------------------------------------------------------------------
+
+fn folder_of(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> Option<std::path::PathBuf> {
+    cx.update(|cx| terminal.read(cx).cwd.clone())
+}
+
+#[gpui_kit::test]
+fn a_look_that_cannot_tell_where_the_program_works_leaves_the_folder_the_pane_had(cx: &mut TestAppContext) {
+    let (_session, terminal) = pane(7410, cx);
+    info(cx, &terminal, "zsh", Some("/work/app"), None);
+    assert_eq!(folder_of(cx, &terminal), Some("/work/app".into()));
+    // `project::cwd_of` says none for a process that is gone or is not ours: that is no word about where the pane is.
+    info(cx, &terminal, "zsh", None, None);
+    assert_eq!(folder_of(cx, &terminal), Some("/work/app".into()), "the same program, looked at once with no folder");
+    info(cx, &terminal, "vim", None, None);
+    assert_eq!(folder_of(cx, &terminal), Some("/work/app".into()), "another program, looked at with no folder");
+    // A look that says another folder still wins, and the one after it that says none leaves that one.
+    info(cx, &terminal, "vim", Some("/work/other"), None);
+    assert_eq!(folder_of(cx, &terminal), Some("/work/other".into()));
+    info(cx, &terminal, "zsh", None, None);
+    assert_eq!(folder_of(cx, &terminal), Some("/work/other".into()));
+}
+
+#[gpui_kit::test]
+fn a_pane_that_never_had_a_folder_has_none_and_takes_the_first_one_that_is_said(cx: &mut TestAppContext) {
+    let (_session, terminal) = pane(7411, cx);
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.cwd = None));
+    info(cx, &terminal, "zsh", None, None);
+    assert_eq!(folder_of(cx, &terminal), None);
+    info(cx, &terminal, "zsh", Some("/work/app"), None);
+    assert_eq!(folder_of(cx, &terminal), Some("/work/app".into()));
+}
