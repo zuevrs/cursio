@@ -101,13 +101,6 @@ fn seed_three(terminal: &mut Terminal, cx: &mut Context<Terminal>) {
     terminal.chat_put(continued("omp"), cx);
 }
 
-/// The rows that the third agent adds when it answers the pointer, as the engine tells them.
-fn omp_answers() -> Vec<Event> {
-    let mut said = comes_up("omp");
-    said.extend(turn(&pointer("Codex"), "omp goes on."));
-    said
-}
-
 const THREE: [&str; 3] = ["1-claude-code", "5-codex", "9-omp"];
 
 #[gpui_kit::test]
