@@ -139,7 +139,9 @@ fn a_thread_that_went_on_with_another_agent_keeps_its_own_title_and_not_the_one_
     opens(cx, &second, "OpenCode", "s-3");
     let (heading, told) = named(cx, &second);
     assert_eq!(heading, "Arithmetic", "the Thread is called by its own title");
-    assert_eq!(told.as_deref(), Some("Continue Codex handoff"), "what the agent called its session stays the session's");
+    // Mended again at the merge of r168 to the NEW fact (`fix179` t2, b700): a Thread that carries a title neither writes down nor puts back what the
+    // new agent called its session (`keep_thread_title` stands aside), so nothing is put over the carried title; the name stays in the agent's own files.
+    assert_eq!(told, None, "a Thread that carries its own title has nothing put back over it: the agent's name for its session stays the agent's");
 
     // A Thread that never went on takes what was kept, as before.
     let (_third_session, third) = pane(105, cx);
