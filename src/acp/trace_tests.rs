@@ -7,6 +7,10 @@
 //! 2. `ACP_WIRE_TRACES` — replays each agent's JSON-RPC 2.0 stdout transcript through `acp::Engine`
 //!    and `acp::dialect`, formats the emitted `chat::Event` stream as compact one-line entries, and
 //!    compares it against the `.expected` file beside the trace (`CURSIO_BLESS=1` updates `.expected`).
+//!
+//! Since `fix176_thread_across_agents` (t6) the `Hello` that follows the handshake says the CARD's name (`Claude Code`, `Codex`, `omp`) where a card knows the
+//! agent by its command, and no longer the adapter's own name and version (`Codex 0.121.0`): the six `.expected` files were mended to that new fact, on
+//! their `Hello who=` line only.
 
 use super::*;
 use crate::handoff::{self, Origin};
