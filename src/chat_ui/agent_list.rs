@@ -16,8 +16,9 @@ use crate::handoff::HandoffMode;
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// How wide the list is.
-pub(crate) const WIDTH: f32 = 264.0;
+/// How wide the list is: wide enough for the foot of a Thread that has said something (`Carries this Thread. Hold ⌥ for a new tab.`, 11.5 pt) to stand in ONE
+/// line (it needs about 232 points; at 264 the last word `tab.` stood alone on a second line).
+pub(crate) const WIDTH: f32 = 280.0;
 /// How wide what is in a row of it is: the menu pads its rows by 4 pt and a row pads what is in it by 8 pt, each side, and the menu keeps a column of 18 pt
 /// on the left, for the tick of the agent in use, in front of every row (the foot stood 3 points past the panel's edge without it).
 const INNER: f32 = WIDTH - 24.0 - 18.0;

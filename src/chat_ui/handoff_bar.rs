@@ -1,9 +1,10 @@
 //! How much of the conversation goes along when it is handed to another agent or forked into a tab of its own (`handoff::HandoffMode`).
 //!
 //! The mode is set by the hand-off door of the workspace (`ChatView::set_handoff_mode`), and it is kept for the rest of the chat: what the
-//! window does for a hand-off and a fork from a message reads it (`ChatView::handoff_choice`) when it makes the brief.
-//! Full Context is what a hand-off always was, so a chat whose mode was never changed hands off as before. The changes that Summary + Git Diff
-//! carries are read when that mode is chosen or when the door is about to open (`ChatView::prepare_handoff`), and again when a turn has
+//! window does for a hand-off and a fork from a message reads it (`ChatView::handoff_choice_with`) when it makes the brief.
+//! Where nothing was chosen at the door the level is what Settings say (`switch_carries`, all of it unless it was changed), which is what a hand-off
+//! always was. The changes that Summary + Git Diff
+//! carries are read when that mode is chosen or when the door is about to open (`ChatView::prepare_handoff_with`), and again when a turn has
 //! ended since, away from the keys: the window's hand-off is synchronous and git is not to be waited for there.
 
 use super::*;
@@ -42,6 +43,8 @@ fn read_changes(root: &Path) -> Option<String> {
 
 impl ChatView {
     /// What a hand-off or a fork of this conversation carries where nothing was ever chosen on its switch: all of it, as a hand-off always did.
+    /// The window asks `handoff_choice_with` and gives what Settings say; this one is for the tests that never set it.
+    #[cfg(test)]
     pub(crate) fn handoff_choice(&self, cx: &App) -> (HandoffMode, Extras) {
         self.handoff_choice_with(HandoffMode::Full, cx)
     }
@@ -70,7 +73,9 @@ impl ChatView {
     }
 
     /// What a window does when it is about to show the choice in its door of a hand-off: the changes of the folder are read
-    /// if the mode that is chosen carries them, so they are there when the choice is made.
+    /// if the mode that is chosen carries them, so they are there when the choice is made. The window asks `prepare_handoff_with`; this one
+    /// is for the tests that never set what Settings say.
+    #[cfg(test)]
     pub(crate) fn prepare_handoff(&mut self, cx: &mut Context<Self>) {
         self.prepare_handoff_with(HandoffMode::Full, cx);
     }
