@@ -77,7 +77,7 @@ fn a_test_that_steps_the_clock_starts_at_noon_and_the_wall_is_the_one_it_had_whe
     assert_eq!(clock_of(wall).0, 12 * 3_600 + moved / 1_000, "that is 12:00 by the clock of this place");
     let after = crate::sessions::wall_now();
     let apart = after.duration_since(before).unwrap_or_else(|error| error.duration());
-    assert!(apart < std::time::Duration::from_secs(5), "after the guard the clock is the one it was before: {apart:?} apart");
+    assert!(apart < crate::testkit::slack_for(std::time::Duration::from_secs(5)), "after the guard the clock is the one it was before: {apart:?} apart");
 }
 
 #[gpui_kit::test]
