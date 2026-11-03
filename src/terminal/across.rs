@@ -39,6 +39,9 @@ pub(super) struct Across {
     /// The field of the Thread has the words of `pointer` already (the switch gave them to it, or a field that was made after a trip to the agent's screen
     /// or a restart took them from here: `pointer_for_a_new_field`), so that a second message sent before the echo comes does not carry them again.
     pointer_in_field: bool,
+    /// What the person asked in the agent's own screen, where the pane has no Thread to say it: the words that the agent's hooks gave for the turn
+    /// that is at work (`note_asked`, `fix179` t3). Nothing until a turn has begun here.
+    asked: Option<String>,
 }
 
 impl Across {
@@ -122,18 +125,33 @@ impl Terminal {
         Some(status)
     }
 
-    /// What the person last asked of the agent in this Thread (nothing for a pane that has no Thread): what decides whether an object with a
-    /// `title` in it is the answer to it.
+    /// What the person last asked of the agent: what decides whether an object with a `title` in it is the answer to it. In a Thread it is the last
+    /// message that the person sent; in the agent's own screen the window has no message to read, and it is what the hooks said the turn at work was
+    /// asked (`note_asked`).
     fn last_asked(&self) -> String {
-        self.chat()
-            .and_then(|log| {
-                log.items.iter().rev().find_map(|item| match item {
-                    // The pointer of a switch is the window's words and not the person's: what they asked is the message before it.
-                    Item::User { text, queued: false, .. } if handoff::carried_from(text).is_none() => Some(text.clone()),
-                    _ => None,
-                })
+        let Some(log) = self.chat() else {
+            return self.across.asked.clone().unwrap_or_default();
+        };
+        log.items
+            .iter()
+            .rev()
+            .find_map(|item| match item {
+                // The pointer of a switch is the window's words and not the person's: what they asked is the message before it.
+                Item::User { text, queued: false, .. } if handoff::carried_from(text).is_none() => Some(text.clone()),
+                _ => None,
             })
             .unwrap_or_default()
+    }
+
+    /// A turn is at work in the agent's own screen: its prompt is what the person asked (`fix179` t3, b696). Only a status of an agent at work says it:
+    /// the words of a status that is done are the last prompt that the server heard, which for the hidden turn that names the session is the naming's own
+    /// (Codex's notify program tells it), and that one speaks of a title and an object as a request for one does. A pane that has heard no turn at work
+    /// has nothing that was asked, and a bare title in its last words is the naming, as before.
+    pub(super) fn note_asked(&mut self, status: Option<&PaneStatus>) {
+        let Some(status) = status.filter(|status| status.state == AgentState::Working) else { return };
+        if let Some(task) = status.task.as_deref() {
+            self.across.asked = Some(task.to_string());
+        }
     }
 
     // ---- t7: the pointer that waits for the person's first words -----------------------------------------------------------------

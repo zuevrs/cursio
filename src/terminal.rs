@@ -1372,7 +1372,8 @@ impl Terminal {
         }
         // What the user has already moved on from is not news again.
         let status = status.filter(|status| status.serial > self.settled);
-        // The naming of a session is not the agent's last words (`across::unnamed`).
+        // The naming of a session is not the agent's last words (`across::unnamed`), unless the person asked for it (`note_asked`).
+        self.note_asked(status.as_ref());
         let status = self.unnamed(status);
         if self.status != status {
             // Only its helpers, or what it does (a call that began or ended), are different: the same agent in the same
@@ -2668,6 +2669,11 @@ mod term_tab_title_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_across_tests.rs"]
 mod across_tests;
+
+/// What the server's word about a pane does to it: the naming in the head's grey line of an agent's own screen, the folder that a look does not know (`fix179`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_info_tests.rs"]
+mod info_tests;
 
 #[cfg(test)]
 mod tests {
