@@ -122,7 +122,7 @@ fn every_agent_that_keeps_files_is_looked_up_by_the_name_of_its_file_in_every_fo
     // omp and pi, each under the folder it moved to, in a home of its own.
     omp_file(&homes, "--private-tmp--", ID, "/tmp", true, 3600);
     let pi = homes.pi.join("sessions/--private-tmp--").join(format!("2026-11-02T19-49-37-876Z_{ID}.jsonl"));
-    put(&pi, &omp_lines(ID, "/tmp", true)[1..].to_vec(), 3600);
+    put(&pi, &omp_lines(ID, "/tmp", true)[1..], 3600);
     for product in [Product::Claude, Product::Codex, Product::Omp, Product::Pi] {
         assert!(written_of(product, Some(&homes), &thread_folder, ID), "{product:?}: written, in a folder that is not the Thread's");
         assert!(past_of(product, &homes, &thread_folder, ID).is_some_and(|past| past.id == ID), "{product:?}");
