@@ -553,19 +553,21 @@ impl ChatView {
         let told = log.told;
         let away = self.list.read(cx).is_scrolled_up();
         self.reveal.advance(log, &self.said_blocks, away, reveal::allowed(), reveal::clock(cx));
-        // Whom it is with, and where the head of the agent is wanted: from where the agent became another, and from the first turn of a
-        // conversation that nobody here began.
+        // Whom it is with, and where the head of an agent is wanted: ONE rule, read off the log each time (`heads::of`), so that a Thread has the same
+        // heads however it came to be. A list that only grew (another agent began to speak) has the new place drawn from here on; one that changed any
+        // other way (a second agent came where there was one, so the first has a head now) is made again whole: the slots that were set before it
+        // know nothing of the head.
         if !log.who.is_empty() && log.who != self.who {
-            if !self.who.is_empty() && !log.items.is_empty() {
-                self.heads.push(log.items.len());
-            }
             self.who = log.who.clone();
         }
-        if self.sigs.is_empty() && !log.items.is_empty() && !self.spoke && self.heads.first() != Some(&0) {
-            // The first turn has the head, and so has the first turn of each agent that spoke before the one the Thread is with.
-            self.heads.extend(log.voice_starts());
-            self.heads.sort_unstable();
-            self.heads.dedup();
+        let heads = heads::of(log);
+        if heads != self.heads {
+            let grown = !self.heads.is_empty() && heads.starts_with(&self.heads);
+            self.heads = heads;
+            if !grown && !self.sigs.is_empty() {
+                self.rebuild_after_swap(cx);
+                return;
+            }
         }
         let initial_long = self.sigs.is_empty() && self.from == 0 && log.items.len() > chat_msgs::FIRST;
         let initial_target = initial_long.then(|| chat_msgs::first_from(&log.items));
@@ -752,8 +754,6 @@ impl ChatView {
                 self.said_blocks.borrow_mut().clear();
                 self.copied = None;
                 self.moves.get_mut().clear();
-                self.heads.clear();
-                self.spoke = false;
                 self.widened = false;
                 self.hunk_states.clear();
                 self.kept_turns.clear();
@@ -932,7 +932,6 @@ impl ChatView {
             if sent {
                 self.files.clear();
                 self.path_offers.clear();
-                self.spoke = true;
                 self.recall.push(&text, &said_files);
             } else {
                 self.restart_prelude = saved_prelude;
@@ -1057,7 +1056,6 @@ impl ChatView {
             return false;
         }
         self.recall.push(&text, &files);
-        self.spoke = true;
         self.list.update(cx, |list, cx| list.scroll_to_end(cx));
         true
     }

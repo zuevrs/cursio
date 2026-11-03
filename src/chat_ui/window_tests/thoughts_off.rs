@@ -94,7 +94,9 @@ fn the_rows_of_the_thoughts_go_with_no_gap_where_they_were_and_come_back_as_they
         let rest = |boxes: &Boxes| boxes.keys().filter(|name| !name.starts_with("chat-thought") && !name.starts_with("chat-fold-") && !name.starts_with("chat-head-")).cloned().collect::<Vec<String>>();
         assert_eq!(rest(&off), rest(&before), "everything else is still drawn: the words of the work, the answer and what is at the end of the list");
         let heads = |boxes: &Boxes| boxes.keys().filter(|name| name.starts_with("chat-head-")).cloned().collect::<Vec<String>>();
-        assert_eq!((heads(&before), heads(&off)), (vec!["chat-head-1-claude".to_string()], vec!["chat-head-2-claude".to_string()]), "the one head stands over the first row of the turn, a thought and then a call");
+        // One agent said all of this turn, so no head stands over it (fix176, t3: a head tells the agents of a Thread apart). Where the head of a second
+        // agent stands over the thought that begins its turn, and over the call when the thoughts go, is pinned in `thread_authors_three`.
+        assert_eq!((heads(&before), heads(&off)), (Vec::<String>::new(), Vec::<String>::new()), "one agent said all of it: no head over its turn");
         assert!(((off["chat-tool-4"].1 - off["chat-tool-2"].1) - step).abs() <= 0.5, "the calls that a thought was between are neighbours: {:?} {:?}", off["chat-tool-2"], off["chat-tool-4"]);
         assert!(((off["chat-tool-5"].1 - off["chat-tool-4"].1) - step).abs() <= 0.5, "and the two that were never apart are as they were");
         assert!(off["chat-said-7"].1 > off["chat-tool-5"].1 + 20.0, "the words are under the last call");

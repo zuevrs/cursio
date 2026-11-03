@@ -350,7 +350,6 @@ impl ChatView {
         }
         self.close_picker_sheet(window, cx);
         if self.tell(&chat::Input::Say { text: format!("/{}", kind.command()), files: Vec::new() }, cx) {
-            self.spoke = true;
             cx.notify();
         }
     }

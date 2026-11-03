@@ -201,6 +201,14 @@ impl Engine {
                 };
             }
         }
+        // What an adapter says of itself (`codex-acp 0.9.1`, `claude-agent-acp 0.99.1`) is not what a person calls the agent. Where a card knows the
+        // agent by its command, the Thread says the card's name, whether or not `--name` carried it: the side of a Thread, and every other place
+        // that shows who it is with, say the same words (`fix176_thread_across_agents`, t6). The adapter's own words stay in what the agent said.
+        if self.opts.name.is_none()
+            && let Some(card) = self.vendor()
+        {
+            self.who = card.display_name.to_string();
+        }
         let can = result.get("agentCapabilities").unwrap_or(&Value::Null);
         self.can_load = can.get("loadSession").and_then(Value::as_bool).unwrap_or(false);
         self.can_resume = can.get("sessionCapabilities").and_then(|sessions| sessions.get("resume")).is_some_and(|resume| !resume.is_null());

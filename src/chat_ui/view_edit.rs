@@ -494,7 +494,6 @@ impl ChatView {
             self.editing = None;
             self.cut_to(keep, cx);
             self.recall.push(&words, &files);
-            self.spoke = true;
             window.focus(&self.focus, cx);
             self.list.update(cx, |list, cx| list.scroll_to_end(cx));
             cx.emit(ChatEvent::RestartFrom { keep, say: Some((words, files)) });
@@ -513,7 +512,6 @@ impl ChatView {
             return false;
         }
         self.recall.push(&words, &files);
-        self.spoke = true;
         window.focus(&self.focus, cx);
         self.list.update(cx, |list, cx| list.scroll_to_end(cx));
         cx.notify();

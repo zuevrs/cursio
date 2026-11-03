@@ -25,7 +25,7 @@ pub(super) fn proc(pid: u32, ppid: u32, mb: u64, line: &[&str]) -> ProcStat {
 }
 
 pub(super) fn facts() -> PaneFacts {
-    PaneFacts { cwd: Some("/Users/me/app".to_string()), home: Some("/Users/me".to_string()), thread: false }
+    PaneFacts { cwd: Some("/Users/me/app".to_string()), home: Some("/Users/me".to_string()), thread: false, agent: None }
 }
 
 /// The facts of a pane that shows a Thread.
