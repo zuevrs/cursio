@@ -142,7 +142,7 @@ pub(super) fn agent_rows(
         entries.iter().filter(|entry| entry.kind == EntryKind::Acp).map(|entry| (entry, state_of(entry), catalogue::is_default(entry, named))).collect();
     let last = last.map(str::trim).filter(|id| !id.is_empty());
     // The default leads only where it can be started: one that is not installed has no place at the head of what can be chosen.
-    listed.sort_by_key(|(entry, state, default)| (!same_agent(entry, who), !(*default && state.can_start()), !last.is_some_and(|id| entry.id == id), state.rank()));
+    listed.sort_by_key(|(entry, state, default)| (!same_agent(entry, who), !(*default && state.can_start()), last.is_none_or(|id| entry.id != id), state.rank()));
     let mut in_use_found = false;
     let (mut rows, mut more): (Vec<AgentRow>, Vec<AgentRow>) = (Vec::new(), Vec::new());
     for (entry, state, default) in listed {
