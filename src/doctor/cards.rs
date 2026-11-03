@@ -26,7 +26,7 @@ pub const SCHEMA: u32 = 1;
 /// method that is not named here, or the other way round, so this table cannot go stale unseen.
 const QUIRKS: [(VendorId, &[&str]); 9] = [
     (VendorId::Claude, &["steer_into_turn_request", "one_off_session_meta", "stop_leaves_commands_note", "native_program"]),
-    (VendorId::Codex, &["steer_turn_request", "stop_leaves_commands_note", "native_program"]),
+    (VendorId::Codex, &["steer_turn_request", "stop_leaves_commands_note", "native_program", "waits_for_person"]),
     (
         VendorId::Omp,
         &[
