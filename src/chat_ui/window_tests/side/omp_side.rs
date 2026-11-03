@@ -38,9 +38,12 @@ fn a_side_of_omp_starts_with_no_tools_and_no_extensions_which_is_what_holds_it_t
     let (_guard, handle, _terminal, view, standing) = omp_thread(cx);
     assert!(open(cx, handle, &view), "omp has a way to read only over its own protocol: its card names the flags that make it");
     let lines = standing.borrow().lines.clone();
+    // Mended to the new fact (fix176, `--name` is kept): the side keeps the Thread's name, so its card says `omp` and not `omp rpc`.
     assert_eq!(
         lines,
-        [format!("\"$CURSIO_BIN\" acp --omp-rpc --approve ask --tools none --fork {PARENT} --side mode=plan -- omp --no-tools --no-extensions")]
+        [format!(
+            "\"$CURSIO_BIN\" acp --name omp --omp-rpc --approve ask --tools none --fork {PARENT} --side mode=plan -- omp --no-tools --no-extensions"
+        )]
     );
 }
 
