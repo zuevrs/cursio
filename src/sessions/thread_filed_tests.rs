@@ -80,7 +80,7 @@ fn the_agents_that_file_under_the_folder_they_work_in_are_not_given_more_than_th
     assert!(!in_the_list(&same, &begun_in, "omp-1"));
     // pi in a home of its own is listed by its record, as omp is.
     let pi = homes.pi.join("sessions/--private-tmp--").join("2026-11-02T19-49-37-876Z_pi-1.jsonl");
-    put(&pi, &omp_lines("pi-1", "/tmp", true)[1..].to_vec(), 3600);
+    put(&pi, &omp_lines("pi-1", "/tmp", true)[1..], 3600);
     recorded(Product::Pi, "pi-1", &begun_in);
     assert!(earlier(&begun_in, &homes, 20, SystemTime::now()).iter().any(|past| past.id == "pi-1" && past.product == Product::Pi));
 }
