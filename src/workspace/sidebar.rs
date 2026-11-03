@@ -99,6 +99,8 @@ pub(super) enum TabDo {
     Fold,
     /// Add the tab's agent under a Manager: the list of the Managers opens (the way of the keyboard to what a drop on a Manager's row does).
     Hook,
+    /// Open Customize view where the menu was asked for: a tab is one of the places that the window is dressed from (build127).
+    Customize,
 }
 
 /// What the window keeps of the sidebar.
@@ -239,6 +241,7 @@ fn tab_menu_icon(what: TabDo) -> &'static str {
         TabDo::Keep | TabDo::LetGo | TabDo::Fold => assets::FOLDER,
         TabDo::Close | TabDo::CloseOthers | TabDo::CloseAfter => assets::CLOSE,
         TabDo::Hook => assets::CROWN,
+        TabDo::Customize => assets::EYE,
     }
 }
 
@@ -338,6 +341,8 @@ pub(super) fn tab_menu_items(pinned: bool, kept: bool, in_project: bool, vertica
     items.push(("Close other tabs", "close-others", TabDo::CloseOthers));
     let after = if vertical { "Close tabs below" } else { "Close tabs to the right" };
     items.push((after, "close-after", TabDo::CloseAfter));
+    // The menu that dresses the window is reached from a tab too, as from the bar's free part; it is the foot of the menu, under a hairline.
+    items.push(("Customize view\u{2026}", "customize", TabDo::Customize));
     items
 }
 
@@ -1850,7 +1855,7 @@ impl Workspace {
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(236.0));
             for (label, key, what) in items {
-                if what == TabDo::Close {
+                if what == TabDo::Close || what == TabDo::Customize {
                     menu = menu.separator();
                 }
                 let line_this = this.clone();
@@ -1983,7 +1988,8 @@ impl Workspace {
 
     /// Does what was picked in the menu of a tab, and closes the menu.
     fn tab_menu_do(&mut self, what: TabDo, tab: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let asked_at = self.sidebar.menu.as_ref().map(|menu| menu.at.0);
+        let asked = self.sidebar.menu.as_ref().map(|menu| menu.at);
+        let asked_at = asked.map(|at| at.0);
         self.sidebar.menu = None;
         self.focus_current(window, cx);
         let Some(ix) = self.tabs.iter().position(|candidate| candidate.id == tab) else {
@@ -2021,6 +2027,10 @@ impl Workspace {
             TabDo::Close => self.request_close_tab(ix, window, cx),
             TabDo::CloseOthers => self.close_tabs_but(tab, false, window, cx),
             TabDo::CloseAfter => self.close_tabs_but(tab, true, window, cx),
+            TabDo::Customize => {
+                let (x, y) = asked.unwrap_or_default();
+                self.open_customize_view(gpui_kit::point(px(x), px(y)), window, cx);
+            }
         }
         cx.notify();
     }
@@ -2142,7 +2152,8 @@ mod tests {
         let keys = |pinned, kept, in_project| -> Vec<&'static str> {
             tab_menu_items(pinned, kept, in_project, false).into_iter().map(|(_, key, _)| key).collect()
         };
-        let tail = ["close", "close-others", "close-after"];
+        // Since build127 the menu ends with Customize view, under a hairline, after the three lines of closing.
+        let tail = ["close", "close-others", "close-after", "customize"];
         let with = |head: &[&'static str]| -> Vec<&'static str> { head.iter().chain(tail.iter()).copied().collect() };
         // A tab can be pinned, and kept with the project it is in.
         assert_eq!(keys(false, false, true), with(&["rename", "mark", "pin", "keep", "fold"]));
@@ -2155,8 +2166,9 @@ mod tests {
         let words = |pinned, vertical| -> Vec<&'static str> {
             tab_menu_items(pinned, false, false, vertical).into_iter().map(|(label, _, _)| label).collect()
         };
-        assert_eq!(words(false, true).last(), Some(&"Close tabs below"));
-        assert_eq!(words(false, false).last(), Some(&"Close tabs to the right"));
+        assert_eq!(words(false, true).iter().rev().nth(1), Some(&"Close tabs below"));
+        assert_eq!(words(false, false).iter().rev().nth(1), Some(&"Close tabs to the right"));
+        assert_eq!(words(false, false).last(), Some(&"Customize view\u{2026}"));
         assert!(words(true, false).contains(&"Close pinned tab\u{2026}"));
         assert!(words(false, false).contains(&"Close tab"));
     }
