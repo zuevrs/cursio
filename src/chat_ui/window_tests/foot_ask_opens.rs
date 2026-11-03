@@ -263,7 +263,9 @@ fn escape_shuts_the_card_that_an_ask_opened_and_it_stays_shut(cx: &mut TestAppCo
 
 #[gpui_kit::test]
 fn a_press_away_from_the_card_shuts_it_and_it_stays_shut_for_that_ask(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    // A Thread that has a row, so that there is a list to press on.
+    let said = vec![Event::User { text: "hello".into(), queued: false, files: Vec::new() }, Event::Said { text: "Hi.".into(), fresh: true }];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     let boxes = cx
         .update_window(handle, |_, window, cx| {
             let told = listen(&view, cx);

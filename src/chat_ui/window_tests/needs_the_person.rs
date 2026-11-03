@@ -66,7 +66,7 @@ const NEEDS: &[Need] = &[
     Need { kind: "a message that waits", made: "words said before the agent is up are held", wanted: Where::Chip, drawn: &["chat-foot-row", "chat-foot-chip-queue"] },
 ];
 
-fn ask(id: u32, what: AskKind, title: &str, offers: &[&str], ways: &[&str]) -> Event {
+fn ask(id: u64, what: AskKind, title: &str, offers: &[&str], ways: &[&str]) -> Event {
     Event::Ask {
         id,
         what,
