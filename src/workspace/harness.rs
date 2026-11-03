@@ -429,6 +429,7 @@ impl Workspace {
             }
         }
         out.push_str(&self.look_report());
+        out.push_str(&self.buttons_report());
         out.push_str(&self.zoom_report());
         out.push_str(&self.park_report(cx));
         out.push_str(&self.float_report());

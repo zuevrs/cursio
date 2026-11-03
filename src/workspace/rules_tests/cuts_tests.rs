@@ -14,7 +14,7 @@ fn doors() -> Vec<(String, String, String)> {
     let mut said: Vec<(String, String, String)> = Vec::new();
     // The bar's menu, with and without each of its optional lines.
     for computers in [false, true] {
-        let facts = MoreFacts { schedules: "2 automations".to_string(), computers };
+        let facts = MoreFacts { schedules: "2 automations".to_string(), computers, ..Default::default() };
         for line in more_lines(&facts) {
             said.push(("the bar's menu".to_string(), format!("{} {} {}", line.label, line.key, line.detail.unwrap_or_default()), String::new()));
         }

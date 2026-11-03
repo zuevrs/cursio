@@ -40,6 +40,7 @@ fn heads() -> [(&'static str, HeaderChips); 4] {
                 manager: true,
                 find: true,
                 asleep: true,
+                hidden: Default::default(),
             },
         ),
     ]

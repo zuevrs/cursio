@@ -22,6 +22,7 @@ pub(super) enum MoreDo {
 }
 
 /// What the lines are made from: how things stand in the window.
+#[derive(Default)]
 pub(super) struct MoreFacts {
     /// What the schedules have to say, in a line.
     pub schedules: String,
