@@ -79,3 +79,24 @@ fn a_tab_with_a_match_in_its_folder_or_its_keywords_is_listed_though_its_title_h
     let rows = search(&entries, &nothing_picked(), Narrow::All, "api");
     assert_eq!(group(&rows, "Tabs"), ["zzz", "yyy"]);
 }
+
+/// The titles of the rows that are commands, in the order the list shows them.
+fn command_titles(rows: &[Row]) -> Vec<String> {
+    rows.iter().filter(|row| matches!(row.entry.choice, Choice::Command(_))).map(|row| row.entry.title.clone()).collect()
+}
+
+#[test]
+fn the_word_changes_lists_show_what_changed_first_and_not_a_title_that_spells_it_across_two_words() {
+    // b692: `Change interface style...` has `Change` and the `s` of `style`, which spell `changes` across two words, and it stood above the
+    // command whose own words say `changes`. The row has the word in its keywords already, so no word is added to it.
+    let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
+    for narrow in [Narrow::All, Narrow::Commands] {
+        let found = command_titles(&search(&entries, &nothing_picked(), narrow, "changes"));
+        assert_eq!(found.first().map(String::as_str), Some("Show what changed"), "{narrow:?}: {found:?}");
+    }
+    // The title that only spells the word is lowered, not left out: the list of commands still has it, after the rows that have the word.
+    let found = command_titles(&search(&entries, &nothing_picked(), Narrow::Commands, "changes"));
+    let spread = found.iter().position(|title| title == "Change interface style...").expect("it is still found");
+    let own = found.iter().position(|title| title == "Show what changed").expect("it is found");
+    assert!(own < spread, "{found:?}");
+}
