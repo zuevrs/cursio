@@ -611,6 +611,9 @@ pub mod motion {
     pub const FOLLOW: Move = Move { time: FAST, curve: Curve::OUT_CUBIC };
     pub const FOLLOW_LONG: Move = Move { time: ms(120), curve: Curve::OUT_CUBIC };
     pub const CHUNK_IN: Move = Move { time: ms(130), curve: Curve::LINEAR };
+    /// The words of the answer that is being written, from the moment the pace lets each step into view: 0 to 1 over 150 ms. LINEAR, as the
+    /// table's other text that comes (`CHUNK_IN`): with a step every 34 ms or more it leaves an even trail of words on the tail of the answer.
+    pub const WORD_IN: Move = Move { time: NORMAL, curve: Curve::LINEAR };
     pub const SHIMMER: Move = Move { time: ms(1000), curve: Curve::LINEAR };
     pub const MENU_IN: Move = Move { time: FAST, curve: Curve::OUT_QUINT };
     pub const TIP_IN: Move = Move { time: FAST, curve: Curve::LINEAR };
@@ -639,6 +642,7 @@ pub mod motion {
         pub const FOLLOW: Self = FOLLOW;
         pub const FOLLOW_LONG: Self = FOLLOW_LONG;
         pub const CHUNK_IN: Self = CHUNK_IN;
+        pub const WORD_IN: Self = WORD_IN;
     }
 }
 

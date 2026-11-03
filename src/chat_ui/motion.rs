@@ -361,8 +361,8 @@ pub(super) fn arrive(element: Div, key: Option<usize>) -> AnyElement {
 }
 
 /// How clear a new line of streamed thought is at its moment: 23 % when it begins (`0 ms`), clearing linearly to 100 % over
-/// `Tempo::CHUNK_IN` (`130 ms`; study §1 E3). The answer's own streamed text (`Item::Said`) is not touched: whether Cursor fades
-/// the text of an answer is not in the recording.
+/// `Tempo::CHUNK_IN` (`130 ms`; study §1 E3). The answer's own streamed text (`Item::Said`) is not drawn here: its words come in over
+/// `Tempo::WORD_IN` from 0, by the text view of the library (`reveal::fade`).
 pub(super) const CHUNK_ALPHA_START: f32 = 0.23;
 
 pub(super) fn chunk_alpha(age: Duration) -> f32 {
