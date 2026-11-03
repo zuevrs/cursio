@@ -24,9 +24,11 @@ fn the_line_of_an_omp_side_ends_with_its_flags_once_whatever_the_thread_was_star
     // The Thread was started with a flag the side needs too, and one that raises it above reading.
     let thread = "\"$CURSIO_BIN\" acp --name omp --omp-rpc --approve all -- omp --auto-approve --no-tools";
     let line = start_line(Some(thread), "s9", &way, card).expect("a line");
+    // Mended to the new fact (fix176, `--name` is kept): the side keeps the name the Thread was started under, so the card of the side says
+    // `omp` and not `omp rpc`; everything else of the line is as fix174 made it.
     assert_eq!(
         line,
-        "\"$CURSIO_BIN\" acp --omp-rpc --approve ask --tools none --fork s9 --side mode=plan -- omp --no-tools --no-extensions"
+        "\"$CURSIO_BIN\" acp --name omp --omp-rpc --approve ask --tools none --fork s9 --side mode=plan -- omp --no-tools --no-extensions"
     );
     assert!(matches!(asked_by(&line), Level::Safe | Level::Unknown), "{line}");
     // A plain Thread gets both.

@@ -231,7 +231,12 @@ fn a_cursor_thread_whose_store_holds_nothing_is_not_taken_for_written_and_the_sc
     assert_eq!(command, "cursor-agent\r", "no session is gone back to where nothing was written: the screen would open as empty as one asked for a session it does not know");
     assert!(kept.releases().is_empty(), "there was nothing to bring, so no job ran and no pane was held");
     let said = workspace.read_with(cx, |ws, _| ws.panes[&opening].switching.as_ref().and_then(|switching| switching.then_says.clone()));
-    assert!(said.is_some_and(|said| said.contains("began a new session")), "the person is told that it began anew");
+    // Mended to the new fact (fix174 t3): a Thread with nothing written does not go through the bridge at all, and the pane says what is true of
+    // it in the words of `begins_anew_words` (no message was asked, so the agent "starts empty"), not in the bridge's "began a new session".
+    assert!(
+        said.as_deref().is_some_and(|said| said.contains("This Thread has no messages yet, so Cursor Agent starts empty.")),
+        "the person is told that it began anew: {said:?}"
+    );
 }
 
 #[gpui_kit::test]
