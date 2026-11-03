@@ -1197,8 +1197,10 @@ fn clean_shell_for_pair(text: &str) -> &str {
     if rest.is_empty() { text } else { rest }
 }
 
-/// One thing in the conversation, as it is shown.
+/// One thing in the conversation, as it is shown. An `Ask` carries the whole shape of its card, as in `Event` (the file of a call on a file, b628,
+/// took it over the 200 bytes that the next variant is smaller by), so the size of the largest is not worth a box at every place that reads one.
 #[derive(Clone, Debug, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum Item {
     User { text: String, queued: bool, files: Vec<String> },
     /// What the agent says, in Markdown.
