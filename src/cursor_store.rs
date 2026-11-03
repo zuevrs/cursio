@@ -171,7 +171,9 @@ pub fn thread_holds(base: &Path, id: &str) -> Has {
 
 /// The folder name that the agent's own screen files the chats of `folder` under: the folder Cursor itself made for it when there is one
 /// (a chat there says this folder as its `cwd`), else the md5 of the folder's real path, which is how the screen's names are made. The
-/// real path is where the symbolic links are followed, as `getcwd` gives it to the program that runs there.
+/// real path is where the symbolic links are followed, as `getcwd` gives it to the program that runs there. The copy asks `chat_place`, which
+/// says the `cwd` too; only the tests ask for the name alone.
+#[cfg(test)]
 pub fn chat_hash(base: &Path, folder: &Path) -> String {
     chat_place(base, folder).0
 }
