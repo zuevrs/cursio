@@ -10,7 +10,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, TestAppContext, point, px};
 
 /// A right press on the middle of the control of this name, as the mouse makes it, and the frame that has what it opened.
-fn right_press(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, name: &str) {
+pub(super) fn right_press(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, name: &str) {
     drawn(cx, handle, name);
     let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is not drawn"));
     let position = point(px(x), px(y));
@@ -30,7 +30,7 @@ fn right_press(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, name:
 }
 
 /// A workspace of two tabs, the tabs along the top or at the side, with `opens` as what a new tab is.
-fn two_tabs(
+pub(super) fn two_tabs(
     cx: &mut TestAppContext,
     layout: TabsLayout,
     opens: NewTabOpens,
@@ -49,7 +49,7 @@ fn two_tabs(
 }
 
 /// Where a line of the menu stands from the top of the window, so that the order of the lines can be read.
-fn top_of(name: &str) -> f32 {
+pub(super) fn top_of(name: &str) -> f32 {
     crate::probe::drawn_of(name).unwrap_or_else(|| panic!("{name} is not drawn; what is:\n{}", crate::probe::all())).1
 }
 
