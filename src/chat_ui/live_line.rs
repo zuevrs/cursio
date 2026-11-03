@@ -148,12 +148,46 @@ impl Standing {
 /// What the agent does now, from the items of the conversation: the call that goes on (in the words of the cards of the tabs), or `Thinking`
 /// when its last word is a thought; none for the rest, which the line says as `Working`.
 pub(super) fn doing_of(items: &[Item]) -> Option<String> {
+    call_words(items).or_else(|| matches!(items.last(), Some(Item::Thought(_))).then(|| "Thinking".to_string()))
+}
+
+/// The call that goes on, in the words of its row (`Running python3 report.py`, `Reading src/main.rs`, and the agent's own verb where its title
+/// begins with one), or in the words of the cards of the tabs where several go on at once (`Reading 2 files`); none where no call is at work.
+/// The row of the Thread, the pill over the field and this line said one call three ways, and a script that began with an assignment was
+/// `Ran rounds='/Users/...'` in one and its raw title in another (b720): they now ask the row's own words.
+pub(super) fn call_words(items: &[Item]) -> Option<String> {
     let doing = crate::activity::of_items(items, true);
-    match doing.now {
-        Some(crate::activity::Now::At { .. }) => doing.act_words(),
-        _ if matches!(items.last(), Some(Item::Thought(_))) => Some("Thinking".to_string()),
-        _ => None,
+    let Some(crate::activity::Now::At { same, .. }) = doing.now else { return None };
+    if same == 1
+        && let Some(tool) = running_call(items)
+    {
+        let (verb, said) = crate::chat_tools::words(tool, tool.state);
+        return Some(if said.is_empty() { verb } else { format!("{verb} {said}") });
     }
+    doing.act_words()
+}
+
+/// The call of this turn that is at work, the last one, not counting what a helper does under it.
+fn running_call(items: &[Item]) -> Option<&Tool> {
+    items
+        .iter()
+        .rev()
+        .take_while(|item| !matches!(item, Item::User { .. }))
+        .find_map(|item| match item {
+            Item::Tool(tool) if tool.parent.is_none() && tool.state == ToolState::Running => Some(tool),
+            _ => None,
+        })
+}
+
+/// What the pill over the field says of what the agent does: the live line's words for the call that goes on, else what the agent or the engine
+/// told (`Working.doing`: `Compacting context`, the title of what it began). A stop that is on its way is said as the engine told it, whatever
+/// call is still going.
+pub(super) fn pill_words(log: &crate::chat::ChatLog) -> Option<String> {
+    let told = log.working.as_ref()?.doing.clone();
+    if told.as_deref() == Some(crate::chat::CANCELLING) {
+        return told;
+    }
+    call_words(&log.items).or(told)
 }
 
 /// What a frame knows when the line may stand: what the agent does and for how long.

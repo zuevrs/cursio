@@ -123,7 +123,7 @@ pub fn words(tool: &Tool, state: ToolState) -> (String, String) {
         _ => title,
     };
     // What a command is is its words, which the agent may put in quotes of its own.
-    let object = if tool.kind == "execute" { object.trim_matches('`').trim() } else { object };
+    let object = if tool.kind == "execute" { crate::activity::command_words(object) } else { object };
     let object = if object.is_empty() { title } else { object };
     (if going { now } else { then }.to_string(), object.to_string())
 }
