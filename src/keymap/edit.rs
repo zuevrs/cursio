@@ -224,6 +224,7 @@ fn parents(context: &str) -> Vec<&'static str> {
     match context {
         "Terminal" | "Chat" | "Palette" => vec!["Workspace"],
         other if other == crate::chat_ui::BAR_CONTEXT => vec!["Chat", "Workspace"],
+        other if other == super::table::PEEK_CONTEXT => vec!["Workspace"],
         _ => Vec::new(),
     }
 }
@@ -239,6 +240,7 @@ fn stack_names(context: &str) -> Vec<&str> {
         "" | "Workspace" => vec!["Workspace"],
         "Terminal" | "Chat" | "Palette" => vec!["Workspace", context],
         other if other == crate::chat_ui::BAR_CONTEXT => vec!["Workspace", "Chat", other],
+        other if other == super::table::PEEK_CONTEXT => vec!["Workspace", other],
         other => other.split(" > ").collect(),
     }
 }

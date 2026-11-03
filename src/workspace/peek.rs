@@ -910,6 +910,24 @@ impl Workspace {
         cx.notify();
     }
 
+    /// ⌘L (`add-to-prompt`): the act of the button `Add to prompt` that the change has under its head, as a key and no second button (b509). The lines that are
+    /// picked out in the kit's viewer go when there are any, else the comments that were written; with neither the head has no such button and the key does
+    /// nothing, and so while a comment is being typed (the field has the keys then).
+    fn peek_add_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(peek) = self.files.card.peek.as_ref() else { return cx.propagate() };
+        if peek.writing.is_some() {
+            return cx.propagate();
+        }
+        if !self.kit_selection().is_empty() {
+            return self.kit_send_selection(window, cx);
+        }
+        let written = self.files.card.review.as_ref().filter(|review| review.root == peek.root && peek.turn.is_none()).map_or(0, |review| review.comments.len());
+        if written > 0 {
+            return self.review_send(window, cx);
+        }
+        cx.propagate();
+    }
+
     /// The change over the panes, with a button for each piece of it that
     /// hands the piece to the agent in front.
     pub(super) fn render_peek(&self, area: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -1053,6 +1071,8 @@ impl Workspace {
             .h(px(area.h))
             .occlude()
             .track_focus(&self.peek_focus)
+            .key_context(crate::keymap::table::PEEK_CONTEXT)
+            .on_action(cx.listener(|this, _: &crate::actions::AddToPrompt, window, cx| this.peek_add_key(window, cx)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.peek_key(event, window, cx)))
             .child(widgets::arrive(
                 widgets::card(theme)
@@ -1887,6 +1907,8 @@ fn marker_track(ticks: &[Tick], theme: Theme) -> gpui_kit::Div {
 mod hostile_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod more_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod add_key_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
