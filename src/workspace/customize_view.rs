@@ -115,16 +115,6 @@ impl Line {
         self
     }
 
-    fn rule(mut self) -> Line {
-        self.rule = true;
-        self
-    }
-
-    fn noted(mut self, note: impl Into<String>) -> Line {
-        self.note = Some(note.into());
-        self
-    }
-
     fn with_keys(mut self, row: &str) -> Line {
         if !row.is_empty() {
             self.keys = crate::keymap::live::hint(row).map(str::to_string);

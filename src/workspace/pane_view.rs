@@ -328,8 +328,9 @@ const TITLE_LETTERS: usize = 36;
 
 /// What the calm head keeps of the agent's last line: the first clause of it, and not more than `TITLE_LETTERS` letters, cut at a word with
 /// an ellipsis. A line that ends in a colon announces something that is not there (`Let me look at these files:`) and says nothing, so the
-/// head has none. A clause ends at a comma, a semicolon, a colon, a full stop, a question or an exclamation mark that is followed by a
-/// space, at a dash with a space on each side, and at a new line; a mark inside a word (`v1.2.3`, `src/a.rs`) ends nothing.
+/// head has none. A clause ends at a comma, a semicolon, a full stop, a question or an exclamation mark that is followed by a space, at a
+/// dash with a space on each side, and at a new line; a mark inside a word (`v1.2.3`, `src/a.rs`) ends nothing, and a colon in the middle of a
+/// line ends nothing either (`Done: updated the parser` is a title, `Done` is not).
 pub(super) fn short_title(line: &str) -> Option<String> {
     let line = line.trim();
     if line.is_empty() || line.ends_with(':') || line.ends_with('\u{ff1a}') {
@@ -341,7 +342,7 @@ pub(super) fn short_title(line: &str) -> Option<String> {
         let before = n.checked_sub(1).map(|before| chars[before].1);
         let next = chars.get(n + 1).map(|(_, next)| *next);
         let ends = match ch {
-            ',' | ';' | ':' | '.' | '!' | '?' | '\u{2014}' | '\u{2013}' => next.is_none_or(char::is_whitespace),
+            ',' | ';' | '.' | '!' | '?' | '\u{2014}' | '\u{2013}' => next.is_none_or(char::is_whitespace),
             '-' => before == Some(' ') && next == Some(' '),
             '\n' => true,
             _ => false,

@@ -260,7 +260,7 @@ fn a_hidden_sign_of_find_takes_no_room_and_a_hidden_button_that_is_not_there_tak
 /// The calm head's title: the first clause of the agent's last line and not more than 36 letters, nothing for a line that ends in a colon.
 #[test]
 fn the_title_of_a_calm_head_is_the_first_clause_cut_at_36_letters_and_never_a_line_that_ends_in_a_colon() {
-    let table: [(&str, Option<&str>); 17] = [
+    let table: [(&str, Option<&str>); 18] = [
         ("Fixed the failing test", Some("Fixed the failing test")),
         ("Fixed the failing test, then ran the suite", Some("Fixed the failing test")),
         ("Done.", Some("Done")),
@@ -271,7 +271,8 @@ fn the_title_of_a_calm_head_is_the_first_clause_cut_at_36_letters_and_never_a_li
         ("It is slow - the second pass reads the list again", Some("It is slow")),
         ("Why does it fail? Let me check.", Some("Why does it fail")),
         ("First line\nsecond line", Some("First line")),
-        ("Wait: a moment", Some("Wait")),
+        ("Wait: a moment", Some("Wait: a moment")),
+        ("Done: the checks ran, one test fails", Some("Done: the checks ran")),
         ("", None),
         ("   ", None),
         ("Renamed the module and moved its tests next to the code they cover", Some("Renamed the module and moved its\u{2026}")),
