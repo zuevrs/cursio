@@ -736,11 +736,22 @@ struct Survey {
     left_out: Vec<Vec<u8>>,
 }
 
+/// The folders of the project that are an agent's own home (`~/.claude` where the project is the home itself, b724), as paths under its top:
+/// a plan, a note or a session that the agent keeps there is not the person's work, so a snapshot does not take it and a turn's undo can
+/// never put it back or take it away.
+fn agents_own(repo: &Repo) -> Vec<PathBuf> {
+    crate::vendors::own_files::places_inside(&repo.top)
+}
+
 fn survey(repo: &Repo) -> Result<Survey> {
     let listed = repo.git().ask(&["ls-files", "-z", "--cached", "--others", "--exclude-standard"])?;
     let mut paths: Vec<&[u8]> = listed.split(|byte| *byte == 0).filter(|path| !path.is_empty()).collect();
     paths.sort_unstable();
     paths.dedup();
+    let own = agents_own(repo);
+    if !own.is_empty() {
+        paths.retain(|path| !own.iter().any(|place| Path::new(OsStr::from_bytes(path)).starts_with(place)));
+    }
     if repo.shadow && !paths.is_empty() {
         let ignored = repo.git().ask(&["ls-files", "-z", "--cached", "-i", "--exclude-standard"])?;
         if !ignored.is_empty() {
@@ -792,7 +803,10 @@ fn write_tree(repo: &Repo) -> Result<Tree> {
     }
     let mut notes = Vec::new();
     let mut left_out = Vec::new();
-    let said = if seen.left_out.is_empty() {
+    // An agent's own folder is not added either. It is not told as left out (it is not the person's and is nothing to look for), and a tracked
+    // file in it stays as the index has it, the same at the start and at the end of a turn, so that a turn never has it among its changes.
+    let own = agents_own(repo);
+    let said = if seen.left_out.is_empty() && own.is_empty() {
         git.say(&["add", "-A", "--ignore-errors"], None)?
     } else {
         // What is left out is taken out of the index too (it may be a tracked file), and kept out of what is added.
@@ -802,11 +816,18 @@ fn write_tree(repo: &Repo) -> Result<Tree> {
             names.push(0);
             left_out.push(String::from_utf8_lossy(path).into_owned());
         }
-        git.ask_with(&["update-index", "--force-remove", "-z", "--stdin"], Some(names))?;
+        if !names.is_empty() {
+            git.ask_with(&["update-index", "--force-remove", "-z", "--stdin"], Some(names))?;
+        }
         let mut specs = b".\0".to_vec();
         for path in &seen.left_out {
             specs.extend_from_slice(b":(exclude,literal)");
             specs.extend_from_slice(path);
+            specs.push(0);
+        }
+        for place in &own {
+            specs.extend_from_slice(b":(exclude,literal)");
+            specs.extend_from_slice(place.as_os_str().as_bytes());
             specs.push(0);
         }
         git.say(&["add", "-A", "--ignore-errors", "--pathspec-from-file=-", "--pathspec-file-nul"], Some(specs))?

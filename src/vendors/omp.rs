@@ -128,6 +128,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // with the header `cwd: /tmp`), and its own flag `--cwd=<dir>` is honoured (measured: `.par/ref/real_checks_2026-11-02.md`, C53 and C54, and the
     // probe of b714: HOME with `--cwd=<home>` files under the slot `-` with the home in the header). `acp/cli.rs::command_to_start` puts the flag in.
     launch_folder: super::launch_folder::LaunchFolder { leaves_home: true, flag: Some("--cwd") },
+    own_places: &[],
 };
 
 /// What the words of an omp start line mean for its power (`power`). It is at least `Safe`: `--approval-mode always-ask` is one of the three

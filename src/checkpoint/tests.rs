@@ -753,6 +753,52 @@ fn a_file_over_the_limit_is_left_out_with_a_note_and_undo_does_not_touch_it() {
     assert!(why_off(&p.dir).is_none(), "a file that is left out is not a project that is refused");
 }
 
+/// b724: a project that is the person's home has the home folders of the agents in it. A plan that Claude Code's Plan mode writes there, a session
+/// it keeps, a setting it changes, is not the person's change: no checkpoint takes it, so a turn never has it among its changes and its undo never
+/// puts it back or takes it away; the person's own files of the same turn are kept and undone as always.
+#[test]
+fn an_agents_own_folder_in_the_project_is_not_kept_and_is_never_a_change_of_the_turn() {
+    let Some(p) = Project::new("own-folder") else { return };
+    let _home = crate::procinfo::pin_home_in_test(p.dir.clone());
+    p.write("work.txt", "w\n");
+    p.write(".claude/settings.json", "{}\n");
+    p.write(".claudette/notes.txt", "n\n");
+    p.commit_all("base");
+    let start = p.snap("s", "1-start");
+    p.write("work.txt", "edited\n");
+    p.write(".claude/plans/quiet-fox.md", "# plan\n");
+    p.write(".claude/settings.json", "{\"edited\": true}\n");
+    p.write(".claudette/notes.txt", "edited\n");
+    p.write(".codex/sessions/2026/x.jsonl", "{}\n");
+    let end = p.snap("s", "1-end");
+    assert_eq!(p.changes(&start, &end), ["M .claudette/notes.txt", "M work.txt"], "the person's files of the turn, and nothing of the agents' folders");
+    let kept = p.paths_of(&end.commit);
+    assert!(!kept.iter().any(|path| path.starts_with(".claude/plans") || path.starts_with(".codex")), "the plan and the session are not in the tree: {kept:?}");
+    assert!(end.left_out.is_empty() && end.notes.is_empty(), "and they are not told as left out, they are not the person's to look for");
+    let report = undo(&p.dir, &start, &end, &[]).unwrap();
+    assert_eq!(report.restored, [".claudette/notes.txt", "work.txt"]);
+    assert_eq!(p.read("work.txt"), "w\n");
+    assert_eq!(p.read(".claude/plans/quiet-fox.md"), "# plan\n", "the plan is where the agent put it");
+    assert_eq!(p.read(".claude/settings.json"), "{\"edited\": true}\n", "and what the agent changed in its own folder is its own");
+    assert!(p.exists(".codex/sessions/2026/x.jsonl"));
+}
+
+/// The same project when it is not the home: no folder of an agent is in it, so no pathspec is added and the snapshot is what it was.
+#[test]
+fn a_project_that_is_not_the_home_has_a_dot_claude_folder_of_its_own_that_is_kept() {
+    let Some(p) = Project::new("own-folder-project") else { return };
+    let home = p.base.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let _home = crate::procinfo::pin_home_in_test(home);
+    p.write("work.txt", "w\n");
+    p.commit_all("base");
+    let start = p.snap("s", "1-start");
+    p.write(".claude/settings.json", "{}\n");
+    p.write(".claude/commands/review.md", "review\n");
+    let end = p.snap("s", "1-end");
+    assert_eq!(p.changes(&start, &end), ["A .claude/commands/review.md", "A .claude/settings.json"], "a `.claude` in the project is the person's own");
+}
+
 #[test]
 fn a_file_that_cannot_be_read_is_noted_and_the_rest_is_kept() {
     let Some(p) = Project::new("unreadable") else { return };

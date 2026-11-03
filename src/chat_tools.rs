@@ -633,6 +633,16 @@ pub fn hunks_of(tool: &Tool) -> Vec<ToolHunk> {
     hunks_from_details(fallback, source)
 }
 
+/// Whether a hunk is of a file that is the agent's own (the plan that its Plan mode writes into its home folder, `vendors::own_files`): no
+/// review, keep or undo of a turn is about it, and reverting it would delete or empty a file that the person never made. `fallback` is the
+/// words of the tool where the hunk names no file itself, and `cwd` the folder of the Thread, which a relative path is under.
+pub fn hunk_is_agents_own(cwd: &std::path::Path, fallback: Option<&str>, hunk: &ToolHunk) -> bool {
+    hunk.path.as_deref().or(fallback).is_some_and(|raw| {
+        let cleaned = raw.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
+        crate::vendors::own_files::is_agents_own(cleaned, &cwd.to_string_lossy())
+    })
+}
+
 /// Splits a slice of `Detail` lines into individual diff hunks separated by `Detail::File` or `Detail::Skip`.
 pub fn hunks_from_details(fallback_path: Option<&str>, details: &[Detail]) -> Vec<ToolHunk> {
     let mut out = Vec::new();

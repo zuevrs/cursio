@@ -25,6 +25,7 @@ pub mod extension;
 pub mod hook_words;
 pub mod own_log;
 pub mod launch_folder;
+pub mod own_files;
 #[cfg(test)]
 mod effort_look_tests;
 #[cfg(test)]
@@ -61,6 +62,8 @@ mod install_tests;
 mod sign_in_tests;
 #[cfg(test)]
 mod known_bad_tests;
+#[cfg(test)]
+mod own_files_tests;
 // A tenth card that a test build has and no other build knows of: the pin that one more agent costs one card (`one_card_tests`).
 #[cfg(test)]
 pub(crate) mod tenth;
@@ -314,6 +317,10 @@ pub struct VendorSpec {
     /// What the agent does with the folder it is started in, and the flag of its own that keeps it where the Thread says (`launch_folder::LaunchFolder`;
     /// `STAYS` where it works in the folder it was started in). omp started in the person's home folder works in `/tmp`.
     pub launch_folder: launch_folder::LaunchFolder,
+    /// The places under the person's home, besides `default_home_rel`, where the agent keeps files of its own (`own_files`: a plan it writes, a
+    /// note, a session): OpenCode's DATA folder holds its sessions and its sign-in and is not the folder of its settings. Empty where the agent
+    /// keeps all it has in its home folder.
+    pub own_places: &'static [&'static str],
 }
 
 /// How an agent takes the tool servers of a session.

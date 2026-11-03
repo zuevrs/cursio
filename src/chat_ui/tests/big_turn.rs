@@ -139,7 +139,7 @@ fn the_files_of_a_turn_of_two_thousand_are_the_ones_the_plain_search_finds() {
     let items = big_turn_items(2_000);
     let footer_at = items.len() - 1;
     let (plain, _) = plain_turn_edits(&items, footer_at);
-    let files = turn_edits(&items, footer_at);
+    let files = turn_edits(&items, footer_at, "");
     assert_eq!(files.len(), 2_000, "each file once, whatever the times it was changed");
     assert_eq!(files, plain, "the same files, in the same order, with the same lines and counts");
     // Spot checks, so that the oracle is not the only witness: the order is the order of the first change, and a file that three
@@ -150,13 +150,13 @@ fn the_files_of_a_turn_of_two_thousand_are_the_ones_the_plain_search_finds() {
     assert_eq!(three.lines.len(), 3 * 7, "all seven lines of each of the three changes");
     // What the turn before did is not of this turn, and a footer past the end of the items is the end.
     assert!(files.iter().all(|file| !file.lines.contains(&Detail::Added("not of this turn".into()))));
-    assert_eq!(turn_edits(&items, items.len() + 40), files);
-    assert_eq!(turn_edits(&items, 2).iter().map(|file| file.path.as_str()).collect::<Vec<_>>(), ["src/gen/dir_0/file_0.rs"], "the turn before is its own");
+    assert_eq!(turn_edits(&items, items.len() + 40, ""), files);
+    assert_eq!(turn_edits(&items, 2, "").iter().map(|file| file.path.as_str()).collect::<Vec<_>>(), ["src/gen/dir_0/file_0.rs"], "the turn before is its own");
     // A message that waits in the queue does not begin a turn: the files before it are still of the turn.
     let mut queued = items.clone();
     queued.insert(10, Item::User { text: "and then".into(), queued: true, files: Vec::new() });
-    assert_eq!(turn_edits(&queued, queued.len() - 1), plain_turn_edits(&queued, queued.len() - 1).0);
-    assert_eq!(turn_edits(&queued, queued.len() - 1).len(), 2_000);
+    assert_eq!(turn_edits(&queued, queued.len() - 1, ""), plain_turn_edits(&queued, queued.len() - 1).0);
+    assert_eq!(turn_edits(&queued, queued.len() - 1, "").len(), 2_000);
 }
 
 #[test]
@@ -166,7 +166,7 @@ fn the_files_of_a_turn_are_found_with_one_look_each_however_many_there_are() {
         let items = big_turn_items(files);
         let told = paths_told(&items);
         cards::FILES_LOOKED_AT.with(|looks| looks.set(0));
-        let edited = turn_edits(&items, items.len() - 1);
+        let edited = turn_edits(&items, items.len() - 1, "");
         let looked = cards::FILES_LOOKED_AT.with(|looks| looks.get());
         let (_, plain_looked) = plain_turn_edits(&items, items.len() - 1);
         assert_eq!(edited.len(), files);

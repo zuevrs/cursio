@@ -1,0 +1,272 @@
+//! Which files are an agent's OWN, as against the person's work: the plan that Claude Code's Plan mode writes to `~/.claude/plans/NAME.md`,
+//! a note, a setting, a session, anything in the folder that a card names as its agent's home (`default_home_rel`, and the other places of
+//! `own_places`). Such a file is not a change that the person asked to review, keep or undo, and Cursio counted it as one (b724: a Plan mode
+//! turn ended with `1 File Changed +12` and an `Undo all` that would have deleted the plan).
+//!
+//! ONE function answers, `is_agents_own`, and every place that counts "the files that this turn changed" asks it: the card at the end of a turn,
+//! the fold line, the chip over the field, the undo of a turn, the checkpoint. The cards say where the places are; nothing here knows an agent
+//! by its name. A `.claude/` folder INSIDE the person's project is the person's own (its `settings.json`, its commands) and counts: only a path
+//! inside a place under the home folder, or where the environment moved it (`CLAUDE_CONFIG_DIR`), is the agent's.
+//!
+//! What is decided from the words of the path alone, with no look at the disk: `~`, `.` and `..`, a trailing slash, a relative path (it is
+//! under the Thread's folder, and a folder that is the home itself makes `.claude/plans/x.md` the agent's), and on macOS a difference in case.
+//! What needs the disk and is looked at only when the words say no: a link on the way that leads into a place, and a place that is itself a link.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::ffi::{OsStr, OsString};
+use std::path::{Component, Path, PathBuf};
+
+/// How many verdicts a thread keeps before it forgets them all: the card asks again at every frame it is in sight, and a turn of two thousand
+/// files must not look at the disk two thousand times for each frame.
+const MEMO_LIMIT: usize = 8192;
+
+/// The places under `home` where agents keep their own files, as every card says: its home folder and the other places it names.
+pub fn places_under(home: &Path) -> Vec<PathBuf> {
+    let mut places = Vec::new();
+    for id in super::all() {
+        let card = id.spec();
+        places.push(card.default_home_in(home));
+        places.extend(card.own_places.iter().map(|rel| home.join(rel)));
+    }
+    places
+}
+
+/// The same for this process: also the folder of each card as the environment moves it (`current_home`), and the folder of the accounts, whose
+/// profiles are the homes of an agent that runs under a profile of its own.
+fn places_now(home: &Path) -> Vec<PathBuf> {
+    let mut places = places_under(home);
+    places.extend(super::all().iter().map(|id| id.spec().current_home()));
+    places.push(crate::accounts::accounts_dir());
+    places
+}
+
+/// Keeps what can be a place: an absolute path that is not a root, and is neither the person's home (by any of its names) nor a folder that holds
+/// it. A variable that says `/` or the home itself, or a link from the agent's folder to the home, must not make every file of the person's
+/// the agent's.
+fn sane(mut places: Vec<PathBuf>, homes: &[PathBuf]) -> Vec<PathBuf> {
+    places.retain(|place| place.is_absolute() && place.parent().is_some() && !homes.iter().any(|home| inside(home, place)));
+    places.sort();
+    places.dedup();
+    places
+}
+
+/// The places, as they are named and where they lead when their own links are followed (`~/.claude` that is a link into a folder of dotfiles).
+pub(crate) struct Places {
+    named: Vec<PathBuf>,
+    followed: Vec<PathBuf>,
+}
+
+impl Places {
+    pub(crate) fn new(places: Vec<PathBuf>, home: &Path) -> Places {
+        let homes: Vec<PathBuf> = std::iter::once(home.to_path_buf()).chain(followed(home)).collect();
+        let named = sane(places, &homes);
+        let led_to = sane(named.iter().filter_map(|place| followed(place)).collect(), &homes);
+        let followed = led_to.into_iter().filter(|real| !named.contains(real)).collect();
+        Places { named, followed }
+    }
+
+    /// Whether `full` (clean and absolute) is in one of them. A place that holds the `project` too is none: a Thread whose own folder is in the
+    /// home of an agent (the person works on his `~/.claude/skills`) works on what is there, and the files there are his.
+    fn hold(&self, full: &Path, project: Option<&Path>) -> bool {
+        self.named.iter().chain(&self.followed).any(|place| inside(full, place) && !project.is_some_and(|folder| inside(folder, place)))
+    }
+
+    /// The places that lie inside `top`, as paths under it: what a checkpoint of the project at `top` leaves out.
+    fn under(&self, top: &Path) -> Vec<PathBuf> {
+        let depth = top.components().count();
+        let mut found: Vec<PathBuf> = self
+            .named
+            .iter()
+            .chain(&self.followed)
+            .filter(|place| place.components().count() > depth && inside(place, top))
+            .map(|place| place.components().skip(depth).collect())
+            .collect();
+        found.sort();
+        found.dedup();
+        found
+    }
+}
+
+/// What the disk has said so far about the folders that paths are in: where each leads when its links are followed.
+#[derive(Default)]
+pub(crate) struct Disk {
+    folders: HashMap<PathBuf, Option<PathBuf>>,
+}
+
+impl Disk {
+    /// Where a folder leads when the links on its way are followed, asked once.
+    fn real_folder(&mut self, folder: &Path) -> Option<PathBuf> {
+        match self.folders.get(folder) {
+            Some(known) => known.clone(),
+            None => {
+                let real = followed(folder);
+                self.folders.insert(folder.to_path_buf(), real.clone());
+                real
+            }
+        }
+    }
+
+    /// Where `path` leads when the links on its way are followed, and when the file is itself a link, where that leads. The folder is asked once
+    /// for all the files in it; the file is one look.
+    fn follow(&mut self, path: &Path) -> Option<PathBuf> {
+        let name = path.file_name()?;
+        let leaf = self.real_folder(path.parent()?)?.join(name);
+        match std::fs::symlink_metadata(&leaf) {
+            Ok(meta) if meta.file_type().is_symlink() => Some(followed_link(&leaf)),
+            _ => Some(leaf),
+        }
+    }
+}
+
+/// Whether `path`, as an agent said it, is one of the agent's own files. `cwd` is the folder of the Thread, which a relative path is under (empty
+/// where it is not known: then a relative path is nobody's but the person's). Asked on the window's thread at every frame that a card is
+/// drawn, so each answer is kept (`Memo`).
+pub fn is_agents_own(path: &str, cwd: &str) -> bool {
+    let Some(home) = crate::procinfo::home() else { return false };
+    MEMO.with(|memo| memo.borrow_mut().verdict(&home, path, cwd))
+}
+
+std::thread_local! {
+    static MEMO: RefCell<Memo> = RefCell::new(Memo::default());
+}
+
+/// What this thread has been asked and the answers, for the home that it was asked under: the places are read once (they read the cards, the
+/// environment and the accounts) and a path is looked at once. A thread that is given another home starts again, and so does one that has
+/// answered a great many.
+#[derive(Default)]
+struct Memo {
+    home: PathBuf,
+    places: Option<Places>,
+    disk: Disk,
+    said: HashMap<String, HashMap<String, bool>>,
+    count: usize,
+}
+
+impl Memo {
+    /// Starts again when the home is not the one that was asked under, or when it has answered a great many.
+    fn ready(&mut self, home: &Path) {
+        if self.places.is_none() || self.home != home || self.count >= MEMO_LIMIT {
+            *self = Memo { home: home.to_path_buf(), places: Some(Places::new(places_now(home), home)), ..Memo::default() };
+        }
+    }
+
+    fn verdict(&mut self, home: &Path, path: &str, cwd: &str) -> bool {
+        self.ready(home);
+        if let Some(known) = self.said.get(cwd).and_then(|paths| paths.get(path)) {
+            return *known;
+        }
+        let verdict = match self.places.as_ref() {
+            Some(places) => owns_in(path, cwd, home, places, &mut self.disk),
+            None => false,
+        };
+        self.said.entry(cwd.to_string()).or_default().insert(path.to_string(), verdict);
+        self.count += 1;
+        verdict
+    }
+}
+
+/// The answer for these places and this home, the words first and then the disk.
+pub(crate) fn owns_in(path: &str, cwd: &str, home: &Path, places: &Places, disk: &mut Disk) -> bool {
+    let Some(full) = resolve(path, cwd, home) else { return false };
+    let project = resolve(cwd, "", home);
+    if places.hold(&full, project.as_deref()) {
+        return true;
+    }
+    let Some(real) = disk.follow(&full).filter(|real| *real != full) else { return false };
+    let project = project.and_then(|folder| disk.real_folder(&folder));
+    places.hold(&real, project.as_deref())
+}
+
+/// The places of agents that lie inside `top`, the working tree of a project, as paths under it (`.claude` where the project is the home itself):
+/// what a checkpoint of the project must leave out, since a file in them is not the person's to take back.
+pub fn places_inside(top: &Path) -> Vec<PathBuf> {
+    let Some(home) = crate::procinfo::home() else { return Vec::new() };
+    MEMO.with(|memo| {
+        let mut memo = memo.borrow_mut();
+        memo.ready(&home);
+        memo.places.as_ref().map(|places| places.under(top)).unwrap_or_default()
+    })
+}
+
+/// The path as a clean absolute one by its words alone: `~` and `~/x` are the person's home and what is in it, a relative path is under `cwd`
+/// (which may begin with `~` too, and gives nothing where it is itself relative), `.` is gone, `..` takes away the folder before it, and a slash
+/// at the end means nothing.
+fn resolve(path: &str, cwd: &str, home: &Path) -> Option<PathBuf> {
+    let path = path.trim();
+    if path.is_empty() || path.contains('\0') {
+        return None;
+    }
+    let expand = |text: &str| -> PathBuf {
+        match text {
+            "~" => home.to_path_buf(),
+            _ => match text.strip_prefix("~/") {
+                Some(rest) => home.join(rest),
+                None => PathBuf::from(text),
+            },
+        }
+    };
+    let mut full = expand(path);
+    if full.is_relative() {
+        let base = expand(cwd.trim());
+        if !base.is_absolute() {
+            return None;
+        }
+        full = base.join(full);
+    }
+    Some(clean(&full))
+}
+
+/// The path without `.` and `..` and without a slash at the end; a `..` above the root stays at the root.
+fn clean(path: &Path) -> PathBuf {
+    let mut clean = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                clean.pop();
+            }
+            other => clean.push(other.as_os_str()),
+        }
+    }
+    clean
+}
+
+/// Whether `path` is `place` or is in it, whole folders at a time (`~/.claude-notes` is not in `~/.claude`). macOS tells `.Claude` from `.claude`
+/// by nothing, and so do we there.
+fn inside(path: &Path, place: &Path) -> bool {
+    let mut path = path.components();
+    place.components().all(|part| path.next().is_some_and(|mine| same_part(mine.as_os_str(), part.as_os_str())))
+}
+
+fn same_part(a: &OsStr, b: &OsStr) -> bool {
+    a == b || (cfg!(target_os = "macos") && a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase())
+}
+
+/// Where `path` leads when the links on its way are followed: the longest part of it that is on the disk is made canonical, and what is not
+/// there yet (a plan that is about to be written) is put back after it.
+fn followed(path: &Path) -> Option<PathBuf> {
+    let mut head = path.to_path_buf();
+    let mut rest: Vec<OsString> = Vec::new();
+    loop {
+        if let Ok(real) = std::fs::canonicalize(&head) {
+            return Some(rest.iter().rev().fold(real, |whole, part| whole.join(part)));
+        }
+        rest.push(head.file_name()?.to_os_string());
+        if !head.pop() {
+            return None;
+        }
+    }
+}
+
+/// Where a file that is a link leads: to the file it names when that is there, and by what the link says when it is not yet (a link to a plan
+/// that is about to be written leads where the plan will be). A link of a link that leads nowhere is left at the first.
+fn followed_link(link: &Path) -> PathBuf {
+    if let Ok(real) = std::fs::canonicalize(link) {
+        return real;
+    }
+    let Ok(target) = std::fs::read_link(link) else { return link.to_path_buf() };
+    let target = if target.is_absolute() { target } else { link.parent().map_or(target.clone(), |folder| folder.join(&target)) };
+    let target = clean(&target);
+    followed(&target).unwrap_or(target)
+}
