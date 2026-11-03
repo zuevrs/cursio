@@ -241,12 +241,17 @@ fn a_card_that_is_open_when_its_chip_is_folded_behind_the_chip_that_says_how_man
             let held_wide: Vec<String> = names_with(&wide, if chip == QUEUE { "chat-queued-" } else { "chat-subagent" });
             assert!(!held_wide.is_empty(), "the card of {chip} holds lines: {:?}", names_with(&wide, "chat-"));
 
-            // The frame of the resize itself: the window is told its size and draws once.
+            // The frames of the resize: the window is told its size and draws; the row learns the width a frame late, and the card does not shut in any of them.
             window.resize(gpui_kit::size(px(360.0), px(900.0)));
             window.bounds_changed(cx);
+            for frame in 0..3 {
+                view.update(cx, |_, cx| cx.notify());
+                window.render_frame(cx);
+                assert_eq!(view.read(cx).foot_open(), Some(chip), "the card of {chip} is open in frame {frame} of the resize");
+            }
             let first = one_frame(window, cx, &view);
             assert!(first.contains_key(MORE) && !first.contains_key(chip), "{chip} is behind `+N` at 360: {:?}", names_with(&first, "chat-foot"));
-            assert_eq!(view.read(cx).foot_open(), Some(chip), "the card of {chip} is open in the frame of the resize");
+            assert_eq!(view.read(cx).foot_open(), Some(chip), "the card of {chip} is open once its chip is behind `+N`");
             for _ in 0..10 {
                 view.update(cx, |_, cx| cx.notify());
                 window.render_frame(cx);
