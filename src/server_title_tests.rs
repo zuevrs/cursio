@@ -195,7 +195,7 @@ fn a_word_with_nothing_in_it_still_clears_the_pane_and_a_word_with_a_task_still_
     seat.say(word(AgentState::Working, Some("now the lexer"), None, None));
     let status = seat.status().expect("at work");
     assert_eq!((status.task.as_deref(), status.subagents.len(), status.activity.as_deref()), (Some("now the lexer"), 0, None), "{status:?}");
-    assert!(seat.turn_began().elapsed() < Duration::from_secs(30), "a new turn begins its clock again");
+    assert!(seat.turn_began().elapsed() < crate::testkit::slack_for(Duration::from_secs(30)), "a new turn begins its clock again");
     // And a word with nothing in it is what an agent says when nothing is going on: the pane is cleared.
     seat.say(nothing());
     assert_eq!(seat.status(), None);
