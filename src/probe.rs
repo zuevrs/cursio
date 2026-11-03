@@ -388,6 +388,63 @@ pub fn all() -> String {
     })
 }
 
+/// The flags of the PROCESS that a window test may turn and that the tests after it would find (b667). `widgets::ASKED_FOR_LESS` is one flag for the whole test process: a test that
+/// turns it and does not put it back leaves motion off for every window test that runs after it in the same process and asks for nothing (r155: build124's `sidebar_hide_tests` left it, and
+/// six tests of two other files failed, only in the order that one process gave them).
+///
+/// Only a flag that IS the process's is read here. `notify::pretend_active` is a thread's own in a test (`pretend_active_is_isolated_per_test_thread`: the flag was a global once and
+/// leaked), so it cannot reach another test, and forty tests of five files end with it set and harm nothing: reading it would turn them red for a leak that cannot happen. A new flag
+/// that is global (a `static` that a window test can turn) is one more field of `ProcessFlags` and one more arm of `Flag`.
+///
+/// The variables of the environment are NOT read here either: a test that does not take the window lock sets `HOME` for a while (`chat_ui::tests::suggested_files`), and a change that is
+/// seen when a window test ends is as likely to be its neighbour's as its own. `flag_rules` reads the sources for those.
+#[cfg(all(test, feature = "offscreen"))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct ProcessFlags {
+    asked_for_less: bool,
+}
+
+/// One flag of the process that a test left turned.
+#[cfg(all(test, feature = "offscreen"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Flag {
+    AskedForLess,
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+impl Flag {
+    /// What the failure says of it: the flag, and the call that gives it back.
+    fn words(self) -> &'static str {
+        match self {
+            Flag::AskedForLess => "`widgets::ASKED_FOR_LESS` (motion asked away; give it back with `widgets::forget_the_ask_for_less_in_test()`)",
+        }
+    }
+
+    /// Puts the flag where a process starts it, so that the tests after the one that left it do not find it turned.
+    fn put_back(self) {
+        match self {
+            Flag::AskedForLess => crate::widgets::forget_the_ask_for_less_in_test(),
+        }
+    }
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+impl ProcessFlags {
+    fn read() -> ProcessFlags {
+        ProcessFlags { asked_for_less: crate::widgets::asked_for_less_in_test() }
+    }
+
+    /// The flags that are turned now and were not when `found` was read: what a test that found the process one way and leaves it another has to give back. A flag
+    /// that was found turned is not its doing (an earlier test that never held the lock turned it), and a flag it turned and turned off again is no leak.
+    fn turned_since(self, found: ProcessFlags) -> Vec<Flag> {
+        let mut turned = Vec::new();
+        if self.asked_for_less && !found.asked_for_less {
+            turned.push(Flag::AskedForLess);
+        }
+        turned
+    }
+}
+
 /// The controls of a window are known to one registry (`SEEN`): one window test at a time opens a window.
 #[cfg(all(test, feature = "offscreen"))]
 pub struct WindowGuard {
@@ -395,6 +452,8 @@ pub struct WindowGuard {
     _file: Option<std::fs::File>,
     /// When the lock was taken: how long it was kept is what a window test costs the gate (see `Drop`).
     taken: std::time::Instant,
+    /// The process's flags as the test found them when it took the lock: a test leaves them so (see `Drop`).
+    found: ProcessFlags,
 }
 
 /// What the gate reads as the cost of a window test (fix161 t1, b573). The gate deals its shards by what each test costs, and a window test costs the time it keeps this lock, because the window
@@ -402,11 +461,34 @@ pub struct WindowGuard {
 /// walk of `fuzz_found_tests` did) is charged only its last piece, and the quick test that waited behind it the rest (10 s on a test that takes 0.1 s). So when `CURSIO_LOCK_TIMES` names a file (the
 /// gate gives each shard one of its own), every hold is added to it as a line `TEST<TAB>SECONDS`, TEST being the name of the thread, which libtest gives the name of the test. Nothing is written when the
 /// variable is not set, which is every run but the gate's.
+///
+/// It is also where a test that leaves a flag of the process turned is told (b667, `ProcessFlags`, proved by `leak_tests`): the lock is let go once for each window test, at its end.
 #[cfg(all(test, feature = "offscreen"))]
 impl Drop for WindowGuard {
     fn drop(&mut self) {
         if let Some(path) = std::env::var_os("CURSIO_LOCK_TIMES") {
             note_hold(std::path::Path::new(&path), std::thread::current().name(), self.taken.elapsed());
+        }
+        let left = ProcessFlags::read().turned_since(self.found);
+        if left.is_empty() {
+            return;
+        }
+        // b667: a test that lets go of the lock with a flag of the process turned is the one that fails, by name, and the flag is put back so that the tests after it are not its victims. A test that
+        // fails by itself and leaves one is told on the side, since a panic while one is in flight ends the whole process.
+        for flag in &left {
+            flag.put_back();
+        }
+        let who = std::thread::current().name().unwrap_or("a window test").to_owned();
+        let turned: Vec<&str> = left.iter().map(|flag| flag.words()).collect();
+        let words = format!(
+            "{who} left the process's flags turned when it let go of the window lock: {}. They were put back, so that the tests after it find a process as it starts, but a test gives back what it \
+             turned before its window goes, well or not (a guard whose `Drop` does it, as `workspace::sidebar_hide_tests::Held`)",
+            turned.join("; ")
+        );
+        if std::thread::panicking() {
+            eprintln!("{words}");
+        } else {
+            panic!("{words}");
         }
     }
 }
@@ -437,7 +519,7 @@ pub fn lock_window() -> WindowGuard {
     }
     let mutex = WINDOW_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     forget();
-    WindowGuard { _mutex: mutex, _file: file, taken: std::time::Instant::now() }
+    WindowGuard { _mutex: mutex, _file: file, taken: std::time::Instant::now(), found: ProcessFlags::read() }
 }
 
 #[cfg(all(test, feature = "offscreen"))]
@@ -495,3 +577,8 @@ mod tests {
     }
 }
 
+#[cfg(all(test, feature = "offscreen"))]
+mod leak_tests;
+
+#[cfg(test)]
+mod flag_rules;

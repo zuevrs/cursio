@@ -355,6 +355,13 @@ pub fn forget_the_ask_for_less_in_test() {
     ASKED_FOR_LESS.store(false, Ordering::Relaxed);
 }
 
+/// Whether the process's flag for "the system was asked for less motion" is turned. `probe::lock_window` reads it when a window test takes the lock
+/// and again when the test lets it go, so that the test that LEAVES the flag turned is the one that fails (b667); a test reads it to say what it found.
+#[cfg(test)]
+pub fn asked_for_less_in_test() -> bool {
+    ASKED_FOR_LESS.load(Ordering::Relaxed)
+}
+
 fn virtual_ns() -> u64 {
     #[cfg(not(test))]
     {
