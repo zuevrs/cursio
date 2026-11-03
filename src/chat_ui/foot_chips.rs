@@ -162,6 +162,7 @@ impl ChatView {
         }
         if row.is_empty() {
             forget_named("chat-foot-");
+            acts.forget_unplaced();
             return Foot { row: None, pill };
         }
         let chips: Vec<AnyElement> = row.chips.iter().map(|chip| self.chip_element(chip, open == Some(Slot::Chip(chip.kind)), &mut acts, cx)).collect();
@@ -178,6 +179,8 @@ impl ChatView {
             // The three that say how the folder stands have no card of their own: their press is what their pill did.
             Some(Slot::Chip(_)) | None => None,
         };
+        // A piece that the row did not take, and the card of `+N` did not either, was not drawn: the names inside it are not to be believed (b708).
+        acts.forget_unplaced();
         let card = body.map(|parts| self.card_shell(parts, list, cx));
         let at = self.pills.foot.row_at.clone();
         let height = if pill.is_some() { CHIP } else { PILL };

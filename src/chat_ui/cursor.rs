@@ -1031,6 +1031,26 @@ pub(super) struct Acts {
     pub ports: Option<(String, AnyElement)>,
 }
 
+impl Acts {
+    /// What the row did not take (a piece folded behind `+N` while the card of `+N` is shut, or no row at all) was not drawn in this frame, so the names
+    /// INSIDE it are the ones of an earlier frame, and a script's `ctl` on one presses where the piece stood then. The row forgets the name of each chip
+    /// itself (`chat-foot-chip-`) every frame, but the names that the pieces carry are their own: the chip of the branch that stood 124 points wide in the
+    /// frame before the line `Not pushed yet · Push` folded it behind a `+1` of 37 kept its box, and `ctl chat-above-branch` clicked the empty place
+    /// beside the `+1` (b708: `branch_view_gui.sh` red from r163). A name is a promise that the thing is there to be pressed.
+    pub(super) fn forget_unplaced(&self) {
+        if self.changes.is_some() {
+            forget_named("chat-above-commit");
+            forget_named("chat-git-");
+        }
+        if self.branch.is_some() {
+            forget_named("chat-above-branch");
+        }
+        if self.ports.is_some() {
+            forget_named("chat-above-localhost");
+        }
+    }
+}
+
 impl Pills {
     /// The changes to offer to commit: none where there are none, or where they are those that a commit was asked for.
     pub(super) fn due(&mut self, items: &[Item]) -> Option<(usize, usize, usize)> {
@@ -1584,8 +1604,8 @@ impl ChatView {
             forget_named("chat-above-commit");
         }
         if git.bar.is_none() {
-            forget_named("chat-git-bar");
-            forget_named("chat-git-commit");
+            // The whole family: the bar, and the button of each step (`chat-git-commit`, `-push`, `-pr`).
+            forget_named("chat-git-");
         }
         let branch = if git.bar.as_ref().is_some_and(|bar| bar.step == GitStep::CreatePullRequest) {
             forget_named("chat-above-branch");
