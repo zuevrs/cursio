@@ -134,7 +134,7 @@ fn the_caps_cut_the_oldest_rows_and_the_thread_says_so_once_at_its_top() {
     // Within the caps nothing is cut and no note is made; a second cut does not pile a second note.
     assert_eq!(kept.capped_to(10, usize::MAX), kept);
     assert_eq!(by_rows.capped_to(4, usize::MAX).rows.len(), 5, "a note that is there is not made again");
-    assert!(MOST_ROWS >= 1_000 && MOST_BYTES >= 1024 * 1024, "the caps are several days of one Thread, not a handful of rows");
+    const { assert!(MOST_ROWS >= 1_000 && MOST_BYTES >= 1024 * 1024, "the caps are several days of one Thread, not a handful of rows") };
 }
 
 #[test]

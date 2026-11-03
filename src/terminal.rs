@@ -793,7 +793,7 @@ impl Terminal {
         );
         let said_pointer = matches!(&event, chat::Event::User { text, queued: false, .. } if crate::handoff::split_pointer(text).is_some());
         if self.chat.is_none() {
-            let log = self.across.into_log(self.pending_seam.take());
+            let log = self.across.to_log(self.pending_seam.take());
             self.chat = Some(log);
         }
         if let Some(log) = self.chat.as_mut() {
