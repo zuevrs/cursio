@@ -192,6 +192,8 @@ pub use git_bar::{GitAsk, GitFacts, GitStep, GitView, PullRequest, plan as git_p
 // The chip of a link to an issue or a pull request of the project's own GitHub remote (`g5`, `build95_git_where_the_thread_is`): the window reads what
 // GitHub says of the links that a Thread holds (`ChatEvent::IssueRefs`), and what it said is kept for the Markdown of the answers (`issue_chip::extensions`).
 pub(crate) mod issue_chip;
+// The plain words `owner/repo#12` of a message, written as the link a chip is made from once GitHub has answered for them (`plain_refs`).
+mod plain_refs;
 // Where a paragraph that is longer than a row is cut into rows, so that the words, a span of code or a link and a cluster of letters stay whole
 // (`b476`).
 mod piece_cut;

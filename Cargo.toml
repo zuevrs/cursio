@@ -29,6 +29,11 @@ icu_normalizer = { version = "2.3", default-features = false, features = ["compi
 gpui-kit = { version = "0.7", optional = true }
 futures = { version = "0.3", optional = true }
 log = { version = "0.4", optional = true }
+# The very parser that the kit's text view reads Markdown with (one version, the one the kit locks, in the window's build already):
+# `chat_ui::plain_refs` asks it which words of an answer are plain text, as the kit sees them, before a reference such as `owner/repo#12`
+# there becomes a link and so a chip, and the tests of `chat_ui::table_rows` read a table through it as the window does. A newer one here
+# would be a second parser that reads the same words differently, and those tests would need to be read again.
+markdown = { version = "=1.0.0", optional = true }
 # The files of a project, as `git` would list them: what its `.gitignore` leaves out is left out.
 # A computer with no window needs it too: it tells the files of its projects to a window on another.
 ignore = "0.4"
@@ -40,11 +45,6 @@ image = { version = "0.25", default-features = false, features = ["png"], option
 # `dsh` keeps its sessions as concatenated zstd frames (`session.v3.jsonl.zstd`).
 ruzstd = "0.9.1"
 
-[dev-dependencies]
-# Only for the tests of `chat_ui::table_rows`: the very parser that the kit's text view reads Markdown with (one version, the one the
-# kit locks), so that a table is kept or dropped by it there as it is in the window. A newer one would need those tests read again.
-markdown = "=1.0.0"
-
 [features]
 default = ["gui"]
 # The window. Without it the program is only the session server, for a window
@@ -54,6 +54,7 @@ gui = [
     "dep:gpui-kit",
     "dep:futures",
     "dep:log",
+    "dep:markdown",
     "dep:notify",
     "dep:block2",
     "dep:objc2",

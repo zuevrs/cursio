@@ -192,6 +192,42 @@ fn a_pull_request_is_a_chip_too_and_a_link_that_github_does_not_answer_stays_a_l
 }
 
 #[gpui_kit::test]
+fn the_plain_words_of_the_projects_own_issue_are_a_chip_and_the_same_words_in_code_or_of_a_stranger_are_not(cx: &mut TestAppContext) {
+    let (gh, repo) = (ItemGh::new("t4-plain"), on_github("t4-plain", "https://github.com/chips-x/widgets.git"));
+    gh.knows("issues", 21, r#"{"number":21,"title":"Plain words","state":"OPEN","url":"https://github.com/chips-x/widgets/issues/21","labels":[],"body":""}"#);
+    let scene = scene(cx, (1280.0, 800.0), &repo, &[PANE], true);
+    let (told, _listening) = listen(cx, &scene);
+    tell(cx, &scene, &said("Fixed chips-x/widgets#21 and not stranger/other#5; `chips-x/widgets#22` is code.\n"));
+    let own = Ref { owner: "chips-x".into(), repo: "widgets".into(), number: 21, pull: false };
+    chip_comes(cx, &scene, &own, &gh, &told);
+    let stranger = Ref { owner: "stranger".into(), repo: "other".into(), number: 5, pull: false };
+    assert_eq!(*told.borrow(), [vec![own.clone(), stranger]], "the Thread told the window of the two plain references, once; the one in code is no reference");
+    let calls = item_reads(&gh);
+    assert_eq!(calls.len(), 1, "one read, for the one of the project; none for the stranger's and none for the one in code: {calls:?}");
+    assert!(calls[0].starts_with("issue view https://github.com/chips-x/widgets/issues/21 --json "), "{calls:?}");
+    let chips = spots(cx, scene.handle, "chat-issue-chip");
+    assert!(!chips.contains_key("chat-issue-chip-5") && !chips.contains_key("chat-issue-chip-22"), "words of another repository and words in code stay words: {:?}", chips.keys());
+    let _ = fs::remove_dir_all(&repo);
+}
+
+#[gpui_kit::test]
+fn the_plain_words_of_a_pull_request_are_a_chip_too_when_there_is_no_issue_of_that_number(cx: &mut TestAppContext) {
+    let (gh, repo) = (ItemGh::new("t4-plain-pull"), on_github("t4-plain-pull", "https://github.com/chips-y/widgets.git"));
+    gh.knows("pull", 41, r#"{"number":41,"title":"Add the parser","state":"MERGED","url":"https://github.com/chips-y/widgets/pull/41","labels":[],"body":""}"#);
+    let scene = scene(cx, (1280.0, 800.0), &repo, &[PANE], true);
+    let (told, _listening) = listen(cx, &scene);
+    tell(cx, &scene, &said("Merged in chips-y/widgets#41.\n"));
+    let merged = Ref { owner: "chips-y".into(), repo: "widgets".into(), number: 41, pull: false };
+    chip_comes(cx, &scene, &merged, &gh, &told);
+    let known = issue_chip::known(&merged).expect("what GitHub said is kept");
+    assert_eq!((known.pull, known.standing), (true, Standing::Merged), "the answer says that it is a pull request");
+    let calls = item_reads(&gh);
+    assert_eq!(calls.len(), 2, "the issue first, and the pull request when GitHub has no issue of that number: {calls:?}");
+    assert!(calls[0].starts_with("issue view ") && calls[1].starts_with("pr view https://github.com/chips-y/widgets/pull/41 "), "{calls:?}");
+    let _ = fs::remove_dir_all(&repo);
+}
+
+#[gpui_kit::test]
 fn a_folder_with_no_github_remote_asks_nothing_and_a_link_is_a_link(cx: &mut TestAppContext) {
     let (gh, repo) = (ItemGh::new("g5-none"), dirty("g5-none"));
     gh.knows("issues", 3, r#"{"number":3,"title":"T","state":"OPEN","url":"https://github.com/chips-n/widgets/issues/3","labels":[],"body":""}"#);
