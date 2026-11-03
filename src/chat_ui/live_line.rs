@@ -32,6 +32,10 @@ const TIME_FROM: u64 = 10;
 /// The seconds that an agent at work may say and do nothing before the line says so (`quiet_words`). A provider that refuses the requests
 /// leaves the agent alive and silent (its heartbeat goes on), and for the person the Thread then looks like any other long think.
 pub(super) const QUIET_FROM: u64 = 60;
+/// The seconds that an agent whose last word is a thought that says it waits for the person may tell nothing more before the line says that it
+/// may be waiting for an answer (`waits_words`). The real wire of Codex tells such a thought and then nothing for about a minute, and a person who
+/// reads the line for the first time should not have to wait for the minute of `QUIET_FROM`.
+pub(super) const WAITS_FROM: u64 = 20;
 /// What the line says of an agent that has no call that goes on and says nothing.
 const WORKING: &str = "Working";
 /// How long a turn must be at work before the line comes, and how long what the agent does must stand before the line takes its words: a
@@ -58,6 +62,9 @@ pub(super) struct LiveLine {
     pub stop: bool,
     /// That the agent has said and done nothing for a minute, in plain words (`quiet_words`). It counts as the time does, so it is never held.
     pub quiet: Option<String>,
+    /// That the agent's last word says that it waits for the person and it has told nothing since (`waits_words`). It counts as the time does, so it
+    /// is never held.
+    pub waits: Option<String>,
 }
 
 /// What the line says of an agent that has been at work and has told nothing for `quiet_secs`: none before `QUIET_FROM`. `agent` is the name
@@ -65,6 +72,34 @@ pub(super) struct LiveLine {
 pub(super) fn quiet_words(agent: &str, quiet_secs: u64) -> Option<String> {
     let agent = if agent.trim().is_empty() { "the agent" } else { agent.trim() };
     (quiet_secs >= QUIET_FROM).then(|| format!("no word from {agent} for {}", crate::elapsed::took_secs(quiet_secs)))
+}
+
+/// What the line says of an agent whose last word is a thought that says it waits for the person (`Facts::waits`). The question that it asked in
+/// its own words never reached the Thread (Codex's adapter sends none), and what the field does while the turn is at work is that a message waits
+/// under it until the turn ends, which it does not: it is the Stop that ends the turn, and after it the words go as a new message (the engine's
+/// test `acp::tests::codex_waits` pins both). So the line says Stop first, and does not say that the words go as they are written. `agent` is
+/// the name of its card (`Codex`), and `The agent` where it has none.
+pub(super) fn waits_words(agent: &str) -> String {
+    let agent = if agent.trim().is_empty() { "The agent" } else { agent.trim() };
+    format!("{agent} may be waiting for your answer: press Stop, then write it in the field")
+}
+
+/// The title of the last paragraph of a thought that is only a bold phrase (`**Waiting for your response**`): an agent that tells its reasoning in
+/// summaries heads each of them so. A paragraph that is not a title (the words under one) is passed over, and none where there is no title.
+pub(super) fn last_title(thought: &str) -> Option<&str> {
+    thought.lines().rev().map(str::trim).find_map(|line| {
+        let inner = line.strip_prefix("**")?.strip_suffix("**")?;
+        (!inner.trim().is_empty() && !inner.contains("**")).then_some(inner.trim())
+    })
+}
+
+/// Whether the agent's last word is a thought whose last title says that it waits for the person, in the words that its card has for that
+/// (`VendorAcpQuirks::waits_for_person`): a thought that is followed by anything else, a word, a call or a question, is not the last word.
+pub(super) fn waits_in(items: &[Item], words: &[&str]) -> bool {
+    let Some(Item::Thought(thought)) = items.last() else { return false };
+    let Some(title) = last_title(thought) else { return false };
+    let title = title.to_lowercase();
+    words.iter().any(|word| title.contains(word))
 }
 
 /// The line for an agent that is at work (`working`) and does `doing` (the words of `activity`, `Reading src/main.rs`; none where it says
@@ -82,6 +117,7 @@ pub(super) fn words(working: bool, doing: Option<&str>, secs: u64) -> Option<Liv
         tries: None,
         stop: false,
         quiet: None,
+        waits: None,
     })
 }
 
@@ -208,14 +244,22 @@ pub(super) struct Facts {
     pub news: u64,
     /// What the agent is called in the quiet words: the name of its card, and none where it has no card (`quiet_words` then says `the agent`).
     pub agent: &'static str,
+    /// The agent's last word is a thought that says that it waits for the person (`waits_in`, in the words of its card): the line says that it may
+    /// be waiting for an answer once the agent has told nothing for `WAITS_FROM`, and for as long as that thought is its last word.
+    pub waits: bool,
 }
 
 /// What the agent of a Thread is called in a sentence: the name of its card (`Claude Code`), found as the field's start line finds it, by the
 /// agent's own program in the line that began the Thread and then by the name the agent said; none where it has no card.
 fn agent_of(log: &crate::chat::ChatLog, command: Option<&str>) -> &'static str {
+    card_of(log, command).map_or("", |card| card.display_name)
+}
+
+/// The card of the agent of a Thread, found the same way.
+fn card_of(log: &crate::chat::ChatLog, command: Option<&str>) -> Option<&'static crate::vendors::VendorSpec> {
     let program: Vec<String> =
         command.and_then(crate::agents::acp_command_of).map(|own| own.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
-    crate::vendors::acp_vendor(&program, &log.who, false).map_or("", |card| card.display_name)
+    crate::vendors::acp_vendor(&program, &log.who, false)
 }
 
 /// The facts of a conversation, none where the line may not stand. Nothing is read of the items where it may not. `command` is the line that
@@ -229,7 +273,17 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
     #[cfg(feature = "offscreen")]
     let secs = if widgets::deterministic_clock() { 0 } else { secs };
     let (steady, stepped) = clock_modes();
-    Some(Facts { doing: doing_of(&log.items), secs, steady, stepped, news: log.news, agent: agent_of(log, command) })
+    let card = card_of(log, command);
+    let waits = card.is_some_and(|card| waits_in(&log.items, card.acp_quirks.waits_for_person()));
+    Some(Facts {
+        doing: doing_of(&log.items),
+        secs,
+        steady,
+        stepped,
+        news: log.news,
+        agent: card.map_or("", |card| card.display_name),
+        waits,
+    })
 }
 
 /// How the clock of this run is read: `steady` where pictures are taken and the clock is not stepped (the line is there from the first frame),
@@ -259,7 +313,7 @@ pub(super) fn start_facts(log: &crate::chat::ChatLog, link_down: bool, covered: 
     let who = if log.who.trim().is_empty() { agent } else { log.who.as_str() };
     let (steady, stepped) = clock_modes();
     let steady = start_steady(steady, stepped, scripted());
-    Some(Facts { doing: Some(super::cards::starting_words_for(who, preparing)), secs: 0, steady, stepped, news: log.news, agent })
+    Some(Facts { doing: Some(super::cards::starting_words_for(who, preparing)), secs: 0, steady, stepped, news: log.news, agent, waits: false })
 }
 
 /// Whether a script drives this window (`CURSIO_SCRIPT`). Such a run draws only where a step looks, so nothing is drawn because time went by: a wait
@@ -346,6 +400,9 @@ pub(super) struct Live {
     /// The count of the agent's news (`Facts::news`) that the last frame saw, and the frame's time when it first saw that count: the agent has
     /// said and done nothing since then.
     heard: Option<(u64, Instant)>,
+    /// That the line has said that the agent may be waiting for an answer, and the agent's last word has said it since: it is kept while that stands,
+    /// across the agent's later thoughts and counts, which come about every minute and are no answer.
+    waiting: bool,
     reserve: Reserve,
 }
 
@@ -366,6 +423,7 @@ impl Live {
         let line = match facts {
             None => {
                 (self.since, self.said, self.up, self.heard) = (None, None, None, None);
+                self.waiting = false;
                 None
             }
             Some(facts) => {
@@ -387,6 +445,12 @@ impl Live {
                 let quiet = (!facts.steady && tries.is_none() && line.verb == WORKING)
                     .then(|| quiet_words(facts.agent, now.saturating_duration_since(heard_at).as_secs()))
                     .flatten();
+                // The agent's last word says that it waits for the person: after `WAITS_FROM` without another word the line says that it may be waiting
+                // for an answer, and it goes on saying so for as long as that thought is the agent's last word, whatever the agent tells and counts
+                // meanwhile. A run of pictures that is not stepped has no time to count it on, and a wait that is sent again has words of its own.
+                let silent = now.saturating_duration_since(heard_at).as_secs();
+                self.waiting = facts.waits && !facts.steady && tries.is_none() && (self.waiting || silent >= WAITS_FROM);
+                let waits = self.waiting.then(|| waits_words(facts.agent));
                 if self.said.as_ref().is_none_or(|(held, _)| *held != said) {
                     self.said = Some((said.clone(), now));
                 }
@@ -408,7 +472,7 @@ impl Live {
                     // The notice of a quiet agent has the Stop too, for every agent (`fix182`, b721): a person who reads `no word from OpenCode for 1m`
                     // should not have to look for the button that ends it.
                     let (time, count, tried, stop) = (line.time.clone(), line.count.clone(), line.tries.clone(), line.stop || quiet.is_some());
-                    Shown { line: LiveLine { verb: up.verb.clone(), rest: up.rest.clone(), time, count, tries: tried, stop, quiet }, alpha }
+                    Shown { line: LiveLine { verb: up.verb.clone(), rest: up.rest.clone(), time, count, tries: tried, stop, quiet, waits }, alpha }
                 })
             }
         };
@@ -484,6 +548,11 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
             let says = crate::graphemes::head(&crate::probe::slug(&quiet, || "quiet".to_string()), 64).to_string();
             let words = div().min_w_0().truncate().child(SharedString::from(format!("\u{b7} {quiet}")));
             this.child(named(named(words, || "chat-live-quiet".to_string()), move || format!("chat-live-quiet-says-{says}")))
+        })
+        .when_some(line.waits.clone(), |this, waits| {
+            let says = crate::graphemes::head(&crate::probe::slug(&waits, || "waits".to_string()), 64).to_string();
+            let words = div().min_w_0().truncate().child(SharedString::from(format!("\u{b7} {waits}")));
+            this.child(named(named(words, || "chat-live-waits".to_string()), move || format!("chat-live-waits-says-{says}")))
         })
         .when(line.stop, |this| this.child(div().flex_none().ml(px(S1)).child(stop_button(theme, view, cx))));
     let line = named(in_column(inner), || "chat-live-line".to_string()).when(shown.alpha < 1.0, |this| this.opacity(shown.alpha));
