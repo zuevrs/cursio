@@ -240,10 +240,19 @@ impl Terminal {
 
     /// The folder of the pane while an agent is in front: an agent that moves its own process (omp goes from `~` to `/tmp`) has said where its
     /// session is filed, and nothing of where the Thread is. The pane keeps the folder it had; a shell, and every program that is not an agent,
-    /// says where it is as before.
+    /// says where it is as before. The first word with an agent in front, when a SHELL was in front before it, is the exception: it carries the
+    /// folder that the shell was in when it started the agent, and `cd ~/work/app && claude` is a line that people type all day, so that folder is
+    /// the pane's (r164: the first form of this rule kept the folder from before the `cd`, and the Board lost the project of every card). A pane that
+    /// nothing has been said of yet (the server tells what CHANGES, so the first word of a new tab is the program that was started in it) is a shell
+    /// when it was made with no command of its own. An agent that is the pane's own program (a Thread's, made with its command, in front of
+    /// `cursio acp`) and one that is in front already keep the folder.
     pub(super) fn folder_while_agent(&self, process: &str, said: Option<PathBuf>) -> Option<PathBuf> {
+        let started_from_a_line = match self.process.as_deref() {
+            Some(before) => crate::procinfo::is_shell(before),
+            None => self.initial_command.is_none() && self.chat_command.is_none(),
+        };
         match (&self.cwd, crate::vendors::by_binary(process)) {
-            (Some(kept), Some(_)) => Some(kept.clone()),
+            (Some(kept), Some(_)) if !started_from_a_line => Some(kept.clone()),
             _ => said,
         }
     }
