@@ -186,8 +186,9 @@ fn wanted_width(cx: &mut TestAppContext, text: &str) -> f32 {
 
 #[gpui_kit::test]
 fn a_title_that_has_room_is_not_cut_for_the_x_the_tab_is_as_wide_as_the_title_and_the_x_need(cx: &mut TestAppContext) {
-    // None of these is as wide as a tab may be (200 points with its room), so each is drawn whole.
-    let names = ["Claude Code", "zsh", "A title of some length"];
+    // None of these is as wide as a tab may be (200 points, of which the title has what the tile, the room of the x and the paddings leave), so each is
+    // drawn whole.
+    let names = ["Claude Code", "zsh", "A title of some"];
     let wanted: Vec<f32> = names.iter().map(|name| wanted_width(cx, name)).collect();
     let (_guard, handle, _view, _clock) = open_named(cx, &names);
     let boxes = spots(cx, handle, "tab");
