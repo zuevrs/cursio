@@ -173,7 +173,9 @@ impl Hidden {
         if waits { self.with("bar-board", false) } else { self.clone() }
     }
 
-    /// Whether this is what the calm set says in this place, however it is written.
+    /// Whether this is what the calm set says in this place, however it is written. The tests pin that a saved list means the calm set in
+    /// any order and with strangers in it; the window never asks, so it is not built for the app.
+    #[cfg(test)]
     pub fn is_calm(&self, place: Place) -> bool {
         let calm = Hidden::calm(place);
         buttons(place).all(|button| self.has(button.id) == calm.has(button.id))
