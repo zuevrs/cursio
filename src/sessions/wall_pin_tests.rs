@@ -26,7 +26,7 @@ fn a_pin_is_what_wall_now_says_until_it_is_dropped_and_then_the_clock_is_the_one
         assert_eq!(wall_now(), long_ago, "and it does not move by itself: a test that reads it twice reads one instant");
     }
     let drift = wall_now().duration_since(before).unwrap_or_else(|error| error.duration());
-    assert!(drift < Duration::from_secs(5), "after the pin the clock is the one it was before: {drift:?} away from it");
+    assert!(drift < crate::testkit::slack_for(Duration::from_secs(5)), "after the pin the clock is the one it was before: {drift:?} away from it");
 }
 
 #[test]
