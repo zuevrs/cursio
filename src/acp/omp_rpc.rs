@@ -1013,6 +1013,50 @@ pub enum RpcEvent {
         #[serde(default)]
         record: Value,
     },
+    /// omp put another model in the place of one that failed (omp 18.6.1, `fix185` t4, b744): the one that failed, the one that takes its
+    /// place, which of omp's models it is (`default`, `plan` ...) and why, when omp says.
+    #[serde(rename = "retry_fallback_applied")]
+    RetryFallbackApplied {
+        #[serde(default)]
+        from: String,
+        #[serde(default)]
+        to: String,
+        #[serde(default)]
+        role: String,
+        #[serde(default)]
+        reason: Option<String>,
+    },
+    /// The model that took the place of another answered. Read and not worded: the note of `retry_fallback_applied` said it.
+    #[serde(rename = "retry_fallback_succeeded")]
+    RetryFallbackSucceeded,
+    /// A rule of omp's (TTSR) matched what the model was writing, one event for each violation. `rules` are omp's own objects: only their
+    /// names are said.
+    #[serde(rename = "ttsr_triggered")]
+    TtsrTriggered {
+        #[serde(default)]
+        rules: Vec<Value>,
+    },
+    /// omp reminds the model of its todo list. Read and not worded: the list is the one that the `todo` tool already told.
+    #[serde(rename = "todo_reminder")]
+    TodoReminder,
+    /// omp cleared its todo list: the window clears its own and says so.
+    #[serde(rename = "todo_auto_clear")]
+    TodoAutoClear,
+    /// A message from another agent through omp's IRC. Read and not worded: nothing of this window shows it yet.
+    #[serde(rename = "irc_message")]
+    IrcMessage,
+    /// The warnings about omp's configuration changed. Read and not worded: the settings sheet reads the file itself.
+    #[serde(rename = "config_warnings_changed")]
+    ConfigWarningsChanged,
+    /// A refresh of the provider's prompt cache began. Read and not worded: it is omp's upkeep and no event of the Thread.
+    #[serde(rename = "cache_warming_start")]
+    CacheWarmingStart,
+    /// The refresh of the prompt cache that `cache_warming_start` announced ended. Read and not worded, as it.
+    #[serde(rename = "cache_warming_end")]
+    CacheWarmingEnd,
+    /// The advisor model gave the turn back. Read and not worded.
+    #[serde(rename = "advisor_yielded")]
+    AdvisorYielded,
 }
 
 /// A command `response` frame emitted by `omp --mode rpc` on stdout.
@@ -1056,6 +1100,53 @@ pub fn open_url_words(url: &str) -> String {
 /// What a Thread says of a request for an address that is refused: the action and the address are the agent's text, as above.
 fn refused_uri(action: &str, uri: &str) -> String {
     format!("Refused host URI request ({}): {}", crate::wire::without_turning(action), crate::wire::without_turning(uri))
+}
+
+/// The longest model name, role and rule name of omp's that a note carries, and the longest reason: they are omp's words and a note is one line
+/// of a Thread. `wire::tidy` makes each one line, without what turns it round, and cuts it whole with a mark.
+const NOTE_NAME_CHARS: usize = 80;
+const NOTE_REASON_CHARS: usize = 120;
+/// How many rules a note names: omp may match several in one event, and a long list is no help to a person.
+const NOTE_RULES: usize = 3;
+
+/// What a Thread says when omp puts another model in the place of one that failed (`retry_fallback_applied`, `fix185` t4, b744): the model it
+/// took, the one it left, the reason when omp gives one, and which of its models it is when that is not the main one. None where omp names no
+/// model to go to. omp's names and reason are its text, so they are said as `wire::tidy` makes them.
+fn fallback_words(from: &str, to: &str, role: &str, reason: Option<&str>) -> Option<String> {
+    let to = crate::wire::tidy(to, NOTE_NAME_CHARS)?;
+    let mut words = match crate::wire::tidy(from, NOTE_NAME_CHARS) {
+        Some(from) => format!("Using {to} in place of {from}"),
+        None => format!("Using {to} as a fallback"),
+    };
+    if let Some(role) = crate::wire::tidy(role, NOTE_NAME_CHARS).filter(|role| role != "default") {
+        words.push_str(&format!(" for the {role} role"));
+    }
+    if let Some(reason) = reason.and_then(|reason| crate::wire::tidy(reason, NOTE_REASON_CHARS)) {
+        words.push_str(&format!(": {reason}"));
+    }
+    Some(words)
+}
+
+/// What a Thread says when a rule of omp's (TTSR) matched what the model was writing (`ttsr_triggered`): omp may cut the answer there and write it
+/// again, and a person who sees the text change would otherwise not know why. The rules are named by their `name` (at most three). It says `may`
+/// because omp can also let a rule wait for the end of the message, and the event does not say which it did.
+fn cut_answer_words(rules: &[Value]) -> String {
+    let names: Vec<String> = rules
+        .iter()
+        .filter_map(|rule| rule.get("name").and_then(Value::as_str))
+        .filter_map(|name| crate::wire::tidy(name, NOTE_NAME_CHARS))
+        .take(NOTE_RULES)
+        .collect();
+    let rule = if names.is_empty() { String::new() } else { format!(": {}", names.join(", ")) };
+    format!("A rule matched the answer{rule}. omp may cut the answer short and write it again.")
+}
+
+/// What a Thread says when omp clears its todo list (`todo_auto_clear`).
+const TODOS_CLEARED_WORDS: &str = "The todo list was cleared.";
+
+/// A note of the bridge's own for the engine, with the level that the engine reads (`error` is red, the others are notes like any).
+fn note_update(session_id: &str, level: &str, words: &str) -> Message {
+    session_update_notice(session_id, json!({"sessionUpdate": "notice", "level": level, "message": words}))
 }
 
 /// Maximum in-flight RPC requests or elicitation dialogs tracked by `OmpRpcBridge`.
@@ -1878,6 +1969,22 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
         RpcEvent::ConfigUpdate { .. }
         | RpcEvent::ModelChanged { .. }
         | RpcEvent::ThinkingLevelChanged { .. } => Vec::new(),
+        RpcEvent::RetryFallbackApplied { from, to, role, reason } => fallback_words(from, to, role, reason.as_deref())
+            .map(|words| vec![note_update(session_id, "warning", &words)])
+            .unwrap_or_default(),
+        RpcEvent::TtsrTriggered { rules } => vec![note_update(session_id, "info", &cut_answer_words(rules))],
+        // The list goes first and the note after it, so that the window says why the list is gone below the place where it stood.
+        RpcEvent::TodoAutoClear => vec![
+            session_update_notice(session_id, json!({"sessionUpdate": "todo_auto_clear"})),
+            note_update(session_id, "info", TODOS_CLEARED_WORDS),
+        ],
+        RpcEvent::RetryFallbackSucceeded
+        | RpcEvent::TodoReminder
+        | RpcEvent::IrcMessage
+        | RpcEvent::ConfigWarningsChanged
+        | RpcEvent::CacheWarmingStart
+        | RpcEvent::CacheWarmingEnd
+        | RpcEvent::AdvisorYielded => Vec::new(),
     }
 }
 
@@ -2283,6 +2390,21 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
         | RpcEvent::SessionInfoUpdate { .. }
         | RpcEvent::BtwDelta { .. }
         | RpcEvent::BtwRecord { .. } => Vec::new(),
+        RpcEvent::RetryFallbackApplied { from, to, role, reason } => fallback_words(from, to, role, reason.as_deref())
+            .map(|text| vec![chat::Event::Note { text, bad: false }])
+            .unwrap_or_default(),
+        RpcEvent::TtsrTriggered { rules } => vec![chat::Event::Note { text: cut_answer_words(rules), bad: false }],
+        RpcEvent::TodoAutoClear => vec![
+            chat::Event::Todos { phases: Vec::new() },
+            chat::Event::Note { text: TODOS_CLEARED_WORDS.to_string(), bad: false },
+        ],
+        RpcEvent::RetryFallbackSucceeded
+        | RpcEvent::TodoReminder
+        | RpcEvent::IrcMessage
+        | RpcEvent::ConfigWarningsChanged
+        | RpcEvent::CacheWarmingStart
+        | RpcEvent::CacheWarmingEnd
+        | RpcEvent::AdvisorYielded => Vec::new(),
     }
 }
 
