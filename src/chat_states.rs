@@ -996,7 +996,7 @@ impl States {
         let (Some(product), Some(id)) = (Product::named(&log.who), log.session.clone()) else {
             return;
         };
-        let Some(cwd) = terminal.cwd.clone().or_else(|| Some(log.cwd.clone()).filter(|cwd| !cwd.is_empty()).map(std::path::PathBuf::from)) else {
+        let Some(cwd) = terminal.cwd.clone().or_else(|| log.folder()) else {
             return;
         };
         let who = log.who.clone();

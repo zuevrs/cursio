@@ -95,14 +95,14 @@ impl ChatView {
             .read(cx)
             .cwd
             .clone()
-            .or_else(|| self.terminal.read(cx).chat().and_then(|log| expand_chat_cwd(&log.cwd)))
+            .or_else(|| self.terminal.read(cx).chat().and_then(chat::ChatLog::folder))
     }
 
     /// The folder of the conversation (`ChatLog.cwd`, with a leading `~` expanded), falling back to the pane's folder.
     fn suggestion_base(&self, cx: &App) -> Option<PathBuf> {
         let term = self.terminal.read(cx);
         term.chat()
-            .and_then(|c| expand_chat_cwd(&c.cwd))
+            .and_then(chat::ChatLog::folder)
             .or_else(|| term.cwd.clone())
     }
 

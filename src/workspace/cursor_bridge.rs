@@ -122,7 +122,7 @@ impl Workspace {
         // that was started with no folder, or whose program could not be looked at, does not know its own).
         let folder = cwd.cloned().or_else(|| switch.cwd.clone()).or_else(|| {
             let terminal = self.panes.get(&id)?.terminal.read(cx);
-            terminal.chat().map(|chat| chat.cwd.as_str()).filter(|folder| !folder.is_empty()).map(PathBuf::from)
+            terminal.chat().and_then(crate::chat::ChatLog::folder)
         });
         let (way, fresh) = match to {
             agents::Form::Chat => {

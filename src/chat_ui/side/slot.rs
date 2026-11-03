@@ -54,7 +54,17 @@ impl ChatView {
     /// key all ask this, so that each shows, hides and refuses for the same reasons.
     pub(crate) fn side_offer(&self, cx: &App) -> Result<Plan, Why> {
         let terminal = self.terminal.read(cx);
-        offer(&Thread { log: terminal.chat(), command: terminal.chat_command(), session: terminal.session(), local: self.local, pane: self.side.maker.is_some() })
+        // The Thread's folder is looked at here, where the disk is (`Thread::folder` is data): what the agent said is words (`~/proj`), `ChatLog::folder` makes the
+        // folder of them, and a folder that is not there is none. A Thread of a Computer says a folder of another disk, which is not looked for here.
+        let folder = terminal.chat().and_then(crate::chat::ChatLog::folder).filter(|folder| self.local && folder.is_dir());
+        offer(&Thread {
+            log: terminal.chat(),
+            command: terminal.chat_command(),
+            session: terminal.session(),
+            folder: folder.as_deref(),
+            local: self.local,
+            pane: self.side.maker.is_some(),
+        })
     }
 
     /// Why this Thread may not be asked something on the side now, in the words of `Why` (the key says it in the window's own line: the palette
@@ -89,8 +99,9 @@ impl ChatView {
         }
         let Ok(plan) = self.side_offer(cx) else { return false };
         let Some(maker) = self.side.maker.clone() else { return false };
-        let cwd = self.terminal.read(cx).chat().map(|log| log.cwd.clone()).filter(|cwd| !cwd.is_empty()).map(PathBuf::from);
-        let Some(made) = maker(cx, Start { line: plan.line.clone(), cwd }) else { return false };
+        // The side's program runs in the Thread's own folder as a path of the disk: the words the agent said it with (`~/proj`) are no path, and the server starts a pane
+        // whose folder is not one in its own, `/` (b713).
+        let Some(made) = maker(cx, Start { line: plan.line.clone(), cwd: Some(plan.folder.clone()) }) else { return false };
         let (theme, mono, parent, room) = (self.theme, self.mono.clone(), self.terminal.clone(), self.side.room.clone());
         let card = cx.new(|cx| SideCard::new(made, &plan, parent, theme, mono, room, window, cx));
         let closed = cx.subscribe(&card, |this, _, _: &Closed, cx| this.end_side(cx));

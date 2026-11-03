@@ -24,7 +24,7 @@ fn thread_log(who: &str) -> ChatLog {
 }
 
 fn offered(log: &ChatLog, command: Option<&str>, session: Option<&str>) -> Result<Plan, Why> {
-    offer(&Thread { log: Some(log), command, session, local: true, pane: true })
+    offer(&Thread { log: Some(log), command, session, folder: Some(Path::new("/work")), local: true, pane: true })
 }
 
 #[test]
@@ -56,11 +56,14 @@ fn a_thread_that_cannot_be_asked_beside_says_why_in_the_order_a_person_would_mee
     let log = thread_log("claude");
     assert!(offered(&log, Some(&command), Some("s1")).is_ok());
     // No Thread at all: a Terminal pane.
-    assert_eq!(offer(&Thread { log: None, command: Some(&command), session: Some("s1"), local: true, pane: true }).err(), Some(Why::NoThread));
+    assert_eq!(offer(&Thread { log: None, command: Some(&command), session: Some("s1"), folder: Some(Path::new("/work")), local: true, pane: true }).err(), Some(Why::NoThread));
     // An agent on another computer, and a window that cannot start the pane.
-    let thread = Thread { log: Some(&log), command: Some(&command), session: Some("s1"), local: false, pane: true };
+    let thread = Thread { log: Some(&log), command: Some(&command), session: Some("s1"), folder: Some(Path::new("/work")), local: false, pane: true };
     assert_eq!(offer(&thread).err(), Some(Why::Far));
     assert_eq!(offer(&Thread { local: true, pane: false, ..thread }).err(), Some(Why::NoPane));
+    // A folder that is not there, or that the agent did not say (the window looked: `Thread::folder` is none): a side with no place to start in is not offered, b713.
+    assert_eq!(offer(&Thread { local: true, folder: None, ..thread }).err(), Some(Why::NoFolder));
+    assert_eq!(offer(&Thread { local: true, ..thread }).map(|plan| plan.folder), Ok(PathBuf::from("/work")), "the side is started in the folder that the Thread has");
     // Starting, and a session that is still being told again.
     let mut starting = ChatLog::default();
     starting.apply(Event::Hello { who: "claude".into(), cwd: "/work".into(), ready: false, session: None });
@@ -115,6 +118,7 @@ fn why_it_is_not_offered_is_said_in_plain_words_that_name_the_agent() {
         Why::NoLine,
         Why::Far,
         Why::NoPane,
+        Why::NoFolder,
     ] {
         let words = why.words("Codex");
         let first = words.chars().next().expect("some words");

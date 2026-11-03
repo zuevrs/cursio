@@ -447,8 +447,9 @@ impl ChatView {
         let home = std::env::var("HOME").ok();
         let full = if said_cwd.is_empty() { self.agent_root(cx).map(|root| root.to_string_lossy().into_owned()).unwrap_or_default() } else { said_cwd };
         let path = shown_path(&full, home.as_deref());
-        // The branch is read once for each folder by `surroundings`, which the footer of this frame has asked already.
-        let branch = self.cached_branch.as_ref().and_then(|(cwd, branch)| (self.local && *cwd == full).then(|| branch.clone()).flatten());
+        // The branch is read once for each folder by `surroundings`, which the footer of this frame has asked already, and kept under the folder of the disk.
+        let on_disk = self.branch_folder(cx);
+        let branch = self.cached_branch.as_ref().and_then(|(cwd, branch)| (self.local && *cwd == on_disk).then(|| branch.clone()).flatten());
         let who = if agentless { "Choose an agent".to_string() } else if who.is_empty() { "The agent".to_string() } else { who };
         Facts { who, agentless, folder: folder_of(&path), branch, computer: self.machine.clone() }
     }

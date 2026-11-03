@@ -16,7 +16,7 @@ fn omp_thread(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<
     cx.update(|cx| {
         terminal.update(cx, |terminal, cx| {
             terminal.started_as("\"$CURSIO_BIN\" acp --name omp --omp-rpc -- omp");
-            terminal.hears(&[Event::Hello { who: "omp".into(), cwd: "/w".into(), ready: true, session: Some(PARENT.into()) }], cx);
+            terminal.hears(&[Event::Hello { who: "omp".into(), cwd: work_folder(), ready: true, session: Some(PARENT.into()) }], cx);
         });
     });
     (guard, handle, terminal, view, standing)

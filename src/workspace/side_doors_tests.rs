@@ -20,11 +20,21 @@ fn command_of(card: &VendorSpec) -> String {
     format!("\"$CURSIO_BIN\" acp --name \"{}\" -- {agent}", card.display_name)
 }
 
+/// A folder that is there, the test's own: a Thread whose folder is not there has no side (`Why::NoFolder`, b713), and the doors are tried over Threads that have one.
+fn work_folder() -> String {
+    crate::testkit::scratch::dir("side-doors").to_string_lossy().into_owned()
+}
+
 /// What a Thread that is up, has been asked something and has answered says; `can_fork` is what its agent says of forking.
 fn thread_events(who: &str, can_fork: bool) -> Vec<Event> {
+    thread_events_in(who, can_fork, &work_folder())
+}
+
+/// `thread_events` for a Thread that says it works in `folder`, as an agent says it (a path, or `~` and what is under it).
+fn thread_events_in(who: &str, can_fork: bool, folder: &str) -> Vec<Event> {
     vec![
         Event::Reset,
-        Event::Hello { who: who.into(), cwd: "/work".into(), ready: true, session: Some("s1".into()) },
+        Event::Hello { who: who.into(), cwd: folder.into(), ready: true, session: Some("s1".into()) },
         Event::Forkable { can: can_fork },
         Event::User { text: "what does main do?".into(), queued: false, files: Vec::new() },
         Event::Started,
@@ -287,6 +297,49 @@ fn the_key_where_no_door_shows_says_why_in_the_windows_own_line_and_not_in_the_t
     );
     let thread_after = cx.update(|cx| workspace.read(cx).panes[&21].terminal.read(cx).chat().expect("a Thread").describe());
     assert_eq!(thread_after, thread_before, "the Thread was told nothing");
+}
+
+/// b713 (`fix181` t1): a Thread whose folder is not there (it was moved or taken away while the Thread went on, or the agent said one that no folder is) is
+/// not asked on the side: the side would have been started where the server is, `/`, and omp answered `cancelled` there. No door shows, and the key says why.
+#[gpui_kit::test]
+fn a_thread_whose_folder_is_not_there_has_no_side_and_the_key_says_so(cx: &mut TestAppContext) {
+    let claude = VendorId::Claude.spec();
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[61], "main", window, cx);
+        ws
+    });
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&61].terminal.clone();
+        terminal.update(cx, |terminal, cx| {
+            terminal.started_as(&command_of(claude));
+            // The window's home is the test's own and empty: `~/gone` is under it and is not there.
+            terminal.hears(&thread_events_in(claude.display_name, true, "~/gone"), cx);
+        });
+    });
+    cx.run_until_parked();
+    let told = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    cx.update(|cx| {
+        let told = told.clone();
+        cx.subscribe(&workspace, move |_, event: &WorkspaceEvent, _| {
+            if let WorkspaceEvent::Tell(text) = event {
+                told.borrow_mut().push(text.clone());
+            }
+        })
+        .detach();
+    });
+    let got = cx.update_window(handle, |_, _, cx| workspace.update(cx, |ws, cx| doors(ws, 61, cx))).unwrap();
+    assert_eq!(got, hidden(), "no door shows over a Thread that has no folder to start a side in");
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(Command::AskOnTheSide, window, cx))).unwrap();
+    assert_eq!(*told.borrow(), ["Ask on the side: the folder this Thread works in is not there"]);
+    // The same Thread over a folder that is there has its side again: the folder is what made the difference.
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&61].terminal.clone();
+        terminal.update(cx, |terminal, cx| terminal.hears(&thread_events(claude.display_name, true), cx));
+    });
+    cx.run_until_parked();
+    let got = cx.update_window(handle, |_, _, cx| workspace.update(cx, |ws, cx| doors(ws, 61, cx))).unwrap();
+    assert_eq!(got, shown(), "a folder that is there");
 }
 
 #[gpui_kit::test]

@@ -305,7 +305,7 @@ impl Workspace {
         let left_of = |entry: &catalogue::Entry| crate::limits::said_for(&entry.name).as_ref().and_then(crate::limits::left_words);
         let named = self.settings_of_pane(id, cx).default_chat_agent;
         // The agent that was used last in the folder of the Thread, which a new Thread there takes (`agent_for_new_thread`).
-        let cwd = terminal.cwd.clone().or_else(|| (!log.cwd.is_empty()).then(|| PathBuf::from(&log.cwd)));
+        let cwd = terminal.cwd.clone().or_else(|| log.folder());
         let last = self.project_root_of(cwd.as_deref()).and_then(|root| self.projects.agents.of(&root).map(str::to_string));
         let mut list = agent_rows(&merged.entries, named.as_deref(), last.as_deref(), &log.who, &state_of, &left_of);
         list.carries = said_something(log);
@@ -400,7 +400,7 @@ impl Workspace {
         let Some((who, working, said, cwd)) = self.panes.get(&pane).and_then(|held| {
             let terminal = held.terminal.read(cx);
             let log = terminal.chat()?;
-            let cwd = terminal.cwd.clone().or_else(|| (!log.cwd.is_empty()).then(|| PathBuf::from(&log.cwd)));
+            let cwd = terminal.cwd.clone().or_else(|| log.folder());
             Some((log.who.clone(), chat_is_working(log), said_something(log), cwd))
         }) else {
             return;

@@ -97,11 +97,9 @@ impl ChatView {
     /// or where there is no conversation.
     pub(super) fn revert_files(&mut self, ix: usize, force_overwrite: bool, cx: &mut Context<Self>) -> Option<usize> {
         let (cwd, keep, checkpoints, patch_hunks) = self.terminal.read(cx).chat().map(|log| {
-            let cwd = if log.cwd.is_empty() {
-                self.terminal.read(cx).cwd.clone().unwrap_or_default()
-            } else {
-                PathBuf::from(&log.cwd)
-            };
+            // The folder the agent works in as a path of the disk (`ChatLog::folder`: it SAYS `~/proj`, which as a path is a relative one and put the files of a
+            // revert in a place that is not the Thread's), else the pane's own.
+            let cwd = log.folder().or_else(|| self.terminal.read(cx).cwd.clone()).unwrap_or_default();
             let keep = Self::turn_keep_for_revert(&log.items, ix);
             // The checkpoints in the reverted range `keep..` (or at the turn of `ix` if `keep == log.items.len()`): the preview of the
             // revert (`begin_revert`) asks for the same ones.

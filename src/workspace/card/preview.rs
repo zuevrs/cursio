@@ -495,9 +495,8 @@ impl Workspace {
             .focused_pane()
             .and_then(|pane| {
                 let term = pane.terminal.read(cx);
-                term.chat()
-                    .and_then(|chat| (!chat.cwd.is_empty()).then(|| PathBuf::from(&chat.cwd)))
-                    .or_else(|| term.cwd.clone())
+                // A Thread's folder as the disk has it (its words are `~/proj`: b713), else the pane's.
+                term.chat().and_then(crate::chat::ChatLog::folder).or_else(|| term.cwd.clone())
             })
             .or_else(|| self.current_directory(cx))
             .or_else(|| path.parent().map(Path::to_path_buf))?;

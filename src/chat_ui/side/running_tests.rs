@@ -29,7 +29,7 @@ fn a_side_is_offered_while_the_threads_own_turn_runs_and_forks_the_session_as_th
     let log = thread_at_work();
     assert!(log.working.is_some(), "the turn is at work");
     let command = command_of(VendorId::Claude.spec());
-    let plan = offer(&Thread { log: Some(&log), command: Some(&command), session: Some("s1"), local: true, pane: true })
+    let plan = offer(&Thread { log: Some(&log), command: Some(&command), session: Some("s1"), folder: Some(Path::new("/work")), local: true, pane: true })
         .unwrap_or_else(|why| panic!("no side while the turn runs: {}", why.words("Claude")));
     // The session that is forked is the Thread's own, named whole: no point of it (a message, a turn) goes on the line.
     assert_eq!(plan.session, "s1");
@@ -47,6 +47,6 @@ fn what_the_thread_is_at_does_not_change_whether_a_side_may_be_asked() {
     };
     assert!(at_rest.working.is_none());
     let running = thread_at_work();
-    let plan = |log: &ChatLog| offer(&Thread { log: Some(log), command: Some(&command), session: Some("s1"), local: true, pane: true });
+    let plan = |log: &ChatLog| offer(&Thread { log: Some(log), command: Some(&command), session: Some("s1"), folder: Some(Path::new("/work")), local: true, pane: true });
     assert_eq!(plan(&at_rest), plan(&running));
 }
