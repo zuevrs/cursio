@@ -111,15 +111,15 @@ impl ChatView {
         // say it is the one that is asked.
         let mut acts = self.pills_above(working, cx);
         let plan = self.plan_strip(self.pills.foot.hold.is_open(Kind::Plan) && !asking, cx);
-        let (family_running, family_asks, family_refused, family_open) = self.family_counts(cx);
-        let running = self.subagents_running(cx) + family_running;
+        let family = self.family_counts(cx);
+        let running = self.subagents_running(cx) + family.running;
         let queued = self.queued_lines(cx).0.len();
         let files_up = self.pills.foot.hold.is_open(Kind::Files) && !asking;
         let (files, error) = self.offered(field_is_there, files_up, window, cx);
         let facts = Facts {
             plan: plan.facts,
             goal: plan.goal,
-            agents: foot_row::AgentsFacts { running, asks: family_asks, refused: family_refused, listed: self.subagents_listed(cx) || family_open > 0 },
+            agents: foot_row::AgentsFacts { running, asks: !family.asking.is_empty(), refused: family.refused, listed: self.subagents_listed(cx) || family.open > 0 },
             queued,
             files: files.len(),
             error: error.is_some(),
@@ -136,6 +136,13 @@ impl ChatView {
         // The list of what can be named stands over the field, where the card would: the card is shut, and the row is held back (not drawn, with its room
         // kept, so that the field does not move) for as long as the list is up. What is being typed is what is looked at.
         let held_back = self.offering.is_some();
+        // A helper's own ask (Allow once, Reject, a question with its well and Send) is what the person has to answer, so it is not left behind the chip: the card
+        // of the agents opens by itself in the frame in which the ask comes, in the place of a card that was open. What he does with the card is his: shut, it stays
+        // shut for that ask. The Thread's own question stands over the field and wins (`asking`), as the list of names does (`held_back`): the ask opens its card
+        // when they are gone.
+        if self.pills.foot.hold.ask(&family.asking, &row, asking || held_back) {
+            self.family_list_open();
+        }
         if held_back {
             self.pills.foot.hold.close();
         }

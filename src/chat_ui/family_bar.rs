@@ -27,6 +27,18 @@ pub(super) const MOST_HEIGHT: f32 = 230.0;
 /// count (gpui counts only the lines that a wrap makes), so the words are cut at this many lines by `graphemes::clamp_lines` before they are laid out.
 pub(super) const QUESTION_LINES: usize = 3;
 
+/// What the chip `Agents` counts of the panes that a chat started (`ChatView::family_counts`).
+pub(super) struct FamilyCounts {
+    /// How many are at work or ask the person something.
+    pub running: usize,
+    /// The panes that ask the person something, each the pane and the words of its question: what the row opens the card for (`Hold::ask`).
+    pub asking: Vec<(u32, String)>,
+    /// Whether the last start of an agent was refused by the caps.
+    pub refused: bool,
+    /// How many panes are open at all, done or not.
+    pub open: usize,
+}
+
 /// What the chat keeps of the bar between frames.
 #[derive(Default)]
 pub(super) struct Roster {
@@ -83,15 +95,22 @@ impl ChatView {
         self.family.fields.values().cloned().collect()
     }
 
-    /// How many of the panes that this chat started are at work or ask the person something now, whether one of them asks, whether the last start was
+    /// How many of the panes that this chat started are at work or ask the person something now, which of them ask and what, whether the last start was
     /// refused by the caps, and how many of its panes are open at all: what the chip `Agents` of the row over the field counts of them. A pane that is over,
     /// done or failed is not counted as at work (the chip says `Agents 2` for the two that run), but while it is open it keeps the chip (`Agents`, no
     /// count, no dot): the card of the family is where its Open and Stop buttons, its answer and the sum of what it cost are, and a Manager whose helpers
     /// have all finished still has to reach them. A refusal has a chip too, for it is the head of the card.
-    pub(super) fn family_counts(&self, cx: &App) -> (usize, bool, bool, usize) {
+    pub(super) fn family_counts(&self, cx: &App) -> FamilyCounts {
         let bar = self.family.source.as_ref().map(|source| source(cx)).unwrap_or_default();
         let running = bar.kids.iter().filter(|kin| matches!(kin.look, Look::Working | Look::Waiting)).count();
-        (running, bar.asking() > 0, bar.refused.is_some(), bar.kids.len())
+        let asking = bar.kids.iter().filter(|kin| kin.look == Look::Waiting).map(|kin| (kin.pane, kin.said.clone().unwrap_or_default())).collect();
+        FamilyCounts { running, asking, refused: bar.refused.is_some(), open: bar.kids.len() }
+    }
+
+    /// The list under the head of the bar is opened, where the person had shut it: a helper's ask that the row has just opened its card for is in that list, and
+    /// what needs the person is not left in a card that shows none of it.
+    pub(super) fn family_list_open(&mut self) {
+        self.family.shut = false;
     }
 
     fn toggle_family(&mut self, cx: &mut Context<Self>) {

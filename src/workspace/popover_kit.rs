@@ -143,6 +143,15 @@ mod harness {
         cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
     }
 
+    /// The card of a chip of the row opened as a hand opens it, where it is shut: `body` is the name that its card draws. The card of `Agents` is open by itself
+    /// while a helper asks (fix177, `foot_after_chips`, t1), and a press on its chip would shut it, so the frame is drawn first and the chip is pressed only
+    /// where nothing of the card is there.
+    pub(in crate::workspace) fn open_chip(cx: &mut TestAppContext, handle: AnyWindowHandle, chip: &str, body: &str) {
+        if drawn(cx, handle, body).is_empty() {
+            press_chip(cx, handle, chip);
+        }
+    }
+
     /// A click on this point of the window, in points.
     pub(in crate::workspace) fn click_at(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32) {
         let position = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
