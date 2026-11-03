@@ -35,18 +35,47 @@ fn the_replies_of_a_session_that_is_loaded_are_history_and_count_for_no_news() {
     assert!(talk.told.iter().all(|told| told.state.is_none()), "a replay is not news: {:#?}", talk.told);
 }
 
+/// A name that the agent gives after the load is live, and it is still only a name (b638, `fix180_thread_quality` t3). The Thread was gone back to and the
+/// person ran no turn in it, so the name is told with the state that the agent has, which is none: no `Done`, which rang the pane once more, said `Finished`
+/// in a banner and marked the tab for a turn that was never run. This pin said the opposite (fix165 B2: told with `Done`); it is mended to the new fact. The
+/// pane is still called by the name (the screen's own title and the event of the window).
 #[test]
-fn a_title_that_comes_after_the_load_is_still_told_with_the_state_of_the_agent() {
+fn a_title_that_comes_after_the_load_names_the_pane_and_is_told_with_no_state() {
     let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
     up_with(&mut talk, json!({"loadSession": true}));
     replayed(&mut talk);
     talk.heard();
     talk.told.clear();
-    // The session is open: what the agent says now is live, and names the work it did.
+    // The session is open: what the agent says now is live, and it names the work that was done before.
     in_session(&mut talk, "sess-9", titled(json!("A better name")));
     assert_eq!(titles_of(&talk.screen).last().map(String::as_str), Some("A better name"));
     let live = talk.told.last().unwrap_or_else(|| panic!("a live title is told: {:?}", talk.told));
-    assert_eq!((live.state, live.task.as_deref()), (Some(AgentState::Done), Some("A better name")), "{live:?}");
+    assert_eq!((live.state, live.task.as_deref()), (None, Some("A better name")), "{live:?}");
+    assert!(talk.told.iter().all(|told| told.state.is_none()), "a name is no end of a turn that nobody ran: {:#?}", talk.told);
+}
+
+/// What stays as it was: a turn that the person does run in a loaded Thread ends once, as `Done`, and a name that comes after that end is the same end told
+/// again (the server rings nothing for it: `Server::apply_said`, `titles.rs`). Only the name that comes with no turn behind it says no state.
+#[test]
+fn a_turn_that_is_run_in_a_loaded_thread_ends_once_and_a_late_name_is_the_same_end() {
+    let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
+    up_with(&mut talk, json!({"loadSession": true}));
+    replayed(&mut talk);
+    talk.heard();
+    talk.told.clear();
+    talk.says(chat::Input::Say { text: "go on".into(), files: vec![] });
+    let id = last_id(&talk);
+    in_session(&mut talk, "sess-9", said("Went on."));
+    super::hostile::ends_turn(&mut talk, id);
+    let end = talk.told.last().cloned().expect("the end is told");
+    assert_eq!(end.state, Some(AgentState::Done), "{end:?}");
+    in_session(&mut talk, "sess-9", titled(json!("A late name")));
+    let named = talk.told.last().cloned().expect("the name is told");
+    assert_eq!(
+        (named.state, named.message.as_deref(), named.task.as_deref()),
+        (end.state, end.message.as_deref(), Some("A late name")),
+        "the name is told in the state of the end that came before it: {named:?}"
+    );
 }
 
 // ---- B3: an error that says only `<none>`

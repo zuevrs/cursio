@@ -8,8 +8,8 @@
 //! turn (Claude Code's adapter asks for it as soon as the prompt is sent), and one that sends it after the end, twice (its stored summary at the turn's end and the
 //! generated title later). A title that comes AFTER the end is shown in the Thread and on the tab, but the server keeps what it said of the turn (it is the same end),
 //! so the rail's task line keeps the person's words until the next turn: that is what keeps `Finished` from ringing again, and it is pinned as it is told here.
-//! The one place where a title DID make the window say `Finished` was a new session named before its first turn (scene D of the script): it is told with no
-//! state now, and the last test says so.
+//! The places where a title DID make the window say `Finished` were a new session named before its first turn (scene D of the script) and a session that was
+//! loaded, resumed or forked and named after its load (b638): both are told with no state now, and the last test and `agent_pipes` say so.
 
 use super::hostile::{at_work, ends_turn};
 use super::*;
@@ -150,8 +150,9 @@ fn a_turn_that_fails_after_its_title_ends_once_as_the_error_and_a_title_after_it
 #[test]
 fn an_agent_that_names_a_new_session_before_any_turn_names_the_pane_and_tells_no_state() {
     // Nothing is finished in a Thread that has run no turn, so the name that its agent gives it is only a name. Told as a `Done` it rang the pane, said
-    // `Finished` in a banner and marked the tab of an empty Thread (`titles_end_gui.sh`, scene D). A session with work behind it says `Done`: that is
-    // `agent_pipes`' `a_title_that_comes_after_the_load_is_still_told_with_the_state_of_the_agent`.
+    // `Finished` in a banner and marked the tab of an empty Thread (`titles_end_gui.sh`, scene D). A session that was loaded, resumed or forked is the
+    // same since b638 (it said `Done` here before, and `agent_pipes`' `a_title_that_comes_after_the_load_names_the_pane_and_is_told_with_no_state`, which
+    // was the pin of that, says the new fact): its work was done before this window looked at it, and the name is only a name.
     let mut talk = Talk::new(chatty());
     talk.up();
     talk.heard();
