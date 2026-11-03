@@ -258,3 +258,6 @@ fn an_agent_that_moves_its_own_process_does_not_move_the_threads_folder(cx: &mut
     let after = cx.update(|cx| scene.ws.read(cx).panes[&omp].terminal.read(cx).cwd.clone());
     assert_eq!(after, before, "the folder of the Thread is the folder it was in");
 }
+
+/// The places that show a title, after a quiet switch that the agent named after the pointer (`fix181_agents_by_hand`, t3).
+mod pointer_title_tests;

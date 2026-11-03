@@ -892,12 +892,19 @@ impl Terminal {
         let said = told.or_else(|| chat.title.clone());
         self.title_tried = Some(session.clone());
         if let Some(title) = said {
-            crate::thread_titles::remember(&who, &session, &title);
+            // What an agent made of the pointer of a switch (its first letters, as the name of the session) is the session's name for nobody (b715).
+            if !self.cuts_the_pointer(&title) {
+                crate::thread_titles::remember(&who, &session, &title);
+            }
             return;
         }
         let Some(kept) = crate::thread_titles::recall(&who, &session) else {
             return;
         };
+        // A cut of the pointer that an older Cursio kept for the session is not put back (b715).
+        if self.cuts_the_pointer(&kept) {
+            return;
+        }
         if let Some(chat) = self.chat.as_mut() {
             chat.title = Some(kept.clone());
         }
