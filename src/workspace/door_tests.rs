@@ -306,16 +306,13 @@ fn the_switch_of_a_head_is_one_button_of_its_size_that_is_named_for_the_place_it
     // that looks for it finds nothing instead of a button that does the other thing.
     assert!(spots.contains_key("pane-chat-71") && !spots.contains_key("pane-term-71"), "{:?}", spots.keys().collect::<Vec<_>>());
     assert!(spots.contains_key("pane-term-72") && !spots.contains_key("pane-chat-72"), "{:?}", spots.keys().collect::<Vec<_>>());
-    for (switch, menu, close) in [("pane-chat-71", "pane-move-71", "pane-close-71"), ("pane-term-72", "pane-move-72", "pane-close-72")] {
+    for (switch, menu) in [("pane-chat-71", "pane-move-71"), ("pane-term-72", "pane-move-72")] {
         let [x, y, w, h] = spots[switch];
-        // One button of the size of the head's others, on their line and after them: not a pair of words.
+        // One button of the size of the head's others, on their line and before them: not a pair of words.
         assert!(near(w, controls::ICON_BUTTON) && near(h, controls::ICON_BUTTON), "{switch}: {:?}", spots[switch]);
         assert_eq!((w, h), (spots[menu][2], spots[menu][3]), "{switch} is as big as the `...`");
         assert!(near(y, spots[menu][1]), "{switch} is on the line of the `...`");
-        // Mended to the new fact (build127, t4): the switch stood BEFORE the `...` and the buttons that came and went stood between it and the
-        // close button, so it moved when they did. It is now second from the right edge, after the `...` and right before the close button.
-        assert!(x >= spots[menu][0] + spots[menu][2], "{switch} is after the `...`: {:?} {:?}", spots[switch], spots[menu]);
-        assert!(near(x + w + 2.0, spots[close][0]), "{switch} is the one before the close button: {:?} {:?}", spots[switch], spots[close]);
+        assert!(x + w <= spots[menu][0], "{switch} is before the `...`: {:?} {:?}", spots[switch], spots[menu]);
     }
 }
 

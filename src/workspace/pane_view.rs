@@ -1237,9 +1237,10 @@ impl Workspace {
             plugin_buttons.iter().enumerate().map(|(at, button)| self.pane_plugin_button(id, at, button, group.clone(), cx)).collect()
         };
         // The head's right group, in one place for every pane: what a pane can do stands first (each shows while the pointer is on the pane:
-        // the buttons stay where they are, and only their pictures come), then the `...`, then the switch between the Thread and the agent's
-        // screen, then the close button. The switch is always the second from the right edge, whatever else is drawn, so it is never alone
-        // in the middle of the head (build127, t4). The sign of Find is the first of the group, before the switch, as it was.
+        // the buttons stay where they are, and only their pictures come), then the switch between the Thread and the agent's screen, then the
+        // `...`, then the close button. The `...` and the close button are drawn in every head, so the switch is always the third from the
+        // right edge and the `...` the second, whatever else is drawn: the switch is never alone in the middle of the head and the `...`
+        // does not move when a pane gains or loses its switch (build127, t4). The sign of Find is the first of the group, as it was.
         let find_sign = (fit.find != ChipFit::Hidden).then(|| self.find_sign(id, group.clone(), menu_open, cx));
         // An agent that has both forms (Claude Code, Codex, omp, pi, Cursor Agent, OpenCode) can be switched between its thread and its
         // own screen; a thread-only agent has no terminal form to switch to. One button, 24 points, as the head's others are, that
@@ -1318,6 +1319,7 @@ impl Workspace {
                     move || format!("pane-float-{id}"),
                 ))
             })
+            .children(switch_button)
             .child(probe::named(
                 controls::icon_button(("pane-move", id), assets::MORE, theme)
                     .shown_with(group.clone())
@@ -1329,7 +1331,6 @@ impl Workspace {
                     })),
                 move || format!("pane-move-{id}"),
             ))
-            .children(switch_button)
             // The last of the head, and in it at every width: a pane is not closed by two clicks and a search through a menu.
             .child(probe::named(
                 controls::icon_button(("pane-close", id), assets::CLOSE, theme)
