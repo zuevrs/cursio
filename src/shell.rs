@@ -75,6 +75,9 @@ mod grid_paths_tests;
 // The tab that a window that stays up puts back when its last tab is closed is the one the New Tab key makes (`fix178`, b694).
 #[cfg(all(test, feature = "offscreen"))]
 mod last_tab_tests;
+// A muted tab: what its Thread asks is told by no banner and no sound and is left out of the number on the Dock (`build129`, t3).
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_mute_tests;
 use point_words::{picture_added_to, picture_on_the_line};
 use watching::{FarJob, Watching};
 

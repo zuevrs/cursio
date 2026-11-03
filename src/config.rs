@@ -4982,6 +4982,11 @@ pub struct State {
     /// colours has none. A word that this build does not know stays in the file until the next write and is not drawn.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub project_colours: std::collections::BTreeMap<String, String>,
+    /// The tabs that are muted (`workspace/tab_mute.rs`), as the numbers of their panes: the number is what a layout names a tab by, as `parents`
+    /// and `parked` do, and it is of the same run of the server as they are, so it stands or falls with `tabs` (`LAYOUT_KEYS`). A layout from
+    /// before the mute has none, and a number that no tab has any more mutes nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub muted: Vec<u32>,
     /// Whether the file had to be put right for it to be read (it was cut short, and what was whole in it was taken): set by the reading and never
     /// written; the window that restores the layout says it once, with what it had to put right itself (`mend`, b490).
     #[serde(skip)]
@@ -5069,8 +5074,8 @@ fn synced_store() -> &'static Synced {
 }
 
 /// The keys of a layout that stand or fall together: the numbers of the panes are of one run of the session server, `active` is a place in
-/// `tabs`, and what is parked, closed or the parent of a pane is in the same numbers. A save that changed one of them writes all of them.
-const LAYOUT_KEYS: &[&str] = &["server_id", "active", "tabs", "machines", "machine", "parents", "parked", "closed_tabs"];
+/// `tabs`, and what is parked, closed, muted or the parent of a pane is in the same numbers. A save that changed one of them writes all of them.
+const LAYOUT_KEYS: &[&str] = &["server_id", "active", "tabs", "machines", "machine", "parents", "parked", "closed_tabs", "muted"];
 
 /// What a save puts in the layout file: each key, as a unit, from `ours` where this process changed it since it last knew the file
 /// (`known`), else as the `file` has it now. The marks of a restore, the version and the wake map are not the memory's to say: they are
@@ -6694,10 +6699,15 @@ mod tests {
             viewed: vec![ViewedTick { folder: "/Users/me/code/app".into(), path: "src/main.rs".into(), print: "00ff00ff00ff00ff".into() }],
             limit_waits: vec![LimitWait { thread: "5f2c".into(), name: "build".into(), resets_at: 1_790_000_000, row: None }],
             project_colours: [("/Users/me/code/app".to_string(), "teal".to_string())].into(),
+            muted: vec![1, 3],
             mended: Default::default(),
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
+        // The tabs that are muted are written as the numbers of their panes, and a layout with none writes no key (`workspace/tab_mute.rs`).
+        assert!(text.contains(r#""muted":[1,3]"#), "{text}");
+        assert!(!serde_json::to_string(&State { muted: Vec::new(), ..state.clone() }).unwrap().contains("muted"));
+        assert!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().muted.is_empty());
         // The projects that are locked are written as their folders; the rest is `config/project_lock_state_tests.rs`.
         assert!(text.contains(r#""locked":["/Users/me/code/app"]"#), "{text}");
         // The files marked as viewed are written as a list of ticks, and a layout with none writes no key (`viewed_state_tests`).

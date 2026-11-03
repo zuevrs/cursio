@@ -21,13 +21,13 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 /// The tab in front, with a shell in it, and behind it the tab of the Thread.
-const FRONT: PaneId = 51;
-const THREAD: PaneId = 52;
+pub(super) const FRONT: PaneId = 51;
+pub(super) const THREAD: PaneId = 52;
 
-type Told = Rc<RefCell<Vec<(PaneId, Kind)>>>;
+pub(super) type Told = Rc<RefCell<Vec<(PaneId, Kind)>>>;
 
 /// The window is said to be away (or in front) for as long as this lives.
-struct Standing;
+pub(super) struct Standing;
 
 impl Standing {
     fn away(away: bool) -> Standing {
@@ -43,7 +43,7 @@ impl Drop for Standing {
 }
 
 /// A window of two tabs, the Thread's behind, and what its panes say to the system listened to.
-fn scene(cx: &mut TestAppContext, away: bool) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, Told, Standing) {
+pub(super) fn scene(cx: &mut TestAppContext, away: bool) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, Told, Standing) {
     let standing = Standing::away(away);
     let (guard, handle, workspace) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
@@ -66,7 +66,7 @@ fn scene(cx: &mut TestAppContext, away: bool) -> (crate::probe::WindowGuard, Any
 }
 
 /// What the program of the Thread tells when it is up and the person has said something.
-fn up() -> Vec<Event> {
+pub(super) fn up() -> Vec<Event> {
     vec![
         Event::Reset,
         Event::Hello { who: "Claude Code".into(), cwd: "/w/away-status".into(), ready: true, session: Some("away-status-test".into()) },
@@ -76,7 +76,7 @@ fn up() -> Vec<Event> {
 }
 
 /// The program of the Thread prints `events`, as `cursio acp` does into the pane. No frame is drawn.
-fn prints(cx: &mut TestAppContext, workspace: &Entity<Workspace>, events: Vec<Event>) {
+pub(super) fn prints(cx: &mut TestAppContext, workspace: &Entity<Workspace>, events: Vec<Event>) {
     let terminal = cx.update(|cx| workspace.read(cx).panes[&THREAD].terminal.clone());
     terminal.update(cx, |terminal, cx| {
         terminal.hears(&events, cx);
@@ -87,7 +87,7 @@ fn prints(cx: &mut TestAppContext, workspace: &Entity<Workspace>, events: Vec<Ev
 
 /// The server says how the agent of the Thread is, as it does when the agent's hook or its engine reports (`Incoming::Info`): the word is
 /// set and the window is told. What is ready to run runs, and the clock does not move: whatever the window does for this, it does at once.
-fn says(cx: &mut TestAppContext, workspace: &Entity<Workspace>, state: AgentState, message: &str) {
+pub(super) fn says(cx: &mut TestAppContext, workspace: &Entity<Workspace>, state: AgentState, message: &str) {
     let terminal = cx.update(|cx| workspace.read(cx).panes[&THREAD].terminal.clone());
     terminal.update(cx, |terminal, cx| {
         let was = terminal.status.as_ref().map(|status| status.state);
@@ -114,7 +114,7 @@ fn a_second_goes_by(cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
-fn marked(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {
+pub(super) fn marked(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {
     cx.update(|cx| workspace.read(cx).panes[&THREAD].attention)
 }
 

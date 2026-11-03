@@ -498,6 +498,10 @@ mod sidebar_hide;
 // The door of the `+` button: a right press on it ends with Customize view, under the other kind of new tab (`build129`, t1).
 #[cfg(all(test, feature = "offscreen"))]
 mod plus_door_tests;
+// A tab that is muted: its banners, its sounds and its share of the Dock number stop while its dot stays (`build129`, t3).
+mod tab_mute;
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_mute_tests;
 
 // The home that a window test has of its own (`t4`, b644).
 #[cfg(all(test, feature = "offscreen"))]
