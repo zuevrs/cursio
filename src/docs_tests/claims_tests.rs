@@ -327,6 +327,27 @@ fn bound_keys() -> BTreeSet<(BTreeSet<String>, String)> {
     bound
 }
 
+/// The keys that the second cell of a row of the table of shortcuts names, one by one as the table writes them (`⇧⌘]`, `⌃Tab`). A cell may also
+/// tell a way that has no key (`Drag the tab to the edge`): those words are left out, because no binding of the code can be found for words (b596).
+fn keys_of_cell(cell: &str) -> Vec<String> {
+    if cell.starts_with("⌥⌘ and an arrow") {
+        return ["⌥⌘←", "⌥⌘→", "⌥⌘↑", "⌥⌘↓"].iter().map(|key| key.to_string()).collect();
+    }
+    cell.replace(" or ", ", ").replace(" and ", ", ").split(", ").filter(|token| is_a_key(token)).map(str::to_string).collect()
+}
+
+/// Whether a piece of a cell is a key as the table writes it: the glyphs of the modifiers and then ONE key (a character, an arrow, a name such
+/// as `Tab` or `F5`), or such a key alone (`Esc`). Anything else is words (`Hold ⌥`, `⌘-click`, `Click`). A key that is written wrong (`⌘TT`,
+/// `⌘ T`, glyphs and nothing else) is still taken for a key, so that no binding is found for it and the table is told, which words would hide.
+fn is_a_key(token: &str) -> bool {
+    const MODIFIERS: [char; 4] = ['⌘', '⌥', '⇧', '⌃'];
+    const NAMED: [&str; 13] = ["Tab", "Return", "Enter", "Esc", "Escape", "Space", "Delete", "Backspace", "Home", "End", "PageUp", "PageDown", "Insert"];
+    let rest = token.trim_start_matches(MODIFIERS);
+    let with_modifier = rest.len() < token.len();
+    let function = rest.strip_prefix('F').and_then(|number| number.parse::<u8>().ok()).is_some_and(|number| (1..=20).contains(&number));
+    NAMED.contains(&rest) || function || rest.chars().count() == 1 || (with_modifier && !rest.chars().any(char::is_lowercase))
+}
+
 #[test]
 fn the_keys_of_the_table_of_shortcuts_are_bound_in_the_code() {
     let bound = bound_keys();
@@ -347,12 +368,7 @@ fn the_keys_of_the_table_of_shortcuts_are_bound_in_the_code() {
         if cells.len() < 2 || cells[0] == "Action" || cells[0].starts_with("---") {
             continue;
         }
-        let tokens: Vec<String> = if cells[1].starts_with("⌥⌘ and an arrow") {
-            ["⌥⌘←", "⌥⌘→", "⌥⌘↑", "⌥⌘↓"].iter().map(|key| key.to_string()).collect()
-        } else {
-            cells[1].replace(" or ", ", ").replace(" and ", ", ").split(", ").map(str::to_string).collect()
-        };
-        for token in tokens {
+        for token in keys_of_cell(cells[1]) {
             checked += 1;
             if !bound.contains(&shortcut_of(&token)) {
                 unbound.push(format!("{} ({token})", cells[0]));
@@ -361,6 +377,33 @@ fn the_keys_of_the_table_of_shortcuts_are_bound_in_the_code() {
     }
     assert!(checked >= 40, "only {checked} shortcuts were read: the table of the reference, or the way it is read, has changed");
     assert!(unbound.is_empty(), "the table of shortcuts names keys that no `KeyBinding::new` of the code binds: {unbound:?}");
+}
+
+/// b596: a row of the table may tell a way that has no key (a drag, a click with a key held, a word typed in the palette). Its cell is words,
+/// and words are not keys that some `KeyBinding::new` has to bind: the test read every cell as keys, so such a row was a red that only a
+/// made-up key or a missing row could mend.
+#[test]
+fn a_cell_of_the_table_of_shortcuts_that_says_words_names_no_key() {
+    for words in ["Drag the tab to the edge", "Hold ⌥ and click a link", "Type set and a space in the palette", "Double-tap ⌘", "Click", "⌘-click a link"] {
+        assert!(keys_of_cell(words).is_empty(), "{words:?} is words: {:?}", keys_of_cell(words));
+    }
+    // A key that has no modifier is still a key when it is a name that a key has.
+    assert_eq!(keys_of_cell("Esc"), ["Esc"]);
+    assert_eq!(keys_of_cell("F5 or ⌥Return"), ["F5", "⌥Return"]);
+    // A cell of keys is still read key by key, with the same words between them as before.
+    assert_eq!(keys_of_cell("⌘T"), ["⌘T"]);
+    assert_eq!(keys_of_cell("⇧⌘] or ⌃Tab"), ["⇧⌘]", "⌃Tab"]);
+    assert_eq!(keys_of_cell("⌘G, ⇧⌘G"), ["⌘G", "⇧⌘G"]);
+    assert_eq!(keys_of_cell("⌘,"), ["⌘,"]);
+    assert_eq!(keys_of_cell("⌘=, ⌘-, ⌘0"), ["⌘=", "⌘-", "⌘0"]);
+    assert_eq!(keys_of_cell("⌃⇧Tab and ⌥Return"), ["⌃⇧Tab", "⌥Return"]);
+    assert_eq!(keys_of_cell("⌥⌘ and an arrow"), ["⌥⌘←", "⌥⌘→", "⌥⌘↑", "⌥⌘↓"]);
+    // A cell of both has its keys checked and its words left alone.
+    assert_eq!(keys_of_cell("⌘T or Double-tap ⌘"), ["⌘T"]);
+    // A key that is written wrong is still a key and not words, so that no binding is found for it and the table says so.
+    assert_eq!(keys_of_cell("⌘TT"), ["⌘TT"]);
+    assert_eq!(keys_of_cell("⌘ T"), ["⌘ T"]);
+    assert_eq!(keys_of_cell("⌥⌘"), ["⌥⌘"]);
 }
 
 /// The hosts that Cursio's own code asks with no person's word for it, or that a typed phrase goes to (`outbound_tests::hosts::HOSTS` has

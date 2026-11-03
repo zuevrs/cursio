@@ -292,7 +292,7 @@ impl Wanted {
                 continue;
             }
             if start == 0 || boundary(text[start - 1]) {
-                return Run::Word;
+                return Run::Word { at: start, of: text.len() };
             }
             inside = true;
         }
@@ -332,6 +332,11 @@ impl Wanted {
         let mut chars = text.chars().filter(|ch| !ch.is_whitespace()).map(lower);
         letters.all(|letter| chars.next() == Some(*letter))
     }
+}
+
+/// What the length of a text costs a match in it: a tenth of its letters (`score_ascii` here, `fuzzy_folded` for the rest, which takes the same).
+fn length_cost(letters: usize) -> i32 {
+    (letters as i32) / 10
 }
 
 /// `fuzzy` and `firm` for a query and a text that are both ASCII, in one pass that keeps no list of places: for each place the first
@@ -388,7 +393,7 @@ fn score_ascii(want: &[u8], text: &[u8]) -> Option<(i32, bool)> {
             score += 4;
         }
         // A shorter text that matches is the more likely meaning.
-        score -= (n as i32) / 10;
+        score -= length_cost(n);
         let firm = (run && m >= 3) || intended;
         if best.is_none_or(|(top, _)| score > top) {
             best = Some((score, firm));
@@ -423,8 +428,9 @@ fn title_score(wanted: &Wanted, title: &str) -> Option<i32> {
 /// How the letters of a query that has them all in order stand in a title that was read as intended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Run {
-    /// All together from the first letter of a word of the title: `chang` in `Show changes`.
-    Word,
+    /// All together from the first letter of a word of the title: `chang` in `Show changes`. `at` is where that word begins in the title and `of`
+    /// how long the title is, both in letters as `score` counts them.
+    Word { at: usize, of: usize },
     /// All together, but from inside a word: `hange` in `Change`.
     Inside,
     /// With other letters between them: the first letters of several words (`gst` for `Git Status`), or the letters of one word and then
@@ -467,6 +473,25 @@ pub struct Ranked {
 /// order given.
 pub fn rank<'a>(query: &str, cands: impl Iterator<Item = Cand<'a>>, most: usize) -> Ranked {
     rank_reaching(query, cands, most, Reach::Any)
+}
+
+/// `rank` for the rows of a table that has an order of its own: the switches of the settings page (`set sound`). A title that has the word
+/// is ranked by its words, and what comes BEFORE the word costs nothing (b596): `Enable working sound`, `Enable needs you sound`,
+/// `Enable error sound` and `Enable done sound` are as good for `sound`, so they stand as the page has them; by the length of the whole title
+/// the two that are shorter came first, and a switch that was turned on (`Disable ...`, a letter more) moved. What comes AFTER the word still
+/// costs, so `Sound` stands above `Sound check`. The lists of the palette that are not a table keep the length (`rank`): a shorter title is
+/// the likelier meaning there, and which of two commands is first in the table of commands says nothing.
+pub fn rank_table<'a>(query: &str, cands: impl Iterator<Item = Cand<'a>>, most: usize) -> Ranked {
+    rank_with(query, cands, most, Reach::Any, Lead::Free)
+}
+
+/// Whether the length of what comes before the word that was typed is a cost to a title that has it (`rank_table`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Lead {
+    /// The whole length of the title counts, as `score` takes it.
+    Counts,
+    /// Only what follows the word counts.
+    Free,
 }
 
 /// How far from what was meant a match may be and still be listed (`build96`, t8; Tern 0.9.8 "skips panes that match only scattered letters").
@@ -516,7 +541,18 @@ impl Look {
 
     /// The row has the word that was typed: as a word of its title, or as a word of its own words (its keywords, its second line).
     fn has_word(&self) -> bool {
-        self.run == Some(Run::Word) || self.keywords == Some(10) || self.detail == Some(10)
+        matches!(self.run, Some(Run::Word { .. })) || self.keywords == Some(10) || self.detail == Some(10)
+    }
+
+    /// The title's score where the length of what comes BEFORE the word that was typed is no cost (b596, `rank_table`). `score` takes a tenth of
+    /// the whole title's length off, and for a title that is chosen by its word that made the lead-in decide: for `sound` the cell `Enable error
+    /// sound` (18 letters) stood above `Enable working sound` (20), and the cell that was switched on, `Disable ...`, a letter longer, moved. What
+    /// comes after the word still costs, so `Sound` stands above `Sound check`.
+    fn by_its_word(&self, score: i32) -> i32 {
+        match self.run {
+            Some(Run::Word { at, of }) => score + length_cost(of) - length_cost(of - at),
+            _ => score,
+        }
     }
 }
 
@@ -529,6 +565,11 @@ impl Look {
 /// score gave it. Where no row has the word (`gst` is `Git Status` and nothing's word) nothing is moved, and a query of one or two letters
 /// is never taken for a word: `nt` is `New tab`.
 pub fn rank_reaching<'a>(query: &str, cands: impl Iterator<Item = Cand<'a>>, most: usize, reach: Reach) -> Ranked {
+    rank_with(query, cands, most, reach, Lead::Counts)
+}
+
+/// The one ranking, with how far a match may reach and whether the lead-in of a title that has the word is a cost.
+fn rank_with<'a>(query: &str, cands: impl Iterator<Item = Cand<'a>>, most: usize, reach: Reach, lead: Lead) -> Ranked {
     let wanted = Wanted::new(query);
     if wanted.is_empty() {
         return top(cands.enumerate().map(|(at, _)| Match { at, score: 0, in_title: false }).collect(), most);
@@ -544,7 +585,8 @@ pub fn rank_reaching<'a>(query: &str, cands: impl Iterator<Item = Cand<'a>>, mos
     }
     let mut scored = Vec::new();
     for (at, look) in looks.iter().enumerate() {
-        let mut best = look.title.map(|score| (lowered[at].unwrap_or(score), true));
+        let by_its_word = |score: i32| if lead == Lead::Free { look.by_its_word(score) } else { score };
+        let mut best = look.title.map(|score| (lowered[at].unwrap_or_else(|| by_its_word(score)), true));
         let mut consider = |score: i32| {
             if best.is_none_or(|(top, _)| score > top) {
                 best = Some((score, false));
@@ -1176,3 +1218,7 @@ mod goto_rank_tests;
 #[cfg(test)]
 #[path = "goto_words_tests.rs"]
 mod goto_words_tests;
+
+#[cfg(test)]
+#[path = "goto_length_tests.rs"]
+mod goto_length_tests;
