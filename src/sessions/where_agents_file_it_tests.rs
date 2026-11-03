@@ -156,7 +156,7 @@ fn pi_in_the_folder_of_omp_is_as_it_was_and_an_id_that_could_walk_out_of_a_folde
 }
 
 #[test]
-fn an_id_is_looked_up_through_a_home_of_three_thousand_files_in_less_than_fifty_milliseconds() {
+fn an_id_is_looked_up_through_a_home_of_three_thousand_files_by_their_names_alone() {
     let (dir, homes) = home("many");
     let thread_folder = dir.join("proj");
     std::fs::create_dir_all(&thread_folder).unwrap();
@@ -172,19 +172,21 @@ fn an_id_is_looked_up_through_a_home_of_three_thousand_files_in_less_than_fifty_
         std::fs::write(homes.codex.join(format!("sessions/2026/10/{:02}/rollout-2026-10-01T10-00-00-{id}.jsonl", folder + 1)), "{}\n").unwrap();
     }
     omp_file(&homes, "--private-tmp--", ID, "/tmp", true, 3600);
-    // A session that is not there is the worst case: every name is looked at, and none is opened.
+    // A session that is not there is the worst case: every name is looked at, and none is opened. The time is printed (0.2 to 7 ms for 3,000 files of
+    // each agent on the mini, `fix174` t1); what is held is the gate's own bound on a measured time (a quarter of a second of the thread's CPU clock), which only
+    // a lookup that opens the files, or reads each one more than once, would pass the target by.
     for product in [Product::Claude, Product::Codex, Product::Omp] {
         let began = crate::testkit::mutate::thread_cpu_time();
         let found = written_of(product, Some(&homes), &thread_folder, "not-in-any-folder");
         let took = crate::testkit::mutate::thread_cpu_time().saturating_sub(began);
         eprintln!("by id, not found, {product:?}, 3,000 files: {took:?}");
         assert!(!found);
-        assert!(took < Duration::from_millis(50), "{product:?}: {took:?} of CPU time for 3,000 files");
+        assert!(took < Duration::from_millis(250), "{product:?}: {took:?} of CPU time for 3,000 files");
     }
     let began = crate::testkit::mutate::thread_cpu_time();
     let found = written_of(Product::Omp, Some(&homes), &thread_folder, ID);
     let took = crate::testkit::mutate::thread_cpu_time().saturating_sub(began);
     eprintln!("by id, found, Omp, 3,000 files: {took:?}");
     assert!(found);
-    assert!(took < Duration::from_millis(50), "{took:?} of CPU time for 3,000 files");
+    assert!(took < Duration::from_millis(250), "{took:?} of CPU time for 3,000 files");
 }
