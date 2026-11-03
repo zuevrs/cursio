@@ -103,7 +103,8 @@ pub struct Bases {
 }
 
 impl Bases {
-    /// Both in one folder.
+    /// Both in one folder (a test names one place for the two).
+    #[cfg(test)]
     pub fn one(base: &Path) -> Bases {
         Bases { thread: base.to_path_buf(), screen: base.to_path_buf() }
     }
