@@ -53,8 +53,10 @@ impl Shell {
         let changes = self.asks.sync(items, Instant::now());
         self.told_asks(&changes, window, cx);
         self.show_standings(cx);
-        if self.asks.count() != self.asks_counted {
-            self.asks_counted = self.asks.count();
+        // What the Dock icon counts is the asks of the tabs that speak, so a tab that is muted or let speak again changes it with no ask moving.
+        let counted = self.counted_asks(cx);
+        if counted != self.asks_counted {
+            self.asks_counted = counted;
             self.refresh_attention(window, cx);
         }
     }
@@ -79,7 +81,8 @@ impl Shell {
         self.notifier.set_buttons(self.config.notifications.banner_buttons);
         for change in changes {
             match change {
-                Change::Raised(id) | Change::Changed(id) if away => {
+                // The ask of a muted tab stays in the queue (the rail and the dot show it) and is told to nobody: no banner and no sound.
+                Change::Raised(id) | Change::Changed(id) if away && !self.ask_is_muted(id, cx) => {
                     let fresh = matches!(change, Change::Raised(_));
                     let (banner, tone) = self.asks_are_told(id, cx);
                     // A tone is for a new ask only: a change of one is told by its banner alone.
@@ -201,6 +204,22 @@ impl Shell {
             grid::fires_in(grid::State::Needs, grid::Way::Banner, folder, self.config.dock()),
             grid::tone_in(grid::State::Needs, folder, general),
         )
+    }
+
+    /// Whether the pane that makes this ask is in a tab that is muted (`workspace/tab_mute.rs`). An ask of a computer that is not open, or of a
+    /// pane that is gone, is not.
+    fn ask_is_muted(&self, id: &waiting::Id, cx: &App) -> bool {
+        self.asks.get(id).is_some_and(|ask| self.key_is_muted(&ask.key, cx))
+    }
+
+    /// Whether the pane that a key names is in a tab that is muted.
+    fn key_is_muted(&self, key: &rail::Key, cx: &App) -> bool {
+        self.workspace_of(&key.0).is_some_and(|workspace| workspace.read(cx).pane_muted(key.1))
+    }
+
+    /// How many of the asks in the queue the Dock icon counts: every one but those of the panes of a muted tab.
+    pub(super) fn counted_asks(&self, cx: &App) -> usize {
+        self.asks.ordered().into_iter().filter(|ask| !self.key_is_muted(&ask.key, cx)).count()
     }
 
     /// The ask that an agent is waiting with now, as it is known to every place.

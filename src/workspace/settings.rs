@@ -8,6 +8,7 @@ impl Workspace {
     pub(super) fn touch(&mut self, cx: &mut Context<Self>) {
         self.keep_panes_even();
         self.tell_floats();
+        self.forget_gone_muted();
         if !self.persist || self.save_task.is_some() {
             return;
         }

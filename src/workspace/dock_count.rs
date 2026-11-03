@@ -5,8 +5,8 @@
 //! that nobody has looked at. What asks is left to the queue, which counts each ask once on every computer. The mark that says nobody has
 //! looked is `PaneEntry::attention` (`attend` sets it while the pane is not watched; looking at the pane clears it, and so does the agent
 //! going back to work): the window's one answer to "has this been seen", so the number reads it and keeps no list of its own. A tab counts once
-//! however many of its panes hold a state, and a tab that is being looked at never counts, whatever its marks say. A pane that is parked is
-//! a tab of its own for this.
+//! however many of its panes hold a state, and a tab that is being looked at never counts, whatever its marks say, nor does a tab that is
+//! muted (`tab_mute.rs`). A pane that is parked is a tab of its own for this.
 
 use super::*;
 use crate::config::grid::{Held, Standing};
@@ -19,7 +19,8 @@ impl Workspace {
         let mut standing = Standing::default();
         for (index, tab) in self.tabs.iter().enumerate() {
             let looked_at = window_active && self.in_front && index == self.active;
-            if !looked_at {
+            // A muted tab adds nothing to the number, whatever its panes hold (`tab_mute.rs`); its dot is drawn as before.
+            if !looked_at && !self.muted.is(tab.id) {
                 standing.add_tab(self.held_by(&self.float.panes(tab), &agents));
             }
         }

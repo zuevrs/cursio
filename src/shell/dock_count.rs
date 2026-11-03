@@ -7,11 +7,11 @@ use crate::config::grid;
 
 impl Shell {
     /// How many the Dock icon (and the menu bar icon over a full-screen app) is to say while the window is away. What asks comes from the queue,
-    /// which sees every computer and counts one ask once; the tabs are read only when a cell other than Needs you speaks (`dock_badge_counts =
+    /// which sees every computer and counts one ask once (leaving out the asks of a muted tab, `workspace/tab_mute.rs`); the tabs are read only when a cell other than Needs you speaks (`dock_badge_counts =
     /// "waiting_and_done"` turns two on), so a person who touched neither the choice nor the grid meets the same cheap code as before.
     pub(super) fn dock_number(&self, window_active: bool, cx: &App) -> usize {
         let (notifications, dock) = (&self.config.notifications, self.config.dock());
-        let mut standing = grid::Standing::asking(self.asks.count());
+        let mut standing = grid::Standing::asking(self.counted_asks(cx));
         if grid::counts_the_tabs(notifications, dock) {
             standing = standing.plus(self.tab_standing(window_active, cx));
         }

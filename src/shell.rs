@@ -217,7 +217,8 @@ pub struct Shell {
     asks: crate::waiting::Queue,
     /// The ask that the answer held on the rail was picked for, and the pane it is of: it goes to that ask, or to none.
     rail_asked: Option<(rail::Key, crate::waiting::Id)>,
-    /// How many asks the counts were last told of, how many were answered from the rail, and the last answer that was refused.
+    /// How many asks the counts were last told of (those of a muted tab are not counted, `counted_asks`), how many were answered from the
+    /// rail, and the last answer that was refused.
     asks_counted: usize,
     /// What the watched computers asked of the user the last time they could be reached (see `sync_asks`).
     asks_kept: Vec<crate::waiting::Item>,

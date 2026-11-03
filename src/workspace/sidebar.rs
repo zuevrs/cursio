@@ -101,6 +101,9 @@ pub(super) enum TabDo {
     Hook,
     /// Open Customize view where the menu was asked for: a tab is one of the places that the window is dressed from (build127).
     Customize,
+    /// Mute the tab, or let it speak again: its banners, sounds and Dock number stop, its dot stays (`tab_mute.rs`, build129).
+    Mute,
+    Unmute,
 }
 
 /// What the window keeps of the sidebar.
@@ -242,6 +245,7 @@ fn tab_menu_icon(what: TabDo) -> &'static str {
         TabDo::Close | TabDo::CloseOthers | TabDo::CloseAfter => assets::CLOSE,
         TabDo::Hook => assets::CROWN,
         TabDo::Customize => assets::EYE,
+        TabDo::Mute | TabDo::Unmute => assets::BELL_OFF,
     }
 }
 
@@ -352,6 +356,14 @@ pub(super) fn with_hook_line(mut items: Vec<(&'static str, &'static str, TabDo)>
     if can && let Some(at) = items.iter().position(|(_, _, what)| *what == TabDo::Mark) {
         items.insert(at + 1, ("Add to Manager\u{2026}", "adopt", TabDo::Hook));
     }
+    items
+}
+
+/// The line of the menu of a tab that mutes it, or lets it speak again (`muted` is how it stands now): after the line that pins it, with the lines
+/// that say how the tab is kept (`tab_mute.rs`).
+pub(super) fn with_mute_line(mut items: Vec<(&'static str, &'static str, TabDo)>, muted: bool) -> Vec<(&'static str, &'static str, TabDo)> {
+    let at = items.iter().position(|(_, _, what)| matches!(what, TabDo::Pin | TabDo::Unpin)).map_or(items.len(), |at| at + 1);
+    items.insert(at, if muted { ("Unmute tab", "unmute", TabDo::Unmute) } else { ("Mute tab", "mute", TabDo::Mute) });
     items
 }
 
@@ -869,6 +881,17 @@ impl Workspace {
                 move || format!("side-kid-{ix}"),
             )
         });
+        // A tab that is muted says so with a crossed bell after its title, as a pinned one does with its pin (`tab_mute.rs`).
+        let mute = self.muted.is(id).then(|| {
+            probe::named(
+                div()
+                    .id(("side-bell", id))
+                    .flex_none()
+                    .when(!menu_open, |this| this.tooltip(widgets::tip_of(super::tab_mute::MUTED_TIP.to_string(), None, theme)))
+                    .child(glyph(assets::BELL_OFF, crate::controls::ICON_SMALL, theme.text_faint)),
+                move || format!("side-mute-{ix}"),
+            )
+        });
         // At the right: how long the agent has been as it is (from a minute on), which gives way to the close under the pointer, and on the row in
         // front, whose close is drawn at rest (`bar::close_at_rest`), always: the row that is open needs no word of how long it has been so.
         let close_at_rest = bar::close_at_rest(picked);
@@ -910,7 +933,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .justify_center()
-            .child(div().flex().items_center().gap(px(controls::XS)).children(kid).child(div().flex_1().min_w_0().child(title)).children(pin))
+            .child(div().flex().items_center().gap(px(controls::XS)).children(kid).child(div().flex_1().min_w_0().child(title)).children(pin).children(mute))
             .when(two && !renaming, |this| {
                 this.child(
                     div()
@@ -1847,9 +1870,12 @@ impl Workspace {
             return;
         };
         let tab_now = &self.tabs[ix];
-        let items = with_hook_line(
-            tab_menu_items(tab_now.pinned, tab_now.kept_with.is_some(), self.tab_group(tab_now).is_some(), self.vertical()),
-            self.hook_line_ok(tab_now.focused, cx),
+        let items = with_mute_line(
+            with_hook_line(
+                tab_menu_items(tab_now.pinned, tab_now.kept_with.is_some(), self.tab_group(tab_now).is_some(), self.vertical()),
+                self.hook_line_ok(tab_now.focused, cx),
+            ),
+            self.muted.is(tab),
         );
         // The colour of the tab is the mark of the pane in front of it: what is chosen now, and the line that the row of colours follows.
         let tint = self.panes.get(&tab_now.focused).and_then(|pane| pane.mark.tint);
@@ -2033,6 +2059,8 @@ impl Workspace {
             }
             TabDo::Pin => self.set_pinned(tab, true, cx),
             TabDo::Unpin => self.set_pinned(tab, false, cx),
+            TabDo::Mute => self.set_tab_muted(tab, true, cx),
+            TabDo::Unmute => self.set_tab_muted(tab, false, cx),
             TabDo::Keep => {
                 if let Some(root) = self.tab_root_at(ix) {
                     self.set_kept_with(tab, Some(root), cx);
