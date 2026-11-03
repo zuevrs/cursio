@@ -38,6 +38,8 @@ mod digest_tests;
 mod dsh_screen_tests;
 #[cfg(test)]
 mod no_turn_tests;
+#[cfg(test)]
+mod wall_pin_tests;
 mod live;
 // A session found by its id alone, wherever its agent filed it (what a Thread that knows an id asks, `live::has_content`).
 mod filed;
@@ -558,6 +560,10 @@ impl Told {
 
 /// The wall-clock time for session relative ages and day buckets; frozen in deterministic offscreen scene runs.
 pub fn wall_now() -> SystemTime {
+    #[cfg(test)]
+    if let Some(pinned) = TEST_WALL.with(std::cell::Cell::get) {
+        return pinned;
+    }
     #[cfg(feature = "offscreen")]
     if crate::widgets::deterministic_clock() {
         let fixed_utc = UNIX_EPOCH + Duration::from_secs(1_791_993_600);
@@ -569,6 +575,46 @@ pub fn wall_now() -> SystemTime {
         };
     }
     SystemTime::now()
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// What `wall_now()` says on this test thread while a `WallPin` is held (none: the system's clock, as in a process that is not a test).
+    static TEST_WALL: std::cell::Cell<Option<SystemTime>> = const { std::cell::Cell::new(None) };
+}
+
+/// Holds `wall_now()` of ONE test thread at an instant (a window is one thread, and tests run each on their own), and puts back what it said before
+/// when it is dropped, also when the test panics, so that a test that is run later on the same thread finds the clock it would have found.
+#[cfg(test)]
+pub(crate) struct WallPin {
+    prev: Option<SystemTime>,
+}
+
+#[cfg(test)]
+impl Drop for WallPin {
+    fn drop(&mut self) {
+        let prev = self.prev;
+        TEST_WALL.with(|slot| slot.set(prev));
+    }
+}
+
+/// Pins `wall_now()` on this test thread to `at`. The window's own wall clock (`chat_ui::when::wall`) is this plus the virtual milliseconds that a test
+/// moves (`widgets::advance_clock`), so a test that reads a day, a time of day or an age is no longer at the mercy of the hour it is run in (b671: an
+/// hour of virtual talk that began at 23:10 crossed the real midnight and drew a line for a new day that the test said must not be there).
+#[cfg(test)]
+pub(crate) fn pin_wall_in_test(at: SystemTime) -> WallPin {
+    let prev = TEST_WALL.with(|slot| slot.replace(Some(at)));
+    WallPin { prev }
+}
+
+/// The instant that a window test that steps the clock starts at: 12:00 on 2026-10-14 by the clock of the place the test runs in (a Thread of a few
+/// hours stays in that day, and 25 hours later is the next one, wherever the Mac is). The place's offset is asked at the noon of a clock that is
+/// UTC and then again at the instant that gave, so that a place whose clock changes by an hour on that day still reads twelve.
+#[cfg(test)]
+pub(crate) fn test_noon() -> SystemTime {
+    let noon_utc = UNIX_EPOCH + Duration::from_secs(1_791_979_200);
+    let shifted = |offset: i64| if offset >= 0 { noon_utc - Duration::from_secs(offset as u64) } else { noon_utc + Duration::from_secs((-offset) as u64) };
+    shifted(utc_offset(shifted(utc_offset(noon_utc))))
 }
 
 /// The sessions of a project on this computer that are over, as they are told

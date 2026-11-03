@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::acp::omp_rpc::with_test_omp_agent_dir;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 /// The Thread of omp, in the folder `/w`, with one turn in it.
 fn omp_thread(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
@@ -25,7 +25,8 @@ fn omp_thread_in(cx: &mut TestAppContext, session: &str, more: Vec<Event>) -> (W
 /// An omp home with three sessions of the folder `/w` and one of `/other`: the file of each is as old as `age` says.
 fn omp_home(name: &str) -> PathBuf {
     let home = crate::testkit::scratch::fresh(&format!("omp-resume-{name}"));
-    let now = SystemTime::now();
+    // The clock that the window reads for the age of a session (a test that steps the clock holds it at a fixed noon, b671): the files are as old as `age` says by that one.
+    let now = crate::sessions::wall_now();
     let sessions: [(&str, &str, &str, &str, &str, u64); 4] = [
         ("--w--", "2026-10-27T09-00-00-000Z_aaaa1111", "aaaa1111", "Fix the flaky build", "/w", 60),
         ("--w--", "2026-10-26T09-00-00-000Z_bbbb2222", "bbbb2222", "Add a retry flag", "/w", 30 * 3600),
