@@ -780,8 +780,15 @@ mod tests {
         assert!(error.to_string().contains("server.json"), "{error}");
         // A file that a server left behind: its port answers nobody now.
         let Some(listener) = bound(&name) else { return };
-        let (_, key) = read_file(&name);
+        let (port, key) = read_file(&name);
         drop(listener);
+        // Letting a listener go only asks its thread to end, and the thread lets the port go a moment later (the test of the drop below waits for that
+        // too): a connect in that moment is answered, or told `InvalidInput` by macOS, which happened in about one run of two hundred on a
+        // busy machine. So the refusal is waited for and then asked of `connect`, which is what this test is about.
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
+        while Instant::now() < until && !matches!(TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)), Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
         let error = loopback::Stream::connect(&name).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::ConnectionRefused, "{error:?}");
         assert!(!error.to_string().contains(&key), "the key is never in the words of an error");
