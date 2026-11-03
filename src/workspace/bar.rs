@@ -15,6 +15,13 @@ const MARK_ROOM: f32 = (tabs::HEIGHT - tabs::DISC) / 2.0;
 /// fill, so that a name that grows never pushes the last tab out of the strip.
 const RENAMING_LEAST: f32 = 200.0;
 const RENAMING_MOST: f32 = 260.0;
+/// The x of a tab stands right after its title, whatever the title is (`build129`, t2, b507: it was 5 points from the last letter of a long title
+/// and 19 or 35 from a short one, whose chip is wider than its words): the room from the end of the title to the face of the x, and the room after
+/// the face. The face is 16 points with a 12-point picture in it, and the cross is the middle half of the picture, so the cross stands 5 points inside
+/// the face: with a gap of 1 it is 6 from the last letter. The two rooms and the face are the 20 points that the chip kept for the x before, so no chip
+/// changed its width for this.
+const CLOSE_GAP: f32 = 1.0;
+const CLOSE_AFTER: f32 = 3.0;
 
 #[cfg(test)]
 std::thread_local! {
@@ -466,6 +473,22 @@ impl Workspace {
                 });
                 // A tab that was chosen with others wears the fill of the one in front (`tab_select.rs`).
                 let selected = self.is_chosen(tab.id);
+                // The close shows on the tab that is pointed at, in the room that it keeps after the title; a pinned tab has none.
+                let close = (!renaming && !tab.pinned).then(|| {
+                    // The picked pill is lit one step above the pane's and the one under the pointer is lit already: the close's own
+                    // states are a step further than either.
+                    let on = if active || selected { Tone::Floating } else { Tone::Ground };
+                    let close = controls::small_button(("tab-close", tab.id), assets::CLOSE, theme).on(on).lifted();
+                    // The tab in front has its close drawn at rest (`close_at_rest`); the others have it when the pointer is on them.
+                    let close = if close_at_rest(active) { close } else { close.shown_with(group.clone()) };
+                    probe::named(
+                        close.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.close_by_x(ix, window, cx);
+                        })),
+                        move || format!("tab-close-{ix}"),
+                    )
+                });
                 // Flat on the bar at rest, a tone when pointed at, and the pane's own tone, raised, when it is the one in front: no line
                 // goes round it and nothing marks its edge.
                 let chip = div()
@@ -474,8 +497,9 @@ impl Workspace {
                     .relative()
                     .h(px(tabs::HEIGHT))
                     .pl(px(if discs { MARK_ROOM } else { controls::MD }))
-                    // The room the close comes into when the tab is pointed at: the tab does not grow for it.
-                    .pr(px(20.0))
+                    // The room that the x is in, after the title: the tab does not grow for it when it is pointed at. Where there is no x (the
+                    // name is being typed) the room is kept as it was.
+                    .pr(px(if close.is_some() { CLOSE_AFTER } else { 20.0 }))
                     // When there are more tabs than fit, they all give way a little, down
                     // to a width at which a name can still be read; past that the strip scrolls,
                     // by whole tabs (`cell`).
@@ -590,35 +614,29 @@ impl Workspace {
                             .child(field)
                             .into_any_element(),
                         // The name and the folder after it are one line in one size (`name_and_rest`): the folder was 11.5 points beside a
-                        // name of 13 and stood half a point off it.
-                        None => super::name_and_rest::name_and_rest(
-                            13.0,
-                            6.0,
-                            (SharedString::from(name), if active { theme.text } else { theme.text_dim }, gpui_kit::FontWeight::MEDIUM),
-                            suffix.map(|folder| (SharedString::from(folder), theme.text_faint)),
-                            ("tabs-title", ix),
-                        )
-                        .flex_1()
-                        .into_any_element(),
-                    }))
-                    // The close shows on the tab that is pointed at, in the room the padding leaves it; a pinned tab has none.
-                    .when(!renaming && !tab.pinned, |this| {
-                        // The picked pill is lit one step above the pane's and the one under the pointer is lit already: the close's own
-                        // states are a step further than either.
-                        let on = if active || selected { Tone::Floating } else { Tone::Ground };
-                        let close = controls::small_button(("tab-close", tab.id), assets::CLOSE, theme).on(on).lifted();
-                        // The tab in front has its close drawn at rest (`close_at_rest`); the others have it when the pointer is on them.
-                        let close = if close_at_rest(active) { close } else { close.shown_with(group) };
-                        this.child(
-                            div().absolute().top(px(8.0)).right(px(4.0)).child(probe::named(
-                                close.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                    cx.stop_propagation();
-                                    this.close_by_x(ix, window, cx);
-                                })),
-                                move || format!("tab-close-{ix}"),
-                            )),
-                        )
-                    });
+                        // name of 13 and stood half a point off it. The x follows the line (`CLOSE_GAP`), so it is as far from the last
+                        // letter of a short name as of a long one; a tab of a fixed width (a cell, or a strip that fills) has it at its edge,
+                        // and a name that is cut is cut before it.
+                        None => div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap(px(CLOSE_GAP))
+                            .when(cell.is_some(), |this| this.justify_between())
+                            .child(
+                                super::name_and_rest::name_and_rest(
+                                    13.0,
+                                    6.0,
+                                    (SharedString::from(name), if active { theme.text } else { theme.text_dim }, gpui_kit::FontWeight::MEDIUM),
+                                    suffix.map(|folder| (SharedString::from(folder), theme.text_faint)),
+                                    ("tabs-title", ix),
+                                )
+                                .flex_shrink(1.0),
+                            )
+                            .children(close)
+                            .into_any_element(),
+                    }));
                 let chip = probe::named(chip, move || format!("tab-{ix}"));
                 let chip = if active && !renaming {
                     let focus = self.card_stop_handle(&format!("tab-{ix}"), cx);
