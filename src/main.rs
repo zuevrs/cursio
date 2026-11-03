@@ -27,6 +27,7 @@ mod chat;
 mod chat_options;
 mod chat_restart;
 mod checkpoint;
+mod chrome_buttons;
 mod closed_pipe;
 mod cmdblocks;
 mod codex_bridge;
