@@ -87,8 +87,16 @@ fn an_adapter_that_python_runs_is_the_agent_under_any_name_of_python() {
         let tree = vec![proc(200, 100, 18, &["cursio", "acp", "--", "codex-agent"]), proc(300, 200, 40, &[program, "/Users/me/adapters/adapter.py"])];
         assert_eq!(names(&tree, &thread_of(VendorId::Codex)), Vec::<String>::new(), "{program}");
     }
-    // What a program is that only begins with the same letters is none of them, and what the agent started through Python is still a row.
-    let other = vec![proc(200, 100, 18, &["cursio", "acp", "--", "codex-agent"]), proc(300, 200, 40, &["pythonista", "/Users/me/x.py"])];
+    // MENDED to the new fact (the commit that made what the engine launched the agent from the first moment): the engine's own child is the adapter
+    // under any name it has, so a `pythonista` straight below `cursio acp` is the agent. What only begins with the letters of Python is no Python where
+    // the agent is already running: below the adapter it is a program that the agent started, and a row.
+    let renamed = vec![proc(200, 100, 18, &["cursio", "acp", "--", "codex-agent"]), proc(300, 200, 40, &["pythonista", "/Users/me/x.py"])];
+    assert_eq!(names(&renamed, &thread_of(VendorId::Codex)), Vec::<String>::new(), "what the engine launched is the agent, whatever it is called");
+    let other = vec![
+        proc(200, 100, 18, &["cursio", "acp", "--", "codex-agent"]),
+        proc(300, 200, 40, &["python3", "/Users/me/adapters/adapter.py"]),
+        proc(400, 300, 40, &["pythonista", "/Users/me/x.py"]),
+    ];
     assert_eq!(names(&other, &thread_of(VendorId::Codex)).len(), 1, "a program that is called something else is a program");
     let mut started = on_a_mac;
     started.push(proc(400, 300, 4, &["bash", "-c", "sleep 40"]));

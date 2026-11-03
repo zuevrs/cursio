@@ -2,7 +2,7 @@ Hello who="pi" cwd="/work/project" ready=false session=-
 Forkable can=false
 Takes image=true
 Wakeable can=false
-Hello who="Pi 0.73.1" cwd="/work/project" ready=true session="pi-sess-1"
+Hello who="pi" cwd="/work/project" ready=true session="pi-sess-1"
 User queued=false text="trace"
 Started
 ToolBegan id="pi-e1" kind="edit" title="Edit src/catalogue.rs:40-48"

@@ -2,7 +2,7 @@ Hello who="claude" cwd="/work/project" ready=false session=-
 Forkable can=false
 Takes image=false
 Wakeable can=false
-Hello who="Fake Tool Rows 0.9" cwd="/work/project" ready=true session="sess-rows"
+Hello who="Claude Code" cwd="/work/project" ready=true session="sess-rows"
 User queued=false text="rows"
 Started
 Said fresh=false text="Let me look around, run the checks and change what fails."
