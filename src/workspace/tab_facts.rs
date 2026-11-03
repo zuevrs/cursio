@@ -559,6 +559,11 @@ impl Render for FactsCard {
         if self.gone {
             return div().into_any_element();
         }
+        // The card is made once, when the pointer comes to rest on the tab, and it stays while the pointer rests: the look that the window has NOW is
+        // the card's, so a look chosen in that time (the palette, a key) reaches it and the card is not left in the look it was made in (b508).
+        if let Ok(now) = self.workspace.read_with(&*cx, |workspace, _| workspace.theme) {
+            self.theme = now;
+        }
         let theme = self.theme;
         let (local, tab) = (self.local, self.tab);
         let arts = build_hover_arts(&self.panes, theme, cx);
@@ -1109,3 +1114,7 @@ mod author_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "tab_facts/reason_tests.rs"]
 mod reason_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "tab_facts/look_follow_tests.rs"]
+mod look_follow_tests;
