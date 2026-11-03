@@ -43,7 +43,7 @@ pub(super) struct Across {
 
 impl Across {
     /// The rows are put in a log that is made new, with each agent that said them.
-    pub(super) fn into_log(&self, seam: Option<String>) -> ChatLog {
+    pub(super) fn to_log(&self, seam: Option<String>) -> ChatLog {
         let mut log = ChatLog { seam, ..ChatLog::default() };
         for (item, by) in &self.above {
             log.put_by(item.clone(), by);
