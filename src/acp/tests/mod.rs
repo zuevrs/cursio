@@ -71,6 +71,7 @@ mod goal_stop;
 mod assignments;
 mod agent_pipes;
 mod own_log;
+mod allowed_edit_diff;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

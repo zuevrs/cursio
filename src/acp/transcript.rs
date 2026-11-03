@@ -15,8 +15,10 @@ pub enum Draw {
     /// What is now known of a call that began before: its title, kind, parent, agent and arguments, as `Began` says them. Agents tell
     /// the whole of a call a little after they begin it, and the screen of the pane has no more to say of it.
     Info { id: String, title: String, kind: String, parent: Option<String>, agent: Option<String>, args: Option<String> },
-    /// It ended something.
-    Ended { id: String, title: String, ok: bool, details: Vec<Detail> },
+    /// It ended something. `details` is what a window draws on the finished row. `printed` is what the screen of the pane is given when that is not
+    /// the same: the diff of an edit that was asked about and allowed (b729) is already on the screen, printed with the question, and is not printed
+    /// again; the window's card is gone when the person answers, so its finished row is the one place where the change can be seen and opened.
+    Ended { id: String, title: String, ok: bool, details: Vec<Detail>, printed: Option<Vec<Detail>> },
     /// What it means to do, as it is now.
     Plan(Vec<Step>),
     /// What the user said, told again: when a session is gone back to, the agent says what was said in it. Its words, and the files that
@@ -1226,13 +1228,26 @@ impl Transcript {
             if shown.exit.is_none() {
                 shown.exit = tool.exit_code;
             }
-            let printed = details_of(&shown.content, tool.diff_shown);
+            // A change that was asked about was printed with the question, so the screen leaves it out here (`diff_shown`). The card of a window is
+            // gone when the person answers, and the finished row is the one place where he can see what was changed and open it: when the edit was
+            // made, the window has the change too (b729). One that was refused changed nothing, and its row says no more than the screen does.
+            let on_screen = details_of(&shown.content, tool.diff_shown);
+            let in_window = (tool.diff_shown && parent_ok).then(|| details_of(&shown.content, false));
             // What a card leaves out of what was printed can be had by opening it.
-            let whole = is_cut(&printed).then(|| whole_of(&printed));
-            let mut details = cap(printed);
+            let whole = {
+                let seen = in_window.as_deref().unwrap_or(&on_screen);
+                is_cut(seen).then(|| whole_of(seen))
+            };
             // How a command ended, when not with 0: after what it printed, which is cut in its middle and not at its end.
-            details.extend(shown.exit.filter(|code| *code != 0).map(Detail::Exit));
-            draws.push(Draw::Ended { id: id.to_string(), title: tool.title.clone(), ok: parent_ok, details });
+            let exit: Vec<Detail> = shown.exit.filter(|code| *code != 0).map(Detail::Exit).into_iter().collect();
+            let mut details = cap(in_window.clone().unwrap_or_else(|| on_screen.clone()));
+            details.extend(exit.iter().cloned());
+            let printed = in_window.map(|_| {
+                let mut lines = cap(on_screen);
+                lines.extend(exit);
+                lines
+            });
+            draws.push(Draw::Ended { id: id.to_string(), title: tool.title.clone(), ok: parent_ok, details, printed });
             if let Some(lines) = whole {
                 draws.push(Draw::Output { id: id.to_string(), lines });
             }
@@ -1260,6 +1275,7 @@ impl Transcript {
                         title: child.title.clone(),
                         ok: parent_ok,
                         details: Vec::new(),
+                        printed: None,
                     });
                 }
             }
@@ -1335,6 +1351,7 @@ impl Transcript {
                     title: child.title.clone(),
                     ok: sub.status == plan::AgentStatus::Completed,
                     details: Vec::new(),
+                    printed: None,
                 });
             }
         }
@@ -1427,7 +1444,7 @@ impl Transcript {
             if !tool.ended {
                 tool.status = "cancelled".to_string();
                 tool.ended = true;
-                ended.push(Draw::Ended { id: id.clone(), title: tool.title.clone(), ok: false, details: Vec::new() });
+                ended.push(Draw::Ended { id: id.clone(), title: tool.title.clone(), ok: false, details: Vec::new(), printed: None });
             }
         }
         ended

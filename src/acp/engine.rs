@@ -1258,7 +1258,7 @@ impl Engine {
                 agent: agent.clone(),
                 args: args.clone(),
             },
-            Draw::Ended { id, title, ok, details } => chat::Event::ToolEnded {
+            Draw::Ended { id, title, ok, details, .. } => chat::Event::ToolEnded {
                 id: id.clone(),
                 title: title.clone(),
                 ok: *ok,
