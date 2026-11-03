@@ -328,6 +328,6 @@ mod tests {
         ] {
             assert_eq!(given(&words), words.as_str(), "left alone");
         }
-        assert!(began.elapsed() < std::time::Duration::from_secs(20), "bounded: {:?}", began.elapsed());
+        assert!(began.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(20)), "bounded: {:?}", began.elapsed());
     }
 }

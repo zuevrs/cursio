@@ -108,6 +108,9 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
         vec![
             // k3 of build83_keys_layer, mended to the new fact: the Keyboard page lists every command, so the two commands that go to a prompt
             // have the word in their names, the page of the best hit comes first (`best_page_first`), and the best first within it.
+            // fix180 t5 (b509), mended to the NEW fact: the command `Add to prompt` (Cmd-L over a change or a file that is looked at) is one more
+            // row of the Keyboard page and has the word in its name, and it ranks above the two commands that move between prompts.
+            (Page::Shortcuts, "Add to prompt", None),
             (Page::Shortcuts, "Go to the next prompt", None),
             (Page::Shortcuts, "Go to the previous prompt", None),
             (Page::Shortcuts, "Quick Entry", None),
