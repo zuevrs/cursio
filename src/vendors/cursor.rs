@@ -120,6 +120,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     mcp_install: true,
     extension: None,
     hook_words: super::hook_words::HookWords { runs_hook_command: true, session_start: &["sessionStart", "SessionStart"], ..super::hook_words::HookWords::NONE },
+    launch_folder: super::launch_folder::LaunchFolder::STAYS,
 };
 
 /// What the words of a Cursor Agent start line mean for its power (`power`). It is at least `Safe`: its Plan and Ask modes are read only

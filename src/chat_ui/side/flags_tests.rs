@@ -35,3 +35,13 @@ fn the_line_of_an_omp_side_ends_with_its_flags_once_whatever_the_thread_was_star
     let plain = "\"$CURSIO_BIN\" acp --name omp --omp-rpc -- omp";
     assert!(start_line(Some(plain), "s9", &way, card).unwrap().ends_with(" -- omp --no-tools --no-extensions"));
 }
+
+#[test]
+fn the_line_of_an_omp_side_never_types_the_folder_flag_it_is_put_in_when_the_line_runs() {
+    // The flag that keeps omp in the home folder (`vendors::launch_folder`, fix181 t2) is put into the command by `cursio acp` when the side starts, where
+    // the folder of the copy is known: the line of the card is the same for a side anywhere, so it never carries the flag, and it is never typed twice.
+    let card = VendorId::Omp.spec();
+    let way = card.side.expect("omp has a way to a side");
+    let line = start_line(Some("\"$CURSIO_BIN\" acp --name omp --omp-rpc -- omp"), "s9", &way, card).expect("a line");
+    assert!(!line.contains("--cwd"), "{line}");
+}

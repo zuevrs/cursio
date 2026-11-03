@@ -124,6 +124,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     mcp_install: true,
     extension: None,
     hook_words: super::hook_words::HookWords::NONE,
+    // omp 18.14.0 started in the person's HOME folder moves itself to `/tmp` before it does anything (its sessions are filed under `--private-tmp--`
+    // with the header `cwd: /tmp`), and its own flag `--cwd=<dir>` is honoured (measured: `.par/ref/real_checks_2026-11-02.md`, C53 and C54, and the
+    // probe of b714: HOME with `--cwd=<home>` files under the slot `-` with the home in the header). `acp/cli.rs::command_to_start` puts the flag in.
+    launch_folder: super::launch_folder::LaunchFolder { leaves_home: true, flag: Some("--cwd") },
 };
 
 /// What the words of an omp start line mean for its power (`power`). It is at least `Safe`: `--approval-mode always-ask` is one of the three
@@ -237,6 +241,11 @@ impl VendorSessionStore for OmpSessions {
 
     fn handoff_line(&self, line: &Value, into: &mut crate::handoff::Builder) {
         omp_handoff_line(line, into);
+    }
+
+    fn made_in(&self, home: &Path, session_id: &str) -> Option<PathBuf> {
+        let file = crate::acp::omp_copy::find(&self.profile_sessions_dir(home), session_id)?;
+        crate::acp::omp_copy::header_cwd(&file)
     }
 }
 

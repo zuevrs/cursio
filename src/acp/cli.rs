@@ -914,12 +914,34 @@ pub(crate) fn say_failed_start(out: &mut impl Write, err: &mut impl Write, key: 
 /// own `--resume` for omp.
 pub(super) fn command_to_start(options: &Options) -> Vec<String> {
     let command = crate::codex_bridge::wrap(&options.command, options.resume.as_deref());
-    match options.resume.as_deref() {
+    let command = match options.resume.as_deref() {
         // omp is started IN the session it is to go back to, by its own flag: its rpc has no way to open a session by its id once it runs
         // (`omp_rpc::resumed_command`).
         Some(session) if options.omp_rpc => super::omp_rpc::resumed_command(&command, session),
         _ => command,
+    };
+    // The session a Thread goes back to, or the one a side is a copy of, is what the folder is asked about: it keeps the folder it was made in.
+    kept_at_home(&command, &options.cwd, options.resume.as_deref().or(options.fork.as_deref()))
+}
+
+/// `command` as the card of its agent wants it started in `cwd` (`vendors::launch_folder`): an agent that moves itself away from the person's home folder
+/// is told by its own flag to stay in it, so the Thread that says `~` has an agent that works there, and a side that goes into a copy of its session finds
+/// the agent in the folder the copy's header says. A session that is gone back to (`session`) keeps what its header says: the flag is put only where the
+/// header names the home folder as well, never against a header, and a session whose file says nothing is left to the agent. The line is returned as it
+/// was for every program that is not one of a card with the fact.
+pub(super) fn kept_at_home(command: &[String], cwd: &Path, session: Option<&str>) -> Vec<String> {
+    let Some(spec) = command.first().and_then(|program| crate::vendors::by_binary(program)).map(|vendor| vendor.spec()) else { return command.to_vec() };
+    if spec.launch_folder == crate::vendors::launch_folder::LaunchFolder::STAYS {
+        return command.to_vec();
     }
+    let home = crate::procinfo::home();
+    if let Some(session) = session {
+        let made_in = spec.sessions.zip(crate::sessions::homes_here()).and_then(|(store, homes)| store.made_in(store.home_in(&homes), session));
+        if !made_in.zip(home.as_deref()).is_some_and(|(made_in, home)| crate::vendors::launch_folder::same_folder(&made_in, home)) {
+            return command.to_vec();
+        }
+    }
+    spec.launch_folder.kept_in(command, cwd, home.as_deref())
 }
 
 /// Whether omp's own protocol (`omp --mode rpc`) that has ended is replaced by `omp acp` for this Thread: it is when it ended before the session began, because it
@@ -1113,7 +1135,7 @@ fn run(mut options: Options) -> i32 {
                 // The Thread wakes: the agent's program is run again, for the session the Thread has (the adapter of Codex through its bridge,
                 // as for a session that was asked for). What the engine says to the agent after this, in the same list, is said to it.
                 Out::Wake { session } => {
-                    let woken = crate::codex_bridge::wrap(&configured, Some(&session));
+                    let woken = kept_at_home(&crate::codex_bridge::wrap(&configured, Some(&session)), &cwd, Some(&session));
                     match start_agent_mode(&woken, &cwd, &tx, &backlog, omp_rpc) {
                         Ok(fresh) => {
                             AGENT.store(fresh.pid, Ordering::Relaxed);

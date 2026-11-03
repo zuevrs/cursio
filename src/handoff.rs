@@ -767,6 +767,19 @@ pub fn shell_word(word: &str) -> String {
     if !word.is_empty() && word.chars().all(plain) { word.to_string() } else { format!("'{}'", word.replace('\'', "'\\''")) }
 }
 
+/// `command`, a line that is typed in a shell to start an agent, with the flag that keeps the agent in `folder` where its card says it would leave
+/// it (`vendors::launch_folder`: omp started in the person's home folder works in `/tmp`). It is the last word of the line, so a first message that is
+/// put after it still comes last. The line as it is for a program that no card has the fact for, for a folder that is not the home, for a line that
+/// names the flag already, and for one that has a `--` in it.
+pub fn command_kept_in(command: &str, folder: &Path) -> String {
+    let words: Vec<String> = command.split_whitespace().map(str::to_string).collect();
+    let Some(spec) = words.first().and_then(|program| crate::vendors::by_binary(program)).map(|vendor| vendor.spec()) else { return command.to_string() };
+    match spec.launch_folder.flag_for(&words, folder, crate::procinfo::home().as_deref()) {
+        Some(flag) if !words.iter().any(|word| word == "--") => format!("{command} {}", shell_word(&flag)),
+        _ => command.to_string(),
+    }
+}
+
 /// What is typed in a shell to start an agent in its own screen (`command`, as the list of agents has it) with a first message: the
 /// agent takes it as its first message when it starts, so nothing is typed into its screen before its prompt is there.
 pub fn terminal_with_prompt(product: Product, command: &str, prompt: &str) -> String {
@@ -1654,3 +1667,6 @@ mod earlier_thread_tests;
 
 #[cfg(test)]
 mod quiet_pointer_tests;
+
+#[cfg(test)]
+mod own_screen_line_tests;

@@ -127,6 +127,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         when_read: "a pi that is running reads its extensions when it starts, or at /reload",
     }),
     hook_words: super::hook_words::HookWords::NONE,
+    launch_folder: super::launch_folder::LaunchFolder::STAYS,
 };
 
 /// pi "has no approval step: it runs a tool call without asking" (the note of the card's own sheet below), so it is `Full` whatever it is

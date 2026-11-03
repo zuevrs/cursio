@@ -572,7 +572,13 @@ impl Workspace {
             Some(path) => handoff::first_prompt(from, &folder, Where::File(path)),
             None => handoff::first_prompt(from, &folder, Where::Inline(&markdown)),
         };
-        let line = if target.chat { target.command.clone() } else { handoff::terminal_with_prompt(target.product, &target.command, &prompt) };
+        let line = if target.chat {
+            target.command.clone()
+        } else {
+            // The new tab is opened in the folder of the source; an agent that would leave the home folder is told to stay in it (`launch_folder`).
+            let command = source.cwd.as_deref().map_or_else(|| target.command.clone(), |dir| handoff::command_kept_in(&target.command, dir));
+            handoff::terminal_with_prompt(target.product, &command, &prompt)
+        };
         self.open_tab(source.cwd.clone(), Some(format!("{line}\r")), window, cx);
         let pane = self.tabs.get(self.active).map(|tab| tab.focused);
         if let Some(tab) = self.tabs.get_mut(self.active) {

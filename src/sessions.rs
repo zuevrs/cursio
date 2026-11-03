@@ -55,8 +55,10 @@ pub mod cursor_live;
 pub mod tail;
 // The window's side of going back to a session: a build with no window has no use for them.
 #[cfg(feature = "gui")]
-pub use live::{Back, back_to, has_content_here, homes_here, live_here, live_of, past_here, written_here};
-#[cfg(all(test, feature = "gui"))]
+pub use live::{Back, back_to, has_content_here, live_here, live_of, past_here, written_here};
+// Where the agents of this computer keep their files: `cursio acp` asks it with a window and without one, to keep omp in the folder that its session was made in (b714).
+pub use live::homes_here;
+#[cfg(test)]
 pub(crate) use live::homes_for_test;
 // The sessions of every folder, for the window's list of "All folders".
 #[cfg(feature = "gui")]
