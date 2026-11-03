@@ -382,7 +382,8 @@ impl Workspace {
             && switch.from == Form::Chat
             && let Some(held) = held.as_mut()
         {
-            held.then_says = Some(Self::begins_anew_words(switch.product.name()));
+            let asked = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()).is_some_and(crate::chat_states::something_was_asked);
+            held.then_says = Some(Self::begins_anew_words(switch.product.name(), asked));
         }
         // Where the Thread is being read goes with its session to the agent's own screen, and the Thread that comes back to the session takes it
         // (`chat_ui::reading_place`); a Thread that is read at its end keeps nothing, and lets go of what an earlier trip kept.
@@ -552,10 +553,17 @@ impl Workspace {
         }
     }
 
-    /// What the pane `new`, which was just switched to the agent's own screen as a new session, says once that screen is up: that the
-    /// Thread had nothing written to go back to. It is the word of the other direction (`chat_states::anew_line`) for the other form.
-    fn begins_anew_words(agent: &str) -> String {
-        format!("{agent} began a new session: the Thread had nothing written yet to go back to.")
+    /// What the pane `new`, which was just switched to the agent's own screen as a new session, says once that screen is up. It is said only
+    /// where the screen really does begin anew (a session that was found, by the folder or by its id, is gone back to and nothing is said), and
+    /// it says which of the two ways that is: nothing was asked in the Thread, so there is nothing to go back to (the old words said so for
+    /// every case, and told a person whose Thread had thirteen lines that it was empty), or something was asked and the agent's files do not
+    /// hold the session. It is the word of the other direction (`chat_states::anew_line`) for the other form, in the same plain words.
+    fn begins_anew_words(agent: &str, asked: bool) -> String {
+        if asked {
+            format!("{agent} could not find the session of this Thread, so its own screen starts a new one.")
+        } else {
+            format!("This Thread has no messages yet, so {agent} starts empty.")
+        }
     }
 
     /// The agent that was just started in this pane goes back to `session`: the pane knows it from the first moment (see
@@ -979,6 +987,10 @@ mod switch_unwritten_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_draft_tests.rs"]
 mod switch_draft_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_matrix_tests.rs"]
+mod switch_matrix_tests;
 
 #[cfg(test)]
 mod tests {

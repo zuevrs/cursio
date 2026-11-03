@@ -466,10 +466,17 @@ pub fn silent_line(who: &str) -> String {
     format!("{who} does not show the earlier messages, but it remembers them")
 }
 
-/// The one quiet line of a thread that began anew, for want of the id of the session it came from.
+/// Whether anything was asked in this Thread, queued or sent: a Thread with no message has nothing of the agent's to go back to, whichever way it is
+/// left, and it is the one fact that tells it from a Thread whose session the agent could not be found to hold.
+pub fn something_was_asked(log: &ChatLog) -> bool {
+    log.items.iter().any(|item| matches!(item, Item::User { .. }))
+}
+
+/// The one quiet line of a thread that began anew, for want of the id of the session it came from: the agent's own screen did not say which
+/// session it was in, and no file of the agent showed one. It is the same plain sentence as the other way's (`Workspace::begins_anew_words`).
 pub fn anew_line(who: &str) -> String {
     let who = if who.is_empty() { "The agent" } else { who };
-    format!("{who} began a new Thread: the earlier one was not known by its id.")
+    format!("{who} did not say which session its own screen was in, so this Thread starts a new one.")
 }
 
 /// How many conversation items have arrived so far during a session replay, and the total expected when known.
@@ -2079,8 +2086,10 @@ mod tests {
         assert_eq!(state_of(&said, None, true), State::Plain);
         let ended = log(vec![hello(true, Some("new-1")), Event::Over]);
         assert_eq!(state_of(&ended, None, true), State::Plain);
-        assert_eq!(anew_line("Codex"), "Codex began a new Thread: the earlier one was not known by its id.");
-        assert_eq!(describe(&State::Anew, ""), "new: The agent began a new Thread: the earlier one was not known by its id.");
+        // Mended to the new fact (fix174, t3): the words say in plain English what happened, the same way the other direction's do
+        // (`Workspace::begins_anew_words`); they were "began a new Thread: the earlier one was not known by its id".
+        assert_eq!(anew_line("Codex"), "Codex did not say which session its own screen was in, so this Thread starts a new one.");
+        assert_eq!(describe(&State::Anew, ""), "new: The agent did not say which session its own screen was in, so this Thread starts a new one.");
     }
 
     #[test]

@@ -1157,6 +1157,13 @@ impl Terminal {
         self.command_done(Finished { exit, started: Some(1), ended: 2 }, cx);
     }
 
+    /// The agent said, by its hooks, the session it is in (what `apply_info` keeps of a status that has one): a screen that was begun fresh knows it
+    /// after the first message.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn agent_says_session(&mut self, session: &str) {
+        self.agent_session = Some(session.to_string());
+    }
+
     /// The pane was started to run a conversation with this command (for the same tests: the pane is attached, which has none).
     #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn started_as(&mut self, command: &str) {
