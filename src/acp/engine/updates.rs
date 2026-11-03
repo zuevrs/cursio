@@ -563,26 +563,39 @@ impl Engine {
         if let Some(task) = title.clone()
             && !self.is_replaying()
         {
-            // Nor is it a `Done` for a Thread that has run no turn of its own: nothing is finished in it, so a name that an agent gives a session as
-            // it opens it is only a name (told with `Done` it said `Finished`, rang the pane and marked the tab of an empty Thread: b586). That holds
-            // for a session that was loaded, resumed or forked too: its work was done before this window looked at it, and a name that comes after
-            // the load is the agent's own title for that old work, not an end of a turn that the person ran (b638: the banner, the ring and the
-            // mark came once more for it). The state that was told is kept (a turn that ended in this Thread says the same end again), and with
-            // none told there is none to say.
-            let state = self.told.as_ref().and_then(|told| told.state);
-            let message = self.told.as_ref().and_then(|told| told.message.clone());
-            let activity = self.told.as_ref().and_then(|told| told.activity.clone());
-            self.tell(
-                Told {
-                    state,
-                    message,
+            if self.at_work() {
+                // In the middle of a turn the name is told alone (b637). A word that carries the turn's state again AND a task is, for the server, the
+                // beginning of a turn: it forgets the steps and the helpers of the turn and starts its clock again; and a word that has only the task,
+                // as it was when a helper's was the last thing told, cleared the pane. The turn goes on in its own words, so what was last told of it
+                // (`self.told`) is left as it was and the next step is said against it.
+                out.push(Out::Told(Told {
                     task: Some(task),
-                    activity,
+                    agent: Some(self.who.clone()),
                     session: self.session.clone(),
                     ..Told::default()
-                },
-                out,
-            );
+                }));
+            } else {
+                // Nor is it a `Done` for a Thread that has run no turn of its own: nothing is finished in it, so a name that an agent gives a session as
+                // it opens it is only a name (told with `Done` it said `Finished`, rang the pane and marked the tab of an empty Thread: b586). That holds
+                // for a session that was loaded, resumed or forked too: its work was done before this window looked at it, and a name that comes after
+                // the load is the agent's own title for that old work, not an end of a turn that the person ran (b638: the banner, the ring and the
+                // mark came once more for it). The state that was told is kept (a turn that ended in this Thread says the same end again), and with
+                // none told there is none to say.
+                let state = self.told.as_ref().and_then(|told| told.state);
+                let message = self.told.as_ref().and_then(|told| told.message.clone());
+                let activity = self.told.as_ref().and_then(|told| told.activity.clone());
+                self.tell(
+                    Told {
+                        state,
+                        message,
+                        task: Some(task),
+                        activity,
+                        session: self.session.clone(),
+                        ..Told::default()
+                    },
+                    out,
+                );
+            }
         }
         self.titled = title;
     }
