@@ -23,17 +23,23 @@ use gpui_kit::component::text::TextViewMotion;
 use std::rc::Rc;
 use widgets::Tempo;
 
-/// How clear a word is `age` after the pace let it into view: nothing at that moment, all of it from `Tempo::WORD_IN` on, and never less
-/// than before.
+/// How clear a word is `progress` of the way through `Tempo::WORD_IN` (nothing at its moment, all of it from the end of the time on, never
+/// less than before): the table's curve, which is also the easing that the library is given.
+fn alpha_of(progress: f32) -> f32 {
+    Tempo::WORD_IN.curve.at(progress)
+}
+
+/// The same by the word's age, which is how the table and the tests say it.
+#[cfg(test)]
 pub(super) fn alpha_at(age: Duration) -> f32 {
-    Tempo::WORD_IN.curve.at(age.as_secs_f32() / Tempo::WORD_IN.time.as_secs_f32())
+    alpha_of(age.as_secs_f32() / Tempo::WORD_IN.time.as_secs_f32())
 }
 
 std::thread_local! {
     /// What every view of the window is given, made once: the library's own copy holds the curve behind an `Rc`, so a clone is a count.
     static MOTION: TextViewMotion = TextViewMotion::default()
         .with_stream_fade(Tempo::WORD_IN.time)
-        .with_stream_fade_easing(Easing::Custom(Rc::new(|progress| Tempo::WORD_IN.curve.at(progress))));
+        .with_stream_fade_easing(Easing::Custom(Rc::new(alpha_of)));
 }
 
 /// What a text view is given to bring in the words that an update adds, in the way of the table.
