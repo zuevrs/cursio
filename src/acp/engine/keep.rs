@@ -322,6 +322,7 @@ impl Engine {
     /// The prompt of the turn goes to the agent.
     fn prompt_goes(&mut self, id: u64, session: &str, prompt: &Saying, out: &mut Vec<Out>) {
         let content = self.prompt_of(prompt);
+        self.own_log_sent();
         out.push(Out::Agent(request(id, "session/prompt", json!({"sessionId": session, "prompt": content}))));
     }
 

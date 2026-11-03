@@ -1310,7 +1310,9 @@ pub(super) fn turn_error_line(
         .map(|p| p.profile);
     // Where no account of the agent is ready, a limit may be got round with another agent that is (`continue_with`): asked of the window for the
     // newest line only, which owns the button, and only for a limit.
-    let next = if again && next_profile.is_none() && crate::accounts::is_rate_limit_error(chat_states::clean_error_words(words)) {
+    // A refusal of the agent's provider (`engine::own_log`) is asked the same for its second way out: another agent that is ready.
+    let clean = chat_states::clean_error_words(words);
+    let next = if again && next_profile.is_none() && (crate::accounts::is_rate_limit_error(clean) || crate::vendors::own_log::words_of(clean).is_some()) {
         view.read_with(cx, |this, cx| this.next_agent(cx)).ok().flatten()
     } else {
         None
@@ -1343,16 +1345,23 @@ pub(super) fn turn_error_line(
     });
     let mut action_els: Vec<AnyElement> = Vec::new();
     if again {
+        // The first way out and, where the failure has one (a refusal of the agent's provider), the second, drawn the same way and in that order.
         // A way to sign in that the agent has is its own screen; an agent with none to go to (one that Cursio does not know, dsh with no
-        // `tui` profile) says only what happened, and offers the retry that every line has.
-        let action = plain.action.clone().map(|action| chat_states::action_here(action, who, local));
-        if let Some(action) = action {
+        // `tui` profile) says only what happened, and offers the retry that every line has. Two ways that come to the same are one button.
+        let mut offered: Vec<chat_states::Action> = Vec::new();
+        for action in [plain.action.clone(), plain.also.clone()].into_iter().flatten() {
+            let action = chat_states::action_here(action, who, local);
+            if !offered.contains(&action) {
+                offered.push(action);
+            }
+        }
+        for action in offered {
             let label = action.label();
             match action {
                 chat_states::Action::SwitchModel => {
                     // The menu is the one of the chip of the model: the models that the agent has, without how much it thinks. An agent that
                     // has no model to choose has nothing to pick from, and the line then offers what every line does.
-                    let settings: Vec<chat::Setting> = model_setting.into_iter().collect();
+                    let settings: Vec<chat::Setting> = model_setting.clone().into_iter().collect();
                     match chat_options::footer(who, &settings).model.filter(|control| !control.rows.is_empty()) {
                         Some(control) => {
                             let live = view.read_with(cx, |this, _| this.card_theme.clone()).unwrap_or_else(|_| LiveTheme::new(std::cell::Cell::new(theme)));

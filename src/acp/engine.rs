@@ -13,6 +13,7 @@ mod tool_ask;
 mod compaction;
 mod goal;
 mod instructions;
+mod own_log;
 
 #[cfg(test)]
 pub(crate) use self::session::learned_settings;
@@ -24,6 +25,8 @@ pub(super) use self::retry::Pace;
 pub(super) use self::keep::{END_WITHIN, gate};
 #[cfg(test)]
 pub(super) use self::instructions::{Watch, instruction_words};
+#[cfg(test)]
+pub(super) use self::own_log::{failure_in_line, failure_in_text, failure_since, folders_of};
 
 use super::*;
 
@@ -800,6 +803,8 @@ pub struct Engine {
     kept_asks: Vec<tool_ask::Kept>,
     /// What was said of each tool that the agent answered `unknown tool` for (`unknown_tool`), so that a model that tries one again and again is told once.
     missing_told: Vec<String>,
+    /// What the agent's own log is looked at by while a turn is quiet, for an agent whose card names one (`own_log.rs`).
+    own_log: own_log::Own,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -921,6 +926,7 @@ impl Engine {
             tool_asks: std::collections::HashMap::new(),
             kept_asks: Vec::new(),
             missing_told: Vec::new(),
+            own_log: own_log::Own::default(),
         }
     }
 

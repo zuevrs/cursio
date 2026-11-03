@@ -54,7 +54,7 @@ pub(super) struct LiveLine {
     pub count: Option<String>,
     /// Which try of how many it is (`Retry 1 of 3`), for the wait and for the try that went after it, until the agent goes on.
     pub tries: Option<String>,
-    /// The line has the Stop of the wait.
+    /// The line has a Stop: the one of the wait for a failed turn to be sent again, and the one that stands beside the notice of a quiet agent.
     pub stop: bool,
     /// That the agent has said and done nothing for a minute, in plain words (`quiet_words`). It counts as the time does, so it is never held.
     pub quiet: Option<String>,
@@ -371,7 +371,9 @@ impl Live {
                 }
                 self.up.as_ref().map(|(up, came)| {
                     let alpha = if moves { (now.saturating_duration_since(*came).as_secs_f32() / widgets::Dur::NORMAL.as_secs_f32()).min(1.0) } else { 1.0 };
-                    let (time, count, tried, stop) = (line.time.clone(), line.count.clone(), line.tries.clone(), line.stop);
+                    // The notice of a quiet agent has the Stop too, for every agent (`fix182`, b721): a person who reads `no word from OpenCode for 1m`
+                    // should not have to look for the button that ends it.
+                    let (time, count, tried, stop) = (line.time.clone(), line.count.clone(), line.tries.clone(), line.stop || quiet.is_some());
                     Shown { line: LiveLine { verb: up.verb.clone(), rest: up.rest.clone(), time, count, tries: tried, stop, quiet }, alpha }
                 })
             }

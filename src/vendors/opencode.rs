@@ -1,6 +1,7 @@
 //! Vendor specification for OpenCode.
 
 use super::{McpConfigShape, TerminalStop, VendorAcpQuirks, VendorAskedStore, VendorHooks, VendorId, VendorSpec};
+use super::own_log::OwnLog;
 use super::settings_sheet::{FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file, word};
 use super::SettingsSheet;
 use crate::acp::plan;
@@ -210,7 +211,28 @@ impl VendorAcpQuirks for OpenCodeQuirks {
     fn silent_start_note(&self) -> Option<&'static str> {
         Some("OpenCode says nothing until a provider is set up. Set one up in its Terminal.")
     }
+
+    /// Found with a real OpenCode on 2026-11-03 (`fix182`, b721): at the usage limit of its free model the agent says nothing at all on the
+    /// wire, and the error stands only in its own log.
+    fn own_log(&self) -> Option<&'static OwnLog> {
+        Some(&OWN_LOG)
+    }
 }
+
+/// OpenCode's log, as the 1.2 files on a Mac show it (one `<timestamp>.log` for each run, in the data folder `XDG_DATA_HOME` moves): a line is
+/// `LEVEL 2026-11-03T14:17:05 +12ms key=value ... words`, and the failure of a request to the provider is an `ERROR` line that says
+/// `stream error`, names the session as `session.id=ses_x` (older files `sessionID=`) and ends in `error.error=AI_APICallError: <the provider's
+/// words>`. The facts are read by `acp::engine::own_log`; what the reading may and may not do is said there.
+static OWN_LOG: OwnLog = OwnLog {
+    folder: ".local/share/opencode/log",
+    moved_by: Some(("XDG_DATA_HOME", "opencode/log")),
+    ends: ".log",
+    level: "ERROR",
+    says: &["stream error"],
+    session_keys: &["session.id", "sessionID", "sessionId"],
+    words_keys: &["error.error=", "error.message=", "error="],
+    time_word: 1,
+};
 
 /// OpenCode `task` tool calls carry a single subagent in `rawInput` (`subagent_type`, `description`, `prompt`)
 /// and `rawOutput.metadata.sessionId`.

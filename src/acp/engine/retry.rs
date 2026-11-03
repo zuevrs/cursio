@@ -469,7 +469,7 @@ impl Again {
     }
 
     /// The turn is over for good.
-    fn finish(&mut self) {
+    pub(super) fn finish(&mut self) {
         *self = Again { by: self.by, pace: self.pace, ..Again::default() };
     }
 
@@ -488,7 +488,7 @@ fn seconds_up(span: Duration) -> u64 {
 /// What the agent sends that says it has said or done something. What only says how things are (a setting, the commands it has, a count of
 /// tokens, a title) is not; an answer to what the engine asked is not; and everything else is, also what this table does not know, because
 /// not to know it makes the turn not be sent again, which is the safe side.
-fn is_work(message: &Message) -> bool {
+pub(super) fn is_work(message: &Message) -> bool {
     let Message::Notice { method, params } = message else {
         return !matches!(message, Message::Response { .. });
     };
@@ -599,6 +599,7 @@ impl Engine {
         self.agent_turn_id = None;
         self.window(out, chat::Event::Retrying { attempt, of: TRIES, left: None });
         let content = self.prompt_of(&saying);
+        self.own_log_sent();
         out.push(Out::Agent(request(id, "session/prompt", json!({"sessionId": session, "prompt": content}))));
     }
 
