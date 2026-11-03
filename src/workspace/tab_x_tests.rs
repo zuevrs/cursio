@@ -160,3 +160,39 @@ fn a_tab_that_is_cut_to_a_cell_keeps_its_x_at_its_edge_and_cuts_the_title_before
         assert!(gap >= 5.5, "tab {ix}: the cross is {gap} points from the last letter of a title that is cut: the title is cut before the x");
     }
 }
+
+// ---- the tab is as wide as its title and its x need (`build129`, t2, found when the strip was looked at) ------------------------------------
+
+/// How wide a title of the strip wants to be: the text in the size and the weight that a tab draws it in, with no room to limit it.
+struct Wanted(SharedString);
+
+impl Render for Wanted {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .text_size(px(13.0))
+            .whitespace_nowrap()
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .child(crate::probe::named(div().child(self.0.clone()), || "wanted-title".to_string()))
+    }
+}
+
+/// The width that `text` wants as the title of a tab.
+fn wanted_width(cx: &mut TestAppContext, text: &str) -> f32 {
+    let text = SharedString::from(text.to_string());
+    let (_guard, handle, _view) = window(cx, move |_, _| Wanted(text));
+    spots(cx, handle, "wanted-")["wanted-title"][2]
+}
+
+#[gpui_kit::test]
+fn a_title_that_has_room_is_not_cut_for_the_x_the_tab_is_as_wide_as_the_title_and_the_x_need(cx: &mut TestAppContext) {
+    // None of these is as wide as a tab may be (200 points with its room), so each is drawn whole.
+    let names = ["Claude Code", "zsh", "A title of some length"];
+    let wanted: Vec<f32> = names.iter().map(|name| wanted_width(cx, name)).collect();
+    let (_guard, handle, _view, _clock) = open_named(cx, &names);
+    let boxes = spots(cx, handle, "tab");
+    for (ix, want) in wanted.iter().enumerate() {
+        let title = boxes[&format!("tabs-title-name-{ix}")];
+        assert!(title[2] >= want - 0.5, "tab {ix}: the title is {} points wide where it wants {want}: it was cut to make room for the x", title[2]);
+    }
+}
