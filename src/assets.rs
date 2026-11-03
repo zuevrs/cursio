@@ -162,6 +162,8 @@ pub const ERASER: &str = "cursio/eraser.svg";
 pub const BLANK: &str = "cursio/blank.svg";
 /// A bin (Lucide's trash-2): the small button on the row of a custom look in the picker of looks, which deletes the look's file.
 pub const TRASH: &str = "cursio/trash.svg";
+/// A bell with a stroke through it (Lucide's bell-off): a tab that is muted, in its menu and on its chip or row (`workspace/tab_mute.rs`).
+pub const BELL_OFF: &str = "cursio/bell-off.svg";
 
 const ICONS: &[(&str, &str)] = &[
     icon!(
@@ -456,6 +458,11 @@ const ICONS: &[(&str, &str)] = &[
     icon!(
         "trash",
         r#"<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>"#
+    ),
+    // Lucide's bell-off: a tab that is muted (see `BELL_OFF`).
+    icon!(
+        "bell-off",
+        r#"<path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="m2 2 20 20"/>"#
     ),
 ];
 

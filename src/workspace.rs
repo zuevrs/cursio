@@ -1535,6 +1535,8 @@ pub struct Workspace {
     secure_on: bool,
     /// The Threads that stopped for their agent's limit, and when each resets (`limit_resume.rs`); kept in the layout file.
     limit_waits: limit_resume::Waits,
+    /// The tabs that are muted (`tab_mute.rs`); kept in the layout file as the numbers of their panes.
+    muted: tab_mute::Muted,
     /// How long each Thread has been quiet, for the one that may let its agent go (`asleep_watch.rs`).
     idle: asleep_watch::Idle,
     awake: awake::Awake,

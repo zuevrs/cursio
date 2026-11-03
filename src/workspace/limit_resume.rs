@@ -399,7 +399,8 @@ impl Workspace {
     /// banner is told only while the window is away), or a Thread that has gone on since.
     fn limit_came(&mut self, wait: LimitWait, window: &Window, cx: &mut Context<Self>) {
         let Some(id) = self.pane_of_thread(&wait.thread, cx) else { return };
-        if notify::window_active(window) {
+        // A muted tab is told of nothing, a reset included (`tab_mute.rs`).
+        if notify::window_active(window) || self.pane_muted(id) {
             return;
         }
         let Some(pane) = self.panes.get(&id) else { return };

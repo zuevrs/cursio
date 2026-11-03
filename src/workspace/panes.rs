@@ -223,6 +223,7 @@ impl Workspace {
             update: update_notice::Notice::default(),
             secure_on: false,
             limit_waits: limit_resume::Waits::load(&state.limit_waits, crate::limits::now()),
+            muted: Default::default(),
             idle: asleep_watch::Idle::default(),
             awake: awake::Awake::default(),
             chosen: Default::default(),
@@ -423,6 +424,11 @@ impl Workspace {
             // What the panel at the right was for this tab comes back with it (`panel_memory`); a card of the pile has no panel.
             if !parked && let Some(saved) = &tab.panel {
                 self.files.memory.restore(id, saved);
+            }
+            // A tab that was muted is muted again, by any pane that the layout names for it (`tab_mute.rs`).
+            if !parked {
+                let was: Vec<u32> = mapped.iter().map(|(old, _)| *old).collect();
+                self.mute_restored(id, &was, &state.muted);
             }
             // A card of the pile is no tab: its pane is put in the pile, and a new server is told that it is parked.
             if parked && let Some(card) = self.tabs.pop() {

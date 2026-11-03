@@ -198,7 +198,8 @@ impl Workspace {
         // What is said of a pane is what its folder says: a project may keep its panes quiet, or have them speak up.
         let settings = self.settings_of_pane(id, cx).notifications;
         let (wanted, toned) = self.told_by_grid(kind, &settings);
-        if (wanted || toned) && !notify::window_active(window) && !watched {
+        // A muted tab keeps its dot, above, and tells the system nothing: no banner and no sound (`tab_mute.rs`).
+        if (wanted || toned) && !notify::window_active(window) && !watched && !self.pane_muted(id) {
             let note = self.note(id, kind, title, text, cx);
             if wanted {
                 cx.emit(WorkspaceEvent::Notify(note.clone()));
@@ -258,7 +259,7 @@ impl Workspace {
     /// banner or a tone for it only where the Working row of the grid says so, and only while the window is away and the pane is not
     /// being watched, as for everything else.
     fn work_began(&mut self, id: PaneId, window: &Window, cx: &mut Context<Self>) {
-        if notify::window_active(window) || self.watched(id, window) {
+        if notify::window_active(window) || self.watched(id, window) || self.pane_muted(id) {
             return;
         }
         let settings = self.settings_of_pane(id, cx).notifications;

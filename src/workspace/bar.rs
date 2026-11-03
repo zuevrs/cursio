@@ -473,6 +473,8 @@ impl Workspace {
                 });
                 // A tab that was chosen with others wears the fill of the one in front (`tab_select.rs`).
                 let selected = self.is_chosen(tab.id);
+                // A tab that is muted wears a crossed bell after its tile (`tab_mute.rs`).
+                let muted = self.muted.is(tab.id);
                 // The close shows on the tab that is pointed at, in the room that it keeps after the title; a pinned tab has none.
                 let close = (!renaming && !tab.pinned).then(|| {
                     // The picked pill is lit one step above the pane's and the one under the pointer is lit already: the close's own
@@ -525,7 +527,9 @@ impl Workspace {
                 // while a menu of the tabs is open: the menu and the card are never up together).
                 let card = (!renaming && !menu_open).then(|| self.facts_card(ix, label.clone(), folder.clone(), cx)).flatten();
                 // A compact chip has no name to read: it says it when it is rested on, unless it has a card that says more.
-                let says = (compact && !menu_open).then(|| widgets::tip_with(label.clone(), folder.clone().unwrap_or_else(|| "Pinned tab".to_string()), theme));
+                let says = (compact && !menu_open).then(|| {
+                    widgets::tip_with(label.clone(), folder.clone().unwrap_or_else(|| if muted { "Pinned tab, muted" } else { "Pinned tab" }.to_string()), theme)
+                });
                 let chip = chip
                     .when_some(says.filter(|_| card.is_none()), |this, tip| this.tooltip(tip))
                     .when_some(card, |this, card| this.hoverable_tooltip(card))
@@ -579,6 +583,19 @@ impl Workspace {
                         this.child(probe::named(
                             div().flex_none().flex().items_center().child(glyph(assets::PIN, controls::ICON_SMALL, theme.text_faint)),
                             move || format!("tab-pin-{ix}"),
+                        ))
+                    })
+                    // A muted tab says so with a crossed bell, as a pinned one does with its pin; a compact chip has no room for it, and its tip says it.
+                    .when(muted && !compact, |this| {
+                        this.child(probe::named(
+                            div()
+                                .id(("tab-bell", tab.id))
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .when(!menu_open, |this| this.tooltip(widgets::tip_of(super::tab_mute::MUTED_TIP.to_string(), None, theme)))
+                                .child(glyph(assets::BELL_OFF, controls::ICON_SMALL, theme.text_faint)),
+                            move || format!("tab-mute-{ix}"),
                         ))
                     })
                     // A tab that another pane began (an agent started it) says so with a branch before its name, and whose it is when it is rested on.
