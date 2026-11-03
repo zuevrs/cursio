@@ -298,3 +298,23 @@ fn a_thread_pane_that_does_not_know_its_folder_goes_to_its_screen_in_the_folder_
     assert_eq!(kept.releases().len(), 1, "{:?}", kept.releases());
     assert_eq!(fs::read_to_string(chat_dir(&place).join("store.db")).unwrap(), MARKER, "the Thread's store is where the screen looks");
 }
+
+#[gpui_kit::test]
+fn a_screen_pane_that_does_not_know_its_folder_comes_back_to_its_thread_by_the_id_of_its_session(cx: &mut TestAppContext) {
+    let place = place("screen-no-folder");
+    screen_store(&place);
+    let _bases = cursor_live::bases_for_test(Bases::one(&place.base));
+    let kept = keep_releases();
+    let (_guard, handle, workspace) = scene(cx, 48, &place, Form::Terminal);
+    // A look at the pane's program that could not tell where it works leaves the pane with no folder (it does, under load).
+    with(cx, handle, &workspace, |ws, _, cx| ws.panes[&48].terminal.update(cx, |terminal, _| terminal.cwd = None));
+    let opening = press(cx, handle, &workspace, 48);
+
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&opening].terminal.read(cx);
+        assert!(terminal.is_held_for_stagger(), "the Thread is not started before the conversation is where it looks");
+    });
+    cx.run_until_parked();
+    assert_eq!(kept.releases().len(), 1, "{:?}", kept.releases());
+    assert_eq!(fs::read_to_string(thread_dir(&place).join("store.db")).unwrap(), MARKER, "the screen's store is where the Thread looks");
+}

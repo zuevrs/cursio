@@ -224,6 +224,27 @@ fn known_place(chats: &Path, wanted: &[&str]) -> Option<(String, String)> {
     None
 }
 
+/// The chat that has the id `id`, in whatever folder of the screen's chats it is filed, and the folder it says it is of. Only the folders that
+/// are named as the screen names them are looked in, and not more than `HASHES_MOST` of them.
+fn chat_by_id(base: &Path, id: &str) -> Option<(PathBuf, Option<String>)> {
+    for hashed in fs::read_dir(base.join(CHATS)).ok()?.flatten().take(HASHES_MOST) {
+        if !hashed.file_name().to_str().is_some_and(is_hash) {
+            continue;
+        }
+        let dir = hashed.path().join(id);
+        if is_store(&dir) {
+            let said = read_json(&dir.join(META)).and_then(|meta| meta.get("cwd").and_then(Value::as_str).map(str::to_string));
+            return Some((dir, said));
+        }
+    }
+    None
+}
+
+/// Whether `dir` has a store (a file: a folder of that name is no store).
+fn is_store(dir: &Path) -> bool {
+    fs::metadata(dir.join(STORE[0])).is_ok_and(|store| store.is_file())
+}
+
 fn is_hash(name: &str) -> bool {
     name.len() == 32 && name.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
@@ -233,23 +254,47 @@ fn same_folder(a: &str, b: &str) -> bool {
 }
 
 /// Brings the Thread's session `id` to the agent's own screen, in the folder `folder` that the screen will run in.
+#[cfg(test)]
 pub fn to_screen(base: &Path, folder: &Path, id: &str) -> Outcome {
     carry(Way::ToScreen, &Bases::one(base), folder, id)
 }
 
 /// Brings the chat `id` that the agent's own screen has for `folder` to the Thread's store.
+#[cfg(test)]
 pub fn to_thread(base: &Path, folder: &Path, id: &str) -> Outcome {
     carry(Way::ToThread, &Bases::one(base), folder, id)
 }
 
 /// `to_screen` and `to_thread` for a Thread and a screen that keep their files in two bases (`Bases`).
+#[cfg(test)]
 pub fn carry(way: Way, bases: &Bases, folder: &Path, id: &str) -> Outcome {
+    carry_in(way, bases, Some(folder), id)
+}
+
+/// `carry` where the folder may not be known (a pane's look at the program in it can fail, and tells no folder then). A session's id is made
+/// once, for one folder, so a chat that comes back to a Thread is found by its id wherever the screen filed it, and needs no folder; a Thread
+/// that goes to the screen does, since the screen's folder for it is named after it.
+pub fn carry_in(way: Way, bases: &Bases, folder: Option<&Path>, id: &str) -> Outcome {
     if !crate::sessions::valid_session_id(id) {
         return refused(way, "the session's id is not one that Cursor Agent writes");
     }
-    let (hash, cwd) = chat_place(&bases.screen, folder);
     let thread = thread_dir(&bases.thread, id);
-    let chat = chat_dir(&bases.screen, &hash, id);
+    let (chat, cwd) = match (folder, way) {
+        (Some(folder), _) => {
+            let (hash, cwd) = chat_place(&bases.screen, folder);
+            let chat = chat_dir(&bases.screen, &hash, id);
+            // The folder that the pane said may be another than the one the screen filed the chat under; the chat is then where its id is.
+            match chat_by_id(&bases.screen, id).filter(|_| way == Way::ToThread && !is_store(&chat)) {
+                Some((found, said)) => (found, said.unwrap_or(cwd)),
+                None => (chat, cwd),
+            }
+        }
+        (None, Way::ToThread) => match chat_by_id(&bases.screen, id) {
+            Some((found, said)) => (found, said.unwrap_or_default()),
+            None => return Outcome::NothingToCopy,
+        },
+        (None, Way::ToScreen) => return refused(way, "the folder it runs in is not known"),
+    };
     let ((from, from_kind), (to, to_kind)) = match way {
         Way::ToScreen => ((&thread, Kind::Thread), (&chat, Kind::Chat)),
         Way::ToThread => ((&chat, Kind::Chat), (&thread, Kind::Thread)),
@@ -389,7 +434,9 @@ fn chat_meta(old: Option<&Value>, cwd: &str, created: u64, updated: u64) -> Vec<
 fn thread_meta(old: Option<&Value>, from: Option<&Value>, cwd: &str) -> Vec<u8> {
     let mut meta: Map<String, Value> = old.and_then(Value::as_object).cloned().unwrap_or_default();
     meta.entry("schemaVersion").or_insert(json!(1));
-    meta.insert("cwd".into(), json!(cwd));
+    if !cwd.is_empty() {
+        meta.insert("cwd".into(), json!(cwd));
+    }
     let said = |from: Option<&Value>, key: &str| {
         from.and_then(|meta| meta.get(key)).and_then(Value::as_str).map(str::trim).filter(|title| !title.is_empty()).map(str::to_string)
     };

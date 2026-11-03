@@ -7,7 +7,7 @@
 //! is quiet, and the conversation has been copied to where the new form looks. Only then is the new form started.
 //!
 //! The order of a switch, in a window of this Mac: the window makes the new pane and holds its start; the old pane is ended (its program
-//! gets the hang-up); the job waits for the old shell to be gone, copies (`cursor_store::to_screen` or `to_thread`, under the same id), and the
+//! gets the hang-up); the job waits for the old shell to be gone, copies (`cursor_store::carry_in`, under the same id), and the
 //! window releases the new pane with the command it was made with, or with another one when the copy could not be made (`release_for`).
 //! A Computer over ssh does nothing of this: its files are not these. Nor does a window in which Cursor Agent has filed nothing of the kind
 //! that is to be taken over (`cursor_store::layout_there`: a stand-in, a custom server named after it, another version of the agent): what
@@ -25,7 +25,9 @@ const SAYS_FOR: Duration = Duration::from_secs(8);
 #[derive(Clone, Debug)]
 pub(super) struct Bridging {
     way: BridgeWay,
-    folder: PathBuf,
+    /// The folder the conversation is of, where the pane knows it: the one it was told, else the one its agent said. A screen that comes back
+    /// to a Thread has its chat found by the session's id, so it goes without.
+    folder: Option<PathBuf>,
     old_pid: Option<u32>,
     /// What the pane types to begin a conversation of its own in the new form (`cursor-agent` or the Thread's command with its tools).
     fresh: Option<String>,
@@ -35,8 +37,8 @@ pub(super) struct Bridging {
 
 impl Bridging {
     /// The folder the conversation is of: the new pane is started in it, so that the screen and the Thread name the same one.
-    pub(super) fn folder(&self) -> &PathBuf {
-        &self.folder
+    pub(super) fn folder(&self) -> Option<&PathBuf> {
+        self.folder.as_ref()
     }
 
     /// The work of taking the session `id` over, or none where this window has no store of Cursor Agent to look in.
@@ -99,19 +101,16 @@ impl Workspace {
         if to == switch.from {
             return None;
         }
-        // The folder the screen runs in is the folder of its chat, so it has to be known: the pane's own, else the one the Thread's agent said
-        // it works in (a pane that was started with no folder, and has not been looked at since, does not know its own).
-        let folder = cwd
-            .cloned()
-            .or_else(|| switch.cwd.clone())
-            .or_else(|| {
-                let terminal = self.panes.get(&id)?.terminal.read(cx);
-                terminal.chat().map(|chat| chat.cwd.as_str()).filter(|folder| !folder.is_empty()).map(PathBuf::from)
-            })?;
+        // The folder the screen runs in is the folder of its chat: the pane's own, else the one the Thread's agent said it works in (a pane
+        // that was started with no folder, or whose program could not be looked at, does not know its own).
+        let folder = cwd.cloned().or_else(|| switch.cwd.clone()).or_else(|| {
+            let terminal = self.panes.get(&id)?.terminal.read(cx);
+            terminal.chat().map(|chat| chat.cwd.as_str()).filter(|folder| !folder.is_empty()).map(PathBuf::from)
+        });
         let (way, fresh) = match to {
             agents::Form::Chat => {
                 let recorded = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat_command().map(str::to_string));
-                let tools = self.settings_in(Some(&folder)).chat_tools;
+                let tools = self.settings_in(folder.as_deref()).chat_tools;
                 let fresh = self
                     .chat_command_for(switch.product, recorded.as_deref(), None)
                     .map(|command| format!("{}\r", agents::with_chat_tools(&command, tools)));
@@ -119,7 +118,8 @@ impl Workspace {
             }
             _ => (BridgeWay::ToScreen, switch.product.terminal(None).map(|command| format!("{command}\r"))),
         };
-        if !crate::sessions::cursor_live::can_bridge(way) {
+        // A Thread that goes to the screen names the screen's folder, so it needs the folder; no bridge is made where it is not known.
+        if (way == BridgeWay::ToScreen && folder.is_none()) || !crate::sessions::cursor_live::can_bridge(way) {
             return None;
         }
         Some(Bridging { way, folder, old_pid: self.session.shell_pid(id), fresh, who: switch.product.name().to_string() })

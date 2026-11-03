@@ -34,12 +34,13 @@ pub fn thread_written(product: Product, id: &str) -> bool {
     }
 }
 
-/// One session to be brought over: the way it goes, the folder the screen runs in, its id, where each form keeps its files, and the number
-/// of the program that was in the pane (what is waited for to end).
+/// One session to be brought over: the way it goes, the folder the screen runs in (none where it is not known: a chat that comes back to a
+/// Thread is found by its id and needs none), its id, where each form keeps its files, and the number of the program that was in the pane
+/// (what is waited for to end).
 #[derive(Clone, Debug)]
 pub struct Job {
     pub way: Way,
-    pub folder: PathBuf,
+    pub folder: Option<PathBuf>,
     pub id: String,
     bases: Bases,
     old_pid: Option<u32>,
@@ -48,7 +49,7 @@ pub struct Job {
 impl Job {
     /// The job, where there are files to look in: a window of this computer with a home folder, in which Cursor Agent has filed what `way`
     /// brings over (`cursor_store::layout_there`). Elsewhere there is no job, and the pane is not held for one.
-    pub fn new(way: Way, folder: PathBuf, id: String, old_pid: Option<u32>) -> Option<Job> {
+    pub fn new(way: Way, folder: Option<PathBuf>, id: String, old_pid: Option<u32>) -> Option<Job> {
         let bases = bases_here().filter(|bases| cursor_store::layout_there(way, bases))?;
         Some(Job { way, folder, id, bases, old_pid })
     }
@@ -56,12 +57,7 @@ impl Job {
     /// Waits for the program that was in the pane to end, then brings the session over. It sleeps, so it is for a thread of its own.
     pub fn run(&self) -> Outcome {
         wait_for_end(self.old_pid, END_WITHIN);
-        let bases = &self.bases;
-        match (self.way, bases.thread == bases.screen) {
-            (Way::ToScreen, true) => cursor_store::to_screen(&bases.screen, &self.folder, &self.id),
-            (Way::ToThread, true) => cursor_store::to_thread(&bases.screen, &self.folder, &self.id),
-            (way, false) => cursor_store::carry(way, bases, &self.folder, &self.id),
-        }
+        cursor_store::carry_in(self.way, &self.bases, self.folder.as_deref(), &self.id)
     }
 }
 
@@ -174,21 +170,21 @@ mod tests {
     fn a_job_exists_only_where_there_is_somewhere_to_look_and_brings_a_session_both_ways() {
         let root = fresh("cursor-live-job");
         let folder = fs::canonicalize(&root).unwrap();
-        assert!(Job::new(Way::ToScreen, folder.clone(), ID.into(), None).is_none(), "no place named, no job");
+        assert!(Job::new(Way::ToScreen, Some(folder.clone()), ID.into(), None).is_none(), "no place named, no job");
         let base = root.join(".cursor");
         let _places = bases_for_test(Bases::one(&base));
         for way in [Way::ToScreen, Way::ToThread] {
-            assert!(Job::new(way, folder.clone(), ID.into(), None).is_none(), "{way:?}: a place with none of Cursor Agent's folders, no job");
+            assert!(Job::new(way, Some(folder.clone()), ID.into(), None).is_none(), "{way:?}: a place with none of Cursor Agent's folders, no job");
             assert!(!can_bridge(way));
         }
         thread_with(&base, Some("T"));
         assert!(can_bridge(Way::ToScreen), "the Thread's sessions are filed here");
         assert!(!can_bridge(Way::ToThread), "no chat of the screen is filed here: nothing is brought from it");
-        let job = Job::new(Way::ToScreen, folder.clone(), ID.into(), None).expect("a place is named");
+        let job = Job::new(Way::ToScreen, Some(folder.clone()), ID.into(), None).expect("a place is named");
         assert_eq!(job.run(), Outcome::Copied);
         let chat = chat_dir(&base, &cursor_store::chat_hash(&base, &folder), ID);
         assert_eq!(fs::read_to_string(chat.join("store.db")).unwrap(), "SQLite format 3");
-        let back = Job::new(Way::ToThread, folder, ID.into(), None).unwrap();
+        let back = Job::new(Way::ToThread, Some(folder), ID.into(), None).unwrap();
         assert_eq!(back.run(), Outcome::AlreadyThere, "the thread has what the screen has");
     }
 
@@ -200,7 +196,7 @@ mod tests {
         let _places = bases_for_test(Bases { thread: account.clone(), screen: screen.clone() });
         thread_with(&account, Some("T"));
         assert!(!thread_written(Product::Cursor, "another-id-not-filed"));
-        assert_eq!(Job::new(Way::ToScreen, folder.clone(), ID.into(), None).unwrap().run(), Outcome::Copied);
+        assert_eq!(Job::new(Way::ToScreen, Some(folder.clone()), ID.into(), None).unwrap().run(), Outcome::Copied);
         let hash = cursor_store::chat_hash(&screen, &folder);
         assert!(chat_dir(&screen, &hash, ID).join("store.db").exists());
         assert!(!account.join("chats").exists());
