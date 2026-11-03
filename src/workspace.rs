@@ -497,6 +497,11 @@ mod sidebar_hide;
 #[cfg(all(test, feature = "offscreen"))]
 mod home_isolation_tests;
 
+// What a fork takes from the Thread it was made from: its title and the options that the person had chosen (`fix180_thread_quality` t1, b703).
+mod fork_carry;
+#[cfg(all(test, feature = "offscreen"))]
+mod fork_carry_window_tests;
+
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
 use crate::agents::{self, Agent, Form};

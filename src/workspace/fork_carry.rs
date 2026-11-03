@@ -1,0 +1,228 @@
+//! What a fork takes from the Thread it was made from (`fix180_thread_quality` t1, b703).
+//!
+//! A fork is a new session of the same agent. It begins with the agent's own defaults and is named after what it is first told, so a fork of a Thread
+//! that was at the second model and effort Low came up at the first model and the top effort, and its head said the first words of the brief
+//! (`You are continuing work that was started in Codex, i...`). The fork is the person's own Thread going on in another tab: it keeps the title the
+//! parent has (the tab keeps `(fork)` in its name, which says that it is one), and it is asked for the options that the person had chosen, once the
+//! agent is up. Nothing is asked for what the fork already has.
+
+use super::*;
+use crate::chat::{self, Setting};
+
+/// How long a fork's agent is waited for, in looks (one look each `LOOK`): a minute and a half, as the first message of a hand-off is
+/// (`handoff::UP_WITHIN`).
+const MOST_LOOKS: u32 = 1800;
+
+/// How often the fork is looked at. A look is a few reads of memory; the options are asked for in the frame after the agent said it is up.
+const LOOK: Duration = Duration::from_millis(50);
+
+/// How many looks go by with nothing left to ask, after the agent is up or after the last option that was asked for, before the fork is let
+/// go of: a model that was changed can bring other levels of effort, which are asked for when they are there.
+const SETTLED_AFTER: u32 = 60;
+
+/// What a fork is given by its parent.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Inheritance {
+    /// The title that the head, the tab and the rail say of the parent, when it has one.
+    pub title: Option<String>,
+    /// The options of the parent as they stand now.
+    pub settings: Vec<Setting>,
+}
+
+/// Whether an option is the model: the one that has to be chosen first, since the levels of the others may be those of that model.
+fn is_model(setting: &Setting) -> bool {
+    setting.id == "model" || setting.category == "model"
+}
+
+/// The next option of `parent` that the fork is to be asked for: the fork has it, its own value is another, the parent's value is one that the fork may
+/// take, and it was not asked for yet (`asked`). The model comes first. None when nothing is left, or when what is left cannot be asked for
+/// (the fork's agent does not offer the value, which a later answer may change).
+pub(super) fn to_repeat(parent: &[Setting], fork: &[Setting], asked: &[String]) -> Option<(String, String)> {
+    let first = parent.iter().filter(|setting| is_model(setting));
+    let rest = parent.iter().filter(|setting| !is_model(setting));
+    first.chain(rest).find_map(|setting| {
+        if setting.current.is_empty() || asked.contains(&setting.id) {
+            return None;
+        }
+        let own = fork.iter().find(|own| own.id == setting.id)?;
+        let takes = own.choices.iter().any(|choice| choice.value == setting.current);
+        (own.current != setting.current && takes).then(|| (setting.id.clone(), setting.current.clone()))
+    })
+}
+
+/// What one look at a fork decides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Look {
+    /// The agent is not up yet.
+    Waiting,
+    /// An option was asked for.
+    Asked,
+    /// The agent is up and there is nothing to ask for now.
+    Nothing,
+    /// The conversation ended, or the pane is gone: no more looks.
+    Over,
+}
+
+/// Whether another look is wanted after `looks` of them, `quiet` of which in a row found nothing to ask. A fork whose agent never comes up is
+/// let go of at the end of `MOST_LOOKS`, and so is one that cannot be told (an option that is asked for at every look and never goes).
+fn goes_on(looks: u32, quiet: u32, step: Look) -> bool {
+    looks < MOST_LOOKS
+        && match step {
+            Look::Over => false,
+            Look::Waiting | Look::Asked => true,
+            Look::Nothing => quiet < SETTLED_AFTER,
+        }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What a fork was asked for, in order, as a window test reads it: nothing runs an agent there, and nothing else shows what the window said.
+    static ASKED_IN_TEST: std::cell::RefCell<Vec<(PaneId, String, String)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// What forks were asked for since the last call, for a window test.
+#[cfg(test)]
+pub(super) fn asked_in_test() -> Vec<(PaneId, String, String)> {
+    ASKED_IN_TEST.with(|asked| std::mem::take(&mut *asked.borrow_mut()))
+}
+
+impl Workspace {
+    /// What the Thread in `parent` gives a fork of it.
+    pub(super) fn inheritance_of(&self, parent: PaneId, cx: &gpui_kit::App) -> Inheritance {
+        let Some(pane) = self.panes.get(&parent) else { return Inheritance::default() };
+        let terminal = pane.terminal.read(cx);
+        Inheritance {
+            title: terminal.title.clone().filter(|title| !title.trim().is_empty()),
+            settings: terminal.chat().map(|log| log.settings.clone()).unwrap_or_default(),
+        }
+    }
+
+    /// The brief of a fork waits for the first words of the person (`prelude` is `handoff::quiet_prelude` of its first message): the card of the pointer
+    /// is in the Thread now, and the pointer goes in front of the message that is sent next. It is what a switch of agent does where the last turn ended
+    /// well (`replace_chat_in_pane`), and it costs no turn of the agent that answers a brief and nothing else (`noted`).
+    pub(super) fn keep_brief_for_first_words(&mut self, pane: PaneId, prelude: String, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.clone()) {
+            terminal.update(cx, |terminal, cx| terminal.waits_with_pointer(&prelude, cx));
+        }
+        self.chat_changed(pane, window, cx);
+        if let Some(chat) = self.panes.get(&pane).and_then(|pane| pane.chat.clone()) {
+            chat.update(cx, |chat, cx| chat.restore_after_restart(Default::default(), Some(prelude), window, cx));
+        }
+    }
+
+    /// The pane `fork` of a new tab is the Thread of `parent` going on: it has the title, and it is asked for the options when its agent is up.
+    pub(super) fn give_fork_its_parent(&mut self, fork: PaneId, parent: Inheritance, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(terminal) = self.panes.get(&fork).map(|pane| pane.terminal.clone()) {
+            terminal.update(cx, |terminal, _| terminal.carries_title(parent.title.clone()));
+        }
+        if parent.settings.is_empty() {
+            return;
+        }
+        let wanted = parent.settings;
+        cx.spawn_in(window, async move |this, cx| {
+            let (mut looks, mut quiet) = (0u32, 0u32);
+            let mut asked: Vec<String> = Vec::new();
+            loop {
+                let step = this.update_in(cx, |this, _, cx| {
+                    let Some(terminal) = this.panes.get(&fork).map(|pane| pane.terminal.clone()) else { return Look::Over };
+                    let terminal = terminal.read(cx);
+                    match terminal.chat() {
+                        Some(log) if log.over => Look::Over,
+                        Some(log) if log.ready => match to_repeat(&wanted, &log.settings, &asked) {
+                            Some((id, value)) => {
+                                // No agent runs in a window test and nothing is sent there: what would have been is written down.
+                                #[cfg(test)]
+                                ASKED_IN_TEST.with(|seen| seen.borrow_mut().push((fork, id.clone(), value.clone())));
+                                // Not sent now (the agent's sign-in goes on): it is asked for again at the next look. A window test sends nothing, ever, and
+                                // the option counts as asked there, so that the next one is looked at.
+                                if terminal.send_chat(&chat::Input::Set { id: id.clone(), value }) || cfg!(test) {
+                                    asked.push(id);
+                                }
+                                Look::Asked
+                            }
+                            None => Look::Nothing,
+                        },
+                        _ => Look::Waiting,
+                    }
+                });
+                let Ok(step) = step else { return };
+                looks += 1;
+                quiet = if step == Look::Asked || step == Look::Waiting { 0 } else { quiet + 1 };
+                if !goes_on(looks, quiet, step) {
+                    return;
+                }
+                cx.background_executor().timer(LOOK).await;
+            }
+        })
+        .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat::Choose;
+
+    fn setting(id: &str, category: &str, current: &str, values: &[&str]) -> Setting {
+        let choices = values.iter().map(|value| Choose { value: value.to_string(), name: value.to_string(), note: String::new(), group: String::new() }).collect();
+        Setting { id: id.into(), name: id.into(), category: category.into(), current: current.into(), choices, note: String::new() }
+    }
+
+    /// The parent has the second model at the lowest effort, the fork has what the agent gives a new session.
+    fn parent_and_fork() -> (Vec<Setting>, Vec<Setting>) {
+        (
+            vec![setting("effort", "thought_level", "low", &["low", "high"]), setting("model", "model", "sol", &["sol", "ultra"]), setting("mode", "mode", "plan", &["default", "plan"])],
+            vec![setting("effort", "thought_level", "high", &["low", "high"]), setting("model", "model", "ultra", &["sol", "ultra"]), setting("mode", "mode", "default", &["default", "plan"])],
+        )
+    }
+
+    #[test]
+    fn the_model_is_asked_for_first_and_then_each_option_that_differs_in_the_order_the_parent_lists_them() {
+        let (parent, fork) = parent_and_fork();
+        let mut asked = Vec::new();
+        let mut order = Vec::new();
+        while let Some((id, value)) = to_repeat(&parent, &fork, &asked) {
+            order.push((id.clone(), value));
+            asked.push(id);
+        }
+        let words = |id: &str, value: &str| (id.to_string(), value.to_string());
+        assert_eq!(order, [words("model", "sol"), words("effort", "low"), words("mode", "plan")]);
+    }
+
+    #[test]
+    fn what_the_fork_has_already_is_not_asked_for() {
+        let (parent, _) = parent_and_fork();
+        assert_eq!(to_repeat(&parent, &parent, &[]), None, "the same options: nothing");
+    }
+
+    #[test]
+    fn a_value_that_the_fork_cannot_take_and_an_option_that_it_has_not_are_left_alone() {
+        let (parent, mut fork) = parent_and_fork();
+        // The fork's agent does not offer `sol` and has no `mode`: only the effort can be asked for.
+        fork[1].choices.retain(|choice| choice.value != "sol");
+        fork.retain(|setting| setting.id != "mode");
+        assert_eq!(to_repeat(&parent, &fork, &[]), Some(("effort".to_string(), "low".to_string())));
+        // A parent that says no value (an agent that was never told its own) asks for none.
+        let mut empty = parent.clone();
+        for setting in &mut empty {
+            setting.current.clear();
+        }
+        assert_eq!(to_repeat(&empty, &fork, &[]), None);
+    }
+
+    #[test]
+    fn an_option_that_was_asked_for_is_never_asked_for_again_whatever_the_agent_answered() {
+        let (parent, fork) = parent_and_fork();
+        let asked = vec!["model".to_string(), "effort".to_string(), "mode".to_string()];
+        assert_eq!(to_repeat(&parent, &fork, &asked), None, "an agent that refused the model is not asked again, at every look, for ever");
+    }
+
+    #[test]
+    fn the_looks_end_when_the_agent_is_over_when_nothing_is_left_for_a_while_and_when_it_never_comes_up() {
+        assert!(goes_on(1, 0, Look::Waiting) && goes_on(1, 0, Look::Asked));
+        assert!(!goes_on(1, 0, Look::Over));
+        assert!(goes_on(5, SETTLED_AFTER - 1, Look::Nothing) && !goes_on(5, SETTLED_AFTER, Look::Nothing), "a while after the agent is up with nothing to ask");
+        assert!(!goes_on(MOST_LOOKS, 0, Look::Waiting), "an agent that does not come up in a minute and a half is let go of");
+        assert!(!goes_on(MOST_LOOKS, 0, Look::Asked), "so is an option that cannot be told");
+    }
+}
