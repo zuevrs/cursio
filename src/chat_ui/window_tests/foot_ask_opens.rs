@@ -11,7 +11,6 @@ use super::edit_and_revert::{click_named, Boxes};
 use super::*;
 use crate::family::{Bar, Kin, Offers};
 use crate::rail::Look;
-use gpui_kit::test::TestWindowExt as _;
 use std::cell::RefCell;
 use std::rc::Rc;
 
