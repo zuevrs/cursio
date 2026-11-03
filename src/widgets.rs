@@ -2226,6 +2226,8 @@ mod tests {
         assert_eq!((ms(dm::FOLLOW.time), dm::FOLLOW.curve), (100, Curve::OUT_CUBIC));
         assert_eq!((ms(dm::FOLLOW_LONG.time), dm::FOLLOW_LONG.curve), (120, Curve::OUT_CUBIC));
         assert_eq!((ms(dm::CHUNK_IN.time), dm::CHUNK_IN.curve), (130, Curve::LINEAR));
+        assert_eq!((ms(dm::WORD_IN.time), dm::WORD_IN.curve), (150, Curve::LINEAR));
+        assert_eq!(dm::WORD_IN, Tempo::WORD_IN, "the move is the table's, by its module and by Tempo");
         assert_eq!((ms(dm::SHIMMER.time), dm::SHIMMER.curve), (1000, Curve::LINEAR));
         assert_eq!((ms(dm::MENU_IN.time), dm::MENU_IN.curve), (100, Curve::OUT_QUINT));
         assert_eq!((ms(dm::TIP_IN.time), dm::TIP_IN.curve), (100, Curve::LINEAR));
