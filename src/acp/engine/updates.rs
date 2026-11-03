@@ -219,6 +219,7 @@ impl Engine {
             }
             Some("todo_auto_clear" | "plan_removed") => {
                 self.tell_todos(Vec::new(), out);
+                self.plan_hold.begin();
                 self.window(out, chat::Event::Plan { steps: Vec::new() });
             }
             Some("plan") if update.get("entries").and_then(Value::as_array).is_some_and(Vec::is_empty) => self.tell_todos(Vec::new(), out),
@@ -501,9 +502,12 @@ impl Engine {
         if update.get("usage").is_some() || update.get("_meta").and_then(|meta| meta.get("usage")).is_some() {
             self.learn_usage(update, out);
         }
+        // Only the plan that an agent tells with the ACP `plan` update is kept from shrinking while it works (`plan_hold`).
+        self.plan_hold.mark_plan_update(text(update, "sessionUpdate") == Some("plan"));
         for draw in self.transcript.update(update) {
             self.show(draw, out);
         }
+        self.plan_hold.mark_plan_update(false);
     }
 
     /// What an update of a tool says of omp's own plan or of todo/subagent updates from Cursor Agent, Codex, OpenCode, and Pi:

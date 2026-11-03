@@ -133,6 +133,7 @@ impl Engine {
         self.pending_steers.clear();
         self.compacting = dialect::is_compact_prompt(&prompt.text);
         self.transcript.began_turn();
+        self.plan_hold.begin();
         let attached = if prompt.files.is_empty() {
             String::new()
         } else {
@@ -309,6 +310,10 @@ impl Engine {
         // What the agent's own log said of its provider is no account of ours to rotate: the sentence is the agent's, and the card says it.
         if state == AgentState::Error && crate::accounts::is_rate_limit_error(&said) && crate::vendors::own_log::words_of(&said).is_none() {
             self.note_rate_limit(&said, out);
+        }
+        // The plan that was held back while the agent worked is its last, and the turn's row of the plan is what it was left as (`plan_hold`).
+        if let Some(steps) = self.plan_hold.ends() {
+            self.window(out, chat::Event::Plan { steps });
         }
         self.window(out, chat::Event::Done { how, words: words.clone(), secs: took.as_secs() });
         // The row under the turn comes when the files are kept, and what comes next waits for it (`keep_end`).

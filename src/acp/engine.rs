@@ -14,6 +14,7 @@ mod compaction;
 mod goal;
 mod instructions;
 mod own_log;
+mod plan_hold;
 
 #[cfg(test)]
 pub(crate) use self::session::learned_settings;
@@ -657,6 +658,8 @@ pub struct Engine {
     /// The same ways, with all that the agent says of each: what the person is offered, and what is run for a terminal one.
     ways: Vec<AuthMethod>,
     transcript: Transcript,
+    /// What the turn has told of its plan, and the plan that is held back while it works (`plan_hold`).
+    plan_hold: plan_hold::PlanHold,
     line: Line,
     pub(super) asks: VecDeque<Pending>,
     page: Page,
@@ -853,6 +856,7 @@ impl Engine {
             methods: Vec::new(),
             ways: Vec::new(),
             transcript: Transcript::default(),
+            plan_hold: plan_hold::PlanHold::default(),
             line: Line::default(),
             asks: VecDeque::new(),
             page: Page { fresh: true, last: Block::Nothing },
@@ -1266,7 +1270,11 @@ impl Engine {
                 details: details.clone(),
                 stopped: stopped || (!*ok && (self.cancelling.is_some() || dialect::is_aborted_details(details))),
             },
-            Draw::Plan(steps) => chat::Event::Plan { steps: steps.clone() },
+            // The plan that the person has seen is kept while the agent works, and a smaller one is told at the end of the turn (`plan_hold`).
+            Draw::Plan(steps) => match self.plan_hold.told(steps, matches!(self.phase, Phase::Turn(_))) {
+                Some(steps) => chat::Event::Plan { steps },
+                None => return,
+            },
             Draw::Asked(text, files) => chat::Event::User { text: text.clone(), queued: false, files: files.clone() },
             Draw::Output { id, lines } => chat::Event::Output { id: id.clone(), lines: lines.clone() },
             Draw::Assigned { id, text } => chat::Event::Assigned { id: id.clone(), text: text.clone() },
