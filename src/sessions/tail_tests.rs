@@ -255,7 +255,9 @@ fn the_session_is_found_by_its_id_in_the_folder_of_its_project_and_read() {
     assert_eq!(said_by(&rows).len(), 6);
     assert_eq!(said_by(&rows)[0], "user: q0");
     assert!(preview_in(&homes, Product::Claude, Path::new(ROOT), "other-session").is_empty(), "another id");
-    assert!(preview_in(&homes, Product::Claude, Path::new("/w/elsewhere"), "sess-1").is_empty(), "another folder");
+    // Mended to the new fact (fix174, t1): from another folder the session is found by its id all the same (a folder is the first place that is looked in,
+    // and the files of the agent are the second: omp files a Thread begun in `~` under `--private-tmp--`).
+    assert_eq!(said_by(&preview_in(&homes, Product::Claude, Path::new("/w/elsewhere"), "sess-1")).len(), 6, "another folder");
     assert!(preview_in(&homes, Product::Cursor, Path::new(ROOT), "sess-1").is_empty(), "an agent whose sessions only it can read");
     assert!(preview_here(Product::Claude, Path::new(ROOT), "--option").is_empty(), "an id that is no id");
     assert!(preview_here(Product::Claude, Path::new(ROOT), "").is_empty());

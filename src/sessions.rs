@@ -39,11 +39,19 @@ mod dsh_screen_tests;
 #[cfg(test)]
 mod no_turn_tests;
 mod live;
+// A session found by its id alone, wherever its agent filed it (what a Thread that knows an id asks, `live::has_content`).
+mod filed;
+#[cfg(test)]
+pub(crate) use filed::off_for_test as by_id_off_for_test;
+#[cfg(test)]
+mod where_agents_file_it_tests;
+#[cfg(test)]
+mod thread_filed_tests;
 // What the last exchanges of a session said, read from the agent's own file at the moment a Thread goes back to it (build89).
 pub mod tail;
 // The window's side of going back to a session: a build with no window has no use for them.
 #[cfg(feature = "gui")]
-pub use live::{Back, back_to, has_content_here, live_here, live_of, past_here, written_here};
+pub use live::{Back, back_to, has_content_here, homes_here, live_here, live_of, past_here, written_here};
 #[cfg(all(test, feature = "gui"))]
 pub(crate) use live::homes_for_test;
 // The sessions of every folder, for the window's list of "All folders".
@@ -714,6 +722,10 @@ pub fn earlier(root: &Path, homes: &Homes, most: usize, now: SystemTime) -> Vec<
             all.extend(store.sessions(&roots, store.home_in(homes), now, false, Reach::ALL));
         }
     }
+    // A session that a Thread of this folder recorded and that omp or pi filed in another folder (omp, begun in the home folder, works in `/tmp`): the
+    // Thread knows the folder it was begun in, the agent's file says only where the agent was (`filed::recorded_in`, fix174).
+    let recorded = filed::recorded_in(&roots, homes, now, &all);
+    all.extend(recorded);
     for dir in dsh_session_dirs(homes) {
         all.extend(crate::vendors::dsh::dsh_past_sessions(&roots, &dir, now));
     }

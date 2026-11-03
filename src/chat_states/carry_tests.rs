@@ -116,9 +116,12 @@ fn the_summary_of_a_session_that_would_not_load_is_read_from_the_file_its_agent_
     assert!(text.contains("> Add a flag") && text.contains("Flag added.") && text.contains("- src/cli.rs"), "{text}");
     assert!(text.contains("[ ] Use it") && !text.contains("Parse it"), "only what is still open of the plan: {text}");
     assert!(!text.contains("The last error"), "a failed load is about Cursio's try, not about the work: {text}");
-    // A session of another id, and one in another folder, are not it.
+    // A session of another id is not it.
     assert_eq!(summary_from_file(Product::Codex, "Codex", &project, "22222222-aaaa-4bbb-8ccc-000000000055"), None);
-    assert_eq!(summary_from_file(Product::Codex, "Codex", &home, id), None);
+    // Mended to the new fact (fix174, t1): one in another folder IS it. A session is found by its id in every folder its agent files in (omp files
+    // a Thread begun in `~` under `--private-tmp--`), an id is never shared by two sessions, and a summary of the right one is what the button owes.
+    let other = summary_from_file(Product::Codex, "Codex", &home, id).expect("the session is found by its id from another folder");
+    assert!(other.contains("> Add a flag") && other.contains("Flag added."), "the same session: {other}");
 }
 
 #[test]

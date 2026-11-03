@@ -92,9 +92,12 @@ fn listed_of(product: Product, homes: Option<&Homes>, dir: &Path, roots: &[PathB
 /// was asked in it (a session that was begun and not used is no more than a header). It is for a window that was told by an
 /// agent that it went back to a session and has nothing of it to show. The one session is looked up by its id, where its file is
 /// named by it: not among the newest files of the folder (a session of last year is as good as one of today), and what was
-/// asked first is looked for further into the file than a list of titles reads.
+/// asked first is looked for further into the file than a list of titles reads. It is looked for in the folders that are named after
+/// `cwd` first, and where they have none, in every folder of the agent (`filed::anywhere`): the agent files a session where IT works
+/// (omp moves itself out of the home folder, to `/tmp`), which is not always the folder a Thread was begun in, and an id is the
+/// same session wherever it is. The lists of a project keep to the project's folders, as they always did.
 pub fn has_content(product: Product, homes: &Homes, cwd: &Path, id: &str) -> bool {
-    listed(product, homes, &roots_of(cwd), Reach::one(id)).iter().any(|past| past.id == id)
+    listed(product, homes, &roots_of(cwd), Reach::one(id)).iter().any(|past| past.id == id) || filed::anywhere(product, homes, id).is_some()
 }
 
 /// The same, among the agents of this computer. `who` is what the chat list calls the agent.
@@ -109,16 +112,12 @@ pub fn past_of(product: Product, homes: &Homes, cwd: &Path, id: &str) -> Option<
     if !product.keeps_files() {
         return None;
     }
-    listed(product, homes, &roots_of(cwd), Reach::one(id)).into_iter().find(|past| past.id == id)
+    listed(product, homes, &roots_of(cwd), Reach::one(id)).into_iter().find(|past| past.id == id).or_else(|| filed::anywhere(product, homes, id))
 }
 
 /// The same, among the agents of this computer.
 pub fn past_here(product: Product, cwd: &Path, id: &str) -> Option<Past> {
-    #[cfg(test)]
-    let homes = TEST_HOMES.with(|homes| homes.borrow().clone());
-    #[cfg(not(test))]
-    let homes = Homes::here();
-    past_of(product, homes.as_ref()?, cwd, id)
+    past_of(product, homes_here().as_ref()?, cwd, id)
 }
 
 /// The same with the places to look given: the homes of the agents whose files are read, and the folder of what agents said they
@@ -137,7 +136,22 @@ pub fn has_content_of(product: Product, who: &str, homes: Option<&Homes>, dir: &
 
 /// The same, among the agents of this computer.
 pub fn live_here(product: Product, cwd: &Path, since: SystemTime, not: &[String]) -> Option<Past> {
-    live_of(product, Homes::here().as_ref(), &crate::config::data_dir(), cwd, since, not)
+    live_of(product, homes_here().as_ref(), &crate::config::data_dir(), cwd, since, not)
+}
+
+/// Where the agents of this computer keep their files: `Homes::here`, and in a test the homes that the test said (`homes_for_test`), so that a
+/// look into the files is never a look into the files of whoever runs it. It was only some of the lookups that went through the seam: `live_here`
+/// read the real homes in a test, and a switch that must find the session an agent wrote since its pane began could not be tried (fix174, the
+/// matrix of `workspace::switch_matrix_tests`).
+pub fn homes_here() -> Option<Homes> {
+    #[cfg(test)]
+    {
+        TEST_HOMES.with(|homes| homes.borrow().clone())
+    }
+    #[cfg(not(test))]
+    {
+        Homes::here()
+    }
 }
 
 /// Whether the session `id`, which a pane of `product` was in at `cwd`, is one that its agent can be sent back to: the agent has
@@ -163,11 +177,7 @@ pub fn written_of(product: Product, homes: Option<&Homes>, cwd: &Path, id: &str)
 
 /// The same, among the agents of this computer.
 pub fn written_here(product: Product, cwd: &Path, id: &str) -> bool {
-    #[cfg(test)]
-    let homes = TEST_HOMES.with(|homes| homes.borrow().clone());
-    #[cfg(not(test))]
-    let homes = Homes::here();
-    written_of(product, homes.as_ref(), cwd, id)
+    written_of(product, homes_here().as_ref(), cwd, id)
 }
 
 #[cfg(test)]
@@ -449,7 +459,9 @@ mod tests {
         assert!(has_content(Product::Claude, &homes, &root, "full"));
         assert!(!has_content(Product::Claude, &homes, &root, "empty"));
         assert!(!has_content(Product::Claude, &homes, &root, "never-was"));
-        assert!(!has_content(Product::Claude, &homes, &dir.join("elsewhere"), "full"));
+        // Mended to the new fact (fix174): a session is looked up by its id, which is the same session wherever its agent filed it, so a
+        // Thread of another folder that knows the id finds it too. What the lists of a folder hold is a thing of its own, and unchanged.
+        assert!(has_content(Product::Claude, &homes, &dir.join("elsewhere"), "full"));
         assert!(has_content(Product::Omp, &homes, &root, "omp-full"));
         // An agent that is told by nothing here has nothing in it.
         assert!(!has_content(Product::Codex, &homes, &root, "full"));
@@ -490,7 +502,8 @@ mod tests {
             assert!(has_content(product, &homes, &root, newest), "{product:?}");
             assert!(!has_content(product, &homes, &root, part), "{product:?}: an id is the whole end of a name, and not the end of another id");
             assert!(!has_content(product, &homes, &root, &format!("{oldest}x")), "{product:?}: and none is made up of a name that is there");
-            assert!(!has_content(product, &homes, &dir.join("elsewhere"), oldest), "{product:?}: a session of another folder is not this one's");
+            // Mended to the new fact (fix174): by its id a session is found from any folder, the lists of a folder being the ones that keep to it.
+            assert!(has_content(product, &homes, &dir.join("elsewhere"), oldest), "{product:?}: an id is the same session wherever it is filed");
         }
         // A session whose first message holds a file that was pasted whole: its first words are further in than the part of a file
         // that a list reads (and it is not listed), and asked for by its id it is looked into as far as that goes.
@@ -607,7 +620,8 @@ mod tests {
             assert!(written(&format!("{name}-said"), Some(&homes), &root), "{product:?}: one message was exchanged");
             assert!(!written(&format!("{name}-header"), Some(&homes), &root), "{product:?}: begun, and nothing asked");
             assert!(!written(&format!("{name}-new"), Some(&homes), &root), "{product:?}: no message was sent, and there is no file");
-            assert!(!written(&format!("{name}-said"), Some(&homes), &dir.join("elsewhere")), "{product:?}: a session of another folder");
+            // Mended to the new fact (fix174): the session that a Thread knows by its id was written wherever its agent filed it.
+            assert!(written(&format!("{name}-said"), Some(&homes), &dir.join("elsewhere")), "{product:?}: a session of another folder, found by its id");
             // The decision, as the window takes it, for the three cases of an agent.
             let said = format!("{name}-said");
             let back = |id: &str| back_to(Some(id), |id| written(id, Some(&homes), &root), || None);

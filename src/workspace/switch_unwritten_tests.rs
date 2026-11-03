@@ -19,7 +19,7 @@ use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::path::{Path, PathBuf};
 
-type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+pub(super) type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 /// What was said in the Thread before the press.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,31 +51,33 @@ impl Case {
 /// The four agents that keep a file for each session (`Product::keeps_files`).
 const FILE_KEEPERS: [Product; 4] = [Product::Omp, Product::Claude, Product::Codex, Product::Pi];
 
-/// What the pane says once the agent's own screen is up, where the Thread had nothing written to go back to.
+/// What the pane says once the agent's own screen is up, where the Thread had nothing written to go back to (and nothing was asked in it).
+/// Mended to the new fact (fix174, t3): the words used to be "began a new session: the Thread had nothing written yet to go back to", said for
+/// every case, also to a person whose Thread of thirteen lines was filed by the agent in a folder that the window did not look in.
 fn anew_words(product: Product) -> String {
-    format!("{} began a new session: the Thread had nothing written yet to go back to.", product.name())
+    format!("This Thread has no messages yet, so {} starts empty.", product.name())
 }
 
 /// The session the Thread of `product` is in. It is an id that its adapter handed out at once.
-fn session_of(product: Product) -> String {
+pub(super) fn session_of(product: Product) -> String {
     format!("{}-session-1", product.key())
 }
 
 /// What the Thread of `product` is configured to be in these tests: a stand-in, never the agent's own adapter. It is a program that is there
 /// (`/bin/sh`: nothing is run in a stand-in pane), because the band of a Thread whose program is not there has no way to the screen.
-fn stand_in(product: Product) -> String {
+pub(super) fn stand_in(product: Product) -> String {
     format!("\"$CURSIO_BIN\" acp --name \"{}\" -- /bin/sh", product.name())
 }
 
 /// A folder for one run of one test, which is gone before it is made.
-fn folder(name: &str) -> PathBuf {
+pub(super) fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("cursio-unwritten-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("project")).unwrap();
     dir
 }
 
-fn homes_in(dir: &Path) -> Homes {
+pub(super) fn homes_in(dir: &Path) -> Homes {
     Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp"), pi: dir.join("pi") }
 }
 
@@ -145,7 +147,7 @@ fn scene(cx: &mut TestAppContext, pane: PaneId, product: Product, session: &str,
 }
 
 /// Runs `run` on the workspace of the scene, in its window.
-fn with<R>(
+pub(super) fn with<R>(
     cx: &mut TestAppContext,
     handle: AnyWindowHandle,
     workspace: &Entity<Workspace>,
@@ -159,24 +161,24 @@ fn focused(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> PaneId {
 }
 
 /// What was typed into the shell of the pane when it began.
-fn command_of(ws: &Workspace, pane: PaneId, cx: &gpui_kit::App) -> String {
+pub(super) fn command_of(ws: &Workspace, pane: PaneId, cx: &gpui_kit::App) -> String {
     ws.panes[&pane].terminal.read(cx).initial_command().unwrap_or_default().to_string()
 }
 
 /// What the foot line of the pane says.
-fn note_of(ws: &Workspace, pane: PaneId) -> Option<String> {
+pub(super) fn note_of(ws: &Workspace, pane: PaneId) -> Option<String> {
     ws.panes[&pane].note.as_ref().map(|note| note.text.clone())
 }
 
 /// The card of the pane `pane` has been up for `by`: the press that began its switch moves into the past.
-fn let_card_in(ws: &mut Workspace, pane: PaneId, by: Duration) {
+pub(super) fn let_card_in(ws: &mut Workspace, pane: PaneId, by: Duration) {
     let held = ws.panes.get_mut(&pane).and_then(|pane| pane.switching.as_mut()).expect("the pane is switched");
     held.since = Instant::now().checked_sub(by).expect("the clock is older than that");
 }
 
 /// The program `program` is in front in the pane and has taken the whole screen (what an agent's own screen does), in the folder it was
 /// in. The window learns it by the process, and a test that says the process says the folder again, which the hook leaves out.
-fn screen_is_up(ws: &Workspace, pane: PaneId, program: &str, root: &Path, cx: &mut Context<Workspace>) {
+pub(super) fn screen_is_up(ws: &Workspace, pane: PaneId, program: &str, root: &Path, cx: &mut Context<Workspace>) {
     ws.panes[&pane].terminal.update(cx, |terminal, cx| {
         terminal.process_is(program, cx);
         terminal.cwd = Some(root.to_path_buf());
@@ -229,12 +231,12 @@ impl Seen {
 }
 
 /// The command of a Terminal that goes back to `session`, or begins anew where there is none, as the window types it.
-fn terminal_command(product: Product, session: Option<&str>) -> String {
+pub(super) fn terminal_command(product: Product, session: Option<&str>) -> String {
     format!("{}\r", product.terminal(session).expect("the agent has a screen"))
 }
 
 /// Whether the command that opens a Thread goes back to `session`.
-fn goes_back_to(command: &str, session: &str) -> bool {
+pub(super) fn goes_back_to(command: &str, session: &str) -> bool {
     command.contains(&format!(" --resume {session} "))
 }
 
@@ -570,11 +572,12 @@ fn the_band_of_a_thread_that_ended_with_nothing_written_is_not_ended_for_a_shell
 
 #[test]
 fn the_words_of_a_screen_that_begins_anew_say_that_it_is_new_and_why() {
-    assert_eq!(Workspace::begins_anew_words("omp"), "omp began a new session: the Thread had nothing written yet to go back to.");
-    // The word of the other direction, in the same shape: the agent, that it began, and the earlier one that was not known.
+    // Mended to the new fact (fix174, t3; the pin of the matrix, `switch_matrix_tests`, says the two ways of it): nothing was asked in the Thread.
+    assert_eq!(Workspace::begins_anew_words("omp", false), "This Thread has no messages yet, so omp starts empty.");
+    // The word of the other direction, in the same plain shape: the agent, what it did not say, and that the Thread starts a new session.
     assert_eq!(
         crate::chat_states::anew_line("omp"),
-        "omp began a new Thread: the earlier one was not known by its id."
+        "omp did not say which session its own screen was in, so this Thread starts a new one."
     );
 }
 

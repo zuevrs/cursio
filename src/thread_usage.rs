@@ -369,6 +369,44 @@ pub fn used_told_for(
     out
 }
 
+/// A session that a Thread recorded: the agent and its id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recorded {
+    pub product: Product,
+    pub session: String,
+}
+
+/// The sessions that Threads recorded in `roots` within the window the file keeps, each once, the newest record first (`fix174`, t6). A Thread says,
+/// with each update of what its session used, the folder it was BEGUN in; the agent's own file may be in another folder (omp moves itself out of the
+/// home folder to `/tmp` and files the session under `--private-tmp--`), so this record is what ties such a file to the folder of the person's
+/// work. Nothing where no folder is kept (`state_dir`).
+pub fn sessions_in(roots: &[PathBuf], now: SystemTime) -> Vec<Recorded> {
+    let Some(dir) = state_dir() else {
+        return Vec::new();
+    };
+    sessions_in_dir(&dir, roots, now)
+}
+
+/// The same from the store in `dir`.
+pub fn sessions_in_dir(dir: &Path, roots: &[PathBuf], now: SystemTime) -> Vec<Recorded> {
+    if roots.is_empty() {
+        return Vec::new();
+    }
+    let mut records = load_in(dir).records;
+    let cutoff = now.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs().saturating_sub(KEEP_WINDOW_SECS);
+    records.retain(|rec| rec.at >= cutoff && !rec.session.trim().is_empty());
+    records.sort_by_key(|rec| std::cmp::Reverse(rec.at));
+    let mut seen: HashSet<(Product, String)> = HashSet::new();
+    let mut out = Vec::new();
+    for rec in records {
+        if !roots.iter().any(|root| same_root(root, &rec.cwd)) || !seen.insert((rec.product, rec.session.clone())) {
+            continue;
+        }
+        out.push(Recorded { product: rec.product, session: rec.session });
+    }
+    out
+}
+
 fn same_root(a: &Path, b: &Path) -> bool {
     if a == b {
         return true;

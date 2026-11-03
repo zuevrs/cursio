@@ -1,0 +1,465 @@
+//! The switch between a Thread and the agent's own screen, agent by agent and case by case (`fix174_switching_and_side_ask`, t2 and t7).
+//!
+//! The owner pressed `Show Terminal` on a Thread of omp and the screen began empty, under the words "the Thread had nothing written yet to go back
+//! to", over a session of thirteen lines: omp moves itself from `~` to `/tmp` and files its session under `--private-tmp--`, and the window looked
+//! for the file in the folder of the Thread only. One fault of one agent was found by a person. The same question is asked here of every agent in every
+//! state that a Thread or a screen may be in, so that the next fault of this kind is found by a test: where the agent filed the session (the Thread's
+//! folder, another folder, the real path of a folder that the Thread names through a link), what the Thread knows of it, whether anything was asked in
+//! it, whether the pane was begun from the Sessions card, and which way the header of the file stands.
+//!
+//! Each case is run twice: once as the window was before it looked a session up by its id (`sessions::by_id_off_for_test`) and once as it is. The
+//! table of the two verdicts is printed (`cargo test ... switch_matrix -- --nocapture`): `ok` was right before and is right, `fixed` was wrong before and
+//! is right, `as designed` is a way that stays on purpose and is said in its case, and a case that is wrong now fails the test. The agents are
+//! stand-ins: what each writes is written by the test as that agent writes it, into homes made for the test and never the homes of the person who runs it.
+
+use super::door_tests::{quiet_workspace, tab_of};
+use super::popover_kit::window;
+use super::switch_unwritten_tests::{
+    Scene, command_of, folder, goes_back_to, homes_in, let_card_in, note_of, screen_is_up, session_of, stand_in, terminal_command, with,
+};
+use super::*;
+use crate::chat;
+use crate::sessions::{self, Homes, Product};
+use gpui_kit::TestAppContext;
+use std::path::{Path, PathBuf};
+
+/// Where the agent filed the session of the Thread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Filed {
+    /// Nowhere: the agent has written nothing.
+    Nowhere,
+    /// Where the agent files the sessions of the Thread's folder.
+    ThreadsFolder,
+    /// In another folder: the one that a program that moved to another place works in (omp and pi go from `~` to `/tmp`, which they name
+    /// `--private-tmp--` and write as `/tmp` in the header), and for Claude Code and Codex the folder of another project.
+    Another,
+    /// In the folder that is the real path of the Thread's folder, which the Thread names by a link.
+    RealPath,
+}
+
+/// Which way the header stands in a file of omp or of pi: omp writes a title record first and the header is its second line, pi starts with the header.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shape {
+    OfTheAgent,
+    OfTheOther,
+}
+
+/// What the window does at the press.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Expect {
+    /// The other form goes back to the session, and nothing is said of a beginning.
+    Back,
+    /// The other form begins anew and says why (`Workspace::begins_anew_words`).
+    Anew,
+}
+
+/// What the Thread (or the screen) is when the switch is pressed.
+#[derive(Clone, Copy, Debug)]
+struct Setup {
+    name: &'static str,
+    filed: Filed,
+    /// Whether the program has said the session's id (`Hello`), or the pane was begun to go back to it. One that has not is looked for by the files.
+    said: bool,
+    /// Whether a message of the person is in the Thread's log (`Item::User`).
+    asked: bool,
+    /// Whether the pane was begun to go back to the session from the Sessions card (`Terminal::resumes`): what a window that was closed and a
+    /// session that was chosen again from the card leave.
+    card: bool,
+    /// Whether the agent of a screen said its session by its hooks after its first message (`Terminal::agent_says_session`), with the screen
+    /// begun fresh: the other way that a screen knows its session, beside `--resume` (`said`).
+    hooks: bool,
+    shape: Shape,
+    expect: Expect,
+    /// A way that stays on purpose, and why (the table says it).
+    designed: Option<&'static str>,
+}
+
+const fn case(name: &'static str, filed: Filed, said: bool, asked: bool, expect: Expect) -> Setup {
+    Setup { name, filed, said, asked, card: false, hooks: false, shape: Shape::OfTheAgent, expect, designed: None }
+}
+
+/// The cases of a Thread that is switched to the agent's own screen.
+const THREAD_CASES: [Setup; 11] = [
+    case("a_written_in_the_threads_folder", Filed::ThreadsFolder, true, true, Expect::Back),
+    case("b_written_and_filed_in_another_folder", Filed::Another, true, true, Expect::Back),
+    case("c_the_threads_folder_is_a_link", Filed::RealPath, true, true, Expect::Back),
+    case("d_known_and_never_written", Filed::Nowhere, true, false, Expect::Anew),
+    case("d2_known_never_written_after_a_question", Filed::Nowhere, true, true, Expect::Anew),
+    case("e_never_said_and_nothing_written", Filed::Nowhere, false, false, Expect::Anew),
+    case("e2_never_said_and_written_in_the_folder", Filed::ThreadsFolder, false, true, Expect::Back),
+    Setup { shape: Shape::OfTheOther, ..case("f_header_of_the_other_shape_in_the_folder", Filed::ThreadsFolder, true, true, Expect::Back) },
+    Setup { shape: Shape::OfTheOther, ..case("f2_header_of_the_other_shape_in_another_folder", Filed::Another, true, true, Expect::Back) },
+    Setup { card: true, ..case("g_chosen_again_from_the_sessions_card_after_the_window_closed", Filed::Another, true, false, Expect::Back) },
+    Setup { card: true, ..case("g2_chosen_again_from_the_card_and_written_in_the_folder", Filed::ThreadsFolder, true, false, Expect::Back) },
+];
+
+/// The cases of an agent's own screen that is switched to a Thread (t7). `said` is whether the pane knows its session: the agent said it by its
+/// hooks, or the pane was begun to go back to it (`Terminal::resumes`, which `Terminal::session` reads the same).
+const SCREEN_CASES: [Setup; 7] = [
+    case("i_screen_resumed_and_written_in_the_folder", Filed::ThreadsFolder, true, false, Expect::Back),
+    case("i2_screen_resumed_and_filed_in_another_folder", Filed::Another, true, false, Expect::Back),
+    case("i3_screen_knows_nothing_and_one_was_written_here", Filed::ThreadsFolder, false, false, Expect::Back),
+    case("i4_screen_knows_nothing_and_nothing_was_written", Filed::Nowhere, false, false, Expect::Anew),
+    Setup { hooks: true, ..case("i5_screen_begun_fresh_said_its_id_and_filed_in_another_folder", Filed::Another, false, false, Expect::Back) },
+    Setup { hooks: true, ..case("i6_screen_begun_fresh_said_its_id_and_filed_in_the_folder", Filed::ThreadsFolder, false, false, Expect::Back) },
+    Setup {
+        designed: Some(
+            "the Thread is asked for the id and says in its own card that it has no such session, with a way to the screen and one to begin anew",
+        ),
+        ..case("k_screen_said_an_id_that_was_never_written", Filed::Nowhere, true, false, Expect::Back)
+    },
+];
+
+/// The agents of the table: the four that keep a file for each session, and the two that are asked what they have.
+const AGENTS: [Product; 6] = [Product::Claude, Product::Codex, Product::Omp, Product::Pi, Product::Cursor, Product::OpenCode];
+
+/// Where the folders of a run are: the folder of the Thread, which is a link when the case says so, and the real folder.
+fn places(dir: &Path, linked: bool) -> (PathBuf, PathBuf) {
+    let real = dir.join("project");
+    if !linked {
+        return (real.clone(), real);
+    }
+    let link = dir.join("linked");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&real, &link).expect("a link to the project");
+    (link, real)
+}
+
+/// What `product` wrote of the session `id` once a message was exchanged in it, as that agent writes it, where `setup` says it filed it.
+fn file_session(homes: &Homes, product: Product, id: &str, setup: &Setup, thread: &Path, real: &Path) {
+    let (place, cwd): (PathBuf, String) = match (setup.filed, product) {
+        (Filed::Nowhere, _) => return,
+        (Filed::ThreadsFolder, _) => (thread.to_path_buf(), thread.to_string_lossy().into_owned()),
+        (Filed::RealPath, _) => (real.to_path_buf(), real.to_string_lossy().into_owned()),
+        (Filed::Another, Product::Omp | Product::Pi) => (PathBuf::from("/private/tmp"), "/tmp".to_string()),
+        (Filed::Another, _) => (PathBuf::from("/elsewhere/other"), "/elsewhere/other".to_string()),
+    };
+    let lines: Vec<String> = match product {
+        Product::Claude => vec![
+            format!(r#"{{"type":"user","cwd":"{cwd}","message":{{"role":"user","content":"question 1"}}}}"#),
+            format!(r#"{{"type":"assistant","cwd":"{cwd}","message":{{"role":"assistant","content":"answer 1"}}}}"#),
+        ],
+        Product::Codex => vec![
+            format!(r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"{cwd}"}}}}"#),
+            r#"{"type":"event_msg","payload":{"type":"user_message","message":"question 1"}}"#.to_string(),
+            r#"{"type":"event_msg","payload":{"type":"agent_message","message":"answer 1"}}"#.to_string(),
+        ],
+        Product::Omp | Product::Pi => {
+            let header = format!(r#"{{"type":"session","version":3,"id":"{id}","timestamp":"2026-09-20T10:00:00Z","cwd":"{cwd}"}}"#);
+            let title = r#"{"type":"title","v":1,"title":"","source":"auto"}"#.to_string();
+            let mut lines = if (product == Product::Omp) == (setup.shape == Shape::OfTheAgent) { vec![title, header] } else { vec![header] };
+            lines.push(r#"{"type":"message","id":"u1","message":{"role":"user","content":[{"type":"text","text":"question 1"}]}}"#.to_string());
+            lines.push(r#"{"type":"message","id":"a1","message":{"role":"assistant","content":[{"type":"text","text":"answer 1"}]}}"#.to_string());
+            lines
+        }
+        other => panic!("{other:?} keeps no files"),
+    };
+    let path = match product {
+        Product::Claude => homes.claude.join("projects").join(sessions::claude_folder(&place)).join(format!("{id}.jsonl")),
+        Product::Codex => homes.codex.join(format!("sessions/2026/10/12/rollout-2026-10-12T10-00-00-{id}.jsonl")),
+        Product::Omp => homes.omp.join("sessions").join(sessions::omp_folder(&place)).join(format!("2026-10-12T10-00-00-000Z_{id}.jsonl")),
+        _ => homes.pi.join("sessions").join(sessions::omp_folder(&place)).join(format!("2026-10-12T10-00-00-000Z_{id}.jsonl")),
+    };
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("the folder of the file");
+    std::fs::write(&path, lines.join("\n") + "\n").expect("the file");
+}
+
+/// A window with one tab and one pane, `pane`, that is the Thread of `product` in `thread`: it has said its session (when the case says so), the
+/// person has asked something in it (when it says so), and it was begun from the Sessions card (when it says so). Nothing of it is run.
+fn thread_scene(cx: &mut TestAppContext, pane: PaneId, product: Product, setup: &Setup, session: &str, thread: &Path) -> Scene {
+    let (session, thread, Setup { said, asked, card, .. }) = (session.to_string(), thread.to_path_buf(), *setup);
+    window(cx, move |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        ws.config.agents.push(crate::config::AgentConfig { name: product.name().to_string(), command: stand_in(product) });
+        tab_of(&mut ws, &[pane], "work", window, cx);
+        ws.active = 0;
+        ws.panes[&pane].terminal.update(cx, |terminal, cx| {
+            terminal.started_as(&stand_in(product));
+            terminal.cwd = Some(thread.clone());
+            let mut told = vec![
+                chat::Event::Reset,
+                chat::Event::Hello { who: product.name().into(), cwd: thread.to_string_lossy().into_owned(), ready: true, session: said.then(|| session.clone()) },
+            ];
+            if asked {
+                told.push(chat::Event::User { text: "what is in this folder".into(), queued: false, files: Vec::new() });
+                told.push(chat::Event::Said { text: "a few files".into(), fresh: true });
+            }
+            terminal.hears(&told, cx);
+            if card {
+                terminal.resumes(session.clone());
+            }
+        });
+        ws
+    })
+}
+
+/// A window with one tab and one pane, `pane`, that is the screen of `product` in `thread`: it knows its session when the case says so, as it was
+/// begun to go back to it (`said`) or as the agent told it by its hooks (`hooks`).
+fn screen_scene(cx: &mut TestAppContext, pane: PaneId, product: Product, setup: &Setup, session: &str, thread: &Path) -> Scene {
+    let (session, thread, said, hooks) = (session.to_string(), thread.to_path_buf(), setup.said, setup.hooks);
+    window(cx, move |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        ws.config.agents.push(crate::config::AgentConfig { name: product.name().to_string(), command: stand_in(product) });
+        tab_of(&mut ws, &[pane], "work", window, cx);
+        ws.active = 0;
+        screen_is_up(&ws, pane, product.key(), &thread, cx);
+        if said {
+            ws.panes[&pane].terminal.update(cx, |terminal, _| terminal.resumes(session.clone()));
+        }
+        if hooks {
+            ws.panes[&pane].terminal.update(cx, |terminal, _| terminal.agent_says_session(&session));
+        }
+        ws
+    })
+}
+
+/// `Err` with what is wrong where `ok` does not hold.
+fn want(ok: bool, what: impl FnOnce() -> String) -> Result<(), String> {
+    if ok { Ok(()) } else { Err(what()) }
+}
+
+/// A Thread of `product`, as `setup` says, switched to the agent's own screen: what is typed, and what the pane says of how it began.
+fn thread_to_screen(cx: &mut TestAppContext, product: Product, setup: &Setup, pane: PaneId) -> Result<(), String> {
+    let dir = folder(&format!("matrix-{}-{}", product.key(), setup.name));
+    let (thread, real) = places(&dir, setup.filed == Filed::RealPath);
+    let session = session_of(product);
+    let homes = homes_in(&dir);
+    let _homes = sessions::homes_for_test(homes.clone());
+    let (_guard, handle, workspace) = thread_scene(cx, pane, product, setup, &session, &thread);
+    // The agent wrote its file after the pane began, as it does: what a switch finds when nobody said the session is the newest file written SINCE the
+    // program began (`Back::Found`), and a file older than the pane is no session that this pane could have begun.
+    if product.keeps_files() {
+        file_session(&homes, product, &session, setup, &thread, &real);
+    }
+    let (typed, will_say, said, replaced) = with(cx, handle, &workspace, |ws, window, cx| {
+        ws.switch_form_with(pane, None, false, window, cx);
+        let opening = ws.tabs[0].focused;
+        let typed = command_of(ws, opening, cx);
+        let will_say = ws.panes[&opening].switching.as_ref().and_then(|held| held.then_says.clone());
+        screen_is_up(ws, opening, product.key(), &thread, cx);
+        let_card_in(ws, opening, Duration::from_millis(400));
+        ws.watch_switch(opening, cx);
+        (typed, will_say, note_of(ws, opening), opening != pane)
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+    want(replaced, || "the press did nothing".to_string())?;
+    // Where the agent keeps no file of its own to look in, the id the Thread has is the one that is gone back to, written or not.
+    let expect = if product.keeps_files() { setup.expect } else { Expect::Back };
+    match expect {
+        Expect::Back => {
+            let back = terminal_command(product, Some(&session));
+            want(typed == back, || format!("typed {typed:?}, not {back:?}"))?;
+            want(will_say.is_none() && said.is_none(), || format!("it says {will_say:?} / {said:?} of a beginning that was none"))
+        }
+        Expect::Anew => {
+            let anew = terminal_command(product, None);
+            want(typed == anew, || format!("typed {typed:?}, not {anew:?}"))?;
+            let words = Workspace::begins_anew_words(product.name(), setup.asked);
+            want(will_say.as_deref() == Some(words.as_str()) && said.as_deref() == Some(words.as_str()), || {
+                format!("it says {will_say:?} / {said:?}, not {words:?}")
+            })
+        }
+    }
+}
+
+/// The screen of `product`, as `setup` says, switched to a Thread: what is typed, and whether the Thread says that it began anew.
+fn screen_to_thread(cx: &mut TestAppContext, product: Product, setup: &Setup, pane: PaneId) -> Result<(), String> {
+    let dir = folder(&format!("matrix-screen-{}-{}", product.key(), setup.name));
+    let (thread, real) = places(&dir, false);
+    let session = session_of(product);
+    let homes = homes_in(&dir);
+    let _homes = sessions::homes_for_test(homes.clone());
+    let (_guard, handle, workspace) = screen_scene(cx, pane, product, setup, &session, &thread);
+    // After the screen is up, as the agent writes it (see `thread_to_screen`).
+    if product.keeps_files() {
+        file_session(&homes, product, &session, setup, &thread, &real);
+    }
+    let (typed, anew, replaced) = with(cx, handle, &workspace, |ws, window, cx| {
+        ws.switch_form_with(pane, None, false, window, cx);
+        let opening = ws.tabs[0].focused;
+        (command_of(ws, opening, cx), ws.panes[&opening].terminal.read(cx).began_anew(), opening != pane)
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+    want(replaced, || "the press did nothing".to_string())?;
+    match setup.expect {
+        Expect::Back => want(goes_back_to(&typed, &session) && !anew, || format!("typed {typed:?}, and begins anew: {anew}")),
+        Expect::Anew => want(!typed.contains("--resume") && anew, || format!("typed {typed:?}, and begins anew: {anew}")),
+    }
+}
+
+/// One line of the table: the agent, the case, what the window did before it looked up by id and what it does.
+fn verdict(product: Product, setup: &Setup, before: &Result<(), String>, now: &Result<(), String>) -> (String, bool) {
+    let word = match (before.is_ok(), now.is_ok(), setup.designed) {
+        (true, true, None) => "ok".to_string(),
+        (false, true, None) => "fixed".to_string(),
+        (_, true, Some(why)) => format!("as designed: {why}"),
+        (_, false, _) => format!("STILL RED: {}", now.as_ref().err().cloned().unwrap_or_default()),
+    };
+    (format!("| {:<8} | {:<62} | {word} |", product.key(), setup.name), now.is_ok())
+}
+
+/// The cases that make sense for `product`: an agent that is asked what it has is not looked for in files, so a case about where a file is stands in
+/// for none of them.
+fn applies(product: Product, setup: &Setup) -> bool {
+    if product.keeps_files() {
+        return true;
+    }
+    // What these two say is the id that the pane has, written or not: the cases that differ only by where a file is stand in for none of them.
+    matches!(setup.name.split('_').next(), Some("a" | "d" | "d2" | "g" | "i" | "i5" | "k"))
+}
+
+/// The whole table for one agent.
+fn walk(cx: &mut TestAppContext, product: Product, base: PaneId) {
+    let mut rows = Vec::new();
+    let mut red = Vec::new();
+    let mut pane = base;
+    let mut each = |cx: &mut TestAppContext, setup: &Setup, screen: bool, rows: &mut Vec<String>, red: &mut Vec<String>| {
+        if !applies(product, setup) {
+            return;
+        }
+        let run = |cx: &mut TestAppContext, pane: PaneId| {
+            if screen { screen_to_thread(cx, product, setup, pane) } else { thread_to_screen(cx, product, setup, pane) }
+        };
+        let before = {
+            let _off = sessions::by_id_off_for_test();
+            run(cx, pane)
+        };
+        let now = run(cx, pane + 1);
+        pane += 2;
+        let (row, ok) = verdict(product, setup, &before, &now);
+        rows.push(row.clone());
+        if !ok {
+            red.push(row);
+        }
+    };
+    for setup in &THREAD_CASES {
+        each(cx, setup, false, &mut rows, &mut red);
+    }
+    for setup in &SCREEN_CASES {
+        each(cx, setup, true, &mut rows, &mut red);
+    }
+    for row in &rows {
+        eprintln!("{row}");
+    }
+    assert!(red.is_empty(), "{} cases are wrong now:\n{}", red.len(), red.join("\n"));
+}
+
+#[gpui_kit::test]
+fn the_matrix_of_switches_for_claude_code(cx: &mut TestAppContext) {
+    walk(cx, Product::Claude, 1000);
+}
+
+#[gpui_kit::test]
+fn the_matrix_of_switches_for_codex(cx: &mut TestAppContext) {
+    walk(cx, Product::Codex, 1100);
+}
+
+#[gpui_kit::test]
+fn the_matrix_of_switches_for_omp(cx: &mut TestAppContext) {
+    walk(cx, Product::Omp, 1200);
+}
+
+#[gpui_kit::test]
+fn the_matrix_of_switches_for_pi(cx: &mut TestAppContext) {
+    walk(cx, Product::Pi, 1300);
+}
+
+#[gpui_kit::test]
+fn the_matrix_of_switches_for_cursor_agent(cx: &mut TestAppContext) {
+    walk(cx, Product::Cursor, 1400);
+}
+
+#[gpui_kit::test]
+fn the_matrix_of_switches_for_opencode(cx: &mut TestAppContext) {
+    walk(cx, Product::OpenCode, 1500);
+}
+
+/// A Thread, its screen, the Thread again and the screen again (h): each press goes back to the session that was there, none begins another, and
+/// nothing is said of a beginning that was none. The Thread that comes up is told its session as the agent tells it, by the id it was asked for.
+fn there_and_back(cx: &mut TestAppContext, product: Product, setup: &Setup, pane: PaneId) -> Result<(), String> {
+    let dir = folder(&format!("matrix-round-{}-{}", product.key(), setup.name));
+    let (thread, real) = places(&dir, setup.filed == Filed::RealPath);
+    let session = session_of(product);
+    let homes = homes_in(&dir);
+    if product.keeps_files() {
+        file_session(&homes, product, &session, setup, &thread, &real);
+    }
+    let _homes = sessions::homes_for_test(homes);
+    let (_guard, handle, workspace) = thread_scene(cx, pane, product, setup, &session, &thread);
+    let name = product.name();
+    let mut said = Vec::new();
+    // The Thread goes to the screen.
+    let screen = with(cx, handle, &workspace, |ws, window, cx| {
+        ws.switch_form_with(pane, None, false, window, cx);
+        let screen = ws.tabs[0].focused;
+        said.push(ws.panes[&screen].switching.as_ref().and_then(|held| held.then_says.clone()));
+        let typed = command_of(ws, screen, cx);
+        screen_is_up(ws, screen, product.key(), &thread, cx);
+        let_card_in(ws, screen, Duration::from_millis(400));
+        ws.watch_switch(screen, cx);
+        ws.panes.get_mut(&screen).expect("the pane").switching = None;
+        (screen, typed)
+    });
+    want(screen.1 == terminal_command(product, Some(&session)), || format!("the screen is typed {:?}", screen.1))?;
+    // The screen goes to the Thread again.
+    let thread_pane = with(cx, handle, &workspace, |ws, window, cx| {
+        ws.switch_form_with(screen.0, None, false, window, cx);
+        let back = ws.tabs[0].focused;
+        let typed = command_of(ws, back, cx);
+        said.push(ws.panes[&back].terminal.read(cx).began_anew().then(|| "the Thread begins anew".to_string()));
+        // What `--resume ID` leads to: the Thread comes up in that session, which the agent says, and shows what was said in it.
+        ws.panes[&back].terminal.update(cx, |terminal, cx| {
+            terminal.cwd = Some(thread.clone());
+            terminal.hears(
+                &[
+                    chat::Event::Reset,
+                    chat::Event::Hello { who: name.into(), cwd: thread.to_string_lossy().into_owned(), ready: true, session: Some(session.clone()) },
+                    chat::Event::User { text: "what is in this folder".into(), queued: false, files: Vec::new() },
+                    chat::Event::Said { text: "a few files".into(), fresh: true },
+                ],
+                cx,
+            );
+        });
+        ws.panes.get_mut(&back).expect("the pane").switching = None;
+        (back, typed)
+    });
+    want(goes_back_to(&thread_pane.1, &session), || format!("the Thread is typed {:?}", thread_pane.1))?;
+    // And to the screen once more.
+    let again = with(cx, handle, &workspace, |ws, window, cx| {
+        ws.switch_form_with(thread_pane.0, None, false, window, cx);
+        let back = ws.tabs[0].focused;
+        said.push(ws.panes[&back].switching.as_ref().and_then(|held| held.then_says.clone()));
+        command_of(ws, back, cx)
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+    want(again == terminal_command(product, Some(&session)), || format!("the screen is typed {again:?} the second time"))?;
+    want(said.iter().all(Option::is_none), || format!("something is said of a beginning that was none: {said:?}"))
+}
+
+#[gpui_kit::test]
+fn a_thread_its_screen_and_the_thread_again_go_back_to_the_session_each_time_for_every_agent(cx: &mut TestAppContext) {
+    let mut pane: PaneId = 1600;
+    let mut red = Vec::new();
+    for product in AGENTS {
+        for setup in [&THREAD_CASES[0], &THREAD_CASES[1], &THREAD_CASES[2]] {
+            let found = there_and_back(cx, product, setup, pane);
+            pane += 1;
+            let row = format!("| {:<8} | {:<62} | {} |", product.key(), format!("h_round_trip_{}", setup.name), found.as_ref().map_or_else(|why| format!("STILL RED: {why}"), |()| "ok".to_string()));
+            eprintln!("{row}");
+            if found.is_err() {
+                red.push(row);
+            }
+        }
+    }
+    assert!(red.is_empty(), "{} round trips are wrong:\n{}", red.len(), red.join("\n"));
+}
+
+#[test]
+fn the_words_of_a_screen_that_begins_anew_say_it_whole_and_which_way_it_came() {
+    // Nothing was asked in the Thread: there is nothing to go back to, and that is why.
+    assert_eq!(Workspace::begins_anew_words("omp", false), "This Thread has no messages yet, so omp starts empty.");
+    // Something was asked and the session was not found anywhere: it is not called empty.
+    assert_eq!(Workspace::begins_anew_words("omp", true), "omp could not find the session of this Thread, so its own screen starts a new one.");
+    // The other way says the same in the same plain words.
+    assert_eq!(crate::chat_states::anew_line("omp"), "omp did not say which session its own screen was in, so this Thread starts a new one.");
+}
