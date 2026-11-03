@@ -71,8 +71,21 @@ fn read_all(place: &Place, root: &Path, wanted: Vec<Ref>, bound: Duration) -> Ve
     let wanted: Vec<Ref> = wanted.into_iter().filter(|each| own.contains(&(each.owner.to_ascii_lowercase(), each.repo.to_ascii_lowercase()))).collect();
     let (place, root) = (place.clone(), root.to_path_buf());
     gather(wanted, bound, !cfg!(test), move |each| {
-        let named = gitops::named(&each.address()).ok()?;
-        read_item(&place, &root, &named).ok().and_then(|item| Known::of_item(&item))
+        // `Err(true)`: GitHub has no such item (and the other kind may be there); `Err(false)`: nothing to say or no answer.
+        let ask = |each: &Ref| -> Result<Known, bool> {
+            let named = gitops::named(&each.address()).map_err(|_| false)?;
+            match read_item(&place, &root, &named) {
+                Ok(item) => Known::of_item(&item).ok_or(false),
+                Err(gitops::Error::NoSuchItem { .. }) => Err(true),
+                Err(_) => Err(false),
+            }
+        };
+        match ask(each) {
+            Ok(known) => Some(known),
+            // The plain words `owner/repo#12` and a link that says `issues` may name a pull request (GitHub takes either address for either).
+            Err(true) if !each.pull => ask(&Ref { pull: true, ..each.clone() }).ok(),
+            Err(_) => None,
+        }
     })
 }
 

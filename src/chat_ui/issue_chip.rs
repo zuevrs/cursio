@@ -74,10 +74,12 @@ pub fn ref_of_url(url: &str) -> Option<Ref> {
 }
 
 /// The links of an issue or a pull request in some Markdown, once each, in the order they stand. An address ends at a blank or at a mark
-/// that closes it (`)`, `]`, `>`, a quote or a tick), and the stops and commas of the sentence it ends are not a part of it.
+/// that closes it (`)`, `]`, `>`, a quote or a tick), and the stops and commas of the sentence it ends are not a part of it. The plain
+/// words `owner/repo#12` are links to ask about too (`plain_refs`: those in plain text and not in code or in a link's own words); they do not say
+/// whether they name an issue or a pull request, so they are told as issues and the window asks for the other when there is no issue.
 pub fn refs_in(markdown: &str) -> Vec<Ref> {
     const OPEN: &str = "https://github.com/";
-    let mut found: Vec<Ref> = Vec::new();
+    let mut seen: Vec<(usize, Ref)> = Vec::new();
     let mut from = 0;
     while let Some(at) = markdown[from..].find(OPEN) {
         let start = from + at;
@@ -85,9 +87,15 @@ pub fn refs_in(markdown: &str) -> Vec<Ref> {
         let end = tail.find(|c: char| c.is_whitespace() || matches!(c, ')' | ']' | '>' | '"' | '\'' | '`' | '<')).unwrap_or(tail.len());
         from = start + OPEN.len();
         let address = tail[..end].trim_end_matches(['.', ',', ';', ':', '!', '?']);
-        if let Some(each) = ref_of_url(address)
-            && !found.iter().any(|seen| seen.key() == each.key())
-        {
+        if let Some(each) = ref_of_url(address) {
+            seen.push((start, each));
+        }
+    }
+    seen.extend(super::plain_refs::refs_at(markdown));
+    seen.sort_by_key(|(at, _)| *at);
+    let mut found: Vec<Ref> = Vec::new();
+    for (_, each) in seen {
+        if !found.iter().any(|before| before.key() == each.key()) {
             found.push(each);
         }
     }
@@ -411,6 +419,14 @@ mod tests {
             found,
             [("acme/widgets".to_string(), 12), ("acme/widgets".to_string(), 7), ("acme/widgets".to_string(), 3), ("o/r".to_string(), 4)]
         );
+    }
+
+    #[test]
+    fn the_plain_words_of_a_reference_are_found_too_in_the_order_they_stand_and_not_in_code_or_a_link() {
+        let words = "First https://github.com/acme/widgets/issues/1, then acme/widgets#2 and `acme/widgets#3`, then https://github.com/acme/widgets/pull/4 and \
+                     acme/widgets#2 again, and [acme/widgets#5](https://example.com/x).";
+        let found: Vec<(u64, bool)> = refs_in(words).into_iter().map(|each| (each.number, each.pull)).collect();
+        assert_eq!(found, [(1, false), (2, false), (4, true)], "a plain reference does not say whether it is a pull request, and the same one is told once");
     }
 
     #[test]

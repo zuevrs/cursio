@@ -1120,7 +1120,8 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
         reveal::given_to(view, id, motion.as_ref())
     };
     if words.len() <= MOST_PIECE {
-        return build(id.into(), soft_breaks::shared(angles::shared(words))).into_any_element();
+        // The plain `owner/repo#12` that GitHub has answered for are written as the link a chip is made from (`plain_refs`), last, on the words as the library reads them.
+        return build(id.into(), plain_refs::shared(soft_breaks::shared(angles::shared(words)))).into_any_element();
     }
     in_pieces(id, words.as_ref(), |id, words| build(id, SharedString::from(words)))
 }
@@ -1134,6 +1135,8 @@ pub(crate) fn in_pieces(id: (&'static str, usize), words: &str, view: impl Fn(gp
     let words = angles::kept(words);
     // A single line break of the words is kept as a line break, and not as the space that Markdown reads it as (`soft_breaks`); the pieces are cut at line ends, after it.
     let words = soft_breaks::keep_soft_breaks(&words);
+    // The plain `owner/repo#12` that GitHub has answered for are links for the chips (`plain_refs`), before the words are cut at the ends of lines.
+    let words = plain_refs::given(&words);
     let parts = pieces(&words);
     if let [only] = parts[..] {
         return view(id.into(), only.to_string()).into_any_element();
