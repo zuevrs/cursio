@@ -10,6 +10,19 @@ use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
+/// Where the shell of the first pane says it stands. `Home` is the home folder that the WINDOW has: it is read once the window is open, because the guard of a window test gives the window a
+/// home of its own (`probe::lock_window`, b644) and a `procinfo::home()` read before the window opens is the Mac's, which the window never sees.
+enum Cwd {
+    Is(Option<PathBuf>),
+    Home,
+}
+
+impl From<Option<PathBuf>> for Cwd {
+    fn from(cwd: Option<PathBuf>) -> Cwd {
+        Cwd::Is(cwd)
+    }
+}
+
 /// A folder of its own in the temp folder with no git in it, called `Notes`. The folder that holds it is the one to remove (`gone`).
 fn a_folder(name: &str) -> PathBuf {
     let base = std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir());
@@ -24,9 +37,10 @@ fn gone(notes: &Path) {
 
 /// A window with `tabs` tabs of one pane each (panes 40, 41 ...), the first in front, whose Terminal is a shell in `cwd`. `machine` says
 /// that the window shows a Computer.
-fn scene(cx: &mut TestAppContext, roots: &Path, cwd: Option<PathBuf>, tabs: usize, machine: Option<&str>) -> Scene {
+fn scene(cx: &mut TestAppContext, roots: &Path, cwd: impl Into<Cwd>, tabs: usize, machine: Option<&str>) -> Scene {
     let roots = roots.display().to_string();
     let machine = machine.map(str::to_string);
+    let cwd = cwd.into();
     window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         ws.config.project_roots = vec![roots];
@@ -39,7 +53,10 @@ fn scene(cx: &mut TestAppContext, roots: &Path, cwd: Option<PathBuf>, tabs: usiz
         let terminal = ws.panes[&40].terminal.clone();
         terminal.update(cx, |terminal, _| {
             terminal.process = Some("zsh".to_string());
-            terminal.cwd = cwd;
+            terminal.cwd = match cwd {
+                Cwd::Is(cwd) => cwd,
+                Cwd::Home => crate::procinfo::home(),
+            };
             terminal.exited = None;
             terminal.lost = false;
         });
@@ -81,8 +98,7 @@ fn a_folder_asked_for_from_outside_opens_as_a_tab_in_front_and_a_used_terminal_s
 #[gpui_kit::test]
 fn the_terminal_that_nobody_used_goes_with_the_folder_that_started_the_app(cx: &mut TestAppContext) {
     let notes = a_folder("first");
-    let home = crate::procinfo::home().expect("a home folder");
-    let scene = scene(cx, notes.parent().expect("a parent"), Some(home), 1, None);
+    let scene = scene(cx, notes.parent().expect("a parent"), Cwd::Home, 1, None);
     assert_eq!(asked(cx, &scene, &notes), Said::Opened);
     assert_eq!(front(&scene, cx), (Some(notes.clone()), 1), "the folder is the only tab");
     gone(&notes);
@@ -91,8 +107,8 @@ fn the_terminal_that_nobody_used_goes_with_the_folder_that_started_the_app(cx: &
 #[gpui_kit::test]
 fn a_folder_that_is_not_there_or_not_a_folder_is_refused_in_words_and_opens_nothing(cx: &mut TestAppContext) {
     let notes = a_folder("refused");
-    let home = crate::procinfo::home();
     let scene = scene(cx, notes.parent().expect("a parent"), None, 1, None);
+    let home = crate::procinfo::home();
     let missing = notes.join("not-here");
     let shown = projects::shown(&missing, home.as_deref());
     assert_eq!(asked(cx, &scene, &missing), Said::Refused(format!("{shown}: it is not there")));

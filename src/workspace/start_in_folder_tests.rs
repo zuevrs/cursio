@@ -14,6 +14,13 @@ type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 /// What the window said to nobody in particular (`Tell`) while a test ran.
 type Told = Rc<RefCell<Vec<String>>>;
 
+/// Where the shell of the first pane says it stands. `Home` is the home folder that the WINDOW has: it is read once the window is open, because the guard of a window test gives the window a
+/// home of its own (`probe::lock_window`, b644) and a `procinfo::home()` read before the window opens is the Mac's, which the window never sees.
+enum Cwd {
+    Is(Option<PathBuf>),
+    Home,
+}
+
 /// A folder of its own in the temp folder with no git in it, called `Notes`. The folder that holds it is the one to remove (`gone`).
 fn a_folder(name: &str) -> PathBuf {
     let base = std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir());
@@ -28,7 +35,7 @@ fn gone(notes: &Path) {
 
 /// A window with the first tab of a run (pane 40) and `more` tabs after it, whose Terminal is as the shell and the folder say: the
 /// plain Terminal that opening Cursio makes is a shell in the home folder.
-fn scene(cx: &mut TestAppContext, roots: &Path, process: Option<&str>, cwd: Option<PathBuf>, more: usize) -> (Scene, Told) {
+fn scene(cx: &mut TestAppContext, roots: &Path, process: Option<&str>, cwd: Cwd, more: usize) -> (Scene, Told) {
     let roots = roots.display().to_string();
     let process = process.map(str::to_string);
     let scene = window(cx, move |window, cx| {
@@ -44,7 +51,10 @@ fn scene(cx: &mut TestAppContext, roots: &Path, process: Option<&str>, cwd: Opti
         let terminal = ws.panes[&40].terminal.clone();
         terminal.update(cx, |terminal, _| {
             terminal.process = process;
-            terminal.cwd = cwd;
+            terminal.cwd = match cwd {
+                Cwd::Is(cwd) => cwd,
+                Cwd::Home => crate::procinfo::home(),
+            };
             terminal.exited = None;
             terminal.lost = false;
         });
@@ -84,9 +94,8 @@ fn tabs(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> usize {
 #[gpui_kit::test]
 fn start_opens_the_folder_and_the_terminal_in_the_home_folder_that_nobody_used_goes(cx: &mut TestAppContext) {
     let notes = a_folder("goes");
-    let home = crate::procinfo::home().expect("a home folder");
     // A shell that has said nothing yet of where it is stands as well as one that says it is in the home folder.
-    for (name, cwd) in [("said", Some(home.clone())), ("silent", None)] {
+    for (name, cwd) in [("said", Cwd::Home), ("silent", Cwd::Is(None))] {
         let ((_guard, handle, workspace), told) = scene(cx, notes.parent().expect("a parent"), Some("zsh"), cwd, 0);
         start(cx, handle, &workspace, &notes);
         assert_eq!(tabs(&workspace, cx), 1, "{name}: the folder is the only tab, and the Terminal in the home folder is gone");
@@ -99,13 +108,12 @@ fn start_opens_the_folder_and_the_terminal_in_the_home_folder_that_nobody_used_g
 #[gpui_kit::test]
 fn a_first_tab_that_was_used_stays_when_the_folder_opens(cx: &mut TestAppContext) {
     let notes = a_folder("stays");
-    let home = crate::procinfo::home().expect("a home folder");
     let elsewhere = notes.parent().expect("a parent").to_path_buf();
-    let cases: [(&str, Option<&str>, Option<PathBuf>, usize); 4] = [
-        ("a program is running in it", Some("claude"), Some(home.clone()), 0),
-        ("the shell was taken to another folder", Some("zsh"), Some(elsewhere), 0),
-        ("it is not the only tab", Some("zsh"), Some(home.clone()), 1),
-        ("a program is in front and the folder is not said", Some("vim"), None, 0),
+    let cases: [(&str, Option<&str>, Cwd, usize); 4] = [
+        ("a program is running in it", Some("claude"), Cwd::Home, 0),
+        ("the shell was taken to another folder", Some("zsh"), Cwd::Is(Some(elsewhere)), 0),
+        ("it is not the only tab", Some("zsh"), Cwd::Home, 1),
+        ("a program is in front and the folder is not said", Some("vim"), Cwd::Is(None), 0),
     ];
     for (what, process, cwd, more) in cases {
         let ((_guard, handle, workspace), _told) = scene(cx, notes.parent().expect("a parent"), process, cwd, more);
@@ -119,9 +127,8 @@ fn a_first_tab_that_was_used_stays_when_the_folder_opens(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn a_folder_that_cannot_be_opened_leaves_the_terminal_and_says_so_in_one_line(cx: &mut TestAppContext) {
     let notes = a_folder("missing");
-    let home = crate::procinfo::home().expect("a home folder");
     let missing = notes.join("not-here");
-    let ((_guard, handle, workspace), told) = scene(cx, notes.parent().expect("a parent"), Some("zsh"), Some(home), 0);
+    let ((_guard, handle, workspace), told) = scene(cx, notes.parent().expect("a parent"), Some("zsh"), Cwd::Home, 0);
     start(cx, handle, &workspace, &missing);
     assert_eq!(tabs(&workspace, cx), 1, "nothing opened, so nothing goes: a person is never left with no tab");
     let told = told.borrow().clone();

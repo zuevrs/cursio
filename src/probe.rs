@@ -450,7 +450,8 @@ impl ProcessFlags {
 pub struct WindowGuard {
     /// The home of the window test (b644): an empty folder made for it, which `procinfo::home()` gives on this thread until the test lets go, so that a window that lists projects, shows
     /// `~` or reads what an agent keeps at home does not read the folders of whoever runs the test. Dropped first, so the home is the one it was before the lock goes. A test that took a
-    /// home of its own before it took the lock keeps that one (`None` here).
+    /// home of its own before it took the lock keeps that one (`None` here). A test that wants the home folder the WINDOW has reads `procinfo::home()` once the window is open and never before
+    /// it: the value read before the lock is the Mac's, and a window that compares a path with its home does not agree with it (`start_in_folder_tests`, `open_from_outside_tests`).
     _home: Option<crate::testkit::home::ThrowawayHome>,
     _mutex: std::sync::MutexGuard<'static, ()>,
     _file: Option<std::fs::File>,
