@@ -68,6 +68,11 @@ pub(super) fn at_its_limit(cx: &mut TestAppContext, name: &str, who: &str, agent
 
 /// The same, where `written` is what the person wrote before the limit (none: nothing was said).
 pub(super) fn at_its_limit_after(cx: &mut TestAppContext, name: &str, who: &str, agents: &[(&str, &str)], far: bool, written: Option<&str>) -> Scene {
+    at_its_failure_after(cx, name, who, agents, far, written, LIMIT)
+}
+
+/// The same for a turn that ended with any `words` (`fix182`: a refusal of the agent's provider is told with the words of its own).
+pub(super) fn at_its_failure_after(cx: &mut TestAppContext, name: &str, who: &str, agents: &[(&str, &str)], far: bool, written: Option<&str>, words: &str) -> Scene {
     let home = TestHome::new(name);
     let project = home.project();
     let entries: Vec<AcpAgentConfig> = agents.iter().map(|(agent, command)| own(agent, command)).collect();
@@ -94,7 +99,7 @@ pub(super) fn at_its_limit_after(cx: &mut TestAppContext, name: &str, who: &str,
         said.push(Event::Said { text: "Running them.".into(), fresh: true });
         said.push(Event::Started);
     }
-    said.push(Event::Done { how: How::Failed, words: LIMIT.into(), secs: 1 });
+    said.push(Event::Done { how: How::Failed, words: words.into(), secs: 1 });
     cx.update(|cx| {
         let terminal = ws.read(cx).panes[&PANE].terminal.clone();
         terminal.update(cx, |terminal, cx| terminal.hears(&said, cx));

@@ -6,6 +6,7 @@ impl Engine {
     pub(super) fn agent(&mut self, message: Message, out: &mut Vec<Out>) {
         // Whether the agent has said or done anything since the turn was sent: a turn that has is not sent again (`retry`).
         self.note_what_agent_did(&message);
+        self.own_log_heard(&message);
         #[cfg(any(test, feature = "offscreen"))]
         crate::acp::strict::heard_message(&message);
         match message {

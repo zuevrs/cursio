@@ -64,3 +64,4 @@ use code_and_blocks::*;
 mod mermaid_copy;
 mod calls_grouped;
 mod foot_names;
+mod live_line_stop;

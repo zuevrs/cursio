@@ -1549,6 +1549,9 @@ impl Action {
 pub struct Plain {
     pub line: String,
     pub action: Option<Action>,
+    /// A second way out, beside the first (`fix182`, b721): only a refusal of the agent's provider has one, another agent where one is ready,
+    /// for the first is another model. None for every other failure, which has the one thing to do that it always had.
+    pub also: Option<Action>,
     pub details: String,
 }
 
@@ -1575,8 +1578,17 @@ pub fn plain_error_for(raw: &str, next_profile: Option<&str>, next_agent: Option
     let said = clean_error_words(raw);
     let lower = said.to_ascii_lowercase();
     let again = Some(Action::TryAgain);
+    let mut also = None;
     let (line, action) = if says_nothing(&lower) {
         (words::NO_REASON.to_string(), again)
+    } else if crate::vendors::own_log::words_of(said).is_some() {
+        // The agent's provider refused the request, and the agent said so only in its own log, which the engine read (`acp::engine::own_log`,
+        // `fix182`, b721). The sentence is the agent's own, written for a person (OpenCode's says to subscribe, with the link), so it is the line
+        // as it stands, with the engine's lead-in that says whose it is, and not the words that every limit has: it is no limit of an account of
+        // ours to switch, and the same message would be refused again. What is offered is the two ways out that there are: another model, and
+        // the agent that a Thread can go on with (`continue_with`).
+        also = next_agent.map(Action::ContinueWith);
+        (provider_line(said), Some(Action::SwitchModel))
     } else if is_model_not_available(&lower) {
         (words::MODEL_NOT_AVAILABLE.to_string(), Some(Action::SwitchModel))
     } else if crate::accounts::is_rate_limit_error(said) {
@@ -1610,7 +1622,18 @@ pub fn plain_error_for(raw: &str, next_profile: Option<&str>, next_agent: Option
     };
     // The line says all of it when it is the program's own words as they were (a capital in front, a full stop gone): nothing is behind `more`.
     let details = if line.eq_ignore_ascii_case(said.trim_end_matches('.')) { String::new() } else { said.to_string() };
-    Plain { line, action, details }
+    Plain { line, action, also, details }
+}
+
+/// How long the line of a provider's refusal may be, in characters: it is the agent's whole sentence and its link, which wraps in the card
+/// (the line of every other failure is cut at `MOST_LINE`), so more than a few lines is cut at a word and the rest is behind `more`.
+const MOST_PROVIDER_LINE: usize = 260;
+
+/// The line of a refusal of the agent's provider (`engine::own_log`): what the engine said as it said it, the lead-in that names whose it is and
+/// the agent's own sentence after it, with a capital in front and no full stop at its end, cut at a word where it runs on.
+fn provider_line(said: &str) -> String {
+    let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+    cut_at_word(&capitalised(said.trim_end_matches('.')), MOST_PROVIDER_LINE)
 }
 
 /// What the program said, without the words that the engine put in front of it (`it failed:`). Nothing, where it said nothing.
@@ -2635,3 +2658,5 @@ mod carry_tests;
 mod install_terminal_tests;
 #[cfg(test)]
 mod switch_account_here_tests;
+#[cfg(test)]
+mod provider_said_tests;

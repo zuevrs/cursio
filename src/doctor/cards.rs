@@ -49,7 +49,7 @@ const QUIRKS: [(VendorId, &[&str]); 9] = [
         &["permission_ask_shape", "pre_turn_notify", "should_retry_without_mcp_servers", "modes_repeat_thinking"],
     ),
     (VendorId::Cursor, &["handle_custom_rpc"]),
-    (VendorId::OpenCode, &["extract_task_subagent", "silent_start_note"]),
+    (VendorId::OpenCode, &["extract_task_subagent", "silent_start_note", "own_log"]),
     (VendorId::Gemini, &[]),
     (VendorId::Grok, &[]),
     (VendorId::Dsh, &["local_history"]),

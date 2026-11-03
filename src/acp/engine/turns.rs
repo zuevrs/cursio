@@ -305,7 +305,8 @@ impl Engine {
         } else {
             chat::How::Stopped
         };
-        if state == AgentState::Error && crate::accounts::is_rate_limit_error(&said) {
+        // What the agent's own log said of its provider is no account of ours to rotate: the sentence is the agent's, and the card says it.
+        if state == AgentState::Error && crate::accounts::is_rate_limit_error(&said) && crate::vendors::own_log::words_of(&said).is_none() {
             self.note_rate_limit(&said, out);
         }
         self.window(out, chat::Event::Done { how, words: words.clone(), secs: took.as_secs() });
@@ -1087,6 +1088,8 @@ impl Engine {
                     out.push(Out::Screen(format!("\r\x1b[K{shown}")));
                     self.spinner = true;
                 }
+                // Last, for it may end the turn: an agent that fails its provider's request and says so only in its own log (`own_log`).
+                self.own_log_tick(out);
             }
             _ => {}
         }

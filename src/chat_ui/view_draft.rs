@@ -141,7 +141,9 @@ impl ChatView {
                         let next = if newest == Some(ix) && !account_ready { self.next_agent(cx).map(|next| next.vendor) } else { None };
                         let plain = chat_states::plain_error_for(words, None, next, now);
                         let action = plain.action.filter(|_| newest == Some(ix)).map_or("none".into(), |action| action.label());
-                        format!("error {ix}: {} | {action}{}", plain.line, if plain.details.is_empty() { "" } else { " | more" })
+                        // The second way out of a refusal of the provider stands after the first, as the card draws it.
+                        let also = plain.also.filter(|_| newest == Some(ix)).map(|action| format!(", {}", action.label())).unwrap_or_default();
+                        format!("error {ix}: {} | {action}{also}{}", plain.line, if plain.details.is_empty() { "" } else { " | more" })
                     }
                 })
             })

@@ -23,6 +23,7 @@ pub mod npm_spec;
 pub(crate) mod views;
 pub mod extension;
 pub mod hook_words;
+pub mod own_log;
 #[cfg(test)]
 mod effort_look_tests;
 #[cfg(test)]
@@ -560,6 +561,15 @@ pub trait VendorAcpQuirks: Send + Sync {
     /// `codex-voice-host` and `codex-code-mode-host` are hosts that must not be asked anything). `None` for an agent whose package has no
     /// native program (pi) and for a machine that the package has none for.
     fn native_program(&self, _os: &str, _arch: &str) -> Option<&'static str> {
+        None
+    }
+
+    /// Where this agent writes the errors of its provider when its protocol does not carry them, and how a line of that file is read
+    /// (`own_log`, `fix182`, b721). OpenCode's free model at its usage limit fails its request at once and says nothing on the wire, only to
+    /// its own log: the engine looks at the tail of that file while a turn has had no word, and ends the Thread's turn with the agent's own
+    /// sentence. `None` for an agent whose errors reach the client (every other card, by what its code and its `--help` say; a card that
+    /// finds one that does not gives the facts here and in `doctor::cards::QUIRKS`).
+    fn own_log(&self) -> Option<&'static own_log::OwnLog> {
         None
     }
 }

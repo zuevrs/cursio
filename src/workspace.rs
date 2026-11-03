@@ -530,6 +530,10 @@ mod proc_rows_hook_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod brief_foot_window_tests;
 
+// The card of a turn that the agent's provider refused, as the agent's own log said it: its sentence and the two ways out (`fix182` t1, b721).
+#[cfg(all(test, feature = "offscreen"))]
+mod provider_failure_window_tests;
+
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
 use crate::agents::{self, Agent, Form};
