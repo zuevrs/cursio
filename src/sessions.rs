@@ -41,7 +41,7 @@ mod no_turn_tests;
 mod live;
 // A session found by its id alone, wherever its agent filed it (what a Thread that knows an id asks, `live::has_content`).
 mod filed;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 pub(crate) use filed::off_for_test as by_id_off_for_test;
 #[cfg(test)]
 mod where_agents_file_it_tests;
