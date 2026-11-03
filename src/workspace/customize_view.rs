@@ -15,6 +15,7 @@ use super::*;
 use crate::chrome_buttons::{self, Hidden, Place};
 use crate::config::{InterfaceStyle, PaneStyle, TabsHide, TabsLayout, ThemeChoice};
 use crate::config_edit::Pick;
+use gpui_kit::WeakEntity;
 
 /// Which list of the menu is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -336,7 +337,7 @@ impl Workspace {
     }
 
     /// The listener of a right press on the free part of the bar: it opens Customize View at the pointer.
-    pub(super) fn customize_on_right_press(&self, cx: &mut Context<Self>) -> impl Fn(&MouseDownEvent, &mut Window, &mut gpui_kit::App) + 'static + use<> {
+    pub(super) fn customize_on_right_press(&self, cx: &mut Context<Self>) -> impl Fn(&MouseDownEvent, &mut Window, &mut gpui_kit::App) + 'static {
         cx.listener(|this, event: &MouseDownEvent, window, cx| {
             cx.stop_propagation();
             this.open_customize_view(event.position, window, cx);
@@ -345,7 +346,7 @@ impl Workspace {
 
     /// The listener of a right press on a button of the bar or of a head: a menu of one line, `Hide this button`. A button that cannot be
     /// hidden has none (the press goes on to what it did before).
-    pub(super) fn hide_on_right_press(&self, id: &str, cx: &mut Context<Self>) -> impl Fn(&MouseDownEvent, &mut Window, &mut gpui_kit::App) + 'static + use<> {
+    pub(super) fn hide_on_right_press(&self, id: &str, cx: &mut Context<Self>) -> impl Fn(&MouseDownEvent, &mut Window, &mut gpui_kit::App) + 'static {
         let id: String = id.into();
         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
             if !chrome_buttons::can_hide(&id) {
