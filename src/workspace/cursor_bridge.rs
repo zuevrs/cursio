@@ -113,7 +113,7 @@ impl Workspace {
         if self.machine.is_some() {
             return None;
         }
-        let switch = self.switch_of(id, cx).filter(|switch| switch.product == Product::Cursor)?;
+        let switch = self.switch_of(id, cx).or_else(|| self.switch_on_its_way(id, cx)).filter(|switch| switch.product == Product::Cursor)?;
         let to = agents::form_of(input.trim());
         if to == switch.from {
             return None;
@@ -142,6 +142,24 @@ impl Workspace {
         // Read here, from the old pane, because the pane is gone when the bridge has run: the words of a screen that begins anew name which case it is.
         let asked = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()).is_some_and(crate::chat_states::something_was_asked);
         Some(Bridging { way, folder, old_pid: self.session.shell_pid(id), fresh, who: switch.product.name().to_string(), asked })
+    }
+
+    /// What a pane is while its switch is on its way and the window has not yet learned what runs in it: the screen's program is named a little later
+    /// than the screen draws, and on a loaded machine that is seconds, in which a line can be typed on the screen and the person can press back. The
+    /// card knows the agent and the form that is being opened, which is the form the pane is in, so a press that goes back from there carries the
+    /// conversation as one from a pane that is known does; without it the Thread came back WITHOUT the line that was typed on the screen. A pane that
+    /// is not switched has no card to say it.
+    fn switch_on_its_way(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Switch> {
+        let pane = self.panes.get(&id)?;
+        let held = pane.switching.as_ref()?;
+        let terminal = pane.terminal.read(cx);
+        Some(Switch {
+            product: Product::named(&held.agent)?,
+            from: held.to,
+            session: terminal.session().map(str::to_string),
+            working: false,
+            cwd: terminal.cwd.clone(),
+        })
     }
 
     /// Runs the bridge for the held pane `new` where the session is known, and releases the pane when it has run. The work is done off the

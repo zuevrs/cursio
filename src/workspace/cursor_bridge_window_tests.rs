@@ -323,3 +323,53 @@ fn a_screen_pane_that_does_not_know_its_folder_comes_back_to_its_thread_by_the_i
     assert_eq!(kept.releases().len(), 1, "{:?}", kept.releases());
     assert_eq!(fs::read_to_string(thread_dir(&place).join("store.db")).unwrap(), MARKER, "the screen's store is where the Thread looks");
 }
+
+#[gpui_kit::test]
+fn a_screen_that_is_pressed_back_before_the_window_has_learned_its_program_brings_what_was_typed_on_it_to_the_thread(cx: &mut TestAppContext) {
+    let place = place("early-back");
+    thread_store(&place);
+    let _bases = cursor_live::bases_for_test(Bases::one(&place.base));
+    let kept = keep_releases();
+    let (_guard, handle, workspace) = scene(cx, 49, &place, Form::Chat);
+    let opening = press(cx, handle, &workspace, 49);
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(chat_dir(&place).join("store.db")).unwrap(), MARKER, "the screen was given the Thread's conversation");
+
+    // A line is typed on the screen: its store holds what the Thread's does not (the Thread's own is taken away, so that the screen's is the one that brings).
+    let typed = "the second word is BLUE-9";
+    fs::write(chat_dir(&place).join("store.db"), typed).unwrap();
+    fs::remove_dir_all(thread_dir(&place)).unwrap();
+
+    // The pane runs no program that the window has learned the name of: what a loaded machine does for seconds with a real screen, which is the
+    // moment in which a press goes back. Its card, which is still up, says what it is (`switch_on_its_way`).
+    let unknown = with(cx, handle, &workspace, |ws, _, cx| ws.switch_of(opening, cx).is_none());
+    assert!(unknown, "the window has not learned what runs in the screen");
+    let thread = format!("{}\r", crate::agents::with_chat_tools(&stand_in(), crate::config::ChatTools::None));
+    let way = with(cx, handle, &workspace, |ws, _, cx| ws.bridging_for(opening, &thread, None, cx).map(|bridging| bridging.way));
+    assert_eq!(way, Some(crate::cursor_store::Way::ToThread), "a screen on its way is still Cursor Agent's, by its card");
+
+    let back = with(cx, handle, &workspace, |ws, window, cx| {
+        ws.switch_back(opening, window, cx);
+        ws.tabs[0].focused
+    });
+    assert_ne!(back, opening, "the pane that goes back to the Thread takes the screen's place");
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&back].terminal.read(cx);
+        assert!(terminal.is_held_for_stagger(), "the Thread is not started before what was typed on the screen is where it looks");
+    });
+    cx.run_until_parked();
+    assert_eq!(kept.releases().len(), 2, "one release for each way: {:?}", kept.releases());
+    assert_eq!(fs::read_to_string(thread_dir(&place).join("store.db")).unwrap(), typed, "the Thread has the line that was typed on the screen");
+}
+
+#[gpui_kit::test]
+fn a_pane_that_is_not_switched_and_whose_program_is_not_known_carries_no_bridge(cx: &mut TestAppContext) {
+    let place = place("no-card");
+    screen_store(&place);
+    let _bases = cursor_live::bases_for_test(Bases::one(&place.base));
+    let (_guard, handle, workspace) = scene(cx, 50, &place, Form::Terminal);
+    with(cx, handle, &workspace, |ws, _, cx| ws.panes[&50].terminal.update(cx, |terminal, _| terminal.process = None));
+    let thread = format!("{}\r", crate::agents::with_chat_tools(&stand_in(), crate::config::ChatTools::None));
+    let none = with(cx, handle, &workspace, |ws, _, cx| ws.switch_of(50, cx).is_none() && ws.bridging_for(50, &thread, None, cx).is_none());
+    assert!(none, "with no card to say the agent and no program that says it, nothing is known of the pane, as before");
+}
