@@ -33,13 +33,13 @@ impl Level {
     /// The words of the line that opens it, and of its caption.
     fn words(self) -> &'static str {
         match self {
-            Level::Top => "Customize View",
-            Level::ColorScheme => "Color Scheme",
-            Level::TabStyle => "Tab Style",
-            Level::PaneStyle => "Pane Style",
-            Level::InterfaceStyle => "Interface Style",
-            Level::TabButtons => "Tab Buttons",
-            Level::PaneButtons => "Pane Buttons",
+            Level::Top => "Customize view",
+            Level::ColorScheme => "Color scheme",
+            Level::TabStyle => "Tab style",
+            Level::PaneStyle => "Pane style",
+            Level::InterfaceStyle => "Interface style",
+            Level::TabButtons => "Tab buttons",
+            Level::PaneButtons => "Pane buttons",
         }
     }
 
@@ -179,7 +179,7 @@ fn place_word(place: Place) -> &'static str {
 
 /// The lines of one list, in the order they are shown. The first list has the others; each of them starts with the way back.
 pub(super) fn lines(level: Level, facts: &Facts) -> Vec<Line> {
-    let back = || Line::new("customize-back", "\u{2039}  Customize View", Do::Back);
+    let back = || Line::new("customize-back", "\u{2039}  Customize view", Do::Back);
     let scheme_name = facts.schemes.iter().find(|(id, _)| *id == facts.scheme).map_or("", |(_, name)| *name);
     match level {
         Level::Top => {
@@ -189,7 +189,7 @@ pub(super) fn lines(level: Level, facts: &Facts) -> Vec<Line> {
                 (count > 0).then(|| format!("{count} hidden"))
             };
             vec![
-                Line::said("customize-title", "Customize View"),
+                Line::said("customize-title", "Customize view"),
                 opens(Level::ColorScheme, Some(scheme_name.to_string())),
                 opens(Level::TabStyle, Some(tab_style_words(facts.tabs, facts.tabs_hide).to_string())),
                 opens(Level::PaneStyle, Some(pane_style_words(facts.pane_style).to_string())),
@@ -539,7 +539,7 @@ mod tests {
             ]
         );
         let words: Vec<&str> = top.iter().map(|line| line.label.as_str()).collect();
-        assert_eq!(words, ["Customize View", "Color Scheme", "Tab Style", "Pane Style", "Interface Style", "Tab Buttons", "Pane Buttons"]);
+        assert_eq!(words, ["Customize view", "Color scheme", "Tab style", "Pane style", "Interface style", "Tab buttons", "Pane buttons"]);
         let notes: Vec<Option<&str>> = top.iter().map(|line| line.note.as_deref()).collect();
         assert_eq!(notes, [None, Some("Cursio Dark"), Some("Horizontal"), Some("Comfortable"), Some("Classic"), Some("2 hidden"), Some("4 hidden")]);
         assert!(top.iter().skip(1).all(|line| line.opens && matches!(line.what, Do::Open(_))));

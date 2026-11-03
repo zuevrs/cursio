@@ -737,7 +737,7 @@ impl Command {
             Command::HideTabListUntilNeeded => "Hide the tab list until it is needed",
             Command::AlwaysShowTabList => "Always show the tab list",
             Command::CustomizeView => "Customize view",
-            Command::OpenBoard => "Open the Board",
+            Command::OpenBoard => "Open the board",
         }
     }
 
