@@ -473,10 +473,11 @@ pub fn something_was_asked(log: &ChatLog) -> bool {
 }
 
 /// The one quiet line of a thread that began anew, for want of the id of the session it came from: the agent's own screen did not say which
-/// session it was in, and no file of the agent showed one. It is the same plain sentence as the other way's (`Workspace::begins_anew_words`).
+/// session it was in and no file of the agent showed one, or the Thread that ended had written nothing to go on from. It says only what is true of
+/// both, in the plain words of the other way's note (`Workspace::begins_anew_words`).
 pub fn anew_line(who: &str) -> String {
     let who = if who.is_empty() { "The agent" } else { who };
-    format!("{who} did not say which session its own screen was in, so this Thread starts a new one.")
+    format!("{who} could not find the earlier session, so this Thread starts a new one.")
 }
 
 /// How many conversation items have arrived so far during a session replay, and the total expected when known.
@@ -2088,8 +2089,8 @@ mod tests {
         assert_eq!(state_of(&ended, None, true), State::Plain);
         // Mended to the new fact (fix174, t3): the words say in plain English what happened, the same way the other direction's do
         // (`Workspace::begins_anew_words`); they were "began a new Thread: the earlier one was not known by its id".
-        assert_eq!(anew_line("Codex"), "Codex did not say which session its own screen was in, so this Thread starts a new one.");
-        assert_eq!(describe(&State::Anew, ""), "new: The agent did not say which session its own screen was in, so this Thread starts a new one.");
+        assert_eq!(anew_line("Codex"), "Codex could not find the earlier session, so this Thread starts a new one.");
+        assert_eq!(describe(&State::Anew, ""), "new: The agent could not find the earlier session, so this Thread starts a new one.");
     }
 
     #[test]
