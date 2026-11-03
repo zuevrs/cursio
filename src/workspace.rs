@@ -95,8 +95,12 @@ mod kids_beside_omp_tests;
 mod hostile_tests;
 #[cfg(test)]
 mod proc_rows_tests;
+#[cfg(test)]
+mod proc_rows_agent_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod proc_card_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod proc_adapter_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod proc_card_close_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -279,6 +283,8 @@ mod first_thread_tests;
 mod switched_seam_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_switch_note_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod across_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod closed_tab_seam_tests;
 // The keys of the window are never left without a place to go (`fix114`, q2).

@@ -2879,6 +2879,11 @@ pub struct Config {
     pub plugin: std::collections::BTreeMap<String, PluginEntryConfig>,
     /// Whether agents that were running in the panes are resumed in their sessions when Cursio opens with a new session server.
     pub resume_agents: bool,
+    /// Whether a switch of the agent in a Thread says the pointer to the hand-off brief to the new agent at once (`fix176_thread_across_agents`, t7). Off:
+    /// where the last turn ended well and nothing waits in the field, the Thread shows the note and the card of the switch, the field is ready, and the
+    /// pointer goes as the first part of the person's next message; a turn that was cut (a limit, an error, a stop) and words that were typed keep the old
+    /// way. On brings the old way back for every switch.
+    pub handoff_starts_at_once: bool,
     /// Whether Cursio's `SessionStart` hook tells an agent that starts inside a Cursio pane where it is and what it can do.
     pub tell_agents: bool,
     /// Whether the note at the start of a session, and the built-in skill, ask an agent to name its own tab (`cursio name`: two to four
@@ -3144,6 +3149,7 @@ impl Default for Config {
             plugins: PluginsConfig::default(),
             plugin: std::collections::BTreeMap::new(),
             resume_agents: true,
+            handoff_starts_at_once: false,
             tell_agents: false,
             agents_name_tabs: false,
             tell_where: true,
@@ -3763,6 +3769,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # four lowercase words joined by hyphens) while it handles the first request that names the work. Off: agents leave the names
 # of the tabs alone. A name that you typed in the strip is never replaced, on or off.
 # agents_name_tabs = false
+
+# Whether a switch of the agent in a Thread (the agent's row in the model's menu) says the pointer to the hand-off brief to the new
+# agent at once. Off: where the last turn ended well and nothing waits in the field, the Thread shows `Continued with Codex` and the
+# card of what was carried, the field is ready, and the pointer goes as the first part of your next message. A turn that was cut (a
+# limit, an error, a stop) and words that you had typed and not sent keep the old way. On: every switch says it at once, as it did.
+# handoff_starts_at_once = false
 
 # The five lines of the note that tell_agents lets an agent be told at the start of a session, each with a
 # switch: where it is (tell_where), when and how to act (tell_act), how to write a plugin (tell_plugins),
@@ -7214,6 +7226,8 @@ mod access_tests;
 
 #[cfg(test)]
 mod reference_tests;
+#[cfg(test)]
+mod handoff_once_tests;
 
 #[cfg(test)]
 mod cap_words_tests;

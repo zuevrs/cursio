@@ -11,8 +11,9 @@ use crate::vendors::VendorSpec;
 use crate::vendors::power::{Level, PowerWord};
 use crate::vendors::side::SideWay;
 
-/// Cursio's own words that a side keeps, and whether each has a value after it: where the agent is signed in, and the folder it works in.
-const KEPT: [(&str, bool); 4] = [("--cwd", true), ("--auth", true), ("--omp-rpc", false), ("--no-color", false)];
+/// Cursio's own words that a side keeps, and whether each has a value after it: where the agent is signed in, the folder it works in, and the name of
+/// the agent (`--name`: the side says the same words as its Thread, whatever its adapter says of itself, `fix176_thread_across_agents`, t6).
+const KEPT: [(&str, bool); 5] = [("--name", true), ("--cwd", true), ("--auth", true), ("--omp-rpc", false), ("--no-color", false)];
 
 /// A line as its words, each as it was written (quotes and all), cut where the shell would cut it: at a space that no quote and no backslash holds;
 /// and whether a quote was left open at its end (a line that the shell would wait on).
@@ -141,7 +142,7 @@ pub(crate) fn start_line(command: Option<&str>, session: &str, way: &SideWay, ca
             }
             Some((_, false)) => line.push(word.clone()),
             // Every other word is dropped, and the ones that take a value take it with them; the rest (`--thoughts`, `--once`) take none.
-            None if ["--approve", "--tools", "--name", "--prompt", "--resume", "--fork", "--side", "--model"].contains(&name.as_str()) => {
+            None if ["--approve", "--tools", "--prompt", "--resume", "--fork", "--side", "--model"].contains(&name.as_str()) => {
                 rest.next();
             }
             None => {}

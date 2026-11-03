@@ -130,7 +130,8 @@ fn the_line_of_a_side_has_only_what_a_side_may_have_of_the_line_of_its_thread() 
     let line = start_line(Some(thread), "s9", &way, card).expect("a line");
     assert_eq!(
         line,
-        "\"$CURSIO_BIN\" acp --cwd /work/my\\ app --auth oauth --approve ask --tools none --fork s9 --side mode=plan -- claude-agent-acp --verbose"
+        // `--name` is kept since fix176 (t6): the side says the Thread's own words for its agent.
+        "\"$CURSIO_BIN\" acp --name \"Claude Code\" --cwd /work/my\\ app --auth oauth --approve ask --tools none --fork s9 --side mode=plan -- claude-agent-acp --verbose"
     );
     assert_eq!(asked_by(thread), Level::Full, "the line of the Thread asks for everything");
     assert!(matches!(asked_by(&line), Level::Safe | Level::Unknown));
@@ -138,7 +139,7 @@ fn the_line_of_a_side_has_only_what_a_side_may_have_of_the_line_of_its_thread() 
     let forked = "\"$CURSIO_BIN\" acp --name \"A B\" --fork old-2 -- claude-agent-acp";
     assert_eq!(
         start_line(Some(forked), "s9", &way, card).unwrap(),
-        "\"$CURSIO_BIN\" acp --approve ask --tools none --fork s9 --side mode=plan -- claude-agent-acp"
+        "\"$CURSIO_BIN\" acp --name \"A B\" --approve ask --tools none --fork s9 --side mode=plan -- claude-agent-acp"
     );
     // Cursio's own words that are no ones of a side are not carried on, whatever they are called.
     let odd = "\"$CURSIO_BIN\" acp --prompt \"do it\" --once --future-flag x -- claude-agent-acp";

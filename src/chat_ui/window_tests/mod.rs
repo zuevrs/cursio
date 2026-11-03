@@ -236,6 +236,7 @@ mod omp_info_sheets;
 mod omp_tree_sheet;
 mod menus_follow_the_look;
 mod thread_authors;
+mod thread_authors_three;
 mod hit_light;
 mod ask_attach;
 mod at_thread;

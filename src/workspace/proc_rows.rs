@@ -89,6 +89,10 @@ pub(super) struct PaneFacts {
     /// The pane shows a Thread. Its agent is the pane's own, and the Thread has the agent's Stop, so the agent is no program of the pane's
     /// and has no row; what the agent started is a row as it is anywhere.
     pub thread: bool,
+    /// The agent of the pane's Thread, where a card knows it (`ChatLog::who`). What its engine (`cursio acp`) runs for it is the agent, however the
+    /// pieces are called: the script of an adapter and the agent's own program below it, which no card knows by name (`thread_agents`). Only a Thread
+    /// reads it; a Terminal counts what it always counted.
+    pub agent: Option<VendorId>,
 }
 
 /// The longest a folder line is: a longer path loses its middle and keeps the name of the folder it ends in.
@@ -130,6 +134,73 @@ fn what_is(proc: &ProcStat) -> Is {
     }
 }
 
+/// The words of a shell: what an agent ran through one is a program of its own, never a part of the agent.
+fn is_a_shell(word: &str) -> bool {
+    matches!(word.trim_start_matches('-'), "sh" | "bash" | "zsh" | "fish" | "dash" | "ksh" | "tcsh" | "csh" | "nu" | "pwsh")
+}
+
+/// A program that runs a script: an adapter is such a script, and the agent's own program is one below it.
+fn is_interpreter(word: &str) -> bool {
+    matches!(word, "node" | "bun" | "deno" | "python" | "python3" | "tsx" | "ts-node")
+}
+
+/// A program that fetches a package and runs it.
+fn is_launcher(word: &str) -> bool {
+    matches!(word, "npx" | "bunx" | "pnpx" | "uvx" | "pipx" | "yarn" | "pnpm" | "npm")
+}
+
+/// The first word of what started the process, by the name of the file: `node` of `node index.js`, `npx` of `npx -y pkg`.
+fn first_word(proc: &ProcStat) -> &str {
+    let word = proc.command.split_whitespace().next().unwrap_or(&proc.name);
+    word.rsplit('/').next().unwrap_or(word)
+}
+
+/// The program that `cursio acp` was told to run, if its words say it (the first word after its `--`), by the name of the file.
+fn engine_target(engine: &ProcStat) -> Option<&str> {
+    let word = engine.command.split_whitespace().skip_while(|word| *word != "--").nth(1)?;
+    Some(word.rsplit('/').next().unwrap_or(word))
+}
+
+/// Whether `child` is what an engine ran for its Thread: the interpreter of a script, a launcher, or the program that it was told to run. Never a shell.
+fn is_what_the_engine_ran(child: &ProcStat, target: Option<&str>) -> bool {
+    let word = first_word(child);
+    !is_a_shell(word) && (is_interpreter(word) || is_launcher(word) || target == Some(word))
+}
+
+/// Whether `below` is the agent going on and not something that it started: the same interpreter that runs the process above it, or an
+/// interpreter or launcher that a launcher runs. Never a shell, and never a program of another name.
+fn goes_on(above: &ProcStat, below: &ProcStat) -> bool {
+    let (up, down) = (first_word(above), first_word(below));
+    !is_a_shell(down) && ((is_interpreter(down) && (up == down || is_launcher(up))) || (is_launcher(down) && is_launcher(up)))
+}
+
+/// What the engines of a Thread (`cursio acp`) run for the Thread's agent, by the place of each process: the program that an engine was told to run
+/// (an adapter is a script that a launcher runs, `node index.js`, or `npx -y pkg` and the script it ran) and the processes that this hands on to, one
+/// below another (the agent's own program, `node cli.js`, `bun cli.ts`). No card knows those names, so the agent was counted as a program that it
+/// had started, and `1 running` stood in the head of a Thread that did nothing. The chain ends where the agent has started something: a shell (what
+/// it ran through one is a row), more than one child that is not Cursio's, a program that is not run by the same interpreter, and a process that a
+/// card knows already. What is left out is a limit that is said: a program that the agent started with no shell, as the only child of an adapter
+/// that the same interpreter runs, is taken for a part of the agent.
+fn thread_agents(procs: &[ProcStat], is: &[Is], parent: &[Option<usize>]) -> Vec<usize> {
+    let kids = |at: usize| -> Vec<usize> { (0..procs.len()).filter(|kid| parent[*kid] == Some(at) && is[*kid] != Is::Helper).collect() };
+    let mut found: Vec<usize> = Vec::new();
+    for engine in (0..procs.len()).filter(|at| is[*at] == Is::Helper && speaks_for_a_thread(&procs[*at])) {
+        let target = engine_target(&procs[engine]);
+        let Some(first) = kids(engine).into_iter().find(|kid| is_what_the_engine_ran(&procs[*kid], target)) else { continue };
+        let mut at = first;
+        while is[at] == Is::Program && !found.contains(&at) {
+            found.push(at);
+            let below = kids(at);
+            let [only] = below.as_slice() else { break };
+            if !goes_on(&procs[at], &procs[*only]) {
+                break;
+            }
+            at = *only;
+        }
+    }
+    found
+}
+
 /// The rows of what runs in a pane, from a sample of the processes under its program (`project::pane_process_stats`: the pane's own
 /// program is not in it). The agents come first, and each program after them in the order it was started (a process number only grows):
 /// the system lists the children of a program in no order that stays, and a list whose rows changed places at every look would have a
@@ -144,11 +215,19 @@ fn what_is(proc: &ProcStat) -> Is {
 /// - In a Thread the agent that `cursio acp` works for is the pane itself, and has no row (`PaneFacts::thread`): the one place that says
 ///   so, for the card, the word in the head and the card of the tab alike. An engine that is not a known agent (an adapter of one's own)
 ///   keeps its row: it cannot be told from a program, and a row too many is better than a program that a person cannot stop.
+/// - Where a card knows the Thread's agent (`PaneFacts::agent`), what the engine runs for it is the agent too, however its pieces are called: the
+///   script of an adapter and the agent's own program below it (`thread_agents`). What the agent started through a shell is a row.
 pub(super) fn rows_of(procs: &[ProcStat], pane: &PaneFacts) -> Vec<ProcRow> {
     let n = procs.len();
-    let is: Vec<Is> = procs.iter().map(what_is).collect();
+    let mut is: Vec<Is> = procs.iter().map(what_is).collect();
     let parent: Vec<Option<usize>> =
         procs.iter().enumerate().map(|(at, proc)| procs.iter().position(|other| other.pid == proc.ppid).filter(|above| *above != at)).collect();
+    // In a Thread whose agent a card knows, what its engine runs for it is the agent, whatever the pieces are called (`thread_agents`).
+    if let (true, Some(vendor)) = (pane.thread, pane.agent) {
+        for at in thread_agents(procs, &is, &parent) {
+            is[at] = Is::Agent(vendor);
+        }
+    }
     // The processes above one, nearest first. A list that is a ring is walked once round.
     let above = |at: usize| -> Vec<usize> {
         let mut found = Vec::new();

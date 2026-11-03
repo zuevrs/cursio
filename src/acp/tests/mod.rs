@@ -706,6 +706,7 @@ mod strict_suite;
 mod strict_wires;
 mod steer_claude;
 mod omp_note_by_name;
+mod vendor_names;
 mod omp_unworded_events;
 mod failure_secrets;
 mod folder_gone;

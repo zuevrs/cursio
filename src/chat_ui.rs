@@ -76,6 +76,7 @@ mod find;
 mod glide;
 mod govern;
 mod handoff_bar;
+mod heads;
 mod held;
 mod mermaid;
 // The list of agents that a Thread is switched with: one list, three ways in (the row `Agent` of the model's menu, the name in the pane's head, the
@@ -884,14 +885,11 @@ pub struct ChatView {
     waiting: usize,
     /// How each item is set among the others, when it was last looked at (see `slots`).
     slots: Vec<Slot>,
-    /// From which rows the head of the agent is wanted on the next turn of the agent (see `slots`): the conversation was there before
-    /// this window began to show it, or the agent in the pane was another.
+    /// From which rows the head of an agent is wanted (see `slots`): the first turn of each run of rows that one agent said, in a Thread that has had
+    /// more than one agent. It is `heads::of` of the log, asked again whenever the log changes, and the same in every state of the Thread.
     heads: Vec<usize>,
     /// Whom the conversation was with when it was last looked at, to see that it is somebody else now.
     who: String,
-    /// Whether something was said from here since the conversation began: when there is a turn of the agent that nobody here asked for,
-    /// it is a conversation that was taken up again.
-    spoke: bool,
     /// How long the tools took that were seen at work, by their place among the items.
     took: HashMap<usize, Took>,
     /// How the calls belong to each other (the calls of child agents are in the call that began the child), when it was last looked at.
@@ -1377,9 +1375,9 @@ impl ChatView {
         let focus = gpui_kit::Focusable::focus_handle(&composer, cx);
         // A long conversation is built from its last rows on: the way to the rest is the first row (see `chat_msgs::first_from`).
         let from = terminal.read(cx).chat().map_or(0, |log| chat_msgs::first_from(&log.items));
-        // A conversation that is there before the window shows it is one that was taken up again: its first turn has the head of the agent, and so
-        // has the first turn of each other agent that spoke in it (a Thread that went on with another agent: `ChatLog::voices`).
-        let heads = terminal.read(cx).chat().map(|log| log.voice_starts()).unwrap_or_default();
+        // The heads of a Thread that has had more than one agent are the same whether this window saw them come or was made over the whole of them
+        // (a reload, a restart, a switch that carried the rows): one rule, `heads::of`.
+        let heads = terminal.read(cx).chat().map(heads::of).unwrap_or_default();
         let who = terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
         let tree = terminal.read(cx).chat().map(|log| chat_tools::Tree::of(&log.items)).unwrap_or_default();
         // Whether its thoughts have rows is what the file says when the Thread is made, and what the settings say after that.
@@ -1507,7 +1505,6 @@ impl ChatView {
             slots,
             heads,
             who,
-            spoke: false,
             took,
             tree,
             unread: 0,
