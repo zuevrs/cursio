@@ -48,12 +48,17 @@ fn control_of(cassette: &Cassette) -> crate::chat_options::ModelControl {
     footer(&who, &settings).model.expect("the footer has the control of the model")
 }
 
+/// What omp says it is in `initialize`, with its version: the name that `footer` was once given, and still may be given by a line that is not made by the window.
+const OWN_NAME: &str = "omp 18.13.3";
+
 #[test]
 fn the_name_that_omp_gives_itself_has_a_version_and_is_no_key_of_a_card() {
     let (who, _) = what_the_thread_has(&Cassette::load(OMP));
-    assert_eq!(who, "omp 18.13.3");
-    assert_eq!(crate::vendors::by_key(&who), None, "this is why the note never showed");
-    assert_eq!(crate::vendors::by_name(&who), Some(crate::vendors::VendorId::Omp));
+    // fix176 (t6), the new fact: the Thread says the name of omp's card where no `--name` began the line, and the agent's own words (`omp 18.13.3`) are for the
+    // details. It said `omp 18.13.3` here before, which is what the lookups below are still about.
+    assert_eq!(who, "omp");
+    assert_eq!(crate::vendors::by_key(OWN_NAME), None, "this is why the note never showed");
+    assert_eq!(crate::vendors::by_name(OWN_NAME), Some(crate::vendors::VendorId::Omp));
 }
 
 #[test]
@@ -94,8 +99,10 @@ fn the_note_is_the_same_by_the_name_the_agent_gives_by_the_name_of_the_line_and_
 fn the_expectation_is_red_when_the_card_is_looked_up_by_the_whole_name_as_a_key() {
     // What `footer` did before: the whole of the name as a key. Written here as it was, so that the test above is seen to be what tells the two apart.
     let two = Cassette::load(OMP).changed(FIVE, TWO).changed(ON_HIGH, ON_AUTO);
-    let (who, settings) = what_the_thread_has(&two);
-    let control = footer(&who, &settings).model.expect("the control");
+    let (_, settings) = what_the_thread_has(&two);
+    // The name the agent gives itself, with its version (the Thread says the card's name since fix176, so the name is written here as the agent says it).
+    let who = OWN_NAME;
+    let control = footer(who, &settings).model.expect("the control");
     let old = crate::vendors::by_key(&who.to_ascii_lowercase())
         .map(crate::vendors::VendorId::spec)
         .and_then(|card| card.acp_quirks.effort_levels_note(control.levels.len()));

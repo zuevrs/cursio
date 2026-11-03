@@ -204,14 +204,18 @@ fn a_switch_after_a_good_turn_says_nothing_and_leaves_the_pointer_for_the_first_
 }
 
 #[gpui_kit::test]
-fn a_turn_that_was_cut_keeps_the_old_way_and_so_does_the_key(cx: &mut TestAppContext) {
+fn a_turn_that_was_cut_keeps_the_old_way(cx: &mut TestAppContext) {
     // A turn that ended in an error: the pointer is said at once, as it always was.
     let _store = no_accounts("across-cut-turn");
     let scene = after_a_turn(cx, "across-cut-turn", How::Failed, "Arithmetic");
     let codex = go_on_with(cx, &scene, "codex");
     assert_eq!(pointer_state(cx, &scene, codex), (None, true), "a cut turn says the pointer at once");
+}
 
-    // The key `handoff_starts_at_once` brings the old way back for a turn that ended well.
+/// One scene for each test: a window holds the process's window lock until its scene is dropped, so a second scene in one test waits for the first for ever.
+#[gpui_kit::test]
+fn the_key_brings_the_old_way_back_for_a_turn_that_ended_well(cx: &mut TestAppContext) {
+    let _store = no_accounts("across-key-on");
     let scene = after_a_turn(cx, "across-key-on", How::Fine, "Arithmetic");
     cx.update(|cx| scene.ws.update(cx, |ws, _| ws.config.handoff_starts_at_once = true));
     let codex = go_on_with(cx, &scene, "codex");

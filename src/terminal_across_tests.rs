@@ -11,8 +11,10 @@ use crate::theme::{Appearance, Theme};
 use crate::wire::pane_info_for_test;
 use gpui_kit::{AppContext as _, Entity, TestAppContext};
 
-/// What the pointer to a brief says first (`handoff::first_prompt`).
-const POINTER: &str = "You are continuing work that was started in Alpha, in `/work/app`.";
+/// What the pointer to a brief says (`handoff::first_prompt`, which is what the window reads as a pointer, `handoff::carried_from`).
+fn pointer() -> String {
+    crate::handoff::first_prompt("Alpha", "/work/app", crate::handoff::Where::File(std::path::Path::new("/tmp/handoff-brief.md")))
+}
 
 /// A terminal that is attached to nothing.
 fn pane(id: u32, cx: &mut TestAppContext) -> (Session, Entity<Terminal>) {
@@ -110,7 +112,7 @@ fn a_thread_that_went_on_keeps_the_title_it_had_whatever_the_new_agent_names_the
     assert_eq!(title_of(cx, &terminal).as_deref(), Some("Parser work"), "the new pane has the title at once, before the agent is up");
     hear(cx, &terminal, &up("Beta", "t1-beta-a"));
     // The new agent is given the pointer and names the session after it, as the real Codex did (`c58_04`): and then names it again.
-    hear(cx, &terminal, &[user(POINTER), Event::Started]);
+    hear(cx, &terminal, &[user(&pointer()), Event::Started]);
     titled(cx, &terminal, "Continue Alpha handoff");
     assert_eq!(title_of(cx, &terminal).as_deref(), Some("Parser work"), "the naming of the pointer is not the Thread's title");
     hear(cx, &terminal, &[said("Read it."), done(), user("And the lexer?"), Event::Started]);
@@ -124,7 +126,7 @@ fn a_thread_that_never_had_a_title_takes_the_first_one_that_is_one_and_then_keep
     let (_session, terminal) = switched(cx, 7102, None);
     assert_eq!(title_of(cx, &terminal), None);
     hear(cx, &terminal, &up("Beta", "t1-beta-b"));
-    hear(cx, &terminal, &[user(POINTER), Event::Started]);
+    hear(cx, &terminal, &[user(&pointer()), Event::Started]);
     // Nobody has said a word of their own to the new agent yet: what it names the session now is made of the pointer.
     titled(cx, &terminal, "Setting up the parser");
     assert_eq!(title_of(cx, &terminal), None, "the first title before the person has said a word is the pointer's");
@@ -283,7 +285,7 @@ fn texts_of(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> Vec<(String
 fn the_session_as_beta_holds_it(session: &str) -> Vec<Event> {
     let mut told = vec![Event::Reset];
     told.extend(up("Beta", session));
-    told.extend([user(POINTER), said("Read it."), done()]);
+    told.extend([user(&pointer()), said("Read it."), done()]);
     told
 }
 

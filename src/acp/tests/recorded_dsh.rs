@@ -17,7 +17,8 @@ const CANCEL: &str = "dsh-0.0.1-cancel";
 fn pong_is_told(told: &[chat::Event]) -> Result<(), String> {
     let ready = first_at(told, |event| matches!(event, chat::Event::Hello { ready: true, .. })).ok_or("the Thread is never told that the agent is ready")?;
     let chat::Event::Hello { who, cwd, session, .. } = &told[ready] else { unreachable!("the place of a Hello") };
-    need(who == "deepseek-harness-acp 0.0.1", || format!("the agent says it is deepseek-harness-acp 0.0.1; the Thread says {who:?}"))?;
+    // fix176 (t6), the new fact: the Thread says the name of dsh's card, `dsh`, and the agent's own words (`deepseek-harness-acp 0.0.1`) are for the details.
+    need(who == "dsh", || format!("the agent says it is deepseek-harness-acp 0.0.1; the Thread says the name of its card, dsh, and it says {who:?}"))?;
     need(cwd == "/tmp/work", || format!("the Thread was started in /tmp/work; it says {cwd:?}"))?;
     need(session.as_deref() == Some("S1"), || format!("the agent's session is S1; the Thread says {session:?}"))?;
     let asked = first_at(told, |event| matches!(event, chat::Event::User { text, .. } if text == "Reply with the single word PONG and nothing else."))

@@ -56,7 +56,9 @@ fn is_told(told: &[chat::Event], is: impl Fn(&chat::Event) -> bool, words: &str)
 }
 
 /// What the Thread calls the agent (the `who` of its `Hello`, which is what the footer of the Thread is given) and the card of the agent, found
-/// from the program that runs it, as the Thread finds it (`vendors::by_binary`). The agent says its own name and version in `initialize`.
+/// from the program that runs it, as the Thread finds it (`vendors::by_binary`). The agent says its own name and version in `initialize` (`says`); since
+/// fix176 (t6) the Thread says the name of the agent's card where no `--name` began the line, and the agent's own words are for the details: the old
+/// pin here was the agent's own words (`Claude Agent 0.99.0`, `deepseek-harness-acp 0.0.1`), which the side, the footer and the questions then showed.
 fn who_and_card(told: &[chat::Event], binary: &str, key: &str, says: &str) -> Result<(String, &'static crate::vendors::VendorSpec), String> {
     // The first Hello has the name of the program (it is said before the agent has answered); the one that says ready has the agent's own.
     let who = told
@@ -67,9 +69,9 @@ fn who_and_card(told: &[chat::Event], binary: &str, key: &str, says: &str) -> Re
             _ => None,
         })
         .ok_or("the Thread is never told who the agent is, once it is ready")?;
-    need(who == says, || format!("the agent says it is {says}; the Thread says {who:?}"))?;
     let card = crate::vendors::by_binary(binary).ok_or_else(|| format!("no card is found for the program {binary}"))?.spec();
     need(card.key == key, || format!("the program {binary} is the agent {key}; its card says {}", card.key))?;
+    need(who == card.display_name && who != says, || format!("the agent says it is {says}; the Thread says the name of its card, {}, and not that: it says {who:?}", card.display_name))?;
     Ok((who, card))
 }
 
@@ -439,7 +441,8 @@ fn pi_played(cassette: &Cassette) -> Result<(), String> {
         _ => None,
     });
     let (id, title, details, offers, shape) = ask.ok_or_else(|| format!("the Thread is left with no question of how to sign in: {told:?}"))?;
-    need(title == "Sign in to pi ACP adapter 0.0.34?", || format!("the question is Sign in to pi ACP adapter 0.0.34?; the Thread asks {title:?}"))?;
+    // fix176 (t6), the new fact: the question says the name of pi's card. It said the adapter's own words, `Sign in to pi ACP adapter 0.0.34?`.
+    need(title == "Sign in to pi?", || format!("the question is Sign in to pi?, in the name of pi's card and not of the adapter (pi ACP adapter 0.0.34); the Thread asks {title:?}"))?;
     need(
         details == [chat::Detail::Output("Authentication required: Configure an API key or log in with an OAuth provider.".to_string())],
         || format!("the Thread says why in the agent's words, Authentication required: Configure an API key or log in with an OAuth provider.; it says {details:?}"),
