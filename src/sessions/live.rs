@@ -159,12 +159,13 @@ pub fn homes_here() -> Option<Homes> {
 /// `--mode rpc` and the adapters of Claude Code and Codex hand out an id at once), so a Thread that has said nothing yet knows an id
 /// that its agent's own screen does not: `omp --resume <id>` says it has no such session and ends.
 ///
-/// True wherever the files cannot say, so that what was done before is still done there: an agent that keeps no files here (Cursor
-/// Agent and OpenCode are asked what they have, by `asked`), no home of the agents to look in, and pi where it has one folder with
-/// omp (whose is which cannot be said). False only where the files were looked into and the session is not in them.
+/// True wherever the files cannot say, so that what was done before is still done there: an agent that keeps no files here (OpenCode
+/// is asked what it has, by `asked`, and its own screen does see a Thread's session), no home of the agents to look in, and pi where it
+/// has one folder with omp (whose is which cannot be said). Cursor Agent keeps no files that are read here either, but its Thread's store
+/// is looked at (`cursor_live`). False only where the files were looked into and the session is not in them.
 pub fn written_of(product: Product, homes: Option<&Homes>, cwd: &Path, id: &str) -> bool {
     if !product.keeps_files() {
-        return true;
+        return super::cursor_live::thread_written(product, id);
     }
     let Some(homes) = homes else {
         return true;

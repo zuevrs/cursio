@@ -353,6 +353,9 @@ pub struct Terminal {
     /// The conversation here began anew where the one it was switched from could not be found (see `begins_anew`). Gone with the
     /// program.
     began_anew: bool,
+    /// The session whose kept title was last looked for (`thread_titles`): a Thread asks once for each session it comes to, and what the agent
+    /// says after that is the agent's.
+    title_tried: Option<String>,
     /// When the program that is in the foreground started, if it is not the
     /// shell.
     running_since: Option<Instant>,
@@ -601,6 +604,7 @@ impl Terminal {
             carry_on_pending: None,
             quiet_note: None,
             began_anew: false,
+            title_tried: None,
             running_since: None,
             activity: Activity::default(),
             born: Instant::now(),
@@ -772,6 +776,14 @@ impl Terminal {
             chat::Next::Take => {}
         }
         self.heard_chat = true;
+        // A title that the agent says is kept with the session, and a new conversation has asked for no title yet.
+        let titled = match &event {
+            chat::Event::Titled { title } => title.clone(),
+            _ => None,
+        };
+        if matches!(event, chat::Event::Reset) {
+            self.title_tried = None;
+        }
         let begins = self.chat.is_none();
         let was_signing_in = self.signing_in();
         let changes_identity = matches!(&event, chat::Event::Hello { .. } | chat::Event::Reset);
@@ -799,6 +811,7 @@ impl Terminal {
         if let Some(log) = self.chat.as_mut() {
             log.apply(event);
         }
+        self.keep_thread_title(titled, cx);
         // The session is told from its beginning again: the rows above it are put in the log that was made new, and filed once the session is known.
         if reset {
             self.put_above_again();
@@ -852,6 +865,40 @@ impl Terminal {
         {
             cx.emit(TerminalEvent::Chat);
         }
+    }
+
+    /// Keeps the title that the agent has said with its session, and where the agent has said none for the session that this Thread is of,
+    /// puts back the one that was kept: an agent that loads a session again does not always say its name again, and a Thread that went to
+    /// the agent's own screen and back, or a window that was opened again, would be called by the agent's name. What the agent says afterwards
+    /// is the agent's, and replaces what was put back. `told` is the title the event that was just heard says; a title that was said before
+    /// the session was known (a load that tells it ahead of its `Hello`) is kept when the session is.
+    fn keep_thread_title(&mut self, told: Option<String>, cx: &mut Context<Self>) {
+        // Every event of the conversation comes through here, and almost every one has nothing to do with a title: those leave at the first look.
+        let Some(chat) = self.chat.as_ref() else {
+            return;
+        };
+        let Some(session) = chat.session.as_deref() else {
+            return;
+        };
+        if told.is_none() && (chat.who.is_empty() || self.title_tried.as_deref() == Some(session)) {
+            return;
+        }
+        let (who, session) = (chat.who.clone(), session.to_string());
+        let said = told.or_else(|| chat.title.clone());
+        self.title_tried = Some(session.clone());
+        if let Some(title) = said {
+            crate::thread_titles::remember(&who, &session, &title);
+            return;
+        }
+        let Some(kept) = crate::thread_titles::recall(&who, &session) else {
+            return;
+        };
+        if let Some(chat) = self.chat.as_mut() {
+            chat.title = Some(kept.clone());
+        }
+        // What a title said through the screen does (`PtyEvent::Title`): the head, the tab and the window take it.
+        self.title = crate::tabs::clean_title(&kept);
+        cx.emit(TerminalEvent::Title);
     }
 
     /// Whether the agent's own sign-in goes on at the screen of the pane (see `chat::Event::Login`): what the keys type
@@ -1127,6 +1174,12 @@ impl Terminal {
     /// the session it came from could not be found. The chat says so.
     pub fn begins_anew(&mut self) {
         self.began_anew = true;
+    }
+
+    /// The session that the pane was to go back to is let go of: it could not be brought to the form that opens, and the pane begins a
+    /// conversation of its own, which says so in the words of the window (`cursor_bridge`).
+    pub fn lets_go_of_session(&mut self) {
+        self.resumed_from = None;
     }
 
     /// Whether it says so (see `begins_anew`).
@@ -2580,6 +2633,10 @@ mod progress_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_chat_notify_tests.rs"]
 mod chat_notify_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_title_tests.rs"]
+mod title_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_found_tests.rs"]

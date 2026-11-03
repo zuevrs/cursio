@@ -1,0 +1,263 @@
+//! A pane of Cursor Agent that goes to its other form is held until its conversation is in the store that the form looks in, and is released
+//! when the copy has been made (`cursor_bridge`, `fix175`).
+//!
+//! A window of GPUI's test platform holds a workspace whose pane is a stand-in (a closed session, nothing is spawned). Cursor Agent's two stores
+//! are made by the test, in a folder of its own that the window is told of (`cursor_live::bases_for_test`), never the person's `~/.cursor`. What the
+//! window releases a pane with is written down and nothing is started (`keep_releases`): a test of this Mac starts no shell on a pseudo-terminal.
+
+use super::tests::{Kept, keep_releases};
+use super::*;
+use crate::agents::Form;
+use crate::chat;
+use crate::cursor_store::{Bases, chat_hash};
+use crate::sessions::cursor_live;
+use crate::workspace::door_tests::{quiet_workspace, tab_of};
+use crate::workspace::popover_kit::window;
+use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
+use gpui_kit::{AnyWindowHandle, TestAppContext};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+
+const ID: &str = "d55f0a3e-7c1b-4f1e-9d52-0a1b2c3d4e5f";
+const MARKER: &str = "the code word is AMBER-7";
+
+/// A folder for one run of one test: the base of Cursor Agent's files (`cursor`) and the project the conversation is of (`project`).
+struct Place {
+    dir: PathBuf,
+    base: PathBuf,
+    root: PathBuf,
+}
+
+fn place(name: &str) -> Place {
+    let dir = std::env::temp_dir().join(format!("cursio-bridge-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let (base, root) = (dir.join("cursor"), dir.join("project"));
+    fs::create_dir_all(&base).unwrap();
+    fs::create_dir_all(&root).unwrap();
+    Place { dir, base, root }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn store_in(dir: &Path, meta: serde_json::Value) {
+    fs::create_dir_all(dir).unwrap();
+    fs::write(dir.join("store.db"), MARKER).unwrap();
+    fs::write(dir.join("store.db-wal"), "wal").unwrap();
+    fs::write(dir.join("store.db-shm"), "shm").unwrap();
+    fs::write(dir.join("meta.json"), meta.to_string()).unwrap();
+}
+
+/// The Thread's store of the session, as Cursor Agent's ACP writes it: its `meta.json` has a title and no more.
+fn thread_store(place: &Place) {
+    store_in(
+        &place.base.join("acp-sessions").join(ID),
+        serde_json::json!({ "schemaVersion": 1, "cwd": place.root.to_string_lossy(), "title": "Code Word Remembered" }),
+    );
+}
+
+/// The screen's store of the session, as `cursor-agent` writes it for the folder.
+fn screen_store(place: &Place) {
+    store_in(
+        &chat_dir(place),
+        serde_json::json!({ "schemaVersion": 1, "createdAtMs": 1, "hasConversation": true, "updatedAtMs": 2, "cwd": place.root.to_string_lossy() }),
+    );
+}
+
+fn chat_dir(place: &Place) -> PathBuf {
+    place.base.join("chats").join(chat_hash(&place.base, &place.root)).join(ID)
+}
+
+fn thread_dir(place: &Place) -> PathBuf {
+    place.base.join("acp-sessions").join(ID)
+}
+
+fn meta_of(dir: &Path) -> serde_json::Value {
+    serde_json::from_slice(&fs::read(dir.join("meta.json")).expect("a meta.json")).expect("it is JSON")
+}
+
+/// What the Thread of Cursor Agent is configured to be in these tests: a stand-in (`/bin/sh`: nothing is run in a stand-in pane).
+fn stand_in() -> String {
+    "\"$CURSIO_BIN\" acp --name \"Cursor Agent\" -- /bin/sh".to_string()
+}
+
+/// A window with one tab and one pane in it, `pane`: the Thread of Cursor Agent in the project at `ID`, or its own screen at the same session.
+fn scene(cx: &mut TestAppContext, pane: PaneId, place: &Place, from: Form) -> Scene {
+    let root = place.root.clone();
+    window(cx, move |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        ws.config.agents.push(crate::config::AgentConfig { name: "Cursor Agent".to_string(), command: stand_in() });
+        tab_of(&mut ws, &[pane], "work", window, cx);
+        ws.active = 0;
+        ws.panes[&pane].terminal.update(cx, |terminal, cx| {
+            terminal.cwd = Some(root.clone());
+            if from == Form::Chat {
+                terminal.started_as(&stand_in());
+                let told = [
+                    chat::Event::Reset,
+                    chat::Event::Hello { who: "Cursor Agent".into(), cwd: root.to_string_lossy().into_owned(), ready: true, session: Some(ID.into()) },
+                ];
+                terminal.hears(&told, cx);
+            } else {
+                terminal.started_as(&format!("cursor-agent --resume {ID}"));
+                terminal.resumes(ID.to_string());
+                terminal.process_is("cursor-agent", cx);
+                terminal.cwd = Some(root.clone());
+                let mut term = terminal.term.lock();
+                Processor::<StdSyncHandler>::new().advance(&mut *term, b"\x1b[?1049h\x1b[2J\x1b[H");
+            }
+        });
+        ws
+    })
+}
+
+fn with<R>(
+    cx: &mut TestAppContext,
+    handle: AnyWindowHandle,
+    workspace: &Entity<Workspace>,
+    run: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R,
+) -> R {
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| run(ws, window, cx))).expect("the window is open")
+}
+
+/// The press of the switch on `pane`: the pane that takes its place.
+fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, pane: PaneId) -> PaneId {
+    let opening = with(cx, handle, workspace, |ws, window, cx| {
+        ws.switch_form_with(pane, None, false, window, cx);
+        ws.tabs[0].focused
+    });
+    assert_ne!(opening, pane, "the pane is replaced by the one that opens the other form");
+    opening
+}
+
+#[gpui_kit::test]
+fn a_thread_that_goes_to_its_screen_is_held_until_its_conversation_is_in_the_screens_store(cx: &mut TestAppContext) {
+    let place = place("to-screen");
+    thread_store(&place);
+    let _bases = cursor_live::bases_for_test(Bases::one(&place.base));
+    let kept = keep_releases();
+    let (_guard, handle, workspace) = scene(cx, 41, &place, Form::Chat);
+    let opening = press(cx, handle, &workspace, 41);
+
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&opening].terminal.read(cx);
+        assert!(terminal.is_held_for_stagger(), "the screen is not started before the conversation is where it looks");
+        assert_eq!(terminal.initial_command(), Some(format!("cursor-agent --resume {ID}\r").as_str()), "it is the session that is gone back to");
+    });
+    assert!(!chat_dir(&place).exists(), "nothing is copied before the old program has ended: the job runs off the window's thread");
+
+    cx.run_until_parked();
+    assert_eq!(
+        kept.releases(),
+        vec![Kept { pane: opening, release: Release { fresh: false, begins_anew: false, says: None }, input: None, session: None }],
+        "the pane is released once, to go back to the session it was made for"
+    );
+    assert_eq!(fs::read_to_string(chat_dir(&place).join("store.db")).unwrap(), MARKER, "the Thread's store is where the screen looks");
+    assert_eq!(fs::read_to_string(chat_dir(&place).join("store.db-wal")).unwrap(), "wal");
+    let meta = meta_of(&chat_dir(&place));
+    assert_eq!(meta["hasConversation"], true, "{meta}");
+    assert_eq!(meta["cwd"], serde_json::json!(place.root.canonicalize().unwrap().to_string_lossy()), "{meta}");
+    assert_eq!(fs::read_to_string(thread_dir(&place).join("store.db")).unwrap(), MARKER, "the Thread keeps what it had");
+}
+
+#[gpui_kit::test]
+fn a_screen_that_goes_to_a_thread_is_held_until_its_conversation_is_in_the_threads_store(cx: &mut TestAppContext) {
+    let place = place("to-thread");
+    screen_store(&place);
+    let _bases = cursor_live::bases_for_test(Bases::one(&place.base));
+    let kept = keep_releases();
+    let (_guard, handle, workspace) = scene(cx, 42, &place, Form::Terminal);
+    let opening = press(cx, handle, &workspace, 42);
+
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&opening].terminal.read(cx);
+        assert!(terminal.is_held_for_stagger(), "the Thread is not started before the conversation is where it looks");
+        let command = terminal.initial_command().unwrap_or_default();
+        assert!(command.contains(&format!(" --resume {ID} ")), "it is the session that is gone back to: {command}");
+    });
+    assert!(!thread_dir(&place).exists(), "nothing is copied before the old program has ended");
+
+    cx.run_until_parked();
+    let releases = kept.releases();
+    assert_eq!(releases.len(), 1, "{releases:?}");
+    assert_eq!(releases[0].release, Release { fresh: false, begins_anew: false, says: None });
+    assert_eq!(fs::read_to_string(thread_dir(&place).join("store.db")).unwrap(), MARKER, "the screen's store is where the Thread looks");
+    let meta = meta_of(&thread_dir(&place));
+    assert!(meta.get("title").is_some(), "the Thread's own shape: a title beside the folder: {meta}");
+    assert!(meta.get("hasConversation").is_none(), "the screen's keys are not carried into the Thread's meta: {meta}");
+    assert_eq!(fs::read_to_string(chat_dir(&place).join("store.db")).unwrap(), MARKER, "the screen keeps what it had");
+}
+
+#[gpui_kit::test]
+fn a_copy_that_cannot_be_made_is_told_on_the_card_in_plain_words_and_the_screen_still_opens(cx: &mut TestAppContext) {
+    let place = place("refused");
+    thread_store(&place);
+    // `chats` is a file, so no folder can be made in it for the screen.
+    fs::write(place.base.join("chats"), "not a folder").unwrap();
+    let _bases = cursor_live::bases_for_test(Bases::one(&place.base));
+    let kept = keep_releases();
+    let (_guard, handle, workspace) = scene(cx, 43, &place, Form::Chat);
+    let opening = press(cx, handle, &workspace, 43);
+    cx.run_until_parked();
+
+    let releases = kept.releases();
+    assert_eq!(releases.len(), 1, "{releases:?}");
+    assert!(!releases[0].release.fresh, "the screen is still started on the session: {:?}", releases[0]);
+    let said = workspace.read_with(cx, |ws, _| ws.panes[&opening].switching.as_ref().and_then(|switching| switching.then_says.clone()));
+    let said = said.expect("the card says it when it goes out");
+    assert!(said.contains("cannot be given this Thread's conversation"), "{said}");
+    assert!(said.contains("the Thread still has the conversation"), "{said}");
+    assert!(!said.contains("os error"), "{said}");
+}
+
+#[gpui_kit::test]
+fn a_cursor_thread_whose_store_holds_nothing_is_not_taken_for_written_and_the_screen_begins_anew(cx: &mut TestAppContext) {
+    let place = place("nothing");
+    // The Thread's store holds nothing the agent has said: a folder with a meta and no store.
+    fs::create_dir_all(thread_dir(&place)).unwrap();
+    fs::write(thread_dir(&place).join("meta.json"), "{}").unwrap();
+    let _bases = cursor_live::bases_for_test(Bases::one(&place.base));
+    let kept = keep_releases();
+    let (_guard, handle, workspace) = scene(cx, 44, &place, Form::Chat);
+    let opening = press(cx, handle, &workspace, 44);
+    cx.run_until_parked();
+
+    let command = workspace.read_with(cx, |ws, cx| ws.panes[&opening].terminal.read(cx).initial_command().unwrap_or_default().to_string());
+    assert_eq!(command, "cursor-agent\r", "no session is gone back to where nothing was written: the screen would open as empty as one asked for a session it does not know");
+    assert!(kept.releases().is_empty(), "there was nothing to bring, so no job ran and no pane was held");
+    let said = workspace.read_with(cx, |ws, _| ws.panes[&opening].switching.as_ref().and_then(|switching| switching.then_says.clone()));
+    assert!(said.is_some_and(|said| said.contains("began a new session")), "the person is told that it began anew");
+}
+
+#[gpui_kit::test]
+fn a_pane_that_is_not_cursor_agents_or_has_no_store_here_or_is_on_another_computer_carries_no_bridge(cx: &mut TestAppContext) {
+    let place = place("none");
+    thread_store(&place);
+    let screen = format!("cursor-agent --resume {ID}\r");
+    let (_guard, handle, workspace) = scene(cx, 45, &place, Form::Chat);
+
+    // No store of Cursor Agent is known to this window (a test that names none): nothing is looked for, nothing is held.
+    let none = with(cx, handle, &workspace, |ws, _, cx| ws.bridging_for(45, &screen, None, cx).is_none());
+    assert!(none, "a window that has no store to look in has no bridge");
+
+    let _bases = cursor_live::bases_for_test(Bases::one(&place.base));
+    let way = with(cx, handle, &workspace, |ws, _, cx| ws.bridging_for(45, &screen, None, cx).map(|bridging| bridging.way));
+    assert_eq!(way, Some(crate::cursor_store::Way::ToScreen), "the Thread goes to the screen over the bridge");
+
+    // To the form the pane is in already there is nothing to take over.
+    let thread = format!("{}\r", crate::agents::with_chat_tools(&stand_in(), crate::config::ChatTools::None));
+    let same = with(cx, handle, &workspace, |ws, _, cx| ws.bridging_for(45, &thread, None, cx).is_none());
+    assert!(same, "a pane that does not change its form has nothing to carry");
+
+    // A Computer over ssh has other files than these.
+    let far = with(cx, handle, &workspace, |ws, _, cx| {
+        ws.machine = Some("far".to_string());
+        ws.bridging_for(45, &screen, None, cx).is_none()
+    });
+    assert!(far, "the files of another computer are not looked at from here");
+}

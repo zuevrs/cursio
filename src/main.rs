@@ -144,6 +144,10 @@ mod tailscale;
 mod wake;
 mod omp_config;
 mod atomic_file;
+mod cursor_store;
+#[cfg(test)]
+mod cursor_store_tests;
+mod thread_titles;
 mod peer;
 #[cfg(test)]
 mod inbound_doors_tests;

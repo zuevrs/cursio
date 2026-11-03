@@ -1,0 +1,264 @@
+//! The bridge between Cursor Agent's two stores, as a pane that goes to its other form meets it (`cursor_store`, `sessions::cursor_live`).
+//!
+//! Cursor Agent files one conversation in two places that do not see each other: a Thread (`cursor-agent acp`) keeps it in
+//! `acp-sessions/<id>`, its own screen (`cursor-agent --resume <id>`) in `chats/<hash of the folder>/<id>`, and an id that one form does not
+//! know opens an EMPTY conversation without a word (the screen) or fails with `Session ... not found` (the Thread). So a pane of Cursor Agent
+//! that goes to its other form is held (`Terminal::hold_for_switch_lookup`) until the program of the old form has ended, so that its store
+//! is quiet, and the conversation has been copied to where the new form looks. Only then is the new form started.
+//!
+//! The order of a switch, in a window of this Mac: the window makes the new pane and holds its start; the old pane is ended (its program
+//! gets the hang-up); the job waits for the old shell to be gone, copies (`cursor_store::to_screen` or `to_thread`, under the same id), and the
+//! window releases the new pane with the command it was made with, or with another one when the copy could not be made (`release_for`).
+//! A Computer over ssh does nothing of this: its files are not these.
+
+use super::*;
+use crate::cursor_store::{Outcome, Way as BridgeWay};
+use crate::sessions::cursor_live::Job;
+
+/// How long what a pane says of the bridge stays on it, when the switch's card is not there to say it.
+const SAYS_FOR: Duration = Duration::from_secs(8);
+
+/// What a switch of a Cursor Agent pane carries for the bridge: which way it goes, in what folder, which program of the old pane to wait
+/// for, and what the new pane starts with where the conversation cannot be taken over.
+#[derive(Clone, Debug)]
+pub(super) struct Bridging {
+    way: BridgeWay,
+    folder: PathBuf,
+    old_pid: Option<u32>,
+    /// What the pane types to begin a conversation of its own in the new form (`cursor-agent` or the Thread's command with its tools).
+    fresh: Option<String>,
+    /// The agent as the card names it, for the words a pane says.
+    who: String,
+}
+
+impl Bridging {
+    /// The work of taking the session `id` over, or none where this window has no store of Cursor Agent to look in.
+    pub(super) fn job_for(&self, id: &str) -> Option<Job> {
+        Job::new(self.way, self.folder.clone(), id.to_string(), self.old_pid)
+    }
+}
+
+/// What a pane that was held for the bridge is released with, by what the bridge did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Release {
+    /// The pane begins a conversation of its own, with the command it was given for that, and lets go of the session.
+    pub(super) fresh: bool,
+    /// The new Thread says that it began anew (`Terminal::begins_anew`).
+    pub(super) begins_anew: bool,
+    /// What the pane says, in plain words, once the new form is up.
+    pub(super) says: Option<String>,
+}
+
+/// What is done for each of the four things the bridge says (`Outcome`), for the way the pane goes.
+///
+/// A conversation that is there in the new form's store (`Copied`, `AlreadyThere`) is gone back to. Where the old form had nothing to bring
+/// (`NothingToCopy`) the new one begins anew: a Thread says it has begun anew, and a screen says so in words, since it would open as empty
+/// as one that was asked for a session it does not know. Where the copy was refused (`Refused`), a Thread is not started on a session it
+/// cannot load (which would end in the agent's own `Session ... not found`): a Thread of its own begins and says why, and the conversation
+/// stays in the agent's screen, which the card's way back still opens. A screen that cannot be given the conversation is still started on the
+/// session (the agent may know something of it) and says that it may open empty and that the Thread has the conversation.
+pub(super) fn release_for(way: BridgeWay, outcome: &Outcome, who: &str) -> Release {
+    match (way, outcome) {
+        (_, Outcome::Copied | Outcome::AlreadyThere) => Release { fresh: false, begins_anew: false, says: None },
+        (BridgeWay::ToThread, Outcome::NothingToCopy) => Release { fresh: true, begins_anew: true, says: None },
+        (BridgeWay::ToScreen, Outcome::NothingToCopy) => Release {
+            fresh: true,
+            begins_anew: false,
+            says: Some(format!("{who} began a new session: the Thread had nothing written yet to go back to.")),
+        },
+        (BridgeWay::ToThread, Outcome::Refused(words)) => Release {
+            fresh: true,
+            begins_anew: true,
+            says: Some(format!("{words} A new Thread began; the conversation is still in the agent's own screen.")),
+        },
+        (BridgeWay::ToScreen, Outcome::Refused(words)) => Release {
+            fresh: false,
+            begins_anew: false,
+            says: Some(format!("{words} The screen may open empty; the Thread still has the conversation.")),
+        },
+    }
+}
+
+impl Workspace {
+    /// What the switch of pane `id` to `input` carries for the bridge, when the pane is a Cursor Agent of this Mac that goes to its other
+    /// form. It is read before the old pane is taken away, as it is read from it.
+    pub(super) fn bridging_for(&self, id: PaneId, input: &str, cwd: Option<&PathBuf>, cx: &gpui_kit::App) -> Option<Bridging> {
+        if self.machine.is_some() || !crate::sessions::cursor_live::can_bridge() {
+            return None;
+        }
+        let switch = self.switch_of(id, cx).filter(|switch| switch.product == sessions::Product::Cursor)?;
+        let to = agents::form_of(input.trim());
+        if to == switch.from {
+            return None;
+        }
+        let folder = cwd.cloned().or_else(|| switch.cwd.clone())?;
+        let (way, fresh) = match to {
+            agents::Form::Chat => {
+                let recorded = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat_command().map(str::to_string));
+                let tools = self.settings_in(Some(&folder)).chat_tools;
+                let fresh = self
+                    .chat_command_for(switch.product, recorded.as_deref(), None)
+                    .map(|command| format!("{}\r", agents::with_chat_tools(&command, tools)));
+                (BridgeWay::ToThread, fresh)
+            }
+            _ => (BridgeWay::ToScreen, switch.product.terminal(None).map(|command| format!("{command}\r"))),
+        };
+        Some(Bridging { way, folder, old_pid: self.session.shell_pid(id), fresh, who: switch.product.name().to_string() })
+    }
+
+    /// Runs the bridge for the held pane `new` where the session is known, and releases the pane when it has run. The work is done off the
+    /// window's thread: it waits for the old program to end, which is up to a few seconds.
+    pub(super) fn bridge_switched_pane(&mut self, new: PaneId, bridging: Bridging, job: Job, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let outcome = cx.background_executor().spawn(async move { job.run() }).await;
+            let _ = this.update(cx, |this, cx| this.release_after_bridge(new, &outcome, &bridging, None, None, cx));
+        })
+        .detach();
+    }
+
+    /// Releases the pane `id`, which was held for the bridge, by what the bridge did (`release_for`). `resume` and `session` are what the
+    /// pane goes back to where the bridge let that stand: the command with the session in it, and the session (a pane that was given both
+    /// when it was made passes none).
+    pub(super) fn release_after_bridge(
+        &mut self,
+        id: PaneId,
+        outcome: &Outcome,
+        bridging: &Bridging,
+        resume: Option<String>,
+        session: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.panes.contains_key(&id) {
+            return;
+        }
+        let release = release_for(bridging.way, outcome, &bridging.who);
+        let (input, session) = if release.fresh { (bridging.fresh.clone(), None) } else { (resume, session) };
+        if let Some(words) = release.says.clone() {
+            // The card of a switch says it once, when it goes out; a pane that has none says it as a note.
+            match self.panes.get_mut(&id).and_then(|pane| pane.switching.as_mut()) {
+                Some(switching) => match switching.then_says.as_mut() {
+                    Some(said) => {
+                        said.push(' ');
+                        said.push_str(&words);
+                    }
+                    None => switching.then_says = Some(words),
+                },
+                None => self.say_for(id, words, false, SAYS_FOR, cx),
+            }
+        }
+        #[cfg(test)]
+        {
+            if tests::keeps_the_release(id, &release, input.as_deref(), session.as_deref()) {
+                return;
+            }
+        }
+        let Some(pane) = self.panes.get(&id) else {
+            return;
+        };
+        pane.terminal.update(cx, |terminal, cx| {
+            if release.fresh {
+                terminal.lets_go_of_session();
+            }
+            if release.begins_anew {
+                terminal.begins_anew();
+            }
+            terminal.finish_switch_lookup(input, session, cx);
+        });
+        cx.notify();
+    }
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "cursor_bridge_window_tests.rs"]
+mod window_tests;
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    /// What a test that does not want a program started in a pane (a real shell on a pseudo-terminal, which a test of this Mac does not
+    /// start) is told of each release instead: the pane, what it was released with, the command it would type and the session it keeps.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub(crate) struct Kept {
+        pub pane: PaneId,
+        pub release: Release,
+        pub input: Option<String>,
+        pub session: Option<String>,
+    }
+
+    thread_local! {
+        static KEPT: RefCell<Option<Vec<Kept>>> = const { RefCell::new(None) };
+    }
+
+    /// Holds the releases of this thread back, for as long as the guard lives: they are written down and nothing is started.
+    pub(crate) struct KeepGuard;
+
+    pub(crate) fn keep_releases() -> KeepGuard {
+        KEPT.with(|kept| *kept.borrow_mut() = Some(Vec::new()));
+        KeepGuard
+    }
+
+    impl KeepGuard {
+        pub(crate) fn releases(&self) -> Vec<Kept> {
+            KEPT.with(|kept| kept.borrow().clone().unwrap_or_default())
+        }
+    }
+
+    impl Drop for KeepGuard {
+        fn drop(&mut self) {
+            KEPT.with(|kept| *kept.borrow_mut() = None);
+        }
+    }
+
+    pub(super) fn keeps_the_release(pane: PaneId, release: &Release, input: Option<&str>, session: Option<&str>) -> bool {
+        KEPT.with(|kept| match kept.borrow_mut().as_mut() {
+            Some(list) => {
+                list.push(Kept { pane, release: release.clone(), input: input.map(str::to_string), session: session.map(str::to_string) });
+                true
+            }
+            None => false,
+        })
+    }
+
+    fn refused(words: &str) -> Outcome {
+        Outcome::Refused(words.to_string())
+    }
+
+    #[test]
+    fn a_conversation_that_is_there_in_the_new_form_is_gone_back_to_whichever_way_it_got_there() {
+        for way in [BridgeWay::ToScreen, BridgeWay::ToThread] {
+            for outcome in [Outcome::Copied, Outcome::AlreadyThere] {
+                let release = release_for(way, &outcome, "Cursor Agent");
+                assert_eq!(release, Release { fresh: false, begins_anew: false, says: None }, "{way:?} {outcome:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_thread_with_nothing_to_go_back_to_begins_anew_and_a_screen_says_it_began_a_new_session() {
+        let thread = release_for(BridgeWay::ToThread, &Outcome::NothingToCopy, "Cursor Agent");
+        assert_eq!(thread, Release { fresh: true, begins_anew: true, says: None }, "the Thread's own line says that it began anew");
+        let screen = release_for(BridgeWay::ToScreen, &Outcome::NothingToCopy, "Cursor Agent");
+        assert!(screen.fresh && !screen.begins_anew, "{screen:?}");
+        let words = screen.says.expect("a screen that begins anew says so: it looks the same as one that lost the conversation");
+        assert!(words.starts_with("Cursor Agent began a new session"), "{words}");
+    }
+
+    #[test]
+    fn a_refused_copy_is_told_in_plain_words_and_never_ends_in_the_agents_own_session_not_found() {
+        let cause = refused("Cursor Agent cannot open this conversation in a Thread: its folder is a link, which is left alone.");
+        let thread = release_for(BridgeWay::ToThread, &cause, "Cursor Agent");
+        assert!(thread.fresh && thread.begins_anew, "a Thread on a session that it cannot load is not started: {thread:?}");
+        let words = thread.says.expect("the cause is said");
+        assert!(words.contains("its folder is a link"), "{words}");
+        assert!(words.contains("still in the agent's own screen"), "the way to the screen is told: {words}");
+        assert!(!words.contains("not found") && !words.contains("Invalid params"), "{words}");
+
+        let cause = refused("Cursor Agent's own screen cannot be given this Thread's conversation: Cursor Agent is still writing to it.");
+        let screen = release_for(BridgeWay::ToScreen, &cause, "Cursor Agent");
+        assert!(!screen.fresh, "the screen is still started on the session, which the agent may know something of: {screen:?}");
+        let words = screen.says.expect("the cause is said");
+        assert!(words.contains("still writing to it") && words.contains("the Thread still has the conversation"), "{words}");
+    }
+}
