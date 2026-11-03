@@ -65,6 +65,13 @@ impl Terminal {
         }
     }
 
+    /// The Thread has a title that it carries (the one it had when it went on, or the first one that is a title): what an agent keeps for its own session
+    /// is not the Thread's, so the title that the agent says is neither written down nor put back (`keep_thread_title`, `fix179` t2). The file of the switch
+    /// (`save_above`) holds the carried title, and `load_above` gives it back.
+    pub(super) fn carries_a_title(&self) -> bool {
+        matches!(self.across.title, Title::Kept(_))
+    }
+
     /// Whether the program's word for the title is taken (`None` is a title taken away). A Thread that went on keeps the title it has; one that had
     /// none takes the first title that is one: what the new agent names the session after the pointer alone is not (it says `Continue Claude Code
     /// handoff`), nor is anything that comes before the person has said a word of their own to it.

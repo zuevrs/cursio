@@ -873,6 +873,11 @@ impl Terminal {
     /// is the agent's, and replaces what was put back. `told` is the title the event that was just heard says; a title that was said before
     /// the session was known (a load that tells it ahead of its `Hello`) is kept when the session is.
     fn keep_thread_title(&mut self, told: Option<String>, cx: &mut Context<Self>) {
+        // A Thread that went on with another agent has ONE title, the one it carries, and it is kept with the rows of the switch: what the new agent names
+        // its own session after the pointer (`Continue ... handoff`) is not written down here, and nothing is put back over the carried title (b700).
+        if self.carries_a_title() {
+            return;
+        }
         // Every event of the conversation comes through here, and almost every one has nothing to do with a title: those leave at the first look.
         let Some(chat) = self.chat.as_ref() else {
             return;

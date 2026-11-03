@@ -505,6 +505,10 @@ mod fork_carry_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod carried_thread_tests;
 
+// The title that a Thread carried, and the one that an agent keeps for its session (`fix179`, t2, b700).
+#[cfg(all(test, feature = "offscreen"))]
+mod across_title_window_tests;
+
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
 use crate::agents::{self, Agent, Form};
