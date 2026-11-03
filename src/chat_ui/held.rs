@@ -131,6 +131,7 @@ impl ChatView {
         }
         let waiting = std::mem::take(&mut self.held);
         let mut went = 0;
+        self.take_up_the_pointer(cx);
         for held in &waiting {
             // The brief of a restart goes with the first message that is told after it, as it does for a message said in a Thread that is up.
             let saved = self.restart_prelude.clone();

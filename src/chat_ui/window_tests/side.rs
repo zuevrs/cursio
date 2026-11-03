@@ -128,7 +128,9 @@ fn the_side_opens_as_a_card_over_the_right_of_the_pane_and_the_thread_keeps_ever
     // The line that starts the side is the Thread's own, with what makes it a fork that only reads.
     let lines = standing.borrow().lines.clone();
     assert_eq!(lines.len(), 1);
-    assert_eq!(lines[0], "\"$CURSIO_BIN\" acp --approve ask --tools none --fork s1 --side mode=plan -- claude-agent-acp");
+    // fix176 (t6), the new fact: the side keeps the Thread's own `--name`, so that its card says the agent as the Thread does (it dropped the name before, and the
+    // card said what the adapter says of itself, `claude-agent-acp 0.99.1`).
+    assert_eq!(lines[0], "\"$CURSIO_BIN\" acp --name \"Claude Code\" --approve ask --tools none --fork s1 --side mode=plan -- claude-agent-acp");
     let boxes = drawn(cx, handle, &view, 860.0, 700.0);
     for name in ["chat-side", "chat-side-card", "chat-side-title", "chat-side-uses", "chat-side-close", "chat-side-field", "chat-side-starting"] {
         assert!(boxes.contains_key(name), "{name} is drawn: {:?}", boxes.keys().filter(|name| name.starts_with("chat-side")).collect::<Vec<_>>());

@@ -1,0 +1,22 @@
+//! The pointer of a quiet switch, for a Thread that was made again before the person's first message (`fix176_thread_across_agents`, t7).
+//!
+//! A switch of agent after a turn that ended well does not say the pointer to the brief at once: it goes in front of the person's next message, and the
+//! new Thread's field holds it until then (`restart_prelude`). A Thread that is made again in that time (the head's `>_` and back, a window that is
+//! opened again) has a field that is new, and the pointer is in the pane's record (`Terminal::pointer_for_a_new_field`, filed with the session): the field
+//! takes it from there, once, so that the agent that was chosen still reads the brief with the first words it is given.
+
+use super::*;
+
+impl ChatView {
+    /// The field has no brief of its own and the pane's record has the pointer of a quiet switch that was not said yet: the field takes it, to go in front
+    /// of the message that is sent next (and of a message that waited for the agent to come up, `flush_held`).
+    pub(super) fn take_up_the_pointer(&mut self, cx: &mut Context<Self>) {
+        if self.restart_prelude.is_some() {
+            return;
+        }
+        let pointer = self.terminal.update(cx, |terminal, _| terminal.pointer_for_a_new_field());
+        if let Some(pointer) = pointer {
+            self.restart_prelude = Some(pointer);
+        }
+    }
+}

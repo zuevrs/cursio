@@ -36,6 +36,9 @@ pub(super) struct Across {
     /// The words that go first in the person's next message where the switch did not say the pointer to the brief at once (t7, `handoff::quiet_prelude`):
     /// the card of the pointer is in the Thread already, and the words wait here until the echo of that message comes (`pointer_said`).
     pointer: Option<String>,
+    /// The field of the Thread has the words of `pointer` already (the switch gave them to it, or a field that was made after a trip to the agent's screen
+    /// or a restart took them from here: `pointer_for_a_new_field`), so that a second message sent before the echo comes does not carry them again.
+    pointer_in_field: bool,
 }
 
 impl Across {
@@ -134,18 +137,32 @@ impl Terminal {
         let Some(pointer) = handoff::pointer_of_prelude(prelude) else { return };
         let card = Item::User { text: pointer.to_string(), queued: false, files: Vec::new() };
         self.across.pointer = Some(prelude.to_string());
+        // The switch hands the same words to the new Thread's field (`replace_chat_in_pane`).
+        self.across.pointer_in_field = true;
         self.chat_put(card.clone(), cx);
         self.keep_above(&card, "");
     }
 
-    /// What goes in front of the person's next message, where the switch kept the pointer back (a window that is opened again is given it from the
-    /// file of the session and puts it in the field's own place, `ChatView::restart_prelude`).
+    /// What goes in front of the person's next message, where the switch kept the pointer back: it waits until the echo of the message that carried it
+    /// comes (`pointer_said`), whether it is in the field or only in the pane's record.
     pub fn pending_pointer(&self) -> Option<&str> {
         self.across.pointer.as_deref()
     }
 
+    /// The pointer for a field that is made again (`>_` and back, a window that is opened again: the file of the session gave it back, `load_above`) and has
+    /// none yet. It is given once: from then on the field has it, until the message that carries it is said.
+    pub fn pointer_for_a_new_field(&mut self) -> Option<String> {
+        if self.across.pointer_in_field {
+            return None;
+        }
+        let pointer = self.pending_pointer()?.to_string();
+        self.across.pointer_in_field = true;
+        Some(pointer)
+    }
+
     /// The message that carried the pointer was said (its echo came): nothing waits any more, and the file of the session says so.
     pub(super) fn pointer_said(&mut self) {
+        self.across.pointer_in_field = false;
         if self.across.pointer.take().is_some() {
             self.save_above();
         }
@@ -213,6 +230,8 @@ impl Terminal {
             self.across.title = Title::Kept(title);
         }
         self.across.pointer = kept.pointer;
+        // The field of this pane is a new one: it has not been given the words yet (`pointer_for_a_new_field`).
+        self.across.pointer_in_field = false;
         self.across.above = kept.rows;
         self.put_above_again();
     }

@@ -155,6 +155,7 @@ mod foot_chips;
 mod view_swap;
 mod view_thoughts;
 mod view_calls;
+mod view_pointer;
 mod history_rail;
 pub(crate) mod reading_place;
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.

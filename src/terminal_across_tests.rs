@@ -340,3 +340,36 @@ fn a_thread_that_never_went_on_files_nothing(cx: &mut TestAppContext) {
     hear(cx, &terminal, &[user("Hello"), said("Hi."), done()]);
     assert!(crate::chat_kept::load("t4-never-went-on").is_none(), "a Thread of one agent keeps no file");
 }
+
+// ---- t7: the pointer that waits, for a field that is made again ----------------------------------------------------------------------------
+
+/// The words that a quiet switch keeps back for a pane (`pointer_for_a_new_field`): given to the field that the pane is made with again, once.
+fn the_pointer_goes_to_the_field(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> Option<String> {
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.pointer_for_a_new_field()))
+}
+
+#[gpui_kit::test]
+fn the_pointer_that_waits_goes_to_a_field_that_is_made_again_once_and_is_gone_when_it_is_said(cx: &mut TestAppContext) {
+    let (_session, terminal) = switched(cx, 7500, Some("Parser work"));
+    let prelude = crate::handoff::quiet_prelude(&pointer());
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.waits_with_pointer(&prelude, cx)));
+    // The agent is up and says nothing: the session is filed with the rows above it, the card of the pointer and the words that wait.
+    hear(cx, &terminal, &up("Beta", "t7-beta-a"));
+    assert_eq!(the_pointer_goes_to_the_field(cx, &terminal), None, "the field that the switch made has the words already");
+    let kept = crate::chat_kept::load("t7-beta-a").expect("the session is filed");
+    assert_eq!(kept.pointer.as_deref(), Some(prelude.as_str()), "the file says that the words wait");
+
+    // The pane is made again before the person said a word (the head's `>_` and back, a window that is opened again).
+    let (_second, again) = pane(7501, cx);
+    cx.update(|cx| again.update(cx, |terminal, _| terminal.resumes("t7-beta-a".to_string())));
+    hear(cx, &again, &[Event::Reset]);
+    hear(cx, &again, &up("Beta", "t7-beta-a"));
+    assert_eq!(the_pointer_goes_to_the_field(cx, &again).as_deref(), Some(prelude.as_str()), "the new field is given the words");
+    assert_eq!(the_pointer_goes_to_the_field(cx, &again), None, "once, so that a second message sent before the echo does not carry them again");
+
+    // The person's message carries them, and its echo says so: nothing waits, and the file says it too.
+    hear(cx, &again, &[user(&format!("{prelude}\n\nand the lexer?"))]);
+    assert_eq!(cx.update(|cx| again.read(cx).pending_pointer().map(str::to_string)), None, "the words were said");
+    assert_eq!(the_pointer_goes_to_the_field(cx, &again), None);
+    assert!(crate::chat_kept::load("t7-beta-a").is_some_and(|kept| kept.pointer.is_none()), "the file no longer says that the words wait");
+}

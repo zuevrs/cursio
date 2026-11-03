@@ -6,7 +6,7 @@
 //! is opened again, showed the Thread from the new agent's pointer on (c58_08: the rows of Claude Code and Codex were gone).
 //!
 //! They are kept in a file of their own, one for each session that a switch began, in `kept/` under Cursio's own folder, and put above the
-//! session again whenever it is told from its beginning (`ChatLog::above`). The file says which session it belongs to, twice (its name and
+//! session again whenever it is told from its beginning (`Terminal::put_above_again`). The file says which session it belongs to, twice (its name and
 //! its text): a file of another session, or one this build does not read, is no file, and the Thread shows what the agent's own session holds,
 //! as it did before this. Nothing here touches a window, so the headless session server compiles it too.
 //!
