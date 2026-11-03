@@ -8,7 +8,8 @@ use catalogue_page::{more, rows};
 
 /// Sentence case: a capital to begin each sentence, and after that only the names that keep one (Thread and Terminal are two of them).
 fn sentence_case(text: &str) -> Result<(), String> {
-    const NAMES: [&str; 7] = ["Cursio", "Thread", "Threads", "Terminal", "Undo", "Computers", "Mac"];
+    // `I` is the person's own word in `When I switch agent, carry` (build126): the pronoun is a capital wherever it stands.
+    const NAMES: [&str; 8] = ["Cursio", "Thread", "Threads", "Terminal", "Undo", "Computers", "Mac", "I"];
     let mut begins = true;
     for word in text.split_whitespace() {
         let bare = word.trim_matches(|c: char| !c.is_alphanumeric());
@@ -42,6 +43,8 @@ fn what_the_page_says_is_in_sentence_case_with_thread_and_terminal_keeping_their
         more::SHOW_THINKING_ABOUT,
         more::CALLS,
         more::CALLS_ABOUT,
+        more::SWITCH_CARRIES,
+        more::SWITCH_CARRIES_ABOUT,
         more::NEW_PAGE,
         more::NEW_PAGE_ABOUT,
         more::LET_SLEEP,

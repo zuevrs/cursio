@@ -129,7 +129,7 @@ pub(super) fn rows(
                 }))
             }
         };
-        rows.push(Extra { words, how });
+        rows.push(Extra { words, how, door: matches!(lower, calm::Lower::Door) });
     }
     rows
 }

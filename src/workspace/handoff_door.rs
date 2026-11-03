@@ -26,8 +26,9 @@ pub(super) enum Door {
     Pane(PaneId),
     /// A session that is over, from its row in the list: it is read from its file, and all of it goes along.
     Row(Box<sessions::Past>),
-    /// The Thread in a pane, which goes on with another agent in the same pane: the list of agents of `chat_ui::agent_list`, with what goes along
-    /// under it. The Thread's own menu (the row `Agent`) and the name of the agent in its room open the same list.
+    /// The Thread in a pane, which goes on with another agent in the same pane: the list of agents of `chat_ui::agent_list`, with one line at its foot of
+    /// what a choice carries (the level itself is this door's switch and Settings' `switch_carries`). The Thread's own menu (the row `Agent`) and the name
+    /// of the agent in its room open the same list.
     Agents(PaneId),
 }
 
@@ -39,12 +40,14 @@ pub(super) struct Spec {
     pub chat: Option<Entity<ChatView>>,
     /// Whether the folder of the session is on this computer (what is read of it for a brief is read here).
     pub local: bool,
+    /// What goes along where nothing was chosen on the switch for this conversation: what Settings say (`switch_carries`), all of it unless they were changed.
+    pub default: HandoffMode,
     pub theme: Theme,
 }
 
-/// The level that a chat carries when it is handed off: what its switch says, and all of it where it has none.
-fn level_of(chat: Option<&Entity<ChatView>>, cx: &gpui_kit::App) -> HandoffMode {
-    chat.map_or(HandoffMode::Full, |chat| chat.read(cx).handoff_choice(cx).0)
+/// The level that a chat carries when it is handed off: what its switch says, `default` where nothing was chosen on it, and all of it where it has none.
+fn level_of(chat: Option<&Entity<ChatView>>, default: HandoffMode, cx: &gpui_kit::App) -> HandoffMode {
+    chat.map_or(HandoffMode::Full, |chat| chat.read(cx).handoff_choice_with(default, cx).0)
 }
 
 /// A quiet heading of a part of the door: a few words in the faintest ink.
@@ -59,9 +62,11 @@ fn target_row(ix: usize, label: &str, theme: Theme) -> AnyElement {
         None => widgets::Face::Initials(rail::monogram(label)),
     };
     let name = probe::slug(label, || "agent".to_string());
+    // The width is SAID (build126, t4): a row of the menu is as wide as what is in it, so `w_full` followed a name that was longer than the door and
+    // the row, with its name uncut, ran out of the door at 553 points (the same as the note under the switch, which says its own width).
     probe::named(
         div()
-            .w_full()
+            .w(px(INNER))
             .h(px(controls::MENU_ROW))
             .flex()
             .items_center()
@@ -104,7 +109,7 @@ pub(super) fn door_menu(
     window: &mut Window,
     cx: &mut gpui_kit::App,
 ) -> Entity<PopupMenu> {
-    let Spec { targets, chat, local, theme } = spec;
+    let Spec { targets, chat, local, default, theme } = spec;
     PopupMenu::build(window, cx, move |mut menu, _, _| {
         // Fixed, so that a note that is long wraps and does not widen the door.
         menu = menu.min_w(px(WIDTH)).max_w(px(WIDTH));
@@ -128,11 +133,11 @@ pub(super) fn door_menu(
                 }
             };
             menu = menu.item(
-                PopupMenuItem::element(move |_, cx| level_row(level_of(Some(&chat), cx), choose.clone(), theme)).disabled(true),
+                PopupMenuItem::element(move |_, cx| level_row(level_of(Some(&chat), default, cx), choose.clone(), theme)).disabled(true),
             );
         }
         let chat = chat.clone();
-        menu.item(PopupMenuItem::element(move |_, cx| note_row(door_note(level_of(chat.as_ref(), cx), local), theme)).disabled(true))
+        menu.item(PopupMenuItem::element(move |_, cx| note_row(door_note(level_of(chat.as_ref(), default, cx), local), theme)).disabled(true))
     })
 }
 
@@ -258,8 +263,9 @@ impl Workspace {
                 return;
             }
             // The changes a level carries are read before the door is shown, so that they are there when it is chosen.
+            let default = self.switch_default();
             if let Some(chat) = &chat {
-                chat.update(cx, |chat, cx| chat.prepare_handoff(cx));
+                chat.update(cx, |chat, cx| chat.prepare_handoff_with(default, cx));
             }
             let this = cx.entity().downgrade();
             let pick = {
@@ -271,7 +277,7 @@ impl Workspace {
             let changed = move |cx: &mut gpui_kit::App| {
                 this.update(cx, |_, cx| cx.notify()).ok();
             };
-            let spec = Spec { targets, chat, local: self.machine.is_none(), theme: self.theme };
+            let spec = Spec { targets, chat, local: self.machine.is_none(), default, theme: self.theme };
             door_menu(spec, pick, changed, window, cx)
         };
         let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_pane_menu(window, cx));
@@ -310,16 +316,15 @@ impl Workspace {
             Door::Pane(id) => (format!("pane {id}"), self.door_product(*id, cx), self.panes.get(id).and_then(|pane| pane.chat.clone())),
             Door::Row(past) => (format!("session {}", past.id), Some(past.product), None),
             Door::Agents(id) => {
-                let chat = self.panes.get(id).and_then(|pane| pane.chat.clone());
                 return match self.agent_list_for(*id, cx) {
-                    Some(list) => format!("agent list: open (pane {id}): {}\n", crate::chat_ui::agent_list::describe(&list, chat.as_ref().map(|chat| level_of(Some(chat), cx)))),
+                    Some(list) => format!("agent list: open (pane {id}): {}\n", crate::chat_ui::agent_list::describe(&list)),
                     None => format!("agent list: open (pane {id}): none\n"),
                 };
             }
         };
         let names: Vec<String> = self.hand_off_targets(from).into_iter().map(|target| target.label).collect();
         let level = match &chat {
-            Some(chat) => format!("goes along: {}", level_of(Some(chat), cx).word()),
+            Some(chat) => format!("goes along: {}", level_of(Some(chat), self.switch_default(), cx).word()),
             None => "goes along: Everything (no switch)".to_string(),
         };
         format!("hand-off door: open ({whose}): {}; {level}\n", names.join(", "))
@@ -330,7 +335,8 @@ impl Workspace {
 mod tests {
     use super::*;
     use crate::wire::pane_info_for_test;
-    use super::super::popover_kit::{click, drawn, theme, window};
+    use super::super::popover_kit::{click, drawn, spots, theme, window};
+    use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::TestAppContext;
     use std::cell::RefCell;
 
@@ -388,7 +394,7 @@ mod tests {
         let (_guard, handle, view) = window(cx, |window, cx| {
             let targets = vec![target("Codex", Product::Codex), target("Claude Code", Product::Claude)];
             let rows = picked.clone();
-            let popup = door_menu(Spec { targets, chat: None, local: true, theme: theme() }, move |to, _, _| rows.borrow_mut().push(to), |_| {}, window, cx);
+            let popup = door_menu(Spec { targets, chat: None, local: true, default: HandoffMode::Full, theme: theme() }, move |to, _, _| rows.borrow_mut().push(to), |_| {}, window, cx);
             Hung::new(popup, None, cx)
         });
         // The head, one row for each agent (and none for the one the session is with: it was not given), and no switch where there is no
@@ -406,7 +412,7 @@ mod tests {
             let chat = a_chat(window, cx);
             let targets = vec![target("Codex", Product::Codex)];
             let rows = picked.clone();
-            let spec = Spec { targets, chat: Some(chat.clone()), local: true, theme: theme() };
+            let spec = Spec { targets, chat: Some(chat.clone()), local: true, default: HandoffMode::Full, theme: theme() };
             let popup = door_menu(spec, move |to, _, _| rows.borrow_mut().push(to), |_| {}, window, cx);
             Hung::new(popup, Some(chat), cx)
         });
@@ -428,5 +434,36 @@ mod tests {
         assert_eq!(let_go(cx), 0);
         click(cx, handle, "handoff-door", "handoff-door-to-codex");
         assert_eq!((picked.borrow().clone(), let_go(cx)), (vec![Product::Codex], 1), "a row is the choice, and it ends the door");
+    }
+
+    #[gpui_kit::test]
+    fn the_door_and_what_stands_in_it_fit_the_door_at_three_widths_of_the_window(cx: &mut TestAppContext) {
+        let (_guard, handle, _view) = window(cx, |window, cx| {
+            let chat = a_chat(window, cx);
+            // A name that is longer than a row has room for ends in an ellipsis and does not make the door wider.
+            let long = "An agent whose name is much longer than a row of the door has room for";
+            let targets = vec![target("Codex", Product::Codex), target(long, Product::Claude)];
+            let spec = Spec { targets, chat: Some(chat.clone()), local: false, default: HandoffMode::SummaryAndDiff, theme: theme() };
+            Hung::new(door_menu(spec, |_, _, _| {}, |_| {}, window, cx), Some(chat), cx)
+        });
+        for width in [300.0_f32, 410.0, 700.0] {
+            cx.update_window(handle, |_, window, cx| {
+                window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(700.0)));
+                window.render_frame(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            let seen = spots(cx, handle, "");
+            let door = seen.get("pane-menu").copied().unwrap_or_else(|| panic!("the door is drawn at {width}: {:?}", seen.keys().collect::<Vec<_>>()));
+            // The menu keeps 4 points of its own on each side of its rows.
+            let inner = door[2] - 8.0;
+            let mut looked_at = 0;
+            for (name, child) in seen.iter().filter(|(name, _)| name.starts_with("handoff-door")) {
+                looked_at += 1;
+                assert!(child[2] <= inner + 0.5, "{name} is {} wide at {width}: wider than the inside of the door, {inner}", child[2]);
+                assert!(child[0] >= door[0] - 0.5 && child[0] + child[2] <= door[0] + door[2] + 0.5, "{name} stands out of the door at {width}: {child:?} in {door:?}");
+            }
+            assert!(looked_at >= 6, "the head, the rows, the switch and its segments were looked at at {width}: {looked_at}");
+        }
     }
 }

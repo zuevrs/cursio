@@ -1,26 +1,30 @@
-//! The list of agents that a Thread can be with, in the shape of the library's menu: one row for each agent of the catalogue that speaks
-//! to a Thread (`catalogue::Kind::Acp`), its mark and its name over a quiet second line that says how ready it is, the agent that is in use
-//! ticked, the ones that are not here last with the line that installs them (text to copy: nothing is run). It is ONE list with three ways
-//! in (`build77_thread_first`, the owner's "выбрал, какого агента ... просто переключил агента и продолжил с ним работать"): the row `Agent`
-//! at the top of the first menu of the model's chip, the name of the agent in the head of the pane, and the row over the field of an empty
-//! Thread. What the window knows (`catalogue::standing`, what the agents told of their plans) is told to the list as data
-//! (`AgentList`); what a choice does is the window's (`ChatEvent::PickAgent`, `Workspace::pick_agent`).
+//! The list of agents that a Thread can be with, in the shape of the library's menu. It shows the agents that are HERE: one row for each agent that can be
+//! started, its mark and its name at the left and ONE quiet word at the right that says where it stands (`Ready`, `Sign in`; the command that starts it and
+//! the rest of what is known of it are under the pointer, in the row's tip), the agent that is in use ticked. The agents that are not installed are not rows:
+//! they stand behind ONE folded row, `More agents (N)`, which opens in the list on a press, each with the line that installs it (a press copies it; nothing
+//! is run). It is ONE list with three ways in (`build77_thread_first`, the owner's "выбрал, какого агента ... просто переключил агента и продолжил с ним
+//! работать"): the row `Agent` at the top of the first menu of the model's chip, the name of the agent in the head of the pane, and the row over the field
+//! of an empty Thread. What the window knows (`catalogue::standing`, what the agents told of their plans) is told to the list as data (`AgentList`); what a
+//! choice does is the window's (`ChatEvent::PickAgent`, `Workspace::pick_agent`).
 //!
-//! In a Thread that has said something the list also has what goes along (`HandoffMode`: Everything, Summary, Plan, the switch and the
-//! note that were the hand-off door's), and a line at its foot that says that holding ⌥ for the click continues the work in a new tab, as
-//! a hand-off always did.
+//! In a Thread that has said something a choice goes on with the whole Thread by default, and the list says so in ONE quiet line at its foot, with what
+//! holding ⌥ does (a new tab, as a hand-off always did). How much goes along is chosen at the hand-off door and in Settings (`switch_carries`), not in this
+//! list: its three-part switch and its note were a block of the list that said what the door says.
 
 use super::*;
-use crate::handoff::{HandoffMode, door_note};
+use crate::handoff::HandoffMode;
+use std::cell::Cell;
 use std::rc::Rc;
 
 /// How wide the list is.
 pub(crate) const WIDTH: f32 = 264.0;
 /// How wide what is in a row of it is: the menu pads its rows by 4 pt and a row pads what is in it by 8 pt, each side, and the menu keeps a column of 18 pt
-/// on the left, for the tick of the agent in use, in front of every row (the switch of what goes along stood 3 points past the panel's edge without it).
+/// on the left, for the tick of the agent in use, in front of every row (the foot stood 3 points past the panel's edge without it).
 const INNER: f32 = WIDTH - 24.0 - 18.0;
-/// How tall a row of an agent is: its name and its second line.
-const ROW: f32 = 40.0;
+/// How tall a row of an agent that is here is: one line, as the rows of the model's menu are.
+const ROW: f32 = MENU_ROW;
+/// How tall a row of an agent that is not here is: its name over the line that installs it.
+const ROW_MORE: f32 = 40.0;
 
 /// What a choice of the row `Terminal` is told as (`PickAgent`): not the id of an agent, and no agent of the catalogue has it.
 pub(crate) const TERMINAL: &str = "terminal";
@@ -28,6 +32,8 @@ pub(crate) const TERMINAL: &str = "terminal";
 const TERMINAL_KEYS: &str = "\u{2325}\u{2318}T";
 /// The second line of the row `Terminal`.
 pub(crate) const TERMINAL_NOTE: &str = "a plain shell, no agent";
+/// What the list says where no agent is here at all: the ones that could be installed stand below it.
+pub(crate) const NONE_HERE: &str = "No agent is installed yet. Press one to copy the line that installs it.";
 
 /// An agent of the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,26 +41,46 @@ pub(crate) struct AgentRow {
     /// What the catalogue and the config know it by (`claude-code`).
     pub id: String,
     pub name: String,
-    /// The quiet second line: how ready it is (and that it is the default), how much of its plan is left where it has told, and the
-    /// command that starts it; for an agent that is not here, that it is not and the line that installs it.
-    pub detail: String,
+    /// The one quiet word at the right of the row: where the agent stands (`Ready`, `Sign in`, `Found`, `Failed`). Empty for the agent in use that no card of
+    /// the catalogue is, and for an agent that is not here (its row says that it is not, and what installs it).
+    pub word: String,
+    /// The line that starts the agent: the first line of the row's tip. Nothing is run by it. Empty for an agent that is not here.
+    pub command: String,
+    /// What the tip says under the command, where there is something: that the agent is the default, how much of its plan it has told it has left, why its
+    /// check failed. Empty where there is nothing.
+    pub note: String,
     /// The Thread is with it now.
     pub in_use: bool,
-    /// The line that installs it where it is not here: text to copy, never run. None for an agent that is here.
+    /// The line that installs it where it is not here: text to copy, never run. None for an agent that is here, and for one that is not here and has
+    /// no line that Cursio knows.
     pub install: Option<String>,
+}
+
+impl AgentRow {
+    /// The second line of a row of an agent that is not here: that it is not, and what installs it where Cursio knows a line.
+    pub(crate) fn not_here_line(&self) -> String {
+        match &self.install {
+            Some(line) => format!("not installed \u{b7} {line}"),
+            None => "not installed".to_string(),
+        }
+    }
 }
 
 /// What the list shows, as the window knows it where the list is opened.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct AgentList {
+    /// The agents that are here, in the order of use: the one in use, the default, the one used last in the folder, then the ones that are ready, those that
+    /// wait for a sign-in and those that are only found. An agent in use that is not in the catalogue stands first.
     pub rows: Vec<AgentRow>,
+    /// The agents that are not here, behind the row `More agents (N)`.
+    pub more: Vec<AgentRow>,
     /// The name of the agent the Thread is with now, for the row `Agent` of the menu (it is not always one of the rows: an agent that is not in the
     /// catalogue's picking order is still the one in use).
     pub current: String,
-    /// Something was said in the Thread: a choice continues it, and the list has what goes along under the rows.
+    /// Something was said in the Thread: a choice continues it, and the list has a line at its foot that says what goes along.
     pub carries: bool,
-    /// The Thread is on this computer (what a brief is read from is read here).
-    pub local: bool,
+    /// What a choice carries when something was said in the Thread (`HandoffMode`, as the Thread has it: Everything unless the door or Settings said more).
+    pub level: HandoffMode,
     /// The Thread has said nothing, so the list begins with the row `Terminal`: this tab becomes a plain shell, in the same pane and folder, for a
     /// person who opened a Thread and wants a shell. A Thread that has said something has no such row (its head has the `>_` that shows the
     /// agent's own screen).
@@ -63,8 +89,6 @@ pub(crate) struct AgentList {
 
 /// What a choice of a row does: which agent, and whether ⌥ was held for the click.
 pub(crate) type PickAgent = Rc<dyn Fn(&str, bool, &mut Window, &mut App)>;
-/// What is told when the switch of what goes along was used.
-pub(crate) type Changed = Rc<dyn Fn(&mut App)>;
 /// Where the window gets the list from, when the Thread asks for it. None where the Thread is not to be switched (it is on another computer, or it
 /// is a Manager's).
 pub(crate) type AgentsSource = Rc<dyn Fn(&App) -> Option<AgentList>>;
@@ -82,29 +106,80 @@ pub(crate) fn face_of(name: &str) -> widgets::Face {
     }
 }
 
-/// An agent of the list: its tile and its name over its quiet second line. An agent that is not here is in the dimmer ink.
+/// An agent that is here: its tile and its name, and at the right the one word that says where it stands. The pointer resting on the row says the command
+/// that starts it, and under it what else is known (`AgentRow::note`).
 fn agent_row(ix: usize, row: &AgentRow, theme: Theme) -> AnyElement {
-    let here = row.install.is_none();
     let slug = crate::probe::slug(&row.name, || "agent".to_string());
-    let words = div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .child(div().truncate().text_size(px(12.5)).text_color(if here { theme.text } else { theme.text_dim }).child(SharedString::from(row.name.clone())))
-        .child(div().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(row.detail.clone())));
+    let word = (!row.word.is_empty()).then(|| div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(row.word.clone())));
+    let tip = (!row.command.is_empty()).then(|| {
+        let note = (!row.note.is_empty()).then(|| SharedString::from(row.note.clone()));
+        widgets::tip_rows_of(vec![(SharedString::from(row.command.clone()), None)], note, theme)
+    });
     named(
         div()
-            // As wide as what is in a row may be and no wider: a second line that is longer (the whole line that installs an agent) ends in an
-            // ellipsis, and does not make the row wider than its card.
+            .id(("agent-list-row", ix))
+            // As wide as what is in a row may be and no wider: a name that is longer ends in an ellipsis, and does not make the row wider than its card.
             .w(px(INNER))
             .h(px(ROW))
             .flex()
             .items_center()
             .gap(px(design::SM))
             .child(crate::mark::tile(20.0, crate::mark::auto_rgb(&row.name), face_of(&row.name), None, theme, ("agent-list-mark", ix)))
+            .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(row.name.clone())))
+            .children(word)
+            .when_some(tip, |this, tip| this.tooltip(tip)),
+        move || format!("agent-list-{slug}"),
+    )
+    .into_any_element()
+}
+
+/// An agent that is not here, in the fold: its tile and its name in the dimmer ink over the line that installs it. A press copies the line.
+fn not_here_row(ix: usize, row: &AgentRow, theme: Theme) -> AnyElement {
+    let slug = crate::probe::slug(&row.name, || "agent".to_string());
+    let words = div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .child(div().truncate().text_size(px(12.5)).text_color(theme.text_dim).child(SharedString::from(row.name.clone())))
+        .child(div().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(row.not_here_line())));
+    named(
+        div()
+            .w(px(INNER))
+            .h(px(ROW_MORE))
+            .flex()
+            .items_center()
+            .gap(px(design::SM))
+            .child(crate::mark::tile(20.0, crate::mark::auto_rgb(&row.name), face_of(&row.name), None, theme, ("agent-list-mark", 1000 + ix)))
             .child(words),
         move || format!("agent-list-{slug}"),
+    )
+    .into_any_element()
+}
+
+/// The folded row `More agents (N)`: a chevron that says which way it goes, in the column of the marks. It is a row that is not to be chosen (the menu
+/// would put the list away at a choice); its own press opens and shuts the fold. It is named for a script (`chat-agent-more`).
+fn more_row(count: usize, open: bool, toggle: impl Fn(&mut Window, &mut App) + 'static, theme: Theme) -> AnyElement {
+    let words = format!("More agents ({count})");
+    named(
+        div()
+            .id("chat-agent-more")
+            .w(px(INNER))
+            .h(px(ROW))
+            .flex()
+            .items_center()
+            .gap(px(design::SM))
+            .rounded(px(design::R_SMALL))
+            .cursor_pointer()
+            .text_size(px(12.5))
+            .text_color(theme.text_dim)
+            .hover(move |this| this.bg(design::hover(&theme, Tone::Floating)))
+            .role(gpui_kit::Role::Button)
+            .aria_label(SharedString::from(words.clone()))
+            .on_click(move |_, window, cx| toggle(window, cx))
+            .child(div().flex_none().w(px(20.0)).flex().justify_center().child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, crate::controls::ICON_SMALL, theme.text_dim)))
+            .child(div().flex_1().min_w_0().truncate().child(SharedString::from(words))),
+        || "chat-agent-more".to_string(),
     )
     .into_any_element()
 }
@@ -123,7 +198,7 @@ fn terminal_row(theme: Theme) -> AnyElement {
     named(
         div()
             .w(px(INNER))
-            .h(px(ROW))
+            .h(px(ROW_MORE))
             .flex()
             .items_center()
             .gap(px(design::SM))
@@ -135,92 +210,111 @@ fn terminal_row(theme: Theme) -> AnyElement {
     .into_any_element()
 }
 
-/// The three levels as one switch: the one that is chosen is a raised pill in the track. A click on one is `choose`. The names of its parts
-/// are the hand-off door's (`handoff-door-mode-full`), so the scripts that knew the switch know it here.
-fn level_row(mode: HandoffMode, choose: impl Fn(HandoffMode, &mut Window, &mut App) + Clone + 'static, theme: Theme) -> Div {
-    let mut track = crate::controls::segmented(theme).w(px(INNER));
-    for (ix, level) in HandoffMode::ALL.into_iter().enumerate() {
-        let choose = choose.clone();
-        let segment = crate::controls::segment(("handoff-door-mode", ix), level.word(), level == mode, theme)
-            .flex_1()
-            .justify_center()
-            .on_click(move |_, window, cx| choose(level, window, cx));
-        track = track.child(named(segment, move || format!("handoff-door-mode-{}", level.key())));
+/// The words of the foot of the list of a Thread that has said something: what a choice carries, and what holding ⌥ does. Two short sentences that the
+/// list says in a line or two of its own width.
+pub(crate) fn foot_words(level: HandoffMode) -> String {
+    let carries = match level {
+        HandoffMode::Full => "Carries this Thread.",
+        HandoffMode::SummaryAndDiff => "Carries a summary and the changes.",
+        HandoffMode::PlanOnly => "Carries the plan and the to-dos.",
+    };
+    format!("{carries} Hold \u{2325} for a new tab.")
+}
+
+/// What the list is made of and what a press on its fold does: kept in one place, so that the fold can make the items again on the menu that is open.
+struct Fill {
+    list: AgentList,
+    pick: PickAgent,
+    theme: Theme,
+    /// The menu that the items are in: the fold makes them again on it (`PopupMenu::rebuild`).
+    menu: WeakEntity<PopupMenu>,
+    /// Whether the fold is open. A list that has no agent here has it open, and nothing to fold.
+    open: Cell<bool>,
+}
+
+impl Fill {
+    /// The items of the list on `menu`: the head, the row `Terminal` for an empty Thread, the agents that are here, the fold and what is in it, the foot.
+    fn items(self: &Rc<Self>, mut menu: PopupMenu) -> PopupMenu {
+        let (list, theme) = (&self.list, self.theme);
+        // `agent-list` is the head of the list: the scripts know it by it.
+        menu = menu.item(PopupMenuItem::element(move |_, _| named(heading("Agent", theme), || "agent-list".to_string())).disabled(true));
+        // A Thread that has said nothing can be a shell instead: the row comes first, so that the first thing a key lights is what a person who wanted a
+        // Terminal came for, and the agents follow as they always did.
+        if list.terminal {
+            let pick = self.pick.clone();
+            menu = menu.item(PopupMenuItem::element(move |_, _| terminal_row(theme)).on_click(move |_, window, cx| pick(TERMINAL, window.modifiers().alt, window, cx)));
+        }
+        for (ix, row) in list.rows.iter().enumerate() {
+            let (id, shown, pick) = (row.id.clone(), row.clone(), self.pick.clone());
+            menu = menu.item(
+                PopupMenuItem::element(move |_, _| agent_row(ix, &shown, theme))
+                    .checked(row.in_use)
+                    .on_click(move |_, window, cx| pick(&id, window.modifiers().alt, window, cx)),
+            );
+        }
+        if list.rows.is_empty() && !list.more.is_empty() {
+            menu = menu.item(
+                PopupMenuItem::element(move |_, _| {
+                    named(div().w(px(INNER)).pb(px(design::XS)).text_size(px(11.5)).line_height(relative(1.4)).text_color(theme.text_dim).child(NONE_HERE), || "agent-list-none".to_string())
+                })
+                .disabled(true),
+            );
+        }
+        // The agents that are not here: behind one row where some are, and with nothing to fold where none is.
+        let open = self.open.get() || list.rows.is_empty();
+        if !list.more.is_empty() && !list.rows.is_empty() {
+            let (this, count) = (self.clone(), list.more.len());
+            let toggle = move |window: &mut Window, cx: &mut App| {
+                this.open.set(!this.open.get());
+                let again = this.clone();
+                this.menu.update(cx, |menu, cx| menu.rebuild(window, cx, move |menu, _, _| again.items(menu))).ok();
+            };
+            menu = menu.item(PopupMenuItem::element(move |_, _| more_row(count, open, toggle.clone(), theme)).disabled(true));
+        }
+        if open {
+            for (ix, row) in list.more.iter().enumerate() {
+                let (id, shown, pick) = (row.id.clone(), row.clone(), self.pick.clone());
+                menu = menu.item(PopupMenuItem::element(move |_, _| not_here_row(ix, &shown, theme)).on_click(move |_, window, cx| pick(&id, window.modifiers().alt, window, cx)));
+            }
+        }
+        if list.carries {
+            menu = menu.separator();
+            let words = foot_words(list.level);
+            menu = menu.item(
+                PopupMenuItem::element(move |_, _| {
+                    named(
+                        div().w(px(INNER)).pb(px(design::XS)).text_size(px(11.5)).line_height(relative(1.4)).text_color(theme.text_dim).child(SharedString::from(words.clone())),
+                        || "agent-list-foot".to_string(),
+                    )
+                })
+                .disabled(true),
+            );
+        }
+        menu
     }
-    track
 }
 
-/// What the chosen level carries, in a few quiet lines under the switch.
-fn note_row(words: String, theme: Theme) -> Div {
-    div().w(px(INNER)).pb(px(design::XS)).text_size(px(11.5)).line_height(relative(1.4)).text_color(theme.text_dim).child(SharedString::from(words))
-}
-
-/// The one quiet line at the foot of the list of a Thread that has said something: what ⌥ does.
-const FOOT: &str = "Hold \u{2325} to continue in a new tab instead";
-
-/// The level that a Thread carries when it is continued with another agent: what its switch says, and all of it where it has none.
-fn level_of(chat: Option<&Entity<ChatView>>, cx: &App) -> HandoffMode {
-    chat.map_or(HandoffMode::Full, |chat| chat.read(cx).handoff_choice(cx).0)
-}
-
-/// The list as the items of a menu of the library. `chat` is the Thread whose switch of what goes along is shown (none: not shown). A row is
-/// a choice: `pick` is told which agent and whether ⌥ was held (`Window::modifiers`: the library gives a row's handler no click to read it
-/// from). The captions, the switch, the note and the foot are rows that are not to be chosen, which is what keeps a click on the switch from
-/// putting the list away.
-pub(crate) fn fill_menu(mut menu: PopupMenu, list: &AgentList, chat: Option<Entity<ChatView>>, pick: PickAgent, changed: Changed, theme: Theme) -> PopupMenu {
+/// The list as the items of a menu of the library. A row is a choice: `pick` is told which agent and whether ⌥ was held (`Window::modifiers`: the library
+/// gives a row's handler no click to read it from). The head, the fold, the words of a list with no agent in it and the foot are rows that are not to be
+/// chosen, which is what keeps a press on the fold from putting the list away. `this` is the menu that is being filled, which the fold fills again
+/// when it opens or shuts.
+pub(crate) fn fill_menu(menu: PopupMenu, list: &AgentList, pick: PickAgent, this: WeakEntity<PopupMenu>, theme: Theme) -> PopupMenu {
     // Fixed, so that a long line wraps and does not widen the list; and it scrolls where the window cannot hold it (the catalogue is thirty agents and
     // more: the library's own height is half of the window, 450 points at most).
-    menu = menu.min_w(px(WIDTH)).max_w(px(WIDTH)).scrollable(true);
-    // `agent-list` is the head of the list: the scripts know it by it.
-    menu = menu.item(PopupMenuItem::element(move |_, _| named(heading("Agent", theme), || "agent-list".to_string())).disabled(true));
-    // A Thread that has said nothing can be a shell instead: the row comes first, so that the first thing a key lights is what a person who wanted a
-    // Terminal came for, and the agents follow as they always did.
-    if list.terminal {
-        let pick = pick.clone();
-        menu = menu.item(PopupMenuItem::element(move |_, _| terminal_row(theme)).on_click(move |_, window, cx| pick(TERMINAL, window.modifiers().alt, window, cx)));
-    }
-    for (ix, row) in list.rows.iter().enumerate() {
-        let (id, shown, pick) = (row.id.clone(), row.clone(), pick.clone());
-        menu = menu.item(
-            PopupMenuItem::element(move |_, _| agent_row(ix, &shown, theme))
-                .checked(row.in_use)
-                .on_click(move |_, window, cx| pick(&id, window.modifiers().alt, window, cx)),
-        );
-    }
-    if list.carries {
-        menu = menu.separator();
-        menu = menu.item(PopupMenuItem::element(move |_, _| heading("What goes along", theme)).disabled(true));
-        if let Some(chat) = chat.clone() {
-            let choose = {
-                let chat = chat.clone();
-                move |level: HandoffMode, _: &mut Window, cx: &mut App| {
-                    chat.update(cx, |chat, cx| chat.set_handoff_mode(level, cx));
-                    changed(cx);
-                }
-            };
-            menu = menu.item(PopupMenuItem::element(move |_, cx| level_row(level_of(Some(&chat), cx), choose.clone(), theme)).disabled(true));
-        }
-        let (chat, local) = (chat.clone(), list.local);
-        menu = menu.item(PopupMenuItem::element(move |_, cx| note_row(door_note(level_of(chat.as_ref(), cx), local), theme)).disabled(true));
-        menu = menu.item(
-            PopupMenuItem::element(move |_, _| {
-                named(div().w(px(INNER)).pb(px(design::XS)).text_size(px(11.0)).text_color(theme.text_faint).child(FOOT), || "agent-list-foot".to_string())
-            })
-            .disabled(true),
-        );
-    }
-    menu
+    let menu = menu.min_w(px(WIDTH)).max_w(px(WIDTH)).scrollable(true);
+    let fill = Rc::new(Fill { list: list.clone(), pick, theme, menu: this, open: Cell::new(false) });
+    fill.items(menu)
 }
 
-/// What a script is told of the list (`describe`): the agents in order, each with its second line in brackets and the one in use marked, and for a
-/// Thread that has said something the level that its switch is on. The rows are told apart by `; ` (a second line has commas of its own).
-pub(crate) fn describe(list: &AgentList, level: Option<HandoffMode>) -> String {
+/// What a script is told of the list (`describe`): the agents that are here in order, each with its word in brackets and the one in use marked, then the
+/// ones that are not here with the line that installs them, and for a Thread that has said something what a choice carries. The rows are told apart by
+/// `; ` (a line has commas of its own).
+pub(crate) fn describe(list: &AgentList) -> String {
     let shell = list.terminal.then(|| format!("Terminal [{TERMINAL_NOTE}]"));
-    let rows: Vec<String> = shell.into_iter().chain(list.rows.iter().map(|row| format!("{}{} [{}]", row.name, if row.in_use { " (in use)" } else { "" }, row.detail))).collect();
-    let goes = match (list.carries, level) {
-        (true, Some(level)) => format!("; goes along: {}", level.word()),
-        (true, None) => "; goes along: Everything (no switch)".to_string(),
-        (false, _) => String::new(),
-    };
-    format!("{}{goes}", rows.join("; "))
+    let here = list.rows.iter().map(|row| format!("{}{} [{}]", row.name, if row.in_use { " (in use)" } else { "" }, row.word));
+    let rows: Vec<String> = shell.into_iter().chain(here).collect();
+    let not_here: Vec<String> = list.more.iter().map(|row| format!("{} [{}]", row.name, row.not_here_line())).collect();
+    let more = if not_here.is_empty() { String::new() } else { format!("; More agents ({}): {}", not_here.len(), not_here.join("; ")) };
+    let goes = if list.carries { format!("; goes along: {}", list.level.word()) } else { String::new() };
+    format!("{}{more}{goes}", rows.join("; "))
 }

@@ -2332,7 +2332,7 @@ impl SettingsView {
         let tabs = options.into_iter().enumerate().map(|(ix, (label, _))| {
             let slug = probe::slug(&label, || ix.to_string());
             let name = move || format!("{id}-{slug}");
-            if id == "font" || id == "settings-thread-sleep" || id == "settings-thread-calls" {
+            if id == "font" || id == "settings-thread-sleep" || id == "settings-thread-calls" || id == "settings-switch-carries" {
                 Tab::new().label(label).child(named(div().absolute().top(px(-3.0)).left_0().w_full().h(px(controls::HIT)), name))
             } else {
                 named(Tab::new().label(label), name)
@@ -3886,6 +3886,7 @@ impl SettingsView {
                     (catalogue_page::more::NEW_PAGE, catalogue_page::more::NEW_PAGE_ABOUT.to_string(), catalogue_page::more::NEW_PAGE_WORDS, more),
                     (catalogue_page::more::RETRY_TURNS, catalogue_page::more::RETRY_TURNS_ABOUT.to_string(), catalogue_page::more::RETRY_TURNS_WORDS, more),
                     (catalogue_page::more::LET_SLEEP, catalogue_page::more::LET_SLEEP_ABOUT.to_string(), catalogue_page::more::LET_SLEEP_WORDS, more),
+                    (catalogue_page::more::SWITCH_CARRIES, catalogue_page::more::SWITCH_CARRIES_ABOUT.to_string(), catalogue_page::more::SWITCH_CARRIES_WORDS, more),
                     (catalogue_page::more::RESUME_AGENTS, catalogue_page::more::RESUME_AGENTS_ABOUT.to_string(), catalogue_page::more::RESUME_AGENTS_WORDS, more),
                     (catalogue_page::more::ADD_AGENT, String::new(), catalogue_page::more::ADD_AGENT_WORDS, more),
                     (catalogue_page::more::PROGRAMS, String::new(), catalogue_page::more::PROGRAMS_WORDS, more),

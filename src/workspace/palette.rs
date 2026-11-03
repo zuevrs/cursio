@@ -837,7 +837,7 @@ fn thread_row(entry: &catalogue::Entry, state: &catalogue::State, default: bool,
     let agent = Agent { name: entry.name.clone(), command: entry.start_line(), twin: None, listed: false };
     let mut row = Entry::agent(&agent);
     let left = said.and_then(crate::limits::left_words);
-    row.detail = Some(thread_row_detail(state.word(), default, left.as_deref(), &catalogue::shown_line(&entry.command)));
+    row.detail = Some(thread_row_detail(state.word(), default, left.as_deref()));
     // words-allow: Search words of an agent's row with its names filled in: the old words (chat, conversation, acp) are there so that a person who types them finds the row; they are never shown
     row.keywords = format!("thread chat new agent conversation acp {} {}", entry.id, state.word());
     let tip = said
@@ -846,14 +846,14 @@ fn thread_row(entry: &catalogue::Entry, state: &catalogue::State, default: bool,
     (row, tip)
 }
 
-/// The second line of that row: how ready the agent is (and that it is the default), how much of its plan is left when it has told, and the
-/// command that starts it. The number stands before the command and not after it: where the card is narrow the palette cuts a line at its
-/// end, and the command of an agent that runs through `npx` is long enough to leave no room for what comes after it.
-pub(super) fn thread_row_detail(state: &str, default: bool, left: Option<&str>, command: &str) -> String {
+/// The second line of that row: how ready the agent is (and that it is the default), and how much of its plan is left when it has told. The command that
+/// starts it is not in it (build126, the owner's "хрен пойми какие блоки непонятные": the program's name and flags are not what a person picks an agent by;
+/// the row still has them for the choice, and the page of agents in Settings shows them), so the line is short enough to stand whole in a narrow card.
+pub(super) fn thread_row_detail(state: &str, default: bool, left: Option<&str>) -> String {
     let ready = format!("{state}{}", if default { ", the default" } else { "" });
     match left {
-        Some(left) => format!("{ready} \u{b7} {left} \u{b7} {command}"),
-        None => format!("{ready} \u{b7} {command}"),
+        Some(left) => format!("{ready} \u{b7} {left}"),
+        None => ready,
     }
 }
 
@@ -895,12 +895,12 @@ mod tests {
     }
 
     #[test]
-    fn the_row_of_an_agent_that_has_told_says_how_much_is_left_before_its_command_and_has_a_tip() {
+    fn the_row_of_an_agent_that_has_told_says_how_much_is_left_and_has_a_tip() {
         let claude = known("Claude Code");
-        let shown = catalogue::shown_line(&claude.command);
         // The week has 55 left and the 5 hours 60: the smaller is the one that is said.
         let (row, tip) = thread_row(&claude, &State::Ready, true, Some(&told(40, 45, None)));
-        assert_eq!(row.detail, Some(format!("ready, the default \u{b7} 55% left \u{b7} {shown}")));
+        // MENDED to the new fact (build126): the second line no longer ends in the command that starts the agent.
+        assert_eq!(row.detail, Some("ready, the default \u{b7} 55% left".to_string()));
         let Choice::Agent(agent) = &row.choice else { panic!("a row of an agent") };
         let tip = tip.expect("an agent that has told has a tip");
         assert_eq!(tip.command, agent.command, "the tip is of this row");
@@ -908,16 +908,17 @@ mod tests {
         assert_eq!(tip.body, "5-hour: 60% left, resets in 31m (13:29). Weekly: 55% left, resets Tue 08:59");
         // A figure that was told a while ago says so, in the words that the card uses.
         let (old, _) = thread_row(&claude, &State::Found, false, Some(&told(40, 45, Some("as of 12m ago"))));
-        assert_eq!(old.detail, Some(format!("found \u{b7} 55% left, as of 12m ago \u{b7} {shown}")));
+        assert_eq!(old.detail, Some("found \u{b7} 55% left, as of 12m ago".to_string()));
     }
 
     #[test]
-    fn the_row_of_an_agent_that_has_not_told_is_what_it_was() {
+    fn the_row_of_an_agent_that_has_not_told_says_how_ready_it_is_and_no_command() {
         for (name, default) in [("Claude Code", true), ("Codex", false), ("OpenCode", false)] {
             let entry = known(name);
             let (row, tip) = thread_row(&entry, &State::Ready, default, None);
-            let was = format!("ready{} \u{b7} {}", if default { ", the default" } else { "" }, catalogue::shown_line(&entry.command));
-            assert_eq!(row.detail, Some(was), "{name}: no number where nothing was told");
+            // MENDED to the new fact (build126): it was `ready, the default \u{b7} <command>`.
+            let now = format!("ready{}", if default { ", the default" } else { "" });
+            assert_eq!(row.detail, Some(now), "{name}: no number where nothing was told, and no command");
             assert_eq!(tip, None, "{name}: and no tip");
             assert_eq!(row.title, name);
             assert_eq!(row.keywords, format!("thread chat new agent conversation acp {} ready", entry.id));
@@ -925,11 +926,12 @@ mod tests {
     }
 
     #[test]
-    fn the_second_line_has_the_state_the_number_and_the_command_in_that_order() {
-        assert_eq!(thread_row_detail("ready", false, None, "dsh --acp"), "ready \u{b7} dsh --acp");
-        assert_eq!(thread_row_detail("ready", true, None, "dsh --acp"), "ready, the default \u{b7} dsh --acp");
-        assert_eq!(thread_row_detail("found", false, Some("8% left"), "dsh --acp"), "found \u{b7} 8% left \u{b7} dsh --acp");
-        assert_eq!(thread_row_detail("needs sign-in", true, Some("55% left"), "x"), "needs sign-in, the default \u{b7} 55% left \u{b7} x");
+    fn the_second_line_has_the_state_and_the_number_in_that_order_and_never_the_command() {
+        // MENDED to the new fact (build126): the command that was the third part of the line is gone from it.
+        assert_eq!(thread_row_detail("ready", false, None), "ready");
+        assert_eq!(thread_row_detail("ready", true, None), "ready, the default");
+        assert_eq!(thread_row_detail("found", false, Some("8% left")), "found \u{b7} 8% left");
+        assert_eq!(thread_row_detail("needs sign-in", true, Some("55% left")), "needs sign-in, the default \u{b7} 55% left");
     }
 
     #[cfg(feature = "offscreen")]
