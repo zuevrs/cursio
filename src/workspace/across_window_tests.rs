@@ -16,14 +16,14 @@ use crate::handoff::{self, CONTINUED};
 use gpui_kit::TestAppContext;
 
 /// The pane that shows the first Thread.
-const PANE: PaneId = 94;
+pub(super) const PANE: PaneId = 94;
 
 /// The agents of the scene: the one the Thread is with, and two that are here.
 const AGENTS: [(&str, &str); 3] = [("Claude Code", "sh"), ("Codex", "sh"), ("omp", "sh")];
 
 /// A window with one tab whose pane is a Thread of Claude Code in the project folder of a made home. The person asked, the agent answered, the turn ended as
 /// `ended` says, and the agent named the session `title` (an OSC 2, which is what the agent's naming of its session becomes in the pane).
-fn after_a_turn(cx: &mut TestAppContext, name: &str, ended: How, title: &str) -> Scene {
+pub(super) fn after_a_turn(cx: &mut TestAppContext, name: &str, ended: How, title: &str) -> Scene {
     let home = TestHome::new(name);
     let project = home.project();
     let entries: Vec<AcpAgentConfig> = AGENTS.iter().map(|(agent, command)| own(agent, command)).collect();
@@ -62,7 +62,7 @@ fn after_a_turn(cx: &mut TestAppContext, name: &str, ended: How, title: &str) ->
 }
 
 /// A press on the row of an agent in the list of the model's menu: the Thread goes on in the same pane. The pane that it is in now.
-fn go_on_with(cx: &mut TestAppContext, scene: &Scene, agent: &str) -> PaneId {
+pub(super) fn go_on_with(cx: &mut TestAppContext, scene: &Scene, agent: &str) -> PaneId {
     let pane = thread_now(cx, scene).0;
     cx.update_window(scene.handle, |_, window, cx| scene.ws.update(cx, |ws, cx| ws.pick_agent(pane, agent, false, window, cx))).unwrap();
     // The brief is made away from the window and the pane is given the new agent when it is there.
@@ -71,7 +71,7 @@ fn go_on_with(cx: &mut TestAppContext, scene: &Scene, agent: &str) -> PaneId {
     thread_now(cx, scene).0
 }
 
-fn hear(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, events: &[Event]) {
+pub(super) fn hear(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, events: &[Event]) {
     cx.update(|cx| {
         let terminal = scene.ws.read(cx).panes[&pane].terminal.clone();
         terminal.update(cx, |terminal, cx| terminal.hears(events, cx));
@@ -80,7 +80,7 @@ fn hear(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, events: &[Event]) 
 }
 
 /// What a program that starts says first, and then that it is ready with this session.
-fn comes_up(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, who: &str, session: &str) {
+pub(super) fn comes_up(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, who: &str, session: &str) {
     let cwd = scene._home.project().to_string_lossy().into_owned();
     let events = [
         Event::Hello { who: who.into(), cwd: cwd.clone(), ready: false, session: None },
@@ -90,7 +90,7 @@ fn comes_up(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, who: &str, ses
 }
 
 /// The program of the pane sets its title, as an agent's naming of its session does.
-fn names_the_session(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, title: &str) {
+pub(super) fn names_the_session(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, title: &str) {
     cx.update(|cx| {
         let terminal = scene.ws.read(cx).panes[&pane].terminal.clone();
         terminal.update(cx, |terminal, cx| terminal.title_is(title, cx));
@@ -98,12 +98,12 @@ fn names_the_session(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, title
     settle(cx, scene.handle);
 }
 
-fn title_of(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Option<String> {
+pub(super) fn title_of(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Option<String> {
     cx.update(|cx| scene.ws.read(cx).panes[&pane].terminal.read(cx).title_now().map(str::to_string))
 }
 
 /// What waits in the pane's Thread to go in front of the person's next message, and whether the old way (the pointer said at once) was taken.
-fn pointer_state(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> (Option<String>, bool) {
+pub(super) fn pointer_state(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> (Option<String>, bool) {
     cx.update(|cx| {
         let terminal = scene.ws.read(cx).panes[&pane].terminal.read(cx);
         (terminal.pending_pointer().map(str::to_string), terminal.pointer_waits)
@@ -111,7 +111,7 @@ fn pointer_state(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> (Optio
 }
 
 /// The rows of the pane's Thread in a line each: what the person said, what an agent said, a footer, a note, and the card of a pointer.
-fn shape(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Vec<String> {
+pub(super) fn shape(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Vec<String> {
     cx.update(|cx| {
         let log = scene.ws.read(cx).panes[&pane].terminal.read(cx).chat().expect("a Thread");
         log.items
@@ -129,7 +129,7 @@ fn shape(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Vec<String> {
 }
 
 /// The agent that said each place from which a head is wanted, in order.
-fn voices(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Vec<(usize, String)> {
+pub(super) fn voices(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Vec<(usize, String)> {
     cx.update(|cx| {
         let log = scene.ws.read(cx).panes[&pane].terminal.read(cx).chat().expect("a Thread");
         log.voice_starts().into_iter().map(|at| (at, log.author_of(at).to_string())).collect()

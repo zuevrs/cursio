@@ -947,8 +947,13 @@ impl Workspace {
             .and_then(crate::sessions::Product::named)
             .zip(closed.session.as_deref())
             .and_then(|(product, session)| {
+                // A Thread that went on with another agent and was not spoken to since has no session of the new agent to go back to (it is written at the
+                // first message), but it has its rows and its pointer: it begins a session of its own and keeps them (`carry_on::WhatToDo::Fresh`).
+                let begins_anew = closed.chat
+                    && !super::carry_on::session_exists_on_disk(product, session)
+                    && super::carry_on::pointer_waits_in_kept_rows(session);
                 let command = if closed.chat {
-                    self.chat_command_for(product, closed.chat_command.as_deref(), Some(session))?
+                    self.chat_command_for(product, closed.chat_command.as_deref(), (!begins_anew).then_some(session))?
                 } else {
                     product.resume(session)?
                 };
