@@ -197,3 +197,24 @@ fn a_title_that_has_room_is_not_cut_for_the_x_the_tab_is_as_wide_as_the_title_an
         assert!(title[2] >= want - 0.5, "tab {ix}: the title is {} points wide where it wants {want}: it was cut to make room for the x", title[2]);
     }
 }
+
+#[gpui_kit::test]
+fn a_muted_tab_is_as_wide_as_its_title_its_bell_and_its_x_need(cx: &mut TestAppContext) {
+    // The crossed bell (`build129`, t3) stands in the row of the tab with its own room, as a pin does: it takes nothing from the title that has room.
+    let names = ["Claude Code", "zsh"];
+    let wanted: Vec<f32> = names.iter().map(|name| wanted_width(cx, name)).collect();
+    let (_guard, handle, view, _clock) = open_named(cx, &names);
+    cx.update(|cx| view.update(cx, |ws, cx| {
+        let first = ws.tabs[0].id;
+        ws.set_tab_muted(first, true, cx);
+    }));
+    let boxes = spots(cx, handle, "tab");
+    assert!(boxes.contains_key("tab-mute-0"), "the muted tab wears its bell; what is drawn: {:?}", boxes.keys().collect::<Vec<_>>());
+    assert!(!boxes.contains_key("tab-mute-1"), "the other tab has none");
+    for (ix, want) in wanted.iter().enumerate() {
+        let title = boxes[&format!("tabs-title-name-{ix}")];
+        assert!(title[2] >= want - 0.5, "tab {ix}: the title is {} points wide where it wants {want}: it was cut", title[2]);
+    }
+    let (bell, title) = (boxes["tab-mute-0"], boxes["tabs-title-name-0"]);
+    assert!(bell[0] + bell[2] <= title[0] + 0.5, "the bell stands before the title, not over it ({bell:?} against {title:?})");
+}
