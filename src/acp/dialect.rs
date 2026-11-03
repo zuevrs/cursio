@@ -2071,6 +2071,7 @@ mod tests {
                         Detail::Removed("let b = 2;".into()),
                         Detail::Added("let b = 3;".into()),
                     ],
+                    printed: None,
                 },
             ]
         );
@@ -2133,6 +2134,7 @@ mod tests {
                         Detail::Added("    new();".into()),
                         Detail::Same("}".into()),
                     ],
+                    printed: None,
                 },
             ]
         );
@@ -2216,6 +2218,7 @@ mod tests {
                         Detail::Added("pub mod dialect;".into()),
                         Detail::Same("pub mod ask;".into()),
                     ],
+                    printed: None,
                 },
             ]
         );
@@ -2276,6 +2279,7 @@ mod tests {
                         Detail::Added("let b = 3;".into()),
                         Detail::Added("let c = 4;".into()),
                     ],
+                    printed: None,
                 },
             ]
         );

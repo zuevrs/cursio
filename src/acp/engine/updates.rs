@@ -342,7 +342,7 @@ impl Engine {
                         .filter(|line| !line.trim().is_empty())
                         .map(|line| Detail::Output(cut(line, MOST_LINE)))
                         .collect();
-                    self.show(Draw::Ended { id: id.clone(), title: title.clone(), ok, details }, out);
+                    self.show(Draw::Ended { id: id.clone(), title: title.clone(), ok, details, printed: None }, out);
                 }
                 let note = crate::wire::SubagentNote {
                     id,
@@ -668,12 +668,13 @@ impl Engine {
                 let shown = format!("{}{}", self.look.bold("\u{203a} "), cut(&said, self.room()));
                 self.line(out, Block::Prompt, &shown);
             }
-            Draw::Ended { ok, details, .. } => {
+            Draw::Ended { ok, details, printed, .. } => {
                 if !ok && self.cancelling.is_none() && !dialect::is_aborted_details(&details) {
                     let shown = format!("  {}", self.look.red("\u{2717} failed"));
                     self.line(out, Block::Tool, &shown);
                 }
-                for detail in glance(&details) {
+                // A change that was printed with the question is not printed again (`Draw::Ended`): only the window has it on the finished row.
+                for detail in glance(printed.as_deref().unwrap_or(&details)) {
                     let shown = self.detail(&detail);
                     self.line(out, Block::Tool, &shown);
                 }
