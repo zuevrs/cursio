@@ -651,7 +651,10 @@ impl Workspace {
                                 )
                                 .flex_shrink(1.0),
                             )
-                            .children(close)
+                            // The x is in a box of its own: the button has a negative margin all round (its hit box is wider than its face), and a
+                            // negative margin straight in the row makes the row measure the x as nothing, so the tab was as narrow as its least
+                            // width and the title was cut for the x.
+                            .children(close.map(|close| div().flex_none().child(close)))
                             .into_any_element(),
                     }));
                 let chip = probe::named(chip, move || format!("tab-{ix}"));
