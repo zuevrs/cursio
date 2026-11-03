@@ -1,7 +1,9 @@
 //! The name of the agent in the head of a Thread's pane (b632, `fix171`): a plain label where the foot of the Thread has the row `Agent` of the model's
 //! menu (the same list, one way in), and the door that it always was where the foot has none: an agent whose chip opens one list, a Thread whose agent is
-//! not up (not begun, ended, none found) and a Thread on another computer. The row over the field of an empty Thread keeps its door, and so does the
-//! hand-off door of an agent's own screen. No agent runs: the panes are stand-ins whose session is closed.
+//! not up and not on its way (ended, none found, waiting for a sign-in) and a Thread on another computer. A Thread whose agent IS on its way has the
+//! head that its foot will have, from its first frame (`fix179` t7: it was the door until the chip came, and the plain label after). The row over the
+//! field of an empty Thread keeps its door, and so does the hand-off door of an agent's own screen. No agent runs: the panes are stand-ins whose
+//! session is closed.
 
 use super::agent_door_tests::{begins_a_thread, window_of};
 use super::popover_kit::spots;
@@ -130,4 +132,116 @@ fn a_thread_on_another_computer_keeps_the_door_the_window_gave_it(cx: &mut TestA
         // Its chip has no row (no list), and the head's door is what it was: the hand-off where there is one, and none where there is none.
         assert_eq!(ws.head_name_is_door(THREAD, cx), ws.has_head_door(THREAD, cx));
     });
+}
+
+/// A pane that shows a Thread of the agent `who` whose agent is on its way (`Hello { ready: false }`): it has said nothing yet of what it can change, so its
+/// foot has no chip, and it is the start that a switch or a new tab shows for a moment.
+fn starts_a_thread(ws: &Entity<Workspace>, id: PaneId, who: &str, home: &TestHome, cx: &mut TestAppContext) {
+    let (who, cwd) = (who.to_string(), home.project().to_string_lossy().into_owned());
+    tell(cx, ws, id, &[Said::Reset, Said::Hello { who, cwd, ready: false, session: None }]);
+}
+
+/// What an agent tells when it is up, in its engine's order: what it can change, then that it is ready.
+fn is_up(settings: Said, who: &str, home: &TestHome) -> Vec<Said> {
+    let (who, cwd) = (who.to_string(), home.project().to_string_lossy().into_owned());
+    vec![settings, Said::Hello { who, cwd, ready: true, session: Some("agent-head-start".into()) }]
+}
+
+#[gpui_kit::test]
+fn a_thread_that_starts_has_the_head_that_it_will_have_from_its_first_frame(cx: &mut TestAppContext) {
+    // fix179 t7 (b693): the foot of a Thread that starts has no chip (nothing is known of what the agent can change), and a head that went by that was
+    // a door in the first frames and a plain label from the moment the agent was up: `switch_cover_gui.sh` found a head that was not the same in
+    // every picture of a switch. The head is the form of what the foot WILL have, and it keeps it all through the start.
+    let home = TestHome::new("head-label-starts");
+    let (_guard, handle, ws) = window_of(cx, &home, &[(THREAD, "cursio")], false);
+    starts_a_thread(&ws, THREAD, "Claude Code", &home, cx);
+    cx.update(|cx| {
+        let (ready, over) = ws.read(cx).panes[&THREAD].terminal.read(cx).chat().map(|log| (log.ready, log.over)).expect("the pane has its Thread");
+        assert!(!ready && !over, "the agent is on its way: no chip in the foot yet");
+    });
+    assert_eq!(head_of(cx, handle, &ws, THREAD), (false, false), "the first frame of the start has the plain label that the foot will have");
+    tell(cx, &ws, THREAD, &is_up(three_things(), "Claude Code", &home));
+    assert_eq!(head_of(cx, handle, &ws, THREAD), (false, false), "and the same head once the agent is up: nothing moves at the moment it is");
+}
+
+#[gpui_kit::test]
+fn the_head_of_a_start_is_the_shape_that_the_agents_foot_had_the_last_time_it_was_up(cx: &mut TestAppContext) {
+    let home = TestHome::new("head-label-remembers");
+    let (_guard, handle, ws) = window_of(cx, &home, &[(THREAD, "cursio")], false);
+    // An agent seen for the first time: the foot that nearly every agent has, the one with the row.
+    starts_a_thread(&ws, THREAD, "Gemini", &home, cx);
+    assert_eq!(head_of(cx, handle, &ws, THREAD), (false, false), "an agent never seen has the foot that the others have");
+    // It turns out to have one list only: the foot says so, and the head is the way on from then.
+    tell(cx, &ws, THREAD, &is_up(only_models(), "Gemini", &home));
+    assert_eq!(head_of(cx, handle, &ws, THREAD), (true, true), "once up, the foot's own word is the head's");
+    // Its next start, in this window, is a door from the first frame: it is what the foot of that agent was.
+    starts_a_thread(&ws, THREAD, "Gemini", &home, cx);
+    assert_eq!(head_of(cx, handle, &ws, THREAD), (true, true), "an agent whose chip opens one list starts with its door");
+    // Another agent has its own foot, not this one's.
+    starts_a_thread(&ws, THREAD, "Claude Code", &home, cx);
+    assert_eq!(head_of(cx, handle, &ws, THREAD), (false, false), "what one agent's foot was says nothing of another's");
+    tell(cx, &ws, THREAD, &is_up(three_things(), "Claude Code", &home));
+    assert_eq!(head_of(cx, handle, &ws, THREAD), (false, false));
+    starts_a_thread(&ws, THREAD, "Gemini", &home, cx);
+    assert_eq!(head_of(cx, handle, &ws, THREAD), (true, true), "each agent keeps its own");
+}
+
+#[gpui_kit::test]
+fn a_start_that_does_not_come_up_or_waits_for_a_sign_in_keeps_the_door_in_the_head(cx: &mut TestAppContext) {
+    let home = TestHome::new("head-label-start-fails");
+    let (_guard, handle, ws) = window_of(cx, &home, &[(THREAD, "cursio")], false);
+    starts_a_thread(&ws, THREAD, "Claude Code", &home, cx);
+    assert_eq!(head_of(cx, handle, &ws, THREAD), (false, false));
+    // The agent asks to be signed in first: no foot, no row, and the person is not left with the one agent.
+    tell(cx, &ws, THREAD, &[Said::Login { on: true }]);
+    assert_eq!(head_of(cx, handle, &ws, THREAD), (true, true), "a Thread that waits for a sign-in has no foot: the head is its door");
+    tell(cx, &ws, THREAD, &[Said::Login { on: false }]);
+    assert_eq!(head_of(cx, handle, &ws, THREAD), (false, false), "and the start goes on with the head it had");
+    // The program ends before it was ever up: the start is not on its way any more, and the head is the way on to another agent.
+    tell(cx, &ws, THREAD, &[Said::Over]);
+    assert_eq!(head_of(cx, handle, &ws, THREAD), (true, true), "an agent that did not come up leaves the door in the head");
+}
+
+/// A pane in the Terminal form that a switch is opening as `to` for `agent`: the card is up, and the program of the pane has not said a word of a Thread.
+fn is_being_switched(cx: &mut TestAppContext, ws: &Entity<Workspace>, id: PaneId, to: Form, agent: &str) {
+    cx.update(|cx| {
+        ws.update(cx, |ws, _| {
+            let held = switch_cover::Switching::new(to, agent, agent.to_string(), widgets::Face::Logo("omp"), widgets::Tint::from(0x5b8def), Instant::now());
+            ws.panes.get_mut(&id).expect("the pane").switching = Some(held);
+        })
+    });
+}
+
+fn has_the_row(cx: &mut TestAppContext, ws: &Entity<Workspace>, id: PaneId) -> bool {
+    cx.update(|cx| ws.read(cx).foot_has_agent_row(id, cx))
+}
+
+#[gpui_kit::test]
+fn a_pane_that_a_switch_is_opening_as_a_thread_has_the_foot_of_its_agent_before_the_thread_has_said_a_word(cx: &mut TestAppContext) {
+    // fix179 t7, the first pictures of the cover: `switch_cover_gui.sh` still found a head that changed between the first picture of a switch to a Thread
+    // and the later ones, for the pane has no conversation to ask until its program has said the first word (`Terminal::chat` is none), and a pane that
+    // is no Thread has no foot and so no row. The pane that a switch is opening wears the head that the Thread it opens will have, as a Thread that starts does.
+    const OPENING: PaneId = 85;
+    let home = TestHome::new("head-label-opening");
+    let (_guard, handle, ws) = window_of(cx, &home, &[(THREAD, "cursio"), (OPENING, "zsh")], false);
+    assert!(!has_the_row(cx, &ws, OPENING), "a pane that is no Thread and is opening nothing has no foot");
+    // The agent was never seen: the foot that nearly every agent has.
+    is_being_switched(cx, &ws, OPENING, Form::Chat, "omp");
+    assert!(cx.update(|cx| ws.read(cx).panes[&OPENING].terminal.read(cx).chat().is_none()), "the Thread has not said a word");
+    assert!(has_the_row(cx, &ws, OPENING), "opening a Thread of an agent never seen: the head is the one that its foot will have, the row");
+    // The way to the agent's own screen opens no Thread, and its head is its screen's.
+    is_being_switched(cx, &ws, OPENING, Form::Terminal, "omp");
+    assert!(!has_the_row(cx, &ws, OPENING), "the agent's own screen has no foot");
+    // The same agent, seen up in another pane with a chip of one list: its foot had no row, and the pane that opens a Thread of it has its door.
+    begins_a_thread(&ws, THREAD, "Claude Code", &home, cx);
+    tell(cx, &ws, THREAD, &[only_models()]);
+    assert_eq!(head_of(cx, handle, &ws, THREAD), (true, true), "the Thread of Claude Code is up with one list: its head is a door, and it is remembered");
+    is_being_switched(cx, &ws, OPENING, Form::Chat, "Claude Code");
+    assert!(!has_the_row(cx, &ws, OPENING), "a pane that opens a Thread of that agent has the door that its foot had");
+    // Another agent's foot is its own.
+    is_being_switched(cx, &ws, OPENING, Form::Chat, "omp");
+    assert!(has_the_row(cx, &ws, OPENING), "what one agent's foot was says nothing of another's");
+    // The switch is over: the pane is what it is, and a pane with no Thread has no foot.
+    cx.update(|cx| ws.update(cx, |ws, _| ws.panes.get_mut(&OPENING).expect("the pane").switching = None));
+    assert!(!has_the_row(cx, &ws, OPENING), "a pane that is switched no more has no foot again");
 }

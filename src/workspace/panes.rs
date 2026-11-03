@@ -236,6 +236,7 @@ impl Workspace {
             fades: Default::default(),
             focus_edge: Default::default(),
             pointer: Default::default(),
+            foot_menus: Default::default(),
         };
         workspace.restore(&state, window, cx);
         workspace.start_listening(window, cx);

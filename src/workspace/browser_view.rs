@@ -3680,6 +3680,7 @@ mod tests {
                     fades: Default::default(),
                     focus_edge: Default::default(),
                     pointer: Default::default(),
+                    foot_menus: Default::default(),
                 }
             })
         }
