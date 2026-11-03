@@ -141,6 +141,9 @@ pub(super) enum How {
 pub(super) struct Extra {
     pub(super) words: calm::RowWords,
     pub(super) how: How,
+    /// Whether the row is the door to the agent's settings sheet: it is drawn as its neighbours are, with the settings picture that the other doors
+    /// to the same sheet have (the pane's menu, the palette) and a chevron, and not as a bare line of words with an empty right-hand side.
+    pub(super) door: bool,
 }
 
 /// How wide a list of levels or of window sizes is at least: their words are short.
@@ -280,8 +283,8 @@ pub(super) fn list_menu(
     }
 }
 
-/// The list of agents as the list that opens beside the row `Agent` (`agent_list::fill_menu`): what the window says of the agents now, a pick told to the
-/// Thread as `ChatEvent::PickAgent` (the window does the rest), and the menu itself told to draw again where the switch of what goes along was used.
+/// The list of agents as the list that opens beside the row `Agent` (`agent_list::fill_menu`): what the window says of the agents now, and a pick told to the
+/// Thread as `ChatEvent::PickAgent` (the window does the rest). The list is given its own menu, which its fold of the agents that are not here fills again.
 fn agent_side(source: AgentsSource, live: LiveTheme, view: &WeakEntity<ChatView>) -> SideList {
     let view = view.clone();
     Rc::new(move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| -> PopupMenu {
@@ -292,14 +295,8 @@ fn agent_side(source: AgentsSource, live: LiveTheme, view: &WeakEntity<ChatView>
                 view.update(cx, |_, cx| cx.emit(ChatEvent::PickAgent { id: id.to_string(), alt })).ok();
             })
         };
-        let changed: agent_list::Changed = {
-            let this = cx.entity().downgrade();
-            Rc::new(move |cx: &mut App| {
-                this.update(cx, |_, cx| cx.notify()).ok();
-            })
-        };
         let menu = menu.max_h(px(360.0)).scrollable(true);
-        agent_list::fill_menu(menu, &list, view.upgrade(), pick, changed, live.get())
+        agent_list::fill_menu(menu, &list, pick, cx.entity().downgrade(), live.get())
     })
 }
 
@@ -788,6 +785,8 @@ impl Render for ModelMenu {
             /// The agent whose mark stands before the value: the row `Agent` only.
             mark: Option<String>,
             chevron: bool,
+            /// The settings picture before the chevron: the door to the agent's settings sheet.
+            door: bool,
             rule: bool,
         }
         let mut shown: Vec<Shown> = Vec::with_capacity(self.count());
@@ -799,6 +798,7 @@ impl Render for ModelMenu {
                 value: SharedString::from(row.value.clone()),
                 mark: (row.part == Part::Agent).then(|| row.value.clone()),
                 chevron: true,
+                door: false,
                 // The rule that sets the model apart from what is chosen about it.
                 rule: ix > 0 && row.part == Part::Model,
             });
@@ -810,7 +810,8 @@ impl Render for ModelMenu {
                 label: SharedString::from(extra.words.label.clone()),
                 value: SharedString::from(extra.words.value.clone()),
                 mark: None,
-                chevron: matches!(extra.how, How::List(..)),
+                chevron: extra.door || matches!(extra.how, How::List(..)),
+                door: extra.door,
                 // The second hairline: what the agent is set to besides the model, apart from the model.
                 rule: place == 0 && !self.rows.is_empty(),
             });
@@ -820,10 +821,11 @@ impl Render for ModelMenu {
             if row.rule {
                 items.push(design::divider(&theme, Tone::Floating).my(gpui_kit::px(2.0)).into_any_element());
             }
-            let Shown { key, also, label, value, mark, chevron, .. } = row;
+            let Shown { key, also, label, value, mark, chevron, door, .. } = row;
             let open = self.side.as_ref().filter(|side| side.at == ix).map(|side| side.menu.clone().into_any_element());
             let lit = self.lit == Some(ix);
-            let value = div().min_w_0().truncate().text_color(theme.text_dim).child(value);
+            // A row with no value (the door) draws no empty box, which would take a gap of the row's own.
+            let value = (!value.is_empty()).then(|| div().min_w_0().truncate().text_color(theme.text_dim).child(value));
             // The agent's own mark, as the chip over the field has it, stands before its name.
             let mark = mark.map(|name| {
                 let tile = widgets::disc(14.0, crate::mark::auto_rgb(&name), agent_list::face_of(&name), None, theme);
@@ -837,7 +839,8 @@ impl Render for ModelMenu {
                 .justify_end()
                 .gap(px(S1))
                 .children(mark)
-                .child(value)
+                .when(door, |this| this.child(div().flex_none().child(glyph(assets::SETTINGS, crate::controls::ICON_SMALL, theme.text_dim))))
+                .children(value)
                 .when(chevron, |this| this.child(div().flex_none().child(glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, theme.text_faint))));
             let line = div()
                 .id(SharedString::from(key.clone()))

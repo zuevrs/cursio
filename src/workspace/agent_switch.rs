@@ -11,7 +11,7 @@ use super::*;
 use crate::catalogue::{self, Kind as EntryKind};
 use crate::chat;
 use crate::chat_states::continue_with::{self, Candidate, Next};
-use crate::chat_ui::agent_list::{self, AgentList, AgentRow, Changed, PickAgent};
+use crate::chat_ui::agent_list::{self, AgentList, AgentRow, PickAgent};
 use crate::chat_ui::carried::CONTINUED;
 use crate::config::NewTabOpens;
 use crate::controls::{no_agent_found_line, AgentKind, Host};
@@ -112,42 +112,65 @@ pub(super) fn same_agent(entry: &catalogue::Entry, who: &str) -> bool {
     matches!((Product::named(&entry.name), Product::named(who)), (Some(one), Some(other)) if one == other)
 }
 
-/// The list of agents for a Thread that is with `who`: every agent of the catalogue that speaks to a Thread, the default first where it can start
-/// and then the ones that are ready, those that wait for a sign-in, those that are only found, and last the ones that are not here, each with
-/// the line that installs it. The agent in use is ticked; one that is not in the catalogue (`who` names a program of its own) stands first, ticked.
+/// The word at the right of a row of an agent that is here: where it stands, in one word (the list is the agents that are here, and the rest of what is
+/// known stands in the row's tip). The words are the catalogue's own states (`catalogue::State::word`) said short and with a capital.
+fn state_word(state: &catalogue::State) -> &'static str {
+    match state {
+        catalogue::State::Ready => "Ready",
+        catalogue::State::NeedsSignIn => "Sign in",
+        catalogue::State::Found => "Found",
+        catalogue::State::Failed(_) => "Failed",
+        catalogue::State::NotFound => "Not installed",
+    }
+}
+
+/// The list of agents for a Thread that is with `who`: the agents of the catalogue that speak to a Thread and are HERE, in the order of use (build126): the
+/// one in use, the default where it can be started, the one used last in the folder (`last`, an id), and then the ones that are ready, those that wait for a
+/// sign-in and those that are only found; what is equally good keeps the order of the catalogue. The agents that are not here are not rows: they are
+/// `more`, behind one folded row, each with the line that installs it. The agent in use is ticked, and stays a row where it is not here (the person
+/// uninstalled it under an open Thread); one that is not in the catalogue (`who` names a program of its own) stands first, ticked.
 /// `left_of` is how much of its plan an agent has told it has left, where it has.
 pub(super) fn agent_rows(
     entries: &[catalogue::Entry],
     named: Option<&str>,
+    last: Option<&str>,
     who: &str,
     state_of: &dyn Fn(&catalogue::Entry) -> catalogue::State,
     left_of: &dyn Fn(&catalogue::Entry) -> Option<String>,
 ) -> AgentList {
     let mut listed: Vec<(&catalogue::Entry, catalogue::State, bool)> =
         entries.iter().filter(|entry| entry.kind == EntryKind::Acp).map(|entry| (entry, state_of(entry), catalogue::is_default(entry, named))).collect();
+    let last = last.map(str::trim).filter(|id| !id.is_empty());
     // The default leads only where it can be started: one that is not installed has no place at the head of what can be chosen.
-    listed.sort_by_key(|(_, state, default)| (!(*default && state.can_start()), state.rank()));
+    listed.sort_by_key(|(entry, state, default)| (!same_agent(entry, who), !(*default && state.can_start()), !last.is_some_and(|id| entry.id == id), state.rank()));
     let mut in_use_found = false;
-    let mut rows: Vec<AgentRow> = listed
-        .into_iter()
-        .map(|(entry, state, default)| {
-            let in_use = same_agent(entry, who);
-            in_use_found |= in_use;
-            let hint = entry.how_to_install.first().map(|hint| hint.command.clone());
-            let (detail, install) = if state.can_start() {
-                (super::palette::thread_row_detail(state.word(), default, left_of(entry).as_deref(), &catalogue::shown_line(&entry.command)), None)
-            } else {
-                (hint.as_ref().map_or_else(|| "not installed".to_string(), |line| format!("not installed \u{b7} {line}")), hint)
-            };
-            AgentRow { id: entry.id.clone(), name: entry.name.clone(), detail, in_use, install }
-        })
-        .collect();
+    let (mut rows, mut more): (Vec<AgentRow>, Vec<AgentRow>) = (Vec::new(), Vec::new());
+    for (entry, state, default) in listed {
+        let in_use = same_agent(entry, who);
+        in_use_found |= in_use;
+        let install = entry.how_to_install.first().map(|hint| hint.command.clone());
+        if !state.can_start() && !in_use {
+            more.push(AgentRow { id: entry.id.clone(), name: entry.name.clone(), word: String::new(), command: String::new(), note: String::new(), in_use, install });
+            continue;
+        }
+        // What the row's tip says under the command: that it is the default, how much of its plan it has told it has left, why its check failed.
+        let mut notes: Vec<String> = Vec::new();
+        if default {
+            notes.push("The default".to_string());
+        }
+        notes.extend(left_of(entry));
+        if let catalogue::State::Failed(why) = &state {
+            notes.push(why.clone());
+        }
+        let command = if state.can_start() { catalogue::shown_line(&entry.command) } else { String::new() };
+        rows.push(AgentRow { id: entry.id.clone(), name: entry.name.clone(), word: state_word(&state).to_string(), command, note: notes.join(" \u{b7} "), in_use, install: if state.can_start() { None } else { install } });
+    }
     let who = who.trim();
     if !in_use_found && !who.is_empty() {
-        rows.insert(0, AgentRow { id: String::new(), name: who.to_string(), detail: "in use".to_string(), in_use: true, install: None });
+        rows.insert(0, AgentRow { id: String::new(), name: who.to_string(), word: String::new(), command: String::new(), note: String::new(), in_use: true, install: None });
     }
     let current = rows.iter().find(|row| row.in_use).map(|row| row.name.clone()).unwrap_or_default();
-    AgentList { rows, current, carries: false, local: true, terminal: false }
+    AgentList { rows, more, current, carries: false, level: HandoffMode::Full, terminal: false }
 }
 
 impl Workspace {
@@ -280,8 +303,12 @@ impl Workspace {
         let state_of = |entry: &catalogue::Entry| catalogue::standing(entry, &dirs, &self.found);
         let left_of = |entry: &catalogue::Entry| crate::limits::said_for(&entry.name).as_ref().and_then(crate::limits::left_words);
         let named = self.settings_of_pane(id, cx).default_chat_agent;
-        let mut list = agent_rows(&merged.entries, named.as_deref(), &log.who, &state_of, &left_of);
+        // The agent that was used last in the folder of the Thread, which a new Thread there takes (`agent_for_new_thread`).
+        let cwd = terminal.cwd.clone().or_else(|| (!log.cwd.is_empty()).then(|| PathBuf::from(&log.cwd)));
+        let last = self.project_root_of(cwd.as_deref()).and_then(|root| self.projects.agents.of(&root).map(str::to_string));
+        let mut list = agent_rows(&merged.entries, named.as_deref(), last.as_deref(), &log.who, &state_of, &left_of);
         list.carries = said_something(log);
+        list.level = self.handoff_choice(id, cx).0;
         // A Thread that has said nothing can be a shell: the row `Terminal` heads its list (`pick_terminal`).
         list.terminal = !list.carries;
         Some(list)
@@ -324,31 +351,27 @@ impl Workspace {
     }
 
     /// The list of agents as a popover, to stand in the slot of the pane's menu (`Door::Agents`): a row is a choice (`pick_agent`, which puts the
-    /// popover away first), and the switch of what goes along is the one that a hand-off had.
+    /// popover away first). What a choice carries is said in the one line at the foot of the list (`agent_list::foot_words`); the level is the door's and
+    /// Settings' (`switch_default`).
     pub(super) fn agents_popup(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<PopupMenu>> {
         let list = self.agent_list_for(id, cx)?;
         let chat = self.panes.get(&id).and_then(|pane| pane.chat.clone());
         // The changes a level carries are read before the list is shown, so that they are there when an agent is chosen.
+        let default = self.switch_default();
         if let Some(chat) = &chat {
-            chat.update(cx, |chat, cx| chat.prepare_handoff(cx));
+            chat.update(cx, |chat, cx| chat.prepare_handoff_with(default, cx));
         }
         let this = cx.entity().downgrade();
-        let pick: PickAgent = {
-            let this = this.clone();
-            Rc::new(move |agent: &str, alt: bool, window: &mut Window, cx: &mut gpui_kit::App| {
-                let agent = agent.to_string();
-                this.update(cx, |this, cx| {
-                    this.close_pane_menu(window, cx);
-                    this.pick_agent(id, &agent, alt, window, cx);
-                })
-                .ok();
+        let pick: PickAgent = Rc::new(move |agent: &str, alt: bool, window: &mut Window, cx: &mut gpui_kit::App| {
+            let agent = agent.to_string();
+            this.update(cx, |this, cx| {
+                this.close_pane_menu(window, cx);
+                this.pick_agent(id, &agent, alt, window, cx);
             })
-        };
-        let changed: Changed = Rc::new(move |cx: &mut gpui_kit::App| {
-            this.update(cx, |_, cx| cx.notify()).ok();
+            .ok();
         });
         let theme = self.theme;
-        Some(PopupMenu::build(window, cx, move |menu, _, _| agent_list::fill_menu(menu, &list, chat, pick, changed, theme)))
+        Some(PopupMenu::build(window, cx, move |menu, _, cx| agent_list::fill_menu(menu, &list, pick, cx.entity().downgrade(), theme)))
     }
 
     /// Notes that `agent` is the one used last in the project of `dir`: a new Thread there takes it.

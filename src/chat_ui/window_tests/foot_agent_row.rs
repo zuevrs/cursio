@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 /// What the window tells of the agents of a Thread that is on this computer.
 fn the_list() -> AgentList {
-    AgentList { current: "Claude".into(), local: true, ..AgentList::default() }
+    AgentList { current: "Claude".into(), ..AgentList::default() }
 }
 
 /// The window says where the list of agents is from, as it does for a Thread on this computer.

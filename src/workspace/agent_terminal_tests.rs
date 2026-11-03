@@ -108,7 +108,7 @@ fn an_empty_thread_has_the_row_terminal_first_and_one_that_has_said_something_ha
     cx.update(|cx| {
         let list = ws.read(cx).agent_list_for(THREAD, cx).expect("the Thread has the list");
         assert!(!list.terminal && list.carries, "a Thread with messages has no row Terminal: its head's `>_` shows the agent's own screen");
-        let said = crate::chat_ui::agent_list::describe(&list, None);
+        let said = crate::chat_ui::agent_list::describe(&list);
         assert!(!said.contains("Terminal"), "{said}");
     });
 }
@@ -255,7 +255,7 @@ fn the_row_is_named_for_a_script_and_says_its_second_line_and_key_once() {
     use crate::chat_ui::agent_list::{AgentList, TERMINAL, TERMINAL_NOTE, describe};
     assert_eq!(TERMINAL, "terminal", "no agent of the catalogue has this id");
     assert_eq!(TERMINAL_NOTE, "a plain shell, no agent");
-    let list = |terminal| AgentList { rows: Vec::new(), current: String::new(), carries: false, local: true, terminal };
-    assert!(describe(&list(true), None).starts_with("Terminal [a plain shell, no agent]"));
-    assert!(!describe(&list(false), None).contains("Terminal"));
+    let list = |terminal| AgentList { terminal, ..AgentList::default() };
+    assert!(describe(&list(true)).starts_with("Terminal [a plain shell, no agent]"));
+    assert!(!describe(&list(false)).contains("Terminal"));
 }

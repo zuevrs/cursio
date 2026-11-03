@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::checkpoint::Limits;
-use crate::config::{ThreadCalls, ThreadSleep};
+use crate::config::{SwitchCarries, ThreadCalls, ThreadSleep};
 use crate::config::project::{Key, View};
 
 /// What the line of the fold says is in it, under its title.
@@ -21,6 +21,10 @@ pub(in crate::settings_ui) const SHOW_THINKING_WORDS: &str = "thinking thoughts 
 pub(in crate::settings_ui) const CALLS: &str = "Calls in a Thread";
 pub(in crate::settings_ui) const CALLS_ABOUT: &str = "Grouped: while the agent works, a run of calls is one line; press it to see them. Every call: a row for each.";
 pub(in crate::settings_ui) const CALLS_WORDS: &str = "calls call grouped group grouping every each run line rows tools thread chat work works working files read fold folded one many";
+pub(in crate::settings_ui) const SWITCH_CARRIES: &str = "When I switch agent, carry";
+pub(in crate::settings_ui) const SWITCH_CARRIES_ABOUT: &str =
+    "What goes along when a Thread goes on with another agent: all of it, a summary with the changes, or the plan only. A hand-off from the palette chooses for one Thread.";
+pub(in crate::settings_ui) const SWITCH_CARRIES_WORDS: &str = "switch carry carries along agent change another hand off handoff everything summary plan thread chat context brief continue";
 pub(in crate::settings_ui) const NEW_PAGE: &str = "New message at the top";
 pub(in crate::settings_ui) const NEW_PAGE_ABOUT: &str = "A message you send rises to the top of the Thread and the answer grows under it. Off: the Thread stays at its end.";
 pub(in crate::settings_ui) const NEW_PAGE_WORDS: &str = "page new message top rises send sent list end bottom follow scroll room thread chat answer";
@@ -68,6 +72,7 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || Limits::from_config(config) != Limits::from_config(&start)
         || config.show_thoughts() != start.show_thoughts()
         || config.thread_calls() != start.thread_calls()
+        || config.switch_carries() != start.switch_carries()
         || config.new_page() != start.new_page()
         || config.retry_failed_turns() != start.retry_failed_turns()
         || config.thread_sleep() != start.thread_sleep()
@@ -122,6 +127,15 @@ impl SettingsView {
             cx,
         );
         inside.push(self.row(LET_SLEEP, LET_SLEEP_ABOUT, LET_SLEEP_WORDS, let_sleep));
+        // What goes along when a Thread goes on with another agent: after the Thread's own choices above, which keep their places one after the other.
+        let switch_carries = self.segments(
+            "settings-switch-carries",
+            &[("Everything", SwitchCarries::Everything), ("Summary", SwitchCarries::Summary), ("Plan", SwitchCarries::Plan)],
+            config.switch_carries(),
+            Pick::SwitchCarries,
+            cx,
+        );
+        inside.push(self.row(SWITCH_CARRIES, SWITCH_CARRIES_ABOUT, SWITCH_CARRIES_WORDS, switch_carries));
         let resume_agents = self.switch("resume-agents", config.resume_agents(), Pick::ResumeAgents, cx);
         inside.push(self.row(RESUME_AGENTS, RESUME_AGENTS_ABOUT, RESUME_AGENTS_WORDS, resume_agents));
         // The form of an agent of your own, which programs are followed, and which the palette starts.

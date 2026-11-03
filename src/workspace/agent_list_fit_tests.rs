@@ -4,7 +4,7 @@
 //! what is asked of the machine is where the programs of the catalogue are (nothing is started).
 
 use super::agent_door_tests::{begins_a_thread, window_of};
-use super::popover_kit::spots;
+use super::popover_kit::{click, spots};
 use super::*;
 use crate::agent_sheet::test_home::TestHome;
 use gpui_kit::TestAppContext;
@@ -27,10 +27,19 @@ fn the_list_of_agents_is_no_taller_than_the_window_and_no_row_stands_out_of_its_
         })
     });
     begins_a_thread(&ws, THREAD, "Alpha", &home, cx);
-    let rows = cx.update(|cx| ws.read(cx).agent_list_for(THREAD, cx).map(|list| list.rows.len())).expect("the Thread has the list");
-    assert!(rows >= 20, "the catalogue is long enough to be taller than the window ({rows} rows)");
+    let list = cx.update(|cx| ws.read(cx).agent_list_for(THREAD, cx)).expect("the Thread has the list");
+    let (here, not_here) = (list.rows.len(), list.more.len());
+    // MENDED to the new fact (build126): the agents that are not installed are not rows, they stand behind the fold `More agents (N)`. The catalogue is as long
+    // as it was (the fit of the list is about all of it, with the fold open), but the list at rest has only the ones that are here.
+    assert!(here + not_here >= 20, "the catalogue is long enough to be taller than the window ({here} here and {not_here} not)");
     let at = gpui_kit::point(gpui_kit::px(300.0), gpui_kit::px(200.0));
     cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.open_head_door(THREAD, at, window, cx))).unwrap();
+    cx.run_until_parked();
+    let rest = spots(cx, handle, "agent-list-");
+    let probe_of = |row: &crate::chat_ui::agent_list::AgentRow| format!("agent-list-{}", crate::probe::slug(&row.name, || "agent".to_string()));
+    assert!(list.rows.iter().all(|row| rest.contains_key(&probe_of(row))), "at rest every agent that is here is a row: {:?}", rest.keys().collect::<Vec<_>>());
+    assert!(!list.more.iter().any(|row| rest.contains_key(&probe_of(row))), "and none of the others is: {:?}", rest.keys().collect::<Vec<_>>());
+    click(cx, handle, "chat-agent-more", "chat-agent-more");
     cx.run_until_parked();
     let seen = spots(cx, handle, "pane-menu");
     let window_height = cx.update_window(handle, |_, window, _| f32::from(window.viewport_size().height)).unwrap();
@@ -38,8 +47,13 @@ fn the_list_of_agents_is_no_taller_than_the_window_and_no_row_stands_out_of_its_
     assert!(card[1] + card[3] <= window_height, "the list ends inside the window: its box is {card:?} in a window {window_height} tall");
     assert!(card[3] <= 460.0, "the list is as tall as the other lists of the window are at most: {card:?}");
     let rows = spots(cx, handle, "agent-list-");
-    assert!(rows.len() >= 20, "the rows of the agents are drawn, all of them, also the ones that the scroll keeps out of sight: {:?}", rows.keys().collect::<Vec<_>>());
+    assert!(rows.len() >= 20, "with the fold open the rows of the agents are drawn, all of them, also the ones that the scroll keeps out of sight: {:?}", rows.keys().collect::<Vec<_>>());
     for (name, row) in &rows {
         assert!(row[0] + row[2] <= card[0] + card[2] + 0.5, "{name} ends at {} and its card at {}: the row stands out of the card", row[0] + row[2], card[0] + card[2]);
     }
 }
+
+// The fold of the list, its foot and its width at three sizes of the window: a file of their own (`build126_menus_and_cards_plain`), nested here because
+// the list of the modules is `workspace.rs`'s, which a pack that is not its owner does not edit.
+#[path = "agent_fold_tests.rs"]
+mod agent_fold_tests;

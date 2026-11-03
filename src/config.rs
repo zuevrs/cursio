@@ -2022,6 +2022,39 @@ impl ThreadCalls {
     }
 }
 
+/// What goes along when a Thread is switched to another agent and nothing was chosen on the switch of its hand-off door (`switch_carries`): `everything`
+/// (what a hand-off always carried: the goal, what was asked, the files, the plan and where it stopped), `summary` (the goal, the plan and where it stopped,
+/// with the uncommitted changes as a git diff) or `plan` (the goal, the plan and the to-dos, and nothing of what was said). The switch of the door says the
+/// same three for one Thread alone, and wins for it.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SwitchCarries {
+    #[default]
+    Everything,
+    Summary,
+    Plan,
+}
+
+impl SwitchCarries {
+    /// The word that the file has for it (`switch_carries = "summary"`), as the settings row writes it.
+    pub fn word(self) -> &'static str {
+        match self {
+            SwitchCarries::Everything => "everything",
+            SwitchCarries::Summary => "summary",
+            SwitchCarries::Plan => "plan",
+        }
+    }
+
+    /// The level of a hand-off that it stands for.
+    pub fn mode(self) -> crate::handoff::HandoffMode {
+        match self {
+            SwitchCarries::Everything => crate::handoff::HandoffMode::Full,
+            SwitchCarries::Summary => crate::handoff::HandoffMode::SummaryAndDiff,
+            SwitchCarries::Plan => crate::handoff::HandoffMode::PlanOnly,
+        }
+    }
+}
+
 /// How long a Thread must be quiet before its agent is let go of to save memory, and the next message brings it back (`workspace/asleep.rs`).
 /// `Off` is the way it was before this existed: a Thread keeps its agent for as long as it is open. A Thread whose agent cannot come back from
 /// its session with certainty is never let go of, whatever this says.
@@ -2814,6 +2847,9 @@ pub struct Config {
     /// How long a Thread is quiet before its agent is let go of (`off`, `10m` or `30m`, which it is when this is not said): `thread_sleep()` is the
     /// answer; the file's own word is kept so that a default is not written out.
     pub thread_sleep: Option<ThreadSleep>,
+    /// What goes along when a Thread is switched to another agent, where nothing was chosen on the switch of the hand-off door for that Thread:
+    /// `everything` (not said), `summary` or `plan`. Read it through `switch_carries()`; the file's own word is kept so that a default is not written out.
+    pub switch_carries: Option<SwitchCarries>,
     /// `unified` (the default) or `split`: how the change over the panes shows a file's two versions. The head of the change
     /// switches it and the file remembers it.
     pub diff_view: DiffView,
@@ -3089,6 +3125,7 @@ impl Default for Config {
             new_page: None,
             retry_failed_turns: None,
             thread_sleep: None,
+            switch_carries: None,
             diff_view: DiffView::default(),
             diff_kit: false,
             browser_panel: BrowserPanel::default(),
@@ -3280,6 +3317,12 @@ impl Config {
     /// How long a Thread must be quiet before its agent is let go of: half an hour unless the file says otherwise.
     pub fn thread_sleep(&self) -> ThreadSleep {
         self.thread_sleep.unwrap_or_default()
+    }
+
+    /// What goes along when a Thread is switched to another agent and the person has not chosen on that Thread's hand-off door: everything unless the file says
+    /// `summary` or `plan`.
+    pub fn switch_carries(&self) -> SwitchCarries {
+        self.switch_carries.unwrap_or_default()
     }
 
     /// The machine called that, however it is written.
@@ -4122,6 +4165,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # brings the agent back; an agent that cannot go back to its session is never let go of.
 # (The settings, Agents, More, choose it.)
 # thread_sleep = "30m"
+# What goes along when you switch a thread to another agent from the list of agents (and the default of the
+# door of a hand-off): "everything" (the goal, what was asked, the files, the plan and where it stopped),
+# "summary" (the goal, the plan and where it stopped, with the uncommitted changes as a git diff) or "plan"
+# (the goal, the plan and the to-dos, and nothing of what was said). The door of a hand-off chooses for one
+# thread. (The settings, Agents, More, choose it.)
+# switch_carries = "everything"
 
 # How the change over the panes (a file in Changes) shows its two versions: "unified"
 # (the default: one under the other) or "split" (side by side, in the kit's viewer
@@ -7156,6 +7205,9 @@ mod new_tab_tests;
 
 #[cfg(test)]
 mod thread_calls_tests;
+
+#[cfg(test)]
+mod switch_carries_tests;
 
 #[cfg(test)]
 mod search_threads_tests;

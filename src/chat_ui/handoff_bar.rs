@@ -25,7 +25,9 @@ struct Changes {
 /// What a chat keeps of the choice.
 #[derive(Default)]
 pub(super) struct State {
-    pub mode: HandoffMode,
+    /// What was chosen on the switch of the hand-off door for this conversation, or none where nothing was: the window's default is what goes along then
+    /// (`handoff_choice_with`, Settings `switch_carries`).
+    pub mode: Option<HandoffMode>,
     changes: Option<Changes>,
     /// Where the changes are being read.
     reading: Option<PathBuf>,
@@ -39,10 +41,15 @@ fn read_changes(root: &Path) -> Option<String> {
 }
 
 impl ChatView {
-    /// What a hand-off or a fork of this conversation carries: the mode that was chosen, and what goes with it (the changes only for the
-    /// mode that has them, and only if they were read where the agent works).
+    /// What a hand-off or a fork of this conversation carries where nothing was ever chosen on its switch: all of it, as a hand-off always did.
     pub(crate) fn handoff_choice(&self, cx: &App) -> (HandoffMode, Extras) {
-        let mode = self.handoff.mode;
+        self.handoff_choice_with(HandoffMode::Full, cx)
+    }
+
+    /// What a hand-off, a fork or a switch of the agent of this conversation carries: the mode that was chosen on its switch, `default` (what Settings
+    /// say) where none was, and what goes with it (the changes only for the mode that has them, and only if they were read where the agent works).
+    pub(crate) fn handoff_choice_with(&self, default: HandoffMode, cx: &App) -> (HandoffMode, Extras) {
+        let mode = self.handoff.mode.unwrap_or(default);
         let todos = self.terminal.read(cx).chat().map(|log| log.todos.clone()).unwrap_or_default();
         let diff = if mode.carries_diff() {
             let root = self.agent_root(cx);
@@ -55,7 +62,7 @@ impl ChatView {
 
     /// A level of the hand-off door was chosen: the mode is this from now on, and its changes are read where it has some.
     pub(crate) fn set_handoff_mode(&mut self, mode: HandoffMode, cx: &mut Context<Self>) {
-        self.handoff.mode = mode;
+        self.handoff.mode = Some(mode);
         if mode.carries_diff() {
             self.read_handoff_changes(cx);
         }
@@ -65,7 +72,12 @@ impl ChatView {
     /// What a window does when it is about to show the choice in its door of a hand-off: the changes of the folder are read
     /// if the mode that is chosen carries them, so they are there when the choice is made.
     pub(crate) fn prepare_handoff(&mut self, cx: &mut Context<Self>) {
-        if self.handoff.mode.carries_diff() {
+        self.prepare_handoff_with(HandoffMode::Full, cx);
+    }
+
+    /// The same where `default` is what goes along when nothing was chosen on the switch (Settings `switch_carries`).
+    pub(crate) fn prepare_handoff_with(&mut self, default: HandoffMode, cx: &mut Context<Self>) {
+        if self.handoff.mode.unwrap_or(default).carries_diff() {
             self.read_handoff_changes(cx);
         }
     }
@@ -78,7 +90,7 @@ impl ChatView {
     /// The changes are read again when a turn has ended since they were, for as long as the mode that carries them is the one that is chosen.
     /// It is called at every change of the conversation, so what it asks is cheap where nothing is to be done.
     pub(super) fn handoff_refresh(&mut self, cx: &mut Context<Self>) {
-        if !self.handoff.mode.carries_diff() || self.handoff.reading.is_some() {
+        if !self.handoff.mode.is_some_and(HandoffMode::carries_diff) || self.handoff.reading.is_some() {
             return;
         }
         if self.handoff.changes.as_ref().is_some_and(|changes| changes.after == self.last_turn_end(cx)) {
@@ -181,7 +193,7 @@ mod in_a_window {
         // The whole of it has no changes to read: getting ready reads none, and the level is then set where nothing reads (the field itself).
         cx.update(|cx| view.update(cx, |view, cx| view.prepare_handoff(cx)));
         cx.run_until_parked();
-        view.update(cx, |view, _| view.handoff.mode = HandoffMode::SummaryAndDiff);
+        view.update(cx, |view, _| view.handoff.mode = Some(HandoffMode::SummaryAndDiff));
         cx.update(|cx| assert_eq!(view.read(cx).handoff_choice(cx).1.diff, None, "nothing was read for the whole of it"));
         // The level that carries them has them read when the door is to be shown, and read again the next time it is.
         cx.update(|cx| view.update(cx, |view, cx| view.prepare_handoff(cx)));

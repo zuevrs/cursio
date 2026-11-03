@@ -106,7 +106,14 @@ impl Workspace {
     /// How much of the conversation the chat in a pane was told to carry when it is handed off or forked (the bar over its field), and what
     /// goes with it. A pane that is not a chat, or whose bar was never used, carries all of it, as a hand-off always did.
     pub(super) fn handoff_choice(&self, id: PaneId, cx: &gpui_kit::App) -> (HandoffMode, Extras) {
-        self.panes.get(&id).and_then(|pane| pane.chat.as_ref()).map(|chat| chat.read(cx).handoff_choice(cx)).unwrap_or_default()
+        let default = self.switch_default();
+        self.panes.get(&id).and_then(|pane| pane.chat.as_ref()).map(|chat| chat.read(cx).handoff_choice_with(default, cx)).unwrap_or_default()
+    }
+
+    /// What goes along when a Thread is switched to another agent, or handed off, and nothing was chosen on the switch of the hand-off door for it: what
+    /// Settings say (`switch_carries`, `When I switch agent, carry`), all of it unless the person changed that.
+    pub(super) fn switch_default(&self) -> HandoffMode {
+        self.config.switch_carries().mode()
     }
 
     // ---- fork ----------------------------------------------------------------------------------------------------------------
