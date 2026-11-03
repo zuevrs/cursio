@@ -10,6 +10,9 @@
 //! so the rail's task line keeps the person's words until the next turn: that is what keeps `Finished` from ringing again, and it is pinned as it is told here.
 //! The places where a title DID make the window say `Finished` were a new session named before its first turn (scene D of the script) and a session that was
 //! loaded, resumed or forked and named after its load (b638): both are told with no state now, and the last test and `agent_pipes` say so.
+//! A title in the middle of a turn is told ALONE since `fix179` t9 (b637): it carried the turn's state again, and a word with a state and a task is, for the
+//! server, the beginning of a turn (it forgot the steps and the helpers and began the clock again); the pane keeps its state, its question and its helpers by
+//! the server's own rule (`server_title_tests.rs`), and the tests at the end of this file say what the engine tells.
 
 use super::hostile::{at_work, ends_turn};
 use super::*;
@@ -77,10 +80,11 @@ fn a_title_in_the_middle_of_a_turn_names_the_thread_once_and_the_turn_ends_as_it
     talk.update(call("c1", "Run cargo test", "execute", "in_progress"));
     talk.update(titled(json!("Fix the parser")));
     assert_eq!(titles_of(&talk.screen), ["Fix the parser"]);
-    // Told to the server while the agent works, in the state it has: it is the name of the pane, and it says nothing of an end.
+    // Told to the server while the agent works: it is the name of the pane, and it says nothing of an end. Mended to the new fact (fix179 t9, b637): it was told
+    // in the state the agent had, which for the server began the turn again; it is told alone now, with no state, and the server keeps the turn as it was.
     let named: Vec<&Told> = talk.told.iter().filter(|told| told.task.as_deref() == Some("Fix the parser")).collect();
     assert_eq!(named.len(), 1, "{:?}", talk.told);
-    assert_eq!(named[0].state, Some(AgentState::Working), "{:?}", named[0]);
+    assert_eq!(named[0].state, None, "{:?}", named[0]);
     // An agent that says the same title again (a session that is loaded says it once more) names nothing again.
     let told_before = talk.told.len();
     talk.update(titled(json!("Fix the parser")));
@@ -115,16 +119,18 @@ fn a_title_after_the_end_is_told_as_the_same_end_so_that_it_does_not_ring_again_
 }
 
 #[test]
-fn a_title_while_a_question_is_open_is_told_in_the_state_of_the_question_and_asks_nothing_again() {
+fn a_title_while_a_question_is_open_is_told_alone_so_that_the_question_stays_as_it_was_and_asks_nothing_again() {
     let mut talk = at_work();
     talk.hears(permission_request(77, "c1", &ALLOW_OR_NOT));
     let asked = talk.told.last().cloned().expect("the question is told");
     assert_eq!(asked.state, Some(AgentState::Waiting), "{asked:?}");
     talk.heard();
     talk.update(titled(json!("Run the tests")));
-    // The pane keeps saying that it waits, in the words of the question, under its new name (the rail reads `Needs you`, `Permission: ...`).
+    // The pane keeps saying that it waits, in the words of the question, under its new name (the rail reads `Needs you`, `Permission: ...`). Mended to the new
+    // fact (fix179 t9, b637): the name used to carry the question's state and words again; it is told alone now, and the server keeps the question and its
+    // number as it was (`server_title_tests.rs`, the second test).
     let named = talk.told.last().cloned().expect("told");
-    assert_eq!((named.state, named.message.as_deref(), named.task.as_deref()), (Some(AgentState::Waiting), asked.message.as_deref(), Some("Run the tests")));
+    assert_eq!((named.state, named.message.as_deref(), named.task.as_deref()), (None, None, Some("Run the tests")), "{named:?}");
     // And it is one question: the window is told of no second card, so no second ask goes to the person.
     let told = talk.heard();
     assert_eq!(told.iter().filter(|event| matches!(event, chat::Event::Ask { .. })).count(), 0, "{told:?}");
@@ -171,4 +177,48 @@ fn an_agent_that_names_a_new_session_before_any_turn_names_the_pane_and_tells_no
     ends_turn(&mut talk, id);
     assert_eq!(rings(&talk.told), 1, "{:?}", talk.told);
     assert_eq!(talk.told.last().and_then(|told| told.state), Some(AgentState::Done));
+}
+
+// ---- b637 (fix179, t9): a name in the middle of a turn is told alone
+
+/// A helper of the agent begins: the engine tells it as a word of a helper alone, with no state of its own.
+fn helper_spawned(id: &str, task: &str) -> Value {
+    json!({"sessionUpdate": "subagent_spawned", "subagentSessionId": id, "name": "Explore", "task": task})
+}
+
+/// What is told when an agent names the session in the middle of a turn: the name and nothing else. A word with a state AND a task is, for the server, the
+/// beginning of a turn (it forgets the steps and the helpers and begins the clock again), and a word with no state at all is "nothing is going on".
+fn is_a_name_alone(told: &Told, title: &str) -> bool {
+    told.state.is_none() && told.message.is_none() && told.activity.is_none() && told.subagent.is_none() && told.act.is_none() && told.task.as_deref() == Some(title)
+}
+
+#[test]
+fn a_title_in_the_middle_of_a_turn_is_told_as_a_name_alone_and_never_as_the_state_of_the_turn() {
+    let mut talk = at_work();
+    talk.update(call("c1", "Run cargo test", "execute", "in_progress"));
+    let step = talk.told.last().cloned().expect("the step is told");
+    assert_eq!(step.state, Some(AgentState::Working), "{step:?}");
+    talk.update(titled(json!("Fix the parser")));
+    let named = talk.told.last().cloned().expect("the name is told");
+    assert!(is_a_name_alone(&named, "Fix the parser"), "a name that carries the state of the turn begins the turn again at the server: {named:?}");
+    // The turn goes on in its own words and ends once.
+    talk.update(said("Fixed the parser."));
+    ends_turn(&mut talk, 3);
+    assert_eq!(rings(&talk.told), 1, "{:?}", talk.told);
+    assert_eq!(talk.told.last().and_then(|told| told.state), Some(AgentState::Done));
+}
+
+#[test]
+fn a_title_that_comes_after_helpers_began_is_told_as_a_name_alone_and_the_next_step_in_the_state_of_the_turn() {
+    let mut talk = at_work();
+    talk.update(helper_spawned("s1:subagent:a1", "Read the parser"));
+    talk.update(helper_spawned("s1:subagent:a2", "Read the lexer"));
+    assert_eq!(talk.told.iter().filter(|told| told.subagent.is_some()).count(), 2, "{:?}", talk.told);
+    talk.update(titled(json!("Fix the parser")));
+    let named = talk.told.last().cloned().expect("the name is told");
+    assert!(is_a_name_alone(&named, "Fix the parser"), "{named:?}");
+    // What the agent does next is told in the state of the turn, as it was before the name.
+    talk.update(call("c1", "Run cargo test", "execute", "in_progress"));
+    let step = talk.told.last().cloned().expect("the step is told");
+    assert_eq!(step.state, Some(AgentState::Working), "{step:?}");
 }

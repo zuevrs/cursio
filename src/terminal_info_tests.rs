@@ -116,3 +116,22 @@ fn a_pane_that_never_had_a_folder_has_none_and_takes_the_first_one_that_is_said(
     info(cx, &terminal, "zsh", Some("/work/app"), None);
     assert_eq!(folder_of(cx, &terminal), Some("/work/app".into()));
 }
+
+// ---- t9: a name that the agent gives its session while it works --------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn a_name_that_the_server_puts_on_a_pane_at_work_changes_its_task_and_keeps_its_helpers_and_its_clock(cx: &mut TestAppContext) {
+    let (_session, terminal) = pane(7412, cx);
+    let helper = |id: &str| crate::wire::Subagent { id: id.to_string(), name: "Explore".to_string(), task: Some("Read".to_string()), activity: None, done: false };
+    let at_work = |task: &str| PaneStatus { subagents: vec![helper("a1"), helper("a2")], ..told(AgentState::Working, 1, Some(task), None) };
+    info(cx, &terminal, "omp", None, Some(at_work("review it")));
+    let since = cx.update(|cx| terminal.read(cx).status_since).expect("the clock of the turn runs");
+    // What the server says of a name that came alone: the same status, with the same number, and the name for the task.
+    info(cx, &terminal, "omp", None, Some(at_work("Review the parser")));
+    cx.update(|cx| {
+        let terminal = terminal.read(cx);
+        let status = terminal.status.as_ref().expect("the pane is still at work");
+        assert_eq!((status.task.as_deref(), status.subagents.len(), status.state), (Some("Review the parser"), 2, AgentState::Working), "{status:?}");
+        assert_eq!(terminal.status_since, Some(since), "a name does not set the clock of the turn again");
+    });
+}

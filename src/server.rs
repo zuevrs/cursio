@@ -1641,6 +1641,17 @@ impl Said {
     fn of(state: AgentState, message: Option<&str>) -> Self {
         Said { state: Some(state), message: message.map(str::to_string), ..Said::nothing() }
     }
+
+    /// The agent only named its session: a task and nothing else, no state, no words, no step, no helper and no typed note. A Thread's engine tells the
+    /// name that its agent gave the session in the middle of a turn so (b637); it is no word of the turn, and so it does not begin one.
+    fn is_a_name(&self) -> bool {
+        self.task.is_some()
+            && self.state.is_none()
+            && self.message.is_none()
+            && self.activity.is_none()
+            && self.subagent.is_none()
+            && self.act.is_none()
+    }
 }
 
 /// What a pane that is replacing another (`Request::ReplacePane`) inherits when its `Spawn` reaches the server.
@@ -3016,6 +3027,11 @@ impl Server {
     }
 
     fn apply_said(&self, pane: &Pane, inner: &mut PaneInner, said: Said) {
+        // A name alone is not a turn: what the pane is doing goes on.
+        if said.is_a_name() {
+            self.apply_name(pane, inner, said);
+            return;
+        }
         // A word of a helper alone leaves the agent as it was.
         if said.state.is_none()
             && let Some(note) = &said.subagent
@@ -3569,6 +3585,41 @@ impl Server {
             let reply = parent.info_reply(parent_inner);
             parent_inner.broadcast_reply(&reply);
         }
+    }
+
+    /// The name that an agent gave its session (`Said::is_a_name`, b637): while a turn is at work or a question is open it is the pane's task, and the
+    /// turn goes on as it was, with its steps, its helpers, its number, what the pane does and its clock (a task that came with a state would have begun a
+    /// turn: it forgets all of those and starts the clock again, and a word with no state at all clears the pane). Where the pane is done, has failed or has
+    /// said nothing a name changes nothing: the end of a turn is told once (the same end told again rings nothing, b586) and the rail's task line keeps the
+    /// person's words until the next turn.
+    fn apply_name(&self, pane: &Pane, inner: &mut PaneInner, said: Said) {
+        let Some(task) = said.task.as_deref().and_then(wire::tidy_task) else {
+            return;
+        };
+        if inner.exited.is_some() {
+            return;
+        }
+        let agent = said.agent.as_deref().and_then(wire::tidy_name_of_agent);
+        let Some(status) = inner.status.as_mut().filter(|status| matches!(status.state, AgentState::Working | AgentState::Waiting)) else {
+            return;
+        };
+        // The agent and the session that the name was told with are what the pane is told of them too, as they were when the name came with a state.
+        let learned = agent.as_ref().is_some_and(|agent| status.agent.as_ref() != Some(agent)) || said.session.as_ref().is_some_and(|session| status.session.as_ref() != Some(session));
+        if status.task.as_deref() == Some(task.as_str()) && !learned {
+            return;
+        }
+        status.task = Some(task);
+        if let Some(agent) = agent {
+            status.agent = Some(agent);
+        }
+        if let Some(session) = said.session {
+            status.session = Some(session);
+        }
+        if learned {
+            self.lineage_heard(pane, inner);
+        }
+        let reply = pane.info_reply(inner);
+        inner.broadcast_reply(&reply);
     }
 
     /// A helper of the agent began, took a step, or is done. The agent is
@@ -6377,6 +6428,12 @@ mod sizes_tests;
 #[cfg(test)]
 #[path = "server_banner_tests.rs"]
 mod banner_tests;
+
+/// A name that an agent gives its session in the middle of a turn is told alone and changes the pane's task and nothing else: the helpers, the steps and
+/// the clock of the turn stay (b637, fix179 t9).
+#[cfg(test)]
+#[path = "server_title_tests.rs"]
+mod title_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]
