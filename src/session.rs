@@ -817,6 +817,10 @@ struct Shared {
     wake: Mutex<Option<crate::wake::WakeInfo>>,
     /// Tab groups told before anything listened (`Reply::TabOpened`).
     tabs_opened: Mutex<Vec<News>>,
+    /// What each panel of a plugin held when the server last said it, while nothing listened (`Reply::PluginSurface`; the newest of a panel, and none for
+    /// one that was closed). A server tells a window that joins what every panel holds at once, before the window has made the place where news is
+    /// heard (`news`), and what was said to nobody was lost: the panel then showed `Waiting for ...` until its plugin drew it again (b709).
+    plugin_surfaces: Mutex<std::collections::BTreeMap<(String, String), crate::tsp::Native>>,
     /// The presses of Bring back that the server has not answered, oldest first, each with the Manager, the helper's entry and when it was
     /// sent: the server answers a start in the order of the starts, and a window starts nothing else with `Launch`.
     backs: Mutex<std::collections::VecDeque<(u32, u64, Instant)>>,
@@ -1065,6 +1069,7 @@ impl Session {
             machine: Mutex::new(None),
             wake: Mutex::new(open.wake),
             tabs_opened: Mutex::new(Vec::new()),
+            plugin_surfaces: Mutex::new(std::collections::BTreeMap::new()),
             backs: Mutex::new(std::collections::VecDeque::new()),
             received: AtomicU64::new(0),
         });
@@ -1145,6 +1150,10 @@ impl Session {
             for opened in std::mem::take(&mut *lock(&self.shared.tabs_opened)) {
                 let _ = tx.unbounded_send(opened);
             }
+            // And what each panel of a plugin held, after the list above (the window takes a panel away when its plugin does not run, so the list comes first).
+            for ((plugin, panel), news) in std::mem::take(&mut *lock(&self.shared.plugin_surfaces)) {
+                let _ = tx.unbounded_send(News::PluginSurface { plugin, panel, news });
+            }
             *news_guard = Some(tx);
         }
         rx
@@ -1162,6 +1171,12 @@ impl Session {
     #[cfg(test)]
     pub fn plugins(&self) -> Vec<crate::plugin_proto::PluginSummary> {
         lock(&self.shared.plugin_list).clone()
+    }
+
+    /// The panels of plugins whose documents the session holds for a window that has not listened yet, as (plugin, panel): what a test looks at.
+    #[cfg(test)]
+    pub fn plugin_surfaces_kept(&self) -> Vec<(String, String)> {
+        lock(&self.shared.plugin_surfaces).keys().cloned().collect()
     }
 
     /// How the conversation stands now.
@@ -1352,6 +1367,7 @@ impl Session {
                 machine: Mutex::new(None),
                 wake: Mutex::new(None),
                 tabs_opened: Mutex::new(Vec::new()),
+                plugin_surfaces: Mutex::new(std::collections::BTreeMap::new()),
                 backs: Mutex::new(std::collections::VecDeque::new()),
                 received: AtomicU64::new(0),
             }),
@@ -2463,7 +2479,20 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
             Outgoing::Reply(Reply::PluginToast { plugin, level, title, sub }) => {
                 bring_news(shared, News::PluginToast { plugin, level, title, sub });
             }
-            Outgoing::Reply(Reply::PluginSurface { plugin, panel, news }) => bring_news(shared, News::PluginSurface { plugin, panel, news }),
+            Outgoing::Reply(Reply::PluginSurface { plugin, panel, news }) => {
+                // Kept while nothing listens, as a tab group is (`news` says it again): the server says what every panel holds to a window that joins, at once.
+                let news_guard = lock(&shared.news);
+                if let Some(tx) = &*news_guard {
+                    let _ = tx.unbounded_send(News::PluginSurface { plugin, panel, news });
+                } else {
+                    let mut kept = lock(&shared.plugin_surfaces);
+                    if crate::tsp::panel::is_open(&news) {
+                        kept.insert((plugin, panel), news);
+                    } else {
+                        kept.remove(&(plugin, panel));
+                    }
+                }
+            }
             Outgoing::Reply(Reply::PluginFence { id, doc, error }) => bring_news(shared, News::PluginFence { id, doc, error }),
             Outgoing::Reply(Reply::PluginProgress { what, text, done, error }) => {
                 bring_news(shared, News::PluginProgress { what, text, done, error });
@@ -3609,6 +3638,46 @@ mod tests {
         let mut late = session.news();
         assert!(matches!(news_within(&mut late, 1).as_slice(), [News::Plugins(list)] if list.len() == 1));
         assert_eq!(session.plugins().len(), 1);
+    }
+
+    /// What `plugins_first_gui.sh` found on r163 (b709): the server tells a window that joins what every panel of a plugin holds at once, which is before the
+    /// window has made the place where news is heard, and it was lost: `Open PRs` showed `Waiting for Open PRs...` until the plugin drew the panel again.
+    #[test]
+    fn what_a_plugins_panel_held_before_the_window_listened_is_told_to_it_when_it_does() {
+        let server = fake(7);
+        let session = server.session(Duration::from_secs(2));
+        let doc = |text: &str| crate::tsp::panel::news(&serde_json::json!({ "k": "text", "p": { "text": text } })).expect("a document that a panel takes");
+        let says = |panel: &str, news: crate::tsp::Native| server.say(&Reply::PluginSurface { plugin: "stand".into(), panel: panel.into(), news });
+        says("main", doc("one"));
+        says("main", doc("two"));
+        says("side", doc("side"));
+        says("side", crate::tsp::panel::closing());
+        says("end", doc("end"));
+        // The session reads them in order, so the last one being held means that all of them were read.
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(3));
+        while !session.plugin_surfaces_kept().iter().any(|(_, panel)| panel == "end") && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let held: Vec<String> = session.plugin_surfaces_kept().into_iter().map(|(_, panel)| panel).collect();
+        assert_eq!(held, ["end", "main"], "a panel that was closed is held as nothing, and one that changed as its newest document");
+        let mut late = session.news();
+        let told = news_within(&mut late, 2);
+        let panels: Vec<(&str, &crate::tsp::Native)> = told
+            .iter()
+            .filter_map(|one| match one {
+                News::PluginSurface { panel, news, .. } => Some((panel.as_str(), news)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(panels.len(), 2, "{told:?}");
+        assert_eq!(panels[0], ("end", &doc("end")));
+        assert_eq!(panels[1], ("main", &doc("two")), "the newest document of the panel is the one that is told");
+        assert!(session.plugin_surfaces_kept().is_empty(), "told once, as the tab groups are");
+        // Once somebody listens a panel is told as it comes, and nothing is kept.
+        says("main", doc("three"));
+        let live = news_within(&mut late, 1);
+        assert!(matches!(live.as_slice(), [News::PluginSurface { panel, news, .. }] if panel == "main" && *news == doc("three")), "{live:?}");
+        assert!(session.plugin_surfaces_kept().is_empty());
     }
 
     /// A shell script that is run in a pane, in a folder of the test's own.
