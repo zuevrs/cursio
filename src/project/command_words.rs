@@ -124,13 +124,45 @@ fn script_of<'a>(program: &str, rest: &'a [String]) -> (Vec<String>, &'a [String
 }
 
 /// Whether these arguments start one of Cursio's own helper programs: the one that speaks an agent's protocol in a Thread's pane
-/// (`cursio acp`), the tools it hands the agent (`cursio mcp`) and what an agent's hooks call (`cursio hooks`). They run beside an
-/// agent and are no program of the person's. The program is Cursio by the rule that every place that has a path asks
+/// (`cursio acp`), the tools it hands the agent (`cursio mcp`), what an agent's hooks call (`cursio hook`, and `cursio hooks`), and the status
+/// line that Claude Code runs (`cursio statusline`), and the shell that an agent runs a hook through, for as long as it stays (`fix179` t4, b697:
+/// Codex's `notify` is `sh -c '... "$CURSIO_BIN" hook codex "$1"'`, and a look that fell on it listed `[` as a program of the person's, and `1
+/// running` stood in the head for the seconds that the window keeps a look). They run beside an agent and are no program of the person's. The
+/// program is Cursio by the rule that every place that has a path asks
 /// (`remote_update::is_cursio_path`): `cursio`, in either case, or the file of a build, as a Computer that Cursio updated runs it on
 /// Linux (`~/.cursio/bin/cursio-<build>`, which is what its panes are given as `CURSIO_BIN`), or the link `~/.cursio/bin/current`, which
 /// is what they are given on a Mac (`current_exe` does not follow the link there); not any `cursio-...`, which may be a program of the
-/// person's own or cargo's test binary, and not a program that is only called `current`.
+/// person's own or cargo's test binary, and not a program that is only called `current`. What a person or an agent runs of Cursio's
+/// command line for itself (`cursio screen`, `cursio git`) is a program of theirs.
 pub fn is_cursio_helper(args: &[String]) -> bool {
-    args.first().is_some_and(|program| crate::remote_update::is_cursio_path(program.trim_start_matches('-').to_ascii_lowercase()))
-        && args.get(1).is_some_and(|verb| matches!(verb.as_str(), "acp" | "mcp" | "hooks"))
+    runs_a_helper_verb(args) || is_the_shell_of_a_hook(args)
+}
+
+/// Whether a word is Cursio's own program by its path (the case is ignored, as every place that asks it does).
+fn is_cursios_program(word: &str) -> bool {
+    crate::remote_update::is_cursio_path(word.to_ascii_lowercase())
+}
+
+/// Cursio's program with a verb that is its own plumbing for an agent.
+fn runs_a_helper_verb(args: &[String]) -> bool {
+    args.first().is_some_and(|program| is_cursios_program(program.trim_start_matches('-')))
+        && args.get(1).is_some_and(|verb| matches!(verb.as_str(), "acp" | "mcp" | "hooks" | "hook" | "statusline"))
+}
+
+/// A shell that was given the line of an agent's hook: `-c LINE` (or a cluster of flags that has the `c`: `-lc`) and the line RUNS Cursio's `hook` for an
+/// agent, as the lines that Cursio writes into an agent's settings do (`hooks::run_for`): Cursio's program (the pane's `CURSIO_BIN`, or its path), then
+/// `hook`, then the agent's name. A line that only speaks of a hook, or runs another command of Cursio's, is the person's, and so is a shell that runs a
+/// script.
+fn is_the_shell_of_a_hook(args: &[String]) -> bool {
+    if !args.first().is_some_and(|program| is_shell(base(program))) {
+        return false;
+    }
+    let rest = &args[1..];
+    let is_the_flag_of_a_line = |arg: &String| arg.len() > 1 && arg.starts_with('-') && !arg.starts_with("--") && arg.contains('c') && arg[1..].chars().all(|ch| ch.is_ascii_alphabetic());
+    // Only the flags that come before a script or a line are the shell's: a `-c` after the name of a script is the script's own.
+    let Some(line) = rest.iter().take_while(|arg| arg.starts_with('-')).position(is_the_flag_of_a_line).and_then(|at| rest.get(at + 1)) else {
+        return false;
+    };
+    let words: Vec<&str> = line.split_whitespace().map(|word| word.trim_matches(['"', '\''])).collect();
+    words.windows(3).any(|at| at[1] == "hook" && (matches!(at[0], "$CURSIO_BIN" | "${CURSIO_BIN}") || is_cursios_program(at[0])))
 }

@@ -144,3 +144,54 @@ fn a_helper_that_runs_through_the_link_of_a_mac_computer_is_a_helper_as_cursios_
         }
     }
 }
+
+/// What an agent's hook runs, as the system gives the arguments of it: the program of Cursio with the verb `hook`, or the shell that an agent runs
+/// the line of its settings through (`hooks::run_for`, and the `notify` of an earlier Cursio), which stays while that line runs.
+#[test]
+fn the_hook_that_an_agent_runs_is_a_helper_as_the_program_and_as_the_shell_that_runs_it() {
+    // The program: a Mac's app, the link of a Computer's Cursio and the file of a build, with the JSON of a turn as the last argument.
+    let turn = r#"{"type":"agent-turn-complete","thread-id":"0199-aa"}"#;
+    for program in ["cursio", "/Applications/Cursio.app/Contents/MacOS/cursio", "/Users/me/.cursio/bin/current", "/home/me/.cursio/bin/cursio-9d8b40f12"] {
+        assert!(is_cursio_helper(&args(&[program, "hook", "codex"])), "{program}");
+        assert!(is_cursio_helper(&args(&[program, "hook", "codex", turn])), "{program} with the turn");
+        // What an agent's status line runs is Cursio's too, and quick.
+        assert!(is_cursio_helper(&args(&[program, "statusline"])), "{program} statusline");
+    }
+    // The shell, as `sh -c LINE cursio JSON` (the notify), and `zsh -lc LINE` (a hook of the settings): in every shape of the line that Cursio writes.
+    for line in [
+        r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook codex "$1""#,
+        r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook claude"#,
+        r#"if [ -n "$CURSIO_BIN" ]; then "$CURSIO_BIN" hook gemini; else echo '{}'; fi"#,
+        r#"if [ -n "$CURSIO_BIN" ]; then "$CURSIO_BIN" hook claude; elif [ -S '/Users/me/.cursio/server.sock' ] && [ -x '/Applications/Cursio.app/Contents/MacOS/Cursio' ]; then '/Applications/Cursio.app/Contents/MacOS/Cursio' hook claude; fi"#,
+        r#"${CURSIO_BIN} hook codex"#,
+    ] {
+        assert!(is_cursio_helper(&args(&["sh", "-c", line, "cursio", turn])), "sh -c {line}");
+        assert!(is_cursio_helper(&args(&["/bin/zsh", "-lc", line])), "zsh -lc {line}");
+        assert!(is_cursio_helper(&args(&["-bash", "-l", "-c", line])), "bash -l -c {line}");
+    }
+}
+
+#[test]
+fn what_only_speaks_of_a_hook_or_runs_another_command_of_cursio_is_a_program_of_the_person() {
+    // The line has to RUN Cursio's `hook`: the word beside it is Cursio's own program, and it is followed by the agent's name.
+    for line in [
+        "echo hook codex",
+        "git hook codex",
+        r#""$HOOK" hook codex"#,
+        r#""$CURSIO_BIN" screen windows"#,
+        r#""$CURSIO_BIN" hook"#,
+        r#"echo "$CURSIO_BIN""#,
+        "cursio hooks install codex",
+        "sleep 600",
+        "",
+    ] {
+        assert!(!is_cursio_helper(&args(&["sh", "-c", line])), "sh -c {line}");
+    }
+    // A shell that runs a script, or has none, is no hook, and a program that is not a shell is told by its own name.
+    assert!(!is_cursio_helper(&args(&["bash", "deploy.sh", "-c", r#""$CURSIO_BIN" hook codex"#])));
+    assert!(!is_cursio_helper(&args(&["zsh", "-l"])));
+    assert!(!is_cursio_helper(&args(&["python3", "-c", r#""$CURSIO_BIN" hook codex"#])));
+    assert!(!is_cursio_helper(&args(&["my-cursio", "hook", "codex"])));
+    assert!(!is_cursio_helper(&args(&["cursio", "screen", "windows"])));
+    assert!(!is_cursio_helper(&args(&["cursio", "statusline-x"])));
+}
