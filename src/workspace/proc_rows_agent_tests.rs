@@ -107,6 +107,54 @@ fn a_launcher_and_the_adapter_it_began_are_the_agent_too() {
 }
 
 #[test]
+fn the_shell_that_a_launcher_runs_its_package_through_is_the_agent_going_on_and_what_the_agent_ran_after_it_is_a_row() {
+    // `npx` runs the package that it fetched through `sh -c`, which a name tells by the package (`claude-agent-acp`) and not as a shell: the engine,
+    // `npx`, that shell, the adapter and the agent's own program. The e2e of `fix176` found a launch that was seen half way as `1 running`.
+    let mut tree = vec![
+        proc(200, 100, 18, &["cursio", "acp", "--name", "Claude Code", "--", "npx", "-y", "@agentclientprotocol/claude-agent-acp"]),
+        proc(250, 200, 60, &["node", "/opt/homebrew/bin/npx", "-y", "@agentclientprotocol/claude-agent-acp"]),
+        proc(260, 250, 4, &["sh", "-c", "claude-agent-acp"]),
+        proc(300, 260, 120, &["node", "/Users/me/.npm/_npx/abc/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js"]),
+        proc(400, 300, 380, &["node", "/Users/me/.npm/_npx/abc/node_modules/@anthropic-ai/claude-agent-sdk/cli.js"]),
+    ];
+    assert_eq!(names(&tree, &thread_of(VendorId::Claude)), Vec::<String>::new(), "the whole launch is the agent");
+    // A look that falls half way, at each stage of it: still nothing besides the agent.
+    for stages in [3, 4] {
+        assert_eq!(names(&tree[..stages], &thread_of(VendorId::Claude)), Vec::<String>::new(), "{stages} processes");
+    }
+    // After the adapter's interpreter a shell is what the agent ran, and a row.
+    tree.push(proc(600, 400, 4, &["bash", "-c", "cargo build"]));
+    assert_eq!(names(&tree, &thread_of(VendorId::Claude)), ["cargo build"]);
+}
+
+#[test]
+fn a_wrapper_script_of_the_engine_is_the_agent_before_it_is_its_program_and_after() {
+    let engine = || proc(200, 100, 18, &["cursio", "acp", "--name", "Codex", "--", "codex-agent"]);
+    // The moment before a script that ends in `exec` has become its program, which is the moment of the first look at a new pane.
+    let before = vec![engine(), proc(300, 200, 3, &["/bin/sh", "/Users/me/bin/codex-agent"])];
+    assert_eq!(names(&before, &thread_of(VendorId::Codex)), Vec::<String>::new());
+    // A script that stays and runs the adapter below it.
+    let mut stays = vec![engine(), proc(300, 200, 3, &["/bin/sh", "/Users/me/bin/codex-agent"]), proc(400, 300, 40, &[MAC_PYTHON, "/Users/me/adapters/adapter.py"])];
+    assert_eq!(names(&stays, &thread_of(VendorId::Codex)), Vec::<String>::new());
+    // What the adapter began is a row, as it is for any other agent.
+    stays.push(proc(500, 400, 4, &["bash", "-c", "sleep 40"]));
+    assert_eq!(names(&stays, &thread_of(VendorId::Codex)), ["sleep 40"]);
+    // Where no card knows the agent a wrapper cannot be told from a program, and keeps its row.
+    assert_eq!(names(&before, &thread_facts()), ["codex-agent"]);
+}
+
+#[test]
+fn a_git_beside_a_wrapper_script_is_a_row_and_the_wrapper_is_the_agent() {
+    // The oldest child of the engine is what it launched, except for the `git` that it runs for its checkpoints.
+    let tree = vec![
+        proc(200, 100, 18, &["cursio", "acp", "--name", "Codex", "--", "codex-agent"]),
+        proc(210, 200, 5, &["git", "status"]),
+        proc(300, 200, 3, &["/bin/sh", "/Users/me/bin/codex-agent"]),
+    ];
+    assert_eq!(names(&tree, &thread_of(VendorId::Codex)), ["git status"]);
+}
+
+#[test]
 fn a_git_that_the_engine_ran_is_no_part_of_the_agent_and_the_first_other_child_is() {
     let mut tree = claude_through_its_adapter();
     tree.push(proc(210, 200, 5, &["git", "status"]));
