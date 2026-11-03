@@ -105,10 +105,10 @@ fn near(a: f32, b: f32) -> bool {
 
 /// build127 t4, the fault that was there: the switch stood BEFORE the head's hover-only buttons, which keep their room while they are not
 /// drawn, so at rest it floated 100 points from the end of the head, and its distance from the close button changed with the number of
-/// buttons (a pane that is alone in its tab has no zoom and no float; a narrow one has folded its buttons). Now the switch is the second
-/// from the end of the head, one button and a gap before the close button, in every head.
+/// buttons (a pane that is alone in its tab has no zoom and no float; a narrow one has folded its buttons). Now the switch is the third
+/// from the end of the head, the `...` and the close button after it, one button and a gap from each other, in every head.
 #[gpui_kit::test]
-fn the_switch_stands_just_before_the_close_button_whatever_else_the_head_has(cx: &mut TestAppContext) {
+fn the_switch_stands_two_buttons_before_the_end_whatever_else_the_head_has(cx: &mut TestAppContext) {
     let long = "The parser keeps its own copy of the tokens, so the second pass reads the same list again and the cost doubles for long files.";
     type Case<'a> = (&'a str, f32, &'a [PaneId], Option<&'a [&'a str]>, Vec<crate::chat::Event>);
     let cases: [Case; 7] = [
@@ -126,8 +126,8 @@ fn the_switch_stands_just_before_the_close_button_whatever_else_the_head_has(cx:
         hear(cx, handle, &workspace, 91, &events);
         let (head, more, switch, close) = head_of(cx, handle, 91, "pane-term");
         let step = controls::ICON_BUTTON + 2.0;
-        assert!(near(close[0] - switch[0], step), "{what}: the switch is one button and a gap before the close button: {switch:?} {close:?}");
-        assert!(near(switch[0] - more[0], step), "{what}: the `...` is right before the switch: {more:?} {switch:?}");
+        assert!(near(close[0] - more[0], step), "{what}: the `...` is right before the close button: {more:?} {close:?}");
+        assert!(near(more[0] - switch[0], step), "{what}: the switch is right before the `...`: {switch:?} {more:?}");
         offsets.push((what, head[0] + head[2] - (switch[0] + switch[2])));
     }
     let first = offsets[0].1;
@@ -148,20 +148,20 @@ fn the_switch_of_an_agents_own_screen_is_in_the_same_place(cx: &mut TestAppConte
         });
         let (head, more, switch, close) = head_of(cx, handle, 91, "pane-chat");
         let step = controls::ICON_BUTTON + 2.0;
-        assert!(near(close[0] - switch[0], step) && near(switch[0] - more[0], step), "at {width}: {more:?} {switch:?} {close:?}");
+        assert!(near(close[0] - more[0], step) && near(more[0] - switch[0], step), "at {width}: {switch:?} {more:?} {close:?}");
         offsets.push(head[0] + head[2] - (switch[0] + switch[2]));
     }
     assert!(offsets.iter().all(|offset| near(*offset, offsets[0])), "{offsets:?}");
 }
 
-/// The head's right group in a roomy head, from the left: Find, Zoom, Split right, Split down, Picture in picture, the `...`, the switch and
+/// The head's right group in a roomy head, from the left: Find, Zoom, Split right, Split down, Picture in picture, the switch, the `...` and
 /// Close, each one button and a gap from the next, so that nothing stands alone in the middle of the head.
 #[gpui_kit::test]
-fn the_right_group_of_a_roomy_head_is_one_run_of_buttons_with_the_switch_second_from_the_end(cx: &mut TestAppContext) {
+fn the_right_group_of_a_roomy_head_is_one_run_of_buttons_that_ends_with_the_switch_the_menu_and_close(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = scene(cx, 1500.0, &[91, 92], None, None);
     hear(cx, handle, &workspace, 91, &a_thread(91, "src/main.rs calls it twice."));
     let boxes = spots(cx, handle, "");
-    let names = ["chat-find-open", "pane-zoom-91", "pane-split-right-91", "pane-split-down-91", "pane-float-91", "pane-move-91", "pane-term-91", "pane-close-91"];
+    let names = ["chat-find-open", "pane-zoom-91", "pane-split-right-91", "pane-split-down-91", "pane-float-91", "pane-term-91", "pane-move-91", "pane-close-91"];
     let at: Vec<[f32; 4]> =
         names.iter().map(|name| *boxes.get(*name).unwrap_or_else(|| panic!("no {name}; what is drawn: {:?}", boxes.keys().collect::<Vec<_>>()))).collect();
     for (pair, words) in at.windows(2).zip(names.windows(2)) {
