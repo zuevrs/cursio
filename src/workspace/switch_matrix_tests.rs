@@ -461,5 +461,5 @@ fn the_words_of_a_screen_that_begins_anew_say_it_whole_and_which_way_it_came() {
     // Something was asked and the session was not found anywhere: it is not called empty.
     assert_eq!(Workspace::begins_anew_words("omp", true), "omp could not find the session of this Thread, so its own screen starts a new one.");
     // The other way says the same in the same plain words.
-    assert_eq!(crate::chat_states::anew_line("omp"), "omp did not say which session its own screen was in, so this Thread starts a new one.");
+    assert_eq!(crate::chat_states::anew_line("omp"), "omp could not find the earlier session, so this Thread starts a new one.");
 }
