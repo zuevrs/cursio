@@ -131,11 +131,11 @@ impl Act {
 
 /// What a title of a tool call says the call was done to: the title without the word that the agent put first when that word is the
 /// verb of the call (`Read src/main.rs` is `src/main.rs`; agents word the verb as they like), and a command without the quotes
-/// that the agent may have put round it.
+/// that the agent may have put round it and without the assignments that its script begins with (`command_words`).
 pub fn object_of(kind: &str, title: &str) -> String {
     let title = title.trim();
     let verbs: &[&str] = match kind {
-        "execute" => &["run", "running", "ran", "bash", "shell", "execute", "$"],
+        "execute" => &["run", "running", "ran", "bash", "shell", "execute", "terminal", "$"],
         "read" => &["read", "reading", "view", "open", "cat"],
         "edit" | "write" => &[
             "edit", "editing", "edited", "write", "writing", "wrote", "create", "creating", "created", "update", "updating", "modify",
@@ -152,8 +152,57 @@ pub fn object_of(kind: &str, title: &str) -> String {
         Some(word) if verbs.contains(&word.as_str()) => title[title.find(char::is_whitespace).unwrap_or(title.len())..].trim(),
         _ => title,
     };
-    let object = if kind == "execute" { object.trim_matches('`').trim() } else { object };
+    let object = if kind == "execute" { command_words(object) } else { object };
     if object.is_empty() { title } else { object }.to_string()
+}
+
+/// The words of a shell command that say what it does: the command without the quotes that the agent may have put round it and without the
+/// assignments that a script begins with (`rounds='/Users/me/rounds'; python3 report.py` is `python3 report.py`, `CI=1 cargo test` is
+/// `cargo test`). An assignment sets the script up and says nothing of what it does: a row, a pill and a line that began with one said
+/// `Ran rounds='/Users/...'` and a person could not tell what had run (b720). The row of the Thread, the pill over the field, the live line and
+/// the hooks' words all ask this one function. A command that is nothing but assignments, or that goes on in a way that is not read here (a
+/// pipe, a `&` or a bracket after an assignment), is left whole.
+pub fn command_words(command: &str) -> &str {
+    let whole = command.trim().trim_matches('`').trim();
+    let mut rest = whole;
+    while let Some(after) = after_assignment(rest) {
+        let after = after.trim_start();
+        rest = after.strip_prefix("&&").or_else(|| after.strip_prefix(';')).unwrap_or(after).trim_start();
+    }
+    if rest.is_empty() || rest.starts_with(['|', '&', ';', ')', '<', '>']) { whole } else { rest }
+}
+
+/// What follows the assignment (`NAME=value`) that `text` begins with, or none where it begins with no assignment. The value is one shell word:
+/// quotes, a backslash, `$( ... )` and backticks keep it going; white space, `;`, `&`, `|` and a closing bracket outside them end it.
+fn after_assignment(text: &str) -> Option<&str> {
+    let name = text.bytes().take_while(|byte| byte.is_ascii_alphanumeric() || *byte == b'_').count();
+    if name == 0 || text.as_bytes()[0].is_ascii_digit() || text.as_bytes().get(name) != Some(&b'=') {
+        return None;
+    }
+    let value = &text[name + 1..];
+    let mut quote: Option<char> = None;
+    let mut depth = 0usize;
+    let mut chars = value.char_indices().peekable();
+    while let Some((at, ch)) = chars.next() {
+        match (quote, ch) {
+            (Some(open), _) if ch == open => quote = None,
+            (Some('"'), '\\') | (None, '\\') => {
+                chars.next();
+            }
+            (Some(_), _) => {}
+            (None, '\'' | '"' | '`') => quote = Some(ch),
+            (None, '$') if chars.peek().is_some_and(|(_, next)| *next == '(') => {
+                chars.next();
+                depth += 1;
+            }
+            (None, '(') if depth > 0 => depth += 1,
+            (None, ')') if depth > 0 => depth -= 1,
+            (None, _) if depth == 0 && (ch.is_whitespace() || matches!(ch, ';' | '&' | '|' | ')')) => return Some(&value[at..]),
+            _ => {}
+        }
+    }
+    // The value runs to the end of the text: an assignment that is closed, and nothing after it.
+    (quote.is_none() && depth == 0).then_some("")
 }
 
 // ---- what a turn did ----------------------------------------------------------------------------------------------------
@@ -1045,6 +1094,8 @@ pub fn rank(state: Option<AgentState>, unseen: bool) -> u8 {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod command_words_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

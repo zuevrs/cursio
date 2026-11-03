@@ -117,7 +117,7 @@ pub(crate) fn step(tool: &str, input: &Value) -> Option<String> {
         "apply_patch" => patch_step(input),
         "Bash" | "BashOutput" | "PowerShell" | "exec_command" | "shell" | "shell_command" => {
             match field("command").or_else(|| field("cmd")) {
-                Some(command) => format!("Ran {}", first_line(command)),
+                Some(command) => format!("Ran {}", first_line(crate::activity::command_words(command))),
                 None => "Ran a command".to_string(),
             }
         }

@@ -410,7 +410,8 @@ impl ChatView {
         // One thing shimmers at a time: the verb of what it is doing, when it says one (`Reading`, `Searching`, `Editing`), else the word
         // that it is at work. While omp waits to ask the provider again it says that in a line of its own, and neither of them (`retry_line`).
         let retry = log.retry.as_ref();
-        let verb = working.doing.as_deref().map(doing_parts).filter(|(verb, _)| !verb.is_empty() && retry.is_none());
+        let said = live_line::pill_words(log);
+        let verb = said.as_deref().map(doing_parts).filter(|(verb, _)| !verb.is_empty() && retry.is_none());
         let label = if let Some(notice) = retry {
             retry_line(notice, theme)
         } else if widgets::moves() && verb.is_none() {
