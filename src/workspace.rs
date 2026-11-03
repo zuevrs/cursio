@@ -1544,6 +1544,9 @@ pub struct Workspace {
     focus_edge: focus_border::Memory,
     /// Where the pointer was at its last move over a pane, so that a pane that moved under it is not the pointer coming to it (`hover_focus.rs`).
     pointer: hover_focus::Pointer,
+    /// Whether the foot of each agent's Thread had the row `Agent` the last time that agent was up, by the agent's name (`handoff_door.rs`): the head of a
+    /// Thread that starts is drawn as that foot will be, and the foot has no chip while the agent is on its way.
+    foot_menus: std::cell::RefCell<std::collections::HashMap<String, bool>>,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the

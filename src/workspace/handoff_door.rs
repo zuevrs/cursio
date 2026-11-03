@@ -157,25 +157,61 @@ impl Workspace {
     /// Whether the name of the agent in the pane's head, and in the row over the field of an empty Thread, is a door: a Thread that can be
     /// switched to another agent has the list of agents (`is_switchable_thread`) always, and any other pane has the door of a hand-off where it has one.
     pub(super) fn has_head_door(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
-        self.is_switchable_thread(id, cx) || self.has_door(id, cx)
+        self.is_switchable_thread(id, cx) || self.agent_opening_as_thread(id).is_some() || self.has_door(id, cx)
+    }
+
+    /// The agent whose Thread a switch is opening in the pane `id`, before that Thread has said a word. The cover of the switch (`switch_cover`) draws the head of
+    /// the pane from the first picture, when the program of the pane has said nothing of a Thread yet (`Terminal::chat` is none), so `is_switchable_thread` is
+    /// false for a pane that is about to be one; the head is told by what the pane is becoming, so that it is the head of the pictures that come after (b693,
+    /// `fix179` t7). None for a pane that no switch holds, for one that is switched to the agent's own screen (that opens no Thread) and for one on another
+    /// computer (a Thread there is not one that this window switches).
+    fn agent_opening_as_thread(&self, id: PaneId) -> Option<&str> {
+        let held = self.panes.get(&id)?.held()?;
+        (held.to == Form::Chat && self.machine.is_none()).then_some(held.agent.as_str())
     }
 
     /// Whether the name in the pane's head is DRAWN as a door (a caret after its words, a press that opens the list of agents or the hand-off): it is where the
     /// pane has a door at all (`has_head_door`), except in a Thread whose foot already has the row `Agent` of the model's menu (`foot_has_agent_row`). That row
     /// opens the same list (`chat_ui::agent_list`), and the head says who the Thread is with and nothing more (b632, the owner's "not sure the Thread's head
     /// needs the agent-switch dropdown if the panel below has it"). Where the foot has no such row the name stays the door, so that no Thread is left with
-    /// no way on to another agent: an agent whose chip opens one list or none, a Thread whose agent is not up (not begun, ended, none found: it has no foot to
-    /// hold the row) and one on another computer. The screen of an agent's own keeps its hand-off door, and the row over the field of an empty Thread keeps its
-    /// door (`has_head_door`).
+    /// no way on to another agent: an agent whose chip opens one list or none, a Thread whose agent is not up and is not on its way (ended, none found, waiting
+    /// for a sign-in: it has no foot to hold the row) and one on another computer. A Thread whose agent IS on its way has the head that its foot will have
+    /// (b693, `fix179` t7). The screen of an agent's own keeps its hand-off door, and the row over the field of an empty Thread keeps its door
+    /// (`has_head_door`).
     pub(super) fn head_name_is_door(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
         self.has_head_door(id, cx) && !self.foot_has_agent_row(id, cx)
     }
 
-    /// Whether the foot of the Thread in a pane has the row `Agent`, as the pane's own bar will draw it: asked of the Thread, which is where the rule is.
-    /// It never asks the window for the list itself (a list is the whole catalogue, made for a menu): `is_switchable_thread` is what the list says
+    /// Whether the foot of the Thread in a pane has, or will have, the row `Agent`, as the pane's own bar will draw it: asked of the Thread, which is where the
+    /// rule is. It never asks the window for the list itself (a list is the whole catalogue, made for a menu): `is_switchable_thread` is what the list says
     /// first (`agent_list_for`).
-    fn foot_has_agent_row(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
-        self.is_switchable_thread(id, cx) && self.panes.get(&id).and_then(|pane| pane.chat.as_ref()).is_some_and(|chat| chat.read(cx).foot_opens_a_menu(cx))
+    ///
+    /// While the agent is on its way (`takes_words_while_starting`: not up, not over, not signing in, an agent chosen) the foot has no chip, because nothing is
+    /// known yet of what the agent can change. A head that went by that was the door for the length of the start and the plain label from the moment the agent
+    /// was up, and the cover over a switch showed it as a head that was not the same in every picture (b693). So the head is told by what the foot WILL be,
+    /// never by what it is while it starts: the shape that this agent's foot had the last time it was up (`foot_menus`, kept as the foot said it), and the
+    /// shape that nearly every agent has, the row, where none was seen. From the moment the agent is up the foot's own word is the head's again, and an agent
+    /// that is not coming (over, waiting for a sign-in, none chosen) is not on its way: its head is the door that it always was. The same holds before the Thread
+    /// has said its first word, for a pane that a switch is opening as one: it has the shape that the Thread will have, from the first picture of the cover.
+    pub(super) fn foot_has_agent_row(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
+        if !self.is_switchable_thread(id, cx) {
+            // A pane that a switch is opening as a Thread has no conversation to ask yet: its head is the one that its Thread will have (`agent_opening_as_thread`),
+            // told by the same memory as a Thread that is starting, so that the first pictures of the cover and the ones after them wear the same head.
+            return self.agent_opening_as_thread(id).is_some_and(|agent| self.foot_menus.borrow().get(agent).copied().unwrap_or(true));
+        }
+        let Some(pane) = self.panes.get(&id) else { return false };
+        let Some(chat) = pane.chat.as_ref() else { return false };
+        let Some((starting, up, who)) = pane.terminal.read(cx).chat().map(|log| (crate::chat_states::takes_words_while_starting(log), log.ready && !log.over, log.who.clone())) else {
+            return false;
+        };
+        if starting {
+            return self.foot_menus.borrow().get(&who).copied().unwrap_or(true);
+        }
+        let has = chat.read(cx).foot_opens_a_menu(cx);
+        if up && !who.is_empty() && self.foot_menus.borrow().get(&who) != Some(&has) {
+            self.foot_menus.borrow_mut().insert(who, has);
+        }
+        has
     }
 
     /// Whether a menu of this pane is open (its door, the list of agents or the menu of its head): the tip of a control of the pane would stand over it.
