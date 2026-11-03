@@ -178,7 +178,7 @@ fn the_card_of_the_agents_shuts_in_the_frame_in_which_the_last_pane_is_closed(cx
     cx.update_window(handle, |_, window, cx| {
         let told: Rc<RefCell<Bar>> = Rc::new(RefCell::new(Bar::default()));
         let held = told.clone();
-        view.update(cx, |view, cx| view.set_family_source(Rc::new(move |_| held.borrow().clone())));
+        view.update(cx, |view, _| view.set_family_source(Rc::new(move |_| held.borrow().clone())));
         let kin = |pane: u32, name: &str, look: Look| Kin { pane, name: name.into(), look, said: Some("Reading the parser".into()), offers: None, how: None };
         *told.borrow_mut() = Bar::new(vec![kin(4, "reader", Look::Working), kin(5, "writer", Look::Done)], None);
         let open = foot_height::drawn_with_card(window, cx, &view, AGENTS, 860.0);

@@ -17,7 +17,6 @@ use super::follow_idle::{frames, moment};
 use super::*;
 use crate::acp::plan::{AgentStatus, Glance, Subagent};
 use crate::chat_ui::live_line::ROOM;
-use gpui_kit::test::TestWindowExt as _;
 
 /// The row's own air over the field (`foot_chips::AIR`, which is private to it).
 const AIR: f32 = S2;
