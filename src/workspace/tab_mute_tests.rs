@@ -23,7 +23,7 @@ fn mute(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, on
 
 /// The id of the tab at place `ix`, and whether the window holds it as muted.
 fn muted_at(cx: &mut TestAppContext, workspace: &Entity<Workspace>, ix: usize) -> bool {
-    workspace.read_with(cx, |ws, _| ws.tab_muted(ws.tabs[ix].id))
+    workspace.read_with(cx, |ws, _| ws.muted.is(ws.tabs[ix].id))
 }
 
 /// A line of the menu of a tab, as scripts name it.
@@ -127,7 +127,7 @@ fn the_layout_names_the_panes_of_a_muted_tab_and_a_closed_tab_is_forgotten(cx: &
     let id = workspace.read_with(cx, |ws, _| ws.tabs[1].id);
     handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.close_tab_at(1, window, cx))).expect("the window is open");
     cx.run_until_parked();
-    assert!(!workspace.read_with(cx, |ws, _| ws.tab_muted(id)), "a tab that was closed is not held as muted");
+    assert!(!workspace.read_with(cx, |ws, _| ws.muted.is(id)), "a tab that was closed is not held as muted");
     assert!(cx.update(|cx| workspace.read(cx).state(cx)).muted.is_empty(), "and the layout no longer names it");
 }
 
