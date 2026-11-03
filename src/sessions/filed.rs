@@ -11,17 +11,20 @@ use super::*;
 use crate::vendors::claude::claude_head_to;
 use std::collections::HashSet;
 
-#[cfg(test)]
+// The switch off is for the one test that shows what a switch did before the lookup existed (`workspace::switch_matrix_tests`, a window test of
+// the `offscreen` build), so it is made only where that test is: in the other shapes of the tests nothing would use it (an unused item is a
+// warning, and the lint jobs of the gate and of CI refuse a warning).
+#[cfg(all(test, feature = "offscreen"))]
 thread_local! {
     /// Whether the lookup by id is off in this thread: a test that shows what a switch did before the lookup (`workspace::switch_matrix_tests`).
     static OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// While it lives the lookup by id finds nothing, so that a test can run a switch as it went before this lookup existed and then as it goes now.
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 pub(crate) struct Off;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 impl Drop for Off {
     fn drop(&mut self) {
         OFF.with(|off| off.set(false));
@@ -29,7 +32,7 @@ impl Drop for Off {
 }
 
 /// Turns the lookup by id off in this thread until the guard is dropped.
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 pub(crate) fn off_for_test() -> Off {
     OFF.with(|off| off.set(true));
     Off
@@ -42,7 +45,7 @@ pub(super) fn anywhere(product: Product, homes: &Homes, id: &str) -> Option<Past
     if !valid_session_id(id) {
         return None;
     }
-    #[cfg(test)]
+    #[cfg(all(test, feature = "offscreen"))]
     if OFF.with(|off| off.get()) {
         return None;
     }
