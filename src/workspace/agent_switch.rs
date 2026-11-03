@@ -543,6 +543,7 @@ impl Workspace {
             .unwrap_or_else(|| if who.trim().is_empty() { "This agent".to_string() } else { who.trim().to_string() });
         let folder = cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
         let (mode, extras) = self.handoff_choice(pane, cx);
+        let extras = handoff::Extras { reads_threads: self.thread_reads_threads(&entry.start_line(), cwd.as_deref()), ..extras };
         let mut brief = Brief::from(&handoff::View {
             origin: Origin { product: from_name.clone(), session, folder: folder.clone(), branch: None },
             items: &items,

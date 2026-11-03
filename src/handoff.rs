@@ -174,6 +174,10 @@ pub struct Extras {
     /// The uncommitted changes of the folder, as a patch (empty where there are none); none where they could not be read.
     pub diff: Option<String>,
     pub todos: Vec<Phase>,
+    /// Whether the Thread that takes the brief up has Cursio's tool that reads an earlier Thread (`thread_read`): the foot of a brief that left something
+    /// out names the tool only then (b627), for a Thread that was begun with no tools would be sent to one that is not there. Said by the window, which
+    /// knows the line that starts the Thread; a brief that is made without it says where the earlier Thread is and nothing of a tool.
+    pub reads_threads: bool,
 }
 
 /// The most of a diff that a brief keeps, in bytes: more than this is for the next agent to read with `git diff` itself.
@@ -399,7 +403,7 @@ impl Brief {
     /// The brief as Markdown, in at most `limit` characters. What does not fit is cut, the oldest and the least first, and the
     /// foot of the brief says what.
     pub fn to_markdown(&self, limit: usize) -> String {
-        fit(limit, |level| self.render(level))
+        fit(limit, |level| self.render(level, false))
     }
 
     /// The brief for a hand-off of this `mode`: the whole of it as `to_markdown` makes it, or less of the talk and the changes themselves,
@@ -407,7 +411,7 @@ impl Brief {
     /// (`MOST_DIFF`) after them, as it is what the mode is for.
     pub fn to_markdown_for(&self, mode: HandoffMode, extras: &Extras, limit: usize) -> String {
         if mode == HandoffMode::Full {
-            return self.to_markdown(limit);
+            return fit(limit, |level| self.render(level, extras.reads_threads));
         }
         let body = fit(limit, |level| self.render_lean(mode, extras, level));
         if mode.carries_diff() { format!("{body}{}", changes_block(extras.diff.as_deref())) } else { body }
@@ -497,7 +501,7 @@ impl Brief {
         }
     }
 
-    fn render(&self, level: &Level) -> String {
+    fn render(&self, level: &Level, reads_threads: bool) -> String {
         let mut left: Vec<String> = Vec::new();
         let mut out = String::new();
         self.push_head(&mut out, "a brief");
@@ -529,7 +533,7 @@ impl Brief {
         self.push_files(&mut out, level, &mut left);
         self.push_plan(&mut out, level, &mut left);
         self.push_last(&mut out, level, &mut left);
-        push_left(&mut out, &left, &self.origin);
+        push_left(&mut out, &left, &self.origin, reads_threads);
         out
     }
 
@@ -550,16 +554,18 @@ impl Brief {
         } else {
             out.push_str("\nWhat was said in the session is not in this brief, and neither are the changes it made.\n");
         }
-        push_left(&mut out, &left, &self.origin);
+        push_left(&mut out, &left, &self.origin, extras.reads_threads);
         out
     }
 }
 
 /// The foot of a brief that had to leave something out. It says too where the whole of it is: the earlier Thread, by the id that its agent
-/// knows it by and the tool that reads it (`thread_read`), so that the agent that takes the brief up can look up what it had no room for.
-/// Only an id that the tool takes is said, and a brief that left nothing out says none of it. The words of the first message
-/// (`first_prompt`) stay as they are: `carried_from` reads them back.
-fn push_left(out: &mut String, left: &[String], origin: &Origin) {
+/// knows it by. Where the Thread that takes the brief up has the tool that reads it (`thread_read`, `reads_threads`) the foot names the tool, so that the
+/// agent can look up what it had no room for; where it has none (a Thread begun with no Cursio tools, which is what `chat_tools` says unless it is
+/// switched on) the foot says where the earlier Thread is, its agent, its session and its folder, and nothing of a tool that is not there (b627). Only an
+/// id that the tool takes is said, and a brief that left nothing out says none of it. The words of the first message (`first_prompt`) stay as they are:
+/// `carried_from` reads them back.
+fn push_left(out: &mut String, left: &[String], origin: &Origin, reads_threads: bool) {
     if left.is_empty() {
         return;
     }
@@ -567,8 +573,15 @@ fn push_left(out: &mut String, left: &[String], origin: &Origin) {
     for note in left {
         out.push_str(&format!("- {note}\n"));
     }
-    if let Some(session) = origin.session.as_deref().filter(|session| crate::project::threads::fit_id(session)) {
+    let Some(session) = origin.session.as_deref().filter(|session| crate::project::threads::fit_id(session)) else {
+        return;
+    };
+    if reads_threads {
         out.push_str(&format!("- Earlier Thread, session {session}: read it with the `thread_read` tool\n"));
+    } else if origin.folder.is_empty() {
+        out.push_str(&format!("- Earlier Thread: {}, session {session}\n", origin.product));
+    } else {
+        out.push_str(&format!("- Earlier Thread: {}, session {session}, in {}\n", origin.product, origin.folder));
     }
 }
 
@@ -1482,7 +1495,7 @@ mod tests {
     fn the_full_mode_is_the_brief_that_there_always_was() {
         let items = a_session();
         let brief = Brief::from(&view(&items, &[]));
-        let extras = Extras { diff: Some(A_DIFF.into()), todos: a_todo_list() };
+        let extras = Extras { diff: Some(A_DIFF.into()), todos: a_todo_list(), ..Extras::default() };
         assert_eq!(brief.to_markdown_for(HandoffMode::Full, &extras, DEFAULT_LIMIT), brief.to_markdown(DEFAULT_LIMIT));
         assert_eq!(HandoffMode::default(), HandoffMode::Full);
         assert_eq!(HandoffMode::ALL.map(HandoffMode::key), ["full", "summary", "plan"]);
@@ -1524,7 +1537,7 @@ mod tests {
     fn the_summary_has_the_goal_the_plan_where_it_stopped_and_the_changes_and_none_of_the_talk() {
         let items = a_session();
         let brief = Brief::from(&view(&items, &[]));
-        let text = brief.to_markdown_for(HandoffMode::SummaryAndDiff, &Extras { diff: Some(A_DIFF.into()), todos: Vec::new() }, DEFAULT_LIMIT);
+        let text = brief.to_markdown_for(HandoffMode::SummaryAndDiff, &Extras { diff: Some(A_DIFF.into()), todos: Vec::new(), ..Extras::default() }, DEFAULT_LIMIT);
         for wanted in [
             "# Handoff brief",
             "This is a summary of it, with the changes it made and not a transcript",
@@ -1544,7 +1557,7 @@ mod tests {
         // Where git could not be asked, and where there is nothing to say, the brief says so and does not guess.
         let unread = brief.to_markdown_for(HandoffMode::SummaryAndDiff, &Extras::default(), DEFAULT_LIMIT);
         assert!(unread.contains("could not be read here") && !unread.contains("```diff"), "{unread}");
-        let clean = brief.to_markdown_for(HandoffMode::SummaryAndDiff, &Extras { diff: Some("  \n".into()), todos: Vec::new() }, DEFAULT_LIMIT);
+        let clean = brief.to_markdown_for(HandoffMode::SummaryAndDiff, &Extras { diff: Some("  \n".into()), todos: Vec::new(), ..Extras::default() }, DEFAULT_LIMIT);
         assert!(clean.contains("Nothing is uncommitted") && !clean.contains("```diff"), "{clean}");
     }
 
@@ -1552,7 +1565,7 @@ mod tests {
     fn the_plan_mode_has_the_goal_the_plan_and_the_todos_and_nothing_of_the_talk_or_the_changes() {
         let items = a_session();
         let brief = Brief::from(&view(&items, &[]));
-        let text = brief.to_markdown_for(HandoffMode::PlanOnly, &Extras { diff: Some(A_DIFF.into()), todos: a_todo_list() }, DEFAULT_LIMIT);
+        let text = brief.to_markdown_for(HandoffMode::PlanOnly, &Extras { diff: Some(A_DIFF.into()), todos: a_todo_list(), ..Extras::default() }, DEFAULT_LIMIT);
         for wanted in [
             "This is the plan of it and its to-dos and not a transcript",
             "- Carries: Plan & To-dos Only",
@@ -1582,7 +1595,7 @@ mod tests {
         let items = a_session();
         let brief = Brief::from(&view(&items, &[]));
         let diff = "+```rust\n+let key = \"sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789\";\n+```\n";
-        let text = brief.to_markdown_for(HandoffMode::SummaryAndDiff, &Extras { diff: Some(diff.into()), todos: Vec::new() }, DEFAULT_LIMIT);
+        let text = brief.to_markdown_for(HandoffMode::SummaryAndDiff, &Extras { diff: Some(diff.into()), todos: Vec::new(), ..Extras::default() }, DEFAULT_LIMIT);
         assert!(text.contains("````diff\n+```rust"), "the fence is longer than the longest run of backticks in the diff:\n{text}");
         assert!(text.trim_end().ends_with("````"), "{text}");
         assert!(!text.contains("sk-ant-api03"), "{text}");
@@ -1593,7 +1606,7 @@ mod tests {
         let items = a_session();
         let brief = Brief::from(&view(&items, &[]));
         let long: String = (0..5000).map(|n| format!("+line number {n} of a very long change\n")).collect();
-        let text = brief.to_markdown_for(HandoffMode::SummaryAndDiff, &Extras { diff: Some(long), todos: Vec::new() }, DEFAULT_LIMIT);
+        let text = brief.to_markdown_for(HandoffMode::SummaryAndDiff, &Extras { diff: Some(long), todos: Vec::new(), ..Extras::default() }, DEFAULT_LIMIT);
         assert!(text.chars().count() <= DEFAULT_LIMIT + MOST_DIFF + 400, "{} characters", text.chars().count());
         assert!(text.contains("[the diff goes on: "), "{}", &text[text.len() - 300..]);
         assert!(text.contains("more lines left out to fit]"));
@@ -1613,7 +1626,7 @@ mod tests {
                 list.remove(0)
             })
             .collect();
-        let extras = Extras { diff: None, todos: many };
+        let extras = Extras { diff: None, todos: many, ..Extras::default() };
         let roomy = brief.to_markdown_for(HandoffMode::PlanOnly, &extras, DEFAULT_LIMIT);
         assert!(roomy.contains("### Phase 3") && !roomy.contains("Left out to fit"), "{roomy}");
         let tight = brief.to_markdown_for(HandoffMode::PlanOnly, &extras, 900);

@@ -60,7 +60,8 @@ impl ChatView {
         } else {
             None
         };
-        (mode, Extras { diff, todos })
+        // Whether the Thread that takes the brief up has the tool that reads an earlier Thread is not the bar's to know: the window says it (`reads_threads`).
+        (mode, Extras { diff, todos, reads_threads: false })
     }
 
     /// A level of the hand-off door was chosen: the mode is this from now on, and its changes are read where it has some.

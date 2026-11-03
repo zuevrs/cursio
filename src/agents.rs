@@ -336,6 +336,25 @@ pub fn with_chat_tools(command: &str, level: ChatTools) -> String {
     format!("{} --tools {}{}", &command[..at], level.word(), &command[at..])
 }
 
+/// Whether the Thread that `command` starts has Cursio's tool that reads an earlier Thread (`thread_read`): a chat of Cursio's (`cursio acp ... -- agent`)
+/// whose own words (before the `--`) say `--tools SCOPE` with a scope that gives the project tools, which is how `cursio acp` reads the line itself. A line that
+/// is not a chat, one with no `--tools` (a chat is begun with none unless it is given them) and one whose scope gives no such tool have none. Ask it of the line
+/// that is really run (`with_chat_tools` has been applied): the brief that a switch writes names the tool only where it is there (b627).
+pub fn chat_line_reads_threads(command: &str) -> bool {
+    if acp_command_of(command).is_none() {
+        return false;
+    }
+    let at = command.find(" -- ").unwrap_or(command.len());
+    let mut words = command[..at].split_whitespace();
+    let mut scope = None;
+    while let Some(word) = words.next() {
+        if word == "--tools" {
+            scope = words.next();
+        }
+    }
+    scope.is_some_and(crate::acp::scope_reads_threads)
+}
+
 /// A command that starts a chat, with any `--resume` or `--fork` among Cursio's own words (before the `--`) taken out so that
 /// running it again starts a fresh session of the same agent.
 pub fn fresh_chat_command(command: &str) -> Option<String> {
@@ -950,6 +969,8 @@ mod this_program_tests;
 mod other_shell_tests;
 #[cfg(test)]
 mod known_tests;
+#[cfg(test)]
+mod thread_tools_tests;
 
 #[cfg(test)]
 mod tests {
