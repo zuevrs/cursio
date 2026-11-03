@@ -8,7 +8,10 @@
 //! - Chat agents (`chat == true`) run `cursio acp --name <agent> --resume <session> -- <adapter>` (`session/load`);
 //! - Agents that never reported a session id (`GuessOnly`, e.g. `omp` or `pi` without a hook session), or whose binary is not on
 //!   `PATH` (`MissingCommand`), or whose session file is gone (`MissingSession`), leave the pane a plain shell with one quiet
-//!   selectable line saying why — never a crash loop and never a blank new agent session.
+//!   selectable line saying why — never a crash loop and never a blank new agent session. The one exception is a Thread that went on
+//!   with another agent and was not spoken to since (`Fresh`, `fix179` t1): its session does not exist yet because it is written at the
+//!   first message, but the window kept the rows above it and the pointer to the brief that the first message carries
+//!   (`chat_kept`), so it opens as a Thread with those and begins its session at that message.
 //!
 //! Agent launches are staggered: the active tab's panes start first, followed by remaining tabs `RESUME_STAGGER` (700 ms) apart,
 //! capped by CPU core count (`std::thread::available_parallelism`), showing `"Resuming"` in the tab and rail activity states until
@@ -34,6 +37,15 @@ pub(crate) enum WhatToDo {
     },
     /// Resume the agent as a chat (`"$CURSIO_BIN" acp --name ... --resume <id> -- ...`).
     Chat {
+        command: String,
+        session: String,
+        label: String,
+    },
+    /// A Thread that went on with another agent and has not been spoken to since (`workspace::quiet_switch`): the agent writes its session's
+    /// file at the first message, so there is none to go back to, and `decide` called it gone (`MissingSession`). The window kept the rows above
+    /// the session and the pointer that the first message carries (`chat_kept`, filed under `session`), so the Thread opens as a Thread with
+    /// `command`, which begins a session of its own (no `--resume`), and gets those rows back from `session`.
+    Fresh {
         command: String,
         session: String,
         label: String,
@@ -185,6 +197,35 @@ pub(crate) fn decide(
         note: guess_only_note(&label),
         label,
     }
+}
+
+/// `decide`, with the one exception to "never start a blank session" (`WhatToDo::Fresh`): a Thread whose session is not on disk, and whose pointer to the
+/// brief still waits in the rows that the window kept (`pointer_waits(session)`), has said nothing to its agent yet. There is nothing in that session to
+/// lose, the agent has none to go back to, and the rows and the pointer are all that the Thread is, so it begins a session of its own at the person's
+/// first message. A Thread that was spoken to has no pointer waiting, and a session of it that is gone is gone: the note, as before.
+pub(crate) fn decide_with_rows(
+    saved: &SavedAgent,
+    binary_installed: impl Fn(&str) -> bool,
+    session_exists: impl Fn(Product, &str) -> bool,
+    pointer_waits: impl Fn(&str) -> bool,
+) -> WhatToDo {
+    let action = decide(saved, binary_installed, session_exists);
+    let WhatToDo::MissingSession { label, session, note } = action else {
+        return action;
+    };
+    let product = saved.product.or_else(|| Product::named(&saved.agent));
+    let extra = saved.command.as_deref().map(split_command_words).unwrap_or_default();
+    let command = product.filter(|_| saved.chat && pointer_waits(&session)).and_then(|product| product.chat_with_args(None, &extra));
+    match command {
+        Some(command) => WhatToDo::Fresh { command, session, label },
+        None => WhatToDo::MissingSession { label, session, note },
+    }
+}
+
+/// Whether the rows kept for `session` (`chat_kept`) still hold the pointer that the person's first message carries: the Thread went on with another
+/// agent and has not been spoken to since.
+pub(crate) fn pointer_waits_in_kept_rows(session: &str) -> bool {
+    crate::chat_kept::load(session).is_some_and(|kept| kept.pointer.is_some())
 }
 
 pub(crate) fn guess_only_note(label: &str) -> String {
@@ -450,6 +491,22 @@ pub(crate) fn plan_stagger(
 #[cfg(test)]
 thread_local! {
     static CHECK_DISK_IN_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The ids that a test says the agents have written. While it is set, `session_exists_on_disk` answers from it and looks at no folder of the
+    /// person who runs the test (`sessions_on_disk`).
+    static ON_DISK_IN_TEST: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A test says which sessions the agents have written, and nothing else is on disk: `session_exists_on_disk` answers from the list until the guard drops.
+#[cfg(test)]
+pub(crate) fn sessions_on_disk(ids: &[&str]) -> impl Drop {
+    struct Put;
+    impl Drop for Put {
+        fn drop(&mut self) {
+            ON_DISK_IN_TEST.with(|on_disk| *on_disk.borrow_mut() = None);
+        }
+    }
+    ON_DISK_IN_TEST.with(|on_disk| *on_disk.borrow_mut() = Some(ids.iter().map(|id| id.to_string()).collect()));
+    Put
 }
 
 /// Checks whether `session` of `product` still exists on disk when the agent's session storage directory (`Homes::here()`) is
@@ -458,6 +515,10 @@ thread_local! {
 pub(crate) fn session_exists_on_disk(product: Product, session: &str) -> bool {
     if !crate::sessions::valid_session_id(session) {
         return false;
+    }
+    #[cfg(test)]
+    if let Some(written) = ON_DISK_IN_TEST.with(|on_disk| on_disk.borrow().clone()) {
+        return written.iter().any(|id| id == session);
     }
     #[cfg(test)]
     if !CHECK_DISK_IN_TEST.with(std::cell::Cell::get) {
@@ -651,7 +712,11 @@ impl Workspace {
             let hold = !delay.is_zero();
             if let Some(pane) = self.panes.get(&pane_id) {
                 pane.terminal.update(cx, |terminal, cx| {
-                    if let Some(ref s) = session {
+                    // A Thread that begins a session of its own (`WhatToDo::Fresh`) is not going back to one, so it has no session to be told is gone:
+                    // only a pane whose command names the session is.
+                    if let Some(ref s) = session
+                        && terminal.initial_command().is_some_and(|line| line.contains(s.as_str()))
+                    {
                         terminal.set_carry_on_pending(label.clone(), s.clone());
                     }
                     terminal.mark_resuming(&label, session, hold, cx);
@@ -699,13 +764,16 @@ impl Workspace {
             else {
                 continue;
             };
-            let action = decide(
+            let action = decide_with_rows(
                 &saved,
                 |bin| self.binary_available(bin),
                 session_exists_on_disk,
+                pointer_waits_in_kept_rows,
             );
             match action {
-                WhatToDo::Screen { command, session, .. } | WhatToDo::Chat { command, session, .. } => {
+                WhatToDo::Screen { command, session, .. }
+                | WhatToDo::Chat { command, session, .. }
+                | WhatToDo::Fresh { command, session, .. } => {
                     if let Some(new_id) = self.replace_pane(
                         old_pane_id,
                         format!("{command}\r"),

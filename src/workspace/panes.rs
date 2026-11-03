@@ -298,14 +298,16 @@ impl Workspace {
                     let saved_agent = tab.agents.get(&pane).cloned();
                     let (input, fallback_note, keep_pending) = match saved_agent {
                         Some(ref saved) if self.machine.is_none() && self.config.resume_agents() => {
-                            let action = carry_on::decide(
+                            let action = carry_on::decide_with_rows(
                                 saved,
                                 |bin| self.binary_available(bin),
                                 carry_on::session_exists_on_disk,
+                                carry_on::pointer_waits_in_kept_rows,
                             );
                             match action {
                                 carry_on::WhatToDo::Screen { command, .. }
-                                | carry_on::WhatToDo::Chat { command, .. } => {
+                                | carry_on::WhatToDo::Chat { command, .. }
+                                | carry_on::WhatToDo::Fresh { command, .. } => {
                                     (Some(format!("{command}\r")), None, Some(saved.clone()))
                                 }
                                 carry_on::WhatToDo::GuessOnly { note, .. }

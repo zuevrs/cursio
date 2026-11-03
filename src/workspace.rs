@@ -501,6 +501,9 @@ mod home_isolation_tests;
 mod fork_carry;
 #[cfg(all(test, feature = "offscreen"))]
 mod fork_carry_window_tests;
+// A Thread that went on with another agent and was not spoken to since, opened again: a window that starts again, a tab that is brought back (`fix179`, t1, b695).
+#[cfg(all(test, feature = "offscreen"))]
+mod carried_thread_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
