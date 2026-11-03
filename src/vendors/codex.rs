@@ -123,6 +123,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     extension: None,
     hook_words: super::hook_words::HookWords { runs_hook_command: true, session_start: &["SessionStart"], ..super::hook_words::HookWords::NONE },
     launch_folder: super::launch_folder::LaunchFolder::STAYS,
+    own_places: &[],
 };
 
 /// What the words of a Codex start line mean for its power (`power`). Codex is at least `Safe`: its `read-only` mode "asks before edits or

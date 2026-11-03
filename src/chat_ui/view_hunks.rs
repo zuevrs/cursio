@@ -532,6 +532,10 @@ impl ChatView {
                         let (_, said) = chat_tools::words(tool, tool.state);
                         let fallback = (!said.is_empty()).then_some(said);
                         for hunk in chat_tools::hunks_of(tool) {
+                            // The agent's own file (its plan) is not put back and is not marked as put back: it was never the person's change.
+                            if chat_tools::hunk_is_agents_own(&cwd, fallback.as_deref(), &hunk) {
+                                continue;
+                            }
                             let idx = hunk.index;
                             if self.hunk_state(&id, idx) != chat_tools::HunkState::Rejected {
                                 hunks.push((fallback.clone(), hunk));

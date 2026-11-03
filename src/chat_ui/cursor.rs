@@ -959,15 +959,16 @@ impl ChatView {
 // ---- the pills over the field ------------------------------------------------------------------------------------------------
 
 /// What the conversation changed in all: how many files (one that was changed in more than one turn counts once), the lines that went in
-/// and the lines that came out. Only the turns that have ended count: the card of a turn is not there before.
-pub(super) fn session_changes(items: &[Item]) -> (usize, usize, usize) {
+/// and the lines that came out. Only the turns that have ended count: the card of a turn is not there before. The agent's own files are not
+/// counted (`turn_counts`), and `cwd` is the folder of the Thread.
+pub(super) fn session_changes(items: &[Item], cwd: &str) -> (usize, usize, usize) {
     let mut files: HashSet<&str> = HashSet::new();
     let (mut added, mut removed) = (0, 0);
     for (at, item) in items.iter().enumerate() {
         if !matches!(item, Item::Footer { .. }) {
             continue;
         }
-        for (path, more, less) in turn_counts(items, at) {
+        for (path, more, less) in turn_counts(items, at, cwd) {
             files.insert(path);
             added += more;
             removed += less;
@@ -978,14 +979,14 @@ pub(super) fn session_changes(items: &[Item]) -> (usize, usize, usize) {
 
 /// The files that the conversation changed, in the order they were first changed, as the agent said them (one that was changed in more than one
 /// turn is listed once). The same turns that `session_changes` counts: the line over the field that offers to commit asks git about these.
-pub(super) fn session_paths(items: &[Item]) -> Vec<String> {
+pub(super) fn session_paths(items: &[Item], cwd: &str) -> Vec<String> {
     let mut seen: HashSet<&str> = HashSet::new();
     let mut paths = Vec::new();
     for (at, item) in items.iter().enumerate() {
         if !matches!(item, Item::Footer { .. }) {
             continue;
         }
-        for (path, _, _) in turn_counts(items, at) {
+        for (path, _, _) in turn_counts(items, at, cwd) {
             if seen.insert(path) {
                 paths.push(path.to_string());
             }
@@ -996,8 +997,8 @@ pub(super) fn session_paths(items: &[Item]) -> Vec<String> {
 
 /// The footer of the last turn that changed files, which is the item whose row has the card of the changes (`edits_card`): what the offer
 /// to commit over the field stands in for.
-pub(super) fn last_changes_card(items: &[Item]) -> Option<usize> {
-    (0..items.len()).rev().find(|at| matches!(items[*at], Item::Footer { .. }) && !turn_counts(items, *at).is_empty())
+pub(super) fn last_changes_card(items: &[Item], cwd: &str) -> Option<usize> {
+    (0..items.len()).rev().find(|at| matches!(items[*at], Item::Footer { .. }) && !turn_counts(items, *at, cwd).is_empty())
 }
 
 /// What the pills over the field know: the changes of the conversation as they were when it had this many items (the changes of a turn
@@ -1053,12 +1054,12 @@ impl Acts {
 
 impl Pills {
     /// The changes to offer to commit: none where there are none, or where they are those that a commit was asked for.
-    pub(super) fn due(&mut self, items: &[Item]) -> Option<(usize, usize, usize)> {
+    pub(super) fn due(&mut self, items: &[Item], cwd: &str) -> Option<(usize, usize, usize)> {
         if self.seen != Some(items.len()) {
             self.seen = Some(items.len());
-            self.changes = session_changes(items);
-            self.card = last_changes_card(items);
-            self.paths = session_paths(items);
+            self.changes = session_changes(items, cwd);
+            self.card = last_changes_card(items, cwd);
+            self.paths = session_paths(items, cwd);
         }
         (self.changes.0 > 0 && self.asked != Some(self.changes)).then_some(self.changes)
     }
@@ -1590,7 +1591,7 @@ impl ChatView {
             } else {
                 session_localhost_url(&log.items)
             };
-            let due = self.pills.due(&log.items);
+            let due = self.pills.due(&log.items, &log.cwd);
             (due, self.pills.card(), localhost)
         }) else {
             return Acts::default();
@@ -1894,25 +1895,25 @@ mod tests {
     #[test]
     fn what_a_conversation_changed_is_counted_once_for_each_file_and_only_where_a_turn_has_ended() {
         let items = vec![user(), tool("a.rs", 3, 1), footer(), user(), tool("a.rs", 1, 0), tool("b.rs", 2, 2), footer()];
-        assert_eq!(session_changes(&items), (2, 6, 3), "a file that two turns changed is one file; its lines are all of them");
+        assert_eq!(session_changes(&items, ""), (2, 6, 3), "a file that two turns changed is one file; its lines are all of them");
         let running = vec![user(), tool("a.rs", 3, 1), footer(), user(), tool("b.rs", 5, 5)];
-        assert_eq!(session_changes(&running), (1, 3, 1), "a turn that has not ended has no card, and no pill");
-        assert_eq!(session_changes(&[user(), footer()]), (0, 0, 0));
+        assert_eq!(session_changes(&running, ""), (1, 3, 1), "a turn that has not ended has no card, and no pill");
+        assert_eq!(session_changes(&[user(), footer()], ""), (0, 0, 0));
     }
 
     #[test]
     fn the_pills_come_with_changes_stay_away_from_what_was_asked_to_commit_and_come_back_with_more() {
         let mut pills = Pills::default();
         let mut items = vec![user(), footer()];
-        assert_eq!(pills.due(&items), None, "no change, no pills");
+        assert_eq!(pills.due(&items, ""), None, "no change, no pills");
         items = vec![user(), tool("a.rs", 3, 1), footer()];
-        assert_eq!(pills.due(&items), Some((1, 3, 1)));
+        assert_eq!(pills.due(&items, ""), Some((1, 3, 1)));
         pills.ask();
-        assert_eq!(pills.due(&items), None, "what a commit was asked for is not offered again");
+        assert_eq!(pills.due(&items, ""), None, "what a commit was asked for is not offered again");
         items.extend([user(), tool("b.rs", 1, 0), footer()]);
-        assert_eq!(pills.due(&items), Some((2, 4, 1)), "a turn that changes more brings them back");
+        assert_eq!(pills.due(&items, ""), Some((2, 4, 1)), "a turn that changes more brings them back");
         items.truncate(2);
-        assert_eq!(pills.due(&items), None, "a conversation that is cut back to before its changes has none");
+        assert_eq!(pills.due(&items, ""), None, "a conversation that is cut back to before its changes has none");
     }
 
     #[test]
@@ -2185,12 +2186,12 @@ mod tests {
     #[test]
     fn the_card_of_the_changes_is_in_the_row_of_the_last_turn_that_changed_files() {
         let one = vec![user(), tool("a.rs", 1, 0), footer(), user(), footer()];
-        assert_eq!(last_changes_card(&one), Some(2), "a later turn that changed nothing has no card");
+        assert_eq!(last_changes_card(&one, ""), Some(2), "a later turn that changed nothing has no card");
         let two = vec![user(), tool("a.rs", 1, 0), footer(), user(), tool("b.rs", 1, 0), footer()];
-        assert_eq!(last_changes_card(&two), Some(5));
-        assert_eq!(last_changes_card(&[user(), tool("a.rs", 1, 0)]), None, "a turn that has not ended has no card");
-        assert_eq!(last_changes_card(&[user(), footer()]), None);
-        assert_eq!(last_changes_card(&[]), None);
+        assert_eq!(last_changes_card(&two, ""), Some(5));
+        assert_eq!(last_changes_card(&[user(), tool("a.rs", 1, 0)], ""), None, "a turn that has not ended has no card");
+        assert_eq!(last_changes_card(&[user(), footer()], ""), None);
+        assert_eq!(last_changes_card(&[], ""), None);
     }
 
     #[test]

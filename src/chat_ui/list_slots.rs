@@ -137,17 +137,19 @@ pub(super) const STRIP_AIR: f32 = 4.0;
 pub(super) const STRIP_GAP: f32 = STRIP_HANG + STRIP_AIR;
 
 /// Whether the end of a turn at `at` has nothing to show: a footer of a turn that went well and changed no file, and a checkpoint that
-/// the footer's `Undo All` speaks for. It is the end that `footer_row` and `checkpoint_row` draw as a line of no height.
+/// the footer's `Undo All` speaks for. It is the end that `footer_row` and `checkpoint_row` draw as a line of no height. The slots are made from
+/// the items alone, with no folder of the Thread, so a RELATIVE path of the agent's own (its home folder as the Thread's folder) is the person's
+/// here: the line of such a turn has its room of an ordinary one, which is the one place that `is_agents_own` is asked without a folder.
 fn end_is_bare(items: &[Item], slots: &[Slot], at: usize) -> bool {
     match &items[at] {
         Item::Footer { how, .. } => {
             (*how == chat::How::Fine || slots[at].fold == chat::Fold::Earlier)
-                && cards::turn_counts(items, at).is_empty()
+                && cards::turn_counts(items, at, "").is_empty()
                 && cursor::finished_children(items, at) == 0
         }
         // The checkpoint of a turn that changed no file has no line (`checkpoint_row` draws it with no height), and every turn of a Thread in a
         // git folder ends with one: taking it for a line of its own left every older answer its room, and the overlay was never there.
-        Item::Checkpoint { files, .. } => *files == 0 || turn::checkpoint_yields(items, at),
+        Item::Checkpoint { files, .. } => *files == 0 || turn::checkpoint_yields(items, at, ""),
         _ => false,
     }
 }

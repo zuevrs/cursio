@@ -69,11 +69,11 @@ pub(super) fn status_line(agent: Option<&str>, state: ToolState, aborted: bool, 
 /// Whether the checkpoint line at `ix` has no place of its own: it follows the end of a turn that changed files, and the line of that end
 /// has the way back (`Undo All`, which goes through this very checkpoint), so a second line with another way would say it twice. A
 /// checkpoint after a turn in which no tool of the agent was seen to change a file (a command that wrote them) is alone, and is drawn.
-pub(super) fn checkpoint_yields(items: &[Item], ix: usize) -> bool {
+pub(super) fn checkpoint_yields(items: &[Item], ix: usize, cwd: &str) -> bool {
     ix > 0
         && matches!(items.get(ix), Some(Item::Checkpoint { .. }))
         && matches!(items.get(ix - 1), Some(Item::Footer { .. }))
-        && !super::turn_edits(items, ix - 1).is_empty()
+        && !super::turn_edits(items, ix - 1, cwd).is_empty()
 }
 
 /// A title for a thought, taken from what the agent wrote of it as Cursor takes one: the last phrase in `**bold**` or the last heading
@@ -432,13 +432,13 @@ mod tests {
         let checkpoint = || Item::Checkpoint { turn: 1, scope: "s".into(), root: "/r".into(), files: 1 };
         // The turn changed a file and has its line: the checkpoint after it has no line of its own.
         let changed = [user(), edit.clone(), said("done"), footer(), checkpoint()];
-        assert!(checkpoint_yields(&changed, 4));
+        assert!(checkpoint_yields(&changed, 4, ""));
         // A turn that no tool of the agent changed a file in (a command wrote them) has no such line: the checkpoint is alone.
         let wrote = [user(), tool("execute"), said("done"), footer(), checkpoint()];
-        assert!(!checkpoint_yields(&wrote, 4));
+        assert!(!checkpoint_yields(&wrote, 4, ""));
         // What is not a checkpoint, and a checkpoint that does not follow an end of turn, are not asked.
-        assert!(!checkpoint_yields(&changed, 3));
-        assert!(!checkpoint_yields(&[checkpoint()], 0));
-        assert!(!checkpoint_yields(&[user(), edit, checkpoint()], 2));
+        assert!(!checkpoint_yields(&changed, 3, ""));
+        assert!(!checkpoint_yields(&[checkpoint()], 0, ""));
+        assert!(!checkpoint_yields(&[user(), edit, checkpoint()], 2, ""));
     }
 }

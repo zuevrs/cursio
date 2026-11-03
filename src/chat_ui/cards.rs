@@ -1,5 +1,6 @@
 use super::*;
 use crate::widgets::TipBeside as _;
+use crate::vendors::own_files::is_agents_own;
 use gpui_kit::RenderOnce;
 
 /// What the conversation shows before anything is said: who it is with (its face, its name, the folder it works in), and the two
@@ -718,7 +719,8 @@ pub(super) fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<Fa
         for detail in &tool.details {
             if let Detail::File(path) = detail {
                 let p = path.trim();
-                if files.len() < 3 && !p.is_empty() && !files.iter().any(|existing| same_file(existing, p)) {
+                // The agent's own files (its plan, its notes) are not what a person is offered to attach again.
+                if files.len() < 3 && !p.is_empty() && !is_agents_own(p, &log.cwd) && !files.iter().any(|existing| same_file(existing, p)) {
                     asked.push(p);
                     if is_file(p) {
                         files.push(p.to_string());
@@ -736,6 +738,7 @@ pub(super) fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<Fa
             let clean = token.split(':').next().unwrap_or(token).trim();
             if !clean.is_empty()
                 && (clean.contains('.') || clean.contains('/'))
+                && !is_agents_own(clean, &log.cwd)
                 && !asked.contains(&clean)
                 && !files.iter().any(|existing| same_file(existing, clean))
                 && is_file(clean)
@@ -1154,8 +1157,10 @@ thread_local! {
 
 /// The files that the turn which the footer at `footer` ends changed, in the order they were first changed: a file that was changed
 /// more than once is one, with the lines of all the changes. What a change shows of itself is what the agent told (a long change is cut,
-/// see `Detail::More`), so the counts are of the lines that were told.
-pub(super) fn turn_edits(items: &[Item], footer: usize) -> Vec<Edited> {
+/// see `Detail::More`), so the counts are of the lines that were told. A file that is the agent's own (the plan that its Plan mode writes into
+/// its home folder, `vendors::own_files`) is not the person's work: it is not here, and `cwd`, the folder of the Thread, is what a relative path
+/// is told under.
+pub(super) fn turn_edits(items: &[Item], footer: usize, cwd: &str) -> Vec<Edited> {
     let end = footer.min(items.len());
     let start = items[..end].iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).map_or(0, |at| at + 1);
     let mut files: Vec<Edited> = Vec::new();
@@ -1167,6 +1172,8 @@ pub(super) fn turn_edits(items: &[Item], footer: usize) -> Vec<Edited> {
         let mut at: Option<usize> = None;
         for detail in &tool.details {
             match detail {
+                // The lines that come after the agent's own file are its lines: `at` is none, so that none is put on the file before it.
+                Detail::File(path) if is_agents_own(path, cwd) => at = None,
                 Detail::File(path) => {
                     #[cfg(test)]
                     FILES_LOOKED_AT.with(|looks| looks.set(looks.get() + 1));
@@ -1196,8 +1203,8 @@ pub(super) fn turn_edits(items: &[Item], footer: usize) -> Vec<Edited> {
 
 /// What `turn_edits` tells of each file without the lines that it copies: where the file is, how many lines went in and how many came
 /// out, the same files in the same order. It is what tells, at every change of the conversation, whether the card at the end of a
-/// turn is as it was: a look at the turn, and no copy of what a long diff shows.
-pub(super) fn turn_counts(items: &[Item], footer: usize) -> Vec<(&str, usize, usize)> {
+/// turn is as it was: a look at the turn, and no copy of what a long diff shows. The agent's own files are left out as in `turn_edits`.
+pub(super) fn turn_counts<'a>(items: &'a [Item], footer: usize, cwd: &str) -> Vec<(&'a str, usize, usize)> {
     let end = footer.min(items.len());
     let start = items[..end].iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).map_or(0, |at| at + 1);
     let mut files: Vec<(&str, usize, usize)> = Vec::new();
@@ -1207,6 +1214,7 @@ pub(super) fn turn_counts(items: &[Item], footer: usize) -> Vec<(&str, usize, us
         let mut at: Option<usize> = None;
         for detail in &tool.details {
             match detail {
+                Detail::File(path) if is_agents_own(path, cwd) => at = None,
                 Detail::File(path) => {
                     at = Some(*place.entry(path.as_str()).or_insert_with(|| {
                         files.push((path.as_str(), 0, 0));

@@ -171,7 +171,7 @@ impl ChatView {
     /// The files that the conversation changed, as the agent said them, in the order they were first changed: what the window holds against
     /// what git lists to know which of the uncommitted files are the Thread's.
     pub fn changed_paths(&self, cx: &App) -> Vec<String> {
-        self.terminal.read(cx).chat().map(|log| super::cursor::session_paths(&log.items)).unwrap_or_default()
+        self.terminal.read(cx).chat().map(|log| super::cursor::session_paths(&log.items, &log.cwd)).unwrap_or_default()
     }
 
     /// What the window says of the folder now, for the places that look at it without drawing it (a script, a test).

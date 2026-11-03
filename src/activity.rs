@@ -559,6 +559,8 @@ impl Tracker {
                 }
                 match act.verb {
                     Verb::Edit if crate::acp::omp_rpc::is_omp_uri(&act.what) => self.tally.note(Verb::Other),
+                    // An agent's own file (its plan) is not a change of the person's: the call is not counted.
+                    Verb::Edit if crate::vendors::own_files::is_agents_own(&act.what, "") => {}
                     Verb::Edit => self.tally.edit(&[act.what.as_str()], size),
                     Verb::Read if crate::acp::omp_rpc::is_omp_uri(&act.what) => {}
                     verb => self.tally.note(verb),
@@ -699,7 +701,9 @@ pub fn went_badly(tool: &Tool) -> bool {
     }
 }
 
-/// The files that a call of an edit tool changed: those its details name, else the one its title says.
+/// The files that a call of an edit tool changed: those its details name, else the one its title says. A file that is the agent's own (the
+/// plan that its Plan mode writes into its home folder, `vendors::own_files`) is not the person's work and is not one of them, so a call that
+/// wrote nothing else is not counted as an edit at all. Tools of a Thread are told with no folder here: a relative path is the project's.
 fn edit_paths(tool: &Tool) -> Vec<String> {
     let named: Vec<String> = tool
         .details
@@ -709,7 +713,7 @@ fn edit_paths(tool: &Tool) -> Vec<String> {
             _ => None,
         })
         .collect();
-    if named.is_empty() {
+    let mut paths = if named.is_empty() {
         let obj = object_of(&tool.kind, &tool.title);
         if crate::acp::omp_rpc::is_omp_uri(&obj) {
             Vec::new()
@@ -718,7 +722,9 @@ fn edit_paths(tool: &Tool) -> Vec<String> {
         }
     } else {
         named
-    }
+    };
+    paths.retain(|path| !crate::vendors::own_files::is_agents_own(path, ""));
+    paths
 }
 
 /// How many lines an edit added and took away, when what is shown of the change is all of it (a change of which some is not in

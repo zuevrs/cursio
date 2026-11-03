@@ -127,6 +127,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     extension: None,
     hook_words: super::hook_words::HookWords { runs_hook_command: true, session_start: &["SessionStart"], ..super::hook_words::HookWords::NONE },
     launch_folder: super::launch_folder::LaunchFolder::STAYS,
+    own_places: &[],
 };
 
 /// What the words of a Claude Code start line mean for its power (`power`). In its default mode Claude asks before it changes anything

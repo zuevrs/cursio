@@ -128,6 +128,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     }),
     hook_words: super::hook_words::HookWords::NONE,
     launch_folder: super::launch_folder::LaunchFolder::STAYS,
+    own_places: &[],
 };
 
 /// pi "has no approval step: it runs a tool call without asking" (the note of the card's own sheet below), so it is `Full` whatever it is

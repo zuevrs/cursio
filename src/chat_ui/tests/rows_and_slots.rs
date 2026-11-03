@@ -673,15 +673,15 @@ use crate::testkit::mutate::thread_cpu_time;
             Item::Said("done".into()),
             footer(),
         ];
-        let files = turn_edits(&items, 9);
+        let files = turn_edits(&items, 9, "");
         assert_eq!(files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(), ["src/a.rs", "b.rs"], "in the order they were first changed, once each");
         assert_eq!((files[0].added, files[0].removed), (2, 2), "the lines of both changes of the file");
         assert_eq!((files[1].added, files[1].removed), (1, 0));
         assert!(files[0].lines.contains(&Detail::Removed("newer".into())) && files[1].lines.contains(&Detail::More(40)));
         let (added, removed) = files.iter().fold((0, 0), |(added, removed), file| (added + file.added, removed + file.removed));
         assert_eq!((added, removed), (3, 2), "the card says the sum");
-        assert_eq!(turn_edits(&items, 2).len(), 1, "the turn before is its own");
-        assert!(turn_edits(&[user("a"), tool("1", "Run", "execute", ToolState::Done), footer()], 2).is_empty(), "a turn that changed nothing has no card");
+        assert_eq!(turn_edits(&items, 2, "").len(), 1, "the turn before is its own");
+        assert!(turn_edits(&[user("a"), tool("1", "Run", "execute", ToolState::Done), footer()], 2, "").is_empty(), "a turn that changed nothing has no card");
     }
 
     #[test]
@@ -828,7 +828,7 @@ use crate::testkit::mutate::thread_cpu_time;
                 signature(item).hash(&mut hasher);
                 slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked, slot.fresh, slot.fold, slot.over)).hash(&mut hasher);
                 if matches!(item, Item::Footer { .. }) {
-                    turn_edits(&log.items, at).iter().map(|file| (&file.path, file.added, file.removed)).collect::<Vec<_>>().hash(&mut hasher);
+                    turn_edits(&log.items, at, &log.cwd).iter().map(|file| (&file.path, file.added, file.removed)).collect::<Vec<_>>().hash(&mut hasher);
                     // The background tasks that the turn saw through, counted back from its end to the message that began it.
                     let mut finished = 0usize;
                     for earlier in log.items[..at].iter().rev() {
@@ -905,9 +905,9 @@ use crate::testkit::mutate::thread_cpu_time;
         let counted_as_copied = |items: &[Item]| {
             let mut ends = 0;
             for (at, item) in items.iter().enumerate().filter(|(_, item)| matches!(item, Item::Footer { .. })) {
-                let copied = turn_edits(items, at);
+                let copied = turn_edits(items, at, "");
                 let copied: Vec<_> = copied.iter().map(|file| (file.path.as_str(), file.added, file.removed)).collect();
-                assert_eq!(turn_counts(items, at), copied, "the card of the turn that ends at row {at} ({item:?})");
+                assert_eq!(turn_counts(items, at, ""), copied, "the card of the turn that ends at row {at} ({item:?})");
                 ends += 1;
             }
             assert!(ends > 0);
