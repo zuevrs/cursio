@@ -97,7 +97,7 @@ pub(super) fn more_lines(facts: &MoreFacts) -> Vec<MoreLine> {
     }
     // Where the bar is dressed, and where the window's settings are.
     let mut own = vec![
-        line("Customize View\u{2026}", "bar-customize", MoreDo::Customize, assets::EYE, true, None, None),
+        line("Customize view\u{2026}", "bar-customize", MoreDo::Customize, assets::EYE, true, None, None),
         line("Settings", "settings", MoreDo::Settings, assets::SETTINGS, true, None, crate::keymap::live::hint("open-settings").map(str::to_string)),
     ];
     rest[0].rule = !lines.is_empty();

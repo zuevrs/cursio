@@ -448,7 +448,7 @@ fn a_press_on_a_line_hides_or_shows_that_one_button_and_reset_takes_the_key_out(
 fn the_palette_row_opens_customize_view_and_the_board_has_a_row_of_its_own(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = scene(cx, 900.0, &[1], Some(&[]), Some(&[]));
     assert!(Command::ALL.contains(&Command::CustomizeView) && Command::ALL.contains(&Command::OpenBoard));
-    assert_eq!((Command::CustomizeView.title(), Command::OpenBoard.title()), ("Customize view", "Open the Board"));
+    assert_eq!((Command::CustomizeView.title(), Command::OpenBoard.title()), ("Customize view", "Open the board"));
     handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(Command::CustomizeView, window, cx))).expect("the window is open");
     cx.run_until_parked();
     assert!(drawn(cx, handle, "customize-").contains(&"customize-tab-buttons".to_string()), "the palette's row opens the menu");
