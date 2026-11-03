@@ -1496,19 +1496,22 @@ pub(super) fn session_localhost_url(items: &[Item]) -> Option<(String, String)> 
 }
 
 impl ChatView {
+    /// The folder that the branch is read of, as the words it is kept under (`cached_branch`): the Thread's folder as a path of the disk (`ChatLog::folder`: what the
+    /// agent says, `~/proj`, is no folder that the disk or git can be asked about, b713), else the pane's own. The row of the room reads the branch by the same words.
+    pub(super) fn branch_folder(&self, cx: &App) -> String {
+        let term = self.terminal.read(cx);
+        term.chat().and_then(chat::ChatLog::folder).or_else(|| term.cwd.clone()).map(|folder| folder.to_string_lossy().into_owned()).unwrap_or_default()
+    }
+
     /// Where the session works and how it is doing. The branch is asked of git once for each folder, and the servers of tools are read
     /// from the tools that the log has gained since the last time.
     pub(super) fn surroundings(&mut self, cx: &mut Context<Self>) -> Option<Surroundings> {
-        let (cwd, items_len, link) = {
+        let cwd = self.branch_folder(cx);
+        let (items_len, link) = {
             let term = self.terminal.read(cx);
             let log = term.chat()?;
-            let cwd = if !log.cwd.is_empty() {
-                log.cwd.clone()
-            } else {
-                term.cwd.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
-            };
             let link_state = super::strip::LinkState::from_flags(term.lost, term.reconnecting, log.over, log.working.is_some());
-            (cwd, log.items.len(), link_state)
+            (log.items.len(), link_state)
         };
         if self.local && !cwd.is_empty() {
             match &self.cached_branch {

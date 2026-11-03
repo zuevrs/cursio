@@ -1038,7 +1038,7 @@ impl ChatView {
         let terminal = self.terminal.read(cx);
         let Some(log) = terminal.chat() else { return };
         let who = log.who.clone();
-        let folder = terminal.cwd.clone().unwrap_or_else(|| std::path::PathBuf::from(&log.cwd));
+        let folder = terminal.cwd.clone().or_else(|| log.folder()).unwrap_or_default();
         let mut facts = super::carry_summary::facts_of_rows(&log.items, &who, &folder);
         // The limit that made the person switch is the old account's, not the new one's: it is not carried.
         facts.error.clear();

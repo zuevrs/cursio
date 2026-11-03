@@ -129,11 +129,11 @@ fn home_folder_thread_draws_and_attaches_relative_suggested_file_chip(cx: &mut T
     let content = "pub fn home_widget() -> usize {\n    42\n}\n";
     std::fs::write(&full_path, content).unwrap();
 
+    // Mended to the new fact (fix181, t1): the `~` of a Thread is read from `procinfo::home()` (`ChatLog::folder`), the one place that turns the
+    // words of a Thread's folder into a path, and a window test's home is the one it pinned BEFORE its window was opened. The test used to set the
+    // process's HOME after the window was open, which a Thread no longer reads (and a test must not set HOME).
+    let _home = crate::procinfo::pin_home_in_test(fake_home.clone());
     let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
-    let prev_home = std::env::var_os("HOME");
-    unsafe {
-        std::env::set_var("HOME", &fake_home);
-    }
 
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         cx.update_window(handle, |_, window, cx| {
@@ -209,10 +209,6 @@ fn home_folder_thread_draws_and_attaches_relative_suggested_file_chip(cx: &mut T
         .unwrap();
     }));
 
-    match prev_home {
-        Some(val) => unsafe { std::env::set_var("HOME", val) },
-        None => unsafe { std::env::remove_var("HOME") },
-    }
     let _ = std::fs::remove_dir_all(&fake_home);
     if let Err(payload) = result {
         std::panic::resume_unwind(payload);

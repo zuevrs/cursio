@@ -341,7 +341,7 @@ impl ChatView {
     pub(super) fn find_tool_hunk(&self, tool_id: &str, h: usize, cx: &App) -> Option<(PathBuf, Option<String>, chat_tools::ToolHunk)> {
         let term = self.terminal.read(cx);
         let log = term.chat()?;
-        let cwd = if log.cwd.is_empty() { term.cwd.clone().unwrap_or_default() } else { PathBuf::from(&log.cwd) };
+        let cwd = log.folder().or_else(|| term.cwd.clone()).unwrap_or_default();
         let tool = log.items.iter().enumerate().find_map(|(ix, item)| match item {
             Item::Tool(tool) if tool.id == tool_id || (tool.id.is_empty() && ix.to_string() == tool_id) => Some(tool),
             _ => None,
@@ -517,11 +517,7 @@ impl ChatView {
             .read(cx)
             .chat()
             .map(|log| {
-                let cwd = if log.cwd.is_empty() {
-                    self.terminal.read(cx).cwd.clone().unwrap_or_default()
-                } else {
-                    PathBuf::from(&log.cwd)
-                };
+                let cwd = log.folder().or_else(|| self.terminal.read(cx).cwd.clone()).unwrap_or_default();
                 let end = footer_ix.min(log.items.len());
                 let start = log.items[..end]
                     .iter()

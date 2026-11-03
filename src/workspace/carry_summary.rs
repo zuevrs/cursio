@@ -27,7 +27,7 @@ impl Workspace {
     fn old_of(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Old> {
         let terminal = self.panes.get(&id)?.terminal.read(cx);
         let log = terminal.chat()?;
-        let folder = terminal.cwd.clone().unwrap_or_else(|| PathBuf::from(&log.cwd));
+        let folder = terminal.cwd.clone().or_else(|| log.folder()).unwrap_or_default();
         Some(Old { who: log.who.clone(), folder, items: log.items.clone(), working: super::handoff::chat_is_working(log) })
     }
 

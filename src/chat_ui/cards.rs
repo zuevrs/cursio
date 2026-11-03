@@ -679,19 +679,6 @@ pub(super) fn offered_error(items: &[Item]) -> Option<FailedRun> {
     None
 }
 
-/// Turns a conversation's `cwd` (which `cursio acp` sends in `~` or `~/...` form under the user's home) into a real path on disk.
-pub(super) fn expand_chat_cwd(cwd: &str) -> Option<PathBuf> {
-    let trimmed = cwd.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    if trimmed == "~" {
-        return home;
-    }
-    crate::projects::expand_root(trimmed, home.as_deref()).or_else(|| Some(PathBuf::from(trimmed)))
-}
-
 /// How many times `derive_suggestions` asks the disk whether a file that a call named is there, in one look. The calls are read from the last,
 /// and an agent on another computer, or whose files were taken away since, names files that are not there: with no end to the asking, the look
 /// went back over ALL the calls of the turn on every update of the Thread, two or three `stat`s a call, and at 6,000 rows it was half of what
@@ -700,7 +687,8 @@ const MOST_LOOKS: usize = 24;
 
 /// Extracts up to 3 recent file paths from the chat transcript, and the failed command that is still worth adding (`offered_error`).
 pub(super) fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<FailedRun>) {
-    let base = expand_chat_cwd(&log.cwd);
+    // The folder as a path of the disk, from the home that `procinfo::home` says (a test pins its own): the words are `~/proj`, no path (`ChatLog::folder`).
+    let base = log.folder();
     // The folder is asked about once, not for each file: a path that is not the full one is joined to it, and where the folder is not there the
     // path is the process's own.
     let cwd = base.as_deref().filter(|cwd| cwd.is_dir());

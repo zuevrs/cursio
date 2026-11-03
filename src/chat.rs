@@ -2940,6 +2940,13 @@ pub fn is_new_tab_note(text: &str) -> bool {
     text.starts_with("Could not open that session: ") && text.contains("; New tab opens it ")
 }
 
+/// Where the Thread works as a path of the disk, from the words its agent said it with (`ChatLog::folder`, b713).
+mod folder;
+
+/// The lint over the sources: a Thread's words for its folder are never made into a path but by `ChatLog::folder` (b713).
+#[cfg(test)]
+mod folder_rules_tests;
+
 #[cfg(test)]
 mod hostile_tests;
 

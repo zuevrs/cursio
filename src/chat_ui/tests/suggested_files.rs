@@ -62,10 +62,9 @@ fn derive_suggestions_expands_tilde_cwd_for_relative_tool_paths() {
     std::fs::write(project.join(rel_tool), "pub fn under_home() {}\n").unwrap();
     std::fs::write(project.join(rel_title), "pub fn from_title() {}\n").unwrap();
 
-    let prev_home = std::env::var_os("HOME");
-    unsafe {
-        std::env::set_var("HOME", &fake_home);
-    }
+    // The `~` of a Thread is the home that `procinfo::home()` says (`ChatLog::folder`, fix181 t1): this thread's home is pinned, and the process's
+    // HOME, which other tests of the same process read, is not touched.
+    let _home = crate::procinfo::pin_home_in_test(fake_home.clone());
 
     let mut log = chat::ChatLog { cwd: "~/work/app".into(), ..Default::default() };
     log.apply(chat::Event::ToolBegan {
@@ -120,10 +119,6 @@ fn derive_suggestions_expands_tilde_cwd_for_relative_tool_paths() {
     });
     let (home_files, _) = derive_suggestions(&home_log);
 
-    match prev_home {
-        Some(val) => unsafe { std::env::set_var("HOME", val) },
-        None => unsafe { std::env::remove_var("HOME") },
-    }
     let _ = std::fs::remove_dir_all(&fake_home);
 
     assert_eq!(

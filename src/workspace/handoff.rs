@@ -255,13 +255,13 @@ impl Workspace {
             }
         }
         let source = self.source_of_pane(id, cx);
-        let Some((term_cmd, term_cwd, log_who, log_cwd, log_session, mut seed, rows)) = self.panes.get(&id).and_then(|pane| {
+        let Some((term_cmd, term_cwd, log_who, log_cwd, log_folder, log_session, mut seed, rows)) = self.panes.get(&id).and_then(|pane| {
             let term = pane.terminal.read(cx);
             let log = term.chat()?;
             let seed = crate::chat_restart::seed(&log.items, keep);
             // The rows that stay, each with the agent that said it (a Thread that went on with another agent has more than one).
             let rows = seed.by_authors(log);
-            Some((term.chat_command().map(str::to_string), term.cwd.clone(), log.who.clone(), log.cwd.clone(), log.session.clone(), seed, rows))
+            Some((term.chat_command().map(str::to_string), term.cwd.clone(), log.who.clone(), log.cwd.clone(), log.folder(), log.session.clone(), seed, rows))
         }) else {
             return;
         };
@@ -294,7 +294,8 @@ impl Workspace {
             .as_ref()
             .and_then(|s| s.cwd.clone())
             .or(term_cwd)
-            .or_else(|| (!log_cwd.is_empty()).then(|| PathBuf::from(&log_cwd)));
+            // What the agent said it works in is words (`~/proj`): the folder of the disk is `ChatLog::folder`, taken while the log was in hand.
+            .or(log_folder);
         let folder_str = cwd.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| log_cwd.clone());
         let (mode, extras) = self.handoff_choice(id, cx);
         let extras = Extras { reads_threads: self.thread_reads_threads(&command, cwd.as_deref()), ..extras };

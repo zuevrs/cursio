@@ -19,6 +19,8 @@ pub(super) type Boxes = std::collections::BTreeMap<String, (f32, f32, f32, f32)>
 #[derive(Default)]
 pub(super) struct Standing {
     lines: Vec<String>,
+    /// The folder that each start was asked to run its program in (`Start::cwd`), which is where the side works: none is the server's own.
+    folders: Vec<Option<PathBuf>>,
     side: Option<Entity<Terminal>>,
 }
 
@@ -26,14 +28,25 @@ pub(super) fn message(text: &str) -> Event {
     Event::User { text: text.into(), queued: false, files: Vec::new() }
 }
 
+/// The folder that a Thread of these tests works in: one that is there, since a side that has none to start in is refused (b713), the test's own and the same all through it.
+pub(super) fn work_folder() -> String {
+    crate::testkit::scratch::dir("side-thread").to_string_lossy().into_owned()
+}
+
 pub(super) fn hello(session: &str) -> Vec<Event> {
-    vec![Event::Reset, Event::Hello { who: "Claude".into(), cwd: "/w".into(), ready: true, session: Some(session.into()) }]
+    vec![Event::Reset, Event::Hello { who: "Claude".into(), cwd: work_folder(), ready: true, session: Some(session.into()) }]
 }
 
 /// A Thread whose agent can fork (or says it cannot, with `forkable` false) and has been asked something and answered, in a window that has a
 /// way to start a side, which makes a stand-in pane and keeps what it was asked.
 pub(super) fn thread(cx: &mut TestAppContext, forkable: bool) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, Rc<RefCell<Standing>>) {
+    thread_in(cx, forkable, &work_folder())
+}
+
+/// `thread`, whose agent says that it works in `folder` as agents say it: a path, or `~` and what is under it (`ChatLog::cwd`).
+pub(super) fn thread_in(cx: &mut TestAppContext, forkable: bool, folder: &str) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, Rc<RefCell<Standing>>) {
     let said = vec![
+        Event::Hello { who: "Claude".into(), cwd: folder.into(), ready: true, session: Some("s1".into()) },
         Event::Forkable { can: forkable },
         message("what does main do?"),
         Event::Started,
@@ -52,6 +65,7 @@ pub(super) fn thread(cx: &mut TestAppContext, forkable: bool) -> (WindowGuard, A
             let terminal = cx.new(|cx| Terminal::attach(&session, &info, theme.term, cx));
             session.unregister(info.id);
             at.borrow_mut().lines.push(start.line);
+            at.borrow_mut().folders.push(start.cwd);
             at.borrow_mut().side = Some(terminal.clone());
             Some(Made { terminal, mark: Rc::new(|| {}) })
         });
@@ -159,6 +173,19 @@ fn the_side_opens_as_a_card_over_the_right_of_the_pane_and_the_thread_keeps_ever
     assert_eq!(phase(cx, &view), Some(("ready", None)));
     assert!(!boxes.contains_key("chat-side-starting") && boxes.contains_key("chat-side-field"));
     assert_eq!(what_the_thread_has(cx, &terminal), had);
+}
+
+/// b713 (`fix181` t1): an agent says the folder it works in as a person reads it, `~/proj` for a folder of the home (`tidy_home` of the engine), and the
+/// side's pane was started with that text as a path. The server (`pty::spawn_shell`) keeps a folder that is not one and starts the pane in its own, `/`, so omp
+/// answered `cancelled: true` to a switch of session whose header named `~/proj`. The side is started in the folder that the words name.
+#[gpui_kit::test]
+fn the_side_is_started_in_the_folder_the_thread_works_in_and_not_in_the_words_it_says_it_with(cx: &mut TestAppContext) {
+    // The test's own home, taken before the window: the window keeps the home that is pinned already and does not pin another.
+    let home = crate::testkit::home::ThrowawayHome::new("side-folder");
+    let project = home.project("proj");
+    let (_guard, handle, _terminal, view, standing) = thread_in(cx, true, "~/proj");
+    assert!(open(cx, handle, &view), "the folder is there, so the Thread may have a side");
+    assert_eq!(standing.borrow().folders, vec![Some(project)], "the side's pane is started in the Thread's folder, as a path of the disk: not in `~/proj`, which no folder is");
 }
 
 #[gpui_kit::test]

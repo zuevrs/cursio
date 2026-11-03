@@ -32,7 +32,8 @@ const HOME: Table = Table {
         ("src/browser.rs", 1, "`candidates` passes the home folder to the search for a Chromium browser"),
         ("src/catalogue.rs", 1, "`agent_roster` looks for the nine agents on the PATH and in the home folder"),
         ("src/chat_states.rs", 1, "`room` shows the folder of an empty Thread as `~`"),
-        ("src/chat_ui/cards.rs", 2, "`greeting` shows the folder as `~` and `expand_chat_cwd` turns a `~` back into the home folder"),
+        // fix181 t1: `expand_chat_cwd` is gone; `ChatLog::folder` turns a `~` back into the home folder, from `procinfo::home()` (a test pins its own).
+        ("src/chat_ui/cards.rs", 1, "`greeting` shows the folder as `~`"),
         ("src/chat_ui/newroom.rs", 1, "`room_facts` shows the folder of a Thread as `~`"),
         ("src/chat_ui/view_offers.rs", 1, "`want_skills` looks for the skills that agents keep in the home folder"),
         ("src/chat_ui/visual.rs", 1, "`save_visual` starts in the home folder when the Thread has no folder"),

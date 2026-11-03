@@ -5,6 +5,7 @@ use super::line;
 use crate::chat::{ChatLog, Item};
 use crate::vendors::side::SideWay;
 use crate::vendors::{self, VendorSpec};
+use std::path::{Path, PathBuf};
 
 /// What the window knows of a Thread that a side is asked of.
 #[derive(Clone, Copy, Default)]
@@ -15,6 +16,9 @@ pub(crate) struct Thread<'a> {
     pub command: Option<&'a str>,
     /// The session of the agent that the Thread is in, as the agent knows it by (`Terminal::session`).
     pub session: Option<&'a str>,
+    /// The folder the Thread works in, as a path of this computer's disk and only where it is there (`ChatLog::folder` that is a directory, which the window
+    /// looks at: this is data and asks no disk): the side's program runs in it. None says there is none to start in (b713).
+    pub folder: Option<&'a Path>,
     /// Whether the agent is on this computer: a side over a Computer is not built.
     pub local: bool,
     /// Whether the window has a way to start the pane that the side's program runs in.
@@ -46,6 +50,9 @@ pub(crate) enum Why {
     Far,
     /// The window gave this Thread no way to start the side's pane.
     NoPane,
+    /// The folder the Thread works in is not there (or its agent did not say one): a side that is started with none of its own is started where the server is,
+    /// which is no place of the Thread's, and omp answered `cancelled` there (b713).
+    NoFolder,
 }
 
 impl Why {
@@ -64,6 +71,7 @@ impl Why {
             Why::NoLine => "this Thread was started in a way that a side cannot follow".to_string(),
             Why::Far => "a side is not built for an agent on another computer".to_string(),
             Why::NoPane => "this window cannot start a side here".to_string(),
+            Why::NoFolder => "the folder this Thread works in is not there".to_string(),
         }
     }
 }
@@ -77,6 +85,8 @@ pub(crate) struct Plan {
     pub line: String,
     /// The session that is forked, which is the Thread's own and stays as it is.
     pub session: String,
+    /// The folder the side's program runs in: the Thread's own, as a path that is there (`Thread::folder`).
+    pub folder: PathBuf,
     /// The agent's own name for itself, as the Thread says it.
     pub who: String,
 }
@@ -118,8 +128,9 @@ pub(crate) fn offer(thread: &Thread) -> Result<Plan, Why> {
         return Err(Why::NoSession);
     }
     let line = line::start_line(thread.command, session, &way, card).ok_or(Why::NoLine)?;
+    let folder = thread.folder.ok_or(Why::NoFolder)?;
     if !thread.pane {
         return Err(Why::NoPane);
     }
-    Ok(Plan { card, way, line, session: session.to_string(), who: log.who.clone() })
+    Ok(Plan { card, way, line, session: session.to_string(), folder: folder.to_path_buf(), who: log.who.clone() })
 }
