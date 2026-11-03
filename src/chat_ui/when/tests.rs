@@ -1,5 +1,6 @@
-//! What the Thread knows of the time of its messages, as data: how a time and a day are worded (the label over a message, the line between two
-//! days), and which messages are stamped at all (only one that was seen to come, never one that was told again).
+//! What the Thread knows of the time of its messages, as data: how a day is worded (the line between two days; the time of a message is said by its
+//! buttons, `cards::clock_words`, and no longer by a label over it), and which messages are stamped at all (only one that was seen to come, never one
+//! that was told again).
 
 use super::*;
 use crate::chat::Item;
@@ -51,28 +52,12 @@ fn come(whens: &mut Whens, items: &mut Vec<Item>, t0: Instant, told: Vec<Item>) 
 }
 
 #[test]
-fn a_message_of_today_says_the_hour_and_the_minute_and_one_of_another_day_says_the_day_too() {
-    let now = at(OCT_28);
-    assert_eq!(time_words(at(OCT_28 - 7 * 60 - 30), now, &utc), "14:00");
-    assert_eq!(time_words(now, now, &utc), "14:07");
-    assert_eq!(time_words(at(OCT_28 - 86_400), now, &utc), "Oct 27, 14:07");
-    assert_eq!(time_words(at(OCT_28 - 3 * 86_400), now, &utc), "Oct 25, 14:07");
-    // The year is said when it is not this year's, and not before.
-    assert_eq!(time_words(at(OCT_28 - 365 * 86_400), now, &utc), "Oct 28, 2025, 14:07");
-    assert_eq!(time_words(at(OCT_28 - 300 * 86_400), now, &utc), "Jan 1, 14:07");
-}
-
-#[test]
-fn the_hour_is_the_one_on_the_wall_of_the_person_not_the_one_of_greenwich() {
+fn the_day_is_the_one_on_the_wall_of_the_person_not_the_one_of_greenwich() {
     let now = at(OCT_28);
     let east = |_: SystemTime| 3 * 3600;
-    let west = |_: SystemTime| -5 * 3600;
-    assert_eq!(time_words(now, now, &east), "17:07");
-    assert_eq!(time_words(now, now, &west), "09:07");
     // 22:30 at Greenwich is half past one of the next day three hours east of it: the same moment is yesterday's by then.
     let late = at(OCT_28 + 8 * 3600 + 23 * 60);
-    assert_eq!(time_words(late, late, &east), "01:30");
-    assert_eq!(time_words(at(OCT_28), late, &east), "Oct 28, 17:07");
+    assert_eq!(day_words(now, now, &east), "Today");
     assert_eq!(day_words(at(OCT_28), late, &east), "Yesterday");
     assert_eq!(day_words(at(OCT_28), late, &utc), "Today");
 }
@@ -81,8 +66,6 @@ fn the_hour_is_the_one_on_the_wall_of_the_person_not_the_one_of_greenwich() {
 fn midnight_is_the_start_of_the_next_day_to_the_second() {
     let midnight = (OCT_28 / 86_400 + 1) * 86_400;
     let (before, after) = (at(midnight - 1), at(midnight));
-    assert_eq!(time_words(before, after, &utc), "Oct 28, 23:59");
-    assert_eq!(time_words(after, after, &utc), "00:00");
     assert_ne!(day_of(before, &utc), day_of(after, &utc));
     assert_eq!(day_words(before, after, &utc), "Yesterday");
 }
@@ -100,12 +83,10 @@ fn a_night_in_which_the_clock_is_set_back_is_two_days_and_not_a_day_of_twenty_fi
     let now = at(utc_at(2026, 10, 27, 12, 0));
     // 23:30 on the wall of the 25th and 00:30 on the wall of the 26th are an hour apart and two days.
     let (late_25th, early_26th) = (at(utc_at(2026, 10, 25, 22, 30)), at(utc_at(2026, 10, 25, 23, 30)));
-    assert_eq!(time_words(late_25th, now, &zone), "Oct 25, 23:30");
-    assert_eq!(time_words(early_26th, early_26th, &zone), "00:30");
     assert_eq!(day_words(late_25th, now, &zone), "Oct 25");
     assert_eq!(day_words(early_26th, now, &zone), "Yesterday");
     // Before the change the same wall hour is read with the other offset: 23:30 UTC on the 24th is 01:30 of the 25th.
-    assert_eq!(time_words(at(utc_at(2026, 10, 24, 23, 30)), now, &zone), "Oct 25, 01:30");
+    assert_eq!(day_words(at(utc_at(2026, 10, 24, 23, 30)), now, &zone), "Oct 25");
 }
 
 #[test]
@@ -117,7 +98,6 @@ fn what_is_said_between_days_is_today_yesterday_or_the_date_and_a_time_before_19
     assert_eq!(day_words(at(OCT_28 - 400 * 86_400), now, &utc), "Sep 23, 2025");
     // A clock that was never set says 1969: no panic, and a date that is still a date.
     assert_eq!(day_words(at(-1), now, &utc), "Dec 31, 1969");
-    assert_eq!(time_words(at(-1), now, &utc), "Dec 31, 1969, 23:59");
 }
 
 #[test]
@@ -307,7 +287,6 @@ fn a_message_of_family_emoji_flags_accents_and_right_to_left_letters_keeps_its_t
     ];
     whens.look(&items, 0, 0, later(t0, 5_000), at(OCT_28));
     assert_eq!((whens.of(0, &items), whens.of(1, &items)), (Some(at(OCT_28)), Some(at(OCT_28))));
-    assert_eq!(time_words(at(OCT_28), at(OCT_28), &utc), "14:07");
 }
 
 #[test]
