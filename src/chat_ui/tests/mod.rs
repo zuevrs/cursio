@@ -63,3 +63,4 @@ use rows_and_slots::*;
 use code_and_blocks::*;
 mod mermaid_copy;
 mod calls_grouped;
+mod foot_names;
