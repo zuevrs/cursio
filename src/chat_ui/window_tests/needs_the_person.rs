@@ -119,6 +119,8 @@ fn family(kind: &str) -> Option<Bar> {
 
 #[gpui_kit::test]
 fn what_needs_the_person_is_drawn_and_not_folded_behind_a_chip_at_300_410_and_720(cx: &mut TestAppContext) {
+    // Every row is looked at before the test says anything, so that one run says which of them stand where they must and which do not.
+    let mut problems: Vec<String> = Vec::new();
     for need in NEEDS {
         let (_guard, handle, _terminal, view) = chat_window(cx, true, told_by(need.kind));
         cx.update_window(handle, |_, window, cx| {
@@ -141,22 +143,29 @@ fn what_needs_the_person_is_drawn_and_not_folded_behind_a_chip_at_300_410_and_72
                 view.update(cx, |_, cx| cx.notify());
                 window.render_frame(cx);
                 let boxes = boxes_drawn();
-                println!("{width} wide, {}: {:?} {:?}", need.kind, need.wanted, names_with(&boxes, "chat-"));
-                for name in need.drawn {
-                    assert!(boxes.contains_key(*name), "{} at {width}: {name} is drawn ({:?}): {:?}", need.kind, need.wanted, names_with(&boxes, "chat-"));
+                let missing: Vec<&str> = need.drawn.iter().copied().filter(|name| !boxes.contains_key(*name)).collect();
+                let mut said = Vec::new();
+                if !missing.is_empty() {
+                    said.push(format!("{missing:?} are not drawn, and these are: {:?}", names_with(&boxes, "chat-")));
                 }
                 match need.wanted {
-                    Where::AskDock => assert!(!boxes.contains_key("chat-foot-row"), "{} at {width}: the row is not drawn while the Thread's own ask is up", need.kind),
+                    Where::AskDock if boxes.contains_key("chat-foot-row") => said.push("the row is drawn while the Thread's own ask is up".to_string()),
                     Where::RowCard => {
-                        let (card, row) = (boxes["chat-foot-card"], boxes["chat-foot-row"]);
-                        assert!(card.1 + card.3 <= row.1 + 0.5, "{} at {width}: the card stands over the row: {card:?} over {row:?}", need.kind);
+                        if let (Some(card), Some(row)) = (boxes.get("chat-foot-card"), boxes.get("chat-foot-row")) {
+                            if card.1 + card.3 > row.1 + 0.5 {
+                                said.push(format!("the card does not stand over the row: {card:?} over {row:?}"));
+                            }
+                        }
                     }
-                    Where::Body | Where::Band | Where::Chip => {}
+                    _ => {}
                 }
+                println!("{width} wide, {} ({:?}): {}", need.kind, need.wanted, if said.is_empty() { "drawn".to_string() } else { said.join("; ") });
+                problems.extend(said.into_iter().map(|what| format!("{} at {width}: {what}", need.kind)));
             }
         })
         .unwrap();
     }
+    assert!(problems.is_empty(), "something that needs the person is not where he sees it: {problems:#?}");
 }
 
 #[test]
