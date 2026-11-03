@@ -276,7 +276,7 @@ fn the_title_of_a_calm_head_is_the_first_clause_cut_at_36_letters_and_never_a_li
         ("", None),
         ("   ", None),
         ("Renamed the module and moved its tests next to the code they cover", Some("Renamed the module and moved its\u{2026}")),
-        ("Supercalifragilisticexpialidocious_and_more_letters_here", Some("Supercalifragilisticexpialidociou\u{2026}")),
+        ("Supercalifragilisticexpialidocious_and_more_letters_here", Some("Supercalifragilisticexpialidocious_\u{2026}")),
         ("\u{418}\u{441}\u{43f}\u{440}\u{430}\u{432}\u{438}\u{43b} \u{442}\u{435}\u{441}\u{442}, \u{43f}\u{43e}\u{442}\u{43e}\u{43c} \u{437}\u{430}\u{43f}\u{443}\u{441}\u{442}\u{438}\u{43b}", Some("\u{418}\u{441}\u{43f}\u{440}\u{430}\u{432}\u{438}\u{43b} \u{442}\u{435}\u{441}\u{442}")),
         ("A line of exactly thirty-six letters!", Some("A line of exactly thirty-six letters")),
     ];
