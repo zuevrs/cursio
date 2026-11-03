@@ -10,24 +10,24 @@ use crate::chat::{ChatLog, Event, How};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
-fn user() -> Event {
+pub(super) fn user() -> Event {
     Event::User { text: "go".into(), queued: false, files: Vec::new() }
 }
 
-fn said(text: &str, fresh: bool) -> Event {
+pub(super) fn said(text: &str, fresh: bool) -> Event {
     Event::Said { text: text.into(), fresh }
 }
 
-fn done() -> Event {
+pub(super) fn done() -> Event {
     Event::Done { how: How::Fine, words: "done".into(), secs: 1 }
 }
 
 /// Words that end in a space, so that a piece of them never ends in the middle of one.
-fn words(n: usize) -> String {
+pub(super) fn words(n: usize) -> String {
     (0..n).map(|k| format!("word{k} ")).collect()
 }
 
-fn log_of(events: Vec<Event>) -> ChatLog {
+pub(super) fn log_of(events: Vec<Event>) -> ChatLog {
     let mut log = ChatLog::default();
     for event in events {
         log.apply(event);
@@ -36,12 +36,12 @@ fn log_of(events: Vec<Event>) -> ChatLog {
 }
 
 /// A moment, `ms` after the first one of the test.
-fn at(ms: u64) -> Instant {
+pub(super) fn at(ms: u64) -> Instant {
     static BASE: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     *BASE.get_or_init(Instant::now) + Duration::from_millis(ms)
 }
 
-fn running(text: &str) -> ChatLog {
+pub(super) fn running(text: &str) -> ChatLog {
     log_of(vec![user(), Event::Started, said(text, true)])
 }
 
@@ -176,7 +176,7 @@ fn an_answer_that_was_in_view_when_the_reader_comes_back_goes_on_from_there() {
 
 // ---- in a window ----
 
-fn tell(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, events: &[Event]) {
+pub(super) fn tell(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, events: &[Event]) {
     cx.update_window(handle, |_, window, cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(events, cx));
         view.update(cx, |view, cx| view.sync(cx));
@@ -186,7 +186,7 @@ fn tell(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Term
 }
 
 /// A frame `ms` of the test's clock after the last one, as the timer of the pace would have asked for it.
-fn step(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, ms: u64) {
+pub(super) fn step(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, ms: u64) {
     cx.executor().advance_clock(Duration::from_millis(ms));
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
@@ -197,7 +197,7 @@ fn step(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView
 }
 
 /// How many characters of the last answer the rows are made of, and how many came.
-fn in_view(view: &Entity<ChatView>, cx: &mut TestAppContext) -> (usize, usize) {
+pub(super) fn in_view(view: &Entity<ChatView>, cx: &mut TestAppContext) -> (usize, usize) {
     cx.read(|cx| {
         let this = view.read(cx);
         let log = this.terminal.read(cx).chat().expect("a conversation");
@@ -207,7 +207,7 @@ fn in_view(view: &Entity<ChatView>, cx: &mut TestAppContext) -> (usize, usize) {
     })
 }
 
-fn open_at(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32) {
+pub(super) fn open_at(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32) {
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(640.0)));
         window.bounds_changed(cx);
@@ -305,7 +305,7 @@ fn a_long_answer_is_made_of_the_rows_of_the_blocks_in_view(cx: &mut TestAppConte
 }
 
 /// The height that the probe of `name` drew in the last frame, in points.
-fn height_of(name: &str) -> f32 {
+pub(super) fn height_of(name: &str) -> f32 {
     let all = probe::all();
     let rest = all.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix(": ")).unwrap_or_else(|| panic!("{name} is not drawn"));
     rest.split_whitespace().filter_map(|n| n.parse::<f32>().ok()).nth(3).expect("a height")

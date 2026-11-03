@@ -24,13 +24,21 @@
 //!
 //! The pace asks for a frame only while something is left to come into view (one task asleep until the next step), and for none when all is
 //! in view. In a run that steps motion by hand (`CURSIO_MOTION=step`) no task is made: each `tick` draws a frame, and the frame steps the pace.
+//!
+//! The words that the pace lets into view come in faint and clear over `Tempo::WORD_IN` (`build123`, `fade`): the text view of the library does
+//! it, for the views of the paced item only, as paint, so none of the above knows of it. The library's clock is the wall's, not the one that a
+//! `tick` steps: a stepped run shows the words at once.
 
 mod cut;
+mod fade;
+#[cfg(all(test, feature = "offscreen"))]
+mod fade_tests;
 mod governor;
 #[cfg(all(test, feature = "offscreen"))]
 mod tests;
 
 use super::*;
+pub(super) use fade::{given_to, mark as fade_mark, motion_for};
 use governor::Governor;
 use gpui_kit::Task;
 
