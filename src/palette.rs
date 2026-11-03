@@ -1385,6 +1385,9 @@ pub struct Entry {
     pub show: Show,
     /// What ⇧↵ copies: the thing as text, when it has one.
     pub copy: Option<String>,
+    /// A picture it wears in place of the one its kind has (`icon_for`): the row of a Thread's tab wears the mark of its agent, as a session
+    /// of that agent does, and not the Terminal's glyph (b720).
+    pub logo: Option<&'static str>,
 }
 
 impl Entry {
@@ -1398,6 +1401,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: None,
+            logo: None,
         }
     }
 
@@ -1411,6 +1415,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: Some(agent.command.clone()),
+            logo: None,
         }
     }
 
@@ -1426,6 +1431,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: None,
+            logo: None,
         }
     }
 
@@ -1441,6 +1447,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: None,
+            logo: None,
         }
     }
 
@@ -1462,6 +1469,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: None,
+            logo: None,
         }
     }
 
@@ -1476,6 +1484,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: None,
+            logo: None,
         }
     }
 
@@ -1490,6 +1499,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: Some(name.to_string()),
+            logo: None,
         }
     }
 
@@ -1505,6 +1515,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: Some(named),
+            logo: None,
         }
     }
 
@@ -1521,6 +1532,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: None,
+            logo: None,
         }
     }
 
@@ -1536,6 +1548,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: None,
+            logo: None,
         }
     }
 
@@ -1561,6 +1574,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: Some("/settings".to_string()),
+            logo: None,
         }
     }
 
@@ -1574,6 +1588,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: None,
+            logo: None,
         }
     }
 
@@ -1593,6 +1608,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: None,
+            logo: None,
         }
     }
 
@@ -1608,6 +1624,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: None,
+            logo: None,
         }
     }
 
@@ -1629,6 +1646,7 @@ impl Entry {
             tint: None,
             show: if worn { Show::On } else { Show::Nothing },
             copy: None,
+            logo: None,
         }
     }
 
@@ -1647,6 +1665,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: None,
+            logo: None,
         }
     }
 
@@ -1661,6 +1680,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: Some(command.to_string()),
+            logo: None,
         }
     }
 
@@ -1693,6 +1713,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: Some(root.display().to_string()),
+            logo: None,
         }
     }
 
@@ -1708,6 +1729,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: past.product.resume(&past.id),
+            logo: None,
         }
     }
 
@@ -1729,6 +1751,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: Some(hit.sentence.clone()),
+            logo: None,
         }
     }
 
@@ -1770,6 +1793,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: Some(path.display().to_string()),
+            logo: None,
         }
     }
 
@@ -1785,6 +1809,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: None,
+            logo: None,
         }
     }
 
@@ -1799,6 +1824,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: None,
+            logo: None,
         }
     }
 
@@ -1812,6 +1838,12 @@ impl Entry {
     /// What ⇧↵ copies.
     pub fn copying(mut self, text: &str) -> Entry {
         self.copy = Some(text.to_string());
+        self
+    }
+
+    /// It wears a picture of its own, where its kind's is not the one that says what it is: a Thread's tab wears its agent's mark (b720).
+    pub fn marked(mut self, logo: &'static str) -> Entry {
+        self.logo = Some(logo);
         self
     }
 
@@ -1844,6 +1876,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: None,
+            logo: None,
         }
     }
 
@@ -1859,6 +1892,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: None,
+            logo: None,
         }
     }
 
@@ -1872,6 +1906,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: None,
+            logo: None,
         }
     }
 
@@ -1886,6 +1921,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: None,
+            logo: None,
         }
     }
 
@@ -1899,6 +1935,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: None,
+            logo: None,
         }
     }
 }
@@ -2535,7 +2572,7 @@ impl Palette {
                     ranges: highlight_ranges(&entry.title, &row.matched),
                     detail,
                     detail_ranges,
-                    icon: icon_for(&entry.choice),
+                    icon: icon_of(entry),
                     urgent: entry.urgent,
                     tint: entry.tint.map(|rgb| gpui_kit::rgb(rgb).into()),
                     agent: matches!(entry.choice, Choice::Agent(_) | Choice::Session(_) | Choice::Words(_)),
@@ -3214,6 +3251,11 @@ fn list_height(rows: usize, heads: usize) -> f32 {
     let content = rows as f32 * row_height() + heads as f32 * HEAD_HEIGHT;
     let most = (ROWS as f32 + 0.5) * row_height() + if heads > 0 { 2.0 * HEAD_HEIGHT } else { 0.0 };
     content.min(most) + 2.0 * controls::SM
+}
+
+/// The picture of a row: the one it was given, else its kind's.
+fn icon_of(entry: &Entry) -> &'static str {
+    entry.logo.unwrap_or_else(|| icon_for(&entry.choice))
 }
 
 fn icon_for(choice: &Choice) -> &'static str {
@@ -5305,3 +5347,5 @@ mod state_titles_tests;
 mod version_info_tests;
 #[cfg(test)]
 mod tabs_hide_tests;
+#[cfg(test)]
+mod tab_mark_tests;
