@@ -738,6 +738,8 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
             ))
         })
         .when_some(stamp, |this, stamp| this.child(div().px(px(S1)).text_color(theme.text_faint).child(SharedString::from(stamp))));
+    // An older answer's buttons and its time keep their place and are only faint until the pointer comes: their room is the line's own, no taller, and it
+    // is kept so that the list does not jump as the pointer goes over it (t6 of build126: a reserve that stops a jump, left on purpose). The last answer's are drawn.
     let actions = if last {
         actions.into_any_element()
     } else {
