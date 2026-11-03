@@ -35,6 +35,46 @@ pub struct Offer {
 /// How many lines of a command that asks to be run are told to a window; `cap` keeps the first few and the last few of them.
 const MOST_COMMAND_LINES: usize = 40;
 
+/// How many characters of a plan are told to a window: some 150 lines of a plan that is written for a person to read, more than a card is
+/// opened to, and in the worst case of four bytes to a character still a good way under the `osc::REPORT_LIMIT` that a window takes an event
+/// of (it drops a longer one and the agent would wait for an answer to a card that never came). A plan that is longer is cut at the end of a
+/// line and the cut is said (`plan_of`).
+const MOST_PLAN_CHARS: usize = 12_000;
+
+/// The plan that a call of the kind `switch_mode` brings, as the agent wrote it (Markdown, every blank line and indent kept): what the
+/// agent asks to be allowed to leave planning with. The one place that every agent's plan is read, so that a window sets it one way: Claude
+/// Code gives it as the text of the call and as its `rawInput.plan`, Codex only as `rawInput.plan` (and says the same words as a message just
+/// before). The agent's own `plan` is the one that is read first, the text of the call when there is none. None for a call that is of
+/// another kind, or has no words in either place; the ordinary `details` of the ask (which drop the blank lines) stay as they were.
+pub(super) fn plan_of(tool: &Tool) -> Option<String> {
+    if tool.kind != "switch_mode" {
+        return None;
+    }
+    let own = tool.input.as_ref().and_then(|input| text(input, "plan")).map(str::to_string);
+    let plan = own.filter(|plan| !plan.trim().is_empty()).or_else(|| {
+        let told: Vec<String> = tool
+            .content
+            .iter()
+            .filter(|entry| text(entry, "type") == Some("content"))
+            .map(|entry| block_text(entry.get("content")))
+            .filter(|block| !block.trim().is_empty())
+            .collect();
+        (!told.is_empty()).then(|| told.join("\n\n"))
+    })?;
+    let plan = plan.trim_end();
+    if plan.chars().count() <= MOST_PLAN_CHARS {
+        return Some(plan.to_string());
+    }
+    // Cut at the end of the last whole line that fits (a plan with one line that is longer than all of it is cut inside it, at a whole grapheme).
+    let head = crate::graphemes::head(plan, MOST_PLAN_CHARS);
+    let head = head.rsplit_once('\n').map_or(head, |(lines, _)| lines);
+    let left = plan.lines().count().saturating_sub(head.lines().count());
+    Some(match left {
+        0 => format!("{}\u{2026}", head.trim_end()),
+        _ => format!("{}\n\n\u{2026} {left} more {}", head.trim_end(), if left == 1 { "line" } else { "lines" }),
+    })
+}
+
 /// A permission the agent asks for.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ask {
@@ -50,6 +90,9 @@ pub struct Ask {
     /// details (`file_unsaid`). A window shows it as the dim line under the question; it is for the eyes only and is no part of what a
     /// remembered permission is decided by (`govern::category` reads the details).
     pub path: Option<String>,
+    /// The plan that the call asks to leave planning with, whole and as written (`plan_of`): what a window sets as the Thread sets an
+    /// answer. `details` still hold its lines, as they are printed.
+    pub plan: Option<String>,
 }
 
 /// The kinds of call that are on one file: what a person reads, writes, deletes or moves.
@@ -92,7 +135,7 @@ impl Ask {
             Vec::new()
         };
         let known = text(&call, "toolCallId").and_then(|id| transcript.tools.get_mut(id));
-        let (title, kind, details, pictures, path) = match known {
+        let (title, kind, details, pictures, path, plan) = match known {
             Some(tool) => {
                 let mut details = Vec::new();
                 // A command of several lines is told line by line, so that a window can show the first few and keep the rest to open.
@@ -110,9 +153,9 @@ impl Ask {
                 let (more, pictures) = ask_details_of(&tool.content);
                 details.extend(more);
                 let path = file_unsaid(&tool.kind, &tool.title, &details, tool.named_file());
-                (tool.title.clone(), tool.kind.clone(), cap(details), pictures, path)
+                (tool.title.clone(), tool.kind.clone(), cap(details), pictures, path, plan_of(tool))
             }
-            None => ("a tool call".to_string(), "other".to_string(), Vec::new(), Vec::new(), None),
+            None => ("a tool call".to_string(), "other".to_string(), Vec::new(), Vec::new(), None, None),
         };
         let offers = params
             .get("options")
@@ -137,7 +180,7 @@ impl Ask {
             })
             .unwrap_or_default();
         let call = text(&call, "toolCallId").unwrap_or_default().to_string();
-        (Ask { call, title, kind, details, offers, pictures, path }, draws)
+        (Ask { call, title, kind, details, offers, pictures, path, plan }, draws)
     }
 
     /// The answer that allows just this.

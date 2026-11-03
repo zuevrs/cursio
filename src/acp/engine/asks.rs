@@ -533,6 +533,9 @@ impl Engine {
             if shape.path.is_none() {
                 shape.path = pending.ask.path.clone();
             }
+            if shape.plan.is_none() {
+                shape.plan = pending.ask.plan.clone();
+            }
         }
         if shape.pictures.is_empty() {
             shape.pictures = pending.ask.pictures.clone();

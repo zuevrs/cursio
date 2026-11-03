@@ -68,3 +68,4 @@ mod live_line_stop;
 mod tool_clock;
 mod call_label;
 mod agents_own_files;
+mod plan_card;

@@ -319,7 +319,14 @@ impl ChatView {
             .then(|| self.allowance(ix, cx))
             .flatten()
             .map(|(key, _)| Always { scope: format!("Allow this and every later {} for this session, without asking", govern::words_of_key(&key)), offer: None });
-        ask_card::spec_of(ask, &kind, child.then(|| "Subagent".to_string()), always)
+        let mut spec = ask_card::spec_of(ask, &kind, child.then(|| "Subagent".to_string()), always);
+        // A plan that the agent said just before it asked is in the Thread as an answer already: the card does not set it a second time.
+        if let Some((plan, log)) = spec.plan.as_deref().zip(log)
+            && ask_card::plan_said_above(&log.items, ix, plan)
+        {
+            spec.plan = None;
+        }
+        spec
     }
 
     /// Whether the card that asks has a row `at` (what the keys `⌃1` to `⌃9` of the field reach).
@@ -455,7 +462,8 @@ impl ChatView {
         let height = f32::from(crate::scale::viewport(window).height);
         let (attach, files) = self.ask_files_look(cx);
         let takes_files = attach.is_some();
-        let look = Look { theme, mono: &self.mono, field, attach, files, focused, on, room: ask_card::room_of(height), cap: ask_card::cap_of(height) };
+        let wide = f32::from(crate::scale::viewport(window).width);
+        let look = Look { theme, mono: &self.mono, field, attach, files, focused, on, room: ask_card::room_of(height), cap: ask_card::cap_of(height), wide, door: cx.entity().downgrade() };
         if draft.shut {
             return Some(div().w_full().pb(px(S2)).child(ask_card::pill(&spec, &look)).into_any_element());
         }
@@ -498,7 +506,20 @@ impl ChatView {
             view.update(cx, |this, cx| this.ask_act(act, window, cx)).ok();
         });
         let height = f32::from(crate::scale::viewport(window).height);
-        let look = Look { theme: self.theme, mono: &self.mono, field: None, attach: None, files: None, focused: false, on, room: ask_card::room_of(height), cap: ask_card::cap_of(height) };
+        let wide = f32::from(crate::scale::viewport(window).width);
+        let look = Look {
+            theme: self.theme,
+            mono: &self.mono,
+            field: None,
+            attach: None,
+            files: None,
+            focused: false,
+            on,
+            room: ask_card::room_of(height),
+            cap: ask_card::cap_of(height),
+            wide,
+            door: cx.entity().downgrade(),
+        };
         let card = ask_card::card(&spec, &draft, look, "", cx);
         Some(div().id(("ask-dock", spec.id as usize)).w_full().pb(px(S2)).child(card).into_any_element())
     }
@@ -596,6 +617,7 @@ impl ChatView {
             }
             Act::WholeQuestion(whole) => self.ask.draft.whole_question = whole,
             Act::WholeCode(whole) => self.ask.draft.whole_code = whole,
+            Act::WholePlan(whole) => self.ask.draft.whole_plan = whole,
             Act::Step(to) => self.ask_page(&ask, &spec, to, cx),
             // Looked at as large as the window goes. Nothing is answered; a picture that is only bytes is looked at too.
             Act::OpenPicture(at) => {

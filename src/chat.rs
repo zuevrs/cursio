@@ -187,6 +187,11 @@ pub struct Shape {
     /// question (b628). A window that does not know the field reads none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// The plan that a permission to leave planning is asked for (Markdown, as the agent wrote it): the card sets it as the Thread sets an
+    /// answer, cut to its first screenful until it is asked for whole, in the place of the raw lines of `Event::Ask::details`, which a
+    /// window that does not know the field draws as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
 }
 
 fn is_zero(count: &usize) -> bool {
@@ -3556,6 +3561,7 @@ mod tests {
                     files: vec!["/w/a.png".into(), "/w/b.log".into()],
                     call: None,
                     path: Some("/w/src/a.rs".into()),
+                    plan: Some("# Plan\n\n1. Look\n2. Change".into()),
                 },
             },
             Event::Over,

@@ -177,7 +177,7 @@ impl Telling {
         64 + match event {
             chat::Event::Said { text, .. } | chat::Event::Thought { text } | chat::Event::User { text, .. } => text.len(),
             chat::Event::ToolEnded { details, .. } => details.len() * 80,
-            chat::Event::Ask { details, .. } => details.len() * 80,
+            chat::Event::Ask { details, shape, .. } => details.len() * 80 + shape.plan.as_ref().map_or(0, String::len),
             chat::Event::Plan { steps } => steps.len() * 80,
             chat::Event::Output { lines, .. } => lines.len() * 80,
             chat::Event::Assigned { text, .. } => text.len(),
@@ -512,6 +512,7 @@ fn standing_in(call: &str, title: &str) -> Ask {
         offers: Vec::new(),
         pictures: Vec::new(),
         path: None,
+        plan: None,
     }
 }
 

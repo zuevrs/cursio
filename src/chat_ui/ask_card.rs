@@ -139,6 +139,8 @@ pub(crate) struct Spec {
     pub notes: Vec<String>,
     /// A command or a change, in a sunken block.
     pub code: Vec<Detail>,
+    /// The plan that the card asks to approve (`Shape::plan`), set as the Thread sets an answer in a well of its own, in the place of the block.
+    pub plan: Option<String>,
     /// Pictures that go with the question or with the call that asks to be allowed: a well between the words and the block or the rows.
     pub pictures: Vec<chat::AskPicture>,
     pub rows: Vec<Choice>,
@@ -243,6 +245,8 @@ pub(crate) enum Act {
     /// The long question, or the long block, is shown whole (`true`) or cut again.
     WholeQuestion(bool),
     WholeCode(bool),
+    /// The plan of the card is shown whole (`true`) or cut to its first screenful again.
+    WholePlan(bool),
     /// The picture at this place of the card was pressed: it is looked at as large as the window goes (`PictureViewer`). Nothing is answered.
     OpenPicture(usize),
     /// The pager (an arrow, or the key at its side) goes to this question of the set. What is picked here is kept by the program.
@@ -277,6 +281,7 @@ pub(crate) struct Draft {
     /// The question, and the block, are shown whole.
     pub whole_question: bool,
     pub whole_code: bool,
+    pub whole_plan: bool,
     /// The card is shut to its pill.
     pub shut: bool,
     /// The answer went, and the agent has not said it was taken: nothing in the card can be pressed.
@@ -724,6 +729,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
         title: None,
         notes: Vec::new(),
         code: Vec::new(),
+        plan: None,
         pictures: shape.pictures.clone(),
         rows: Vec::new(),
         multi: shape.multi,
@@ -754,6 +760,12 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
     match ask.what {
         AskKind::Permission => {
             spec.code = ask.details.clone();
+            // The plan that a permission to leave planning is asked for is set as prose in a well of its own (`plan_body`); the raw lines that
+            // the same words were told in, with their blank lines gone, are not drawn beside it.
+            spec.plan = shape.plan.clone().filter(|plan| !plan.trim().is_empty());
+            if spec.plan.is_some() {
+                spec.code.clear();
+            }
             let plan = plan_of(&ask.offers, &shape.ways);
             match plan.allow {
                 Some(allow) if !plan.strays => {
@@ -825,6 +837,7 @@ fn plain_spec(spec: &mut Spec) {
         }
     }
     clean(&mut spec.question);
+    spec.plan.iter_mut().for_each(clean);
     spec.badge.iter_mut().for_each(clean);
     spec.title.iter_mut().for_each(clean);
     spec.notes.iter_mut().for_each(clean);
@@ -869,6 +882,10 @@ pub(crate) struct Look<'a> {
     /// How tall any other card may be, in points (`cap_of`): as tall as the pane leaves it with the field under it, and no taller, so that
     /// the middle of a card that is too tall for a short window scrolls and its buttons stay.
     pub cap: f32,
+    /// How wide the window is, in points: the room that a plan's lines are counted in (`plan_body::is_long`), never less than the pane's.
+    pub wide: f32,
+    /// The Thread the card is in: the way the prose of a plan sets a link's menu (`prose_view_shared`).
+    pub door: WeakEntity<ChatView>,
 }
 
 /// A button of the foot: what it says, how much it matters, what it is called for a script. `Quiet` is a tone with no line, `Ghost` a word.
@@ -1526,7 +1543,9 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
     // a diff and its buttons need). A card with nothing between its words and its buttons has no middle to scroll. The middle has no name of
     // its own for a script: the layout lint takes every `chat-ask-N-*` box of a card for one of a family that must not overlap, and the
     // middle holds the others.
-    let has_body = pictures.is_some() || code.is_some() || list.is_some();
+    // The plan that is asked to be approved, set as the Thread sets an answer, where there is one (`plan_body`).
+    let plan = spec.plan.as_deref().map(|plan| plan_body::block(spec, draft, &look, plan));
+    let has_body = pictures.is_some() || plan.is_some() || code.is_some() || list.is_some();
     let card = if has_body {
         let most = if pictures.is_some() { look.room } else { look.cap };
         card.max_h(px(most)).child(
@@ -1539,6 +1558,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
                 .gap(px(anatomy::GAP))
                 .overflow_y_scroll()
                 .children(pictures)
+                .children(plan)
                 .children(code)
                 .children(list),
         )
@@ -1617,6 +1637,10 @@ pub(crate) fn line(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<St
     .into_any_element()
 }
 
+mod plan_body;
+pub(super) use plan_body::said_above as plan_said_above;
+#[cfg(test)]
+pub(super) use plan_body::fold_height as plan_fold;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
@@ -1637,6 +1661,7 @@ mod tests {
             title: None,
             notes: Vec::new(),
             code: Vec::new(),
+            plan: None,
             pictures: Vec::new(),
             rows: rows.iter().enumerate().map(|(at, label)| Choice { label: label.to_string(), note: None, best: false, offer: at }).collect(),
             multi,
