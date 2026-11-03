@@ -2,10 +2,12 @@
 //! resets.
 //!
 //! The two tell it in different ways. Codex writes it in every `token_count` event of its rollout files, which are read
-//! (the tail of the newest few, now and then). Claude Code tells it only to the command that draws its status line, on
+//! (the tail of the newest few, now and then). Claude Code tells it to the command that draws its status line, on
 //! standard input: `cursio statusline` is that command (see `install` for how it is put there), and it keeps what it was
-//! told in a file of Cursio's, which is read like the Codex files are. Nothing is asked of a network, and no credential is
-//! read: when an agent has not told, there is no data, and that is what is shown (nothing).
+//! told in a file of Cursio's, which is read like the Codex files are; and its adapter tells it to a Thread with each
+//! turn (`parse_claude_rate_limit`), which the engine keeps in the same file, so that a Thread shows it where the hook is
+//! not installed. Nothing is asked of a network, and no credential is read: when an agent has not told, there is no
+//! data, and that is what is shown (nothing).
 //!
 //! Everything here works without a window, so that the parsers are plain functions of text, and the parts that touch
 //! the disk take the place they work in. Times are Unix seconds throughout.
@@ -111,6 +113,26 @@ pub fn parse_claude_statusline(json: &str) -> Option<Limits> {
     let seen_at = root.get("seen_at").and_then(Value::as_i64).unwrap_or(0);
     let limits = Limits { five_hour: window("five_hour"), week: window("seven_day"), seen_at, plan: None };
     limits.has_a_window().then_some(limits)
+}
+
+/// What the adapter of Claude Code says of the allowance in the `usage_update` that follows a turn, in `_meta["_claude/rateLimit"]` (`fix185` t3,
+/// b742; `claude-agent-acp` 0.99.0, `acp-agent.js` 6187): the SDK's rate-limit info, of which `rateLimitType` says the window (`five_hour` or
+/// `seven_day`: the others, `seven_day_opus`, `seven_day_sonnet` and `overage`, are not windows of the chip), `resetsAt` says when it resets in
+/// Unix seconds, and `utilization` is the part that is used, a fraction from 0 to 1 that Claude Code's own screen multiplies by a hundred (it is
+/// left out while nothing is near a limit: then nothing is known of how much is used). A window that was `rejected` is all used, with a figure or
+/// without. `now` is when it was told. One window at most, for each update says one; `save_claude` puts it with what was told before.
+pub fn parse_claude_rate_limit(update: &Value, now: i64) -> Option<Limits> {
+    let rate = update.get("_meta")?.get("_claude/rateLimit")?;
+    let resets_at = seconds(rate.get("resetsAt"))?;
+    let used = if rate.get("status").and_then(Value::as_str) == Some("rejected") { 100.0 } else { number(rate.get("utilization"))? * 100.0 };
+    let window = Some(Window { used: used.clamp(0.0, 100.0) as f32, resets_at });
+    let mut told = Limits { five_hour: None, week: None, seen_at: now, plan: None };
+    match rate.get("rateLimitType").and_then(Value::as_str)? {
+        "five_hour" => told.five_hour = window,
+        "seven_day" => told.week = window,
+        _ => return None,
+    }
+    Some(told)
 }
 
 /// What a line of a Codex rollout says of the limits, when it is a `token_count` event that has some: `primary` is the
@@ -314,7 +336,12 @@ pub fn newest_codex(sessions: &Path, now: i64) -> Option<Limits> {
 
 /// Where Cursio keeps what it tells of the limits, and what it set aside for them.
 pub fn usage_dir() -> PathBuf {
-    crate::config::data_dir().join("usage")
+    usage_dir_in(&crate::config::data_dir())
+}
+
+/// The same in the data folder of a run: what a Thread's engine writes in (`thread_usage::state_dir`), and a test reads from.
+pub fn usage_dir_in(data: &Path) -> PathBuf {
+    data.join("usage")
 }
 
 /// What was told last, from a file that `cursio statusline` wrote: with a window that has reset left out.
@@ -362,8 +389,13 @@ pub(crate) fn write_private(target: &Path, text: &str) -> std::io::Result<()> {
     crate::atomic_file::write_quick(target, text.as_bytes(), crate::atomic_file::PRIVATE)
 }
 
+/// What was told last in the `usage` folder `usage`, without a window that has reset: what `read` says of Claude Code.
+pub(crate) fn read_claude(usage: &Path, now: i64) -> Option<Limits> {
+    read_saved(&usage.join(CLAUDE_FILE)).and_then(|limits| limits.live(now))
+}
+
 /// Keeps what Claude Code told, with what was known.
-fn save_claude(usage: &Path, told: &Limits, now: i64) -> std::io::Result<()> {
+pub(crate) fn save_claude(usage: &Path, told: &Limits, now: i64) -> std::io::Result<()> {
     let target = usage.join(CLAUDE_FILE);
     let kept = match read_saved(&target) {
         Some(old) => merge(&old, told.clone(), now),
@@ -489,7 +521,7 @@ impl Shown {
 
 /// Reads what both of them have told, now. Slow (it reads files): not for a thread that draws.
 pub fn read(now: i64) -> Shown {
-    let claude = read_saved(&usage_dir().join(CLAUDE_FILE)).and_then(|limits| limits.live(now));
+    let claude = read_claude(&usage_dir(), now);
     let codex = crate::sessions::Homes::here().and_then(|homes| newest_codex(&homes.codex.join("sessions"), now));
     Shown { claude, codex }
 }
@@ -1559,3 +1591,6 @@ mod link_tests;
 
 #[cfg(test)]
 mod sync_tests;
+
+#[cfg(test)]
+mod adapter_tests;

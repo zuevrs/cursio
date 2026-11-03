@@ -402,6 +402,13 @@ impl VendorAcpQuirks for ClaudeQuirks {
     fn says_subagents(&self) -> bool {
         false
     }
+
+    /// The adapter says the allowance of a subscriber with each turn, in the `usage_update` (`_meta["_claude/rateLimit"]`, `acp-agent.js` 6187 of
+    /// 0.99.0): the 5-hour window or the week, with how much is used and when it resets. It was sent every turn and read by nobody, so the chip
+    /// over the field had the figures only where the status line hook of `cursio statusline` was installed (`fix185` t3, b742).
+    fn allowance_of(&self, update: &Value, now: i64) -> Option<crate::limits::Limits> {
+        crate::limits::parse_claude_rate_limit(update, now)
+    }
 }
 
 impl VendorHooks for ClaudeHooks {

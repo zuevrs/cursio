@@ -599,6 +599,14 @@ pub trait VendorAcpQuirks: Send + Sync {
     fn says_subagents(&self) -> bool {
         true
     }
+
+    /// What the agent's own `usage_update` says of the person's allowance, the 5-hour window or the week, for the chip over the field; `None` where
+    /// it says none (most do not) and for an agent whose card knows no such word. Claude Code's adapter sends the SDK's rate-limit info with each
+    /// turn in `_meta["_claude/rateLimit"]` (`fix185` t3, b742), and what the card reads is the figure that its status line hook would have told.
+    /// `now` is Unix seconds.
+    fn allowance_of(&self, _update: &serde_json::Value, _now: i64) -> Option<crate::limits::Limits> {
+        None
+    }
 }
 
 pub struct NoQuirks;

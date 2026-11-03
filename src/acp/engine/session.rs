@@ -1008,6 +1008,7 @@ impl Engine {
     /// How much of its context the session uses and what it cost so far (`usage_update`): a window shows it by the field. What
     /// is said again as it was is no news, and an agent that never says it has nothing shown.
     pub(super) fn learn_usage(&mut self, update: &Value, out: &mut Vec<Out>) {
+        self.learn_allowance(update);
         let Some(usage) = Transcript::usage_of(update) else {
             return;
         };
@@ -1036,6 +1037,24 @@ impl Engine {
         if self.chat.usage.as_ref() != Some(&usage) {
             self.window(out, usage);
         }
+    }
+
+    /// What the agent's own `usage_update` says of the person's allowance (Claude Code's `_meta["_claude/rateLimit"]`, read by its card) is kept in
+    /// the file that `cursio statusline` keeps, which the chip over the field reads every minute: a Thread shows the 5-hour window and the week of a
+    /// subscriber with no hook installed (`fix185` t3, b742). What a loaded session tells again is the past and is not kept, and a run that has no
+    /// folder of its own for what it learns (`thread_usage::state_dir`, none in a test that did not make one) keeps nothing.
+    fn learn_allowance(&mut self, update: &Value) {
+        if self.is_replaying() {
+            return;
+        }
+        let now = crate::limits::now();
+        let Some(told) = self.vendor().and_then(|card| card.acp_quirks.allowance_of(update, now)) else {
+            return;
+        };
+        let Some(data) = crate::thread_usage::state_dir() else {
+            return;
+        };
+        let _ = crate::limits::save_claude(&crate::limits::usage_dir_in(&data), &told, now);
     }
 
     /// The value of a setting is what the agent says now.
