@@ -43,6 +43,9 @@ pub struct Field {
     /// ("Other (type your own)"): what it is called in what is sent back, and the words it is shown by.
     pub other: Option<(String, String)>,
     pub pictures: Vec<crate::chat::AskPicture>,
+    /// The value of the row that the agent added for the answer that is none of the others, taken out of the options because the row for words of
+    /// their own (`other`) stands for it: it is what is sent for the choice when words are typed in its place (Codex's `None of the above`).
+    pub spare: Option<String>,
 }
 
 /// A form: what it says, and what it asks.
@@ -140,7 +143,7 @@ fn field_of(key: &str, schema: &Value) -> Field {
             None => Kind::Text { default: text(schema, "default").map(str::to_string) },
         },
     };
-    Field { key: key.to_string(), title, note, notes, kind, other: None, pictures: Vec::new() }
+    Field { key: key.to_string(), title, note, notes, kind, other: None, pictures: Vec::new(), spare: None }
 }
 
 /// The suffixes under which agents add a free-text companion property beside a choice property:
@@ -159,6 +162,23 @@ fn other_base<'a>(key: &'a str, properties: &Map<String, Value>) -> Option<&'a s
         }
     }
     None
+}
+
+/// Whether this last row of a choice is the one that Codex's adapter adds beside the note field for the answer that is none of the others (its
+/// `isOther`): `Other` in what it said first, and `None of the above` in codex-acp 2.3.0, with its own sentence `Provide a different answer in the
+/// note field` as the words that go with it (the real card of 2026-11-03 had it beside the Thread's own row for words, `fix185` t2, b741). The row is
+/// known by its value `Other`, by its name `None of the above` (alone, or before a dash and more words, in any case), or by the sentence, wherever
+/// the adapter puts it; a row that only begins with the same words (`None of the above files`) is the agent's own option. It is asked only of the
+/// last row of a choice that has a note field beside it, so a question with no such field keeps every row it was given.
+fn is_the_notes_row(value: &str, title: &str, description: &str) -> bool {
+    const NONE: &str = "none of the above";
+    const SENTENCE: &str = "provide a different answer in the note field";
+    let plain = |words: &str| words.trim().trim_end_matches(['.', '!']).trim().to_lowercase();
+    let none_of_them = |words: &str| {
+        let plain = plain(words);
+        plain == NONE || plain.strip_prefix(NONE).is_some_and(|rest| rest.trim_start().starts_with(['-', '\u{2014}', ':']))
+    };
+    value == "Other" || none_of_them(value) || none_of_them(title) || [value, title, description].iter().any(|words| plain(words).contains(SENTENCE))
 }
 
 /// The form that an `elicitation/create` asks for; none when it is not one that this can show
@@ -184,8 +204,10 @@ pub fn form_of(params: &Value) -> Option<Form> {
             {
                 if suffix == "_note"
                     && let Kind::One { options, default } = &mut field.kind
-                    && options.last().is_some_and(|(val, _)| val == "Other")
+                    && let Some((value, title)) = options.last()
+                    && is_the_notes_row(value, title, field.notes.last().map_or("", String::as_str))
                 {
+                    field.spare = Some(value.clone());
                     options.pop();
                     field.notes.pop();
                     if *default == Some(options.len()) {
@@ -594,6 +616,73 @@ mod tests {
             Kind::One { options, .. } => assert_eq!(options.len(), 2, "duplicate Other option popped: {options:?}"),
             other => panic!("unexpected kind: {other:?}"),
         }
+    }
+
+    /// What codex-acp 2.3.0 asks for a question that allows an answer of its own (`fix185` t2, b741): the last row is `None of the above`, not `Other`.
+    fn codex_form(last_row: Value, with_note_field: bool) -> Form {
+        let mut properties = json!({
+            "q_env": {
+                "type": "string",
+                "title": "Which environment?",
+                "oneOf": [
+                    {"const": "Staging", "title": "Staging", "description": "Pre-prod"},
+                    {"const": "Prod", "title": "Prod", "description": "Live"},
+                    last_row,
+                ]
+            }
+        });
+        if with_note_field {
+            properties["q_env_note"] = json!({"type": "string", "title": "Additional answer or note", "_meta": {"codex": {"questionId": "q_env", "role": "user_note"}}});
+        }
+        form_of(&json!({"mode": "form", "message": "Codex needs your input to continue.", "requestedSchema": {"type": "object", "properties": properties}})).expect("a form")
+    }
+
+    fn rows_of(form: &Form) -> Vec<String> {
+        match &form.fields[0].kind {
+            Kind::One { options, .. } => options.iter().map(|(value, _)| value.clone()).collect(),
+            other => panic!("unexpected kind: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_row_for_an_answer_of_its_own_that_codex_2_3_0_words_none_of_the_above_is_popped_like_other() {
+        let none = json!({"const": "None of the above", "title": "None of the above", "description": "Provide a different answer in the note field."});
+        let form = codex_form(none, true);
+        assert_eq!(rows_of(&form), ["Staging", "Prod"], "the free row beside the choice stands for it");
+        assert_eq!(form.fields[0].notes, ["Pre-prod", "Live"], "its words go with it");
+        assert_eq!(form.fields[0].other, Some(("q_env_note".to_string(), "Other".to_string())));
+        assert_eq!(form.fields[0].spare.as_deref(), Some("None of the above"), "what goes back for the choice when words are typed in its place");
+        // What the adapter worded `Other` before is popped as it was, and goes back as it did.
+        let other = codex_form(json!({"const": "Other", "title": "Other", "description": "Provide a different answer in the note field."}), true);
+        assert_eq!(rows_of(&other), ["Staging", "Prod"]);
+        assert_eq!(other.fields[0].spare.as_deref(), Some("Other"));
+    }
+
+    #[test]
+    fn the_spare_row_is_known_by_its_name_or_by_the_adapters_sentence_and_by_nothing_that_only_looks_like_it() {
+        for (row, popped) in [
+            (json!({"const": "None of the above", "title": "None of the above"}), true),
+            (json!({"const": "none of the above", "title": "None Of The Above."}), true),
+            (json!({"const": "None of the above", "title": "None of the above - Provide a different answer in the note field"}), true),
+            (json!({"const": "x", "title": "None of the above \u{2014} write it in the note"}), true),
+            (json!({"const": "Something else", "title": "Something else", "description": "Provide a different answer in the note field."}), true),
+            (json!({"const": "none", "title": "None of the above files", "description": "Leave every file as it is"}), false),
+            (json!({"const": "other", "title": "Others", "description": "The other files"}), false),
+            (json!({"const": "Neither", "title": "Neither of them"}), false),
+        ] {
+            let form = codex_form(row.clone(), true);
+            assert_eq!(rows_of(&form).len(), if popped { 2 } else { 3 }, "{row}");
+            assert_eq!(form.fields[0].spare.is_some(), popped, "{row}");
+        }
+    }
+
+    #[test]
+    fn no_row_is_popped_where_there_is_no_note_field_beside_the_choice() {
+        let none = json!({"const": "None of the above", "title": "None of the above", "description": "Provide a different answer in the note field."});
+        let form = codex_form(none, false);
+        assert_eq!(rows_of(&form), ["Staging", "Prod", "None of the above"], "it is the agent's own option, and nothing says what words are for");
+        assert_eq!(form.fields[0].other, None);
+        assert_eq!(form.fields[0].spare, None);
     }
 
     #[test]
