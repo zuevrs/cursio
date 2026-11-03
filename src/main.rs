@@ -1006,6 +1006,9 @@ mod release_floor_tests;
 mod gitignore_tests;
 
 #[cfg(test)]
+mod tree_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet};
