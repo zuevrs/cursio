@@ -11,7 +11,6 @@ use super::*;
 use crate::config::TabsLayout;
 use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt as _;
-use std::collections::BTreeMap;
 use std::time::Duration;
 
 /// The buttons of the frame that a window of this size draws at rest: the bar's, the list's at the side and a head's. A name that ends in a
@@ -50,7 +49,7 @@ fn of_the_frame(name: &str, layout: TabsLayout) -> bool {
 
 /// What a window `width` points wide, with `tabs` in the strip or in the list at the side, and two panes in its one tab, drew its icon
 /// buttons in, by name: `(now, pointed_at)`.
-fn pictures(cx: &mut TestAppContext, width: f32, layout: TabsLayout, panels: bool) -> (BTreeMap<String, (Hsla, Option<Hsla>)>, Theme) {
+fn pictures(cx: &mut TestAppContext, width: f32, layout: TabsLayout, panels: bool) -> (crate::controls::Drawn, Theme) {
     let (_guard, handle, workspace) = window(cx, move |window, cx| {
         crate::app::bind_keys(cx);
         let mut ws = quiet_workspace(window, cx);

@@ -58,7 +58,6 @@ mod in_a_window {
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{AppContext as _, Context, PlatformInput, Render, TestAppContext, WindowOptions};
     use std::cell::RefCell;
-    use std::collections::BTreeMap;
 
     /// A row of the buttons of every state: one of the frame at rest, its twin that is not of the frame, a picked one and a disabled one of
     /// the frame, and a small one of the frame (drawn 16 and found in 24). Each press is counted by name.
@@ -91,7 +90,7 @@ mod in_a_window {
     }
 
     /// The window of the stage, drawn until it has all its controls, and the pictures it told. Calls `then` with the window to press on.
-    fn drawn(cx: &mut TestAppContext, theme: Theme, then: impl FnOnce(&mut TestAppContext, gpui_kit::AnyWindowHandle)) -> (BTreeMap<String, (Hsla, Option<Hsla>)>, Vec<&'static str>) {
+    fn drawn(cx: &mut TestAppContext, theme: Theme, then: impl FnOnce(&mut TestAppContext, gpui_kit::AnyWindowHandle)) -> (Drawn, Vec<&'static str>) {
         let _guard = crate::probe::lock_window();
         let pressed = Rc::new(RefCell::new(Vec::new()));
         let stage = Stage { theme, pressed: pressed.clone() };
