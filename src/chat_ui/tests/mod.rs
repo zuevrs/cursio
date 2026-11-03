@@ -46,6 +46,7 @@ mod counts_in_thousands;
 mod one_count;
 mod model_marks;
 mod carried_card;
+mod ask_path;
 mod side;
 mod retrying_words;
 mod hit_depth;

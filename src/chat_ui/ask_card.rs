@@ -573,6 +573,9 @@ fn cut_to(text: &str, most: usize) -> String {
 /// browser's page text and the lines of omp's address requests take too (fix107 s4).
 use crate::wire::without_turning as plain;
 
+/// How much of the path of the file that a permission is on the card says (the engine cuts it at as many).
+const FILE_LINE: usize = 160;
+
 /// What a permission asks, as a question: `Run cargo test?`, `Edit src/main.rs?`. A command is said as the command, whatever the agent
 /// titled the call. It is said WHOLE (`b223`): what a person allows is the command, and one that is cut at 70 letters could be a different
 /// one after the cut (`... && rm -rf ~` is where a long chain hides what it does). The card clamps a long question to three lines and has the
@@ -704,6 +707,9 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
             match plan.allow {
                 Some(allow) if !plan.strays => {
                     spec.question = permission_question(kind, &ask.title, command);
+                    // The file that the call is on, where neither the question nor a line of the block names it (b628): `Read File?` over the
+                    // dim line of the head, which is all that the card has for what an agent adds under the question.
+                    spec.notes.extend(shape.path.as_deref().map(|path| cut_to(path, FILE_LINE)));
                     spec.foot = Foot::Permit {
                         allow: Verb { label: "Allow".to_string(), offer: allow },
                         reject: plan.reject.map(|offer| Verb { label: "Reject".to_string(), offer }),
