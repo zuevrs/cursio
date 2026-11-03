@@ -886,7 +886,11 @@ impl ChatView {
             && ask.shape.head.is_none()
             && !spec.permission_list
             && matches!(spec.foot, Foot::Permit { reject: Some(_), .. });
-        allows_line(&Permission { question: &spec.question, details: &ask.details, pictures: spec.pictures.len(), buttons })
+        // A banner has no block under its words, so it says the command in its question as the line that is left after an answer does: the
+        // card's own question is the short one where its block has the command (`ask_card::permission_head`, b718).
+        let kind = self.terminal.read(cx).chat().and_then(|log| govern::call_of(&log.items, ix, &ask.title)).map(|tool| tool.kind.clone()).unwrap_or_default();
+        let question = ask_card::line_question(&ask, &kind);
+        allows_line(&Permission { question: &question, details: &ask.details, pictures: spec.pictures.len(), buttons })
     }
 
     /// A yes or a no that was pressed on a banner of the system, for ask `number`, which said `said` of what it would allow. It is what the

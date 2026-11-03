@@ -587,7 +587,8 @@ pub(crate) fn permission_question(kind: &str, title: &str, command: Option<&str>
     // What an agent says as a sentence loses the mark that ends it. A title that ends in the command keeps the command's own last letters
     // though: the dot of `git add .` is no full stop, and `git add?` is another command than the one that runs.
     let title = if command.is_some_and(|command| named.ends_with(command)) { named } else { named.trim_end_matches(['?', '.', ':']).trim() };
-    if title.is_empty() || title == "a tool call" {
+    // A title that is no more than the name of the agent's tool (OpenCode's `bash`) says nothing of what is asked: the command is the question.
+    if title.is_empty() || title == "a tool call" || (command.is_some() && is_tool_name(title)) {
         return match command {
             Some(command) => format!("Run `{command}`?"),
             None => "Allow this tool call?".to_string(),
@@ -597,6 +598,57 @@ pub(crate) fn permission_question(kind: &str, title: &str, command: Option<&str>
         ("execute", Some(command)) if title == command || title.trim_matches('`') == command => format!("Run `{command}`?"),
         _ => format!("{title}?"),
     }
+}
+
+/// What the question over the block of a command says: `Run this command?`.
+const COMMAND_QUESTION: &str = "Run this command?";
+
+/// The words an agent gives for its tool that runs a command, alone as a title or in front of the command: Claude Code's `Terminal`, OpenCode's
+/// `bash`, the `Run` of Codex's and of a call that has not been told what it runs yet.
+const TOOL_NAMES: [&str; 8] = ["run", "bash", "sh", "zsh", "shell", "terminal", "execute", "exec"];
+
+/// What a permission's card asks over its block (`b718`). A command is said ONCE: the block under the question has it (`$ cargo test`, and under
+/// it what the agent says it is for), so the question does not say it again where its words would be only the command's own: `Run this
+/// command?`. That is so where the agent titled the call by the command (Codex: `cargo test`), by the command in backticks (Claude Code), by
+/// the name of its tool and the command (`Run cargo test`, `bash: ls`), or by the name of its tool alone or by nothing (OpenCode's `bash`, a
+/// `Run` or a `Terminal`, `a tool call`: `says_only_the_command`). Words of the agent's own about the call (`Install the packages?`) say what
+/// the block does not, and stay the question, with the command in the block under them.
+///
+/// A command of more than `PERMISSION_HEAD` letters is the one that the question still says WHOLE (`b223`): the engine keeps 160 letters of a
+/// line of the block, so the block's copy of it is cut, and what a person allows is the command and never a cut of it. A command that is
+/// not asked about (no `$` line in the details) is the question as `permission_question` words it, which the line left after an answer
+/// takes as well, for that line has no block.
+pub(crate) fn permission_head(kind: &str, title: &str, details: &[Detail]) -> String {
+    let command = govern::command_of(details);
+    let said_by_the_block = kind == "execute"
+        && command.map(|command| plain(first_line(command))).is_some_and(|command| {
+            !command.is_empty() && command.chars().count() <= PERMISSION_HEAD && says_only_the_command(title, &command)
+        });
+    if said_by_the_block { COMMAND_QUESTION.to_string() } else { permission_question(kind, title, command) }
+}
+
+/// Whether a title is the name of the agent's tool that runs a command and no more: `bash`, `Run`, `Terminal`, `Bash command`, in any case.
+fn is_tool_name(title: &str) -> bool {
+    let words = title.trim().trim_end_matches(['?', '.', ':']).trim().to_lowercase();
+    TOOL_NAMES.contains(&words.strip_suffix(" command").unwrap_or(&words))
+}
+
+/// Whether the words an agent titled the call of a command with say no more than the command does: none, `a tool call`, only the name of its
+/// tool, the command itself, or the name of its tool and the command. Backticks are no words of a title (Claude Code puts the command in them,
+/// and writes one that is in the command with a backslash in front), and the case of the name of a tool is no word either.
+fn says_only_the_command(title: &str, command: &str) -> bool {
+    let bare = |text: &str| text.replace("\\`", "").replace('`', "").split_whitespace().collect::<Vec<_>>().join(" ");
+    let title = plain(title);
+    let named = bare(first_line(&title));
+    let command = bare(command);
+    if named.is_empty() || named.eq_ignore_ascii_case("a tool call") || is_tool_name(&named) {
+        return true;
+    }
+    let Some(front) = named.strip_suffix(command.as_str()) else {
+        return false;
+    };
+    let front = front.trim_end_matches(|c: char| c == ':' || c == '$' || c.is_whitespace());
+    front.is_empty() || is_tool_name(front)
 }
 
 /// The question of a card that is not a permission: the first paragraph of what the agent asked, in one line's worth of words.
@@ -665,7 +717,6 @@ pub(crate) fn line_question(ask: &Ask, kind: &str) -> String {
 /// `always` is the one `Always allow` that the card has, when it has one.
 pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Option<Always>) -> Spec {
     let shape = &ask.shape;
-    let command = govern::command_of(&ask.details);
     let mut spec = Spec {
         id: ask.id,
         badge,
@@ -706,7 +757,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
             let plan = plan_of(&ask.offers, &shape.ways);
             match plan.allow {
                 Some(allow) if !plan.strays => {
-                    spec.question = permission_question(kind, &ask.title, command);
+                    spec.question = permission_head(kind, &ask.title, &ask.details);
                     // The file that the call is on, where neither the question nor a line of the block names it (b628): `Read File?` over the
                     // dim line of the head, which is all that the card has for what an agent adds under the question.
                     spec.notes.extend(shape.path.as_deref().map(|path| cut_to(path, FILE_LINE)));
@@ -729,7 +780,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
                 }
                 // What the card cannot tell as a button is a list, so that nothing that was offered is lost.
                 _ => {
-                    spec.question = permission_question(kind, &ask.title, command);
+                    spec.question = permission_head(kind, &ask.title, &ask.details);
                     spec.permission_list = true;
                     rows_of(&mut spec, None);
                 }
@@ -1573,6 +1624,8 @@ mod whole_command_tests;
 #[cfg(test)]
 mod bidi_doors_tests;
 #[cfg(test)]
+mod said_once_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1920,7 +1973,9 @@ mod tests {
             answer: None,
         };
         let spec = spec_of(&ask, "execute", None, None);
-        assert_eq!(spec.question, "Run cargo test?");
+        // Mended to the NEW fact (fix182 t3, b718): the block has `$ cargo test`, so the question over it is short. It was `Run cargo test?`.
+        assert_eq!(spec.question, "Run this command?");
+        assert_eq!(spec.code, vec![Detail::Output("$ cargo test".into())]);
         assert_eq!(spec.pending(), 3);
         match &spec.foot {
             Foot::Permit { allow, reject, always } => {
