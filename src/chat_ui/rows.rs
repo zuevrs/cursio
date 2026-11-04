@@ -509,7 +509,7 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
             Item::Tool(tool) => tool_row(tool, ix, ix, theme, mono, view, cx),
             Item::Plan(steps) => plan_row(steps, ix, theme, view, cx),
             Item::Ask(ask) => ask_dock::row(ask, ix, theme, view, cx),
-            Item::Footer { how, words, secs } => footer_row(ix, *how, words, *secs, slot.fold, theme, mono, view, cx),
+            Item::Footer { how, words, secs } => footer_row(ix, *how, words, super::list_slots::footer_secs(*secs), slot.fold, theme, mono, view, cx),
             Item::Note { text, bad } => notes::row(ix, text, *bad, theme, view, window, cx),
             Item::Checkpoint { turn, scope, root, files } => {
                 // The line at the end of a turn that changed files has the way back (`Undo All`, through this very checkpoint): a second

@@ -315,10 +315,11 @@ pub(super) fn footer_secs(told: u64) -> u64 {
     }
 }
 
-/// `footer_secs` with the kind of run given, so that a test says what a golden run reads without being one.
+/// `footer_secs` with the kind of run given, so that a test says what a golden run reads without being one. One second is the least that a line
+/// of the Thread says (`worked_words` and the footer's line floor a turn at it), so it is also what a turn that took no time says.
 #[cfg(any(feature = "offscreen", test))]
 pub(super) fn footer_secs_by(told: u64, golden: bool) -> u64 {
-    if golden { told.max(1) } else { told }
+    if golden { 1 } else { told }
 }
 
 /// What follows a place in the same turn, for each place of `items` (and the end of them), found from the end back in one pass (a look
