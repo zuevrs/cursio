@@ -244,20 +244,27 @@ fn the_foot_of_every_sheet_lies_inside_its_sheet_and_its_main_button_reads_whole
 #[gpui_kit::test]
 fn the_walk_finds_what_was_wrong_with_the_foot_before_it_was_mended(cx: &mut TestAppContext) {
     // The walk must be able to fail: with the foot as it was (one row whatever the room) it finds the main button of the window of the sessions out of its sheet at
-    // 410 points, and others, which is how `Ne` was drawn. This is the red of the walk above.
+    // 410 points, and others, which is how `Ne` was drawn. This is the red of the walk above. Every kind of sheet is walked, so that the kinds that were at fault are told.
     let _clock = crate::widgets::step_clock_in_test();
     let _before = crate::chat_ui::omp_sheets::the_foot_as_it_was();
     let (_guard, handle, _terminal, view) = the_thread(cx);
     let home = home("before");
-    typed(cx, handle, &view, &home, "/resume");
-    report(cx, handle, &view);
-    on_another_folder(cx, handle, &view);
     let mut found = Vec::new();
-    for width in PANES {
-        at_rest(cx, handle, &view, width);
-        found.extend(faults(cx, handle, &view, "sessions, a session of another folder lit", width));
+    for (kind, words, another) in KINDS {
+        typed(cx, handle, &view, &home, words);
+        report(cx, handle, &view);
+        if another {
+            on_another_folder(cx, handle, &view);
+        }
+        for width in PANES {
+            at_rest(cx, handle, &view, width);
+            found.extend(faults(cx, handle, &view, kind, width));
+        }
+        at_rest(cx, handle, &view, 860.0);
+        shut(cx, handle, &view);
     }
-    eprintln!("fix200 the foot as it was: {} faults\n{}", found.len(), found.join("\n"));
+    let at_fault: Vec<&str> = KINDS.iter().map(|(kind, ..)| *kind).filter(|kind| found.iter().any(|fault| fault.starts_with(&format!("{kind} at ")))).collect();
+    eprintln!("fix200 the foot as it was: {} faults, in {at_fault:?}\n{}", found.len(), found.join("\n"));
     assert!(found.iter().any(|fault| fault.contains("at 410") && fault.contains("pick")), "the walk sees the main button of the sessions at 410 out of its sheet: {found:?}");
 }
 
