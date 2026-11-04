@@ -21,10 +21,10 @@ const TERMINAL: PaneId = 9203;
 const BUSY: PaneId = 9204;
 const WAITS: PaneId = 9205;
 
-type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, crate::widgets::TestStepClockGuard);
+pub(super) type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, crate::widgets::TestStepClockGuard);
 
 /// A window of 1000 x 700 with the vertical list, one tab for each of `tabs` (the first in front) named as given, and the eye as asked.
-fn open(cx: &mut TestAppContext, tabs: &[(PaneId, &str)], eye: bool) -> Opened {
+pub(super) fn open(cx: &mut TestAppContext, tabs: &[(PaneId, &str)], eye: bool) -> Opened {
     let clock = crate::widgets::step_clock_in_test();
     let tabs: Vec<(PaneId, String)> = tabs.iter().map(|(id, name)| (*id, name.to_string())).collect();
     let (guard, handle, view) = window(cx, move |window, cx| {
@@ -47,7 +47,7 @@ fn open(cx: &mut TestAppContext, tabs: &[(PaneId, &str)], eye: bool) -> Opened {
     (guard, handle, view, clock)
 }
 
-fn agent(state: AgentState, message: Option<&str>) -> PaneStatus {
+pub(super) fn agent(state: AgentState, message: Option<&str>) -> PaneStatus {
     PaneStatus {
         state,
         message: message.map(str::to_string),
@@ -62,7 +62,7 @@ fn agent(state: AgentState, message: Option<&str>) -> PaneStatus {
 }
 
 /// What the server says of a pane: an agent in it that is at this.
-fn set(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, status: PaneStatus) {
+pub(super) fn set(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, status: PaneStatus) {
     cx.update(|cx| {
         let terminal = workspace.read(cx).panes[&pane].terminal.clone();
         terminal.update(cx, |terminal, _| terminal.status = Some(status));

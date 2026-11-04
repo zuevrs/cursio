@@ -300,6 +300,11 @@ pub struct Group {
     pub headed: bool,
     /// The tabs that are pinned to the start of the row, of any projects: the first group of a machine.
     pub pinned: bool,
+    /// A press on its heading folded it (`folded`): the tabs it was holding are put away, but the one in front and the ones that wait for the
+    /// person, so `rows` is what is left of them.
+    pub folded: bool,
+    /// How many tabs a fold put away; the heading says how many.
+    pub hidden: usize,
 }
 
 /// What one machine has: its tabs, by project.
@@ -351,6 +356,8 @@ pub fn sections(rows: &[Row], activity: bool, others: &[String]) -> Vec<Section>
                         rows: vec![at],
                         headed: true,
                         pinned: row.pinned,
+                        folded: false,
+                        hidden: 0,
                     });
                 }
             }
@@ -383,11 +390,40 @@ pub fn by_need(rows: &[Row], mut sections: Vec<Section>) -> Vec<Section> {
     sections
 }
 
+/// Whether a row is what a fold leaves in the list: the tab in front, and a tab that waits for the person (an agent that asks, that failed, or that ended
+/// while the person was away: what `activity::Stand::wants_a_look` says). A fold puts away what is quiet and never what is asking.
+pub fn waits(row: &Row) -> bool {
+    row.front || stand(row).wants_a_look()
+}
+
+/// How a row stands for the purpose of order: what its leading pane says, and a program that ended in a tab with no agent and has not been looked at is a
+/// finish that nobody has looked at (`Idle::Ended`, the quiet dot that an agent's own end has too).
+fn stand(row: &Row) -> crate::activity::Stand {
+    crate::activity::Stand::of(row.look.state(), row.look == Look::Done || matches!(row.idle, Idle::Ended(_)))
+}
+
+/// The sections with the projects that `is_folded` says are folded put away (`build130_tab_list_one_list`: a press on a project's heading): the tabs of
+/// such a project leave the list but the ones `waits` says stay, and its `Group` says it is folded and how many are away. Only a group that has its heading
+/// is folded, because with none there is nothing to press to open it again, and the pinned tabs and the ones of no project have no folder to be folded by.
+pub fn folded(rows: &[Row], mut sections: Vec<Section>, is_folded: impl Fn(&std::path::Path) -> bool) -> Vec<Section> {
+    for group in sections.iter_mut().flat_map(|section| &mut section.groups) {
+        let Some(project) = group.project.as_deref() else { continue };
+        if group.pinned || !group.headed || !is_folded(project) {
+            continue;
+        }
+        let before = group.rows.len();
+        group.rows.retain(|at| waits(&rows[*at]));
+        group.folded = true;
+        group.hidden = before - group.rows.len();
+    }
+    sections
+}
+
 /// How pressing a row is, from the one order of agents (`activity::rank`, the one `Look::urgency` reads for a look): what its leading pane says, and a
 /// program that ended in a tab with no agent and has not been looked at is a finish that nobody has looked at (`Idle::Ended`, the quiet dot that an
 /// agent's own end has too).
 fn urgency(row: &Row) -> u8 {
-    crate::activity::rank(row.look.state(), row.look == Look::Done || matches!(row.idle, Idle::Ended(_)))
+    stand(row).rank()
 }
 
 /// Where the row at place `at` stands in the list: the group it is in (whether the pinned one, and the project) and the
@@ -417,6 +453,9 @@ mod hide_tests;
 // The list of what goes on with what needs the person first (`eye_group`, `build129` t4).
 #[cfg(test)]
 mod need_tests;
+// A project's heading folds (`build130_tab_list_one_list`, group 5): what the fold leaves.
+#[cfg(test)]
+mod fold_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
