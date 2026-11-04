@@ -721,6 +721,15 @@ pub trait VendorAcpQuirks: Send + Sync {
     fn startup_info(&self, _session: &serde_json::Value) -> Option<String> {
         None
     }
+
+    /// The words (lower case) that the agent may put in front of a tool call's title with a colon where it has no kind to name: `unspecified: Count
+    /// files in current folder`. Cursor Agent ends a sub-task's call with such a title, the same words that the row began with (`Task: Count files in
+    /// current folder`) and a word before them, and the row took the last as the better title (`fix190b`, b782). A title that is the earlier one with
+    /// only one of these words put in front of it is the same title, and the row keeps the one it had (`dialect::is_kindless_echo`). Empty for an agent
+    /// that was not seen to do it, so another agent's title is always the last that it said.
+    fn kindless_title_words(&self) -> &'static [&'static str] {
+        &[]
+    }
 }
 
 pub struct NoQuirks;

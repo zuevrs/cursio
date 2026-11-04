@@ -719,6 +719,26 @@ pub(crate) fn is_bare_tool_title(title: &str, tool_name: Option<&str>) -> bool {
     !trimmed.contains(' ') && canonical_tool_name(trimmed) != "Other"
 }
 
+/// Whether `new` is the title `kept` said again with ONLY a word in front of it that names no kind (`kindless`: the words that the agent's card says
+/// so, `VendorAcpQuirks::kindless_title_words`, as `unspecified`): `unspecified: Count files in current folder` over `Task: Count files in current
+/// folder`. Cursor Agent ends a sub-task's call with such a title, and the row that began as the better one took it (b782). The word stands in
+/// FRONT of the words and before a colon (`Edit unspecified: a.rs` is a title), and the words after it are the kept title or what follows the
+/// kept title's own kind (`Task:`); a word with nothing after it says nothing and is an echo of whatever the row has. A title that really changes
+/// (`Edit a.rs` to `Edit b.rs`) is not an echo, and with no words in `kindless` nothing is.
+pub(super) fn is_kindless_echo(kept: &str, new: &str, kindless: &[&str]) -> bool {
+    let Some((word, said)) = new.trim().split_once(':') else {
+        return false;
+    };
+    if !kindless.iter().any(|known| word.trim().eq_ignore_ascii_case(known)) {
+        return false;
+    }
+    let (kept, said) = (kept.trim(), said.trim());
+    if kept.is_empty() {
+        return false;
+    }
+    said.is_empty() || kept == said || kept.split_once(':').is_some_and(|(_, own)| own.trim() == said)
+}
+
 /// Normalizes a tool call's human-readable `title`, enriching bare dialect tool names with normalized file paths, line ranges,
 /// or command strings, and appending newly discovered line ranges when the title already names the file.
 pub(super) fn normalize_title(

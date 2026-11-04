@@ -856,7 +856,7 @@ impl Engine {
             .or_else(|| opts.command.first().map(|program| base_name(program)))
             .unwrap_or_default();
         let folder_was_there = opts.cwd.is_dir();
-        Engine {
+        let mut engine = Engine {
             opts,
             look,
             phase: Phase::Idle,
@@ -946,7 +946,11 @@ impl Engine {
             own_log: own_log::Own::default(),
             adapter: failed::Adapter::default(),
             terminals: client_terminal::Terminals::default(),
-        }
+        };
+        // The card of the agent says which words stand in front of a title and name no kind (`kindless_title_words`, b782).
+        let kindless = engine.vendor().map_or(&[][..], |card| card.acp_quirks.kindless_title_words());
+        engine.transcript.kindless = kindless;
+        engine
     }
 
     pub fn on(&mut self, ev: Ev, now: Duration) -> Vec<Out> {

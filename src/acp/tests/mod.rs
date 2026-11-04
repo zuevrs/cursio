@@ -748,3 +748,4 @@ mod omp_rpc_ui_fallback;
 mod omp_rpc_ui_side;
 mod doors;
 mod failure_line;
+mod cursor_task_title;

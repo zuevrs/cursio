@@ -139,6 +139,9 @@ pub struct Transcript {
     /// What the user said, as the agent tells it again (see `Draw::Asked`): in pieces, until it is whole. Its id, its words and the files
     /// of its pictures.
     asked: Option<(Option<String>, String, Vec<String>)>,
+    /// The words that the agent's card says name no kind where one stands in front of a title (`dialect::is_kindless_echo`, b782). The engine gives
+    /// the card's words when it is made and a swap of the session keeps them; a transcript that is read back or made by a test has none.
+    pub(super) kindless: &'static [&'static str],
 }
 
 pub(super) const MOST_DETAIL: usize = 8;
@@ -900,6 +903,11 @@ pub(super) fn command_of(input: &Value) -> Option<String> {
 }
 
 impl Transcript {
+    /// A transcript for a session that begins where this one stands: none of this one's talk, and the same words of the agent's card.
+    pub(super) fn begun_again(&self) -> Transcript {
+        Transcript { kindless: self.kindless, ..Transcript::default() }
+    }
+
     /// Parses a `usage_update`, `task_done`, or `omp` usage metadata payload into `chat::Event::Usage`.
     pub fn usage_of(update: &Value) -> Option<chat::Event> {
         super::wire::usage_of(update)
@@ -1082,11 +1090,14 @@ impl Transcript {
             }
             return draws;
         }
+        let kindless = self.kindless;
         let tool = self.tools.entry(id.to_string()).or_default();
         if let Some(title) = text(update, "title").or_else(|| text(update, "name"))
             && (new
                 || dialect::is_bare_tool_title(&tool.title, tool.name.as_deref())
                 || !dialect::is_bare_tool_title(title, tool.name.as_deref()))
+            // The title that says the same words again with a word in front that names no kind is no better one (b782).
+            && (new || !dialect::is_kindless_echo(&tool.title, title, kindless))
         {
             tool.title = title.to_string();
         }
