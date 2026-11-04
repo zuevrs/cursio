@@ -5,6 +5,7 @@
 //! says of itself (`describe`) follows the file the moment it is read again. The table of what every cell is and does is in
 //! `config/grid_tests.rs`, and the paths that read it are in `shell/grid_paths_tests.rs`.
 
+use super::agent_list::scrolled_to;
 use super::welcome_settings::narrow;
 use super::*;
 use crate::config::grid::{STATES, State, WAYS, Way};
@@ -84,14 +85,18 @@ fn the_cells_of_a_column_whose_master_is_off_are_still_drawn_and_still_press(cx:
     // the master comes back).
     let off = Config::parse("dock_badge = false\n[notifications]\nenabled = false\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Notifications, &off);
-    // Mended to the NEW fact (r182, build134 t2): while a column is faded the page says which switch brings it back in one more line over the
-    // grid, so the Done row, which was the last that 1400 points showed, is now under the page's window and a press there landed on nothing.
-    let boxes = narrow(cx, handle, 640.0, 1800.0);
+    let boxes = narrow(cx, handle, 640.0, 1400.0);
     for state in STATES {
         assert!(boxes.has(&cell_name(state, Way::Banner)) && boxes.has(&cell_name(state, Way::Badge)), "{state:?} keeps its cells in the two columns");
     }
     let (picked, _listening) = listen(cx, &view);
+    // Mended to the NEW fact (r182, build134 t2): while a column is faded the page says which switch brings it back in one more line over the
+    // grid, so the Done row, which the page's window showed to its last point, is now under its foot (a window made taller does not help: the
+    // card is 680 points at the most, `card_shape`), and a press at its middle landed on nothing. The page is taken down to a cell before it
+    // is pressed, as a hand or a script's `ctlinto` does; the cell is still drawn, still named and still writes its key.
+    scrolled_to(cx, handle, &view, &cell_name(State::Done, Way::Banner));
     press_cell(cx, handle, &cell_name(State::Done, Way::Banner));
+    scrolled_to(cx, handle, &view, &cell_name(State::Working, Way::Badge));
     press_cell(cx, handle, &cell_name(State::Working, Way::Badge));
     assert_eq!(
         *picked.borrow(),
