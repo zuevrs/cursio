@@ -238,7 +238,7 @@ fn a_call_that_is_not_well_formed_never_reaches_the_person() {
 }
 
 #[test]
-fn the_tool_is_dshs_alone_listed_by_its_door_and_by_no_door_of_another_agent() {
+fn the_tool_is_listed_by_the_door_of_a_card_that_lacks_one_and_by_the_door_of_no_other_agent() {
     // dsh: the door lists it, after the tools of the level.
     let thread = thread();
     let list = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});

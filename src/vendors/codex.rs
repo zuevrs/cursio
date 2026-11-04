@@ -101,8 +101,15 @@ pub const SPEC: VendorSpec = VendorSpec {
     // path). Right after a let-go the daemon may hold the session for about a minute: the wake waits it out as any resume does
     // (`held_by_another`).
     wake: super::wake::Wake::Load,
-    tools_door: super::ToolsDoor::Stdio,
-    lacks_question_tool: false,
+    // The adapter says `mcpCapabilities.http` (the canary of 2026-10-29 08:47: `http yes, sse no`; the adapter is pinned at 2.3.0): it takes a tool
+    // server at an address, and it starts programs all the same (`refuses_programs` stays false, so the person's Library programs go beside the
+    // address). The address is the one way in that leads back to the Thread, and the question tool is only there.
+    tools_door: super::ToolsDoor::Http,
+    // Codex has a tool that asks the person in its PLAN collaboration mode only (`request_user_input`, which the adapter passes on as a card: C67
+    // of 2026-11-03); in its DEFAULT mode the model has none, and its turn ends with no question asked (row 13 of the real checks). So Cursio gives
+    // it its own `ask_user_question`, whose words send a model to its own tool first where it has one (`mcp::ask::listed`). One real turn is the
+    // proof of this flip (`Use your question tool to ask me one thing with two options`): the commit that made it is the one to revert if that turn fails.
+    lacks_question_tool: true,
     install: &[super::first_hour::InstallWay { label: "npm", line: "npm install -g @openai/codex" }],
     sign_in: "codex login",
     known_bad: &[],

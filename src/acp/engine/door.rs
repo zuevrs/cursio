@@ -518,8 +518,9 @@ mod tests {
         assert_eq!(said(Some(&starts), json!({"mcpCapabilities": {"http": true}}), vec![cursio_server()]), 0);
         // A Thread with no tools of its own has nothing to give at an address.
         assert_eq!(said(Some(&starts), none.clone(), Vec::new()), 0);
-        // A card that says `Stdio` never wanted an address, and an agent with no card never did.
-        assert_eq!(said(Some(crate::vendors::VendorId::Codex.spec()), none.clone(), vec![cursio_server()]), 0);
+        // A card that says `Stdio` never wanted an address, and an agent with no card never did. (This was Codex's card before its flip: fix188 t2
+        // moved the pin to Claude Code's, which gives its tools as a program still.)
+        assert_eq!(said(Some(crate::vendors::VendorId::Claude.spec()), none.clone(), vec![cursio_server()]), 0);
         assert_eq!(said(None, none, vec![cursio_server()]), 0);
     }
 }

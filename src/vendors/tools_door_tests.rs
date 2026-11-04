@@ -6,12 +6,14 @@
 use super::*;
 
 #[test]
-fn only_dsh_takes_its_tools_at_an_address_and_only_dsh_lacks_a_question_tool() {
+fn only_dsh_and_codex_take_their_tools_at_an_address_and_only_they_lack_a_question_tool() {
+    // fix188 t2: Codex joined dsh when its card was flipped (its Default collaboration mode has no tool that asks the person, and its adapter says it
+    // takes an address). The commit that made it is `t2 (flip)`; reverting that commit alone puts this pin back to dsh.
     for vendor in VendorId::ALL {
         let card = vendor.spec();
-        let dsh = vendor == VendorId::Dsh;
-        assert_eq!(card.tools_door, if dsh { ToolsDoor::Http } else { ToolsDoor::Stdio }, "{}: how it is given its tools", card.key);
-        assert_eq!(card.lacks_question_tool, dsh, "{}: whether Cursio gives it a tool to ask the person", card.key);
+        let by_address = matches!(vendor, VendorId::Dsh | VendorId::Codex);
+        assert_eq!(card.tools_door, if by_address { ToolsDoor::Http } else { ToolsDoor::Stdio }, "{}: how it is given its tools", card.key);
+        assert_eq!(card.lacks_question_tool, by_address, "{}: whether Cursio gives it a tool to ask the person", card.key);
     }
 }
 
