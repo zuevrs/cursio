@@ -71,3 +71,4 @@ mod agents_own_files;
 mod plan_card;
 mod waits_for_person;
 mod footer_clock;
+mod last_command_failed;
