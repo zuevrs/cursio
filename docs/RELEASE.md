@@ -35,7 +35,7 @@ Then download the files from the run's page (they come as one zip), unzip them, 
 
 ## B. Every release
 
-1. **Check the commit that will be tagged.** All the checks of the project pass on exactly that commit: the jobs of `CI` on GitHub, `cargo deny fetch && cargo deny --all-features check advisories` (a new advisory fails with no change of ours), the whole test run and the pictures check.
+1. **Check the commit that will be tagged.** All the checks of the project pass on exactly that commit: the jobs of `CI` on GitHub, `cargo deny fetch && cargo deny --all-features check` (the job `Dependencies` of `CI` runs all of it: advisories, licences, bans and sources; a new advisory is the one that fails with no change of ours), the whole test run and the pictures check.
 2. **Set the version.** `Cargo.toml` says it, and `bundle.sh` copies it into the app. Change `Cargo.toml`, `Cargo.lock` and the sentence of `README.md` that says which alpha this is, together in one commit: `cargo test release_version_tests` says which one was forgotten. No scene, script or test is mended by hand, and only the pictures that show the digits are drawn again and approved; the last section of this page, "Bumping the version", lists every place that names the version and how each one follows. The tag must be `v` and then that text, or the run stops at once.
 3. **Push `main`** (the owner's word).
 4. **Tag, and push that tag by name** (the owner's word). `VERSION` is the version of `Cargo.toml`, the text that `cursio --version` says after the word `cursio`:
@@ -93,12 +93,12 @@ Nothing here is in `release.yml` yet, because no secret exists yet. Do the three
 
 ## Moving an adapter's version
 
-Claude Code, Codex and pi speak ACP through an npm adapter, and the card of each agent pins the exact version of it that was tried with the real agent: `npx -y PACKAGE@VERSION` in `src/vendors/claude.rs`, `codex.rs` and `pi.rs`, and the same words in the three `acp!` lines of `src/agents.rs`. Cursio installs that version and no other, and it never asks the registry which version is the newest: there is no setting, no network call and no check for it. A version moves only by one deliberate commit, in this order:
+Claude Code, Codex and pi speak ACP through an npm adapter, and the card of each agent pins the exact version of it that was tried with the real agent: `npx -y PACKAGE@VERSION` in `src/vendors/claude.rs`, `codex.rs` and `pi.rs`. The table of agents in `src/agents.rs` reads each card (`Row::CardChat`), so it holds no number of its own. Cursio installs that version and no other, and it never asks the registry which version is the newest: there is no setting, no network call and no check for it. A version moves only by one deliberate commit, in this order:
 
 1. Read the adapter's own release notes, from the pinned version to the new one. Write down what changed that the cards or the window depend on (modes, options, tool names, what it says on a refusal).
 2. Record the frame again from the new version into the fixture of that agent in `src/vendors/fixtures/` (its `_facts.version` is the new number), and mend what the card says where the new frame says otherwise.
-3. Change the number in the card and in the line of `src/agents.rs` together. `cargo test adapter_pin_tests` fails when a card names another version than its frame, when the table of agents and the cards disagree, or when a card names no exact version. Then `rg` the old number and mend the places that quote it (the docs, the tests that name a line).
-4. The orchestrator makes ONE real check of the new version with the real agent (`.par/ref/real_checks_owed.md`) and writes its result in the commit.
+3. Change the number in the card. `cargo test adapter_pin_tests` fails when a card names another version than its frame, when the table of agents starts an adapter at another version than its card, or when a card names no exact version. Then `rg` the old number and mend the places that quote it (the docs, and the tests of `src/agents.rs` that name a line).
+4. Whoever makes the release does ONE real check of the new version with the real agent, and writes its result in the commit.
 
 A computer that has another version installed (an older one, or a newer one that an earlier Cursio took) gets the pinned one installed beside it by the daily look after a Thread of that agent has started, and takes it on the start after that; the old folder is tidied away by the same rule as before. `cursio adapters update NAME` does the same at once.
 
