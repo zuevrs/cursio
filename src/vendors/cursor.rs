@@ -547,7 +547,7 @@ pub fn thinking_twin(model: &str) -> Option<String> {
 
 // ---- Cursor ACP quirks (`cursor/ask_question`, `cursor/create_plan`, `cursor/update_todos`, `cursor/task`, `cursor/generate_image`)
 
-use super::VendorRpcAction;
+use super::{FailureCause, SaidFailure, VendorRpcAction};
 use crate::acp::{Detail, Step, StepStatus, plan};
 use crate::chat;
 
@@ -658,6 +658,37 @@ impl VendorAcpQuirks for CursorQuirks {
             _ => None,
         }
     }
+
+    fn failure_in_answer(&self, answer: &str) -> Option<SaidFailure> {
+        failure_said_as_answer(answer)
+    }
+}
+
+/// The sentences that Cursor Agent's prompt sends as an agent message when it fails, and what each is (`failure_said_as_answer`). They are
+/// the whole of the answer and nothing else: the text is the agent's, and so is the full stop that it leaves out.
+const FAILURE_SENTENCES: [(&str, Option<FailureCause>); 4] = [
+    ("Please sign in to continue", Some(FailureCause::SignedOut)),
+    ("Upgrade your plan to continue", Some(FailureCause::PlanLimit)),
+    ("Add a payment method to continue", Some(FailureCause::PlanLimit)),
+    ("Check your settings to continue", None),
+];
+
+/// The longest `Error: ...` that is taken as the agent's failure: the adapter says the error's one message, and a model's answer that happens to
+/// begin with the same word runs on, in paragraphs.
+const MOST_ERROR_LINE: usize = 1000;
+
+/// Whether `answer`, the whole of what the agent said since its last step, is one of the failures that Cursor Agent's prompt says as a reply
+/// (b738): one of `FAILURE_SENTENCES`, or `Error: ` and a message. An answer that holds a sentence among other words is an answer, and so is
+/// the one that begins with `Error:` in the lower case, has a paragraph after the first, or runs on past one error's length.
+pub(crate) fn failure_said_as_answer(answer: &str) -> Option<SaidFailure> {
+    let said = answer.trim();
+    let bare = said.trim_end_matches('.');
+    if let Some((_, cause)) = FAILURE_SENTENCES.iter().find(|(sentence, _)| *sentence == bare) {
+        return Some(SaidFailure { cause: *cause, said: said.to_string() });
+    }
+    let message = said.strip_prefix("Error: ")?.trim();
+    (!message.is_empty() && !said.contains("\n\n") && said.chars().count() <= MOST_ERROR_LINE)
+        .then(|| SaidFailure { cause: None, said: said.to_string() })
 }
 
 /// One of the questions that Cursor's agent asks: what it asks, and the

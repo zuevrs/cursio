@@ -405,6 +405,44 @@ pub struct StoppedTurn<'a> {
     pub command_results: Vec<&'a str>,
 }
 
+/// What a failed turn was, where an agent says it in a field or in a sentence of its own, so that the words of its message are not what is
+/// guessed at (`fix184`, `VendorAcpQuirks::failure_in_answer`). Only the four that the Thread tells apart by what it offers a person to do;
+/// every other failure has no cause here and is told in the agent's own words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FailureCause {
+    /// Nothing is signed in, or the login is no longer taken: the Thread offers to sign in.
+    SignedOut,
+    /// A limit that lifts by itself, in a minute or in a few hours.
+    RateLimit,
+    /// A limit of the plan: credits that are out, a bill that is owed, a plan that does not take the request.
+    PlanLimit,
+    /// The model that was asked for is not to be had.
+    ModelGone,
+}
+
+impl FailureCause {
+    /// How a failure of this cause begins in the words that go to the window (`chat_states::plain_error` reads the state of a Thread from
+    /// them and says its own line over the agent's): each lead is a phrase that the window already knows by its meaning, and
+    /// `acp::tests::failures_told` pins the pair so that a lead cannot be reworded into a failure that reads as any other.
+    pub fn lead(self, who: &str) -> String {
+        let who = if who.trim().is_empty() { "The agent" } else { who.trim() };
+        match self {
+            FailureCause::SignedOut => format!("{who} is not signed in"),
+            FailureCause::RateLimit => format!("{who} hit a rate limit"),
+            FailureCause::PlanLimit => format!("{who} hit its plan limit"),
+            FailureCause::ModelGone => format!("{who} says the model is not available"),
+        }
+    }
+}
+
+/// A failure that an agent said as its answer, and then ended the turn well with (`VendorAcpQuirks::failure_in_answer`): what it said, whole,
+/// and the cause where its card knows one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SaidFailure {
+    pub cause: Option<FailureCause>,
+    pub said: String,
+}
+
 /// Single-agent ACP wire quirks, custom JSON-RPC methods, settings synthesis, and option-label overrides.
 pub trait VendorAcpQuirks: Send + Sync {
     /// Handles a vendor-specific incoming JSON-RPC request (`id.is_some()`) or notification (`id.is_none()`).
@@ -605,6 +643,16 @@ pub trait VendorAcpQuirks: Send + Sync {
     /// turn in `_meta["_claude/rateLimit"]` (`fix185` t3, b742), and what the card reads is the figure that its status line hook would have told.
     /// `now` is Unix seconds.
     fn allowance_of(&self, _update: &serde_json::Value, _now: i64) -> Option<crate::limits::Limits> {
+        None
+    }
+
+    /// A failure that the agent says AS ITS ANSWER and then ends the turn well with (`end_turn`), given the whole of what it said since its
+    /// last step. `None` where the card knows no such sentence, which is every agent but one, and for every answer that is not one of the
+    /// sentences whole: an answer that holds the sentence among others is an answer. Cursor Agent's prompt has a `catch` that sends
+    /// `Please sign in to continue`, `Upgrade your plan to continue`, `Add a payment method to continue`, `Check your settings to continue`
+    /// or `Error: ...` as an agent message and returns `end_turn`, so a turn that failed would end green and Done (b738).
+    /// The engine keeps what was said whole and words the failure with the cause's lead (`FailureCause::lead`).
+    fn failure_in_answer(&self, _answer: &str) -> Option<SaidFailure> {
         None
     }
 }

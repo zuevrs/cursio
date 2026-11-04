@@ -15,6 +15,7 @@ mod goal;
 mod instructions;
 mod own_log;
 mod plan_hold;
+mod failed;
 
 #[cfg(test)]
 pub(crate) use self::session::learned_settings;
