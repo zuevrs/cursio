@@ -88,6 +88,12 @@ pub struct Tool {
     locations: Option<Value>,
     streamed_output: String,
     exit_code: Option<i32>,
+    /// Whether the call has said something about what it prints in a telling AFTER its first (`content` or `rawOutput`). What a call says of itself
+    /// when it begins is no print of it (Claude Code's adapter puts a description of the command in `content`), so only what comes later is one.
+    live: bool,
+    /// The last lines of what the command had printed, as a window was last told them while it was at work (`Draw::Output`), so that it is told
+    /// again only when they change (`Tool::tail_to_tell`).
+    tail_told: Vec<Detail>,
     /// Whether its diff was already shown, to ask for a permission.
     diff_shown: bool,
     ended: bool,
@@ -116,6 +122,29 @@ impl Tool {
             .or_else(|| (!starts && child::is_mcp(&self.title, self.name.as_deref())).then(|| child::args_of(self.input.as_ref())).flatten())
             .or_else(|| (!starts && self.kind == "other").then(|| dialect::omp_device_intent_of(self.name.as_deref(), self.input.as_ref())).flatten());
         (self.title.clone(), kind, self.parent.clone(), self.agent.clone().filter(|agent| !agent.is_empty()), said)
+    }
+
+    /// The last lines of what the command has printed so far, when they are other than the ones that a window was last told (`fix186` t3, b765): a command
+    /// that is at work says them as it goes, so that the Thread's shut row can show a build move without being opened. They are read as the end of the call
+    /// is (`dialect::shown_of`: what is fenced is said without its fence) and bounded as the row bounds them (`chat::tail_of`). Nothing for a call that is not
+    /// a command, one that has ended, one that has said nothing of what it prints since it began (`live`), and one whose last lines are the ones that were told.
+    fn tail_to_tell(&mut self) -> Option<Vec<Detail>> {
+        if self.ended || self.kind != "execute" || matches!(self.status.as_str(), "completed" | "failed") {
+            return None;
+        }
+        if !self.live && self.streamed_output.trim().is_empty() {
+            return None;
+        }
+        let (content, output): (&[Value], Option<&Value>) = if self.live { (&self.content, self.output.as_ref()) } else { (&[], None) };
+        let mut shown = dialect::shown_of(content, output, self.input.as_ref(), &self.status);
+        if shown.content.is_empty() && !self.streamed_output.trim().is_empty() {
+            shown.content.push(json!({"type": "content", "content": {"type": "text", "text": self.streamed_output.trim_matches(['\r', '\n'])}}));
+        }
+        let tail = chat::tail_of(&details_of(&shown.content, true));
+        (!tail.is_empty() && tail != self.tail_told).then(|| {
+            self.tail_told = tail.clone();
+            tail
+        })
     }
 }
 
@@ -1109,6 +1138,7 @@ impl Transcript {
         }
         if let Some(content) = update.get("content").and_then(Value::as_array) {
             tool.content = content.clone();
+            tool.live |= !new && !content.is_empty();
         }
         if let Some(input) = update.get("rawInput").filter(|input| !input.is_null()) {
             tool.input = Some(input.clone());
@@ -1120,6 +1150,7 @@ impl Transcript {
         }
         if let Some(output) = update.get("rawOutput").filter(|output| !output.is_null()) {
             tool.output = Some(output.clone());
+            tool.live |= !new;
         }
         if let Some(locs) = update.get("locations").and_then(Value::as_array).filter(|locs| !locs.is_empty()) {
             tool.locations = Some(json!({"locations": locs}));
@@ -1216,6 +1247,10 @@ impl Transcript {
             tool.told = Some(facts.clone());
             let (title, kind, parent, agent, args) = facts;
             draws.push(Draw::Info { id: id.to_string(), title, kind, parent, agent, args });
+        }
+        // What a command that is at work has printed so far is told as its last lines, after the call that began it and before the one that ends it.
+        if let Some(lines) = tool.tail_to_tell() {
+            draws.push(Draw::Output { id: id.to_string(), lines });
         }
         // What a child was sent to do is told whole, for the card of its row: when the input is first known, and again when it changes (an
         // agent may say the input of a call a little after the call, and again with each update).

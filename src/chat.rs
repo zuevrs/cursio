@@ -1160,6 +1160,30 @@ pub fn count_lines(details: &[Detail]) -> (usize, usize) {
     })
 }
 
+/// How many lines of what a command that is at work has printed are told to a window while it goes on, and how many letters of them at most: Cursor's own
+/// row shows five lines or two thousand characters, whichever is less (`fix186` t3, b765).
+pub const TAIL_LINES: usize = 5;
+pub const TAIL_CHARS: usize = 2000;
+
+/// The last lines of what was printed, as `TAIL_LINES` and `TAIL_CHARS` bound them: the end is kept, and a line that does not fit is left out whole where
+/// others are kept (a line that stands alone is kept: the card cuts it). What is not a line of the print (a gap, a file's name, a code) is not among
+/// them. The engine tells these while a command is at work (`Event::Output` of a call that is not over) and the shut row of the command shows them.
+pub fn tail_of(printed: &[Detail]) -> Vec<Detail> {
+    let mut kept: Vec<Detail> = Vec::new();
+    let mut letters = 0;
+    for detail in printed.iter().rev() {
+        let Detail::Output(line) = detail else { continue };
+        let width = line.chars().count();
+        if kept.len() == TAIL_LINES || (!kept.is_empty() && letters + width > TAIL_CHARS) {
+            break;
+        }
+        letters += width;
+        kept.push(detail.clone());
+    }
+    kept.reverse();
+    kept
+}
+
 /// What an answer says when the user let go of the ask on purpose (`Skip`, Escape, a message sent instead): an ask that nobody answered
 /// (the turn ended, it was stopped, the agent went) has no words at all.
 pub const SKIPPED: &str = "Skipped";
