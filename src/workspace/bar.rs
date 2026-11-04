@@ -833,7 +833,11 @@ impl Workspace {
             // The mark that a newer Cursio or agent is out (`update_notice`): a dot and a word, or the dot alone in a window under 480 points.
             + update_notice::mark_room(self.update_mark_count(), window_width)
             + controls::SM;
-        let draws = bar_draws(window_width - left - taken, &bar_hidden, alerts.total() > 0, !self.dock_drawn(files_panel::Side::Left, window));
+        // The chip that names the project is drawn where there is a name to say (`build130_tab_list_one_list`, his A556 «projects хз зачем в шапке»): a pane in
+        // no project made it the word `Projects`, which names nothing. The doors to the projects stay: the search and ⌘O, the View menu's `Go to a Project…`,
+        // and a line of the one menu (a button that is not drawn has its line there, as one that the person hid).
+        let bar_hidden_now = if self.bar_project().is_none() { bar_hidden.with("projects-chip", true) } else { bar_hidden.clone() };
+        let draws = bar_draws(window_width - left - taken, &bar_hidden_now, alerts.total() > 0, !self.dock_drawn(files_panel::Side::Left, window));
         // What is not drawn is a line of the one menu: the right side's, and what the person hid on the left (where the button would stand).
         let away: Vec<&'static str> = chrome_buttons::buttons(chrome_buttons::Place::Bar)
             .map(|button| button.id)
@@ -1407,7 +1411,8 @@ impl Workspace {
             .and_then(|pane| pane.project.clone())
     }
 
-    /// The project the pane in front is in, in the bar: its name and its branch.
+    /// The project the pane in front is in, in the bar: its name and its branch. The bar draws it only for a pane that is in a project
+    /// (`build130_tab_list_one_list`); the word `Projects` is what a caller that asks for it with none would get.
     /// A click on it lists the projects (what ⌘O does), so that the way to
     /// another project is on the screen, and not only under a key.
     fn render_project_chip(&self, cx: &mut Context<Self>) -> impl IntoElement {
