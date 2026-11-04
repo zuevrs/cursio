@@ -1,11 +1,17 @@
 //! A setting that the agent answered a change of with the OLD value, held at what the person chose until the agent says its own word
 //! (`fix192_real_sweep_faults`, t3, b815).
 //!
-//! The first real sweep (2026-11-04, row 19) saw omp answer `session/set_config_option` for the model with the options as they were before the
-//! switch, and say the new value about 100 ms later in a `config_option_update`. The engine tells what a person chose at once (`Engine::change`),
-//! then what the agent's answer says, then what its update says: three `settings` events, and the chip showed the new model, the old one and the
-//! new one again. Only a card that says so (`old_value_in_change_answer`, omp's) has its answer read this way; for every other agent the answer is
-//! what the settings are, as it always was.
+//! The first real sweep (2026-11-04, row 19) saw the chip of omp show the new model, the old one and the new one again after one choice, and read it so:
+//! omp answers `session/set_config_option` for the model with the options as they were before the switch, and says the new value about 100 ms later in a
+//! `config_option_update`. The engine tells what a person chose at once (`Engine::change`), then what the agent's answer says, then what its update says,
+//! and a hold at the chosen value, between the answer and the update, was the cure. THAT READING DOES NOT HOLD for `omp --mode rpc`, which is what Cursio
+//! starts (the tap of omp 18.14.0 of the same day, `fix197`, b829): omp answers `set_model` with the NEW model, but BEFORE its answer it says
+//! `model_changed` (no model, only its type) and `thinking_level_changed`, and the bridge (`omp_rpc.rs`) told the engine the options out of its own
+//! cache, which still had the old model, on each of them: four `settings` events for one choice (the chosen one, the old twice, the new one). The cure is
+//! in the bridge (`options_may_lag`: while a change waits, the events teach it and tell the engine nothing), and with real omp this hold has nothing to
+//! hold. It stays for an answer that does say the value it had before (no capture in this tree shows one, and none refutes it for omp's own `acp`
+//! mode). Only a card that says so (`old_value_in_change_answer`, omp's) has its answer read this way; for every other agent the answer is what the
+//! settings are, as it always was.
 //!
 //! The rules, which `src/acp/tests/change_held.rs` pins:
 //! - only the setting that was changed is held, and only when the answer says the value it had BEFORE the change and not the one that was asked,
