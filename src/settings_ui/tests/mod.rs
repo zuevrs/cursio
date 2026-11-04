@@ -27,3 +27,5 @@ mod scrollbar;
 mod selection_picks;
 // `glass = true` where the desktop cannot show through a window: the chain of the three places that already handle it (`build132_rex_small_parity` t3, b679).
 mod glass_unsupported;
+// The small words of Rex that Cursio now says at the place of a control (`build134_rex_small_words`).
+mod rex_words;

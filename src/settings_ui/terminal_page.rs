@@ -49,9 +49,11 @@ pub(super) const FORCE_PALETTE: (&str, &str) = (
 /// What the minimum contrast's line says while the forced palette is on: it is included then, whatever its own switch says.
 const MIN_CONTRAST_INCLUDED: &str = "Included automatically while Force theme palette for text is on";
 
-/// What the Option row says under its title, and the words a search for it goes by (the page and its search read the same ones).
+/// What the Option row says under its title, and the words a search for it goes by (the page and its search read the same ones). The last
+/// sentence is its scope: the window hands the choice to every Terminal pane it has, and to the panes of each Computer too, since the key is
+/// turned into bytes here and not on the computer (`workspace::settings::apply_config`, `Shell::apply_config`); Rex says the same of its own.
 pub(super) const OPTION_KEY: (&str, &str) = (
-    "Alt sends Escape before the key; Special types the layout\u{2019}s characters",
+    "Alt sends Escape before the key; Special types the layout\u{2019}s characters. Applies to every Terminal, also on another computer",
     "alt escape keyboard shells expect meta option special characters accents left right side one auto layout sign",
 );
 
