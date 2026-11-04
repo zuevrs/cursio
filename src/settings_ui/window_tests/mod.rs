@@ -292,6 +292,8 @@ mod theme_pair_rows;
 mod keys_door;
 mod visits_walk;
 mod terminal_command;
+mod settings_path_row;
+mod this_mac_name;
 mod pane_style_row;
 mod theme_pair_fit;
 mod theme_pair_hostile;

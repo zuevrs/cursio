@@ -441,11 +441,18 @@ mod theme_pair_tests;
 // `Change keybinding...`: the list of the commands whose keys can be changed, and the pick that asks for the recorder (`build104` t2).
 mod keybinding_pick;
 mod version_copy;
+// `Copy settings path` (`build132_rex_small_parity` t2, b649): the path of the settings file on the clipboard.
+mod settings_path;
 mod terminal_program;
 #[cfg(all(test, feature = "offscreen"))]
 mod keybinding_pick_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod version_copy_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod settings_path_tests;
+// What the list of tabs calls this Mac (`this_mac_name`, `build132_rex_small_parity` t2, b649).
+#[cfg(all(test, feature = "offscreen"))]
+mod this_mac_tab_list_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod terminal_program_tests;
 #[cfg(all(test, feature = "offscreen"))]

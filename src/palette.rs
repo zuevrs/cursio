@@ -415,6 +415,9 @@ pub enum Command {
     /// points as it is drawn (Rex's `Split Pane Best Fit`; `build132`, b648). It is `Split right` or `Split down`, chosen by the shape, so the rules
     /// of those two (the new pane's folder, what a zoomed or a floating pane does) are theirs. It has no key of its own.
     SplitBestFit,
+    /// Puts the path of the settings file (`config::config_path`) on the clipboard, whole and on one line, and says `Copied the settings path`
+    /// (Rex's `Copy Settings Path`; `build132`, b649). The About page of Settings has a button for the same line. It has no key of its own.
+    CopySettingsPath,
 }
 
 impl Command {
@@ -584,6 +587,7 @@ impl Command {
         Command::HideTabList,
         Command::ShowTabList,
         Command::SplitBestFit,
+        Command::CopySettingsPath,
     ];
 
     pub fn title(self) -> &'static str {
@@ -753,6 +757,7 @@ impl Command {
             Command::HideTabList => "Hide the tab list",
             Command::ShowTabList => "Show the tab list",
             Command::SplitBestFit => "Split pane best fit",
+            Command::CopySettingsPath => "Copy settings path",
         }
     }
 
@@ -883,6 +888,7 @@ impl Command {
             | Command::HideTabList
             | Command::ShowTabList
             | Command::SplitBestFit
+            | Command::CopySettingsPath
             | Command::CustomizeView
             | Command::OpenBoard
             | Command::MarkAgent
@@ -1184,6 +1190,7 @@ impl Command {
             Command::HideTabList => "hide tab tabs list sidebar side column vertical away put away close collapse button panel left space room panes wide whole",
             Command::ShowTabList => "show tab tabs list sidebar side column vertical away bring back open expand reveal button panel left whole",
             Command::SplitBestFit => "split pane divide shape wide tall fit best auto automatic right down",
+            Command::CopySettingsPath => "copy settings path config file toml where is the config folder location clipboard paste edit open find cursio",
         }
     }
 }
@@ -5366,6 +5373,9 @@ mod tests {
 mod state_titles_tests;
 #[cfg(test)]
 mod version_info_tests;
+// The two commands of `build132_rex_small_parity` (b648, b649): their words, and that neither has a key or a list.
+#[cfg(test)]
+mod rex_commands_tests;
 #[cfg(test)]
 mod tabs_hide_tests;
 #[cfg(test)]

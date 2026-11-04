@@ -249,6 +249,10 @@ impl Workspace {
             // The marks are drawn again, as the shell has set (it does so before it tells the windows).
             cx.notify();
         }
+        if new.this_mac_name != old.this_mac_name {
+            // The heading of this Mac in the list of tabs is its name (`this_mac_label`): it is drawn again.
+            cx.notify();
+        }
         if new.pane_style != old.pane_style {
             // The head of every pane, in every window, is drawn at the height and padding of the style from the next frame (`design::pane_head`).
             crate::design::set_pane_style(new.pane_style);

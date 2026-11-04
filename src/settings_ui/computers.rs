@@ -1784,13 +1784,15 @@ impl SettingsView {
     /// The row for this Mac in "Your computers": it is always ready, and what there is to say of it (the meters) is under the line.
     fn this_mac_row(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
+        // The line wears the name the person gave this Mac (`this_mac_name`); its probe names and the meter line's stay what they were, so a script
+        // finds it by `this-mac` whatever it is called.
         let name = controls::Host::ThisMac.in_a_list().to_string();
         let open = self.computers.unfolded.contains(THIS_MAC_KEY);
         let line = self.computer_line(
             Line {
                 probe: "this-mac".to_string(),
                 key: THIS_MAC_KEY.to_string(),
-                name: name.clone(),
+                name: self.this_mac_shown(),
                 host: None,
                 state: Some(("Ready".to_string(), theme.ok)),
                 dot: theme.ok,
@@ -1807,6 +1809,12 @@ impl SettingsView {
         vec![
             Item::Block { label: "Your computers", words, body: self.machine_list(window, cx).into_any_element() },
             Item::Block { label: "Add a computer", words, body: self.machine_form(window, cx).into_any_element() },
+            // Last, so that nothing above it moves: what this Mac is called in the list of tabs and in the list above (`this_mac_name_row.rs`).
+            Item::Block {
+                label: "Name this Mac",
+                words: super::this_mac_name_row::THIS_MAC_NAME_WORDS,
+                body: self.this_mac_name_block(window, cx).into_any_element(),
+            },
         ]
     }
 

@@ -577,6 +577,12 @@ impl Workspace {
         Some(model::top_to_bottom(&rows, &self.sidebar_sections(&rows, cx)))
     }
 
+    /// What the heading of this Mac says when a computer stands beside it: the name that the settings give it (`this_mac_name`), or `This Mac`
+    /// (`model::this_mac_label`). A computer that was added is called what it was named, and a list of one computer has no heading to name.
+    pub(super) fn this_mac_label(&self) -> String {
+        model::this_mac_label(&self.config.this_mac_name)
+    }
+
     /// The sections of the list as it is drawn, for the rows `rows`: the tabs by project as `model::sections` makes them, and, while the eye is on
     /// and `eye_group` says `needs_you`, what needs the person first (`model::by_need`, `build129` t4). What is drawn, what the keys step along and
     /// what a script reads of the list are this one; moving a tab or a project works on the order of the tabs and asks `model::sections`.
@@ -1156,7 +1162,7 @@ impl Workspace {
         };
         let pointed = window.use_keyed_state(("side-machine-pointed", ix), cx, |_, _| false);
         let under_pointer = *pointed.read(cx);
-        let name = if chip.is_remote() { chip.name.to_string() } else { model::machine_name(None) };
+        let name = if chip.is_remote() { chip.name.to_string() } else { self.this_mac_label() };
         let lead = crate::machines::lead_of(chip.status, chip.is_remote());
         let marker = match (lead, chip.status, chip.attention > 0 && !front) {
             (Lead::Alert(_), ..) => None,
@@ -2268,7 +2274,7 @@ impl Workspace {
         let (sections, front_away) = self.sidebar_sections_counted(&rows, cx);
         for (ix, chip) in machines.chips.iter().enumerate() {
             let front = ix == machines.active;
-            let name = if chip.is_remote() { chip.name.to_string() } else { model::machine_name(None) };
+            let name = if chip.is_remote() { chip.name.to_string() } else { self.this_mac_label() };
             // A heading that is folded says how many rows it put away, and a computer whose link dropped says its rows are veiled; with one computer
             // there is no heading to fold and neither is ever said.
             let far = (!front).then(|| self.far_of(ix, cx));
