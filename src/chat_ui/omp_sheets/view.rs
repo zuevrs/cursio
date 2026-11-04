@@ -996,35 +996,22 @@ impl PickerSheet {
             .collect::<Vec<_>>();
         let edge = design::edge(&theme, Tone::Floating);
         let name = self.name_of("foot");
+        // What both shapes of the foot share: its hairline above, its padding at the sides, and the card's own line.
+        let frame = || div().flex_none().flex().px(px(controls::LG)).border_t_1().border_color(edge);
         if plan.wrapped {
             // No room for one row: the scope switch at the left, and under it the buttons, as many to a row as there is room for, the main one last at the right.
             let rows = div().flex().flex_wrap().justify_end().gap(px(controls::SM)).children(buttons);
             return named(
-                div()
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .gap(px(controls::SM))
-                    .px(px(controls::LG))
-                    .py(px(controls::MD))
-                    .border_t_1()
-                    .border_color(edge)
-                    .children(scope.map(|scope| div().flex().child(scope)))
-                    .child(rows),
+                frame().flex_col().gap(px(controls::SM)).py(px(controls::MD)).children(scope.map(|scope| div().flex().child(scope))).child(rows),
                 move || name.clone(),
             );
         }
         let hints = div().flex_1().min_w_0().flex().justify_end().text_size(px(11.5)).text_color(theme.text_faint).children(keys.map(SharedString::from));
         named(
-            div()
-                .flex_none()
-                .flex()
+            frame()
                 .items_center()
                 .gap(px(controls::MD))
-                .px(px(controls::LG))
                 .h(px(56.0))
-                .border_t_1()
-                .border_color(edge)
                 .children(scope)
                 .child(hints)
                 .child(div().flex_none().flex().items_center().gap(px(controls::SM)).children(buttons)),
