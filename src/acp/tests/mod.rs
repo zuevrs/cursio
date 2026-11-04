@@ -76,8 +76,6 @@ mod own_log;
 mod allowed_edit_diff;
 mod failures_told;
 mod client_terminal;
-mod own_log_real;
-mod silent_start_note;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
