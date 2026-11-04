@@ -2058,7 +2058,10 @@ fn link_words(machine: &str, link: &crate::session::Condition) -> Option<(String
         Condition::Up => None,
         Condition::Mending { tries } => Some((
             format!("Lost the connection to {machine}. Reconnecting (try {tries})."),
-            "Typing is paused: nothing you type now is sent. What runs there is not stopped by this.".to_string(),
+            // What is not lost, said only as far as it is true (`session::resume`): the window's connection dropping stops nothing there, and when
+            // the server that the window knew is found again each pane asks for its screen anew; a server that is not the one it knew has no panes.
+            "Typing is paused: nothing you type now is sent. What runs there is not stopped by this, and if the server there is still up, each pane catches up with its program."
+                .to_string(),
             "Reconnect now",
         )),
         Condition::Stuck { short, said } => {
@@ -2808,3 +2811,7 @@ mod asleep_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "pane_view_quiet_tests.rs"]
 mod quiet_tests;
+
+#[cfg(test)]
+#[path = "pane_view_veil_words_tests.rs"]
+mod veil_words_tests;
