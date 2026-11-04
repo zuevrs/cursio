@@ -350,6 +350,10 @@ mod tab_list_rows_tests;
 // A project's heading folds on a press: the tab in front and what waits stay (`build130_tab_list_one_list`, group 5).
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_list_fold_tests;
+// The whole list goes away from a button and comes back from one: the head's hide button, the bar's show button, the palette's two commands, the View
+// menu's line (`build130_tab_list_one_list`, group 6).
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_list_hide_tests;
 // Choosing several tabs at once and closing them together (`build96`, t3).
 mod tab_select;
 #[cfg(all(test, feature = "offscreen"))]
@@ -2099,6 +2103,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_new_thread))
             .on_action(cx.listener(Self::on_toggle_sessions))
             .on_action(cx.listener(Self::on_toggle_tab_layout))
+            .on_action(cx.listener(Self::on_toggle_tab_list))
             .on_action(cx.listener(Self::on_customize_view))
             .on_action(cx.listener(Self::on_context_menu))
             .on_action(cx.listener(Self::on_ask_on_the_side))

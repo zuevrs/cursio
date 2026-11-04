@@ -26,6 +26,9 @@ const OF_THE_FRAME: &[&str] = &[
     "bar-more",
     "session-new",
     "side-eye",
+    // The one list (build130_tab_list_one_list): the head's first button puts the list away and the bar's first button brings it back; both are of the frame.
+    "side-hide",
+    "side-show",
     "pane-find-",
     "pane-form-",
     "pane-zoom-",
@@ -61,7 +64,8 @@ fn pictures(cx: &mut TestAppContext, width: f32, layout: TabsLayout, panels: boo
         tab_of(&mut ws, &[91, 92], "calm", window, cx);
         ws.focus_current(window, cx);
         ws.files.open = panels;
-        // With the tabs at the side the sessions are a section of the sidebar and have no panel of their own to open.
+        // The one list (build130_tab_list_one_list): the Sessions are the panel at the left in both layouts now (the section of the sidebar is gone);
+        // this window opens it with the strip only, as it always did.
         ws.files.sessions.open = panels && layout == TabsLayout::Horizontal;
         ws
     });

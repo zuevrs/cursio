@@ -255,12 +255,13 @@ impl Workspace {
         probe::named(chip, move || format!("tab-folded-{first}")).into_any_element()
     }
 
-    /// The button that opens the sessions of the project, at the left of the panes. With the tabs along the top it is the
-    /// first thing in the bar; with the tabs in the sidebar it is in the sidebar's first row, level with the eye, where a
-    /// window puts the button for its sidebar (the bar has it only while a panel has taken the sidebar's room).
+    /// The button that opens the sessions of the project, at the left of the panes. It wears the clock (`assets::HISTORY`): the panel at the left edge
+    /// is the button that puts the whole list of tabs away (`hide_toggle`, `build130_tab_list_one_list`). With the tabs along the top it is the first
+    /// thing in the bar; with the tabs in the sidebar it is in the sidebar's first row after the hide button (a column too narrow for four buttons drops
+    /// it, `head_has_sessions`), and the bar has it while the list is away or a panel has taken the sidebar's room.
     pub(super) fn sessions_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         probe::named(
-            controls::icon_button("sessions", assets::PANEL_LEFT, self.theme)
+            controls::icon_button("sessions", assets::HISTORY, self.theme)
                 .on(Tone::Ground)
                 .chrome()
                 .selected(self.files.sessions.open)
@@ -310,7 +311,11 @@ impl Workspace {
         // A list that hides itself (`tabs_hide`) is not at the left, but the tabs are not in the strip either: the bar names the tab in front
         // where the list was, and has the button that brings the drawer (`list_toggle`) where the strip has the layout button.
         let hides = self.list_hides(window_width);
-        let vertical = self.vertical() && (left > 0.0 || hides);
+        // A list that was put away (its button, the palette's command or a swipe: `SidebarState::away`) is, as far as the bar goes, a list that is not at
+        // the left: the tabs are not in the strip, the bar names the tab in front, and its first button brings the list back (`show_toggle`, where the
+        // head's hide button was). A window under 480 points has the strip, put away or not.
+        let put_away = self.list_put_away(window_width);
+        let vertical = self.vertical() && (left > 0.0 || hides || put_away);
         let draw_strip = strip_is_drawn(vertical, self.gallery);
         let top = crate::sidebar::top(vertical, left > 0.0, self.front_is_listed(cx));
         let front = top.front_in_bar.then(|| self.render_front_tab(left == 0.0, cx));
@@ -322,6 +327,7 @@ impl Workspace {
         let new_tab_drawn = draw_strip && !bar_hidden.has("new-tab");
         let layout_toggle = layout_button.then(|| self.layout_toggle(cx));
         let list_toggle = hides.then(|| self.list_toggle(cx));
+        let show_toggle = put_away.then(|| self.show_toggle(cx));
         let agents = self.agents(cx);
         let (host, pinned_row, strip_row, has_pins, no_room, hidden, more_before, more_after) = if draw_strip {
             // The machines are told apart only when there is more than one: with this Mac alone a chip would say its name to nobody.
@@ -819,6 +825,7 @@ impl Workspace {
         // them and the right side has on its far side (it has none of its own when there is no room, but the bar's gap is there on both
         // sides of it); the right side then keeps what the rest is wide enough for.
         let taken = pad_left
+            + if put_away { controls::ICON_BUTTON + controls::SM } else { 0.0 }
             + if sessions_drawn { controls::ICON_BUTTON + controls::SM } else { 0.0 }
             + if layout_button || hides { controls::ICON_BUTTON + controls::SM } else { 0.0 }
             + if draw_strip { tabs::ALL_TABS_ROOM } else { 0.0 }
@@ -866,6 +873,8 @@ impl Workspace {
                         .on_mouse_down(MouseButton::Left, drag_window),
                 )
             })
+            // The way back for a list that was put away stands first, where the head of the list had the button that put it away.
+            .children(show_toggle)
             .when(sessions_drawn, |this| this.child(sessions_toggle))
             .children(layout_toggle)
             .children(list_toggle)

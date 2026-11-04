@@ -185,10 +185,10 @@ fn listen(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Rc<RefCell<
     picks
 }
 
-/// A press on the layout button, as the mouse makes it (a double press, which the test window takes for a click on a place that drags the window).
-fn press_layout_button(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+/// A press on the control of this name, as the mouse makes it (a double press, which the test window takes for a click on a place that drags the window).
+fn press_named(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
     spots(cx, handle, "");
-    let (x, y) = crate::probe::centre("tabs-layout").expect("the layout button is drawn");
+    let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is drawn"));
     let position = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
     cx.update_window(handle, |_, window, cx| {
         window.dispatch_event(
@@ -240,7 +240,9 @@ fn always_puts_the_list_away_with_a_swipe_left_over_it_and_brings_it_back_from_t
     swipe(cx, handle, OVER_THE_LIST, -150.0, false);
     assert!(away(cx, &workspace), "the fingers going left over the list put it away");
     assert_eq!(column(cx, &workspace, 860.0), 0.0, "and the panes have its room");
-    assert!(crate::probe::centre("tabs-layout").is_some(), "the strip has the tabs now, with the button that says the list");
+    // `build130_tab_list_one_list`: a list that is away is not the strip's tabs any more: the bar names the tab in front and its first button, where the
+    // head's hide button was, brings the list back (the layout button is the list's own and is not drawn while the list is away).
+    assert!(crate::probe::centre("side-show").is_some(), "the bar has the button that brings the list back");
     swipe(cx, handle, AT_THE_EDGE, 150.0, false);
     assert!(!away(cx, &workspace), "the fingers going right from the edge bring it back");
     assert_eq!(column(cx, &workspace, 860.0), model::WIDTH);
@@ -429,11 +431,13 @@ fn the_button_brings_a_list_that_a_swipe_put_away_back_before_it_flips_anything(
     let picks = listen(cx, &workspace);
     swipe(cx, handle, OVER_THE_LIST, -150.0, false);
     assert!(away(cx, &workspace));
-    press_layout_button(cx, handle);
+    // The way back is the bar's first button while the list is away (`build130_tab_list_one_list`; the layout button was the way back when the
+    // strip had the tabs, and the list's head has it again once the list is back).
+    press_named(cx, handle, "side-show");
     assert!(!away(cx, &workspace), "the list is back");
     assert_eq!(column(cx, &workspace, 860.0), model::WIDTH);
     assert!(picks.borrow().is_empty(), "the file's word was not changed to bring it back: {:?}", picks.borrow());
-    press_layout_button(cx, handle);
+    press_named(cx, handle, "tabs-layout");
     assert_eq!(picks.borrow().len(), 1, "the next press is the button's own flip");
     assert!(matches!(picks.borrow()[0], Pick::Tabs(TabsLayout::Horizontal)), "{:?}", picks.borrow());
 }

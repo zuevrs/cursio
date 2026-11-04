@@ -517,6 +517,7 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::action("Show All Tabs", ShowAllTabs),
             MenuItem::action("Show or Hide Sessions", ToggleSessions),
             MenuItem::action("Show or Hide Files", ToggleFiles),
+            MenuItem::action("Show or Hide Tab List", ToggleTabList),
             MenuItem::action("Vertical or Horizontal Tabs", ToggleTabLayout),
             MenuItem::action("Customize View…", CustomizeView),
             MenuItem::action("Find a File…", FindFile),
@@ -992,6 +993,7 @@ mod tests {
         assert!(menu_action(cx, "View", "Show All Tabs").partial_eq(&ShowAllTabs));
         assert!(menu_action(cx, "View", "Show or Hide Sessions").partial_eq(&ToggleSessions));
         assert!(menu_action(cx, "View", "Vertical or Horizontal Tabs").partial_eq(&ToggleTabLayout));
+        assert!(menu_action(cx, "View", "Show or Hide Tab List").partial_eq(&ToggleTabList));
     }
 
     #[gpui_kit::test]

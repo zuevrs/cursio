@@ -4,11 +4,14 @@
 //! scroll to whatever is under the fingers. It tells the reader what it knows of the moment (whether the list is on the screen, a sheet or
 //! a menu over the window, a program under the pointer that has the mouse) and does what the reader answers when the fingers lift.
 //!
-//! The list put away is the window's own memory (`SidebarState::away`): the file's `tabs` key is not changed, a restart has the list back,
-//! and while it is away the tabs are in the strip, as in a window under 480 points. Every other door to the layout of the tabs (the button of
-//! the bar, the item of the View menu, the palette's two commands) brings the list back before it flips anything, so a person who swiped
-//! it away has a way back that says what it does. The width that was dragged is kept: `SidebarState::width` is written only by the drag of
-//! the list's own edge, never by a window that is made another size, so the list comes back as wide as it was (`sidebar_swipe_tests`).
+//! The list put away is the window's own memory (`SidebarState::away`): the file's `tabs` key is not changed, a restart has the list back, and
+//! while it is away the bar names the tab in front and has the button that brings the list back, as it has with a list that hides itself
+//! (`build130_tab_list_one_list`; a window under 480 points has the strip, as it always had). A swipe is one door to it; the first button of the
+//! list's head (`hide_toggle`), the palette's `Hide the tab list` and the View menu's line are the others, and `put_the_list_away` is their one
+//! rule. Every other door to the layout of the tabs (the button of the bar, the item of the View menu, the palette's two commands) brings the list
+//! back before it flips anything, so a person who put it away has a way back that says what it does. The width that was dragged is kept:
+//! `SidebarState::width` is written only by the drag of the list's own edge, never by a window that is made another size, so the list comes back as
+//! wide as it was (`sidebar_swipe_tests`).
 //!
 //! It is drawn as the button draws it: the panes glide for `widgets::MOTION` when `widgets::moves()` (`follow_sidebar` sees the width go
 //! from 0 to something or the other way about and does it), and none when the system asked for less motion.
@@ -118,7 +121,26 @@ impl Workspace {
             .is_some_and(|pane| !pane.shows_chat() && pane.terminal.read(cx).mode().intersects(TermMode::MOUSE_MODE))
     }
 
-    /// The list that a swipe put away comes back; whether there was one to bring back. The button, the View menu's item and the palette's
+    /// Whether the list is away as the window sees it now: put away by its button, the palette or a swipe, in a window wide enough to have had it
+    /// (`model::width`), and not one that hides itself (that one has its drawer and its own way back). The bar draws what it draws for it.
+    pub(super) fn list_put_away(&self, window_width: f32) -> bool {
+        self.vertical() && self.sidebar.away && !self.list_hides(window_width) && model::width(window_width, true, self.sidebar.width) > 0.0
+    }
+
+    /// The whole list is put away: the button of the head, the palette's command and the View menu's line all come here. The file's `tabs` key and the
+    /// width that was dragged are not touched. Nothing is done where there is no list in the layout: the tabs along the top, or a list that hides itself.
+    pub(super) fn put_the_list_away(&mut self, cx: &mut Context<Self>) {
+        if !self.vertical() || self.tabs_hide_on() || self.sidebar.away {
+            return;
+        }
+        self.sidebar.away = true;
+        // The menu of a tab belongs to the list that goes, and so does a swipe that was under way.
+        self.sidebar.menu = None;
+        self.sidebar.swipe.forget();
+        cx.notify();
+    }
+
+    /// The list that was put away comes back; whether there was one to bring back. The button, the View menu's item and the palette's
     /// commands for the layout of the tabs ask this first.
     pub(super) fn bring_back_the_list(&mut self, cx: &mut Context<Self>) -> bool {
         if !std::mem::take(&mut self.sidebar.away) {

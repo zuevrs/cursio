@@ -406,6 +406,11 @@ pub enum Command {
     CustomizeView,
     /// The Board, the overview of the helpers of a Manager, from the palette: the calm top bar has no button for it until something waits.
     OpenBoard,
+    /// The whole list of the vertical tabs is put away, and the bar names the tab in front (the first button of the list's head does the same;
+    /// the window's own memory, nothing is written; `build130_tab_list_one_list`). Listed while the tabs are vertical and the list stands.
+    HideTabList,
+    /// The list that was put away comes back as wide as it was. Listed while it is away.
+    ShowTabList,
 }
 
 impl Command {
@@ -572,6 +577,8 @@ impl Command {
         Command::AlwaysShowTabList,
         Command::CustomizeView,
         Command::OpenBoard,
+        Command::HideTabList,
+        Command::ShowTabList,
     ];
 
     pub fn title(self) -> &'static str {
@@ -738,6 +745,8 @@ impl Command {
             Command::AlwaysShowTabList => "Always show the tab list",
             Command::CustomizeView => "Customize view",
             Command::OpenBoard => "Open the board",
+            Command::HideTabList => "Hide the tab list",
+            Command::ShowTabList => "Show the tab list",
         }
     }
 
@@ -865,6 +874,8 @@ impl Command {
             | Command::ToggleExtendedPalette
             | Command::HideTabListUntilNeeded
             | Command::AlwaysShowTabList
+            | Command::HideTabList
+            | Command::ShowTabList
             | Command::CustomizeView
             | Command::OpenBoard
             | Command::MarkAgent
@@ -1163,6 +1174,8 @@ impl Command {
                 "customize customise view buttons bar head pane tab hide show toolbar icons clutter calm quiet colour color scheme interface style tab style pane style reset rex"
             }
             Command::OpenBoard => "open board kanban overview managers helpers tasks waiting cards columns who needs me hidden button bar",
+            Command::HideTabList => "hide tab tabs list sidebar side column vertical away put away close collapse button panel left space room panes wide whole",
+            Command::ShowTabList => "show tab tabs list sidebar side column vertical away bring back open expand reveal button panel left whole",
         }
     }
 }

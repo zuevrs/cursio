@@ -54,7 +54,7 @@ pub(super) struct MoreLine {
 /// The picture of a bar button in the line that stands for it: the button's own.
 fn away_icon(id: &str, vertical: bool) -> &'static str {
     match id {
-        "sessions" => assets::PANEL_LEFT,
+        "sessions" => assets::HISTORY,
         "tabs-layout" => bar::layout_button_face(vertical).0,
         "new-tab" => assets::PLUS,
         "projects-chip" => assets::FOLDER,
