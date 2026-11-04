@@ -87,15 +87,23 @@ fn the_x_of_the_tab_in_front_stands_in_its_tab_where_the_x_of_another_tab_does_i
 }
 
 #[gpui_kit::test]
-fn every_row_of_the_list_has_an_x_and_the_one_of_the_row_in_front_stands_where_the_others_do(cx: &mut TestAppContext) {
+fn a_row_of_the_list_has_its_x_under_the_pointer_and_the_one_of_the_row_in_front_stands_where_the_others_do(cx: &mut TestAppContext) {
+    use super::tab_list_rows_tests::{middle_of, point_at};
     let (_guard, handle, view, _clock) = open(cx, &[1, 2, 3], true);
-    let boxes = spots(cx, handle, "side-");
-    for ix in 0..3 {
-        assert!(boxes.contains_key(&format!("side-close-{ix}")), "row {ix} has its x; the names: {:?}", boxes.keys().collect::<Vec<_>>());
+    // `build130_tab_list_one_list`: no row has an x at rest, the tab in front included; the pointer builds the one of the row it is on.
+    assert!(!spots(cx, handle, "side-").keys().any(|name| name.starts_with("side-close-")), "no row of the list has an x at rest");
+    let mut spot = Vec::new();
+    for ix in [0, 1, 2] {
+        let (x, y) = middle_of(cx, handle, &format!("side-tab-{ix}"));
+        point_at(cx, handle, x, y);
+        let boxes = spots(cx, handle, "side-");
+        assert!(boxes.contains_key(&format!("side-close-{ix}")), "row {ix} has its x under the pointer; the names: {:?}", boxes.keys().collect::<Vec<_>>());
+        spot.push(x_in_its_tab(&boxes, &format!("side-tab-{ix}"), &format!("side-close-{ix}")));
     }
-    let front = x_in_its_tab(&boxes, "side-tab-0", "side-close-0");
-    let other = x_in_its_tab(&boxes, "side-tab-1", "side-close-1");
-    assert_eq!(front, other, "the x of the row in front stands as the x of another row does");
+    assert_eq!(spot[0], spot[1], "the x of the row in front stands as the x of another row does");
+    assert_eq!(spot[1], spot[2]);
+    let (x, y) = middle_of(cx, handle, "side-tab-0");
+    point_at(cx, handle, x, y);
     click(cx, handle, "side-close-", "side-close-0");
     settle(cx, handle);
     assert_eq!(row(cx, &view), vec![2, 3], "the x of the row in front closed it");

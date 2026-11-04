@@ -51,6 +51,7 @@ const ROW_ASKS: &[&str] = &[
     "Row::File",
     "Row::Tab",
     "Row::Two",
+    "Row::Agent",
     "Row::Palette",
 ];
 

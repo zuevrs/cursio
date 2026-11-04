@@ -4,15 +4,15 @@
 //! The words of a failure were already in `danger`, a colour made for words and the same as the failure's dot, so they do not change.
 //!
 //! What the words are read at is what the theme holds them to: 4.5 to 1 on the sidebar and on the ground, at rest and pointed at (`Theme::from_scheme` makes
-//! `warn`, `ok` and `danger` readable on those). On the other fills of a row (pressed, the row a drop would go under, the pill of the tab in front) a dark scheme
+//! `warn`, `ok` and `danger` readable on those). On the other fills of a row (pressed, the flat step of the tab in front and of the row a drop would go under) a dark scheme
 //! holds no state word to anything, and the line is held to what it can be there, which is better than its dot and at least the 3 to 1 that a mark has. The light
 //! schemes hold them to 4.5 to 1 on those fills too (`scheme_contrast`): in Cursio Light `warn` read 3.8 to 4.4 there until `build19_light_contrast` made the three
 //! inks one step deeper, so the line is held to words' floor in a light scheme.
 
 use super::*;
 use crate::rail::Look;
-use crate::theme::{Appearance, contrast, mix, over, schemes, to_hsla};
-use gpui_kit::{Hsla, black};
+use crate::theme::{Appearance, contrast, over, schemes};
+use gpui_kit::Hsla;
 
 /// What a word is read at (WCAG 1.4.3).
 const WORDS: f32 = 4.5;
@@ -29,17 +29,14 @@ fn resting(theme: &Theme) -> Vec<(String, Hsla)> {
     found
 }
 
-/// What a row stands on in its other states: the press over the sidebar and over the ground, the fill of the row that a drop would go under, and the middle of
-/// the pill of the tab in front, where the second line stands (as `theme::tests` has it: the pill half way down, over the bar as the pill's own shadow has darkened it).
+/// What a row stands on in its other states: the press over the sidebar and over the ground, and the flat step of the ground that the tab in front, a tab
+/// chosen with others and the row that a drop would go under are all lit with (`design::selected`: `build130_tab_list_one_list` took the strip's pill, a
+/// gradient and a shadow, away from the rows of the list), where the second line stands.
 fn lit(theme: &Theme) -> Vec<(String, Hsla)> {
-    let pill = design::picked_look(theme);
-    let bar = to_hsla(theme.term.bg);
-    let shaded = over(Hsla { a: pill.shadow.color.a, ..black() }, bar);
     vec![
         ("a row pressed on the sidebar".to_string(), design::pressed_over(theme, theme.sidebar)),
         ("a row pressed on the ground".to_string(), design::pressed_over(theme, Hsla { a: 1.0, ..design::fill(theme, Tone::Ground) })),
-        ("a row that a drop would go under".to_string(), design::selected(theme, Tone::Ground)),
-        ("the middle of the pill of the tab in front".to_string(), over(mix(pill.top, pill.bottom, 0.5), shaded)),
+        ("the tab in front, or a row that a drop would go under".to_string(), design::selected(theme, Tone::Ground)),
     ]
 }
 

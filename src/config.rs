@@ -783,6 +783,11 @@ pub fn pane_family(named: Option<&str>, installed: &[String]) -> String {
     installed.iter().find(|font| font.eq_ignore_ascii_case(SF_MONO)).cloned().unwrap_or_else(|| MENLO.to_string())
 }
 
+/// Whether the file names `tab_facts`, whatever it lists (`[]` is a choice too): only then does the list of tabs say a line of facts under a name.
+fn names_tab_facts(text: &str) -> bool {
+    toml::from_str::<toml::Table>(text).ok().is_some_and(|table| table.contains_key("tab_facts"))
+}
+
 /// Whether the file names a family under `[font]`: only then is the family somebody's own choice.
 fn names_a_family(text: &str) -> bool {
     toml::from_str::<toml::Table>(text)
@@ -2748,9 +2753,14 @@ pub struct Config {
     /// `plain` (a quiet tile and the logo in the text's colour, the default), `brand` (the logo in the agent's own colour) or
     /// `colour` (a disc filled with it). What a person chose for a pane is always a coloured disc.
     pub agent_icons: AgentIcons,
-    /// What a tab says of itself under its name, and on the card it shows when it is rested on: any of `branch`, `ports`, `pr`
-    /// and `last` (the last thing its agent said). Without the key, the branch and the last message.
+    /// What a tab says of itself on the card it shows when it is rested on, and under its name in a list that was asked to say it: any of
+    /// `branch`, `ports`, `pr` and `last` (the last thing its agent said). Without the key, the branch and the last message on the card and
+    /// NOTHING under the name in the list of tabs (one line for every row, `build130_tab_list_one_list`): a person who names the key keeps the
+    /// line (`list_facts`).
     pub tab_facts: crate::facts::Shown,
+    /// Whether the file names `tab_facts`: only then does the list of tabs say it under a name. Not a key of the file.
+    #[serde(skip)]
+    pub tab_facts_named: bool,
     /// How big the interface is, in per cent (85 to 140, in steps of 5; a number between is taken to the nearest step).
     pub ui_scale: UiScale,
     /// `comfortable` or `compact`: how tall the rows of the lists are.
@@ -3056,6 +3066,13 @@ impl Config {
     pub fn theme_pair(&self) -> ThemePair {
         ThemePair { light: self.theme_light, dark: self.theme_dark }
     }
+
+    /// The facts the LIST of tabs says under a name (`build130_tab_list_one_list`): none, so that every row is one line, unless the file names `tab_facts`
+    /// (a person who set it keeps their line). The card that opens when a row is rested on has every fact, whatever this says (`tab_facts` itself is what
+    /// the card and the overview's captions read).
+    pub fn list_facts(&self) -> crate::facts::Shown {
+        if self.tab_facts_named { self.tab_facts } else { crate::facts::Shown::none() }
+    }
 }
 
 /// What `reduce_motion` says: the system's own switch (`auto`), or Cursio's word over it.
@@ -3121,6 +3138,7 @@ impl Default for Config {
             tabs: TabsLayout::default(),
             agent_icons: AgentIcons::default(),
             tab_facts: crate::facts::Shown::default(),
+            tab_facts_named: false,
             ui_scale: UiScale::default(),
             density: Density::default(),
             font: FontConfig::default(),
@@ -3484,6 +3502,7 @@ impl Config {
         config.keys.prefix = config.keymap_prefix.clone();
         config.font.settle();
         config.font.family_named = names_a_family(text);
+        config.tab_facts_named = names_tab_facts(text);
         // The two keys of the style are made one: the style's own word wins, and one line says it when `glass` said otherwise.
         let (style, disagree) = style_in(text);
         config.interface_style = style;

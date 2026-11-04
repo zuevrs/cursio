@@ -344,6 +344,9 @@ mod tab_history_tests;
 // The x of the tab in front is drawn at rest (`build96`, t2).
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_x_tests;
+// The rows of the one list of tabs: one line, the x under the pointer, one flat step to light a row, the eye's 46 (`build130_tab_list_one_list`).
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_list_rows_tests;
 // Choosing several tabs at once and closing them together (`build96`, t3).
 mod tab_select;
 #[cfg(all(test, feature = "offscreen"))]

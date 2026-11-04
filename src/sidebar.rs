@@ -145,6 +145,12 @@ pub fn share_at(column: f32, tabs: f32) -> f32 {
     (tabs / column).max(low).min(high)
 }
 
+/// How long an agent has been as it is, as the eye's row says it at the end of its second line: a minute at a time and no finer, so that a row that nothing
+/// redraws is never wrong (`<1m`, then `elapsed::span`: `5m`, `2h`).
+pub fn age(held: u64) -> String {
+    if held < 60 { "<1m".to_string() } else { crate::elapsed::span(held) }
+}
+
 /// Whether the list has the row: all rows are listed, except that with `activity` only what is going on is.
 pub fn is_listed(row: &Row, activity: bool) -> bool {
     !activity || is_active(row)
@@ -778,17 +784,21 @@ mod tests {
     }
 
     #[test]
-    fn the_row_in_front_is_a_raised_pill_that_keeps_its_words_readable_in_every_scheme() {
-        use crate::design::{Tone, fill};
+    fn the_row_in_front_is_one_flat_step_over_the_list_that_keeps_its_words_readable_in_every_scheme() {
+        use crate::design::{self, Tone, fill};
         use crate::theme::contrast;
         for scheme in crate::theme::schemes::all() {
             let theme = Theme::from_scheme(scheme);
             let id = scheme.id;
-            let lit = fill(&theme, Tone::Raised);
+            // `build130_tab_list_one_list`: the row in front is the one flat `SELECTED_STEP` of the ground (no gradient, no shadow), the row pointed at the
+            // `HOVER_STEP`, and a row is lit by nothing else.
+            let lit = design::selected(&theme, Tone::Ground);
             assert!(contrast(theme.text, lit) >= 4.5, "{id}: the title on the row in front is {}", contrast(theme.text, lit));
             assert!(contrast(theme.text_dim, lit) >= 3.0, "{id}: the second line is {}", contrast(theme.text_dim, lit));
-            // The pill stands off the list by its tone alone (a light scheme adds its soft shadow).
-            let apart = contrast(lit, fill(&theme, Tone::Ground));
+            // It stands off the list by its tone alone, and further than the row that is only pointed at.
+            let ground = fill(&theme, Tone::Ground);
+            let apart = contrast(lit, ground);
+            assert!(apart > contrast(design::hover(&theme, Tone::Ground), ground), "{id}: the row in front is {apart} from the list, no further than one pointed at");
             assert!(apart > 1.04 || theme.appearance == Appearance::Light, "{id}: the row in front is {apart} from the list");
         }
     }
