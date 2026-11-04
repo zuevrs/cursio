@@ -242,6 +242,13 @@ impl Engine {
                 let line = format!("{who} is not signed in: start {who} in a pane and use /login, or set the provider's key");
                 (self.look.red("\u{2717}"), line.clone(), AgentState::Error, line)
             }
+            // An agent whose login ran out fails the prompt with ACP's own `Authentication required` (Claude Code, Codex, pi): the same lead as omp's,
+            // so that the Thread offers to sign in (`chat_states::is_signed_out` has no word for this one) and the Thread is not left with a bare
+            // sentence and Try again (`failed.rs`, b740).
+            (Err(failure), _) if failure.wants_signing_in() => {
+                let line = self.cause_words(Some(crate::vendors::FailureCause::SignedOut), &failure.said());
+                (self.look.red("\u{2717}"), line.clone(), AgentState::Error, line)
+            }
             (Err(failure), _) => {
                 // The agent's words about a shell that could not start are not the cause when the folder is gone.
                 let said = self.removed_folder_failure(&failure.said()).unwrap_or_else(|| failure.said());

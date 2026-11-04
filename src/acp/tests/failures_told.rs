@@ -5,13 +5,9 @@
 
 use super::*;
 
-/// Cursor Agent's engine, up and ready. A turn that fails is not sent again by itself, so that the failure is what the test reads.
+/// Cursor Agent's engine, up and ready.
 fn cursor() -> Talk {
-    let mut talk = Talk::new(Options { command: vec!["cursor-agent".into(), "acp".into()], ..chatty() });
-    talk.engine.tries_again_by(|| false, None);
-    talk.up();
-    talk.heard();
-    talk
+    agent(&["cursor-agent", "acp"])
 }
 
 fn say(talk: &mut Talk, text: &str) {
@@ -35,6 +31,30 @@ fn the_end(told: &[chat::Event]) -> (chat::How, String) {
         .collect();
     assert_eq!(ends.len(), 1, "the turn had one end: {told:?}");
     ends[0].clone()
+}
+
+const CLAUDE: [&str; 3] = ["npx", "-y", "claude-agent-acp"];
+const CODEX: [&str; 3] = ["npx", "-y", "@agentclientprotocol/codex-acp"];
+const PI: [&str; 3] = ["npx", "-y", "pi-acp"];
+const OMP: [&str; 2] = ["/usr/local/bin/omp", "acp"];
+
+/// An agent of the card that its program names, up and ready. A turn that fails is not sent again by itself, so that the failure is what a test reads.
+fn agent(command: &[&str]) -> Talk {
+    let mut talk = Talk::new(Options { command: command.iter().map(|word| word.to_string()).collect(), ..chatty() });
+    talk.engine.tries_again_by(|| false, None);
+    talk.up();
+    talk.heard();
+    talk
+}
+
+/// The agent fails the request that is at work, with the code, the words and the `data` that it says.
+fn fail_with(talk: &mut Talk, code: i64, message: &str, data: Option<Value>) {
+    let id = last_id(talk);
+    let mut error = json!({"code": code, "message": message});
+    if let Some(data) = data {
+        error["data"] = data;
+    }
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "error": error}));
 }
 
 // ---- t1 (b738): a failure that Cursor Agent says as its answer
@@ -157,5 +177,50 @@ fn the_sentences_are_cursors_and_no_other_agents_answer_is_taken_for_a_failure()
         finish(&mut talk);
         let told = talk.heard();
         assert_eq!(the_end(&told).0, chat::How::Fine, "{command:?}: {told:?}");
+    }
+}
+
+// ---- t2 (b740): a login that ran out
+
+#[test]
+fn a_login_that_ran_out_is_told_as_not_signed_in_by_each_agent_that_says_it_by_the_code() {
+    for (command, who) in [(&CLAUDE[..], "Claude Code"), (&CODEX[..], "Codex"), (&PI[..], "pi")] {
+        let mut talk = agent(command);
+        say(&mut talk, "fix the build");
+        fail_with(&mut talk, -32000, "Authentication required", None);
+        let told = talk.heard();
+        let (how, words) = the_end(&told);
+        assert_eq!(how, chat::How::Failed, "{who}: {told:?}");
+        assert_eq!(words, format!("{who} is not signed in: Authentication required"), "{who}: the lead is omp's, the agent's own words stay");
+        assert_eq!(talk.told.last().and_then(|rail| rail.state), Some(AgentState::Error), "{who}");
+    }
+}
+
+#[cfg(feature = "gui")]
+#[test]
+fn a_login_that_ran_out_is_offered_the_way_to_sign_in_and_not_a_bare_sentence() {
+    use crate::chat_states::{Action, plain_error, words};
+    for command in [&CLAUDE[..], &CODEX[..], &PI[..]] {
+        let mut talk = agent(command);
+        say(&mut talk, "fix the build");
+        fail_with(&mut talk, -32000, "Authentication required", None);
+        let told = talk.heard();
+        let (_, said_words) = the_end(&told);
+        let plain = plain_error(&said_words);
+        assert_eq!((plain.line.as_str(), plain.action.clone()), (words::NOT_SIGNED_IN, Some(Action::SignIn)), "{command:?}: {said_words:?}");
+        assert!(plain.details.contains("Authentication required"), "{command:?}: the agent's words are behind more: {plain:?}");
+    }
+}
+
+#[test]
+fn a_failure_that_only_has_the_letters_of_authentication_in_another_word_is_not_a_login() {
+    for message in ["The author of the file is not named", "Could not read the authority record", "The authorship check broke"] {
+        let mut talk = agent(&CLAUDE);
+        say(&mut talk, "fix the build");
+        fail_with(&mut talk, -32603, message, None);
+        let told = talk.heard();
+        let (how, words) = the_end(&told);
+        assert_eq!(how, chat::How::Failed, "{message}");
+        assert_eq!(words, format!("it failed: {message}"), "{message}: told as it was said");
     }
 }
