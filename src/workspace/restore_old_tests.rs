@@ -29,9 +29,6 @@ fn the_panels_of_every_older_layout_open_as_they_were_left() {
             _ => ((false, None), (false, None)),
         };
         assert_eq!(said, left, "{commit}");
-        // The fold of the section is kept whether the section is open or shut.
-        assert_eq!(sessions.folded, *commit == "85c60ca7", "{commit}: the fold of the sessions section");
-        assert!(!files.folded, "{commit}");
     }
 }
 

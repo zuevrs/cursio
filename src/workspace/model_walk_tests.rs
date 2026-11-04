@@ -1588,9 +1588,6 @@ fn saved_and_read_again(ws: &Workspace, cx: &gpui_kit::App) -> Vec<String> {
             ws.files.sessions.width, ws.files.width, sessions.width, files.width
         ));
     }
-    if sessions.folded != ws.files.sessions.folded {
-        faults.push(format!("the sessions are folded: {}, and the layout says {}", ws.files.sessions.folded, sessions.folded));
-    }
     for (ix, tab) in ws.tabs.iter().enumerate() {
         let saved = tab.root.to_state(&|_| None);
         let mut keep = |pane, _: Option<&str>| Some(pane);
@@ -1697,8 +1694,8 @@ fn canonical(state: &State) -> Vec<String> {
     // The folded projects are not compared: the window saves the ones that a tab's pane is found in, and a pane of a restored stand-in has
     // found no project (nothing was started there to find one), so they cannot come back here whatever the window keeps.
     lines.push(format!(
-        "panels: files {} {:?}, sessions {} {:?} folded {}, sidebar {:?} split {:?}",
-        state.files, state.files_width, state.sessions, state.sessions_width, state.sessions_folded, state.sidebar_width, state.sidebar_split
+        "panels: files {} {:?}, sessions {} {:?}, sidebar {:?} earlier {}",
+        state.files, state.files_width, state.sessions, state.sessions_width, state.sidebar_width, state.earlier_open
     ));
     lines
 }
@@ -2164,13 +2161,12 @@ pub(super) fn docks(ws: &Workspace, (width, _): (f32, f32)) -> Vec<String> {
     let scale = crate::scale::factor();
     let width = width / scale;
     let left = ws.side_width(width);
-    let in_sidebar = left > 0.0;
     let avail = width - left;
-    let (sessions, files) = ws.docks(avail, in_sidebar);
-    let wants_left = ws.files.sessions.open && !in_sidebar;
+    let (sessions, files) = ws.docks(avail);
+    let wants_left = ws.files.sessions.open;
     let wants_right = ws.files.open;
     if !wants_left && sessions != 0.0 {
-        faults.push(format!("the panel at the left is not open or is in the sidebar and is drawn {sessions} wide"));
+        faults.push(format!("the panel at the left is not open and is drawn {sessions} wide"));
     }
     if !wants_right && files != 0.0 {
         faults.push(format!("the panel at the right is not open and is drawn {files} wide"));
@@ -2386,7 +2382,6 @@ fn a_layout_that_a_hand_or_a_bug_wrote_restores_into_a_sound_window(cx: &mut Tes
                 sessions_width: Some(width),
                 sidebar_width: Some(width),
                 viewer_width: Some(width),
-                sidebar_split: Some(width),
                 tabs: vec![saved_tab(split(0.5, leaf(1), leaf(2)), 1)],
                 ..base.clone()
             },

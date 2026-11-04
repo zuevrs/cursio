@@ -232,9 +232,9 @@ impl Workspace {
     /// The foot: one line of 32 points on a hairline, with no well and no edge round it. The word `Usage`, then the nearest limit of any
     /// agent as its mark, a thin scale and its percent, then the words that matter now: what was used today, or, when the nearest limit
     /// is at `NEAR_LIMIT` or more, when it resets (and then no `Usage`: the coloured scale says what it is, and the reset needs the room).
-    /// A foot with nothing to say is not there. In the panel it stands where the block did, in the column of the tabs it is inset as the
-    /// rows are. While the card is open it is the card's layer that stands over it (`usage_card::layer`).
-    pub(super) fn usage_foot(&self, in_sidebar: bool, window: &Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+    /// A foot with nothing to say is not there. It stands where the block did, inset as the rows of the list above it are. While the card is
+    /// open it is the card's layer that stands over it (`usage_card::layer`).
+    pub(super) fn usage_foot(&self, window: &Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let theme = self.theme;
         let facts = self.usage_facts();
         if facts.silent() {
@@ -324,8 +324,7 @@ impl Workspace {
             .gap(px(2.0))
             .mt(px(design::XS))
             .mb(px(design::XS))
-            .when(in_sidebar, |this| this.ml(px(SIDE_ROWS_LEFT)).mr(px(SIDE_ROWS_RIGHT)))
-            .when(!in_sidebar, |this| this.mx(px(USAGE_INSET)))
+            .mx(px(USAGE_INSET))
             // Where the foot is and how wide, in the pixels of the window: the card stands on its top edge and is no taller than the room
             // over it, and the foot says what there is room for (`usage_words::fit`). A change of either draws one more frame, so that a
             // window that is resized does not keep the old height.

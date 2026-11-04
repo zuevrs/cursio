@@ -1078,14 +1078,12 @@ struct Projects {
 }
 
 /// What one of the two panels beside the panes keeps of itself: whether it is open, how wide it was made once its edge
-/// was taken, and whether the edge is being taken now. The sessions, which are a section of the sidebar while it is on the
-/// screen, also keep whether the section is folded to its head (saved as `State::sessions_folded`, open or shut).
+/// was taken, and whether the edge is being taken now.
 #[derive(Default)]
 struct Dock {
     open: bool,
     width: Option<f32>,
     resizing: bool,
-    folded: bool,
 }
 
 /// The project's panels beside the panes: the sessions at the left (next to the sidebar, when there is one), and at the
@@ -1949,9 +1947,9 @@ impl Render for Workspace {
         let left = self.side_width(f32::from(viewport.width));
         // A list that hides is not in the layout (`left` is 0); its drawer, when it is up, lies over the panes (`sidebar_hide.rs`).
         let drawer = self.hide_frame(window, cx);
-        // The sessions take the left of what is left (unless they are a section of the sidebar), the files and the changes
+        // The sessions take the left of what is left (beside the sidebar when there is one), the files and the changes
         // its right, and the panes what is between them: a panel that is open and has no room is not drawn (see `fit_docks`).
-        let (sessions_width, files_width) = self.docks(f32::from(viewport.width) - left, left > 0.0);
+        let (sessions_width, files_width) = self.docks(f32::from(viewport.width) - left);
         self.files.drawn.set((sessions_width, files_width));
         let (beside_left, beside_right) = (
             if sessions_width > 0.0 { sessions_width + GAP } else { 0.0 },

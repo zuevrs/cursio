@@ -50,7 +50,7 @@ pub(super) struct Item {
 }
 
 impl Item {
-    fn of(seen: &Seen) -> Item {
+    pub(super) fn of(seen: &Seen) -> Item {
         match seen {
             Seen::File(past) => Item {
                 key: sessions::name_key(past.product, &past.id),
@@ -521,7 +521,7 @@ pub(super) struct SessionMenu {
 
 /// Where a click on a row goes.
 #[derive(Clone)]
-enum Go {
+pub(super) enum Go {
     /// A session that has a command of the agent's own: in its terminal.
     Past(sessions::Past),
     /// A session an agent said it had, which goes back as a chat only.
@@ -776,10 +776,10 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The head of the list: ONE row, drawn always and the same in the panel and in the section under the tabs (`in_sidebar`): the
+    /// The head of the list: ONE row, drawn always: the
     /// place to filter, a well with no label, and at its end the funnel, whose menu holds what else narrows the list, the choice between
     /// this project and all folders and the agents (`open_filter_menu`). Where accounts are set up their chips stand under it.
-    pub(super) fn sessions_head(&self, items: &[Item], in_sidebar: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(super) fn sessions_head(&self, items: &[Item], window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let card = &self.files.card;
         let field = card.filter.clone();
@@ -808,10 +808,6 @@ impl Workspace {
                             if matches!(event.keystroke.key.as_str(), "escape" | "enter") {
                                 cx.stop_propagation();
                                 if event.keystroke.key != "escape" {
-                                    this.focus_current(window, cx);
-                                } else if in_sidebar {
-                                    // Under the tabs the words stay when the keyboard goes back to the pane: the well's own clear button
-                                    // takes them away.
                                     this.focus_current(window, cx);
                                 } else {
                                     this.session_filter_clear(window, cx);
@@ -864,7 +860,6 @@ impl Workspace {
                 "sessions-filter",
                 probe::named(
                     controls::icon_button("sessions-filter", assets::FILTER, theme)
-                        .when(in_sidebar, |button| button.on(Tone::Ground).chrome())
                         .selected(!card.chips.is_empty() || all)
                         .opens_list(menu_open)
                         .when(!menu_open, |button| button.tooltip(widgets::tip_for_icon(tip, None, theme)))
@@ -1494,7 +1489,7 @@ impl Workspace {
     }
 
     /// Goes back to the session.
-    fn session_go(&mut self, go: &Go, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn session_go(&mut self, go: &Go, window: &mut Window, cx: &mut Context<Self>) {
         match go {
             Go::Past(past) => self.resume_session(past, false, window, cx),
             Go::Asked(said) => self.resume_asked(said, window, cx),
@@ -1503,7 +1498,7 @@ impl Workspace {
 
     /// What a single click on an earlier session row does, for this window: the agent's own screen only where the agent has one here (a dsh
     /// that has no `tui` profile has none, and a computer far away is not looked into: its row opens the Thread).
-    fn session_default_go(&self, seen: &Seen) -> Go {
+    pub(super) fn session_default_go(&self, seen: &Seen) -> Go {
         let local = self.machine.is_none();
         session_route(seen, |product| product.has_screen(local))
     }
@@ -1536,9 +1531,8 @@ impl Workspace {
     /// Opens the Sessions panel if closed and puts keyboard focus on its session list, selecting the active pane's running row or the current pick.
     pub(in crate::workspace) fn focus_sessions_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.card_open(super::View::Sessions, window, cx);
-        let in_sidebar = self.config.tabs == crate::config::TabsLayout::Vertical;
         if let Some(root) = self.sessions_root() {
-            let running = if in_sidebar { Vec::new() } else { self.running_shown(&root, cx) };
+            let running = self.running_shown(&root, cx);
             let earlier = self.shown_earlier_rows(&root, cx);
             let total = running.len() + earlier.len() + self.sessions_tail(&root, cx).len();
             if total > 0 {
@@ -1559,7 +1553,7 @@ impl Workspace {
     }
 
     /// Handles keyboard navigation inside the Sessions panel list (`Up`/`Down`/`Home`/`End`/`PageUp`/`PageDown`, `Left`/`Right` fold, `Return`/`Space` open, `Esc` back to pane).
-    pub(super) fn sessions_list_key(&mut self, in_sidebar: bool, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn sessions_list_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
         let m = &event.keystroke.modifiers;
         if m.control || m.alt || m.platform || m.function {
@@ -1573,7 +1567,7 @@ impl Workspace {
         let Some(root) = self.sessions_root() else {
             return;
         };
-        let running = if in_sidebar { Vec::new() } else { self.running_shown(&root, cx) };
+        let running = self.running_shown(&root, cx);
         let earlier = self.shown_earlier_rows(&root, cx);
         // The rows under the last session that are a press and no session (More, Load, Archived) are stops of the walk after it.
         let tail = self.sessions_tail(&root, cx);
@@ -1660,8 +1654,7 @@ impl Workspace {
     /// Opens the right-click menu of the currently picked row in the Sessions panel (`ContextMenu` / `Shift-F10` / `Menu`).
     pub(in crate::workspace) fn open_focused_session_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(root) = self.sessions_root() else { return };
-        let in_sidebar = self.vertical() && self.side_width(f32::from(crate::scale::viewport(window).width)) > 0.0;
-        let running = if in_sidebar { Vec::new() } else { self.running_shown(&root, cx) };
+        let running = self.running_shown(&root, cx);
         let earlier = self.shown_earlier_rows(&root, cx);
         // A stop of the foot of the list (`Tail`) has no menu, and a pick on it is not the last session's.
         let total = running.len() + earlier.len() + self.sessions_tail(&root, cx).len();
@@ -1696,7 +1689,7 @@ impl Workspace {
     }
 
     /// Opens the menu of a session where it was asked for. The keyboard goes to it, to be given back when it is closed.
-    fn open_session_menu(&mut self, item: Item, seen: Seen, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_session_menu(&mut self, item: Item, seen: Seen, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let card = &self.files.card;
         let (pinned, archived) = (card.marks.pinned(&item.key), card.marks.standing(&item.key, item.at).in_the_fold());
@@ -2306,8 +2299,8 @@ mod session_dsh_tests;
 mod session_resume_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
-#[path = "session_side_tests.rs"]
-mod session_side_tests;
+#[path = "list_earlier_tests.rs"]
+mod list_earlier_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_cover_tests.rs"]

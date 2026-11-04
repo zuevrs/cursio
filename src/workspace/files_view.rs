@@ -168,7 +168,7 @@ impl Workspace {
         let card = self
             .dock_card("sessions", rect)
             .child(header)
-            .child(div().flex_1().min_h_0().flex().flex_col().child(self.card_sessions(rect, false, window, cx)));
+            .child(div().flex_1().min_h_0().flex().flex_col().child(self.card_sessions(rect, window, cx)));
         widgets::eased(
             widgets::moves() && !self.files.sessions.resizing,
             card,

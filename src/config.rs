@@ -4999,15 +4999,19 @@ pub struct State {
     /// agent's id)` (`workspace::agent_switch::LastAgents`): a new Thread in a project takes the agent that was used there last.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub project_agents: Vec<(String, String)>,
-    /// The share of the sidebar's column that the list of the tabs was given when the divider under it was dragged (the Sessions
-    /// section has the rest). A share and not a number of points, so that a window of another height keeps the proportion.
-    /// Not written while it is the automatic one (the tabs take what they need): a double click on the divider puts it back.
+    /// The share of the sidebar's column that the list of the tabs was given when the divider under it was dragged. The Sessions section
+    /// and its divider are gone (`build130_tab_list_one_list`: the list is ONE list and its last group is `Earlier`): a layout of an older
+    /// build still carries the key and is read the same, and the window neither uses it nor writes it any more.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sidebar_split: Option<f32>,
-    /// Whether the Sessions section under the tabs was folded to its head (the arrow in it). It is kept whether the section is
-    /// open or shut: a section that is put away and brought back is as it was left.
+    /// Whether the Sessions section under the tabs was folded to its head. Gone with the section, like `sidebar_split`: read from a layout of an
+    /// older build, never used and never written by the window.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub sessions_folded: bool,
+    /// Whether the last group of the list of the tabs, `Earlier`, is open (the word was pressed): the newest sessions of the project and
+    /// `All sessions` stand under it. Closed, which is how it begins, it is one row.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub earlier_open: bool,
     /// Which pane started which (`child -> parent`): when the server is restarted and makes new panes for the saved
     /// tabs, each child is put back under the pane its parent became.
     #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
@@ -6732,6 +6736,7 @@ mod tests {
             }],
             sidebar_split: Some(0.4),
             sessions_folded: true,
+            earlier_open: true,
             parents: [(1, 2)].into(),
             // A pane that is parked is saved as a tab of one pane, in a list of its own (`t3`: the pile).
             parked: vec![TabState {
@@ -6770,18 +6775,24 @@ mod tests {
         assert!(text.contains(r#""limit_waits":[{"thread":"5f2c","name":"build","resets_at":1790000000}]"#), "{text}");
         assert!(!serde_json::to_string(&State { parents: Default::default(), ..state.clone() }).unwrap().contains("parents"));
         assert!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().parents.is_empty());
-        // The fold of the Sessions section is written when it is folded, whether or not the section is open, and not at all when
-        // it is not (which is what every layout from before the fold was kept has).
+        // The fold of the Sessions section and the place of its divider (both left over from the section that stood under the tabs, which is gone:
+        // the window never writes them now, and a layout that has them is still read). The fold is written when it is folded, whether or not
+        // the section is open, and not at all when it is not (which is what every layout from before the fold was kept has).
         assert!(text.contains(r#""sessions_folded":true"#), "{text}");
         let shut = serde_json::to_string(&State { sessions: false, sessions_width: None, ..state.clone() }).unwrap();
         assert!(shut.contains(r#""sessions_folded":true"#), "a shut section keeps its fold: {shut}");
         assert!(!serde_json::to_string(&State { sessions_folded: false, ..state.clone() }).unwrap().contains("sessions_folded"));
         assert!(!serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().sessions_folded);
         // Where the divider under the tabs was put is written as a share of the column, and not at all while it is the automatic
-        // place (a double click puts it back); a layout from before the divider reads as that place.
+        // place; a layout from before the divider reads as that place.
         assert!(text.contains(r#""sidebar_split":0.4"#), "{text}");
         assert!(!serde_json::to_string(&State { sidebar_split: None, ..state.clone() }).unwrap().contains("sidebar_split"));
         assert_eq!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().sidebar_split, None);
+        // The group `Earlier` at the end of the list of tabs is written when it is open, and not at all when it is shut, which is what every
+        // layout from before the group has (`build130_tab_list_one_list`).
+        assert!(text.contains(r#""earlier_open":true"#), "{text}");
+        assert!(!serde_json::to_string(&State { earlier_open: false, ..state.clone() }).unwrap().contains("earlier_open"));
+        assert!(!serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().earlier_open);
         // Which view the overview was in is not kept: the doors say which to open.
         assert!(!text.contains("overview"), "{text}");
         // The panel of the sessions has its own place in the layout, apart from the files' and the changes', and is written
