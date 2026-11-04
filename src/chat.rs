@@ -1184,9 +1184,11 @@ pub fn picture_address(line: &str) -> Option<&str> {
 
 /// The last lines of what was printed, as `TAIL_LINES` and `TAIL_CHARS` bound them: the end is kept, and a line that does not fit is left out whole where
 /// others are kept (a line that stands alone is kept: the card cuts it). What is not a line of the print (a gap, a file's name, a code) is not among
-/// them, and neither is a line that is only a picture (`picture_address`): the card of the call draws it above, and in the tail it was the link as text, a
-/// line of the five and its letters taken from the words (`golden_ask_pictures_perm`). The engine tells these while a command is at work (`Event::Output` of a
-/// call that is not over) and the shut row of the command shows them.
+/// them, and neither is a line that is only a picture (`picture_address`): a picture is drawn by a card (the permission's, or the call's own when it ends), and
+/// in the tail it was the link as text, a line of the five and its letters taken from the words. The engine tells these while a command is at work
+/// (`acp::transcript::Tool::tail_to_tell`, `Event::Output` of a call that is not over), the window keeps them as `Tool::whole`, and the shut row of the command
+/// shows them. A call whose permission is open and that has told nothing else has NO row of its own, the card says it (`PermissionPairs::tool_hidden`: its
+/// `details` and `whole` are empty): the link was what made `golden_ask_pictures_perm` show a `Running` row, and a print that is only a picture now leaves none.
 pub fn tail_of(printed: &[Detail]) -> Vec<Detail> {
     let mut kept: Vec<Detail> = Vec::new();
     let mut letters = 0;
