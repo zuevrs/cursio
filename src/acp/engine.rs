@@ -19,6 +19,7 @@ mod failed;
 mod withdrawn;
 mod client_terminal;
 mod text_only;
+mod own_files;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -35,6 +36,8 @@ pub(super) use self::instructions::{Watch, instruction_words};
 #[cfg(test)]
 pub(super) use self::own_log::{failure_in_line, failure_in_text, failure_since, folders_of};
 pub(crate) use self::own_log::{folders_here, lines_seen};
+#[cfg(test)]
+pub(super) use self::own_files::use_folder;
 
 use super::*;
 
