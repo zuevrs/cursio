@@ -45,7 +45,7 @@ fn a_long_sessions_list_is_not_rebuilt_on_every_frame(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
         for _ in 0..5 {
             view.update(cx, |ws, cx| {
-                let _ = ws.card_sessions(rect, false, window, cx);
+                let _ = ws.card_sessions(rect, window, cx);
             });
         }
     })

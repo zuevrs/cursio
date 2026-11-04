@@ -2,8 +2,10 @@
 //! when its window crossed a width rule (#6291) and remounted views that were hidden (#6490, #6606). A pane here is a set of entities that the
 //! window holds by the pane's number, so a layout that is drawn again at another width should not make new ones: this pins that the words in
 //! the field of a Thread, the place it is read at, a menu that is open and the Thread of a tab that is not in front are the same things
-//! after 860 -> 600 -> 420 -> 860 points as they were before, with the list of tabs at the left and both panels open (the three rules of
+//! after 1200 -> 860 -> 600 -> 420 -> 1200 points as they were before, with the list of tabs at the left and both panels open (the three rules of
 //! width that move things: the list of tabs goes under 480, the panels give way for 320 points of panes, and a pane's head gives up its chips).
+//! The list is ONE list since `build130_tab_list_one_list`: the Sessions panel is never in the column, it stands beside it, so the walk has one more
+//! step than it had (at 860 the files have given way already, and at 600 the sessions have).
 //!
 //! GPUI's test window holds a workspace whose panes are stand-ins (a closed session, nothing is spawned): the agent is told by the test.
 
@@ -28,7 +30,7 @@ const WORDS: &str = "look at this before you begin";
 const OTHER_WORDS: &str = "and this one when you are back";
 
 /// The widths that the window is taken through, and the one it comes back to.
-const WIDTHS: [f32; 4] = [860.0, 600.0, 420.0, 860.0];
+const WIDTHS: [f32; 5] = [1200.0, 860.0, 600.0, 420.0, 1200.0];
 
 /// A stand-in for a Thread's agent: a program that is there, and never run.
 const ROOT: &str = "/tmp/narrow-window-tests";
@@ -192,8 +194,12 @@ fn a_window_made_narrow_and_wide_again_keeps_the_panes_their_drafts_their_places
         panels.push(drawn_panels(cx, &ws));
     }
     // The rules did act on the way, or the run above proves nothing: the window said what it drew at each width.
-    assert!(panels[0].contains("in the sidebar") && panels[0].contains(" wide"), "860: the column and the files are drawn: {panels:?}");
-    assert!(panels[1].contains("in the sidebar") && panels[1].contains("files no room"), "600: the files gave way, the column stays: {panels:?}");
-    assert!(panels[2].contains("sessions no room") && panels[2].contains("files no room"), "420: the column and both panels are gone: {panels:?}");
-    assert_eq!(panels[3], panels[0], "860 again: all that was put away is back");
+    // the one list (build130_tab_list_one_list): the Sessions panel is beside the column and not in it, so the panels give way one at a time, the one at
+    // the right first, and the column is told by its own width.
+    let column = |cx: &mut TestAppContext, width: f32| cx.update(|cx| ws.read(cx).side_width(width));
+    assert!(!panels[0].contains("no room") && column(cx, WIDTHS[0]) > 0.0, "1200: the column and both panels are drawn: {panels:?}");
+    assert!(panels[1].contains("files no room") && !panels[1].contains("sessions no room") && column(cx, WIDTHS[1]) > 0.0, "860: the files gave way: {panels:?}");
+    assert!(panels[2].contains("sessions no room") && panels[2].contains("files no room") && column(cx, WIDTHS[2]) > 0.0, "600: the sessions gave way, the column stays: {panels:?}");
+    assert!(panels[3].contains("sessions no room") && panels[3].contains("files no room") && column(cx, WIDTHS[3]) == 0.0, "420: the column and both panels are gone: {panels:?}");
+    assert_eq!(panels[4], panels[0], "1200 again: all that was put away is back");
 }

@@ -151,7 +151,7 @@ impl Workspace {
                 }
             },
             sidebar: sidebar::SidebarState::new(state.sidebar_width, persist && state.sidebar_activity)
-                .with_split(state.sidebar_split),
+                .with_earlier(state.earlier_open),
             projects: Projects {
                 recents: Recents::new(&state.projects),
                 agents: agent_switch::LastAgents::from_saved(&state.project_agents),

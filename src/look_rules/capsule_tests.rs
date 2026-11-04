@@ -87,7 +87,8 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/workspace/peek.rs", "dot 1, icon 2", "the marker track along a change, 4 points; the keyboard rings of the round close and step buttons, icon only"),
     ("src/workspace/peek/kit.rs", "icon 1", "the round remove cross of a diff comment, icon only"),
     ("src/workspace/rail_menus.rs", "disc 2", "the colour swatch of a tab's mark and its disc"),
-    ("src/workspace/sidebar.rs", "dot 3, disc 3", "the split line, the news dot and the resize edge, dots or under 8 points; the ring, the dot and the empty ring of the colour swatches in the menu of a tab"),
+    // build130_tab_list_one_list: the split line of the Sessions section went with the section.
+    ("src/workspace/sidebar.rs", "dot 2, disc 3", "the news dot and the resize edge, dots or under 8 points; the ring, the dot and the empty ring of the colour swatches in the menu of a tab"),
     // build124 (tabs_hide): the mark at the left edge of a hidden tab list that says a tab waits, in the colour of the waiting dot.
     ("src/workspace/sidebar_hide.rs", "dot 1", "the mark at the left edge that says a tab waits while the list is hidden, 4 points wide"),
     ("src/workspace/tab_hook.rs", "dot 1", "the drop line, 2 points"),

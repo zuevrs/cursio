@@ -24,31 +24,28 @@ fn the_card_stands_on_the_foot_and_never_over_it_at_every_scale_up_to_140_panel_
     let _told = usage_foot::told_in_test(vec![told("Claude", 46, 71)]);
     for &scale in &[100u32, 140] {
         for &panel in &[244.0_f32, 340.0] {
-            for &in_sidebar in &[false, true] {
-                for &height in &[836.0_f32, 560.0] {
-                    let at = format!("scale {scale}%, panel {panel}, sidebar {in_sidebar}, window {height}");
-                    let _guard = crate::probe::lock_window();
-                    let mut layout = Layout::new((1280.0, height)).scaled(scale);
-                    layout.panel.0 = panel;
-                    layout.in_sidebar = in_sidebar;
-                    layout.left = 24.0;
-                    let factor = layout.factor();
-                    let (handle, _host) = opened(cx, &layout, |_| {});
-                    let boxes = spots(cx, handle, "card-");
-                    let of = |name: &str| *boxes.get(name).unwrap_or_else(|| panic!("{name} is not drawn at {at}: {:?}", boxes.keys().collect::<Vec<_>>()));
-                    let (card, block, foot) = (of("card-usage-card"), of("card-usage-block"), of("card-usage"));
-                    // Where the foot is, the card is: its left edge is the foot's block's (so the width and the form of the panel carry it).
-                    assert!((card[0] - block[0]).abs() <= 1.0, "the card is not at the foot's left edge at {at}: {card:?}, {block:?}");
-                    // Its bottom edge is a point or two over the top of the block, and so over the foot, whatever the scale.
-                    let bottom = card[1] + card[3];
-                    let gap = crate::scale::lens(GAP);
-                    assert!((bottom - (block[1] - gap)).abs() <= 1.0, "the card does not stand on the foot at {at}: bottom {bottom}, block top {}", block[1]);
-                    assert!(bottom <= foot[1] + 0.5, "the card is over the foot at {at}: {card:?}, {foot:?}");
-                    // It is inside the window, with its margin, and as wide as the design says at this scale.
-                    let edge = crate::scale::lens(EDGE);
-                    assert!(card[0] >= edge - 1.0 && card[1] >= edge - 1.0 && card[0] + card[2] <= 1280.0 - edge + 1.0, "the card is not in the window at {at}: {card:?}");
-                    assert!((card[2] - 320.0 * factor).abs() <= 1.0, "the card is not 320 points wide at {at}: {}", card[2]);
-                }
+            for &height in &[836.0_f32, 560.0] {
+                let at = format!("scale {scale}%, panel {panel}, window {height}");
+                let _guard = crate::probe::lock_window();
+                let mut layout = Layout::new((1280.0, height)).scaled(scale);
+                layout.panel.0 = panel;
+                layout.left = 24.0;
+                let factor = layout.factor();
+                let (handle, _host) = opened(cx, &layout, |_| {});
+                let boxes = spots(cx, handle, "card-");
+                let of = |name: &str| *boxes.get(name).unwrap_or_else(|| panic!("{name} is not drawn at {at}: {:?}", boxes.keys().collect::<Vec<_>>()));
+                let (card, block, foot) = (of("card-usage-card"), of("card-usage-block"), of("card-usage"));
+                // Where the foot is, the card is: its left edge is the foot's block's (so the width and the form of the panel carry it).
+                assert!((card[0] - block[0]).abs() <= 1.0, "the card is not at the foot's left edge at {at}: {card:?}, {block:?}");
+                // Its bottom edge is a point or two over the top of the block, and so over the foot, whatever the scale.
+                let bottom = card[1] + card[3];
+                let gap = crate::scale::lens(GAP);
+                assert!((bottom - (block[1] - gap)).abs() <= 1.0, "the card does not stand on the foot at {at}: bottom {bottom}, block top {}", block[1]);
+                assert!(bottom <= foot[1] + 0.5, "the card is over the foot at {at}: {card:?}, {foot:?}");
+                // It is inside the window, with its margin, and as wide as the design says at this scale.
+                let edge = crate::scale::lens(EDGE);
+                assert!(card[0] >= edge - 1.0 && card[1] >= edge - 1.0 && card[0] + card[2] <= 1280.0 - edge + 1.0, "the card is not in the window at {at}: {card:?}");
+                assert!((card[2] - 320.0 * factor).abs() <= 1.0, "the card is not 320 points wide at {at}: {}", card[2]);
             }
         }
     }

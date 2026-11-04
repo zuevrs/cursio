@@ -26,6 +26,7 @@ mod session_note_rows;
 pub(in crate::workspace) use session_marks::Archiving;
 mod session_rows;
 mod session_tail;
+mod list_earlier;
 // The Branch view: what it says as data (`branch_view`) and the block that draws it in the panel and in a popover (`branch_block`).
 mod branch_block;
 pub(in crate::workspace) mod branch_view;
@@ -908,10 +909,6 @@ fn untitled_note(count: usize, theme: Theme) -> gpui_kit::AnyElement {
 /// How far the foot of the usage is from the sides of the panel: as far as the list of sessions above it is from the sides, so that the
 /// rows and the foot have one edge.
 const USAGE_INSET: f32 = 6.0;
-/// How far in from the left and from the right of the column the sessions' rows stand when they are a section of it (the tabs' rows are
-/// inset by 8 and have 8 of their own: the pictures of the two stand over each other), and the foot of the usage under them.
-const SIDE_ROWS_LEFT: f32 = 10.0;
-const SIDE_ROWS_RIGHT: f32 = 3.0;
 
 /// A model of the Models rows: what it is called, what it used, and what that comes to at list prices where there is a price for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1125,8 +1122,6 @@ impl Workspace {
                 self.files.card.earlier = None;
                 self.files.card.heard = None;
             }
-            // Asked for, the sessions are shown: a section that was folded to its head (in the sidebar) comes back.
-            self.files.sessions.folded = false;
             self.card_follow(cx);
         } else {
             self.card_show(view, window, cx);
@@ -1286,13 +1281,19 @@ impl Workspace {
     }
 
     fn card_read_earlier(&mut self, root: &Path, cx: &mut Context<Self>) {
+        self.card_read_earlier_within(root, EARLIER_FOR, cx);
+    }
+
+    /// Has the earlier sessions of the project read, unless what was read is not older than `within`: the panel believes it for `EARLIER_FOR`, the list
+    /// of the tabs, which reads them while no panel is open, for longer.
+    fn card_read_earlier_within(&mut self, root: &Path, within: Duration, cx: &mut Context<Self>) {
         let all = self.session_all();
         let fresh = self
             .files
             .card
             .earlier
             .as_ref()
-            .is_some_and(|earlier| earlier.root == root && earlier.all == all && earlier.at.elapsed() < EARLIER_FOR);
+            .is_some_and(|earlier| earlier.root == root && earlier.all == all && earlier.at.elapsed() < within);
         if fresh || self.files.card.reading.is_some() {
             return;
         }
@@ -1834,8 +1835,7 @@ impl Workspace {
     }
 
     /// The sessions panel's body: the head (the filter, the scope), the list under it, and the foot of what was used. `rect` is
-    /// where the panel is, which says how much room a title has before it is cut short. `in_sidebar` is that it is a section of
-    /// the sidebar: the tabs over it are the agents at work, so it has no rows of its own for them.
+    /// where the panel is, which says how much room a title has before it is cut short.
     ///
     /// Layout rule: the panel is a column (`flex_col`, `flex_1`, `min_h_0`); the Sessions list is the flexible part (`flex_1`,
     /// `min_h_0`, `overflow_y_scroll`, scrolling inside itself) and the Usage foot is the fixed line under it (`usage_foot`: `flex_none`,
@@ -1843,7 +1843,7 @@ impl Workspace {
     /// room of the panel. The list's last row can always be scrolled to a place where its whole box is above the foot, and when the
     /// panel shrinks while the list is scrolled down, the scroll offset advances with the reduced viewport so the bottom rows are never
     /// buried under the foot. Between the list and the foot there is one hairline of `design::divider`, so the two never blend.
-    pub(super) fn card_sessions(&self, rect: Rect, in_sidebar: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(super) fn card_sessions(&self, rect: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(root) = self.sessions_root() else {
             return state_block(Phase::Empty, Room::Panel, "Open a folder to see its sessions", &theme)
@@ -1879,7 +1879,7 @@ impl Workspace {
         let ringed = list_focus.is_focused(window) && window.last_input_was_keyboard();
         // What is at work in the project and what the field lets through: the panes that an agent began stand under it, and are left out
         // while they are folded.
-        let running = if in_sidebar { Vec::new() } else { self.running_shown(&root, cx) };
+        let running = self.running_shown(&root, cx);
         let running_len = running.len();
         let mut list = div()
             .id("card-sessions-list")
@@ -1887,7 +1887,7 @@ impl Workspace {
             .track_focus(&list_focus)
             .tab_stop(true)
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                this.sessions_list_key(in_sidebar, event, window, cx);
+                this.sessions_list_key(event, window, cx);
             }))
             // The buttons of the rows come back once the pointer has left the spot where a press moved the rows (`pointer_over_rows`).
             .on_mouse_move(cx.listener(|this, event: &gpui_kit::MouseMoveEvent, _, cx| this.pointer_over_rows(event.position, cx)))
@@ -1895,10 +1895,8 @@ impl Workspace {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.files.card.scroll_sessions)
-            // In the column of the tabs the rows begin where the tabs' own do (their pictures stand over each other), and end
-            // where the times of the tabs would.
-            .pl(px(if in_sidebar { SIDE_ROWS_LEFT } else { 6.0 }))
-            .pr(px(if in_sidebar { SIDE_ROWS_RIGHT } else { 6.0 }))
+            .pl(px(6.0))
+            .pr(px(6.0))
             .pb(px(8.0))
             .flex()
             .flex_col();
@@ -1923,10 +1921,10 @@ impl Workspace {
             (list, items) = self.earlier_section(list, &root, rect, running_len, above, ringed, window, cx);
         }
         // The way to a new session is the plus in the head of the panel (`render_sessions`): the list has nothing under it.
-        let head = self.sessions_head(&items, in_sidebar, window, cx);
+        let head = self.sessions_head(&items, window, cx);
         let list = probe::named(widgets::scrolling(list, &self.files.card.scroll_sessions), || "card-sessions-list".to_string());
         let mut column = div().flex_1().min_h_0().flex().flex_col().child(head).child(list);
-        if let Some(foot) = self.usage_foot(in_sidebar, window, cx) {
+        if let Some(foot) = self.usage_foot(window, cx) {
             column = column.child(foot);
         }
         column.into_any_element()

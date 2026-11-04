@@ -97,14 +97,13 @@ pub(super) struct Layout {
     pub(super) panel: (f32, f32),
     pub(super) left: f32,
     pub(super) sessions: usize,
-    pub(super) in_sidebar: bool,
 }
 
 impl Layout {
     /// A panel of the narrowest width in a window of the usual size at 100 percent, with a long list.
     pub(super) fn new(window: (f32, f32)) -> Layout {
         let panel_h = (window.1 - 56.0 - 38.0).max(160.0);
-        Layout { scale: 100, window, panel: (244.0, panel_h), left: 8.0, sessions: 30, in_sidebar: false }
+        Layout { scale: 100, window, panel: (244.0, panel_h), left: 8.0, sessions: 30 }
     }
 
     /// The panel of a window at `scale` percent: the window is the same size on the screen, so the panel is as tall in points as it
@@ -129,7 +128,7 @@ impl Render for PanelHost {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let layout = self.layout.clone();
         let rect = Rect::new(layout.left, 0.0, layout.panel.0, layout.panel.1);
-        let body = self.ws.update(cx, |ws, cx| ws.card_sessions(rect, layout.in_sidebar, window, cx));
+        let body = self.ws.update(cx, |ws, cx| ws.card_sessions(rect, window, cx));
         div().size_full().relative().child(probe::named(
             div().absolute().left(px(layout.left)).bottom(px(0.0)).w(px(layout.panel.0)).h(px(layout.panel.1)).flex().flex_col().child(body),
             || "card-test-panel".to_string(),
@@ -173,51 +172,48 @@ fn the_foot_is_one_line_of_32_points_at_every_height_width_and_scale_and_the_lis
     let _scaled = Scaled;
     let _told = usage_foot::told_in_test(vec![told("Claude", 46, 71), told("Codex", 19, 38)]);
     // What the foot is, whatever the window: the same height, and the same block round it, so that it is the list that gives way.
-    let mut blocks: std::collections::HashMap<(u32, u32, bool), f32> = std::collections::HashMap::new();
+    let mut blocks: std::collections::HashMap<(u32, u32), f32> = std::collections::HashMap::new();
     for &scale in &[100u32, 140] {
         for &height in &[836.0_f32, 640.0, 520.0] {
             for &width in &[244.0_f32, 340.0] {
-                for &in_sidebar in &[false, true] {
-                    for &count in &[30usize, 3] {
-                        let at = format!("scale {scale}%, window {height}, panel {width}, sidebar {in_sidebar}, {count} rows");
-                        let _guard = crate::probe::lock_window();
-                        let mut layout = Layout::new((1280.0, height)).scaled(scale);
-                        layout.panel.0 = width;
-                        layout.in_sidebar = in_sidebar;
-                        layout.sessions = count;
-                        let factor = layout.factor();
-                        let (handle, host) = open(cx, &layout, |_| {});
-                        // The list is scrolled to its end, as a person does to reach the last session.
-                        let _ = spots(cx, handle, "card-");
-                        cx.update_window(handle, |_, window, cx| {
-                            let ws = host.read(cx).ws.clone();
-                            ws.update(cx, |ws, _| {
-                                let max_y = f32::from(ws.files.card.scroll_sessions.max_offset().y);
-                                ws.files.card.scroll_sessions.set_offset(point(gpui_kit::px(0.0), gpui_kit::px(-max_y)));
-                            });
-                            window.render_frame(cx);
-                        })
-                        .expect("window is open");
-                        let boxes = spots(cx, handle, "");
-                        let of = |name: &str| *boxes.get(name).unwrap_or_else(|| panic!("{name} is not drawn at {at}; drawn: {:?}", boxes.keys().collect::<Vec<_>>()));
-                        let (panel, list, block, foot) = (of("card-test-panel"), of("card-sessions-list"), of("card-usage-block"), of("card-usage"));
+                for &count in &[30usize, 3] {
+                    let at = format!("scale {scale}%, window {height}, panel {width}, {count} rows");
+                    let _guard = crate::probe::lock_window();
+                    let mut layout = Layout::new((1280.0, height)).scaled(scale);
+                    layout.panel.0 = width;
+                    layout.sessions = count;
+                    let factor = layout.factor();
+                    let (handle, host) = open(cx, &layout, |_| {});
+                    // The list is scrolled to its end, as a person does to reach the last session.
+                    let _ = spots(cx, handle, "card-");
+                    cx.update_window(handle, |_, window, cx| {
+                        let ws = host.read(cx).ws.clone();
+                        ws.update(cx, |ws, _| {
+                            let max_y = f32::from(ws.files.card.scroll_sessions.max_offset().y);
+                            ws.files.card.scroll_sessions.set_offset(point(gpui_kit::px(0.0), gpui_kit::px(-max_y)));
+                        });
+                        window.render_frame(cx);
+                    })
+                    .expect("window is open");
+                    let boxes = spots(cx, handle, "");
+                    let of = |name: &str| *boxes.get(name).unwrap_or_else(|| panic!("{name} is not drawn at {at}; drawn: {:?}", boxes.keys().collect::<Vec<_>>()));
+                    let (panel, list, block, foot) = (of("card-test-panel"), of("card-sessions-list"), of("card-usage-block"), of("card-usage"));
 
-                        // The one line is 32 points, at every height, and whatever the list has in it.
-                        assert!((foot[3] - 32.0 * factor).abs() <= 0.6, "the foot is not 32 points at {at}: {foot:?}");
-                        // The block round it is as tall at every height of the window and for as many rows: the list is what is left over.
-                        let key = (scale, width as u32, in_sidebar);
-                        let was = *blocks.entry(key).or_insert(block[3]);
-                        assert!((block[3] - was).abs() <= 0.6, "the block is not as tall as it was in another window at {at}: {} and {was}", block[3]);
-                        // It is inside the panel and stands on its foot.
-                        assert!(block[1] >= panel[1] - 1.0 && block[1] + block[3] <= panel[1] + panel[3] + 1.0, "the foot's block is not in the panel at {at}: {block:?} in {panel:?}");
-                        // The list's own box ends at the block's top, and the last row, at the end of the list, is whole above it.
-                        let step = block[1] - (list[1] + list[3]);
-                        assert!((-1.0..=crate::scale::lens(design::SM) + 1.5).contains(&step), "the list does not end at the foot at {at}: list {list:?}, block {block:?} (step {step})");
-                        let last = of(&format!("session-row-{}", count - 1));
-                        assert!(last[1] + last[3] <= block[1] + 0.5, "the last row is under the foot at {at}: {last:?}, {block:?}");
-                        // What is told is in the foot's line, not under it.
-                        assert!(foot[1] >= block[1] - 1.0 && foot[1] + foot[3] <= block[1] + block[3] + 1.0, "the foot is out of its block at {at}: {foot:?} in {block:?}");
-                    }
+                    // The one line is 32 points, at every height, and whatever the list has in it.
+                    assert!((foot[3] - 32.0 * factor).abs() <= 0.6, "the foot is not 32 points at {at}: {foot:?}");
+                    // The block round it is as tall at every height of the window and for as many rows: the list is what is left over.
+                    let key = (scale, width as u32);
+                    let was = *blocks.entry(key).or_insert(block[3]);
+                    assert!((block[3] - was).abs() <= 0.6, "the block is not as tall as it was in another window at {at}: {} and {was}", block[3]);
+                    // It is inside the panel and stands on its foot.
+                    assert!(block[1] >= panel[1] - 1.0 && block[1] + block[3] <= panel[1] + panel[3] + 1.0, "the foot's block is not in the panel at {at}: {block:?} in {panel:?}");
+                    // The list's own box ends at the block's top, and the last row, at the end of the list, is whole above it.
+                    let step = block[1] - (list[1] + list[3]);
+                    assert!((-1.0..=crate::scale::lens(design::SM) + 1.5).contains(&step), "the list does not end at the foot at {at}: list {list:?}, block {block:?} (step {step})");
+                    let last = of(&format!("session-row-{}", count - 1));
+                    assert!(last[1] + last[3] <= block[1] + 0.5, "the last row is under the foot at {at}: {last:?}, {block:?}");
+                    // What is told is in the foot's line, not under it.
+                    assert!(foot[1] >= block[1] - 1.0 && foot[1] + foot[3] <= block[1] + block[3] + 1.0, "the foot is out of its block at {at}: {foot:?} in {block:?}");
                 }
             }
         }
@@ -260,20 +256,17 @@ fn in_a_narrow_panel_the_foot_gives_up_the_word_usage_and_then_its_words_and_nev
 fn the_list_and_the_foot_have_a_hairline_between_them_in_both_looks_and_both_forms(cx: &mut TestAppContext) {
     let _scaled = Scaled;
     for appearance in [crate::theme::Appearance::Dark, crate::theme::Appearance::Light] {
-        for in_sidebar in [false, true] {
-            let _guard = crate::probe::lock_window();
-            let mut layout = Layout::new((1280.0, 700.0));
-            layout.in_sidebar = in_sidebar;
-            layout.sessions = 6;
-            let (handle, _host) = open(cx, &layout, |ws| ws.theme = Theme::new(appearance));
-            let boxes = spots(cx, handle, "card-usage");
-            let at = format!("{appearance:?}, sidebar {in_sidebar}");
-            let (edge, block) = (boxes["card-usage-edge"], boxes["card-usage-block"]);
-            assert!(edge[3] <= 2.0, "the edge is a hairline at {at}: {edge:?}");
-            assert!((edge[0] - block[0]).abs() <= 0.5 && (edge[2] - block[2]).abs() <= 0.5, "the edge is as wide as the block at {at}: {edge:?} {block:?}");
-            assert!(edge[1] <= block[1] + 0.5 && edge[1] >= block[1] - 0.5, "the edge is the top of the block at {at}: {edge:?} {block:?}");
-            // The foot's line begins under it, and not on it.
-            assert!(boxes["card-usage"][1] >= edge[1] + edge[3] - 0.5, "the foot is on its hairline at {at}");
-        }
+        let _guard = crate::probe::lock_window();
+        let mut layout = Layout::new((1280.0, 700.0));
+        layout.sessions = 6;
+        let (handle, _host) = open(cx, &layout, |ws| ws.theme = Theme::new(appearance));
+        let boxes = spots(cx, handle, "card-usage");
+        let at = format!("{appearance:?}");
+        let (edge, block) = (boxes["card-usage-edge"], boxes["card-usage-block"]);
+        assert!(edge[3] <= 2.0, "the edge is a hairline at {at}: {edge:?}");
+        assert!((edge[0] - block[0]).abs() <= 0.5 && (edge[2] - block[2]).abs() <= 0.5, "the edge is as wide as the block at {at}: {edge:?} {block:?}");
+        assert!(edge[1] <= block[1] + 0.5 && edge[1] >= block[1] - 0.5, "the edge is the top of the block at {at}: {edge:?} {block:?}");
+        // The foot's line begins under it, and not on it.
+        assert!(boxes["card-usage"][1] >= edge[1] + edge[3] - 0.5, "the foot is on its hairline at {at}");
     }
 }

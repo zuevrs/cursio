@@ -1,8 +1,8 @@
 //! F6 moves the keyboard between the AREAS of the window (`build99`, t2) and the arrow keys walk the list of the tabs when it has the keyboard
-//! (t3). The areas are the list of the tabs (when the tabs are in the sidebar), the Sessions (the panel at the left, or the section under the
-//! tabs), the panes (the pane that has the keyboard in the tab in front) and the panel at the right (the files or the changes), taken in the order
-//! the window shows them, from left to right. Shift-F6 goes the other way, and both go round the ends. An area that is not drawn is passed over:
-//! a panel that is shut, a section that is folded to its head, a list that the eye leaves the tab in front out of. A terminal keeps F6 for the
+//! (t3). The areas are the list of the tabs (when the tabs are in the sidebar), the Sessions (the panel at the left), the panes (the pane that has
+//! the keyboard in the tab in front) and the panel at the right (the files or the changes), taken in the order the window shows them, from left to
+//! right. Shift-F6 goes the other way, and both go round the ends. An area that is not drawn is passed over: a panel that is shut, a list that the
+//! eye leaves the tab in front out of. A terminal keeps F6 for the
 //! program in it (htop, mc), so while the keyboard is in a Terminal pane the keys are Alt-F6 and Shift-Alt-F6 (`keymap::table`); everywhere
 //! else, the Thread's field included, they are F6 and Shift-F6.
 //!
@@ -13,8 +13,8 @@
 //!
 //! The list of the tabs keeps ONE stop of the Tab key, the row of the tab in front (it had it before F6); the arrow keys move a PICK over the
 //! rows from there (`Areas::pick`), drawn as the same ring on the row, and Return opens the tab that is picked and takes the keyboard into its
-//! pane, Escape gives the keyboard back to the pane. The list is by project but the projects are not folded in the sidebar, so Left and Right
-//! have nothing to fold there.
+//! pane, Escape gives the keyboard back to the pane. The walk goes on from the last tab into the rows of the list's last group, `Earlier`
+//! (`Areas::earlier`): Return on its word opens or closes it, on a session goes back to it, on `All sessions` opens the one search.
 
 use super::*;
 use crate::design;
@@ -27,7 +27,7 @@ use std::time::Duration;
 pub(super) enum Area {
     /// The list of the tabs, where the tabs are in the sidebar.
     Rail,
-    /// The sessions of the project: the panel at the left, or the section under the list of the tabs.
+    /// The sessions of the project: the panel at the left.
     Sessions,
     /// The pane that has the keyboard in the tab in front.
     Panes,
@@ -86,12 +86,34 @@ pub(super) struct Areas {
     pick: Option<u64>,
     /// The tab whose row the list was last scrolled to for a pick, so that a list the person scrolled is left where it is.
     pub(super) shown_pick: Cell<Option<u64>>,
+    /// The row of the list's last group, `Earlier`, that the arrow keys picked, as its place among the rows of the group
+    /// (`sidebar::earlier_rows`): the keys walk on from the last tab into it. No tab is picked while one of its rows is.
+    earlier: Option<usize>,
+    /// The row of that group the list was last scrolled to for a pick.
+    pub(super) shown_earlier: Cell<Option<usize>>,
 }
 
 impl Areas {
     /// The tab (by id) that an arrow key picked in the list of the tabs, while the list has the keyboard.
     pub(super) fn pick(&self) -> Option<u64> {
         self.pick
+    }
+
+    /// The place, among the rows of the group `Earlier`, of the row that an arrow key picked.
+    pub(super) fn earlier(&self) -> Option<usize> {
+        self.earlier
+    }
+
+    /// Picks the row of the group `Earlier` at this place.
+    pub(super) fn pick_earlier(&mut self, place: usize) {
+        self.pick = None;
+        self.earlier = Some(place);
+    }
+
+    /// Lets go of whatever the arrow keys picked in the list.
+    pub(super) fn let_go(&mut self) {
+        self.pick = None;
+        self.earlier = None;
     }
 }
 
@@ -115,9 +137,7 @@ impl Workspace {
         // field of the files are drawn where there is a folder (`files.tree`), and a keyboard given to a stop that no element holds hears no key at
         // all, F6 among them. Such a panel is passed over as one that is shut.
         let folder = self.files.tree.is_some();
-        // The section under the tabs, which is drawn with its list unless it is folded to its head.
-        let section = self.sidebar.split.get().is_some() && !self.files.sessions.folded;
-        if (sessions_width > 0.0 || section) && folder {
+        if sessions_width > 0.0 && folder {
             shown.push(Area::Sessions);
         }
         shown.push(Area::Panes);
@@ -190,13 +210,13 @@ impl Workspace {
     /// Gives the keyboard to an area, the way each has of taking it (the ones the keys of the panels use).
     fn go_to_area(&mut self, area: Area, window: &mut Window, cx: &mut Context<Self>) {
         if area != Area::Rail {
-            self.areas.pick = None;
+            self.areas.let_go();
             // The drawer of a hidden list has done its work when the keyboard goes to another area.
             self.put_the_drawer_away(cx);
         }
         match area {
             Area::Rail => {
-                self.areas.pick = None;
+                self.areas.let_go();
                 // A hidden list comes as its drawer, which draws the stop that the keyboard is given to.
                 if self.list_hides(f32::from(crate::scale::viewport(window).width)) {
                     self.bring_the_drawer(cx);
@@ -221,8 +241,8 @@ impl Workspace {
             self.areas.ring = None;
             self.areas.timer = None;
         }
-        if self.areas.pick.is_some() && !self.rail_has_keys(window, cx) {
-            self.areas.pick = None;
+        if (self.areas.pick.is_some() || self.areas.earlier.is_some()) && !self.rail_has_keys(window, cx) {
+            self.areas.let_go();
         }
     }
 
@@ -245,17 +265,12 @@ impl Workspace {
         let (sessions_width, files_width) = self.files.drawn.get();
         let bar_h = self.bar_height();
         let tall = (height - bar_h - INSET).max(0.0);
-        // Where the column of the tabs is shared with the section under them, the list is as tall as `split` says.
         let column = (height - BAR_HEIGHT - sidebar::FOOT).max(0.0);
-        let split = self.sidebar.split.get();
         let rect = match ring.area {
             // The column of the tabs, or the drawer of a hidden list while it is up.
-            Area::Rail => Rect::new(0.0, BAR_HEIGHT, self.list_width(width), split.map_or(column, |(tabs, _)| tabs)),
+            Area::Rail => Rect::new(0.0, BAR_HEIGHT, self.list_width(width), column),
             Area::Sessions if sessions_width > 0.0 => Rect::new(left + INSET, bar_h, sessions_width, tall),
-            Area::Sessions => {
-                let (tabs, section) = split?;
-                Rect::new(0.0, BAR_HEIGHT + tabs, left, section)
-            }
+            Area::Sessions => return None,
             Area::Panes => panes.iter().find(|(id, _)| *id == focused).map(|(_, rect)| *rect)?,
             Area::Files => Rect::new(width - INSET - files_width, bar_h, files_width, tall),
         };
@@ -284,7 +299,7 @@ impl Workspace {
 
     /// The tab that the list of the tabs has picked while it has the keyboard: the tab in front until an arrow key picks another.
     pub(super) fn rail_pick(&self, window: &Window, cx: &gpui_kit::App) -> Option<u64> {
-        if !self.rail_has_keys(window, cx) {
+        if !self.rail_has_keys(window, cx) || self.areas.earlier.is_some() {
             return None;
         }
         let front = self.tabs.get(self.active)?.id;
@@ -308,8 +323,9 @@ impl Workspace {
     }
 
     /// What the list of the tabs does with a key while it has the keyboard: Up, Down, Home and End move the pick (round the ends, as the other
-    /// lists do, and stopping at an end for a key that is held), Return and Space open the picked tab and give the keyboard to its pane, Escape
-    /// gives it back to the pane that had it.
+    /// lists do, and stopping at an end for a key that is held) over the tabs and then over the rows of the group `Earlier`, Return and Space
+    /// open the picked tab and give the keyboard to its pane (on a row of `Earlier` they do what a press on it does), Escape gives the keyboard
+    /// back to the pane that had it.
     fn rail_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let m = &event.keystroke.modifiers;
         if m.control || m.alt || m.platform || m.function || m.shift {
@@ -317,20 +333,34 @@ impl Workspace {
         }
         let Some(order) = self.listed_tabs(window, cx) else { return };
         let key = event.keystroke.key.as_str();
+        // The rows of the list's last group follow the last tab: the tabs and they are one list for the keys.
+        let earlier = self.earlier_rows_now(cx);
         let here = self.areas.pick.and_then(|id| self.tabs.iter().position(|tab| tab.id == id)).unwrap_or(self.active);
         match key {
             "up" | "down" | "home" | "end" => {
                 cx.stop_propagation();
-                let at = order.iter().position(|place| *place == here).unwrap_or(0);
-                if let Some(next) = controls::walk(key, at, order.len(), event.is_held)
-                    && let Some(tab) = self.tabs.get(order[next])
-                {
-                    self.areas.pick = Some(tab.id);
-                    cx.notify();
+                let at = match self.areas.earlier.filter(|place| *place < earlier.len()) {
+                    Some(place) => order.len() + place,
+                    None => order.iter().position(|place| *place == here).unwrap_or(0),
+                };
+                if let Some(next) = controls::walk(key, at, order.len() + earlier.len(), event.is_held) {
+                    if next >= order.len() {
+                        self.areas.pick = None;
+                        self.areas.earlier = Some(next - order.len());
+                        cx.notify();
+                    } else if let Some(tab) = self.tabs.get(order[next]) {
+                        self.areas.earlier = None;
+                        self.areas.pick = Some(tab.id);
+                        cx.notify();
+                    }
                 }
             }
             "enter" | "space" => {
                 cx.stop_propagation();
+                if let Some(row) = self.areas.earlier.and_then(|place| earlier.get(place).copied()) {
+                    self.earlier_enter(row, window, cx);
+                    return;
+                }
                 self.areas.pick = None;
                 self.select_tab_at(here, window, cx);
                 // The tab that is in front already is not selected again; the keyboard goes to its pane all the same.
@@ -341,7 +371,7 @@ impl Workspace {
             }
             "escape" => {
                 cx.stop_propagation();
-                self.areas.pick = None;
+                self.areas.let_go();
                 self.focus_current(window, cx);
                 cx.notify();
             }

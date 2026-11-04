@@ -48,7 +48,7 @@ impl Workspace {
         let viewport = crate::scale::viewport(window);
         let (width, height) = (f32::from(viewport.width), f32::from(viewport.height));
         let left = self.side_width(width);
-        let (sessions, files) = self.docks(width - left, left > 0.0);
+        let (sessions, files) = self.docks(width - left);
         let beside_left = if sessions > 0.0 { sessions + GAP } else { 0.0 };
         let beside_right = if files > 0.0 { files + GAP } else { 0.0 };
         let bar = self.bar_height();

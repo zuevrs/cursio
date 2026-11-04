@@ -158,14 +158,11 @@ pub(super) fn docks_saved(state: &State) -> (Dock, Dock) {
         open: state.sessions || (state.files && was_sessions),
         width: state.sessions_width.or(state.files_width.filter(|_| was_sessions)),
         resizing: false,
-        // The fold of the section is kept whether the section is open or shut.
-        folded: state.sessions_folded,
     };
     let files = Dock {
         open: state.files && !was_sessions,
         width: state.files_width.filter(|_| !was_sessions),
         resizing: false,
-        folded: false,
     };
     (sessions, files)
 }
@@ -175,19 +172,19 @@ impl Workspace {
 
     /// How wide the panel at the left (the sessions) and the one at the right (the files and the changes) are drawn in a
     /// window that has `avail` of width less its sidebar: 0 for one that is not open, or has no room (see `fit_docks`).
-    /// While the sidebar is drawn (`in_sidebar`) the sessions are a section of its column and have no panel beside the
-    /// panes: the left is 0 then, however wide the panel was made, and that width is kept for the window that has none.
-    pub(super) fn docks(&self, avail: f32, in_sidebar: bool) -> (f32, f32) {
+    /// The sessions have their panel beside the panes whether the tabs are in the sidebar or along the top: the list of the tabs ends with
+    /// its own few of them (`Earlier`), and this is the whole of them, with the filter.
+    pub(super) fn docks(&self, avail: f32) -> (f32, f32) {
         let wanted = |side: Side, open: bool, made, begins| open.then(|| wanted_width(made, begins, avail, side));
         fit_docks(
             avail,
-            wanted(Side::Left, self.files.sessions.open && !in_sidebar, self.files.sessions.width, SESSIONS_WIDTH),
+            wanted(Side::Left, self.files.sessions.open, self.files.sessions.width, SESSIONS_WIDTH),
             wanted(Side::Right, self.files.open, self.files.width, FILES_WIDTH),
         )
     }
 
     /// What the two panels were in the last frame, as text for a scripted run: each as wide as it was drawn, or that it
-    /// is shut, or that it is open and has no room; the sessions, that they are in the sidebar while they were a section of it.
+    /// is shut, or that it is open and has no room.
     pub(super) fn describe_panels(&self) -> String {
         let (sessions, files) = self.files.drawn.get();
         let say = |open: bool, drawn: f32| match (open, drawn > 0.0) {
@@ -195,11 +192,7 @@ impl Workspace {
             (true, false) => "no room".to_string(),
             (true, true) => format!("{drawn:.0} wide"),
         };
-        let sessions = if self.files.sessions.open && self.sidebar.split.get().is_some() {
-            "in the sidebar".to_string()
-        } else {
-            say(self.files.sessions.open, sessions)
-        };
+        let sessions = say(self.files.sessions.open, sessions);
         format!("panels: sessions {sessions} | files {}\n{}", say(self.files.open, files), self.describe_place())
     }
 
@@ -208,14 +201,13 @@ impl Workspace {
         self.files.open || self.files.sessions.open
     }
 
-    /// Whether a panel is open and is drawn, in the window as it is now: the sessions are, as a section of the sidebar, while
-    /// that is on the screen.
+    /// Whether a panel is open and is drawn, in the window as it is now.
     pub(super) fn dock_drawn(&self, side: Side, window: &Window) -> bool {
         let width = f32::from(crate::scale::viewport(window).width);
         let left = self.side_width(width);
-        let (sessions, files) = self.docks(width - left, left > 0.0);
+        let (sessions, files) = self.docks(width - left);
         match side {
-            Side::Left => sessions > 0.0 || (self.files.sessions.open && left > 0.0),
+            Side::Left => sessions > 0.0,
             Side::Right => files > 0.0,
         }
     }
@@ -292,8 +284,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Shows the sessions of the project, or puts them away: as a section under the tabs while the sidebar is drawn, and else as
-    /// a panel at the left of the panes. The panel at the right is not touched.
+    /// Shows the sessions of the project as a panel at the left of the panes, or puts them away. The panel at the right is not touched.
     pub fn toggle_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.files.sessions.open {
             self.files.sessions.open = false;
@@ -301,14 +292,7 @@ impl Workspace {
             self.touch(cx);
             cx.notify();
         } else {
-            // The button brings the section back as it was left: a shut section keeps its fold (what asks for the sessions by
-            // name, the palette, shows them: `card_open` unfolds).
-            let folded = self.files.sessions.folded;
             self.card_open(card::View::Sessions, window, cx);
-            if folded {
-                self.files.sessions.folded = true;
-                cx.notify();
-            }
         }
     }
 
@@ -345,6 +329,8 @@ impl Workspace {
             // The file that is read over the panes is the file as it is now, with the panels shut too.
             self.preview_follow(false, cx);
         }
+        // The list of the tabs ends with the project's earlier sessions, which it reads for itself while the panel that shows them all is shut.
+        self.earlier_follow(cx);
     }
 
     /// The project root whose sessions the left panel shows: for a local pane in a copy, the main project root.
@@ -898,7 +884,7 @@ impl Workspace {
         // The sidebar, when there is one, is what the panel at the left is measured from.
         let left = self.side_width(window_width);
         let avail = window_width - left;
-        let (sessions, files) = self.docks(avail, left > 0.0);
+        let (sessions, files) = self.docks(avail);
         let pointer = crate::scale::design(f32::from(event.position.x));
         match side {
             Side::Left => self.files.sessions.width = Some(dragged_width(pointer - left - INSET, avail, files, Side::Left)),
@@ -1431,15 +1417,18 @@ mod tests {
     }
 
     #[test]
-    fn the_fold_of_the_sessions_section_comes_back_with_the_layout_whether_the_section_is_open_or_shut() {
-        let fold = |sessions: bool, folded: bool| docks_saved(&State { sessions, sessions_folded: folded, ..State::default() }).0.folded;
-        assert!(!fold(true, false));
-        assert!(fold(true, true));
-        // A shut section keeps its fold: it is as it was left when it is brought back.
-        assert!(fold(false, true));
-        // A layout from before the fold was kept has open rows, and the panel at the right has no fold at all.
-        assert!(!docks_saved(&State::default()).0.folded);
-        assert!(!docks_saved(&State { sessions_folded: true, files: true, ..State::default() }).1.folded);
+    fn the_fold_and_the_split_of_the_old_sessions_section_are_read_and_change_neither_panel() {
+        // `sessions_folded` and `sidebar_split` were the Sessions section's under the tabs. The section is gone (the list ends with the group
+        // `Earlier`), so a layout that still says them is read and the panels are what they would be without them.
+        let read = |state: &State| {
+            let (sessions, files) = docks_saved(state);
+            ((sessions.open, sessions.width), (files.open, files.width))
+        };
+        for (sessions, files) in [(false, false), (true, false), (false, true), (true, true)] {
+            let plain = State { sessions, files, sessions_width: Some(300.0), files_width: Some(320.0), ..State::default() };
+            let old = State { sessions_folded: true, sidebar_split: Some(0.4), ..plain.clone() };
+            assert_eq!(read(&old), read(&plain), "sessions {sessions}, files {files}");
+        }
     }
 
     #[test]

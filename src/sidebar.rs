@@ -69,80 +69,35 @@ pub fn top(vertical: bool, drawn: bool, front_listed: bool) -> Top {
     }
 }
 
-/// How tall the head of the Sessions section is: a row of the column's own height (the fold arrow, the word, the project, the
-/// search and the plus).
-pub const SECTION_HEAD: f32 = 36.0;
-/// The least the section is given while it is open and the tabs leave room for it: its head, three rows of its list and the
-/// gap under them.
-pub const SECTION_LEAST: f32 = SECTION_HEAD + 3.0 * 36.0 + 8.0;
-/// The most of the column the tabs take while the section is open, as a share of it.
-pub const TABS_SHARE: f32 = 0.6;
-/// The tabs are cut no lower than three rows of one line for the section's sake (when they want that many).
-pub const TABS_LEAST: f32 = 3.0 * 36.0;
-/// How tall the place is that takes the divider between the list of the tabs and the Sessions section: a hairline in the middle
-/// of it, and a thicker bar while the pointer is on it or has it.
-pub const SPLIT_HIT: f32 = 6.0;
+/// How many sessions the list's last group, `Earlier`, lists when it is open: the newest ones of the project (`build130_tab_list_one_list`,
+/// where the Sessions section that shared the column with the tabs went).
+pub const EARLIER_SESSIONS: usize = 5;
 
-/// What is wanted of the height of the list of the tabs while the Sessions section is under it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Want {
-    /// What its rows take to show all of them: the tabs are held to `TABS_SHARE` of the column for the section's sake.
-    Rows(f32),
-    /// The share of the column that the person gave it by the divider (see `share_at`): that is theirs to give, so it is not held
-    /// to `TABS_SHARE`, only to the least of each part.
-    Share(f32),
+/// A row of the list's last group, `Earlier`, in the order the rows stand: the word that opens and closes the group, the sessions it lists, and
+/// the way to all of them. A key walks these and a press on each does one thing (`workspace::sidebar_earlier`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EarlierRow {
+    /// The word `Earlier`: a press opens the group or closes it.
+    Head,
+    /// The session at this place among the ones listed (the newest first).
+    Session(usize),
+    /// `All sessions`: opens the one search in its Sessions mode.
+    All,
 }
 
-/// How the part of the column between the first row and the foot (`total` points) is shared by the list of the tabs and the
-/// Sessions section under it, as the heights of each. `want` is what the list is asked to be. The two always add up to `total`.
-///
-/// Shut, the tabs have it all; folded, the section is its head. Open, the tabs take what they want (`Want`: all their rows, at
-/// most `TABS_SHARE` of the column, or what the person made them with the divider, which is not held to that), and the section
-/// the rest, which is never under `SECTION_LEAST`: the tabs give up the difference, but are not cut under three rows (or what
-/// they want, when that is less), and the section is cut instead. A column too small for both keeps the section's head: it says
-/// that the section is there and it is what folds it.
-pub fn split(total: f32, want: Want, open: bool, folded: bool) -> (f32, f32) {
-    let total = total.max(0.0);
-    if !open {
-        return (total, 0.0);
+/// The rows of the group `Earlier` when `sessions` of the project's sessions are there to list. A project with none has no group; closed
+/// it is ONE row, the word; open it is the word, the newest `EARLIER_SESSIONS` and `All sessions`, which stands under them even when
+/// fewer than that are listed (it is the way to the rest, and to the Sessions panel's filter).
+pub fn earlier_rows(open: bool, sessions: usize) -> Vec<EarlierRow> {
+    if sessions == 0 {
+        return Vec::new();
     }
-    let head = SECTION_HEAD.min(total);
-    if folded {
-        return (total - head, head);
+    let mut rows = vec![EarlierRow::Head];
+    if open {
+        rows.extend((0..sessions.min(EARLIER_SESSIONS)).map(EarlierRow::Session));
+        rows.push(EarlierRow::All);
     }
-    let (want, mut tabs) = match want {
-        Want::Rows(rows) => {
-            let rows = rows.max(0.0);
-            (rows, rows.min(total * TABS_SHARE))
-        }
-        // A share that is not a number comes out as none of the column, not as itself (`clamp` would hand the NaN on).
-        Want::Share(share) => {
-            let share = if share.is_nan() { 0.0 } else { share.clamp(0.0, 1.0) };
-            let tabs = (share * total).max(TABS_LEAST);
-            (tabs, tabs)
-        }
-    };
-    if total - tabs < SECTION_LEAST {
-        let floor = want.min(TABS_LEAST).min(total);
-        tabs = (total - SECTION_LEAST).max(floor).min(total - head);
-    }
-    (tabs, total - tabs)
-}
-
-/// The share of the column to keep when the divider is dragged to make the list of the tabs `tabs` tall in a column of `column`
-/// points: a share and not a height, so that a window that is made taller or shorter does not break what was chosen. It is held
-/// to what `split` would give, so that the divider is never drawn where the pointer is and the list is somewhere else.
-pub fn share_at(column: f32, tabs: f32) -> f32 {
-    if column.is_nan() || column <= 0.0 {
-        return 0.5;
-    }
-    // A column that cannot hold both parts at their least has no least to hold: all that is left is the share.
-    let (low, high) = if column >= TABS_LEAST + SECTION_LEAST {
-        (TABS_LEAST / column, (column - SECTION_LEAST) / column)
-    } else {
-        (0.0, 1.0)
-    };
-    (tabs / column).max(low).min(high)
+    rows
 }
 
 /// How long an agent has been as it is, as the eye's row says it at the end of its second line: a minute at a time and no finer, so that a row that nothing
@@ -833,199 +788,25 @@ mod tests {
         }
     }
 
-    /// Two heights are the same to a hundredth of a point (three fifths of a column is not exact in f32).
-    fn is(got: (f32, f32), want: (f32, f32)) {
-        assert!((got.0 - want.0).abs() < 0.01 && (got.1 - want.1).abs() < 0.01, "{got:?} is not {want:?}");
-    }
-
-    /// One case of the split: what the column is, what the tabs want, and the two heights that are given.
-    fn shared(total: f32, tabs_want: f32, open: bool, folded: bool) -> (f32, f32) {
-        let (tabs, section) = split(total, Want::Rows(tabs_want), open, folded);
-        assert!((tabs + section - total.max(0.0)).abs() < 0.001, "{total} {tabs_want}: {tabs} + {section} is not the column");
-        (tabs, section)
-    }
-
-    /// One case of the split when the person has put the divider: the column, the share they gave the tabs, and the two heights.
-    fn given(total: f32, share: f32, open: bool, folded: bool) -> (f32, f32) {
-        let (tabs, section) = split(total, Want::Share(share), open, folded);
-        assert!((tabs + section - total.max(0.0)).abs() < 0.001, "{total} {share}: {tabs} + {section} is not the column");
-        (tabs, section)
+    #[test]
+    fn the_group_earlier_is_one_row_closed_and_adds_six_more_when_it_is_open() {
+        // Closed: the word and nothing else, however many sessions there are.
+        assert_eq!(earlier_rows(false, 1), vec![EarlierRow::Head]);
+        assert_eq!(earlier_rows(false, 40), vec![EarlierRow::Head]);
+        // Open with more sessions than it lists: the word, the five newest and `All sessions`, which is six rows more than the word alone.
+        let open = earlier_rows(true, 40);
+        assert_eq!(open.len(), earlier_rows(false, 40).len() + 6);
+        assert_eq!(open[0], EarlierRow::Head);
+        assert_eq!(&open[1..6], &[0, 1, 2, 3, 4].map(EarlierRow::Session));
+        assert_eq!(open[6], EarlierRow::All);
     }
 
     #[test]
-    fn with_the_sessions_shut_the_tabs_have_the_whole_column() {
-        is(shared(710.0, 317.0, false, false), (710.0, 0.0));
-        is(shared(710.0, 2000.0, false, false), (710.0, 0.0));
-        // Whether it was folded is nothing while it is shut.
-        is(shared(710.0, 317.0, false, true), (710.0, 0.0));
-        is(shared(0.0, 317.0, false, false), (0.0, 0.0));
-    }
-
-    #[test]
-    fn a_few_tabs_take_what_they_want_and_the_section_has_the_rest() {
-        // Five tabs of two projects in a window 800 high: 710 between the first row and the foot.
-        is(shared(710.0, 317.0, true, false), (317.0, 393.0));
-        // One tab alone.
-        is(shared(710.0, 52.0, true, false), (52.0, 658.0));
-        // No tab at all (the eye on, nothing going on): the section has it all.
-        is(shared(710.0, 0.0, true, false), (0.0, 710.0));
-    }
-
-    #[test]
-    fn many_tabs_are_held_to_three_fifths_of_the_column() {
-        is(shared(710.0, 2000.0, true, false), (426.0, 284.0));
-        is(shared(500.0, 1000.0, true, false), (300.0, 200.0));
-        // They want exactly their share: the same.
-        is(shared(500.0, 300.0, true, false), (300.0, 200.0));
-        // At the column where the section is just its least by that, nothing is moved.
-        is(shared(380.0, 1000.0, true, false), (228.0, SECTION_LEAST));
-        assert_eq!(SECTION_LEAST, 152.0);
-    }
-
-    #[test]
-    fn a_folded_section_is_its_head_and_the_tabs_have_the_rest() {
-        is(shared(710.0, 317.0, true, true), (674.0, SECTION_HEAD));
-        // However many tabs there are: the head is what the section is, and a list of tabs is not held to its share.
-        is(shared(710.0, 2000.0, true, true), (674.0, SECTION_HEAD));
-        is(shared(710.0, 0.0, true, true), (674.0, SECTION_HEAD));
-    }
-
-    #[test]
-    fn a_short_column_gives_the_section_its_least_out_of_the_tabs_share() {
-        // Three fifths of 360 would leave the section 144, which is under its least: the tabs give up the difference.
-        is(shared(360.0, 1000.0, true, false), (208.0, SECTION_LEAST));
-        // The tabs want less than that, so it has more than its least and nothing is cut.
-        is(shared(360.0, 150.0, true, false), (150.0, 210.0));
-    }
-
-    #[test]
-    fn the_tabs_are_not_cut_under_three_rows_for_the_section_and_the_section_is_cut_instead() {
-        // Its least would leave the tabs 88: they keep three rows (108) and the section is what is left.
-        is(shared(240.0, 355.0, true, false), (TABS_LEAST, 132.0));
-        // The tabs that want less than three rows keep what they want: the cut is the section's.
-        is(shared(200.0, 52.0, true, false), (52.0, 148.0));
-        assert!(shared(200.0, 52.0, true, false).1 < SECTION_LEAST);
-        assert_eq!(TABS_LEAST, 108.0);
-    }
-
-    #[test]
-    fn a_column_too_small_for_both_keeps_the_head_of_the_section_and_gives_the_tabs_the_rest() {
-        // It cannot be three rows of tabs and a head: the head, which says the section is there and folds it, stays.
-        is(shared(100.0, 200.0, true, false), (64.0, SECTION_HEAD));
-        is(shared(144.0, 200.0, true, false), (108.0, SECTION_HEAD));
-        // Less than a head: the section has all of it, as a folded one would.
-        is(shared(20.0, 100.0, true, true), (0.0, 20.0));
-        is(shared(20.0, 100.0, true, false), (0.0, 20.0));
-        // Nothing at all, whatever is asked, and a negative column is none.
-        for (open, folded) in [(false, false), (true, false), (true, true)] {
-            is(shared(0.0, 100.0, open, folded), (0.0, 0.0));
-            assert_eq!(split(-30.0, Want::Rows(100.0), open, folded), (0.0, 0.0));
-            assert_eq!(split(-30.0, Want::Share(0.5), open, folded), (0.0, 0.0));
-        }
-    }
-
-    #[test]
-    fn whatever_the_column_and_the_tabs_the_split_keeps_its_promises() {
-        for total in (0..1600).step_by(13).map(|n| n as f32) {
-            for want in (0..2400).step_by(37).map(|n| n as f32) {
-                let (tabs, section) = shared(total, want, true, false);
-                assert!(tabs >= 0.0 && section >= 0.0, "{total} {want}: {tabs} {section}");
-                // The section always has its head, if the column has room for one.
-                assert!(section >= SECTION_HEAD.min(total) - 0.001, "{total} {want}: the section is {section}");
-                // The tabs are never given more than they want.
-                assert!(tabs <= want + 0.001, "{total} {want}: the tabs have {tabs}");
-                // Where the column has room for both, the section has its least and the tabs three fifths at most, or three rows.
-                if total >= TABS_LEAST + SECTION_LEAST {
-                    assert!(section >= SECTION_LEAST - 0.001, "{total} {want}: the section is {section}");
-                    assert!(tabs <= (total * TABS_SHARE).max(TABS_LEAST) + 0.001, "{total} {want}: the tabs have {tabs}");
-                    // And the tabs are not made to give more than the section's least needs: none is wasted.
-                    if want <= total * TABS_SHARE && total - want >= SECTION_LEAST {
-                        assert_eq!(tabs, want, "{total} {want}");
-                    }
-                }
-                // Folded, it is its head whatever else; shut, it is nothing.
-                let (_, folded) = shared(total, want, true, true);
-                assert_eq!(folded, SECTION_HEAD.min(total), "{total} {want}");
-                assert_eq!(shared(total, want, false, false).1, 0.0, "{total} {want}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_share_the_person_gave_is_not_held_to_three_fifths_but_to_the_least_of_each_part() {
-        // (column, share) -> (the tabs, the section).
-        let table = [
-            (710.0, 0.40, (284.0, 426.0)),
-            // More than three fifths: that is theirs to give, as far as the section keeps its least.
-            (710.0, 0.70, (497.0, 213.0)),
-            (710.0, 0.90, (558.0, SECTION_LEAST)),
-            (710.0, 1.00, (558.0, SECTION_LEAST)),
-            // Less than three rows of tabs: the tabs are given three.
-            (710.0, 0.05, (TABS_LEAST, 602.0)),
-            (710.0, 0.00, (TABS_LEAST, 602.0)),
-            // A share that is no share is the nearest one that is: the whole column, or none of it.
-            (710.0, 7.00, (558.0, SECTION_LEAST)),
-            (710.0, -3.0, (TABS_LEAST, 602.0)),
-            (710.0, f32::NAN, (TABS_LEAST, 602.0)),
-            // A taller or a shorter window keeps the share: it is a share of the column, not a number of points.
-            (1000.0, 0.40, (400.0, 600.0)),
-            (400.0, 0.40, (160.0, 240.0)),
-            // A column that cannot hold both parts at their least keeps the rows of the tabs and cuts the section ...
-            (200.0, 0.50, (TABS_LEAST, 92.0)),
-            // ... and one that cannot hold the rows of the tabs either keeps the head of the section.
-            (100.0, 0.50, (64.0, SECTION_HEAD)),
-        ];
-        for (column, share, want) in table {
-            is(given(column, share, true, false), want);
-        }
-        // Folded, the section is its head, whatever share was given; shut, the tabs have it all.
-        is(given(710.0, 0.40, true, true), (674.0, SECTION_HEAD));
-        is(given(710.0, 0.40, false, false), (710.0, 0.0));
-        // Asked for as rows, three fifths is still the most: the share is the only way past it.
-        is(shared(710.0, 497.0, true, false), (426.0, 284.0));
-    }
-
-    #[test]
-    fn whatever_the_column_and_the_share_the_divider_keeps_both_parts_at_their_least_where_there_is_room() {
-        for total in (0..1600).step_by(11).map(|n| n as f32) {
-            let mut last = 0.0;
-            for share in (0..=100).map(|n| n as f32 / 100.0) {
-                let (tabs, section) = given(total, share, true, false);
-                assert!(tabs >= 0.0 && section >= SECTION_HEAD.min(total) - 0.001, "{total} {share}: {tabs} {section}");
-                if total >= TABS_LEAST + SECTION_LEAST {
-                    assert!(tabs >= TABS_LEAST - 0.001 && section >= SECTION_LEAST - 0.001, "{total} {share}: {tabs} {section}");
-                }
-                // A larger share is never a smaller list.
-                assert!(tabs >= last - 0.001, "{total} {share}: {tabs} is under {last}");
-                last = tabs;
-            }
-        }
-    }
-
-    #[test]
-    fn the_divider_hands_on_a_share_that_gives_back_the_height_it_was_dragged_to() {
-        let near = |got: f32, want: f32| assert!((got - want).abs() < 0.0005, "{got} is not {want}");
-        near(share_at(710.0, 284.0), 0.40);
-        // Dragged above the least the tabs have, or past the least the section has: the share that is the nearest.
-        near(share_at(710.0, 0.0), TABS_LEAST / 710.0);
-        near(share_at(710.0, -50.0), TABS_LEAST / 710.0);
-        near(share_at(710.0, 5000.0), (710.0 - SECTION_LEAST) / 710.0);
-        // A column too small for both has no least to hold: the plain share of what there is.
-        near(share_at(200.0, 100.0), 0.5);
-        near(share_at(200.0, 900.0), 1.0);
-        // No column, no share to speak of, and never one that is not a number.
-        for column in [0.0, -10.0, f32::NAN] {
-            assert!(share_at(column, 40.0).is_finite(), "{column}");
-        }
-        assert!(share_at(710.0, f32::NAN).is_finite());
-        // What is dragged to is what the list is, as far as the least of each part lets it be, at any column.
-        for column in [300.0, 710.0, 1200.0_f32] {
-            for tabs in [120.0, 200.0, 284.0, 400.0_f32] {
-                let share = share_at(column, tabs);
-                let (got, _) = given(column, share, true, false);
-                let held = tabs.clamp(TABS_LEAST, column - SECTION_LEAST);
-                assert!((got - held).abs() < 0.01, "{column}: dragged to {tabs}, the list is {got} and not {held}");
-            }
+    fn a_project_with_few_sessions_lists_them_all_and_one_with_none_has_no_group() {
+        assert_eq!(earlier_rows(true, 2), vec![EarlierRow::Head, EarlierRow::Session(0), EarlierRow::Session(1), EarlierRow::All]);
+        assert_eq!(earlier_rows(true, EARLIER_SESSIONS).len(), 2 + EARLIER_SESSIONS);
+        for open in [false, true] {
+            assert!(earlier_rows(open, 0).is_empty(), "no session, no group (open {open})");
         }
     }
 
