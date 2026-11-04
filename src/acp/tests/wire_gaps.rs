@@ -7,7 +7,9 @@
 //! is taken back when the agent withdraws its request, or when the time that the adapter gave it has passed):
 //! `a_request_that_the_agent_withdraws_is_not_taken_back_yet` and
 //! `a_card_that_the_adapter_would_answer_for_itself_is_not_taken_back_at_its_time_yet`. When b743 lands, those two are the tests to turn to the new
-//! fact, and each says so over its line.
+//! fact, and each says so over its line. The first part of b743 LANDED with fix184 t6 (the agent's withdrawal): the first of the two is now
+//! `a_request_that_the_agent_withdraws_is_taken_back_and_an_answer_to_it_is_no_longer_sent` (with the one that says the cancelled answer, `a_withdrawn_request_is_answered_once_as_cancelled_...`),
+//! and so is the pin of a refusal to sign in (b740, fix184 t2, the words now name the agent). The second, the time that the adapter gave, is still the gap.
 
 use super::*;
 
@@ -146,12 +148,17 @@ const AUTHENTICATION_REQUIRED: &str = "Authentication required";
 #[test]
 fn a_refusal_to_sign_in_at_the_prompt_ends_the_turn_as_failed_and_is_not_sent_again() {
     // The adapter of Claude Code answers a turn this way when its login is gone; an adapter that has no card is the same wire.
-    for command in [&["/opt/fake/agent"][..], &["npx", "-y", "@agentclientprotocol/claude-agent-acp"][..]] {
+    let agents: [(&[&str], &str); 2] =
+        [(&["/opt/fake/agent"][..], "Fake Agent 1.2"), (&["npx", "-y", "@agentclientprotocol/claude-agent-acp"][..], "Claude Code")];
+    for (command, name) in agents {
         let mut talk = thread(command);
         say(&mut talk, "go on");
         talk.heard();
         let told = fail(&mut talk, -32000, AUTHENTICATION_REQUIRED);
-        assert_eq!(dones(&told), [(chat::How::Failed, format!("it failed: {AUTHENTICATION_REQUIRED}"))], "{command:?}: {told:?}");
+        // Turned to the new fact by fix184 t2 (b740): a login that ran out is told as `<the agent> is not signed in`, then the agent's own words; this said
+        // `it failed: ...`, the bare sentence that the gap was. The name is the card's where the command is a known agent's (the adapter of Claude
+        // Code is `Claude Code`) and else the one the agent gave in `initialize` (the stand-in's `Fake Agent 1.2`).
+        assert_eq!(dones(&told), [(chat::How::Failed, format!("{name} is not signed in: {AUTHENTICATION_REQUIRED}"))], "{command:?}: {told:?}");
         assert_eq!(tries(&told), 0, "{command:?}: a sign-in is not the service's slip, and waiting does not mend it");
         talk.later(Duration::from_secs(60));
         talk.ev(Ev::Tick);
@@ -213,29 +220,33 @@ fn card_open() -> (Talk, u64) {
 }
 
 #[test]
-fn a_withdrawn_request_is_a_notification_that_nothing_answers_and_nothing_says() {
+fn a_withdrawn_request_is_answered_once_as_cancelled_and_its_notification_is_not_answered() {
+    // Turned to the new fact by fix184 t6 (b743). This test said that nothing goes back, because `$/cancel_request` is a notification and has no id. The
+    // notification is still not answered, but the REQUEST that it names is: ACP says a receiver answers a request that was cancelled, with the code
+    // -32800, once, with the request's own id (`src/acp/engine/withdrawn.rs`); an agent that is not answered waits for good.
     let (mut talk, _) = card_open();
     let sent = talk.sent.len();
     talk.hears(withdraw(77));
     let told = talk.heard();
-    assert_eq!(talk.sent.len(), sent, "a notification has no id: no refusal, no answer, nothing goes back: {:?}", &talk.sent[sent..]);
+    assert_eq!(talk.sent.len(), sent + 1, "one answer, to the request and not to the notification: {:?}", &talk.sent[sent..]);
+    let reply = talk.sent.last().unwrap();
+    assert_eq!((&reply["id"], reply["error"]["code"].as_i64()), (&json!(77), Some(-32800)), "{reply}");
+    assert!(reply.get("result").is_none(), "it is the cancelled answer and not a choice: {reply}");
     assert!(notes(&told).is_empty(), "{told:?}");
     assert!(dones(&told).is_empty(), "the turn goes on: {told:?}");
 }
 
 #[test]
-fn a_request_that_the_agent_withdraws_is_not_taken_back_yet() {
-    // The gap of b743: the adapter's SDK names the request it no longer wants, and the card stays on the screen. It is still answered, with the
-    // request's own id, which the agent drops. When the card is taken back, this test is the one to turn to the new fact: the card is gone, and the
-    // answer below is no longer sent.
+fn a_request_that_the_agent_withdraws_is_taken_back_and_an_answer_to_it_is_no_longer_sent() {
+    // Turned to the new fact by fix184 t6 (b743), as the comment of this test said it would be: when the adapter's SDK names the request it no longer
+    // wants, the card is gone, and nothing is sent to an agent that has gone on (the cancelled answer was sent when the request was withdrawn).
     let (mut talk, ask) = card_open();
     talk.hears(withdraw(77));
     talk.heard();
-    assert!(!talk.asks_is_empty());
+    assert!(talk.asks_is_empty());
+    let sent = talk.sent.len();
     talk.says(chat::Input::Answer { ask, choice: Some(2) });
-    let answer = talk.sent.last().unwrap();
-    assert_eq!(answer["id"], 77);
-    assert_eq!(answer["result"]["outcome"], json!({"outcome": "selected", "optionId": "no"}));
+    assert_eq!(talk.sent.len(), sent, "the card is gone, so nothing goes to the agent: {:?}", &talk.sent[sent..]);
 }
 
 #[test]
