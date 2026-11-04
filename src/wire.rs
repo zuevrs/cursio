@@ -200,6 +200,24 @@ pub fn without_turning(text: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// A character that shows nothing and is not a control character: the zero-width space, non-joiner and joiner, the two marks that say which way a
+/// line runs when one is the first strong character on it (U+200E and U+200F: `is_turning` does not hold them, they turn no stretch of a line)
+/// and the byte order mark. An agent's words may carry them (an error that began with U+200F set the whole footer of a failed turn to run from the
+/// right, b781), and `tidy` keeps them in because they are not control characters. `without_unseen` takes them out where the words are an agent's
+/// error (`error_line`).
+pub fn is_unseen(c: char) -> bool {
+    matches!(c, '\u{200b}'..='\u{200f}' | '\u{feff}')
+}
+
+/// `text` without the characters that show nothing (`is_unseen`). What has none of them is the same text, not a copy of it.
+pub fn without_unseen(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.chars().any(is_unseen) {
+        std::borrow::Cow::Owned(text.chars().filter(|c| !is_unseen(*c)).collect())
+    } else {
+        std::borrow::Cow::Borrowed(text)
+    }
+}
+
 /// Text as it is kept: one line, without control characters or characters that turn it round, short.
 pub fn tidy(text: &str, most: usize) -> Option<String> {
     let flat: String = text
@@ -268,11 +286,14 @@ pub fn tidy_answer(text: &str) -> Option<String> {
     tidy(&words, MAX_MESSAGE)
 }
 
-/// The message of a status as it is kept, by what the status says: an agent that is done leaves the words of its answer (`tidy_answer`), and
-/// whatever else it says (a question, a failure, a step) is kept as it was said, in one line (`tidy_message`).
+/// The message of a status as it is kept, by what the status says: an agent that is done leaves the words of its answer (`tidy_answer`), a
+/// failure is the agent's error as one plain line (the marks that show nothing are gone, `without_unseen`, as `error_line::plain` has it where
+/// the engine takes the failure in: a hook of an agent in a terminal says its error here), and whatever else it says (a question, a step) is kept
+/// as it was said, in one line (`tidy_message`).
 pub fn tidy_said(state: Option<AgentState>, text: &str) -> Option<String> {
     match state {
         Some(AgentState::Done) => tidy_answer(text),
+        Some(AgentState::Error) => tidy_message(&without_unseen(text)),
         _ => tidy_message(text),
     }
 }

@@ -747,3 +747,4 @@ mod omp_rpc_ui_unread;
 mod omp_rpc_ui_fallback;
 mod omp_rpc_ui_side;
 mod doors;
+mod failure_line;
