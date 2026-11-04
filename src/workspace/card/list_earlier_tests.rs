@@ -311,3 +311,18 @@ fn the_panel_at_the_left_stands_beside_the_column_and_lists_all_the_sessions(cx:
     let (column_box, panel_row) = (at["side-earlier-head"], at["session-earlier-0"]);
     assert!(panel_row[0] >= column_box[0] + column_box[2] - 0.5, "the panel stands to the right of the column: {column_box:?} {panel_row:?}");
 }
+
+/// The age that a session of the group says is read on the clock that the Sessions panel's rows read (`sessions::wall_now`), which a scripted run freezes, and
+/// not on the real one: with the real clock the picture of a session pointed at (`golden_tabs_vertical_earlier_pointed`) said `2w` on the day it was drawn and
+/// another age a week later, and the golden check failed on a picture that nobody had changed. A session three hours before the frozen noon says `3h`.
+#[gpui_kit::test]
+fn the_age_of_a_session_is_read_on_the_clock_of_the_sessions_panel(cx: &mut TestAppContext) {
+    let noon = sessions::test_noon();
+    let _wall = sessions::pin_wall_in_test(noon);
+    let mut one = session("clock-0", "Session clock", 0);
+    one.at = noon - Duration::from_secs(3 * 3600);
+    let (_guard, handle, view) = column(cx, 240.0, true, vec![one]);
+    settle(cx, handle);
+    let text = described(cx, &view);
+    assert!(text.contains("| Session clock | 3h\n"), "{text}");
+}
