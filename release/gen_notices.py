@@ -5,7 +5,8 @@ For every Rust crate that the Mac app is built from, it writes the name, the ver
 package lives and the text of the licence files that the package itself carries (LICENSE*, COPYING*, NOTICE*), read from cargo's
 own source folder. It runs after `cargo build --locked` has fetched the crates, and asks for the network only for a crate that the
 build did not need (one for another system), when it is online. Then it adds the notice of the logos that are drawn in the app
-(`assets/logos`), which are not crates.
+(`assets/logos`) and the notice of the font that is in it (`assets/fonts`, with the full text of the licences that the icon sets of the
+font bring besides MIT, read from NOTICES.md), which are not crates.
 
     python3 release/gen_notices.py [--target aarch64-apple-darwin] [--out target/THIRD-PARTY-LICENSES.txt]
 
@@ -109,8 +110,43 @@ def logos(root):
     return [RULE, "The logos of other programs that the app draws (assets/logos), under the licences named here", ""] + lines
 
 
+# The section of NOTICES.md that holds, whole, the licence texts that the icon sets of the font bring besides the MIT licence of the Nerd Fonts
+# project (src/docs_tests/licence_tests.rs pins each text there by its length and a checksum). The app and the release carry only this file and
+# not NOTICES.md, so the same lines are read from there and put in below: one text, kept in one place, that the repository and the app cannot
+# disagree about.
+ICON_SET_LICENCES = "## The licence texts of the icon sets in the font"
+
+
+def icon_set_licences(root):
+    """The licence texts of the icon sets of the font, as lines, read from the section of NOTICES.md that holds them; none when the file or
+    the section is not there.
+
+    Each text is the block in a ```text fence under a `### NAME` heading of that section. It is given as `--- NAME` and then its lines as they
+    are: a licence is copied, never reworded, and the fence of the page is not part of it."""
+    notices = root / "NOTICES.md"
+    if not notices.is_file():
+        return []
+    page = notices.read_text(errors="replace").splitlines()
+    if ICON_SET_LICENCES not in page:
+        return []
+    start = page.index(ICON_SET_LICENCES) + 1
+    end = next((i for i in range(start, len(page)) if page[i].startswith("## ")), len(page))
+    out = []
+    for at in range(start, end):
+        if not page[at].startswith("### "):
+            continue
+        # This text ends where the next heading of its level, or the end of the section, begins.
+        stop = next((i for i in range(at + 1, end) if page[i].startswith("### ")), end)
+        opens = next((i for i in range(at + 1, stop) if page[i] == "```text"), None)
+        closes = next((i for i in range(opens + 1, stop) if page[i] == "```"), None) if opens is not None else None
+        if closes is not None:
+            out += [f"--- {page[at][4:].strip()}", *page[opens + 1:closes], ""]
+    return out
+
+
 def fonts(root):
-    """The notice and the licence of the font that is in the app (assets/fonts), as lines; none when the folder is not there."""
+    """The notice and the licence of the font that is in the app (assets/fonts), and the texts of the licences that its icon sets bring, as
+    lines; none when the folder is not there."""
     folder = root / "assets" / "fonts"
     lines = []
     for name in ("NOTICE", "LICENSE"):
@@ -119,7 +155,11 @@ def fonts(root):
             lines += [f"--- assets/fonts/{name}", f.read_text(errors="replace").strip(), ""]
     if not lines:
         return []
-    return [RULE, "The font that the app carries (assets/fonts: symbols only), under the licence named here", ""] + lines
+    texts = icon_set_licences(root)
+    if texts:
+        lines += ["The glyphs of the font come from icon sets of other people. The licences they bring besides MIT ask that their text goes",
+                  "with the font, so each one is given here in full (the same text as the end of NOTICES.md):", ""] + texts
+    return [RULE, "The font that the app carries (assets/fonts: symbols only), under the licences named here", ""] + lines
 
 
 def main():
@@ -144,7 +184,7 @@ def main():
     pk = {p["id"]: p for p in meta["packages"]}
     crates = sorted((pk[i] for i in keep if pk[i]["name"] != "cursio"), key=lambda p: (p["name"], p["version"]))
 
-    head = [f"Software of other people in Cursio: {len(crates)} Rust crates (for {a.target}), and the logos at the end, each under the",
+    head = [f"Software of other people in Cursio: {len(crates)} Rust crates (for {a.target}), and the logos and the font at the end, each under the",
             "licence named here. Cursio itself is under MIT or Apache-2.0, at your option (NOTICES.md).", "", "The crates:"]
     head += [f"  {p['name']} {p['version']}  --  {p.get('license') or 'see its file'}" for p in crates]
     out, without, given = [], [], []

@@ -199,6 +199,50 @@ class Notices(unittest.TestCase):
             self.assertLess(text.index("THE NOTICE OF THE FONT"), text.index("THE MIT TEXT"))
             self.assertEqual(lines[0], gen.RULE)
 
+    def test_the_texts_of_the_icon_set_licences_are_read_from_notices_md_whole(self):
+        page = "\n".join([
+            "# Notices", "", "## Names", "", "A section before.", "```text", "NOT A LICENCE BEFORE", "```", "",
+            "## The licence texts of the icon sets in the font", "", "A paragraph that is no licence.", "",
+            "### First Licence, Version 1", "", "```text", "FIRST LINE", "", "  an indented line", "```", "",
+            "### A heading with no text", "", "words only", "",
+            "### Second Licence", "", "```text", "SECOND LINE", "```", "",
+            "## A section after", "", "```text", "NOT A LICENCE AFTER", "```", ""])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertEqual(gen.icon_set_licences(root), [], "no NOTICES.md, no texts")
+            (root / "NOTICES.md").write_text("# Notices\n\n## Names\n\nwords\n")
+            self.assertEqual(gen.icon_set_licences(root), [], "no section, no texts")
+            (root / "NOTICES.md").write_text(page + "\n")
+            self.assertEqual(
+                gen.icon_set_licences(root),
+                ["--- First Licence, Version 1", "FIRST LINE", "", "  an indented line", "", "--- Second Licence", "SECOND LINE", ""])
+            self.assertEqual(gen.fonts(root), [], "texts alone are no font: with no folder of the font there is no section")
+            (root / "assets" / "fonts").mkdir(parents=True)
+            (root / "assets" / "fonts" / "NOTICE").write_text("THE NOTICE OF THE FONT\n")
+            text = "\n".join(gen.fonts(root))
+        self.assertLess(text.index("THE NOTICE OF THE FONT"), text.index("--- First Licence, Version 1"))
+        self.assertLess(text.index("--- First Licence, Version 1"), text.index("--- Second Licence"))
+        for gone in ("NOT A LICENCE", "A paragraph that is no licence", "A heading with no text", "```"):
+            self.assertNotIn(gone, text)
+
+    def test_the_real_notices_md_gives_the_three_licence_texts_the_font_asks_for(self):
+        text = "\n".join(gen.icon_set_licences(gen.ROOT))
+        for heading, first, last in [
+            ("SIL Open Font License, Version 1.1", "SIL OPEN FONT LICENSE Version 1.1", "OTHER DEALINGS IN THE FONT SOFTWARE."),
+            ("Apache License, Version 2.0", "Apache License", "limitations under the License."),
+            ("Creative Commons Attribution 4.0 International", "Attribution 4.0 International",
+             "Creative Commons may be contacted at creativecommons.org."),
+        ]:
+            with self.subTest(heading):
+                self.assertIn(f"--- {heading}\n", text)
+                body = text.split(f"--- {heading}\n", 1)[1]
+                self.assertIn(first, body)
+                self.assertIn(last, body)
+        # The font's own notice names these three besides MIT; a licence it names that is not here would travel without its text.
+        notice = (gen.ROOT / "assets" / "fonts" / "NOTICE").read_text()
+        for said in ("SIL Open Font License 1.1", "Apache License 2.0", "Creative Commons Attribution 4.0"):
+            self.assertIn(said, notice)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
