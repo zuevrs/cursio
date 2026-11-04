@@ -11,8 +11,8 @@ use std::sync::mpsc::{self, Receiver};
 
 /// A Thread whose agent was told that this program runs its commands, in a folder that is there, and the way for the engine to be woken when a
 /// command ends (as the program's loop does).
-struct Run {
-    talk: Talk,
+pub(super) struct Run {
+    pub(super) talk: Talk,
     wake: Receiver<Ev>,
     folder: Scratch,
     next: u64,
@@ -32,7 +32,7 @@ fn within(what: &str, mut ready: impl FnMut() -> bool) {
 }
 
 impl Run {
-    fn new() -> Run {
+    pub(super) fn new() -> Run {
         let folder = Scratch::new("client-terminal");
         folder.create();
         let (tx, wake) = mpsc::channel();
@@ -71,13 +71,13 @@ impl Run {
         }
     }
 
-    fn call(&mut self, method: &str, params: Value) -> Value {
+    pub(super) fn call(&mut self, method: &str, params: Value) -> Value {
         let id = self.ask(method, params);
         self.waits_for(id)
     }
 
     /// A terminal that runs `command`, by the id the engine gave it.
-    fn make(&mut self, command: &str, args: &[&str]) -> String {
+    pub(super) fn make(&mut self, command: &str, args: &[&str]) -> String {
         let answer = self.call("terminal/create", json!({"command": command, "args": args}));
         answer["result"]["terminalId"].as_str().unwrap_or_else(|| panic!("no terminal was made: {answer}")).to_string()
     }

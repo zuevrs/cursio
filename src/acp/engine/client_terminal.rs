@@ -8,7 +8,9 @@
 //! together, in the order that they come) is kept as the TAIL of at most `outputByteLimit` bytes, cut at a character boundary, and `truncated` says
 //! that some of the front was let go of. The agent's `wait_for_exit` is held until the command ends, and is answered by the engine's own event
 //! (`Ev::TerminalExited`) or, where there is no channel for it, by the next tick. A command ends with the Thread: when the program ends by itself
-//! (`Terminals::drop`), when it ends by a signal (`end_all_from_signal`, called by the handler of `cli`), and when the agent is gone (`gone`).
+//! (`Terminals::drop`), when it ends by a signal (`end_all_from_signal`, called by the handler of `cli`), when the agent is gone (`gone`), and when
+//! this program is killed outright (b798, `fix195`: nothing of it runs after SIGKILL, so each command is held to it by a holder of its own that ends the
+//! group when the pipe it reads is closed, `os_process::guard_group`).
 //!
 //! WHAT IT REFUSES. A terminal that is not there (never made, or released) is a JSON-RPC error of bad parameters, at once and never a wait; a
 //! `wait_for_exit` that is held when its terminal is released is answered by that error too. At most `MOST_TERMINALS` stand at once.
@@ -16,8 +18,9 @@
 //! WHAT IT DOES NOT. It asks nobody: the agent asks for its permissions by `session/request_permission` as it did, and a client that runs the command
 //! is outside the agent's own sandbox, which is why a card does not say true yet. It draws nothing: a tool call whose content is
 //! `{"type":"terminal","terminalId":...}` is a row with its title and its state and no lines (`transcript::details_of` has no arm for it), which the
-//! report of the spike says and the test `a_tool_call_that_shows_a_terminal_is_a_row_and_nothing_breaks` pins. A command that is left running by a
-//! program that is killed outright (SIGKILL) is not ended: nothing can run after that.
+//! report of the spike says and the test `a_tool_call_that_shows_a_terminal_is_a_row_and_nothing_breaks` pins. What a command leaves running in its
+//! group after its own program has ended (a server that it began in the background) is not held to this program any more: the holder stands down
+//! with the leader, as the group was left before.
 
 use super::*;
 use crate::os_process::{self, Pid};
@@ -152,8 +155,16 @@ fn read_pipe(mut pipe: impl Read, shared: Arc<Mutex<Shared>>, limit: usize) {
 }
 
 /// Waits for the command to end, and says so: what it printed last is waited for a moment (not for a program that it left holding the pipe), then the
-/// way it ended is kept, its place in the table of groups is let go of, and the engine is woken.
-fn watch(mut child: Child, shared: Arc<Mutex<Shared>>, slot: Option<usize>, wake: Option<std::sync::mpsc::Sender<Ev>>) {
+/// way it ended is kept, its place in the table of groups is let go of, the holder of its group stands down (the leader is over: what it left running
+/// is as it was left) and the engine is woken. The holder is let go of BEFORE the end is told, so that a group that has nobody left in it is gone once
+/// the agent has been told that the command is over.
+fn watch(
+    mut child: Child,
+    shared: Arc<Mutex<Shared>>,
+    slot: Option<usize>,
+    wake: Option<std::sync::mpsc::Sender<Ev>>,
+    guard: Option<os_process::GroupGuard>,
+) {
     let status = child.wait();
     let until = Instant::now() + LAST_WORDS;
     while Instant::now() < until && held(&shared).readers > 0 {
@@ -165,6 +176,9 @@ fn watch(mut child: Child, shared: Arc<Mutex<Shared>>, slot: Option<usize>, wake
     };
     if let Some(slot) = slot {
         GROUPS[slot].store(0, Ordering::Release);
+    }
+    if let Some(guard) = guard {
+        guard.stand_down();
     }
     held(&shared).exit = Some(exit);
     if let Some(wake) = wake {
@@ -319,8 +333,11 @@ impl Engine {
                 None => held(&shared).readers -= 1,
             }
         }
+        // Held to this program: a command that this program is killed under (SIGKILL, which nothing of it answers) is ended by its holder and not left
+        // running. A group that cannot be held (nobody is left in it already, or the holder did not start) is left as it was before.
+        let guard = os_process::guard_group(group).ok();
         let (shared_for_watch, wake) = (shared.clone(), self.events.clone());
-        let _ = std::thread::Builder::new().name("terminal-wait".into()).spawn(move || watch(child, shared_for_watch, slot, wake));
+        let _ = std::thread::Builder::new().name("terminal-wait".into()).spawn(move || watch(child, shared_for_watch, slot, wake, guard));
         self.terminals.items.insert(id.clone(), Terminal { shared, group, limit });
         Ok(json!({"terminalId": id}))
     }

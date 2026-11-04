@@ -66,6 +66,9 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/mcp.rs", 1, "own+named", "`Spawner::run` runs this program (`Spawner::here` is `current_exe`), or the command of a tool server entry whose arguments say `mcp` (`Spawner::of`, from omp's list, as a way that `agents::way_to` found)"),
     ("src/mcp_setup.rs", 1, "find", "`run` runs an agent's program that `agents::find` found, to add Cursio's tool server to it or take it off"),
     ("src/omp_config.rs", 1, "named+find", "`resolve_program` takes the program of the handle, else what the person's `BIN_ENV` names, else `agents::find(\"omp\", ..)`"),
+    // b798 (a new row, the table is mended to the new fact): the command of the client terminal is held to the engine that began it. One `/bin/sh` that joined the
+    // command's group reads a pipe and ends the group when the pipe closes, which is what a kill of the engine does to it; nothing of the agent is on its line.
+    ("src/os_process.rs", 1, "root", "`guard_group` runs the system's `/bin/sh` at its way from the root, with a line of Cursio's own and no word of the agent's: it ends the group of a client terminal's command when the engine that began it is gone"),
     ("src/outside.rs", 1, "find", "`proc_by_ps` runs `agents::on_path(\"ps\")` to say what a process is"),
     ("src/plugin_build.rs", 1, "named", "`build_plugin_dir` runs the build line of a plugin's own manifest (`cargo build --release` where it names none), in the plugin's folder"),
     ("src/plugin_host.rs", 1, "named", "`apply_effects` runs the program that a plugin asked the host to run, in the plugin's folder and with a scrubbed environment"),
