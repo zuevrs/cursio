@@ -41,6 +41,14 @@ macro_rules! behind_a_computer_row {
 /// The same words, for the open row that a search for one of them is taken to.
 pub(super) const BEHIND_A_COMPUTER_ROW: &str = behind_a_computer_row!();
 
+/// The line under the page of the computers (`build134_rex_small_words`, row 20 of Rex's 40 small things): where its data lives, and when Cursio
+/// connects to a computer. The list is the `[[machine]]` entries of the settings file (`Pick::AddMachine` writes one). A connection is made when a tab
+/// of the computer is opened, when `Check` or `Try again` is pressed (`SettingsView::try_machine`) and for a computer that has `Watch` on, whose
+/// agents are on the rail even when no tab of it is open (`config.toml`: `watch = true`). The three are said as what happens and not as the only
+/// ways, since the window also asks a computer right after it is added or updated.
+pub(super) const COMPUTERS_FOOTER: &str =
+    "The list is kept in the settings file. Cursio connects to a computer when you open a tab on it, press Check or Try again, or turn on Watch for it";
+
 /// The words that find the page of the computers (its list and the form that adds one): its own, and what is behind a row.
 pub(super) const COMPUTERS_WORDS: &str =
     concat!("computers machines ssh remote server host install connect add mac mini cpu memory disk load meters ", behind_a_computer_row!());
