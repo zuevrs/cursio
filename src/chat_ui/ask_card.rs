@@ -1037,6 +1037,21 @@ fn code_lines(lines: &[Detail]) -> usize {
     lines.iter().filter(|line| !matches!(line, Detail::File(_))).count()
 }
 
+/// The files that the block of a permission names, said from the Thread's folder (b818, fix193 t2): the first line of the block of a permission to
+/// change a file is the file, and it said the agent's WHOLE path, the very words that the title of the card says above it (`Edit
+/// `/private/tmp/.../src/lib.rs`?`). From the folder it is `src/lib.rs`, as the rows of the Thread say it, so the block keeps the place of the file
+/// where the title is cut in a narrow card, and no path is said twice in full. The title keeps the agent's words, as it always did. Only a line
+/// that IS a file is changed: a line of the change that happens to hold the path is the code's own and stays whole, and a path that is under none of
+/// the texts that name the folder (another folder, a folder that shares its first letters) is left as the agent said it.
+pub(super) fn files_from_folder(code: &mut [Detail], forms: &chat::folder_forms::Forms) {
+    for line in code {
+        if let Detail::File(path) = line {
+            let under = forms.under(path).to_string();
+            *path = under;
+        }
+    }
+}
+
 /// What a row of the list is drawn from. Every row is of one family, whatever it holds: the same height at rest, radius, padding, letter
 /// and tones, so that the row for words is told from the others by what is in it and not by how it is drawn.
 struct Frame {

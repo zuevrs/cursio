@@ -165,6 +165,40 @@ pub(super) fn skip_words(skip: usize) -> String {
     format!("+{} lines", crate::diff::thousands(skip))
 }
 
+/// How many letters the head of a hunk has room for in all, the file and the words after it (` · Hunk 3`): the line between its picture and its
+/// counts is about 380 points in a pane of 700, and a letter of the font of code is 7.8, so about 48. A pane that is narrower cuts the line at its
+/// end, as the head always did (`truncate`); this is where a file that is longer than the room is cut at its FRONT (`head_file`, fix193 t2, b818).
+const HEAD_ROOM: usize = 48;
+/// The fewest letters that the file of a head is given, whatever stands after it: the name of the file has to be there.
+const HEAD_FILE_LEAST: usize = 20;
+
+/// The file as the head of a hunk says it (b818): from the Thread's folder where it lies under it, `src/main.rs`, as the row above the diff says
+/// it (`path_link`), and whole where it does not; and, where that is longer than `room` letters, its END with an ellipsis before it, for the name
+/// of a file is what a person looks for. The head said the agent's whole path and was cut at its end (`/private/tmp/cursio-shot-fixed/allowed_edit_row/h…`),
+/// which lost exactly the name. A cut never tears a letter from its accents (`graphemes::tail`); a path of one long name loses the front of the name.
+pub(super) fn head_file(forms: &chat::folder_forms::Forms, path: &str, room: usize) -> String {
+    let said = forms.under(path);
+    if said.chars().count() <= room {
+        return said.to_string();
+    }
+    format!("\u{2026}{}", crate::graphemes::tail(said, room.saturating_sub(1)))
+}
+
+/// The words of the head of one hunk of a diff: its file (`head_file`, given what room the words after it leave), then `Hunk 2`, or how many lines
+/// of the file lie before the hunk where the diff left some out; a hunk of no known file says only those words. `hunk` counts from 0.
+pub(super) fn head_words(forms: &chat::folder_forms::Forms, path: Option<&str>, skipped_before: Option<usize>, hunk: usize) -> String {
+    let after = skipped_before.map_or_else(|| format!("Hunk {}", hunk + 1), skip_words);
+    match (path, skipped_before) {
+        (Some(path), _) => {
+            // The words after the file and the dot between them come off the room; the file keeps at least `HEAD_FILE_LEAST` whatever they are.
+            let room = HEAD_ROOM.saturating_sub(after.chars().count() + 3).max(HEAD_FILE_LEAST);
+            format!("{} \u{b7} {after}", head_file(forms, path, room))
+        }
+        (None, Some(_)) => format!("Hunk {} \u{b7} {after}", hunk + 1),
+        (None, None) => after,
+    }
+}
+
 /// What the row of a helper that works under the agent says it has done so far: `3 tools · 12,345 tokens`.
 pub(super) fn metrics_words(tools: u64, tokens: u64) -> String {
     format!("{} tools \u{b7} {} tokens", crate::diff::thousands(tools as usize), crate::diff::thousands(tokens as usize))
@@ -687,12 +721,10 @@ fn hunk_cards(
             let (accept_view, reject_view) = (look.view.clone(), look.view.clone());
             let (accept_id, reject_id) = (id_prefix.clone(), id_prefix.clone());
             let (accept_probe, reject_probe) = (id_prefix.clone(), id_prefix.clone());
-            let head_label = match (&hunk.path, hunk.skipped_before) {
-                (Some(path), Some(skip)) => format!("{path} \u{b7} {}", skip_words(skip)),
-                (Some(path), None) => format!("{path} \u{b7} Hunk {}", h + 1),
-                (None, Some(skip)) => format!("Hunk {} \u{b7} {}", h + 1, skip_words(skip)),
-                (None, None) => format!("Hunk {}", h + 1),
-            };
+            // The file is said as the row above the diff says it, from the Thread's folder, and from its end where it is long (b818): the head
+            // said the agent's whole path and cut it at its end.
+            let head_label = head_words(&look.folder, hunk.path.as_deref(), hunk.skipped_before, h);
+            let head_probe = id_prefix.clone();
             // What came of a hunk is a word with a little of its colour in the well (solid, no tint laid over it).
             let (well, bar_fill) = (well_ground(theme), mix(well_ground(theme), theme.text, 0.04));
             let status_badge = match state {
@@ -755,7 +787,10 @@ fn hunk_cards(
                 .text_size(px(THREAD_META))
                 .text_color(dim)
                 .child(glyph(assets::FILE_CODE, 12.0, dim))
-                .child(div().flex_1().min_w_0().truncate().font_family(mono.clone()).child(SharedString::from(head_label)))
+                .child(named(
+                    div().flex_1().min_w_0().truncate().font_family(mono.clone()).child(SharedString::from(head_label)),
+                    move || format!("chat-hunk-head-{head_probe}-{h}"),
+                ))
                 .child(counts_chip((hunk.added, hunk.removed), theme, &mono))
                 .when_some(status_badge, |this, (words, fg, bg)| {
                     this.child(

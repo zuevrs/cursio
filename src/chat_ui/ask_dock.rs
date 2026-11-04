@@ -320,6 +320,8 @@ impl ChatView {
             .flatten()
             .map(|(key, _)| Always { scope: format!("Allow this and every later {} for this session, without asking", govern::words_of_key(&key)), offer: None });
         let mut spec = ask_card::spec_of(ask, &kind, child.then(|| "Subagent".to_string()), always);
+        // The file that the block names is said from the Thread's folder, as its rows say it; the title keeps the agent's words (b818).
+        ask_card::files_from_folder(&mut spec.code, &self.folder_forms);
         // A plan that the agent said just before it asked is in the Thread as an answer already: the card does not set it a second time.
         if let Some((plan, log)) = spec.plan.as_deref().zip(log)
             && ask_card::plan_said_above(&log.items, ix, plan)
