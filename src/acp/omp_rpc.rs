@@ -2816,75 +2816,44 @@ pub fn translate_chat_input_to_rpc(input: &chat::Input, streaming: bool) -> Vec<
 }
 
 /// Determines whether `command` should be driven via `omp --mode rpc` and returns the normalized
-/// command vector (e.g. expanding `omp` or `omp acp` to `omp --mode rpc`).
+/// command vector (e.g. expanding `omp` or `omp acp` to `omp --mode rpc`). A line that names omp's second mode, `--mode rpc-ui`, is omp's protocol
+/// as well (`omp_mode`, fix187): it keeps its mode and is written with the two words, as `--mode=rpc` is.
 pub fn resolve_omp_rpc_command(command: &[String], flag_omp_rpc: bool) -> Option<Vec<String>> {
     if command.is_empty() {
         return None;
     }
-    let has_mode_rpc = command.windows(2).any(|w| w[0] == "--mode" && w[1] == "rpc")
-        || command.iter().any(|arg| arg == "--mode=rpc");
+    let named = super::omp_mode::named(command);
     let is_omp_bin = std::path::Path::new(&command[0])
         .file_name()
         .and_then(|s| s.to_str())
         .is_some_and(|name| name == "omp");
-    let has_other_mode = command
-        .windows(2)
-        .any(|w| w[0] == "--mode" && w[1] != "rpc")
-        || command
-            .iter()
-            .any(|arg| arg.starts_with("--mode=") && arg != "--mode=rpc");
     let is_omp_default = is_omp_bin
-        && !has_other_mode
+        && !super::omp_mode::names_another(command)
         && command.get(1).map(String::as_str) != Some("config");
-    if !flag_omp_rpc && !has_mode_rpc && !is_omp_default {
+    if !flag_omp_rpc && named.is_none() && !is_omp_default {
         return None;
     }
-    let mut out = Vec::with_capacity(command.len() + 2);
-    for arg in command {
-        if arg == "--mode=rpc" {
-            out.push("--mode".to_string());
-            out.push("rpc".to_string());
-        } else {
-            out.push(arg.clone());
-        }
+    if let Some(found) = named {
+        return Some(super::omp_mode::with_words(command, found, &[super::omp_mode::FLAG, found.mode.word()]));
     }
-    if !has_mode_rpc {
-        if out.get(1).map(String::as_str) == Some("acp") {
-            out.splice(1..2, ["--mode".to_string(), "rpc".to_string()]);
-        } else {
-            out.splice(1..1, ["--mode".to_string(), "rpc".to_string()]);
-        }
+    let mut out = command.to_vec();
+    if out.get(1).map(String::as_str) == Some("acp") {
+        out.splice(1..2, [super::omp_mode::FLAG.to_string(), super::omp_mode::RPC.to_string()]);
+    } else {
+        out.splice(1..1, [super::omp_mode::FLAG.to_string(), super::omp_mode::RPC.to_string()]);
     }
     Some(out)
 }
 
 /// Converts an `omp --mode rpc` command vector back to `omp acp` so `cursio acp` can fall back
-/// automatically when `omp --mode rpc` fails to spawn or exits before answering its first request.
+/// automatically when `omp --mode rpc` fails to spawn or exits before answering its first request. The same for `--mode rpc-ui` (`omp_mode`).
 pub fn fallback_omp_acp_command(command: &[String]) -> Option<Vec<String>> {
-    if command.is_empty() {
-        return None;
-    }
-    let mut out = Vec::with_capacity(command.len());
-    let mut replaced = false;
-    let mut i = 0;
-    while i < command.len() {
-        if !replaced && i + 1 < command.len() && command[i] == "--mode" && command[i + 1] == "rpc" {
-            out.push("acp".to_string());
-            replaced = true;
-            i += 2;
-        } else if !replaced && command[i] == "--mode=rpc" {
-            out.push("acp".to_string());
-            replaced = true;
-            i += 1;
-        } else {
-            out.push(command[i].clone());
-            i += 1;
-        }
-    }
-    replaced.then_some(out)
+    let found = super::omp_mode::named(command)?;
+    Some(super::omp_mode::with_words(command, found, &["acp"]))
 }
 
-/// `command` (`omp --mode rpc ...`) as it is started to go back to `session`: the same words with omp's own `--resume <session>` right after `--mode rpc`.
+/// `command` (`omp --mode rpc ...`) as it is started to go back to `session`: the same words with omp's own `--resume <session>` right after `--mode rpc`
+/// (or `--mode rpc-ui`).
 /// omp's rpc has no way to open a session by its id once it runs (a bare id given to `switch_session` is read as a path), so omp is started IN the session.
 /// The command is left as it is when it has a `--resume` already, when `session` is no name that omp reads as a session, or when it is no `--mode rpc` command.
 pub fn resumed_command(command: &[String], session: &str) -> Vec<String> {
@@ -2892,16 +2861,11 @@ pub fn resumed_command(command: &[String], session: &str) -> Vec<String> {
     if !names_one_session(session) || has_resume_flag(command) {
         return out;
     }
-    let after_mode = command
-        .windows(2)
-        .position(|pair| pair[0] == "--mode" && pair[1] == "rpc")
-        .map(|at| at + 2)
-        .or_else(|| command.iter().position(|word| word == "--mode=rpc").map(|at| at + 1));
-    let Some(at) = after_mode else {
+    let Some(found) = super::omp_mode::named(command) else {
         return out;
     };
-    out.insert(at, session.to_string());
-    out.insert(at, "--resume".to_string());
+    out.insert(found.end(), session.to_string());
+    out.insert(found.end(), "--resume".to_string());
     out
 }
 

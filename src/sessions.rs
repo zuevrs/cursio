@@ -293,14 +293,13 @@ impl Product {
                 idx += 1;
                 continue;
             }
-            // `--mode rpc` is how a Thread runs omp (its native protocol): it is the adapter's own word, so it never
-            // goes into omp's screen, where it would start the screen in a mode that has no screen.
-            if self == Product::Omp && token == "--mode" && slice.get(idx + 1) == Some(&"rpc") {
-                idx += 2;
-                continue;
-            }
-            if self == Product::Omp && token == "--mode=rpc" {
-                idx += 1;
+            // `--mode rpc` is how a Thread runs omp (its native protocol), and `--mode rpc-ui` is the same protocol with the questions of omp's
+            // tools on the pipe (fix187): they are the adapter's own words, so they never go into omp's screen, where they would start the
+            // screen in a mode that has no screen.
+            if self == Product::Omp
+                && let Some(found) = crate::acp::omp_mode::names_at(slice, idx)
+            {
+                idx += found.len;
                 continue;
             }
             // The profile is the form's own word, as `--mode rpc` is omp's: `acp` is the Thread's and `tui` the screen's (`resume_args` and

@@ -35,11 +35,6 @@ pub struct Listed {
     pub resume: String,
 }
 
-/// Whether the line starts an agent in its rpc mode (`--mode rpc`, or `--mode=rpc`): the mode of omp that is not the protocol.
-fn says_rpc(command: &[String]) -> bool {
-    command.windows(2).any(|pair| pair[0] == "--mode" && pair[1] == "rpc") || command.iter().any(|word| word == "--mode=rpc")
-}
-
 /// Whether the words are what an agent has for an id of a session: what `--resume` takes, and no more.
 pub fn usable_id(id: &str) -> bool {
     !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':'))
@@ -243,7 +238,8 @@ impl Lister {
     pub(super) fn knowing(mut self, command: &[String]) -> Lister {
         let card = crate::vendors::acp_vendor(command, "", false);
         self.files = card.filter(|card| card.keeps_local_session_files).map(|card| card.display_name);
-        self.rpc = card.is_some_and(|card| card.id == crate::vendors::VendorId::Omp) && says_rpc(command);
+        // omp that is started in its own protocol, in either mode of it (`omp_mode`), is not asked over ACP.
+        self.rpc = card.is_some_and(|card| card.id == crate::vendors::VendorId::Omp) && super::omp_mode::is_rpc(command);
         self
     }
 
@@ -824,6 +820,9 @@ mod tests {
         let said = "omp keeps its sessions in files; it has no list over ACP";
         assert_eq!(why_of("omp --mode rpc", None), said);
         assert_eq!(why_of("/opt/bin/omp --mode=rpc --cwd x", None), said);
+        // fix187: the mode with the questions of omp's tools (`--mode rpc-ui`) is the same protocol, and its line is read as the first one is.
+        assert_eq!(why_of("omp --mode rpc-ui", None), said);
+        assert_eq!(why_of("/opt/bin/omp --mode=rpc-ui --cwd x", None), said);
         assert_eq!(why_of("omp acp", Some(json!({"loadSession": true, "sessionCapabilities": {"resume": {}}}))), said);
         // The name is the card's, never omp's: each agent that keeps its sessions in files says its own, and one that does not has the words of
         // the protocol (Gemini, Grok and dsh keep none that Cursio knows; Cursor Agent and OpenCode say what they have over the protocol).
