@@ -7,7 +7,9 @@
 //!
 //! `Forms::of_disk` asks the disk (`canonicalize`) and is called ONCE for a folder, when the Thread is made or its folder changes
 //! (`ChatView::folder_forms_sync`), never for a row or a frame; `under` is a few comparisons of text and asks nothing. The words of a card that asks leave
-//! (its title, the head of its diff) and the head of a diff of a row are the agent's own and are never cut by this: they say what was asked.
+//! (its title) are the agent's own and are never cut by this: they say what was asked. Since fix193 t2 (b818) the head of a diff of a row and the
+//! first line of the block of such a card say their file from the folder too (`rich::head_file`, `ask_card::files_from_folder`): both said the agent's whole path,
+//! the head cut it at its end and lost the name of the file, and the card said in its block the very words of its title.
 
 use std::path::{Path, PathBuf};
 

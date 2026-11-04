@@ -75,3 +75,4 @@ mod agent_lacks;
 mod last_command_failed;
 mod folder_words_lint;
 mod folder_of;
+mod head_files;
