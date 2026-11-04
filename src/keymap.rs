@@ -17,6 +17,7 @@ pub mod layout;
 pub mod listen;
 pub mod live;
 pub mod presets;
+pub mod send;
 pub mod system;
 pub mod table;
 pub mod taps;
@@ -41,3 +42,5 @@ mod chains_tests;
 mod taps_tests;
 #[cfg(test)]
 mod add_to_prompt_tests;
+#[cfg(test)]
+mod send_tests;

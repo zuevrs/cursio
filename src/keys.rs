@@ -32,6 +32,60 @@ pub fn encode_event(ks: &Keystroke, mode: TermMode, option_as_meta: bool, event:
     legacy(ks, mode, option_as_meta)
 }
 
+/// The bytes that a key, named in the words of `cursio keys` (`ctrl-u`, `alt-b`, `f5`, `shift-tab`, one character), types into a pane whose screen
+/// is in `mode`, for the `[keys]` entries that type a key (`keymap::send`, `build132`, b648); `None` when the words are no key. The words are read
+/// from the one table that `cursio keys` types from (`control::key_bytes`, the arrows by the cursor-key mode as there). A pane whose program asked
+/// for the kitty keyboard protocol is told by the terminal's own encoder as far as the flags it turned on go (`encode_event`), so a program that had
+/// the escape codes told apart hears `ctrl-u` as `CSI 117;5 u` and not as the control character; where the encoder leaves a key to text (a plain
+/// character) or the pane asked for nothing, the table's bytes are what is typed.
+pub fn word_bytes(word: &str, mode: TermMode) -> Option<Vec<u8>> {
+    let table = crate::control::key_bytes(word, mode.contains(TermMode::APP_CURSOR))?;
+    if mode.intersects(TermMode::KITTY_KEYBOARD_PROTOCOL)
+        && let Some(told) = Keystroke::parse(&gpui_word(word)).ok().and_then(|ks| encode_event(&ks, mode, true, Event::Press))
+    {
+        return Some(told);
+    }
+    Some(table)
+}
+
+/// `word` as GPUI's `Keystroke::parse` reads a keystroke: the modifiers that `cursio keys` takes in front of a key (`ctrl-` or `c-`; `alt-`, `meta-`,
+/// `opt-`, `a-` or `m-`) in GPUI's own words, and the names that GPUI spells another way spelled its way (`esc` is `escape`, `return` is `enter`,
+/// `bs`, `del`, `pgup`, `pgdn` and `backtab`: the last is Shift Tab). Case does not matter, as it does not for the table.
+fn gpui_word(word: &str) -> String {
+    fn after<'a>(rest: &'a str, prefixes: &[&str]) -> Option<&'a str> {
+        prefixes.iter().find_map(|prefix| rest.strip_prefix(prefix))
+    }
+    let lower = word.to_lowercase();
+    let mut rest = lower.as_str();
+    let mut parts: Vec<&str> = Vec::new();
+    loop {
+        if let Some(next) = after(rest, &["ctrl-", "c-"]) {
+            parts.push("ctrl");
+            rest = next;
+        } else if let Some(next) = after(rest, &["alt-", "meta-", "opt-", "a-", "m-"]) {
+            parts.push("alt");
+            rest = next;
+        } else {
+            break;
+        }
+    }
+    let key = match rest {
+        "esc" => "escape",
+        "return" => "enter",
+        "bs" => "backspace",
+        "del" => "delete",
+        "pgup" => "pageup",
+        "pgdn" => "pagedown",
+        "backtab" => {
+            parts.push("shift");
+            "tab"
+        }
+        other => other,
+    };
+    parts.push(key);
+    parts.join("-")
+}
+
 /// What the kitty protocol calls the keys that are not characters.
 enum Named {
     /// `CSI 1 ; mods A`: the arrows, Home, End, F1, F2 and F4.
@@ -730,3 +784,6 @@ mod tests {
 
 #[cfg(test)]
 mod option_tests;
+
+#[cfg(test)]
+mod word_tests;

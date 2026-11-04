@@ -394,6 +394,9 @@ pub struct Terminal {
     /// What `launch` handed to the session out of `held_input`, one entry for each start (a test reads it: a pane starts once).
     #[cfg(test)]
     handed_on: std::cell::RefCell<Vec<Vec<u8>>>,
+    /// What the pane was asked to send, one entry for each call of `write` (a test reads it: a window's session is a closed stand-in that keeps nothing).
+    #[cfg(test)]
+    written: std::cell::RefCell<Vec<Vec<u8>>>,
     /// The wait for the server's picture of a pane of another Computer has lasted `LOADING_AFTER` (`attach` starts the clock): the pane says that it
     /// is loading until the picture comes (`loading_from`, `t5` of `build97_p3_threads_browser_computers`). It is the timer that says it, so that a
     /// window that is driven by a test clock sees what a person sees.
@@ -624,6 +627,8 @@ impl Terminal {
             held_input: Default::default(),
             #[cfg(test)]
             handed_on: Default::default(),
+            #[cfg(test)]
+            written: Default::default(),
             loading_due: false,
             _loading_timer: None,
             cede: Default::default(),
@@ -1963,6 +1968,8 @@ impl Terminal {
         if bytes.is_empty() {
             return false;
         }
+        #[cfg(test)]
+        self.written.borrow_mut().push(bytes.to_vec());
         if matches!(self.link, Link::Waiting { .. }) {
             self.hold(&bytes);
             return false;
@@ -2007,6 +2014,12 @@ impl Terminal {
     #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn handed_on_at_start(&self) -> Vec<Vec<u8>> {
         self.handed_on.borrow().clone()
+    }
+
+    /// What the pane was asked to send since it was made, one entry for each call of `write`, for a test.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn written_bytes(&self) -> Vec<Vec<u8>> {
+        self.written.borrow().clone()
     }
 
     /// Text that comes from somewhere else than one plain key (a paste, a drop, the text of an input method, what a menu or a hint

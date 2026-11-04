@@ -436,6 +436,24 @@ fn nearest(id: &str) -> Option<&'static str> {
 pub fn problems(keys: &KeysConfig) -> Vec<String> {
     let mut out = keys.problems.clone();
     for (id, words) in &keys.rows {
+        if let Some(key) = super::send::key_of(id) {
+            // An entry that types a key (`send.rs`): the key has to be one that `cursio keys` knows, and its words are chords.
+            if !super::send::is_key(key) {
+                out.push(format!("keys.{id}: \"{key}\" is not a key to type (they are written like ctrl-u, alt-b or f5): it is left out"));
+                continue;
+            }
+            for word in words {
+                if Chord::parse(word).is_some() {
+                    continue;
+                }
+                out.push(match Token::parse(word) {
+                    // A key after the prefix and a double tap are keys of a command, and an entry that types a key takes one chord at a time.
+                    Some(_) => format!("keys.{id}: \"{word}\" is more than one chord: an entry that types a key takes single chords, like cmd-shift-u: it is left out"),
+                    None => format!("keys.{id}: \"{word}\" is not a key (they are written like cmd-shift-u): it is left out"),
+                });
+            }
+            continue;
+        }
         let Some(row) = row_of(id) else {
             out.push(match nearest(id) {
                 Some(near) => format!("keys.{id} is not a command (did you mean {near}?)"),

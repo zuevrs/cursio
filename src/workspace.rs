@@ -567,6 +567,9 @@ mod tab_list_slot_tests;
 // `Split pane best fit`: Split right or Split down, chosen by the shape of the pane (`build132_rex_small_parity` t1, b648).
 #[cfg(all(test, feature = "offscreen"))]
 mod split_best_fit_tests;
+// `Send Key`: an entry `send-ctrl-u` of `[keys]` types a key into the Terminal pane that has the keyboard (`build132_rex_small_parity` t1, b648).
+#[cfg(all(test, feature = "offscreen"))]
+mod send_key_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

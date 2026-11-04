@@ -144,3 +144,9 @@ actions!(
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = cursio, no_json)]
 pub struct SelectTab(pub usize);
+
+/// A `[keys]` entry that types a key (`send-ctrl-u`): the key, in the words of `cursio keys`, typed into the Terminal pane that has the keyboard
+/// (`keymap::send`, `view.rs`; `build132`, b648).
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = cursio, no_json)]
+pub struct SendKey(pub String);
