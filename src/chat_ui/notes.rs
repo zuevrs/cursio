@@ -307,6 +307,8 @@ mod button;
 mod instruction;
 mod new_tab;
 
+pub(super) use new_tab::Refusal;
+
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]

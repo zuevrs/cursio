@@ -12,7 +12,8 @@ type Placed = (f32, f32, f32, f32);
 const OTHER_FOLDER: &str = "Could not open that session: omp cannot open a session of another folder in this Thread; New tab opens it where it was made";
 const CANCELLED: &str = "Could not open that session: omp cancelled the switch to that session";
 
-/// The session of another folder that the window of omp's sessions asked for.
+/// The session of another folder that the window of omp's sessions asked for. Its folder, `/other`, is NOT on this disk, so the window cannot open a tab for it by
+/// itself (`notes/new_tab.rs`, `a_tab_can_open`): every test of this file is about the note that stays, red, with its button. `opens_by_itself.rs` has the folder that is there.
 fn past() -> Past {
     Past {
         product: Product::Omp,
@@ -139,3 +140,5 @@ fn a_failure_that_names_no_new_tab_has_no_button(cx: &mut TestAppContext) {
     let boxes = drawn(cx, handle, &view, 860.0, 700.0);
     assert!(!boxes.contains_key("chat-note-refused-tab") && !boxes.contains_key("chat-note-refused"), "{:?}", notes_named(&boxes));
 }
+
+mod opens_by_itself;

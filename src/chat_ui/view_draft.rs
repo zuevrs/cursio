@@ -499,6 +499,9 @@ impl ChatView {
     /// What the list is told when the conversation changes: rows that came, and rows that are not as they
     /// were.
     pub(super) fn sync(&mut self, cx: &mut Context<Self>) {
+        // A refusal of the last ask of the sessions' window is answered first, so that its red note is a quiet line by the time the rows are read
+        // (`notes/new_tab.rs`, `fix198` t2).
+        self.open_refused_by_itself(cx);
         // The folder that the rows say a file from is the one the engine last said (b777): a word compared, and the disk asked only when it changed.
         self.folder_forms_sync(cx);
         // What was said while the agent was on its way goes in the frame in which it is up, before anything below can return. What a Thread that
