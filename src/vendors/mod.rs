@@ -749,6 +749,16 @@ pub trait VendorAcpQuirks: Send + Sync {
     fn wants_plan_document(&self) -> bool {
         false
     }
+
+    /// How long to wait for the agent's own word on a setting that a person changed, when the agent's answer to the change still says the OLD
+    /// value (`fix192`, t3, b815). omp answers `session/set_config_option` for a model with the options as they were before it switched, and says
+    /// the new value in a `config_option_update` a moment later (the first real sweep of 2026-11-04, row 19). Taken as the truth at once, the answer
+    /// made the chip show the new model, the old one and the new one again. The engine (`engine/change_hold.rs`) holds the setting at what the person chose
+    /// for this long; the agent's word ends the hold, and a hold that runs out with none believes the answer and takes the change back as a
+    /// refused one. `None` for an agent whose answer is what its settings are, which is every card but omp's.
+    fn old_value_in_change_answer(&self) -> Option<std::time::Duration> {
+        None
+    }
 }
 
 pub struct NoQuirks;

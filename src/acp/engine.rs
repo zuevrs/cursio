@@ -20,6 +20,7 @@ mod withdrawn;
 mod client_terminal;
 mod text_only;
 mod own_files;
+mod change_hold;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -712,6 +713,8 @@ pub struct Engine {
     /// when (an answer that does not come is taken back, see `CHANGE_WITHIN`). An entry goes when its answer comes, so there are never
     /// more of them than the changes the agent has not answered.
     pub(super) changes: HashMap<u64, Change>,
+    /// The settings that a card's agent answered a change of with the old value, held at what the person chose for its own update (`change_hold.rs`).
+    change_holds: Vec<change_hold::ChangeHold>,
     /// What the agent can do with a session of an earlier time, and with a picture, as it said.
     can_load: bool,
     can_resume: bool,
@@ -900,6 +903,7 @@ impl Engine {
             commands: Vec::new(),
             older: Vec::new(),
             changes: HashMap::new(),
+            change_holds: Vec::new(),
             can_load: false,
             can_resume: false,
             can_extra_dirs: false,
@@ -1021,6 +1025,7 @@ impl Engine {
             Ev::Tick => {
                 // Before the rest of the tick, which may end the run: what is told of a change is told before that.
                 self.take_back_unanswered(&mut out);
+                self.release_change_holds(&mut out);
                 self.expire_tool_asks(&mut out);
                 self.answer_terminal_waiters(&mut out);
                 self.tick(&mut out)

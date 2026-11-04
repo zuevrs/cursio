@@ -1,7 +1,7 @@
 //! Vendor specification for omp (Oh My Pi).
 
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 
@@ -24,6 +24,12 @@ pub const OMP_DEFAULT_MODE_NOTE: &str = "Full tool access to edit files and run 
 
 /// Explanatory note shown in the effort menu when `omp acp` reports only 2 thinking levels (`Off` and `Auto`).
 pub const OMP_NON_REASONING_NOTE: &str = "This model has no thinking levels";
+
+/// How long the engine holds a setting that omp's answer to a change still says the old value of, for omp's own `config_option_update`
+/// (`old_value_in_change_answer`). The first real sweep of 2026-11-04 (row 19) saw the update about 100 ms after the answer, by its report: no capture
+/// of it is kept in this tree. 1.5 s is fifteen times that, room for a loaded machine, and short enough that an omp that never says it is believed,
+/// and the chip goes back, before a person has looked away from it.
+pub const CHANGE_UPDATE_WITHIN: Duration = Duration::from_millis(1500);
 
 use super::effort_look::{EffortLook, Handle, Hue, Show};
 pub const SPEC: VendorSpec = VendorSpec {
@@ -1026,6 +1032,10 @@ impl VendorAcpQuirks for OmpQuirks {
     /// with the file of the request that it keeps. Its own list says `input: [text, image]` for such a model, so nothing said it before.
     fn text_only_failure_words(&self) -> &'static [&'static str] {
         &["allowed values: ['text']"]
+    }
+
+    fn old_value_in_change_answer(&self) -> Option<Duration> {
+        Some(CHANGE_UPDATE_WITHIN)
     }
 }
 
