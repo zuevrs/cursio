@@ -361,10 +361,11 @@ const SHEET: SettingsSheet = SettingsSheet {
 };
 
 impl VendorAcpQuirks for CodexQuirks {
-    /// The titles that the thoughts had in the two runs of the raw wire of 2026-11-03 (C63), word for word and in lower case: `Waiting for your
-    /// response`, `Waiting for your answer`, `Waiting for user input` and `Waiting for user response`.
-    fn waits_for_person(&self) -> &'static [&'static str] {
-        &["waiting for your response", "waiting for your answer", "waiting for user input", "waiting for user response"]
+    /// The rule of `waits_for_an_answer`. The titles that the thoughts had in the two runs of the raw wire of 2026-11-03 (C63) were `Waiting for
+    /// your response`, `Waiting for your answer`, `Waiting for user input` and `Waiting for user response`; a later run said `Waiting for async
+    /// answer` (b822), and a list of phrases was one run behind each time.
+    fn waits_for_person(&self, title: &str) -> bool {
+        waits_for_an_answer(title)
     }
 
     /// `request_user_input` is in Codex's PLAN collaboration mode only: the adapter passes it on as a card there (C67 of 2026-11-03), and in the
@@ -449,6 +450,43 @@ impl VendorAcpQuirks for CodexQuirks {
 
     fn stop_leaves_commands(&self) -> bool {
         true
+    }
+}
+
+/// The small words that may stand between `waiting for` and the word for what a person gives: `Waiting for an async answer`, `Waiting for your
+/// response`, `Waiting for user input`. At most two of them: a title with more is somebody else's sentence.
+const SMALL_WORDS: [&str; 6] = ["a", "an", "the", "your", "async", "user"];
+
+/// The words for what a person gives to a question that was put to them.
+const WHAT_A_PERSON_GIVES: [&str; 4] = ["answer", "response", "input", "reply"];
+
+/// Whether the title of a thought of Codex says that it waits for the person (b822): it begins with `waiting for`, then come at most two small words
+/// (`SMALL_WORDS`), then a word for what a person gives (`WHAT_A_PERSON_GIVES`), in any case and with any marks around the words. What follows is not
+/// read, except that a source that is not the person (`from the server`, `from the build`) says that it is something else that is waited for: the title
+/// `Waiting for the answer from the server` is the agent waiting for a program. The titles that were seen are all of this shape (`Waiting for your
+/// response`, `Waiting for your answer`, `Waiting for user input`, `Waiting for user response`, `Waiting for async answer`, `Waiting for answer`,
+/// `Waiting for an answer`), and `Waiting for tests`, `Waiting for the build` and `Waiting for async job` are not.
+fn waits_for_an_answer(title: &str) -> bool {
+    let lowered = title.to_lowercase();
+    let mut words = lowered.split_whitespace().map(|word| word.trim_matches(|ch: char| !ch.is_alphanumeric()));
+    if words.next() != Some("waiting") || words.next() != Some("for") {
+        return false;
+    }
+    let mut small = 0;
+    let given = loop {
+        match words.next() {
+            Some(word) if small < 2 && SMALL_WORDS.contains(&word) => small += 1,
+            Some(word) => break word,
+            None => return false,
+        }
+    };
+    if !WHAT_A_PERSON_GIVES.contains(&given) {
+        return false;
+    }
+    match (words.next(), words.next(), words.next()) {
+        (Some("from"), Some("you" | "user"), _) | (Some("from"), Some("the"), Some("user")) => true,
+        (Some("from"), _, _) => false,
+        _ => true,
     }
 }
 

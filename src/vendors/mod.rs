@@ -667,13 +667,15 @@ pub trait VendorAcpQuirks: Send + Sync {
         None
     }
 
-    /// The words that the title of this agent's own thought has where the agent waits for the person to write an answer to a question that it asked
-    /// in its own words and not through the protocol's ask (lower case; a title that has one of them says it). Codex's adapter has no way to carry
-    /// the question of its `request_user_input` tool: it sends no ask and no call, only thoughts titled `Waiting for your response`, and the prompt
-    /// does not end, so the Thread looked like any long think (`fix183`, b727; the real wire of 2026-11-03 is in `.par/ref/wire_codex_ask_2026-11-03.jsonl`).
-    /// The line at the end of the Thread says it for such an agent (`live_line::waits_words`). Empty for an agent that was not seen to do it.
-    fn waits_for_person(&self) -> &'static [&'static str] {
-        &[]
+    /// Whether the title of this agent's own thought says that the agent waits for the person to write an answer to a question that it asked in its
+    /// own words and not through the protocol's ask. Codex's adapter has no way to carry the question of its `request_user_input` tool: it sends no
+    /// ask and no call, only thoughts titled `Waiting for your response`, and the prompt does not end, so the Thread looked like any long think
+    /// (`fix183`, b727; the real wire of 2026-11-03 is in `.par/ref/wire_codex_ask_2026-11-03.jsonl`). The title is not the same in each run
+    /// (`Waiting for async answer` came after the first four: b822), so a card says it by a RULE on the words of the title and not by a list of its
+    /// phrases; the phrases that were seen are the pins of the rule. The line at the end of the Thread says it for such an agent
+    /// (`live_line::waits_words`). False for an agent that was not seen to do it, and for every title that is not the rule's.
+    fn waits_for_person(&self, _title: &str) -> bool {
+        false
     }
 
     /// The question tool that this agent has of its own in ONE of its modes only, for an agent that Cursio gives its own `ask_user_question`
