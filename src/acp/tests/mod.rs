@@ -740,3 +740,6 @@ mod omp_fallback_events;
 mod wire_gaps;
 mod omp_rpc_ui;
 mod omp_rpc_ui_choice;
+mod omp_rpc_ui_dialogs;
+mod omp_rpc_ui_unread;
+mod omp_rpc_ui_fallback;

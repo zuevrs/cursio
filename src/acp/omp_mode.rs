@@ -6,7 +6,8 @@
 //! over to omp's screen) asks it, so a line in `rpc-ui` is no longer taken for another agent's flag.
 //!
 //! It also says which of the two a Thread starts omp in (`started_with`): the card says that omp HAS the second mode (`VendorSpec::rpc_ui`), the
-//! program's own `--help` says whether THIS omp lists it, and an omp that does not is started as it always was.
+//! program's own `--help` says whether THIS omp lists it, and an omp that does not is started as it always was. And what a Thread does when omp ends
+//! before its session began (`next_after_ended`): the next plainer way, each way once.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -205,4 +206,33 @@ pub fn started_with(command: &[String]) -> Vec<String> {
         Some(id) => choose(id.spec(), command, &program_lists),
         None => command.to_vec(),
     }
+}
+
+// ---- what a Thread does when omp ends before its session began (fix187 t3) ----
+
+/// The next way to start omp for a Thread whose omp ended before its session began (`cli::omp_falls_back`): the plainer one, each way ONCE, so there is
+/// no loop: from the mode with the questions of omp's tools to the plain mode, and from the plain mode to `omp acp`. Nothing is below `omp acp`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Next {
+    /// The line that the Thread has from now on: what a wake starts and what the step after this one is made from.
+    pub configured: Vec<String>,
+    /// The line that is started now: the same, and with the session that the Thread goes back to where it has one (`--resume ID`).
+    pub started: Vec<String>,
+    /// Whether it is still omp's own protocol (`false` for `omp acp`, which is read as ACP).
+    pub rpc: bool,
+}
+
+/// The step after the line that omp was started with, or `None` where there is none. `configured` is the line as the Thread has it, `started` the one
+/// that was run (the same, with omp's own `--resume ID` where the Thread went back to a session: `omp acp` is not given that, it is asked for the session
+/// by its id over ACP, as it always was).
+pub fn next_after_ended(configured: &[String], started: &[String]) -> Option<Next> {
+    let found = named(configured)?;
+    if found.mode == Mode::RpcUi {
+        let plain = |line: &[String]| named(line).map(|at| with_words(line, at, &[FLAG, RPC]));
+        let configured = plain(configured)?;
+        let started = plain(started).unwrap_or_else(|| configured.clone());
+        return Some(Next { configured, started, rpc: true });
+    }
+    let acp = super::omp_rpc::fallback_omp_acp_command(configured)?;
+    Some(Next { configured: acp.clone(), started: acp, rpc: false })
 }

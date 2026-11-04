@@ -116,6 +116,15 @@ impl Engine {
         self.restart_start()
     }
 
+    /// Switches an engine whose omp ended before answering its first request in `--mode rpc-ui` onto the plain `--mode rpc` line
+    /// (`omp_mode::next_after_ended`): what `fallback_to_omp_acp` does, one step less far down. The Thread says that omp cannot ask it questions there
+    /// (fix187).
+    pub(crate) fn fallback_to_omp_plain(&mut self, plain_cmd: Vec<String>) -> Vec<Out> {
+        self.opts.command = plain_cmd;
+        self.fork_fallback_note = Some("omp ended before it answered. This Thread starts it again in its plain mode, where omp cannot ask you questions.".to_string());
+        self.restart_start()
+    }
+
     /// Whether `initialize` was sent and has not been answered yet.
     pub(crate) fn initializing(&self) -> bool {
         matches!(self.phase, Phase::Init(_))
