@@ -320,3 +320,4 @@ mod plan_card;
 mod live_waits;
 mod shown_paths;
 mod command_tail;
+mod text_only_draft;
