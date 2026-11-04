@@ -1072,7 +1072,7 @@ impl Engine {
                 let words = match (self.first_printed.first(), self.launcher()) {
                     (Some(first), _) => format!("the agent did not answer when Cursio started it; the first it printed was: {}", cut(first.trim(), 200)),
                     (None, Some(program)) => self.launcher_words(program),
-                    (None, None) => "the agent did not answer when Cursio started it: does it speak the Agent Client Protocol?".to_string(),
+                    (None, None) => self.quiet_start_words(),
                 };
                 self.fatal(words, out);
             }
@@ -1153,6 +1153,17 @@ impl Engine {
     /// How long the agent has to answer `initialize`: a launcher is given longer, for it asks the registry and downloads before it runs it.
     fn start_within(&self) -> Duration {
         if self.launcher().is_some() { FETCHING_START_WITHIN } else { START_WITHIN }
+    }
+
+    /// What an agent that was started, printed nothing and never answered is told by (`fix193`, b819): the words of its card where the card knows
+    /// why that agent is silent (`silent_start_note`: OpenCode with no provider says nothing, not even an error, and the Thread's line of the wait
+    /// already says so), and else the question that is true of every agent. The way to the agent's own screen is the failure's own button
+    /// (`chat_states::state_buttons_of`), whatever the words are.
+    fn quiet_start_words(&self) -> String {
+        match self.vendor().and_then(|card| card.acp_quirks.silent_start_note()) {
+            Some(note) => note.to_string(),
+            None => "the agent did not answer when Cursio started it: does it speak the Agent Client Protocol?".to_string(),
+        }
     }
 
     /// What a launcher that had its whole window and printed nothing is told by: its name, what usually holds it up, and the one thing to

@@ -212,7 +212,8 @@ impl VendorAcpQuirks for OpenCodeQuirks {
     }
 
     /// Found with a real OpenCode on 2026-10-22: with a config that names no provider it says nothing at all to a Thread, not even an error,
-    /// and with one it starts at once.
+    /// and with one it starts at once. The Thread says it while it waits, and the engine says it when its wait ends in the failure to start
+    /// (`fix193`, b819), where it said a question about the protocol.
     fn silent_start_note(&self) -> Option<&'static str> {
         Some("OpenCode says nothing until a provider is set up. Set one up in its Terminal.")
     }

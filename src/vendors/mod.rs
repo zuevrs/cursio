@@ -631,7 +631,9 @@ pub trait VendorAcpQuirks: Send + Sync {
 
     /// One quiet line for a Thread whose agent has said nothing for a while after it was started, when this card knows why it would be
     /// silent and what to do (an old pi that never answers the adapter, OpenCode with no provider). `None` where the card knows nothing:
-    /// the Thread then says what is true of every agent, that it has not answered yet.
+    /// the Thread then says what is true of every agent, that it has not answered yet. The same words end the wait when it ends in a failure:
+    /// the engine's start gives up after its time on an agent that printed nothing and says the card's note, where it has one, in place of a
+    /// question about the protocol (`Engine::quiet_start_words`, `fix193`, b819).
     fn silent_start_note(&self) -> Option<&'static str> {
         None
     }
