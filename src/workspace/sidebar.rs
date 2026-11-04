@@ -28,7 +28,7 @@ const HEAD_RIGHT: f32 = 12.0;
 /// A narrower column drops the Sessions button, which is also a line of the bar's menu, of the View menu and of the palette, and keeps the other
 /// three: the one that puts the list away is what this group adds, and the layout button and the eye were there before it.
 pub(super) fn head_has_sessions(column: f32, left: f32) -> bool {
-    column >= left + 4.0 * controls::ICON_BUTTON + 3.0 * controls::SM + HEAD_RIGHT
+    column >= left + 4.0 * crate::design::rhythm::CONTROL + 3.0 * crate::design::rhythm::BETWEEN_THINGS + HEAD_RIGHT
 }
 
 /// How often the ages are painted again while the window is in front.
@@ -1690,9 +1690,7 @@ impl Workspace {
             .relative()
             .flex_none()
             .child(probe::named(
-                controls::icon_button("side-eye", assets::EYE, theme)
-                    .on(Tone::Ground)
-                    .chrome()
+                controls::bar_button("side-eye", assets::EYE, theme)
                     .selected(activity)
                     // No tip over the menu of the eye while it is open.
                     .when(self.sidebar.menu.is_none(), |btn| {
@@ -1748,12 +1746,10 @@ impl Workspace {
             // (the way back to the tabs along the top, in the place where the strip has the way here) and the eye at the right, so that the bar over
             // the panes has none of them. In the drawer of a hidden list the second button is the one that puts the drawer away: it stands where the
             // bar's own button for the drawer is (the drawer covers the bar there), so a press in that place never flips the layout by mistake.
-            .child(div().flex().items_center().gap(px(controls::SM)).children(hide_button).children(sessions_button).child(door_button))
+            .child(div().flex().items_center().gap(px(crate::design::rhythm::BETWEEN_THINGS)).children(hide_button).children(sessions_button).child(door_button))
             .child(eye);
         let foot = div().flex_none().h(px(FOOT)).px(px(14.0)).flex().items_center().child(probe::named(
-            controls::icon_button("new-tab", assets::PLUS, theme)
-                .on(Tone::Ground)
-                .chrome()
+            controls::bar_button("new-tab", assets::PLUS, theme)
                 .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {
                     btn.tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), Some("\u{2318}T".to_string()), theme))
                 })

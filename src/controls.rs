@@ -96,7 +96,7 @@ pub fn round_picture(button: f32) -> f32 {
 }
 
 /// How tall a control in a form is: a choice of a few, a stepper, a button, a field.
-pub const CONTROL: f32 = 28.0;
+pub const CONTROL: f32 = design::rhythm::CONTROL;
 /// How tall a row of a list is when it has one line: Sessions, Files, Changes, the tabs, the palette and the choices of a question, the
 /// same in all of them so that the eye runs down any list at one pace (`scale::ROWS` says what each is when the density is compact, 4
 /// less). The menus have the pitch of their own, which is this (`MENU_PITCH`). A row with 24 points of tile or button has 4 round it.
@@ -461,6 +461,12 @@ pub fn small_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) 
     button
 }
 
+/// A button of the window's frame (the top bar, the head of the list at the side): the icon button at the bar's one height, with the corners of a control,
+/// on the ground, drawn in the frame's ink (`design::rhythm::CONTROL`, `build133` t3). What it does and says is for the caller to add.
+pub fn bar_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -> IconButton {
+    icon_button(id, icon, theme).on(Tone::Ground).chrome().boxed(design::rhythm::CONTROL, design::R_CONTROL)
+}
+
 impl IconButton {
     /// Whether what it opens is open: it stays lit, as when it is picked.
     pub fn selected(mut self, open: bool) -> Self {
@@ -498,6 +504,14 @@ impl IconButton {
     /// so that pointing at it still shows.
     pub fn lifted(mut self) -> Self {
         self.lifted = true;
+        self
+    }
+
+    /// It is `side` points square, with the corners of `radius`, in place of the icon button's 24 and 6: the frame's buttons are the bar's one height
+    /// (`bar_button`, `design::rhythm::CONTROL`).
+    pub fn boxed(mut self, side: f32, radius: f32) -> Self {
+        self.el = self.el.size(px(side)).rounded(px(radius));
+        self.radius = radius;
         self
     }
 
@@ -715,6 +729,7 @@ pub struct Chip {
     tint: Option<Hsla>,
     after: Vec<AnyElement>,
     on: Tone,
+    radius: f32,
     /// Where it was drawn, for its tooltip, and the words it shows (`widgets::Anchor`); the mark is drawn only when it has one.
     anchor: widgets::Anchor,
     tipped: bool,
@@ -746,6 +761,7 @@ pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, theme: The
         tint: None,
         after: Vec::new(),
         on: Tone::Raised,
+        radius: RADIUS,
         anchor: widgets::Anchor::default(),
         tipped: false,
     }
@@ -787,6 +803,13 @@ impl Chip {
         self.on = tone;
         self
     }
+
+    /// It is `height` points tall, with the corners of `radius`, in place of the 24 and 6 of a chip: a chip of the bar stands at the bar's one height.
+    pub fn boxed(mut self, height: f32, radius: f32) -> Self {
+        self.el = self.el.h(px(height)).rounded(px(radius));
+        self.radius = radius;
+        self
+    }
 }
 
 impl Styled for Chip {
@@ -824,9 +847,9 @@ impl RenderOnce for Chip {
         let words = self.tint.unwrap_or(if self.selected || self.bright { theme.text } else { theme.text_dim });
         // A chevron says that it opens a list, and `selected` that the list is open.
         let gate = (self.chevron && self.tipped).then(|| list_gate(&self.anchor, self.id.clone(), self.selected, window, cx));
-        let el = lit_on(self.el, self.id, self.selected, RADIUS, self.on, &theme, window, cx);
+        let el = lit_on(self.el, self.id, self.selected, self.radius, self.on, &theme, window, cx);
         el.when_some(gate, pressed_gate)
-            .when(self.selected, |el| el.selected_tone(&theme, if self.on == Tone::Raised { Tone::Panel } else { self.on }).children(top_edge(&theme, RADIUS)))
+            .when(self.selected, |el| el.selected_tone(&theme, if self.on == Tone::Raised { Tone::Panel } else { self.on }).children(top_edge(&theme, self.radius)))
             .children(self.icon.map(|icon| glyph(icon, ICON_SMALL, colour)))
             .child(
                 div()
@@ -1388,9 +1411,11 @@ mod tests {
         assert_eq!((ICON_BUTTON_SMALL, ICON_SMALL), (16.0, 12.0));
         assert_eq!((ICON_BUTTON_SMALL - ICON_SMALL) / 2.0, 2.0);
         const { assert!(ICON_BUTTON_SMALL < ICON_BUTTON) };
-        // A button in the bar sits four points in from the top and bottom of a tab (a tab is a pill of 32), and a form's control is
-        // a button and its track.
-        assert_eq!(crate::tabs::HEIGHT - ICON_BUTTON, 2.0 * XS);
+        // Mended to the new fact (`build133` t3, rule 8): a button of the bar is as high as a tab chip, 28, the height of a control in a form
+        // (`design::rhythm::CONTROL`; a tab was 32 beside buttons of 24, which is what the owner's «не ровно» looked at), while the plain icon
+        // button of a panel stays 24: a form's control is a button and its track.
+        assert_eq!(crate::tabs::HEIGHT, CONTROL);
+        assert_eq!(crate::tabs::HEIGHT - ICON_BUTTON, 2.0 * HAIR);
         assert_eq!(ICON_BUTTON + 2.0 * HAIR, CONTROL);
         const { assert!(CAP < ICON_BUTTON) };
     }

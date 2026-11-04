@@ -129,12 +129,12 @@ fn the_words_of_the_card_the_tooltip_and_the_list_are_one_fact_written_from_the_
 fn the_mark_is_the_dot_alone_under_480_points_and_takes_its_room_from_the_bar() {
     assert!(update_notice::dot_alone(479.9) && !update_notice::dot_alone(480.0) && !update_notice::dot_alone(1440.0));
     assert!(update_notice::dot_alone(360.0) && update_notice::dot_alone(0.0));
-    // Nothing drawn takes no room; the dot alone takes a button of the bar and its gap, however many things are newer; the word takes more,
-    // never less than the dot, and `2 updates` takes more than `Update`.
+    // Nothing drawn takes no room; the dot alone takes a button of the bar (28 points, `design::rhythm::CONTROL`: it was 24 until `build133` t3) and
+    // its gap, however many things are newer; the word takes more, never less than the dot, and `2 updates` takes more than `Update`.
     assert_eq!(update_notice::mark_room(0, 360.0), 0.0);
     assert_eq!(update_notice::mark_room(0, 1440.0), 0.0);
-    assert_eq!(update_notice::mark_room(1, 360.0), controls::ICON_BUTTON + controls::SM);
-    assert_eq!(update_notice::mark_room(3, 360.0), controls::ICON_BUTTON + controls::SM);
+    assert_eq!(update_notice::mark_room(1, 360.0), controls::CONTROL + controls::SM);
+    assert_eq!(update_notice::mark_room(3, 360.0), controls::CONTROL + controls::SM);
     assert!(update_notice::mark_room(1, 1440.0) > update_notice::mark_room(1, 360.0));
     assert!(update_notice::mark_room(2, 1440.0) > update_notice::mark_room(1, 1440.0));
 }
@@ -177,8 +177,8 @@ fn the_card_is_under_the_bar_at_the_right_and_is_kept_as_shown_the_first_time_it
     // The mark is in the bar, before its buttons, on the bar's line.
     let (mark, search, more) = (all["update-mark"], all["palette"], all["bar-more"]);
     assert!(mark[0] + mark[2] <= search[0], "the mark is before the buttons: {mark:?} {search:?}");
-    assert!(mark[1] + mark[3] <= BAR_HEIGHT && near(mark[3], controls::ICON_BUTTON), "{mark:?}");
-    assert!(mark[2] > controls::ICON_BUTTON, "a dot and a word in a window this wide: {mark:?}");
+    assert!(mark[1] + mark[3] <= BAR_HEIGHT && near(mark[3], controls::CONTROL), "{mark:?}");
+    assert!(mark[2] > controls::CONTROL, "a dot and a word in a window this wide: {mark:?}");
     assert!(more[0] + more[2] <= 1440.0, "{more:?}");
     // The first frame that drew it kept the version as shown, in memory and in the file.
     assert_eq!(cx.update(|cx| workspace.read(cx).update.record.shown.clone()), NEWEST);
@@ -275,7 +275,7 @@ fn click_beside(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32
 fn under_480_points_the_mark_is_the_dot_alone_and_the_bar_keeps_every_button_it_kept(cx: &mut TestAppContext) {
     // The first window has no mark (a version that has had its card and the switch of the settings is not what is tested here): the buttons
     // the bar keeps at each width are what the second one must keep too, with the mark in front of them.
-    let widths = [700.0_f32, 640.0, 600.0, 560.0, 520.0, 480.0, 479.0, 420.0, 360.0, 330.0];
+    let widths = [700.0_f32, 640.0, 600.0, 560.0, 520.0, 480.0, 479.0, 460.0, 444.0, 420.0, 360.0, 330.0];
     let mut without = Vec::new();
     {
         let (_guard, handle, workspace, _path) = open(cx, 700.0, "bare", true);
@@ -298,9 +298,9 @@ fn under_480_points_the_mark_is_the_dot_alone_and_the_bar_keeps_every_button_it_
         let all = boxes(cx, handle);
         let mark = all["update-mark"];
         if width < 480.0 {
-            assert!(near(mark[2], controls::ICON_BUTTON) && near(mark[3], controls::ICON_BUTTON), "{width}: the dot alone is a button of the bar: {mark:?}");
+            assert!(near(mark[2], controls::CONTROL) && near(mark[3], controls::CONTROL), "{width}: the dot alone is a button of the bar: {mark:?}");
         } else {
-            assert!(mark[2] > controls::ICON_BUTTON, "{width}: the dot and the word: {mark:?}");
+            assert!(mark[2] > controls::CONTROL, "{width}: the dot and the word: {mark:?}");
         }
         // The two buttons that are never taken away are where a hand finds them, whole, and the mark is before them.
         let (search, more) = (all["palette"], all["bar-more"]);
@@ -311,10 +311,13 @@ fn under_480_points_the_mark_is_the_dot_alone_and_the_bar_keeps_every_button_it_
         let now: Vec<String> = all.keys().filter(|name| ["palette", "files", "bar-more", "bar-new-task", "bar-board"].contains(&name.as_str())).cloned().collect();
         let before: Vec<String> = kept.iter().filter(|name| *name != "projects-chip").cloned().collect();
         let lost: Vec<&String> = before.iter().filter(|name| !now.contains(name)).collect();
-        // From 360 points (a narrow pane) to 479 the dot alone costs the bar none of its buttons: that is the range that is pinned, for it is
-        // what the word, which is wider, would have cost (the files' button, which the bar takes away whole and never leaves one half out of
-        // the window). Under 360 the dot alone may cost the bar one: a bar of 330 points has no room to spare.
-        if (360.0..480.0).contains(&width) {
+        // From 444 points to 479 the dot alone costs the bar none of its buttons: that is the range that is pinned, for it is what the word,
+        // which is wider, would have cost (the files' button, which the bar takes away whole and never leaves one half out of the window).
+        // Mended to the new fact by `build133` t3 (rule 8: it was 360 to 479): the buttons of the bar are 28 points and the new task and the
+        // board need a window of 408, but the dot takes 36 of the room (a button and its gap), so from 408 to 443 the dot costs the bar the new
+        // task and the board (the old range had 8 points of room to spare at its sample of 420, which 28-point buttons do not leave). Under
+        // 408 the bar has no new task to lose, and the files' button of a bar of 330 points has no room to spare either.
+        if (444.0..480.0).contains(&width) {
             assert!(lost.is_empty(), "{width}: the dot alone takes none of the buttons the bar kept: lost {lost:?}");
         }
         // A tab strip is drawn from the narrowest window to the widest: the mark never lies over what stands before it.

@@ -136,18 +136,18 @@ pub fn grouped_order(projects: &[Option<&Path>]) -> Vec<usize> {
     order
 }
 
-/// The least a tab is wide, and the gap between two.
+/// The least a tab is wide, and the gap between two (the table's own, `design::rhythm::BETWEEN_TABS`).
 pub const MIN_WIDTH: f32 = 92.0;
-pub const GAP: f32 = 4.0;
+pub const GAP: f32 = crate::design::rhythm::BETWEEN_TABS;
 /// The least a tab is wide once there are more of them than fit, so that they share the room and the strip moves (`cell_width`).
 /// At 92 a tab kept two or three letters of its name beside its tile and the room of the close, so that twelve tabs of a
 /// project read `cl...` and could not be told apart without resting on each; at 120 it keeps about nine. Tabs that all fit keep
 /// the width their names need, which for a short name is less.
 pub const CROWDED_WIDTH: f32 = 120.0;
 
-/// How high a tab is, and so is what else stands in the strip's row (the chip of folded tabs, the list of all
-/// tabs, the project's chip): a thing to click is never lower than this.
-pub const HEIGHT: f32 = 32.0;
+/// How high a tab is: the one height of everything that is pressed in the bar (`design::rhythm::CONTROL`, 28; build133 t3), so the chip of folded tabs,
+/// the list of all tabs, the project's chip and the icon buttons stand at the same height and on the same centre line as a tab does.
+pub const HEIGHT: f32 = crate::design::rhythm::CONTROL;
 /// The tile of a pane in a tab: the strip draws ONE for a tab (the pane in front), whole.
 pub const DISC: f32 = 20.0;
 

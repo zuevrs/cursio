@@ -37,7 +37,7 @@ pub(super) const CARD_WIDTH: f32 = 320.0;
 const LIST_WIDTH: f32 = 344.0;
 /// What the mark takes of the bar, with the gap that follows it: the dot alone is a button of the bar's own size; the dot with its word
 /// is the dot (6), the room between (`XS`), the word `Update` at 12.5 points (41) and the room of its own on both sides (`SM`).
-const MARK_DOT_ROOM: f32 = controls::ICON_BUTTON + controls::SM;
+const MARK_DOT_ROOM: f32 = crate::design::rhythm::CONTROL + controls::SM;
 const MARK_WORD_ROOM: f32 = 6.0 + controls::XS + 41.0 + 2.0 * controls::SM + controls::SM;
 /// The same for the word of several things, `2 updates`: nine characters at 12.5 points, 15 wider than `Update`.
 const MARK_COUNT_ROOM: f32 = MARK_WORD_ROOM + 15.0;
@@ -533,18 +533,18 @@ impl Workspace {
         let alone = dot_alone(window_width);
         let button = div()
             .id("update-mark")
-            .h(px(controls::ICON_BUTTON))
+            .h(px(crate::design::rhythm::CONTROL))
             .flex_none()
             .flex()
             .items_center()
             .justify_center()
             .gap(px(controls::XS))
-            .rounded(px(controls::RADIUS))
+            .rounded(px(crate::design::R_CONTROL))
             .cursor_pointer()
-            .when(alone, |this| this.w(px(controls::ICON_BUTTON)))
+            .when(alone, |this| this.w(px(crate::design::rhythm::CONTROL)))
             .when(!alone, |this| this.px(px(controls::SM)))
             .when(open, |this| this.selected_tone(&theme, Tone::Ground));
-        let button = controls::lit_on(button, ElementId::from("update-mark"), open, controls::RADIUS, Tone::Ground, &theme, window, cx);
+        let button = controls::lit_on(button, ElementId::from("update-mark"), open, crate::design::R_CONTROL, Tone::Ground, &theme, window, cx);
         Some(probe::named(
             button
                 // The dot is how it stands, as the dots of the rail are: the quiet green of news that is good. The word is the bar's own ink.

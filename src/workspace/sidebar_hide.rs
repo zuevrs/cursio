@@ -492,9 +492,7 @@ impl Workspace {
     pub(super) fn list_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let up = self.sidebar.hiding.drawer.is_up();
         probe::named(
-            controls::icon_button("tabs-list", assets::LIST, self.theme)
-                .on(Tone::Ground)
-                .chrome()
+            controls::bar_button("tabs-list", assets::LIST, self.theme)
                 .selected(up)
                 .tooltip(widgets::tip(if up { "Put the tab list away" } else { "Show the tab list" }, None, None, self.theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_the_drawer(cx))),
@@ -507,9 +505,7 @@ impl Workspace {
     /// two buttons of the head are alike (`build130_tab_list_one_list`).
     pub(super) fn hide_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         probe::named(
-            controls::icon_button("side-hide", assets::PANEL_LEFT, self.theme)
-                .on(Tone::Ground)
-                .chrome()
+            controls::bar_button("side-hide", assets::PANEL_LEFT, self.theme)
                 .tooltip(widgets::tip("Hide the tab list", None, None, self.theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.put_the_list_away(cx))),
             || "side-hide".to_string(),
@@ -519,9 +515,7 @@ impl Workspace {
     /// The same button in the bar while the list is away, first, in the place where the head's was: it brings the list back, as wide as it was.
     pub(super) fn show_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         probe::named(
-            controls::icon_button("side-show", assets::PANEL_LEFT, self.theme)
-                .on(Tone::Ground)
-                .chrome()
+            controls::bar_button("side-show", assets::PANEL_LEFT, self.theme)
                 .tooltip(widgets::tip("Show the tab list", None, None, self.theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.bring_back_the_list(cx);

@@ -271,12 +271,13 @@ fn a_window_under_the_least_for_a_column_keeps_its_strip_and_has_no_way_back_to_
 }
 
 #[test]
-fn the_head_has_room_for_the_sessions_button_from_220_points_beside_the_traffic_lights_and_from_148_in_full_screen() {
+fn the_head_has_room_for_the_sessions_button_from_236_points_beside_the_traffic_lights_and_from_164_in_full_screen() {
     let (windowed, full) = (left_room(false, 1.0), left_room(true, 1.0));
     assert_eq!((windowed, full), (88.0, controls::LG));
-    // Four 24-point buttons, three gaps of 8 and the 12 points kept clear at the right.
-    assert!(!head_has_sessions(219.9, windowed) && head_has_sessions(220.0, windowed));
-    assert!(!head_has_sessions(147.9, full) && head_has_sessions(148.0, full));
+    // Four 28-point buttons (the bar's one height, `design::rhythm::CONTROL`), three gaps of 8 and the 12 points kept clear at the right: 148 from the
+    // edge of the traffic lights. Mended to the new fact by `build133` t3 (rule 8): the buttons were 24 points, and it was 220 and 148 in all.
+    assert!(!head_has_sessions(235.9, windowed) && head_has_sessions(236.0, windowed));
+    assert!(!head_has_sessions(163.9, full) && head_has_sessions(164.0, full));
     // The column at rest has it, the least column has not, and in full screen the least column has.
     assert!(head_has_sessions(crate::sidebar::WIDTH, windowed) && !head_has_sessions(crate::sidebar::LEAST, windowed));
     assert!(head_has_sessions(crate::sidebar::LEAST, full));

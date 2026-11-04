@@ -28,7 +28,7 @@ fn the_compact_head_is_one_step_lower_and_narrower_in_each_number_and_keeps_the_
     // A button of the head, and the name's hit area, are 24 tall: they keep the least room a control keeps above and below them.
     assert!(tight.height - crate::controls::ICON_BUTTON >= 2.0 * XS, "{}", tight.height);
     // The padding goes down by the same step as the height on the side of the tile, and by half a step on the side of the buttons and between the
-    // pieces: a gap of 6 keeps the pieces of the head three times as far apart as the buttons are from each other (2).
+    // pieces: a gap of 6 keeps the pieces of the head further apart than the buttons are from each other (`rhythm::BETWEEN_BUTTONS`, 4 since build133 t4).
     assert_eq!(roomy.left - tight.left, XS);
     assert_eq!((roomy.right - tight.right, roomy.gap - tight.gap), (XS / 2.0, XS / 2.0));
     assert!(tight.gap >= 6.0, "{}", tight.gap);

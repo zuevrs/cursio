@@ -87,12 +87,13 @@ pub(super) struct Keeps {
 
 /// What the bar's right side needs, a part at a time, in points: the search, the gap between the two groups, the one menu and the bar's
 /// right margin always; then the files' button and its gap; then a new task and the door (each a button and a gap, with the room of
-/// the number the door says); then the project's chip, with its gap: 94 and 8 for `alpha main`, with a little over (the real least window,
-/// 560 points with the tabs in the column, has the bar 296 points of room, and keeps the project in it).
-const KEEPS_TAIL: f32 = controls::ICON_BUTTON + controls::MD + controls::ICON_BUTTON + INSET;
-const KEEPS_FILES: f32 = controls::ICON_BUTTON + controls::XS;
-const KEEPS_TASKS: f32 = 2.0 * (controls::ICON_BUTTON + controls::XS) + 16.0;
-const KEEPS_PROJECT: f32 = 110.0;
+/// the number the door says); then the project's chip, with its gap: 94 and 8 for `alpha main`, and 2 over (the real least window, 560 points with the
+/// tabs in the column, has the bar 296 points of room, which is what the buttons at 28 points and this chip need, and keeps the project in it: the 6
+/// points that the taller buttons took came out of the 8 that were over, `build133` t3).
+const KEEPS_TAIL: f32 = design::rhythm::CONTROL + design::rhythm::BETWEEN_GROUPS + design::rhythm::CONTROL + INSET;
+const KEEPS_FILES: f32 = design::rhythm::CONTROL + design::rhythm::BETWEEN_BUTTONS;
+const KEEPS_TASKS: f32 = 2.0 * (design::rhythm::CONTROL + design::rhythm::BETWEEN_BUTTONS) + 16.0;
+const KEEPS_PROJECT: f32 = 104.0;
 
 /// The old closed rule, as one call: the project goes first, then the new task and the door, then the files; the search and the one menu
 /// are never taken away. A button that did not fit was cut off at the window's edge, under the pointer's reach, and was said by nothing.
@@ -125,15 +126,15 @@ pub(super) struct BarDraws {
 pub(super) fn bar_draws(room: f32, hidden: &Hidden, waits: bool, project_asked: bool) -> BarDraws {
     let hidden = hidden.board_back_when(waits);
     let slots = [
-        Slot { id: "palette", width: controls::ICON_BUTTON },
+        Slot { id: "palette", width: design::rhythm::CONTROL },
         Slot { id: "files", width: KEEPS_FILES },
-        Slot { id: "bar-new-task", width: controls::ICON_BUTTON + controls::XS },
-        Slot { id: "bar-board", width: KEEPS_TASKS - (controls::ICON_BUTTON + controls::XS) },
+        Slot { id: "bar-new-task", width: design::rhythm::CONTROL + design::rhythm::BETWEEN_BUTTONS },
+        Slot { id: "bar-board", width: KEEPS_TASKS - (design::rhythm::CONTROL + design::rhythm::BETWEEN_BUTTONS) },
         Slot { id: "projects-chip", width: KEEPS_PROJECT },
     ];
     let slots = &slots[..if project_asked { slots.len() } else { slots.len() - 1 }];
     // What the one menu, the gap between the groups and the right margin take is counted before the buttons are judged.
-    let split = chrome_buttons::visible(room - (KEEPS_TAIL - controls::ICON_BUTTON), slots, &hidden, chrome_buttons::BAR_ORDER);
+    let split = chrome_buttons::visible(room - (KEEPS_TAIL - design::rhythm::CONTROL), slots, &hidden, chrome_buttons::BAR_ORDER);
     let away = chrome_buttons::buttons(chrome_buttons::Place::Bar).map(|button| button.id).filter(|id| split.undrawn(id)).collect();
     BarDraws {
         palette: split.draws("palette"),
@@ -268,9 +269,7 @@ impl Workspace {
     /// it, `head_has_sessions`), and the bar has it while the list is away or a panel has taken the sidebar's room.
     pub(super) fn sessions_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         probe::named(
-            controls::icon_button("sessions", assets::HISTORY, self.theme)
-                .on(Tone::Ground)
-                .chrome()
+            controls::bar_button("sessions", assets::HISTORY, self.theme)
                 .selected(self.files.sessions.open)
                 .tooltip(widgets::tip(
                     "Sessions",
@@ -293,9 +292,7 @@ impl Workspace {
         // A list that a swipe put away is not the layout now: the tabs are in the strip, and the button says the list and brings it back.
         let (icon, words) = layout_button_face(self.vertical() && !self.sidebar.away);
         probe::named(
-            controls::icon_button("tabs-layout", icon, self.theme)
-                .on(Tone::Ground)
-                .chrome()
+            controls::bar_button("tabs-layout", icon, self.theme)
                 .tooltip(widgets::tip(words, None, None, self.theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.on_toggle_tab_layout(&ToggleTabLayout, window, cx)))
                 .on_mouse_down(MouseButton::Right, self.hide_on_right_press("tabs-layout", cx)),
@@ -829,11 +826,11 @@ impl Workspace {
         // them and the right side has on its far side (it has none of its own when there is no room, but the bar's gap is there on both
         // sides of it); the right side then keeps what the rest is wide enough for.
         let taken = pad_left
-            + if put_away { controls::ICON_BUTTON + controls::SM } else { 0.0 }
-            + if sessions_drawn { controls::ICON_BUTTON + controls::SM } else { 0.0 }
-            + if layout_button || hides { controls::ICON_BUTTON + controls::SM } else { 0.0 }
+            + if put_away { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
+            + if sessions_drawn { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
+            + if layout_button || hides { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if draw_strip { tabs::ALL_TABS_ROOM } else { 0.0 }
-            + if new_tab_drawn { controls::ICON_BUTTON + controls::SM } else { 0.0 }
+            + if new_tab_drawn { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             // The mark that a newer Cursio or agent is out (`update_notice`): a dot and a word, or the dot alone in a window under 480 points.
             + update_notice::mark_room(self.update_mark_count(), window_width)
             + controls::SM;
@@ -867,7 +864,7 @@ impl Workspace {
             .pr(px(INSET))
             .flex()
             .items_center()
-            .gap(px(controls::SM))
+            .gap(px(design::rhythm::BETWEEN_THINGS))
             // The window has no title bar of its own to drag it by, so the
             // empty parts of this one do the job. (With a sidebar, the traffic lights are on that.)
             .when(left == 0.0 && !window.is_fullscreen(), |this| {
@@ -958,6 +955,7 @@ impl Workspace {
                 let chip_width = self.chip_width.clone();
                 this.child(probe::named(
                     controls::chip("tabs-all", count.to_string(), theme)
+                        .boxed(design::rhythm::CONTROL, design::R_CONTROL)
                         .on(Tone::Ground)
                         .chevron()
                         .tooltip(widgets::tip("All tabs", None, None, theme))
@@ -969,9 +967,7 @@ impl Workspace {
             })
             .when(draw_strip, |this| {
                 this.when(new_tab_drawn, |this| this.child(probe::named(
-                    controls::icon_button("new-tab", assets::PLUS, theme)
-                        .on(Tone::Ground)
-                        .chrome()
+                    controls::bar_button("new-tab", assets::PLUS, theme)
                         .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {
                             btn.tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), Some("\u{2318}T".to_string()), theme))
                         })
@@ -1074,19 +1070,17 @@ impl Workspace {
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(controls::MD))
+                    .gap(px(design::rhythm::BETWEEN_GROUPS))
                     // A group with nothing in it (the search hidden, and no new task or board) is not there, with its gap.
                     .when(draws.palette || draws.new_task || draws.board, |this| {
                         this.child(
                             div()
                                 .flex()
                                 .items_center()
-                                .gap(px(controls::XS))
+                                .gap(px(design::rhythm::BETWEEN_BUTTONS))
                                 .when(draws.palette, |this| {
                                     this.child(probe::named(
-                                        controls::icon_button("palette", assets::SEARCH, theme)
-                                            .on(Tone::Ground)
-                                            .chrome()
+                                        controls::bar_button("palette", assets::SEARCH, theme)
                                             .tooltip(widgets::tip("Search", None, Some("\u{2318}P".to_string()), theme))
                                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                                                 this.toggle_palette(window, cx);
@@ -1102,12 +1096,10 @@ impl Workspace {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(controls::XS))
+                            .gap(px(design::rhythm::BETWEEN_BUTTONS))
                             .when(draws.files, |this| {
                                 this.child(probe::named(
-                                    controls::icon_button("files", assets::PANEL_RIGHT, theme)
-                                        .on(Tone::Ground)
-                                        .chrome()
+                                    controls::bar_button("files", assets::PANEL_RIGHT, theme)
                                         .selected(self.files.open)
                                         .tooltip(widgets::tip("Files and changes", None, Some("\u{2318}B".to_string()), theme))
                                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx)))
@@ -1120,9 +1112,7 @@ impl Workspace {
                                     .relative()
                                     .flex_none()
                                     .child(probe::named(
-                                        controls::icon_button("bar-more", assets::MORE, theme)
-                                            .on(Tone::Ground)
-                                            .chrome()
+                                        controls::bar_button("bar-more", assets::MORE, theme)
                                             .selected(menu_open)
                                             .opens_list(menu_open)
                                             .tooltip(widgets::tip("More", None, None, theme))
@@ -1162,18 +1152,18 @@ impl Workspace {
         // The same button as the others are, which grows by the width of its number when it has one.
         let board = div()
             .id("bar-board")
-            .h(px(controls::ICON_BUTTON))
-            .min_w(px(controls::ICON_BUTTON))
+            .h(px(design::rhythm::CONTROL))
+            .min_w(px(design::rhythm::CONTROL))
             .px(px(5.0))
             .flex()
             .flex_none()
             .items_center()
             .justify_center()
             .gap(px(controls::XS))
-            .rounded(px(controls::RADIUS))
+            .rounded(px(design::R_CONTROL))
             .cursor_pointer()
             .when(open, |this| this.selected_tone(&theme, Tone::Ground));
-        let board = controls::lit_on(board, ElementId::from("bar-board"), open, controls::RADIUS, Tone::Ground, &theme, window, cx);
+        let board = controls::lit_on(board, ElementId::from("bar-board"), open, design::R_CONTROL, Tone::Ground, &theme, window, cx);
         let board = probe::named(
             board
                 .child(glyph(BOARD_ICON, controls::ICON, ink))
@@ -1183,9 +1173,7 @@ impl Workspace {
                 .on_mouse_down(MouseButton::Right, self.hide_on_right_press("bar-board", cx)),
             || "bar-board".to_string(),
         );
-        let new_task = controls::icon_button("bar-new-task", NEW_TASK_ICON, theme)
-            .on(Tone::Ground)
-            .chrome()
+        let new_task = controls::bar_button("bar-new-task", NEW_TASK_ICON, theme)
             // The click says why when it is on another computer: a task is made on this Mac.
             .disabled(remote)
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_task(window, cx)))
@@ -1199,7 +1187,7 @@ impl Workspace {
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(controls::XS))
+            .gap(px(design::rhythm::BETWEEN_BUTTONS))
             .children(new_task_on.then(|| probe::named(new_task, || "bar-new-task".to_string())))
             .children(board_on.then_some(board))
     }
@@ -1433,6 +1421,7 @@ impl Workspace {
         };
         probe::named(
             controls::chip("projects-chip", name, theme)
+                .boxed(design::rhythm::CONTROL, design::R_CONTROL)
                 .icon(assets::FOLDER)
                 .bright(known)
                 .max_w(px(240.0))
