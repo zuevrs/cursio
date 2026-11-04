@@ -730,6 +730,16 @@ pub trait VendorAcpQuirks: Send + Sync {
     fn kindless_title_words(&self) -> &'static [&'static str] {
         &[]
     }
+
+    /// The words (lower case is matched as well) of a failed turn that say THIS MODEL reads text only: a provider's refusal of a picture that
+    /// the agent took and passed on. omp takes pictures whatever the model reads (`promptCapabilities.image`), lists the models of every
+    /// provider the person has, and ends the turn with the provider's raw 400 when a model of one that takes text only is sent a picture:
+    /// `400 messages.content.type is invalid, allowed values: ['text'] (type=1210) raw-http-request=/path` (`b797`, C73, a real omp). A phrase is
+    /// listed only where a real failure of that agent was seen with it, and is read only after a send that carried a picture: never a number such
+    /// as 400 alone, and empty for an agent that was not seen to do it, so another agent's failure is always the agent's own words.
+    fn text_only_failure_words(&self) -> &'static [&'static str] {
+        &[]
+    }
 }
 
 pub struct NoQuirks;

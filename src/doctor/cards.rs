@@ -42,6 +42,7 @@ const QUIRKS: [(VendorId, &[&str]); 9] = [
             "default_mode_note",
             "effort_levels_note",
             "unworded_events",
+            "text_only_failure_words",
         ],
     ),
     (

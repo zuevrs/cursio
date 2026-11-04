@@ -223,6 +223,13 @@ impl Engine {
         }
         let compact_note = self.shut_compaction(out);
         let took = self.now.saturating_sub(self.turn_began);
+        // A model that reads text only ends a turn with a failure when the send carried a picture: the failure is told in the agent's name and the
+        // message goes back to the field (`text_only`, b797). What the send carried is read once, here, and never at a later turn's end.
+        let carried = self.text_only_took();
+        let text_only = match &result {
+            Err(failure) => self.text_only_refusal(&failure.said(), carried, out),
+            Ok(_) => None,
+        };
         let (reason, good) = match &result {
             Ok(value) => {
                 if self.chat.usage.is_none()
@@ -259,7 +266,8 @@ impl Engine {
                 // The agent's words about a shell that could not start are not the cause when the folder is gone.
                 let said = self.removed_folder_failure(&failure.said()).unwrap_or_else(|| failure.said());
                 // What the agent wrote is made ONE plain line here, before the footer, the screen and the pane's status take it (`error_line`, b781).
-                let said = crate::error_line::plain(&said);
+                // A model that reads text only has its own line (made by the same function) in place of the provider's words.
+                let said = text_only.unwrap_or_else(|| crate::error_line::plain(&said));
                 (self.look.red("\u{2717}"), format!("it failed: {said}"), AgentState::Error, said)
             }
             (_, "end_turn") => {
@@ -905,10 +913,17 @@ impl Engine {
             let file = Path::new(&path);
             let name = file.file_name().map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned());
             // A file that is not there is not sent either, and says nothing: it is as it was.
-            match std::fs::metadata(file).ok().filter(|meta| meta.is_file()).map(|meta| meta.len()) {
-                Some(size) if dialect::shape_of(mime_of(&name), size, false, takes) == dialect::Shape::Left => {
-                    left.push(dialect::left_words(&name, size, &self.who));
-                }
+            let Some(size) = std::fs::metadata(file).ok().filter(|meta| meta.is_file()).map(|meta| meta.len()) else {
+                kept.push(path);
+                continue;
+            };
+            match dialect::shape_of(mime_of(&name), size, false, takes) {
+                dialect::Shape::Left => left.push(dialect::left_words(&name, size, &self.who)),
+                // A picture that would go as one, to a model that was found to read text only (`text_only`): left out as for an agent that takes none.
+                dialect::Shape::Image => match self.text_only_left(&name) {
+                    Some(words) => left.push(words),
+                    None => kept.push(path),
+                },
                 _ => kept.push(path),
             }
         }

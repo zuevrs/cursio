@@ -18,6 +18,7 @@ mod plan_hold;
 mod failed;
 mod withdrawn;
 mod client_terminal;
+mod text_only;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -821,6 +822,8 @@ pub struct Engine {
     adapter: failed::Adapter,
     /// The commands that the agent asked this program to run (`client_terminal.rs`): none unless the Thread told the agent that it runs them.
     terminals: client_terminal::Terminals,
+    /// The models that answered a picture as readers of text only, and the send that carried one (`text_only.rs`, b797).
+    text_only: text_only::TextOnly,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -946,6 +949,7 @@ impl Engine {
             own_log: own_log::Own::default(),
             adapter: failed::Adapter::default(),
             terminals: client_terminal::Terminals::default(),
+            text_only: text_only::TextOnly::default(),
         };
         // The card of the agent says which words stand in front of a title and name no kind (`kindless_title_words`, b782).
         let kindless = engine.vendor().map_or(&[][..], |card| card.acp_quirks.kindless_title_words());

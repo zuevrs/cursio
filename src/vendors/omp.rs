@@ -1021,6 +1021,12 @@ impl VendorAcpQuirks for OmpQuirks {
     fn effort_levels_note(&self, levels_len: usize) -> Option<&'static str> {
         (levels_len == 2).then_some(OMP_NON_REASONING_NOTE)
     }
+
+    /// What omp ended a turn with in C73 (2026-11-04, real omp, a router model of text only, a picture sent): the provider's 400, which omp hands on whole
+    /// with the file of the request that it keeps. Its own list says `input: [text, image]` for such a model, so nothing said it before.
+    fn text_only_failure_words(&self) -> &'static [&'static str] {
+        &["allowed values: ['text']"]
+    }
 }
 
 #[cfg(test)]
