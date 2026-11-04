@@ -219,12 +219,6 @@ impl Terminals {
         }
     }
 
-    /// How many terminals there are (for the tests and the Thread's own count).
-    #[cfg(test)]
-    pub(super) fn len(&self) -> usize {
-        self.items.len()
-    }
-
     /// The groups of the commands that have not ended, for the tests that look for what is left behind.
     #[cfg(test)]
     pub(super) fn groups(&self) -> Vec<Pid> {
