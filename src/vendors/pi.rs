@@ -274,7 +274,10 @@ impl VendorAcpQuirks for PiQuirks {
     }
 
     fn pre_turn_notify(&self, update: &Value) -> Option<Option<(String, bool)>> {
-        let level = update.pointer("/_meta/piAcp/notify")?;
+        let notify = update.pointer("/_meta/piAcp/notify")?;
+        // The level is a word in the notice of an older adapter and `{level}` in pi-acp 0.0.34 (`_meta.piAcp.notify` is an object there, and
+        // `level` is the type that the extension gave, `info` where it gave none): a notice with no level is a notice all the same.
+        let level = notify.as_str().or_else(|| notify.get("level").and_then(Value::as_str));
         let note_text = update
             .get("content")
             .and_then(|c| c.get("text"))
@@ -285,7 +288,7 @@ impl VendorAcpQuirks for PiQuirks {
             return Some(None);
         };
         // Red is for what failed: a warning is a note like the others.
-        let bad = matches!(level.as_str(), Some("error" | "fatal"));
+        let bad = matches!(level, Some("error" | "fatal"));
         Some(Some((note_text.to_string(), bad)))
     }
 
@@ -316,6 +319,13 @@ impl VendorAcpQuirks for PiQuirks {
         }
         (line == RETRY_BEGINS_BARE || retry_begins(line)).then(|| AdapterLine::Note(line.to_string()))
     }
+
+    /// pi-acp 0.0.34 puts what it loaded at the start in `_meta.piAcp.startupInfo` of its answer to `session/new` (a `null` where there is none,
+    /// as in its answer to a load), and says the same text again as one plain chunk of the answer on the next turn of its event loop.
+    fn startup_info(&self, session: &Value) -> Option<String> {
+        let lines = session.pointer("/_meta/piAcp/startupInfo")?.as_str()?.trim();
+        (!lines.is_empty()).then(|| lines.to_string())
+    }
 }
 
 #[cfg(test)]
@@ -345,6 +355,19 @@ mod tests {
             "_meta": {"piAcp": {"notify": "error"}}
         });
         assert_eq!(QUIRKS.pre_turn_notify(&error_chunk), Some(Some(("Extension failed".into(), true))));
+        // pi-acp 0.0.34 says the level as `{level}` (an object), with `info` where the extension gave none.
+        for (level, bad) in [("error", true), ("fatal", true), ("warning", false), ("info", false)] {
+            let chunk = json!({
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": "Extension said"},
+                "_meta": {"piAcp": {"notify": {"level": level}}}
+            });
+            assert_eq!(QUIRKS.pre_turn_notify(&chunk), Some(Some(("Extension said".into(), bad))), "{level}");
+        }
+        let no_level = json!({"content": {"type": "text", "text": "Extension said"}, "_meta": {"piAcp": {"notify": {}}}});
+        assert_eq!(QUIRKS.pre_turn_notify(&no_level), Some(Some(("Extension said".into(), false))));
+        let plain = json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "An answer"}});
+        assert_eq!(QUIRKS.pre_turn_notify(&plain), None, "a chunk that is no notice is what pi said");
 
         assert!(QUIRKS.should_retry_without_mcp_servers("Invalid params: mcpServers is not supported", None));
 
@@ -382,5 +405,15 @@ mod tests {
         ] {
             assert_eq!(QUIRKS.adapter_line(words), None, "{words:?}");
         }
+    }
+
+    #[test]
+    fn the_start_that_pi_acp_tells_in_its_answer_to_a_new_session_is_what_it_loaded_and_nothing_where_there_is_none() {
+        let told = |info: Value| QUIRKS.startup_info(&json!({"sessionId": "s1", "_meta": {"piAcp": {"startupInfo": info}}}));
+        assert_eq!(told(json!("pi v0.0.34\n\n## Context\n- /work/AGENTS.md\n")), Some("pi v0.0.34\n\n## Context\n- /work/AGENTS.md".to_string()));
+        for nothing in [json!(null), json!(""), json!("  \n"), json!(7), json!({"text": "x"})] {
+            assert_eq!(told(nothing.clone()), None, "{nothing}");
+        }
+        assert_eq!(QUIRKS.startup_info(&json!({"sessionId": "s1"})), None);
     }
 }

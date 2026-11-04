@@ -488,8 +488,9 @@ pub trait VendorAcpQuirks: Send + Sync {
         None
     }
 
-    /// Recognizes a vendor-specific pre-turn notification (`pi-acp`'s `_meta.piAcp.notify` on `agent_message_chunk`).
-    /// Returns `Some(Some((text, bad)))` for a non-empty note, `Some(None)` to swallow an empty notify chunk, or `None` when not a vendor notify.
+    /// Recognizes a vendor-specific notification that comes as an answer chunk (`pi-acp`'s `_meta.piAcp.notify` on `agent_message_chunk`), before a
+    /// turn and in one. Returns `Some(Some((text, bad)))` for a non-empty note, `Some(None)` to swallow an empty notify chunk, or `None` when not a
+    /// vendor notify.
     fn pre_turn_notify(&self, _update: &serde_json::Value) -> Option<Option<(String, bool)>> {
         None
     }
@@ -693,6 +694,14 @@ pub trait VendorAcpQuirks: Send + Sync {
     /// its words, as it always was, and a reworded message changes the state only there (b746). ACP's own `Authentication required` is read
     /// before this, for every agent.
     fn failure_cause(&self, _code: i64, _data: &serde_json::Value) -> Option<FailureCause> {
+        None
+    }
+
+    /// The lines that the agent's adapter says of its start, in its answer to `session/new` (pi-acp's `_meta.piAcp.startupInfo`: its version, the
+    /// context files and the skills it loaded). The adapter says the same lines once more as a plain `agent_message_chunk` a moment after
+    /// the answer, so that the first thing the Thread showed as the agent's words was a page of its start (b745): the engine keeps what this
+    /// gives and takes that one chunk, whole, as one quiet note. `None` for every agent that says nothing of the kind.
+    fn startup_info(&self, _session: &serde_json::Value) -> Option<String> {
         None
     }
 }
