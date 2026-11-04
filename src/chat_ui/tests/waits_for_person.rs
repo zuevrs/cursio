@@ -9,9 +9,10 @@ use crate::chat_ui::live_line::{Facts, Live, WAITS_FROM, facts, last_title, wait
 use crate::vendors::VendorId;
 use std::time::{Duration, Instant};
 
-/// The words of Codex's card, as the line reads them.
-fn codex_words() -> &'static [&'static str] {
-    VendorId::Codex.spec().acp_quirks.waits_for_person()
+/// The rule of Codex's card, as the line reads it. It was a list of four phrases until b822 (`fix195`); the card says it by a rule now, so every
+/// pin below that read the list reads the rule, with the same titles.
+fn codex_words() -> impl Fn(&str) -> bool {
+    |title| VendorId::Codex.spec().acp_quirks.waits_for_person(title)
 }
 
 /// The thoughts of the real wire (`acp::tests::codex_waits`), the chunks word for word: each of the four titles that the adapter was seen to send.
@@ -32,7 +33,7 @@ fn at(base: Instant, ms: u64) -> Instant {
     base + Duration::from_millis(ms)
 }
 
-fn thought(text: &str) -> Item {
+pub(super) fn thought(text: &str) -> Item {
     Item::Thought(text.to_string())
 }
 
@@ -51,7 +52,7 @@ fn tool(title: &str) -> Item {
 }
 
 /// A Thread of `who` whose turn is at work, told as a window is told by the engine: the message, the start, and then `after`.
-fn thread_of(who: &str, after: Vec<Event>) -> ChatLog {
+pub(super) fn thread_of(who: &str, after: Vec<Event>) -> ChatLog {
     let mut log = ChatLog::default();
     let mut told = vec![
         Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) },
@@ -73,14 +74,17 @@ fn chunks() -> Vec<Event> {
 // ---- what counts as a thought that waits ------------------------------------------------------------------------------------------------
 
 #[test]
-fn the_card_of_codex_has_the_four_titles_that_its_adapter_sent_and_no_other_card_has_any() {
-    assert_eq!(
-        codex_words(),
-        ["waiting for your response", "waiting for your answer", "waiting for user input", "waiting for user response"]
-    );
+fn the_card_of_codex_says_yes_to_the_four_titles_that_its_adapter_sent_and_no_other_card_says_yes_to_any() {
+    // Mended to the new fact (b822, `fix195`): the card had these four as a list and `assert_eq!` read the list; it has a rule now, so each of the four is
+    // asked of the rule. The titles are the same and none is dropped (`tests/waits_rule.rs` has the rest of the rule).
+    for title in ["waiting for your response", "waiting for your answer", "waiting for user input", "waiting for user response"] {
+        assert!(codex_words()(title), "{title}");
+    }
     for id in crate::vendors::all() {
         if *id != VendorId::Codex {
-            assert!(id.spec().acp_quirks.waits_for_person().is_empty(), "{id:?}: nothing was seen of it, so the line says nothing of it");
+            for title in ["waiting for your response", "Waiting for async answer", "Waiting for user input"] {
+                assert!(!id.spec().acp_quirks.waits_for_person(title), "{id:?}: nothing was seen of it, so the line says nothing of it");
+            }
         }
     }
 }
@@ -126,8 +130,18 @@ fn a_thought_that_is_not_the_agents_last_word_does_not_wait_and_a_card_with_no_w
     assert!(!waits_in(&[waiting.clone(), Item::Said("Here is the answer.".into())], codex_words()), "it said something after");
     assert!(!waits_in(&[waiting.clone(), tool("Run cargo test")], codex_words()), "it began a call after");
     assert!(!waits_in(&[Item::Said("Done.".into()), waiting.clone(), Item::Said("Done.".into())], codex_words()));
-    assert!(!waits_in(&[waiting], &[]), "an agent whose card has no such words is never said to wait");
+    assert!(!waits_in(&[waiting], |_: &str| false), "an agent whose card has no such rule is never said to wait");
     assert!(!waits_in(&[], codex_words()));
+}
+
+#[test]
+fn the_three_titles_of_the_run_that_hung_are_thoughts_that_wait_as_the_first_four_are() {
+    // b822 (`fix195`): `Waiting for async answer`, `Waiting for answer` and `Waiting for an answer` came after the four titles of the first runs, and the
+    // card said them by a list that had only those four, so the line said `Working` for ever over a wait for an answer.
+    for title in ["Waiting for async answer", "Waiting for answer", "Waiting for an answer"] {
+        let items = [thought(&format!("\n\n**{title}**"))];
+        assert!(waits_in(&items, codex_words()), "{title}");
+    }
 }
 
 // ---- the facts of a Thread ----------------------------------------------------------------------------------------------------------------

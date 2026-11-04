@@ -93,13 +93,11 @@ pub(super) fn last_title(thought: &str) -> Option<&str> {
     })
 }
 
-/// Whether the agent's last word is a thought whose last title says that it waits for the person, in the words that its card has for that
+/// Whether the agent's last word is a thought whose last title says that it waits for the person, by the rule that its card has for that
 /// (`VendorAcpQuirks::waits_for_person`): a thought that is followed by anything else, a word, a call or a question, is not the last word.
-pub(super) fn waits_in(items: &[Item], words: &[&str]) -> bool {
+pub(super) fn waits_in(items: &[Item], waits: impl Fn(&str) -> bool) -> bool {
     let Some(Item::Thought(thought)) = items.last() else { return false };
-    let Some(title) = last_title(thought) else { return false };
-    let title = title.to_lowercase();
-    words.iter().any(|word| title.contains(word))
+    last_title(thought).is_some_and(waits)
 }
 
 /// The line for an agent that is at work (`working`) and does `doing` (the words of `activity`, `Reading src/main.rs`; none where it says
@@ -274,7 +272,7 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
     let secs = if widgets::deterministic_clock() { 0 } else { secs };
     let (steady, stepped) = clock_modes();
     let card = card_of(log, command);
-    let waits = card.is_some_and(|card| waits_in(&log.items, card.acp_quirks.waits_for_person()));
+    let waits = card.is_some_and(|card| waits_in(&log.items, |title| card.acp_quirks.waits_for_person(title)));
     Some(Facts {
         doing: doing_of(&log.items),
         secs,

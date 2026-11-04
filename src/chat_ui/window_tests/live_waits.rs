@@ -9,8 +9,8 @@ use crate::chat::Event;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-type Placed = (f32, f32, f32, f32);
-type Boxes = BTreeMap<String, Placed>;
+pub(super) type Placed = (f32, f32, f32, f32);
+pub(super) type Boxes = BTreeMap<String, Placed>;
 
 /// The thoughts of the real wire (the chunks word for word), after the message and the start of a turn.
 fn thoughts() -> Vec<Event> {
@@ -44,7 +44,7 @@ fn of_codex() -> Vec<Event> {
 }
 
 /// The window drawn a few frames at `width` by `height`, at the time that it is, and the boxes that are named in the last of them.
-fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, width: f32, height: f32) -> Boxes {
+pub(super) fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, width: f32, height: f32) -> Boxes {
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(width), px(height)));
         window.bounds_changed(cx);
@@ -61,7 +61,7 @@ fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatVie
 }
 
 /// What the window is told, and one frame drawn after it, with nothing forgotten: what the frame names is what that one frame drew.
-fn hear(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, told: Vec<Event>) -> Boxes {
+pub(super) fn hear(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, told: Vec<Event>) -> Boxes {
     cx.update_window(handle, |_, window, cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&told, cx));
         view.update(cx, |view, cx| view.sync(cx));
@@ -72,21 +72,21 @@ fn hear(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Term
 }
 
 /// Time goes by on the window's motion clock, which the line reads.
-fn pass(ms: u64) {
+pub(super) fn pass(ms: u64) {
     crate::widgets::advance_clock(Duration::from_millis(ms));
 }
 
-fn names(boxes: &Boxes) -> Vec<&str> {
+pub(super) fn names(boxes: &Boxes) -> Vec<&str> {
     boxes.keys().map(String::as_str).filter(|name| name.starts_with("chat-live") || name == &"chat-stop").collect()
 }
 
 /// What the line says, from the name of its probe, if it says that the agent may be waiting.
-fn waits(boxes: &Boxes) -> Option<&str> {
+pub(super) fn waits(boxes: &Boxes) -> Option<&str> {
     boxes.keys().find_map(|name| name.strip_prefix("chat-live-waits-says-"))
 }
 
 /// One second of an agent at work that tells the window only the clock of its turn and a heartbeat, as the engine does while the prompt is open.
-fn beat_for_a_second(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, secs: u64) -> Boxes {
+pub(super) fn beat_for_a_second(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, secs: u64) -> Boxes {
     pass(1000);
     hear(cx, handle, terminal, view, vec![Event::Beat, Event::Working { doing: None, secs }])
 }
