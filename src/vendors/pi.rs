@@ -1,6 +1,6 @@
 //! Vendor specification for pi.
 
-use super::{McpCliSetup, McpConfigShape, SessionFold, VendorAcpQuirks, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
+use super::{AdapterLine, McpCliSetup, McpConfigShape, SessionFold, VendorAcpQuirks, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
 use super::settings_sheet::{FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file, word};
 use super::SettingsSheet;
 use crate::hooks::{Verdict, warp};
@@ -238,6 +238,26 @@ impl VendorHooks for PiHooks {
     }
 }
 
+/// What pi-acp 0.0.34 says in the agent's own voice when the model fails and pi tries again (`auto_retry_start` and `auto_retry_end` in its
+/// `dist/index.js`): the first with the count and the wait, or bare where pi gave neither, and the last always, whether the tries won or not.
+const RETRY_BEGINS_BARE: &str = "Retrying...";
+const RETRY_ENDS: &str = "Retry finished, resuming.";
+
+/// Whether a line is `Retrying (attempt N/M, waiting Ss)...` with a number in each of the three places, as pi-acp words it and as nothing the
+/// model says does by chance.
+fn retry_begins(line: &str) -> bool {
+    let Some(rest) = line.strip_prefix("Retrying (attempt ").and_then(|rest| rest.strip_suffix("s)...")) else {
+        return false;
+    };
+    let Some((tries, wait)) = rest.split_once(", waiting ") else {
+        return false;
+    };
+    let Some((attempt, of)) = tries.split_once('/') else {
+        return false;
+    };
+    [attempt, of, wait].iter().all(|number| !number.is_empty() && number.chars().all(|ch| ch.is_ascii_digit()))
+}
+
 impl VendorAcpQuirks for PiQuirks {
     fn permission_ask_shape(
         &self,
@@ -288,6 +308,14 @@ impl VendorAcpQuirks for PiQuirks {
                     .any(|choice| choice.value.eq_ignore_ascii_case(&mode.value))
             })
     }
+
+    fn adapter_line(&self, chunk: &str) -> Option<AdapterLine> {
+        let line = chunk.trim();
+        if line == RETRY_ENDS {
+            return Some(AdapterLine::TriesOver(line.to_string()));
+        }
+        (line == RETRY_BEGINS_BARE || retry_begins(line)).then(|| AdapterLine::Note(line.to_string()))
+    }
 }
 
 #[cfg(test)]
@@ -330,5 +358,29 @@ mod tests {
             note: String::new(),
         };
         assert!(QUIRKS.modes_repeat_thinking(&modes, Some(&thinking)));
+    }
+
+    #[test]
+    fn the_lines_pi_acp_says_about_its_retries_are_the_adapters_and_a_chunk_that_only_begins_like_one_is_not() {
+        let note = |line: &str| Some(AdapterLine::Note(line.to_string()));
+        assert_eq!(QUIRKS.adapter_line("Retrying (attempt 2/3, waiting 4s)..."), note("Retrying (attempt 2/3, waiting 4s)..."));
+        assert_eq!(QUIRKS.adapter_line("Retrying (attempt 10/10, waiting 120s)...\n"), note("Retrying (attempt 10/10, waiting 120s)..."));
+        assert_eq!(QUIRKS.adapter_line("Retrying..."), note("Retrying..."));
+        assert_eq!(QUIRKS.adapter_line("Retry finished, resuming."), Some(AdapterLine::TriesOver("Retry finished, resuming.".to_string())));
+        for words in [
+            "",
+            "Retrying",
+            "Retrying the build...",
+            "Retrying (attempt /3, waiting 2s)...",
+            "Retrying (attempt 1/, waiting 2s)...",
+            "Retrying (attempt 1/3, waiting s)...",
+            "Retrying (attempt 1/3, waiting 2s)... done",
+            "Retrying (attempt 1-3, waiting 2s)...",
+            "retrying...",
+            "Retry finished, resuming.. ",
+            "Retry finished, resuming. The build passes.",
+        ] {
+            assert_eq!(QUIRKS.adapter_line(words), None, "{words:?}");
+        }
     }
 }

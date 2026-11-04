@@ -443,6 +443,17 @@ pub struct SaidFailure {
     pub said: String,
 }
 
+/// What an adapter says of its own work in the voice of the agent, as a chunk of the answer (`VendorAcpQuirks::adapter_line`): the Thread
+/// shows it as a note, and it is no part of what the agent answered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AdapterLine {
+    /// A line that is a note of the Thread and says how the adapter is getting on (pi-acp's `Retrying (attempt 1/3, waiting 2s)...`).
+    Note(String),
+    /// The line that ends the adapter's tries: it is said whether the tries won or not, so a turn that ends well with nothing said after it
+    /// is a turn whose answer never came (pi-acp's `Retry finished, resuming.`).
+    TriesOver(String),
+}
+
 /// Single-agent ACP wire quirks, custom JSON-RPC methods, settings synthesis, and option-label overrides.
 pub trait VendorAcpQuirks: Send + Sync {
     /// Handles a vendor-specific incoming JSON-RPC request (`id.is_some()`) or notification (`id.is_none()`).
@@ -653,6 +664,14 @@ pub trait VendorAcpQuirks: Send + Sync {
     /// or `Error: ...` as an agent message and returns `end_turn`, so a turn that failed would end green and Done (b738).
     /// The engine keeps what was said whole and words the failure with the cause's lead (`FailureCause::lead`).
     fn failure_in_answer(&self, _answer: &str) -> Option<SaidFailure> {
+        None
+    }
+
+    /// What a chunk of the answer is when it is the adapter's own line about its work and not the agent's words, given the whole chunk, or
+    /// `None` for everything the agent said. A line is the adapter's only when it is the adapter's whole line as it words it: a chunk that
+    /// only begins like one is an answer (pi-acp says its retries as plain `agent_message_chunk`s, so that the answer of a turn that the
+    /// model failed twice began with `Retrying...`, b739).
+    fn adapter_line(&self, _chunk: &str) -> Option<AdapterLine> {
         None
     }
 }

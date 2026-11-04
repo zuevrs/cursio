@@ -810,6 +810,8 @@ pub struct Engine {
     missing_told: Vec<String>,
     /// What the agent's own log is looked at by while a turn is quiet, for an agent whose card names one (`own_log.rs`).
     own_log: own_log::Own,
+    /// What an adapter said in the agent's voice that is the adapter's own and not the agent's (`failed.rs`: pi-acp's retries).
+    adapter: failed::Adapter,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -933,6 +935,7 @@ impl Engine {
             kept_asks: Vec::new(),
             missing_told: Vec::new(),
             own_log: own_log::Own::default(),
+            adapter: failed::Adapter::default(),
         }
     }
 

@@ -513,7 +513,12 @@ impl Engine {
     /// Notes that the agent said or did something in the turn, so that it is not sent again (a word, a thought, a call of a tool, a plan, a
     /// question; what is done in a child's session too).
     pub(super) fn note_what_agent_did(&mut self, message: &Message) {
-        if self.again.did || !matches!(self.phase, Phase::Turn(_)) || !is_work(message) {
+        if !matches!(self.phase, Phase::Turn(_)) || !is_work(message) {
+            return;
+        }
+        // What comes after the adapter's last word that its tries are over is what the tries were for (`failed.rs`, b739).
+        self.adapter.tries_over = false;
+        if self.again.did {
             return;
         }
         self.again.did = true;
