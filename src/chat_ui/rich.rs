@@ -42,6 +42,8 @@ struct Look<'a> {
     theme: Theme,
     mono: &'a SharedString,
     view: &'a WeakEntity<ChatView>,
+    /// The texts that name the Thread's folder: a path of the row under it is said from it (`path_el`, `chat::folder_forms`).
+    folder: std::rc::Rc<chat::folder_forms::Forms>,
 }
 
 /// What a header says, besides the picture, how it ended, the time and the chevron.
@@ -63,7 +65,7 @@ pub(super) fn row(tool: &Tool, (ix, root, depth): (usize, usize, usize), theme: 
     if !known {
         return None;
     }
-    let look = Look { tool, ix, root, state: state_of(tool, ix, view, cx), theme, mono, view };
+    let look = Look { tool, ix, root, state: state_of(tool, ix, view, cx), theme, mono, view, folder: folder_of(view, cx) };
     Some(match tool.kind.as_str() {
         tools::SUBAGENT => subagent(&look, depth, cx),
         "execute" => command(&look, cx),
@@ -80,10 +82,16 @@ fn state_of(tool: &Tool, ix: usize, view: &WeakEntity<ChatView>, cx: &App) -> To
     view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map_or(tool.state, |log| this.tree.state(&log.items, ix))).unwrap_or(tool.state)
 }
 
+/// The texts that name the Thread's folder, as the view made them when the folder was set (`ChatView::folder_forms_sync`): a row asks them for
+/// each path it says, and reads no disk.
+fn folder_of(view: &WeakEntity<ChatView>, cx: &App) -> std::rc::Rc<chat::folder_forms::Forms> {
+    view.read_with(cx, |this, _| this.folder_forms.clone()).unwrap_or_default()
+}
+
 /// A tool of a kind that has no look of its own (`row` has none for it): its title, and what it changed or printed behind a press, as a
 /// row of the others is. `ix` is its place among the items, and `root` the row of the list that holds it.
 pub(super) fn plain_row(tool: &Tool, (ix, root): (usize, usize), theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
-    let look = Look { tool, ix, root, state: state_of(tool, ix, view, cx), theme, mono, view };
+    let look = Look { tool, ix, root, state: state_of(tool, ix, view, cx), theme, mono, view, folder: folder_of(view, cx) };
     let (verb, said) = tools::words(tool, look.state);
     let lines = lines_of(&tool.details);
     let edits = lines.iter().any(|detail| matches!(detail, Detail::Added(_) | Detail::Removed(_)));
@@ -209,7 +217,9 @@ fn path_el(path: &str, theme: Theme) -> AnyElement {
 }
 
 /// A path that is a way to its file: a press on it (and not on the rest of the row, which opens and shuts) shows the file in the
-/// window's Files. The pointer on it lights it one step more than the row is lit.
+/// window's Files. The pointer on it lights it one step more than the row is lit. It is SAID from the Thread's folder where it lies under it
+/// (`src/lib.rs`, b777: `Forms::under`, in either text that names the folder), and whole where it does not; the press is given what the agent
+/// said, whole, so that it opens that very file.
 fn path_link(path: &str, look: &Look) -> AnyElement {
     let (theme, view, said) = (look.theme, look.view.clone(), path.to_string());
     let lit = design::selected(&theme, Tone::Raised);
@@ -226,7 +236,7 @@ fn path_link(path: &str, look: &Look) -> AnyElement {
             let said = said.clone();
             view.update(cx, |this, cx| this.open_said_path(&said, cx)).ok();
         })
-        .child(path_el(path, theme));
+        .child(path_el(look.folder.under(path), theme));
     // Named, so that a test or a script reads whether a row has a link to a file: only an object that is a path has one.
     named(link, move || format!("chat-line-path-{ix}")).into_any_element()
 }

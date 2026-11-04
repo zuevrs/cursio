@@ -2999,6 +2999,9 @@ mod instruction_note_tests;
 #[cfg(test)]
 mod new_tab_note_tests;
 
+/// The texts that name a Thread's folder, and a path said from it (the rows of the calls, b777).
+pub mod folder_forms;
+
 #[cfg(test)]
 mod tests {
     use super::*;

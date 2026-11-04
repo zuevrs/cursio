@@ -98,6 +98,29 @@ impl ChatView {
             .or_else(|| self.terminal.read(cx).chat().and_then(chat::ChatLog::folder))
     }
 
+    /// The texts that name the Thread's folder are made again when the folder is not the one they were made for (`chat::folder_forms`, b777): what
+    /// the engine said for it and the folder of the pane are what they stand on. The disk is asked here, once for a folder (the real text of a folder
+    /// reached through a link is what an agent that says where it is says), and never by a row or a frame; where the agent is on another computer
+    /// the folder is of that disk and only the engine's words are a form.
+    pub(super) fn folder_forms_sync(&mut self, cx: &App) {
+        let term = self.terminal.read(cx);
+        // Asked at each word the agent says: nothing is copied while the folder is the same.
+        let words = term.chat().map_or("", |log| log.cwd.as_str());
+        if self.folder_forms_for.0 == words && self.folder_forms_for.1 == term.cwd {
+            return;
+        }
+        let (words, pane) = (words.to_string(), term.cwd.clone());
+        let forms = if self.local {
+            let said = term.chat().and_then(chat::ChatLog::folder);
+            let folders: Vec<&Path> = said.iter().chain(pane.iter()).map(PathBuf::as_path).collect();
+            chat::folder_forms::Forms::of_disk(&words, &folders)
+        } else {
+            chat::folder_forms::Forms::build(&words, &[], |_| None)
+        };
+        self.folder_forms = std::rc::Rc::new(forms);
+        self.folder_forms_for = (words, pane);
+    }
+
     /// The folder of the conversation (`ChatLog.cwd`, with a leading `~` expanded), falling back to the pane's folder.
     fn suggestion_base(&self, cx: &App) -> Option<PathBuf> {
         let term = self.terminal.read(cx);

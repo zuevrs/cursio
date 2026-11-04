@@ -1116,6 +1116,11 @@ pub struct ChatView {
     moments: when::Moments,
     /// The small menu of a link or of a picture, while one is open (`small_menu`).
     small_menu: Option<small_menu::Shown>,
+    /// The texts that name the Thread's folder, which the rows of its calls say a file from (`chat::folder_forms`, b777). They are read from the disk
+    /// once for a folder, when the folder is set (`folder_forms_sync`), and a row asks them with a few comparisons of text.
+    folder_forms: std::rc::Rc<chat::folder_forms::Forms>,
+    /// What `folder_forms` was made for: the words the engine said for the folder, and the folder of the pane.
+    folder_forms_for: (String, Option<PathBuf>),
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -1612,7 +1617,10 @@ impl ChatView {
             previewed: previewed_at_first,
             moments: moments_at_first,
             small_menu: None,
+            folder_forms: Default::default(),
+            folder_forms_for: Default::default(),
         };
+        view.folder_forms_sync(cx);
         if let Some(log) = view.terminal.read(cx).chat() {
             let said: Vec<(String, Vec<String>)> = log
                 .items
