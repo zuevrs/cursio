@@ -111,7 +111,7 @@ fn what_is_not_the_line_whole_is_an_answer() {
         "unexpected status 403 Forbidden".to_string(),
         "unexpected status 403 Forbidden: quota spent".to_string(),
         "unexpected status 403 Forbidden: quota spent, url: not an address".to_string(),
-        format!("unexpected status 403 Forbidden: quota spent, url: https://has a space.example.test/"),
+        "unexpected status 403 Forbidden: quota spent, url: https://has a space.example.test/".to_string(),
         // A status that is not three digits, or not one.
         refusal(40, "Forbidden", "quota spent"),
         refusal(1000, "Forbidden", "quota spent"),
