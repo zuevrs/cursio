@@ -260,3 +260,41 @@ fn the_window_of_a_computer_hands_the_press_to_this_macs_window(cx: &mut TestApp
     assert_eq!(runs(&dir), 0, "the app is on this Mac: a window of another computer asks nothing itself");
     assert_eq!(*said.borrow(), ["handed on"], "it tells the shell, which gives the press to this Mac's window");
 }
+
+/// A `curl` that writes down the address it was asked for (the last word of its line) and answers as GitHub does: the feed of the releases for
+/// `releases.atom`, the head of a redirect to the release that has this tag for the page of the latest one.
+fn curl_for_both(dir: &Path, tag: &str) -> PathBuf {
+    let here = dir.display();
+    let feed = format!("<feed><entry><link href=\"https://github.com/{REPO}/releases/tag/{tag}\"/></entry></feed>");
+    let head = format!("HTTP/2 302 \\r\\nlocation: https://github.com/{REPO}/releases/tag/{tag}\\r\\n\\r\\n");
+    let script = format!("#!/bin/sh\nfor last; do :; done\necho \"$last\" >> '{here}/asked'\ncase \"$last\" in\n*/releases.atom) printf '%s' '{feed}' ;;\n*) printf '{head}' ;;\nesac\n");
+    stage::executable(&dir.join("curl"), script)
+}
+
+/// One press on the channel that the config names: what the program was asked for, and what the window said.
+fn press_on(cx: &mut TestAppContext, name: &str, channel: Option<crate::config::UpdateChannel>) -> (Vec<String>, Vec<String>) {
+    let dir = folder(name);
+    curl_for_both(&dir, "v0.1.0-alpha.4");
+    let (_guard, _handle, workspace) = window(cx, quiet_workspace);
+    let said = listen(cx, &workspace);
+    cx.update(|cx| workspace.update(cx, |ws, _| ws.config.update_channel = channel));
+    start(cx, &workspace, &dir, Some(REPO));
+    press(cx, &workspace);
+    let asked = std::fs::read_to_string(dir.join("asked")).map_or_else(|_| Vec::new(), |text| text.lines().map(str::to_string).collect());
+    let said = said.borrow().clone();
+    (asked, said)
+}
+
+#[gpui_kit::test]
+fn a_press_on_the_stable_channel_asks_for_the_page_of_the_latest_release_and_nothing_else(cx: &mut TestAppContext) {
+    let (asked, said) = press_on(cx, "stable", None);
+    assert_eq!(asked, [format!("https://github.com/{REPO}/releases/latest")], "one request, for the head of the page that GitHub calls the latest");
+    assert_eq!(said, both("0.1.0-alpha.4 is out"));
+}
+
+#[gpui_kit::test]
+fn a_press_on_the_preview_channel_asks_for_the_list_of_the_releases_and_says_the_same_words(cx: &mut TestAppContext) {
+    let (asked, said) = press_on(cx, "preview", Some(crate::config::UpdateChannel::Preview));
+    assert_eq!(asked, [format!("https://github.com/{REPO}/releases.atom")], "one request, for the feed of the releases of the same repository");
+    assert_eq!(said, both("0.1.0-alpha.4 is out"), "the sentence is the one of the other channel");
+}
