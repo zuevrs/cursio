@@ -18,8 +18,14 @@ const EDGE: f32 = 6.0;
 /// How tall the foot of the column is (the way to a new tab), and how much room the list of the tabs keeps under its last row.
 pub(super) const FOOT: f32 = 46.0;
 const LIST_END: f32 = 20.0;
-/// How tall the one block is that the list says when no tab is listed (the eye is on and nothing is going on).
+/// What the list lets for the one block that it says when no tab is listed (the eye is on and nothing is going on). The block is 32 points of
+/// its sentence with nothing under it, and 52 with `NO_AGENT_FILLS` under it on one line (68 on two: the words have the column's width less 64
+/// points, which is 176 at the usual 240 and 136 at the narrowest, 200), so the 64 is what the rows after it are counted from, to within 12.
 const NO_ROWS: f32 = 64.0;
+/// What fills the list that has nothing in it (`build134_rex_small_words`, row 14 of Rex's 40 small things): the line under the block's sentence,
+/// as the Files panel says what shows up in an empty folder (`A file you make shows up here`). It is no longer than 29 letters so that it is one
+/// line of the usual column, and what is listed in this mode is what the agents are doing.
+pub(super) const NO_AGENT_FILLS: &str = "Agents you start show up here";
 /// What the head of the list keeps clear at its right: the eye is not at the very edge of the column.
 const HEAD_RIGHT: f32 = 12.0;
 
@@ -1593,6 +1599,7 @@ impl Workspace {
                             .child(
                                 controls::state_block(controls::Phase::Empty, controls::Room::Panel, "No agent is running here", &theme)
                                     .icon(assets::BOT)
+                                    .hint(NO_AGENT_FILLS)
                                     .named("side-empty"),
                             )
                             .into_any_element(),
@@ -2459,3 +2466,7 @@ mod machine_tests;
 #[path = "sidebar_perf_tests.rs"]
 mod perf_tests;
 
+// The line under the empty list of the activity mode, and the room that the list counts for it (`build134_rex_small_words`, row 14).
+#[cfg(test)]
+#[path = "sidebar_empty_words_tests.rs"]
+mod empty_words_tests;

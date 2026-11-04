@@ -1842,7 +1842,7 @@ impl SettingsView {
 
     pub(super) fn computers_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let words = page_words::COMPUTERS_WORDS;
-        vec![
+        let mut items = vec![
             Item::Block { label: "Your computers", words, body: self.machine_list(window, cx).into_any_element() },
             Item::Block { label: "Add a computer", words, body: self.machine_form(window, cx).into_any_element() },
             // Last, so that nothing above it moves: what this Mac is called in the list of tabs and in the list above (`this_mac_name_row.rs`).
@@ -1851,7 +1851,14 @@ impl SettingsView {
                 words: super::this_mac_name_row::THIS_MAC_NAME_WORDS,
                 body: self.this_mac_name_block(window, cx).into_any_element(),
             },
-        ]
+        ];
+        // The one line under the page, where nothing above it moves for it: where the list is kept and when Cursio connects
+        // (`build134_rex_small_words`). It speaks of a list, so it stands once there is one; a page with none is as short as it was, and
+        // `page_fits` says that it needs no scrolling at 640 points.
+        if !self.config.machines.is_empty() {
+            items.push(Item::About(page_words::COMPUTERS_FOOTER));
+        }
+        items
     }
 
     /// How a computer of the list stands, in a word, in what colour of the word and of the dot that says it before the word is read.
