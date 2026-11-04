@@ -19,6 +19,11 @@ pub(super) const SKILL: &str = "cursio";
 /// Title of the switch that toggles `tell_agents` without touching the skill: the second half of what teaching does, named for what
 /// it is and not a second name for the whole.
 const TELL_AGENTS: &str = "Note at the start of a session";
+/// What the row of that switch says under its title, and what the page's search lists it with. The note is said by the hook of an agent
+/// when a session STARTS (`hooks::session_start_note_reply`: a start, a resume or a cleared context), so a session that goes on is not
+/// told again: the last sentence says which sessions a change reaches (Rex: "Changes apply to new agent sessions").
+pub(super) const TELL_AGENTS_ABOUT: &str =
+    "Tells the agent where it is and what it can do. The skill stays when this is off. Changes apply to new sessions";
 /// Title of the switch that asks agents to name their own tab (`agents_name_tabs`, `build105`).
 pub(super) const NAME_TABS: &str = "Agents name their tabs";
 /// What a search finds that switch by.
@@ -264,7 +269,7 @@ impl SettingsView {
             Item::Heading("What agents are told"),
             self.row_told(
                 TELL_AGENTS,
-                Some((SharedString::from("Tells the agent where it is and what it can do. The skill stays when this is off"), theme.text_dim)),
+                Some((SharedString::from(TELL_AGENTS_ABOUT), theme.text_dim)),
                 "tell agents hint session start cursio",
                 tell_switch,
             ),

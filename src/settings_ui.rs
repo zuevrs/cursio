@@ -3858,7 +3858,7 @@ impl SettingsView {
                     ),
                     (
                         "Note at the start of a session",
-                        "Tells the agent where it is and what it can do. The skill stays when this is off".to_string(),
+                        teach_page::TELL_AGENTS_ABOUT.to_string(),
                         "tell agents hint session start cursio",
                         more,
                     ),

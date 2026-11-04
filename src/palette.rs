@@ -781,7 +781,7 @@ impl Command {
     /// A second line under the title, for what the title does not say. Only what has a price says it.
     pub fn detail(self) -> Option<&'static str> {
         match self {
-            Command::RailOverFullScreen => Some("Takes away Cursio's Dock icon: it lives in the menu bar. Again to bring it back"),
+            Command::RailOverFullScreen => Some("Takes away Cursio's Dock icon at once: it lives in the menu bar. Again to bring it back"),
             Command::ArchiveTask => Some("Removes the task's Worktree"),
             Command::ClearBuildOutput => Some("Takes target and .next out of the task's Worktree"),
             Command::CleanUpBranches => Some("Lists merged branches and those whose upstream is gone, to delete the ticked ones"),
@@ -5393,3 +5393,6 @@ mod tabs_hide_tests;
 mod tab_mark_tests;
 #[cfg(test)]
 mod switch_key_tests;
+// The small words of the palette from Rex (`build134_rex_small_words`): the line of a command that has a price, and the verb of one that flips a setting.
+#[cfg(test)]
+mod small_words_tests;

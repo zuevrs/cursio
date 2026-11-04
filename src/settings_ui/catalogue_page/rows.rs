@@ -15,7 +15,8 @@ use crate::welcome::stand::Stand;
 pub(in crate::settings_ui) const SENTENCE: &str = "Cursio watches your agents to tell you when one needs you, and teaches them to use it.";
 
 /// What the tooltips of Set up and Check say: the two halves of the paragraph that used to head the list, each where it is wanted.
-pub(in crate::settings_ui) const SET_UP_TIP: &str = "Lets the agent tell Cursio when it works or waits, and teaches it about Cursio";
+pub(in crate::settings_ui) const SET_UP_TIP: &str =
+    "Lets the agent tell Cursio when it works or waits, and teaches it about Cursio. Applies to new sessions";
 pub(in crate::settings_ui) const CHECK_TIP: &str = "Runs the agent once, with nothing to do, to see what it needs";
 
 /// The button that undoes Set up, and what it leaves alone.
