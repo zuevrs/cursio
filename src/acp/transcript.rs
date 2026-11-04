@@ -88,7 +88,7 @@ pub struct Tool {
     pub(super) input: Option<Value>,
     /// What it came to, as the agent said it besides `content` (`rawOutput`): where some agents say a command's output and code.
     output: Option<Value>,
-    locations: Option<Value>,
+    pub(super) locations: Option<Value>,
     streamed_output: String,
     exit_code: Option<i32>,
     /// Whether the call has said something about what it prints in a telling AFTER its first (`content` or `rawOutput`). What a call says of itself
@@ -100,6 +100,9 @@ pub struct Tool {
     /// Whether its diff was already shown, to ask for a permission.
     diff_shown: bool,
     ended: bool,
+    /// Whether the engine called it something of its own (`Transcript::retitle`): what the agent says of its title is then left as it was, so that
+    /// the finished row says what the open one did.
+    retitled: bool,
 }
 
 /// What a window is told of a call besides what it printed: its title, kind, parent, agent and arguments.
@@ -1124,6 +1127,28 @@ impl Transcript {
         }
     }
 
+    /// A call that is called something else from now on, by what the engine knows of it better than its agent's words (a read of the file that
+    /// Cursio kept for the message is `Read the pasted text`, not a path of the temporary folder). A window is told once, as it is of a call that
+    /// became better known, and the end of the call says the same; the agent's later words for the title are left as they are. Nothing for a call
+    /// that is not known, or is called so already.
+    pub(super) fn retitle(&mut self, id: &str, title: &str) -> Vec<Draw> {
+        let Some(tool) = self.tools.get_mut(id) else {
+            return Vec::new();
+        };
+        if tool.title == title && tool.retitled {
+            return Vec::new();
+        }
+        tool.title = title.to_string();
+        tool.retitled = true;
+        if tool.ended {
+            return Vec::new();
+        }
+        let facts = tool.facts();
+        tool.told = Some(facts.clone());
+        let (title, kind, parent, agent, args) = facts;
+        vec![Draw::Info { id: id.to_string(), title, kind, parent, agent, args }]
+    }
+
     /// A tool call, new or told of again: only what it says changes it.
     pub(super) fn tool_call(&mut self, update: &Value) -> Vec<Draw> {
         let Some(id) = text(update, "toolCallId") else {
@@ -1146,6 +1171,7 @@ impl Transcript {
         let kindless = self.kindless;
         let tool = self.tools.entry(id.to_string()).or_default();
         if let Some(title) = text(update, "title").or_else(|| text(update, "name"))
+            && !tool.retitled
             && (new
                 || dialect::is_bare_tool_title(&tool.title, tool.name.as_deref())
                 || !dialect::is_bare_tool_title(title, tool.name.as_deref()))

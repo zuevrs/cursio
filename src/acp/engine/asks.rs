@@ -55,6 +55,12 @@ impl Engine {
             self.line(out, Block::Tool, &shown);
             return;
         }
+        // A read of the file that Cursio kept for the person's message is what sending the message asked for: allowed once, at once, with no
+        // card (`own_files`). It takes no place in the queue, as what `--approve` allows takes none.
+        if let Some((at, words)) = self.own_file_read(&ask) {
+            self.allow_own_file_read(&id, &ask, at, words, out);
+            return;
+        }
         if !self.opts.interactive {
             // Nobody is there to ask. Saying no is the safe answer.
             let answer = match ask.rejecting() {
