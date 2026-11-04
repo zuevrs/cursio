@@ -39,6 +39,12 @@ impl ChatView {
         self.picker_sheet.as_ref().map(|open| open.sheet.read(cx).report(cx))
     }
 
+    /// The main button of the sheet's foot (its probe name and its words), for a test: none while the sheet is shut or where no button is the main one.
+    #[cfg(test)]
+    pub fn picker_sheet_main_button(&self, cx: &App) -> Option<(String, String)> {
+        self.picker_sheet.as_ref().and_then(|open| open.sheet.read(cx).main_button())
+    }
+
     /// The rows of the sheet as they stand (how far in, whether quiet, the words of its badges, its label), for a test: none while it is shut.
     #[cfg(test)]
     pub fn picker_sheet_rows(&self, cx: &App) -> Vec<(usize, bool, Vec<String>, String)> {

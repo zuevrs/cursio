@@ -12,8 +12,11 @@ mod resume;
 mod tree;
 mod view;
 mod windows;
+mod foot;
 
 pub(super) use view::Open;
 pub(super) use windows::escape_twice;
 #[cfg(test)]
 pub(super) use host::settings_door_calls;
+#[cfg(test)]
+pub(super) use foot::{button_width, keys_were_drawn, the_foot_as_it_was};

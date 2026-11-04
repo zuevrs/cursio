@@ -3,6 +3,7 @@
 //! actions of the foot) and from what the person has typed; it reads no file and asks omp nothing: what is to be read is asked of the
 //! Thread through `SheetEvent`, and what comes back is handed in (`set_props`, `set_glance`, `fail`).
 
+use super::foot;
 use super::picker::{self, Action, Badge, Chip, Do, Glance, Item, Layout, Line, Means, Mood, Props, Shown};
 use super::resume::Scope;
 use crate::chat_ui::model_marks::Lead;
@@ -375,6 +376,13 @@ impl PickerSheet {
         }
     }
 
+    /// The main button of the foot as the lit row has it, for a test: its probe name and its words; none where no button is the main one (a table that only tells).
+    #[cfg(test)]
+    pub(super) fn main_button(&self) -> Option<(String, String)> {
+        let action = self.foot_actions().into_iter().find(|action| action.primary)?;
+        Some((self.name_of(&part_of(action.what)), action.label))
+    }
+
     /// What the sheet says, for a test: its title, how many rows it lists, which is lit, and what stands in the place of a list.
     #[cfg(test)]
     pub(super) fn report(&self, cx: &gpui_kit::App) -> String {
@@ -455,7 +463,7 @@ impl Render for PickerSheet {
         let side = self.props.layout == Layout::Cards && width >= SIDE_FROM;
         let head = self.head(width, window, cx);
         let body = self.body(side, width, cx);
-        let foot = self.foot(width, cx);
+        let foot = self.foot(width, window, cx);
         let card = anatomy::frame(&theme, Tone::Floating)
             .w(px(width))
             .h(px(height))
@@ -474,6 +482,9 @@ impl Render for PickerSheet {
             .child(head)
             .child(body)
             .child(foot);
+        // The card's own box, for the foot's tests (`window_tests/omp_sheet_foot.rs`): a button of the foot lies inside it.
+        let card_name = format!("{prefix}-card");
+        let card = named(card, move || card_name.clone());
         let sheet_name = format!("{prefix}-sheet");
         named(
             div()
@@ -936,23 +947,39 @@ impl PickerSheet {
         .into_any_element()
     }
 
-    /// The foot: the scope at the left, the keys that work in the middle, and the buttons at the right with the main one last.
-    fn foot(&self, width: f32, cx: &mut Context<Self>) -> Div {
+    /// The foot: the scope at the left, the keys that work in the middle, and the buttons at the right with the main one last. Where the sheet is too narrow for all of
+    /// that in one row it gives up, in this order, the keys, `Close`, the whole words of the scope, and then puts the buttons in rows under the scope (`foot.rs`, `fix200`
+    /// t1): the main button and its words are always whole, and nothing is drawn out of the sheet. What is given up besides the keys is decided by the widest foot of the
+    /// sheet (`props.actions`), not by the row that is lit, so that it does not come and go as the light moves; the main button's words and the keys follow the lit row
+    /// as they did (`foot_actions`, `hints`).
+    fn foot(&self, width: f32, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
-        let wide = width >= 640.0;
-        let scope = self.props.action(Do::Scope).map(|_| {
+        let room = foot::room_of(width);
+        let scope_of = self.props.action(Do::Scope).map(|_| self.scope);
+        let plan = foot::plan(room, &foot::parts(window, scope_of, &self.props.actions));
+        let actions = self.foot_actions();
+        let words = self.hints();
+        let keys = foot::keys_wanted(width, plan).then_some(words);
+        #[cfg(test)]
+        foot::note_keys(keys.is_some());
+        let scope = scope_of.map(|_| {
             let name = self.name_of("scope");
             let (folder, all) = (self.scope == Scope::Folder, self.scope == Scope::All);
+            let (folder_words, all_words) = if plan.short {
+                (self.scope.folder_short(), self.scope.all_short())
+            } else {
+                (self.scope.folder_label(), self.scope.all_label())
+            };
             named(
                 controls::segmented(theme)
-                    .child(controls::segment(SharedString::from(self.name_of("scope-folder")), self.scope.folder_label(), folder, theme).on_click(cx.listener(
+                    .child(controls::segment(SharedString::from(self.name_of("scope-folder")), folder_words, folder, theme).on_click(cx.listener(
                         |this, _: &ClickEvent, _, cx| {
                             if this.scope != Scope::Folder {
                                 cx.emit(SheetEvent::Scope(Scope::Folder));
                             }
                         },
                     )))
-                    .child(controls::segment(SharedString::from(self.name_of("scope-all")), self.scope.all_label(), all, theme).on_click(cx.listener(
+                    .child(controls::segment(SharedString::from(self.name_of("scope-all")), all_words, all, theme).on_click(cx.listener(
                         |this, _: &ClickEvent, _, cx| {
                             if this.scope != Scope::All {
                                 cx.emit(SheetEvent::Scope(Scope::All));
@@ -962,21 +989,47 @@ impl PickerSheet {
                 move || name.clone(),
             )
         });
-        let hints = div().flex_1().min_w_0().flex().justify_end().text_size(px(11.5)).text_color(theme.text_faint).when(wide, |hints| hints.child(SharedString::from(self.hints())));
-        let actions = self.foot_actions();
-        let buttons = actions.iter().filter(|action| action.what != Do::Scope).map(|action| self.button(action, cx));
-        div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(controls::MD))
-            .px(px(controls::LG))
-            .h(px(56.0))
-            .border_t_1()
-            .border_color(design::edge(&theme, Tone::Floating))
-            .children(scope)
-            .child(hints)
-            .child(div().flex().items_center().gap(px(controls::SM)).children(buttons))
+        let buttons = actions
+            .iter()
+            .filter(|action| action.what != Do::Scope && !(plan.gives_way && foot::gives_way(action)))
+            .map(|action| self.button(action, cx))
+            .collect::<Vec<_>>();
+        let edge = design::edge(&theme, Tone::Floating);
+        let name = self.name_of("foot");
+        if plan.wrapped {
+            // No room for one row: the scope switch at the left, and under it the buttons, as many to a row as there is room for, the main one last at the right.
+            let rows = div().flex().flex_wrap().justify_end().gap(px(controls::SM)).children(buttons);
+            return named(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap(px(controls::SM))
+                    .px(px(controls::LG))
+                    .py(px(controls::MD))
+                    .border_t_1()
+                    .border_color(edge)
+                    .children(scope.map(|scope| div().flex().child(scope)))
+                    .child(rows),
+                move || name.clone(),
+            );
+        }
+        let hints = div().flex_1().min_w_0().flex().justify_end().text_size(px(11.5)).text_color(theme.text_faint).children(keys.map(SharedString::from));
+        named(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(controls::MD))
+                .px(px(controls::LG))
+                .h(px(56.0))
+                .border_t_1()
+                .border_color(edge)
+                .children(scope)
+                .child(hints)
+                .child(div().flex_none().flex().items_center().gap(px(controls::SM)).children(buttons)),
+            move || name.clone(),
+        )
     }
 
     /// The buttons of the foot for the row that is lit (`fix198`): a row that opens only in a new tab (`Item::opens`, a session of another folder) has the main button
@@ -1012,15 +1065,7 @@ impl PickerSheet {
         let theme = self.theme;
         let kind = if action.primary { widgets::Kind::Primary } else if action.what == Do::Close { widgets::Kind::Quiet } else { widgets::Kind::Secondary };
         let what = action.what;
-        let part = match what {
-            Do::Pick => "pick".to_string(),
-            Do::PickOther => "other".to_string(),
-            Do::Scope => "scope-button".to_string(),
-            Do::Close => "close-button".to_string(),
-            Do::Copy(at) => format!("copy-{at}"),
-            Do::Ask => "ask".to_string(),
-        };
-        let name = self.name_of(&part);
+        let name = self.name_of(&part_of(what));
         let off = action.off.is_some() || matches!(what, Do::Pick | Do::PickOther) && (self.lit.is_none() || self.load != Load::Ready);
         let reason = action.off;
         let label = match what {
@@ -1047,6 +1092,18 @@ impl PickerSheet {
             move || name.clone(),
         )
         .into_any_element()
+    }
+}
+
+/// What a button of the foot is called in its probe name (`omp-resume-pick`, `omp-session-copy-0`): the name of the sheet and this.
+fn part_of(what: Do) -> String {
+    match what {
+        Do::Pick => "pick".to_string(),
+        Do::PickOther => "other".to_string(),
+        Do::Scope => "scope-button".to_string(),
+        Do::Close => "close-button".to_string(),
+        Do::Copy(at) => format!("copy-{at}"),
+        Do::Ask => "ask".to_string(),
     }
 }
 

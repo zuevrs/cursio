@@ -41,6 +41,16 @@ impl Scope {
     pub(super) fn all_label(self) -> &'static str {
         "All projects"
     }
+
+    /// The same two choices one step shorter, for a sheet that has not the room for the whole words (`foot.rs`, `fix200` t1): words the window already uses for them,
+    /// `Folder` and `All` (the Sessions panel's own chip), kept beside the whole ones so that no list of the foot's own is made.
+    pub(super) fn folder_short(self) -> &'static str {
+        "Folder"
+    }
+
+    pub(super) fn all_short(self) -> &'static str {
+        "All"
+    }
 }
 
 /// How many sessions are listed at most: the newest. A list is not a transcript: more than this is a search away.

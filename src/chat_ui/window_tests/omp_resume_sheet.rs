@@ -23,7 +23,7 @@ fn omp_thread_in(cx: &mut TestAppContext, session: &str, more: Vec<Event>) -> (W
 }
 
 /// An omp home with three sessions of the folder `/w` and one of `/other`: the file of each is as old as `age` says.
-fn omp_home(name: &str) -> PathBuf {
+pub(super) fn omp_home(name: &str) -> PathBuf {
     let home = crate::testkit::scratch::fresh(&format!("omp-resume-{name}"));
     // The clock that the window reads for the age of a session (a test that steps the clock holds it at a fixed noon, b671): the files are as old as `age` says by that one.
     let now = crate::sessions::wall_now();
