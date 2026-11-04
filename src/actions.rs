@@ -135,6 +135,8 @@ actions!(
         CopyVersionInfo,
         // ⌘L in the change and in the file that are looked at over the panes: the act of their button `Add to prompt`, as a key only (`keymap::PEEK_CONTEXT`, b509).
         AddToPrompt,
+        // The Shell menu's Split Best Fit: Split Right or Split Down, whichever the shape of the pane that has the keyboard asks for (`build132`, b648).
+        SplitBestFit,
     ]
 );
 

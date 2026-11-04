@@ -411,6 +411,10 @@ pub enum Command {
     HideTabList,
     /// The list that was put away comes back as wide as it was. Listed while it is away.
     ShowTabList,
+    /// Splits the pane that has the keyboard to the right when it is at least as wide as it is tall, and down when it is taller, the pane judged in
+    /// points as it is drawn (Rex's `Split Pane Best Fit`; `build132`, b648). It is `Split right` or `Split down`, chosen by the shape, so the rules
+    /// of those two (the new pane's folder, what a zoomed or a floating pane does) are theirs. It has no key of its own.
+    SplitBestFit,
 }
 
 impl Command {
@@ -579,6 +583,7 @@ impl Command {
         Command::OpenBoard,
         Command::HideTabList,
         Command::ShowTabList,
+        Command::SplitBestFit,
     ];
 
     pub fn title(self) -> &'static str {
@@ -747,6 +752,7 @@ impl Command {
             Command::OpenBoard => "Open the board",
             Command::HideTabList => "Hide the tab list",
             Command::ShowTabList => "Show the tab list",
+            Command::SplitBestFit => "Split pane best fit",
         }
     }
 
@@ -876,6 +882,7 @@ impl Command {
             | Command::AlwaysShowTabList
             | Command::HideTabList
             | Command::ShowTabList
+            | Command::SplitBestFit
             | Command::CustomizeView
             | Command::OpenBoard
             | Command::MarkAgent
@@ -1176,6 +1183,7 @@ impl Command {
             Command::OpenBoard => "open board kanban overview managers helpers tasks waiting cards columns who needs me hidden button bar",
             Command::HideTabList => "hide tab tabs list sidebar side column vertical away put away close collapse button panel left space room panes wide whole",
             Command::ShowTabList => "show tab tabs list sidebar side column vertical away bring back open expand reveal button panel left whole",
+            Command::SplitBestFit => "split pane divide shape wide tall fit best auto automatic right down",
         }
     }
 }

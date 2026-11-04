@@ -133,6 +133,7 @@ const A_DIALOG: &str = "asks the system for a folder with a dialog of its own (w
 const A_MENU: &str = "opens the menu of Customize View over the window, as the right press on the bar does: a menu is no part of the model";
 const THE_OVERVIEW: &str = "opens the overview in its Board form: the steps of Show All Tabs open the overview already, and the Board needs the Managers' own state";
 const NEEDS_A_TURN: &str = "needs a Thread with a finished turn or a selection; a stand-in pane has neither, so the command only says so";
+const BY_THE_SHAPE: &str = "is Split Right or Split Down, as the drawn shape of the pane asks, and the walk's model has no sizes to ask it (the two it chooses between are drawn)";
 
 /// Every command, and whether the walk draws it. No `_` arm: a new `Command` is placed here before it compiles.
 fn part_of(command: Command) -> Part {
@@ -144,6 +145,7 @@ fn part_of(command: Command) -> Part {
         NewChat => Part::In(12),
         SplitRight => Part::In(44),
         SplitDown => Part::In(44),
+        SplitBestFit => Part::Out(BY_THE_SHAPE),
         ClosePane => Part::In(40),
         CloseTab => Part::In(22),
         CloseOtherTabs => Part::In(3),

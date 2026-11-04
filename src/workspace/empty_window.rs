@@ -43,6 +43,7 @@ pub(super) const NOT_HEARD: &[(&str, &str)] = &[
     ("PinTab", "there is no tab to pin"),
     ("SplitRight", "there is no pane to split"),
     ("SplitDown", "there is no pane to split"),
+    ("SplitBestFit", "there is no pane to split"),
     ("NextTab", "there is no tab to go to"),
     ("PreviousTab", "there is no tab to go to"),
     ("SelectTab", "there is no tab to go to"),

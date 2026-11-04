@@ -564,6 +564,9 @@ mod eye_keeps_tests;
 // The right end of a row of the list at rest (`build131_tab_list_computers_and_eye`, t3).
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_list_slot_tests;
+// `Split pane best fit`: Split right or Split down, chosen by the shape of the pane (`build132_rex_small_parity` t1, b648).
+#[cfg(all(test, feature = "offscreen"))]
+mod split_best_fit_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2056,6 +2059,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_close_pane))
             .on_action(cx.listener(Self::on_split_right))
             .on_action(cx.listener(Self::on_split_down))
+            .on_action(cx.listener(Self::on_split_best_fit))
             .on_action(cx.listener(Self::on_next_attention))
             .on_action(cx.listener(Self::on_next_tab))
             .on_action(cx.listener(Self::on_previous_tab))

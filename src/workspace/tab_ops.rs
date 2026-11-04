@@ -31,6 +31,16 @@ impl Leaving {
     }
 }
 
+/// How much taller than wide a pane may be, in points, and still count as square for `best_fit`: the layout's own arithmetic leaves a hair of float,
+/// and a person cannot tell a pane that is half a point off from a square one.
+const SQUARE_WITHIN: f32 = 0.5;
+
+/// The side that a pane of `width` by `height` points is split on, to leave both halves the most room: to the right (the two side by side) when it is
+/// at least as wide as it is tall, so a square one goes to the right, and down when it is taller (`split_best_fit`).
+pub(super) fn best_fit(width: f32, height: f32) -> Axis {
+    if height > width + SQUARE_WITHIN { Axis::Rows } else { Axis::Columns }
+}
+
 /// How an agent in a pane is busy when the pane or its tab is asked to close.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Busy {
@@ -208,6 +218,21 @@ impl Workspace {
 
     pub(super) fn split(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) {
         self.split_with(axis, None, window, cx);
+    }
+
+    /// `Split pane best fit` (`build132`, b648; Rex's command of the name): splits the pane that has the keyboard on the side that has more room, to
+    /// the right when the pane is at least as wide as it is tall and down when it is taller (`best_fit`). It is `split` with the side that the shape
+    /// chooses, so every rule of Split right and Split down stays theirs: the folder of the new pane, the keyboard going to it, a zoomed tab
+    /// showing all its panes again, and a float's split being the split of the pane it floats over.
+    pub(super) fn split_best_fit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let area = self.panes_area(window);
+        // The pane is judged where the split will find it, in its place among the others: a zoomed pane fills the window, but a split ends the zoom.
+        let axis = self
+            .tabs
+            .get(self.active)
+            .and_then(|tab| tab.root.layout(area, GAP).rect_of(self.float.lead(tab)))
+            .map_or(Axis::Columns, |rect| best_fit(rect.w, rect.h));
+        self.split(axis, window, cx);
     }
 
     /// Splits the focused pane; the new shell is handed `input` as soon as
