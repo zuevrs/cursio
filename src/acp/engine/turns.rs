@@ -236,6 +236,10 @@ impl Engine {
             }
             Err(_) => ("error".to_string(), false),
         };
+        let cause = match &result {
+            Err(failure) => self.cause_of(failure),
+            Ok(_) => None,
+        };
         let (mark, words, state, said) = match (&result, reason.as_str()) {
             // omp, with nothing signed in, says it in a few lines of its own: what to do about it is the line.
             (Err(failure), _) if crate::vendors::is_signed_out_error(failure.code, failure.data.as_ref()) => {
@@ -243,11 +247,12 @@ impl Engine {
                 let line = format!("{who} is not signed in: start {who} in a pane and use /login, or set the provider's key");
                 (self.look.red("\u{2717}"), line.clone(), AgentState::Error, line)
             }
-            // An agent whose login ran out fails the prompt with ACP's own `Authentication required` (Claude Code, Codex, pi): the same lead as omp's,
-            // so that the Thread offers to sign in (`chat_states::is_signed_out` has no word for this one) and the Thread is not left with a bare
-            // sentence and Try again (`failed.rs`, b740).
-            (Err(failure), _) if failure.wants_signing_in() => {
-                let line = self.cause_words(Some(crate::vendors::FailureCause::SignedOut), &failure.said());
+            // An agent whose login ran out fails the prompt with ACP's own `Authentication required` (Claude Code, Codex, pi), and an agent that says
+            // what the failure was in a field of its own (`errorKind`, `codexErrorInfo`, `httpStatus`) has it read by that and not by the words
+            // of its message: the lead of the cause is put in front of them, so that the Thread reaches the state that the cause is (a sign-in
+            // to offer, a limit, a model to switch, a service that failed) and not a bare sentence with Try again (`failed.rs`, b740 and b746).
+            (Err(failure), _) if cause.and_then(|cause| cause.lead(&self.who)).is_some() => {
+                let line = self.cause_words(cause, &failure.said());
                 (self.look.red("\u{2717}"), line.clone(), AgentState::Error, line)
             }
             (Err(failure), _) => {

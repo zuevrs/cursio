@@ -91,11 +91,22 @@ impl Engine {
         self.agent_note(text, bad, out);
     }
 
-    /// What the agent said of a failure, with the lead of its cause in front of it where the cause is known: the words that the window reads
+    /// What a failed prompt was, by what the failure says in fields and not in words (b746): ACP's own `Authentication required` is the signed-out
+    /// cause for every agent, and the card of the agent that is here reads the rest of its `data` (Claude Code's `errorKind`, Codex's
+    /// `codexErrorInfo`, omp's `httpStatus`). `None` where nothing is said that the card knows: the words are read then, as they always were.
+    pub(super) fn cause_of(&self, failure: &Failure) -> Option<FailureCause> {
+        if failure.wants_signing_in() {
+            return Some(FailureCause::SignedOut);
+        }
+        let data = failure.data.as_ref()?;
+        self.vendor()?.acp_quirks.failure_cause(failure.code, data)
+    }
+
+    /// What the agent said of a failure, with the lead of its cause in front of it where the cause has one: the words that the window reads
     /// its state from, and the words that stay behind `more` in the line of the failure.
     pub(super) fn cause_words(&self, cause: Option<FailureCause>, said: &str) -> String {
-        match cause {
-            Some(cause) => format!("{}: {said}", cause.lead(&self.who)),
+        match cause.and_then(|cause| cause.lead(&self.who)) {
+            Some(lead) => format!("{lead}: {said}"),
             None => said.to_string(),
         }
     }

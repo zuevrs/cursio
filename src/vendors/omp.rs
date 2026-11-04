@@ -5,7 +5,7 @@ use std::time::SystemTime;
 
 use serde_json::{Value, json};
 
-use super::{McpConfigShape, SessionFold, VendorAcpQuirks, VendorId, VendorSessionStore, VendorSpec};
+use super::{FailureCause, McpConfigShape, SessionFold, VendorAcpQuirks, VendorId, VendorSessionStore, VendorSpec};
 use crate::sessions::{
     ByModel, HEAD, Homes, LIVE, Past, Product, Reach, Usage, add_part, asked, count, head_lines, last_words,
     model_named, parts_of, title_of, within,
@@ -922,6 +922,20 @@ pub const UNWORDED_EVENTS: &[&str] = &["advisor_cost_changed"];
 impl VendorAcpQuirks for OmpQuirks {
     fn is_signed_out_error(&self, code: i64, data: Option<&Value>) -> bool {
         signed_out(code, data)
+    }
+
+    /// What the provider answered omp's prompt with is `error.httpStatus` of omp's `prompt_result` (`rpc-types.ts`), which the bridge
+    /// (`omp_rpc.rs`) passes as `data.httpStatus` and puts in the words as well. The statuses that say what a person does about it, and the
+    /// ones that a service fails with; any other (a 403 or a 404 says too many things, and an unknown one nothing) leaves the failure to its words.
+    fn failure_cause(&self, _code: i64, data: &Value) -> Option<FailureCause> {
+        Some(match data.get("httpStatus")?.as_u64()? {
+            401 => FailureCause::SignedOut,
+            402 => FailureCause::PlanLimit,
+            429 => FailureCause::RateLimit,
+            500 | 502 | 503 | 504 | 520 | 522 | 524 | 529 => FailureCause::ServiceBusy,
+            400 | 413 | 422 => FailureCause::BadRequest,
+            _ => return None,
+        })
     }
 
     fn unworded_events(&self) -> &'static [&'static str] {

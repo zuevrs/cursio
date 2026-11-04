@@ -1,6 +1,6 @@
 //! Vendor specification for Claude Code.
 
-use super::{McpCliSetup, McpConfigShape, SessionFold, StoppedTurn, VendorAcpQuirks, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
+use super::{FailureCause, McpCliSetup, McpConfigShape, SessionFold, StoppedTurn, VendorAcpQuirks, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
 use super::settings_sheet::{Counted, FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file, word};
 use super::SettingsSheet;
 use crate::hooks::{Told, Verdict, run_for, step, text, wants};
@@ -408,6 +408,23 @@ impl VendorAcpQuirks for ClaudeQuirks {
     /// over the field had the figures only where the status line hook of `cursio statusline` was installed (`fix185` t3, b742).
     fn allowance_of(&self, update: &Value, now: i64) -> Option<crate::limits::Limits> {
         crate::limits::parse_claude_rate_limit(update, now)
+    }
+
+    /// Claude Code's adapter answers a failed prompt with `data.errorKind`, "a convention for ACP clients to dispatch on without having to
+    /// pattern-match the human-readable message text" (`acp-agent.js` `errorKindData`; its own `providerFailureCategory` in
+    /// `session-failure-extension.js` groups them the same way). Read here: the logins that are not taken, the bills, the limit, the model, and
+    /// the service that failed on its side. `verification_required` and `cloud_credential_error` are access that `/login` does not repair, and
+    /// `unknown` and the adapter's own kinds say nothing: those stay told by their words.
+    fn failure_cause(&self, _code: i64, data: &Value) -> Option<FailureCause> {
+        Some(match data.get("errorKind")?.as_str()? {
+            "authentication_failed" | "oauth_org_not_allowed" => FailureCause::SignedOut,
+            "billing_error" | "account_on_hold" => FailureCause::PlanLimit,
+            "rate_limit" => FailureCause::RateLimit,
+            "model_not_found" => FailureCause::ModelGone,
+            "overloaded" | "server_error" => FailureCause::ServiceBusy,
+            "invalid_request" | "max_output_tokens" => FailureCause::BadRequest,
+            _ => return None,
+        })
     }
 }
 

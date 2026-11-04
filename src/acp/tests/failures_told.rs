@@ -400,3 +400,274 @@ fn the_turn_that_pi_gave_up_on_is_told_as_one_line_with_try_again() {
     let plain = plain_error(&words);
     assert_eq!((plain.line.as_str(), plain.action.clone()), ("The answer did not come after pi tried again", Some(Action::TryAgain)), "{words:?}");
 }
+// ---- t4 (b746): a failure is read by its KIND, and by its words only where it has no kind
+
+/// How a failure of each cause begins in the words that a window reads its state from (`FailureCause::lead`; `{who}` is the agent's name).
+const NOT_SIGNED_IN: &str = "{who} is not signed in";
+const RATE_LIMIT: &str = "{who} hit a rate limit";
+const PLAN_LIMIT: &str = "{who} hit its plan limit";
+const MODEL_GONE: &str = "{who} says the model is not available";
+const OVERLOADED: &str = "{who}'s service is overloaded";
+const CONNECTION: &str = "{who}'s connection failed";
+
+/// What the window is told of a failure that said `said`: the lead of its cause in front of it, or the plain `it failed:` where the failure has none.
+fn told_as(lead: Option<&str>, who: &str, said: &str) -> String {
+    match lead {
+        Some(lead) => format!("{}: {said}", lead.replace("{who}", who)),
+        None => format!("it failed: {said}"),
+    }
+}
+
+/// The agent fails the turn with an internal error, in words that say nothing, with `data` that says the kind: how the turn ends.
+fn failed_by(command: &[&str], data: Value) -> (chat::How, String) {
+    let mut talk = agent(command);
+    say(&mut talk, "fix the build");
+    fail_with(&mut talk, -32603, REWORDED, Some(data));
+    let told = talk.heard();
+    the_end(&told)
+}
+
+/// Words that no table of the window or of the retry knows.
+const REWORDED: &str = "The assistant could not finish that turn";
+
+#[test]
+fn claude_codes_error_kind_says_the_state_whatever_its_message_says() {
+    let kinds: [(&str, Option<&str>); 18] = [
+        ("authentication_failed", Some(NOT_SIGNED_IN)),
+        ("oauth_org_not_allowed", Some(NOT_SIGNED_IN)),
+        ("billing_error", Some(PLAN_LIMIT)),
+        ("account_on_hold", Some(PLAN_LIMIT)),
+        ("rate_limit", Some(RATE_LIMIT)),
+        ("model_not_found", Some(MODEL_GONE)),
+        ("overloaded", Some(OVERLOADED)),
+        ("server_error", Some(OVERLOADED)),
+        ("invalid_request", None),
+        ("max_output_tokens", None),
+        ("verification_required", None),
+        ("cloud_credential_error", None),
+        ("unknown", None),
+        ("incomplete_tool_call", None),
+        ("no_result", None),
+        ("worker_shutdown", None),
+        ("transport_lost", None),
+        ("a_kind_that_nobody_has_heard_of", None),
+    ];
+    for (kind, lead) in kinds {
+        let (how, words) = failed_by(&CLAUDE, json!({"errorKind": kind}));
+        assert_eq!(how, chat::How::Failed, "{kind}");
+        assert_eq!(words, told_as(lead, "Claude Code", REWORDED), "{kind}");
+    }
+}
+
+#[test]
+fn codexs_error_info_says_the_state_in_the_forms_it_has() {
+    let infos: [(Value, Option<&str>); 13] = [
+        (json!("unauthorized"), Some(NOT_SIGNED_IN)),
+        (json!("usageLimitExceeded"), Some(PLAN_LIMIT)),
+        (json!("usage_limit_exceeded"), Some(PLAN_LIMIT)),
+        (json!("serverOverloaded"), Some(OVERLOADED)),
+        (json!("internalServerError"), Some(OVERLOADED)),
+        (json!({"httpConnectionFailed": {"httpStatusCode": 502}}), Some(CONNECTION)),
+        (json!({"responseStreamConnectionFailed": {"httpStatusCode": null}}), Some(CONNECTION)),
+        (json!({"responseStreamDisconnected": {"httpStatusCode": null}}), Some(CONNECTION)),
+        (json!("contextWindowExceeded"), None),
+        (json!("badRequest"), None),
+        (json!("sandboxError"), None),
+        (json!("other"), None),
+        (json!({"somethingNew": {"code": 7}}), None),
+    ];
+    for (info, lead) in infos {
+        let (how, words) = failed_by(&CODEX, json!({"codexErrorInfo": info}));
+        assert_eq!(how, chat::How::Failed, "{info}");
+        assert_eq!(words, told_as(lead, "Codex", REWORDED), "{info}");
+    }
+}
+
+#[test]
+fn omps_http_status_says_the_state_where_the_bridge_passes_it() {
+    let statuses: [(u64, Option<&str>); 12] = [
+        (401, Some(NOT_SIGNED_IN)),
+        (402, Some(PLAN_LIMIT)),
+        (429, Some(RATE_LIMIT)),
+        (500, Some(OVERLOADED)),
+        (502, Some(OVERLOADED)),
+        (503, Some(OVERLOADED)),
+        (504, Some(OVERLOADED)),
+        (529, Some(OVERLOADED)),
+        (400, None),
+        (403, None),
+        (404, None),
+        (418, None),
+    ];
+    for (status, lead) in statuses {
+        let (how, words) = failed_by(&OMP, json!({"httpStatus": status}));
+        assert_eq!(how, chat::How::Failed, "{status}");
+        assert_eq!(words, told_as(lead, "omp", REWORDED), "{status}");
+    }
+}
+
+#[test]
+fn a_kind_says_more_than_the_words_that_come_with_it() {
+    for (command, who, data, message, lead) in [
+        (&CLAUDE[..], "Claude Code", json!({"errorKind": "authentication_failed"}), "Request timed out", NOT_SIGNED_IN),
+        (&CLAUDE[..], "Claude Code", json!({"errorKind": "rate_limit"}), "529 overloaded_error: slow down", RATE_LIMIT),
+        (&CODEX[..], "Codex", json!({"codexErrorInfo": "usageLimitExceeded"}), "503 Service Unavailable", PLAN_LIMIT),
+    ] {
+        let mut talk = agent(command);
+        say(&mut talk, "fix the build");
+        fail_with(&mut talk, -32603, message, Some(data.clone()));
+        let told = talk.heard();
+        let (_, words) = the_end(&told);
+        assert_eq!(words, told_as(Some(lead), who, message), "{data}");
+    }
+}
+
+#[test]
+fn a_failure_with_no_kind_is_told_by_its_words_as_it_was() {
+    for (command, data, message) in [
+        (&CLAUDE[..], None, "429 Too many requests"),
+        (&CLAUDE[..], Some(json!({"errorKind": "unknown"})), "529 overloaded_error: Overloaded"),
+        (&CODEX[..], Some(json!({"codexErrorInfo": "other"})), "model_not_found"),
+        (&OMP[..], Some(json!({"httpStatus": null})), "Internal error"),
+        (&["cursor-agent", "acp"][..], Some(json!({"errorKind": "rate_limit"})), "Request timed out"),
+    ] {
+        let mut talk = agent(command);
+        say(&mut talk, "fix the build");
+        fail_with(&mut talk, -32603, message, data.clone());
+        let told = talk.heard();
+        let (how, words) = the_end(&told);
+        assert_eq!(how, chat::How::Failed, "{message}");
+        assert_eq!(words, format!("it failed: {message}"), "{message}: {data:?}");
+    }
+}
+
+#[cfg(feature = "gui")]
+#[test]
+fn the_state_that_the_kind_says_is_the_state_that_a_thread_shows_whatever_the_words_are() {
+    use crate::chat_states::{Action, LimitKind, plain_error, words};
+    let cases = [
+        (&CLAUDE[..], json!({"errorKind": "authentication_failed"}), words::NOT_SIGNED_IN.to_string(), Some(Action::SignIn)),
+        (&CLAUDE[..], json!({"errorKind": "billing_error"}), words::limit(LimitKind::Plan, None), Some(Action::TryAgain)),
+        (&CLAUDE[..], json!({"errorKind": "rate_limit"}), words::limit(LimitKind::Rate, None), Some(Action::TryAgain)),
+        (&CLAUDE[..], json!({"errorKind": "model_not_found"}), words::MODEL_NOT_AVAILABLE.to_string(), Some(Action::SwitchModel)),
+        (&CLAUDE[..], json!({"errorKind": "overloaded"}), words::SERVICE_BUSY.to_string(), Some(Action::TryAgain)),
+        (&CODEX[..], json!({"codexErrorInfo": {"httpConnectionFailed": {"httpStatusCode": null}}}), words::CONNECTION_LOST.to_string(), Some(Action::TryAgain)),
+        (&CODEX[..], json!({"codexErrorInfo": "unauthorized"}), words::NOT_SIGNED_IN.to_string(), Some(Action::SignIn)),
+        (&OMP[..], json!({"httpStatus": 429}), words::limit(LimitKind::Rate, None), Some(Action::TryAgain)),
+        (&OMP[..], json!({"httpStatus": 401}), words::NOT_SIGNED_IN.to_string(), Some(Action::SignIn)),
+    ];
+    for (command, data, line, action) in cases {
+        let (_, said_words) = failed_by(command, data.clone());
+        let plain = plain_error(&said_words);
+        assert_eq!((plain.line.as_str(), plain.action.clone()), (line.as_str(), action), "{data}: {said_words:?}");
+    }
+}
+
+/// An engine of the agent's card that sends a turn that failed in a way that may pass again, with the wait that the window is told of.
+fn retrying(command: &[&str]) -> Talk {
+    let mut talk = Talk::new(Options { command: command.iter().map(|word| word.to_string()).collect(), ..chatty() });
+    talk.engine.tries_again_by(|| true, None);
+    talk.up();
+    talk.heard();
+    talk
+}
+
+/// The tries that a window was told: the one that waits, the count it is of, and the seconds left.
+fn tries_told(told: &[chat::Event]) -> Vec<(u32, u32, Option<u64>)> {
+    told.iter()
+        .filter_map(|event| match event {
+            chat::Event::Retrying { attempt, of, left } => Some((*attempt, *of, *left)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_failure_whose_kind_says_the_service_failed_is_sent_again_though_its_words_are_in_no_table() {
+    let cases: [(&[&str], Value); 6] = [
+        (&CLAUDE, json!({"errorKind": "overloaded"})),
+        (&CLAUDE, json!({"errorKind": "server_error"})),
+        (&CODEX, json!({"codexErrorInfo": "serverOverloaded"})),
+        (&CODEX, json!({"codexErrorInfo": {"httpConnectionFailed": {"httpStatusCode": null}}})),
+        (&OMP, json!({"httpStatus": 503})),
+        (&OMP, json!({"httpStatus": 529})),
+    ];
+    for (command, data) in cases {
+        let mut talk = retrying(command);
+        say(&mut talk, "fix the build");
+        talk.heard();
+        fail_with(&mut talk, -32603, REWORDED, Some(data.clone()));
+        let told = talk.heard();
+        assert_eq!(tries_told(&told), [(1, 3, Some(8))], "{data}: {told:?}");
+        assert!(!told.iter().any(|event| matches!(event, chat::Event::Done { .. })), "{data}: the turn waits, it is not over: {told:?}");
+    }
+}
+
+#[test]
+fn a_failure_whose_kind_says_it_is_never_to_be_asked_again_is_not_sent_again_whatever_its_words_say() {
+    let cases: [(&[&str], Value, &str); 8] = [
+        (&CLAUDE, json!({"errorKind": "rate_limit"}), "529 overloaded_error: slow down"),
+        (&CLAUDE, json!({"errorKind": "billing_error"}), "503 Service Unavailable"),
+        (&CLAUDE, json!({"errorKind": "authentication_failed"}), "Request timed out"),
+        (&CLAUDE, json!({"errorKind": "model_not_found"}), "Connection reset by peer (ECONNRESET)"),
+        (&CLAUDE, json!({"errorKind": "invalid_request"}), "502 Bad Gateway"),
+        (&CODEX, json!({"codexErrorInfo": "usageLimitExceeded"}), "529 overloaded_error: Overloaded"),
+        (&CODEX, json!({"codexErrorInfo": "badRequest"}), "500 Internal Server Error"),
+        (&OMP, json!({"httpStatus": 429}), "503 Service Unavailable"),
+    ];
+    for (command, data, message) in cases {
+        let mut talk = retrying(command);
+        say(&mut talk, "fix the build");
+        talk.heard();
+        fail_with(&mut talk, -32603, message, Some(data.clone()));
+        let told = talk.heard();
+        assert!(tries_told(&told).is_empty(), "{data}: {message}: {told:?}");
+        assert_eq!(the_end(&told).0, chat::How::Failed, "{data}: {message}");
+    }
+}
+
+#[test]
+fn a_failure_with_no_kind_is_sent_again_by_its_words_as_it_was() {
+    for data in [None, Some(json!({"errorKind": "unknown"})), Some(json!({"codexErrorInfo": "other"}))] {
+        let mut talk = retrying(&CLAUDE);
+        say(&mut talk, "fix the build");
+        talk.heard();
+        fail_with(&mut talk, -32603, "529 overloaded_error: Overloaded", data.clone());
+        let told = talk.heard();
+        assert_eq!(tries_told(&told), [(1, 3, Some(8))], "{data:?}: {told:?}");
+    }
+}
+
+#[test]
+fn the_bridge_of_omp_passes_the_status_that_the_provider_answered_with() {
+    use crate::acp::omp_rpc::OmpRpcBridge;
+    use crate::acp::wire::{request, Message};
+    let prompt = |id: u64| request(id, "session/prompt", json!({"sessionId": "omp-rpc-1", "prompt": [{"type": "text", "text": "fail"}]}));
+    let error_of = |to_engine: &[Message]| match to_engine {
+        [Message::Response { result: Err(failure), .. }] => failure.clone(),
+        other => panic!("one failure: {other:?}"),
+    };
+    // The structured error of the answer to the prompt.
+    let mut bridge = OmpRpcBridge::new();
+    let _ = bridge.from_engine(&prompt(11));
+    let (_, to_engine) = bridge.from_rpc(
+        r#"{"type":"prompt_result","status":"error","error":{"message":"Overloaded","model":"claude-sonnet-4-5","httpStatus":529,"retryable":true}}"#,
+    );
+    let failure = error_of(&to_engine);
+    assert_eq!(failure.message, "Overloaded (claude-sonnet-4-5, HTTP 529, retryable)", "the words stay as they were");
+    assert_eq!(failure.data, Some(json!({"httpStatus": 529})));
+    // The turn that ended on the message of the assistant that failed.
+    let mut bridge = OmpRpcBridge::new();
+    let _ = bridge.from_engine(&prompt(12));
+    let (_, to_engine) =
+        bridge.from_rpc(r#"{"type":"agent_end","messages":[{"role":"assistant","stopReason":"error","errorMessage":"Overloaded","errorStatus":529}]}"#);
+    let failure = error_of(&to_engine);
+    assert_eq!(failure.message, "Overloaded");
+    assert_eq!(failure.data, Some(json!({"httpStatus": 529})));
+    // No status, no data: what is not said is not made up.
+    let mut bridge = OmpRpcBridge::new();
+    let _ = bridge.from_engine(&prompt(13));
+    let (_, to_engine) = bridge.from_rpc(r#"{"type":"prompt_result","status":"error","error":"it broke"}"#);
+    assert_eq!(error_of(&to_engine).data, None);
+}
+

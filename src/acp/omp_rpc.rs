@@ -1593,6 +1593,13 @@ pub fn format_prompt_error(error: Option<&Value>) -> Option<String> {
     }
 }
 
+/// The `data` of the failure that a prompt's error is: the status that the provider answered with, as `httpStatus`, which omp's card reads
+/// (`failure_cause`) so that the state of a failed turn is not guessed from the words of the message. Nothing where there is no status: what
+/// is not said is not made up.
+pub fn prompt_error_data(status: Option<u64>) -> Option<Value> {
+    status.map(|status| json!({"httpStatus": status}))
+}
+
 /// Converts a `session/update` notification body into an `acp::wire::Message::Notice`.
 pub fn session_update_notice(session_id: &str, update: Value) -> Message {
     Message::Notice {
@@ -3876,9 +3883,10 @@ impl OmpRpcBridge {
                             if stop_reason == "error"
                                 && let Some(err) = err_msg
                             {
+                                let status = msg_obj.and_then(|m| m.get("errorStatus")).and_then(Value::as_u64);
                                 to_engine.push(Message::Response {
                                     id: acp_id,
-                                    result: Err(Failure { code: -32603, message: err.to_string(), data: None }),
+                                    result: Err(Failure { code: -32603, message: err.to_string(), data: prompt_error_data(status) }),
                                 });
                             } else {
                                 let acp_stop = if stop_reason == "aborted" { "cancelled" } else { "end_turn" };
@@ -3959,9 +3967,13 @@ impl OmpRpcBridge {
                             if status == "error"
                                 && let Some(err) = format_prompt_error(error.as_ref())
                             {
+                                let status = error
+                                    .as_ref()
+                                    .and_then(|error| error.get("httpStatus").or_else(|| error.get("statusCode")))
+                                    .and_then(Value::as_u64);
                                 to_engine.push(Message::Response {
                                     id: acp_id,
-                                    result: Err(Failure { code: -32603, message: err, data: None }),
+                                    result: Err(Failure { code: -32603, message: err, data: prompt_error_data(status) }),
                                 });
                             } else {
                                 to_engine.push(Message::Response {

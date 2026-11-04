@@ -1,6 +1,6 @@
 //! Vendor specification for Codex.
 
-use super::{McpCliSetup, McpConfigShape, SessionFold, StoppedTurn, VendorAcpQuirks, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
+use super::{FailureCause, McpCliSetup, McpConfigShape, SessionFold, StoppedTurn, VendorAcpQuirks, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
 use super::settings_sheet::{FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file, word};
 use super::SettingsSheet;
 use crate::codex_hooks;
@@ -392,6 +392,26 @@ impl VendorAcpQuirks for CodexQuirks {
             ("macos", "x86_64") => "@openai/codex-darwin-x64/vendor/x86_64-apple-darwin/bin/codex",
             ("linux", "x86_64") => "@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex",
             ("linux", "aarch64") => "@openai/codex-linux-arm64/vendor/aarch64-unknown-linux-musl/bin/codex",
+            _ => return None,
+        })
+    }
+
+    /// Codex's adapter passes the app-server's own `CodexErrorInfo` as `data.codexErrorInfo` (the protocol's enum, camel case: a bare name for
+    /// most of them, `"usageLimitExceeded"`, and an object that holds the name for the few that carry a status, `{"httpConnectionFailed":
+    /// {"httpStatusCode": 502}}`). The name is read in either form and in either case, and a name that is not here (`other`, `sandboxError`,
+    /// what a later Codex adds) leaves the failure to its words. The shapes are the protocol's own (`index.js` 36322 to 36331 of the adapter, as
+    /// the research of 2026-11-03 read them): the tree keeps no copy of the adapter, so `acp::tests::failures_told` builds them so and no real
+    /// Codex was asked.
+    fn failure_cause(&self, _code: i64, data: &Value) -> Option<FailureCause> {
+        let info = data.get("codexErrorInfo")?;
+        let name = info.as_str().or_else(|| info.as_object().and_then(|held| held.keys().next().map(String::as_str)))?;
+        let name: String = name.chars().filter(|ch| !matches!(ch, '_' | '-')).flat_map(char::to_lowercase).collect();
+        Some(match name.as_str() {
+            "unauthorized" => FailureCause::SignedOut,
+            "usagelimitexceeded" => FailureCause::PlanLimit,
+            "serveroverloaded" | "internalservererror" => FailureCause::ServiceBusy,
+            "httpconnectionfailed" | "responsestreamconnectionfailed" | "responsestreamdisconnected" => FailureCause::ConnectionLost,
+            "contextwindowexceeded" | "badrequest" => FailureCause::BadRequest,
             _ => return None,
         })
     }
