@@ -2429,7 +2429,7 @@ impl TerminalView {
                         this.confirm_paste(cx);
                     }),
                 )
-                .child("Paste"),
+                .child(PASTE_ANYWAY),
             || "paste-confirm-ok".to_string(),
         );
         let card = div()
@@ -2454,7 +2454,7 @@ impl TerminalView {
                 div()
                     .text_size(px(12.0))
                     .text_color(theme.text_dim)
-                    .child("Bracketed paste is off in this pane, so each line will run as it arrives."),
+                    .child(PASTE_DANGER),
             )
             .child(
                 div()
@@ -3805,6 +3805,14 @@ fn preview_line(line: &str) -> String {
     }
 }
 
+/// What the card of a paste says of the danger, in one sentence: with bracketed paste off the program cannot tell a paste from typing, so a
+/// newline in it is an Enter and each line runs at once.
+pub(crate) const PASTE_DANGER: &str = "Bracketed paste is off in this pane, so each line will run as it arrives.";
+
+/// The button of that card that goes on despite what the sentence above says (`build134_rex_small_words`, row 9 of Rex's 40 small things: its
+/// card asks `Paste it anyway?`): it says so, where a bare `Paste` read as if nothing was in the way.
+pub(crate) const PASTE_ANYWAY: &str = "Paste anyway";
+
 /// Whether a paste needs confirmation: when `paste_confirm` is on and `bracketed_paste` is off, a paste of two or more
 /// lines returns the number of lines so the pane can ask first.
 pub(crate) fn needs_paste_confirm(text: &str, bracketed_paste: bool, paste_confirm: bool) -> Option<usize> {
@@ -4198,3 +4206,6 @@ mod size_note_window_tests;
 mod held_pane_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod copy_flash_off_window_tests;
+// The words of the card that asks before a paste that would run (`build134_rex_small_words`).
+#[cfg(test)]
+mod paste_words_tests;
