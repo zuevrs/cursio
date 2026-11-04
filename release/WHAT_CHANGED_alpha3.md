@@ -15,6 +15,7 @@
 - Look: `Interface style` in Settings, Appearance is `Glass` or `Classic`, and Change Theme lists 25 looks, nine more than before.
 - Terminal: a path in the output is a link while ⌘ is held (when the file is there), and ⌘-click opens it in the viewer at its line. `Show as Tree` and `Show as Table` read the output of `cargo tree` and `ls -l`.
 - First run: `Install in a terminal` types an agent's install line into a new tab for you to run. The first time Cursio runs from Applications, it puts the `cursio` command on your PATH, quietly and once. The adapters of Claude Code, Codex and pi are pinned to the versions tried with real agents.
+- Licences: `THIRD-PARTY-LICENSES.txt`, inside the app and attached to this release, now holds the full texts of the three licences that the icon font brings besides MIT (SIL Open Font License 1.1, Apache 2.0, Creative Commons Attribution 4.0).
 - Not in this alpha: Windows, an app signed and notarized by Apple (macOS asks you once to open it: INSTALL.md says how) and a window on Linux (the session server runs there).
 - Not checked with a real agent: Codex's question in Plan mode (it came in 4 of 7 tries, the cause is not found, and our Codex account ran out of balance on 4 November), pi (no login on our Mac), Gemini CLI and Grok (not installed there).
 
