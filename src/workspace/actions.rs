@@ -135,6 +135,7 @@ impl Workspace {
             Command::PreviousArea => self.move_to_area(-1, window, cx),
             Command::ChangeKeybinding => self.open_keybinding_picker(window, cx),
             Command::CopyVersionInfo => self.copy_version_info(cx),
+            Command::CopySettingsPath => self.copy_settings_path(cx),
             Command::ChangeOptionKeyBehavior => cx.emit(WorkspaceEvent::OptionKey),
             Command::ChangeCursorBlinkInterval => cx.emit(WorkspaceEvent::CursorBlinkInterval),
             Command::Commit => self.ship_goto_message(window, cx),

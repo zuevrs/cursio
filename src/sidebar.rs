@@ -328,6 +328,20 @@ pub fn machine_name(machine: Option<&str>) -> String {
     machine.map_or_else(|| THIS_MAC.to_string(), str::to_string)
 }
 
+/// The most letters of the name that this Mac was given (`this_mac_name`) that a heading shows; a longer one is cut at a whole cluster. A name is a few
+/// words, and the narrowest list is 200 pt wide.
+pub const THIS_MAC_NAME_MOST: usize = 40;
+
+/// What the heading of this Mac says (`build132_rex_small_parity` t2, b649): the name that the person gave it, as one line (no control character and no
+/// space at either end) cut at `THIS_MAC_NAME_MOST` letters by whole clusters; `This Mac` when they gave none, only blanks, or a first cluster too long to
+/// keep. Only the start of the text is read (four times what is shown), because the list asks each time it is drawn: a name of 20 MB costs a frame
+/// what a short one does.
+pub fn this_mac_label(named: &str) -> String {
+    let line: String = named.chars().take(4 * THIS_MAC_NAME_MOST).filter(|letter| !letter.is_control()).collect();
+    let cut = crate::graphemes::head(line.trim(), THIS_MAC_NAME_MOST).trim_end();
+    if cut.is_empty() { THIS_MAC.to_string() } else { cut.to_string() }
+}
+
 /// The rows in the order they are listed: this Mac first, then each of the machines in `others` that has a row, in
 /// that order (a machine that is not among them comes after, as it was met); under each, the tabs of a project
 /// together, the projects in the order of their first tab and the tabs that are in none last; the tabs of one group in
@@ -512,6 +526,9 @@ mod far_tests;
 // The row in front over the list's ground in each of the sixteen schemes (`build131_tab_list_computers_and_eye`, t4).
 #[cfg(test)]
 mod steps_tests;
+// What the heading of this Mac says when the person named it (`this_mac_name`, `build132_rex_small_parity` t2, b649).
+#[cfg(test)]
+mod this_mac_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

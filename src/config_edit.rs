@@ -471,6 +471,9 @@ pub enum Pick {
     /// How the list of what goes on (the eye of the vertical tabs) is put in order (`eye_group`, build129 t4): by session, or what needs the
     /// person first.
     EyeGroup(config::EyeGroup),
+    /// What this Mac is called in the list of tabs and on the Computers page (`this_mac_name`, `build132_rex_small_parity` t2, b649); empty, or only
+    /// spaces, takes the key out, so that it is `This Mac` again.
+    ThisMacName(String),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -802,6 +805,8 @@ impl Pick {
             Pick::NotifyCell(state, way, on) => one("notifications", config::grid::key(*state, *way), Setting::Bool(*on)),
             Pick::TabsHide(mode) => one("", "tabs_hide", Setting::Text(mode.word().to_string())),
             Pick::EyeGroup(group) => one("", "eye_group", Setting::Text(group.word().to_string())),
+            Pick::ThisMacName(text) if text.trim().is_empty() => vec![Change::Unset { table: "", key: "this_mac_name" }],
+            Pick::ThisMacName(text) => one("", "this_mac_name", Setting::Text(text.trim().to_string())),
         }
     }
 

@@ -71,6 +71,8 @@ mod selection_rows;
 mod theme_pair;
 mod visits;
 mod terminal_command_row;
+// The Computers page's block `Name this Mac` (`this_mac_name`, `build132_rex_small_parity` t2, b649).
+mod this_mac_name_row;
 mod pane_rows;
 mod new_tab_row;
 mod notify_grid;
@@ -801,6 +803,8 @@ pub struct SettingsView {
     visits: visits::Visits,
     /// The field of the Terminal page's block `Terminal command` (`terminal_command_row.rs`, the key `terminal_command`).
     terminal_command: Entity<Field>,
+    /// The field of the Computers page's block `Name this Mac` (`this_mac_name_row.rs`, the key `this_mac_name`).
+    this_mac_name: Entity<Field>,
 }
 
 impl SettingsView {
@@ -825,6 +829,11 @@ impl SettingsView {
         let terminal_command = cx.new(|cx| {
             let mut field = Field::new("A program, like fish or tmux new -A -s main", theme, 13.0, window, cx);
             field.preset(&config.terminal_command, window, cx);
+            field
+        });
+        let this_mac_name = cx.new(|cx| {
+            let mut field = Field::new("A name, like Studio", theme, 13.0, window, cx);
+            field.preset(&config.this_mac_name, window, cx);
             field
         });
         let library = library_page::LibraryPage::new(theme, window, cx);
@@ -927,6 +936,7 @@ impl SettingsView {
             selection,
             visits: visits::Visits::new(initial_page),
             terminal_command,
+            this_mac_name,
         };
         window.focus(&view.focus, cx);
         let mut view = view;
@@ -1207,6 +1217,7 @@ impl SettingsView {
                 &self.machine_host,
                 &self.history_file,
                 &self.terminal_command,
+                &self.this_mac_name,
                 &self.fallback,
                 &self.root_field,
                 &self.search,
@@ -1466,6 +1477,7 @@ impl SettingsView {
         out.push_str(&format!("  theme pair: light {}, dark {}\n", self.config.theme_light.word(), self.config.theme_dark.word()));
         out.push_str(&self.visits.told());
         out.push_str(&format!("  terminal command: {:?}\n", self.config.terminal_command));
+        out.push_str(&format!("  this mac name: {:?} (shown as {})\n", self.config.this_mac_name, self.this_mac_shown()));
         out.push_str(&format!("  pane style: {}\n", self.config.pane_style.word()));
         if !self.expanded_advanced.is_empty() {
             let mut open: Vec<&str> = self.expanded_advanced.iter().copied().collect();
@@ -2021,13 +2033,14 @@ impl SettingsView {
         let in_search = self.search.read(cx).focus.is_focused(window);
         let in_history = self.history_file.read(cx).focus.is_focused(window);
         let in_terminal_command = self.terminal_command.read(cx).focus.is_focused(window);
+        let in_this_mac_name = self.this_mac_name.read(cx).focus.is_focused(window);
         let in_fallback = self.fallback.read(cx).focus.is_focused(window);
         let in_root = self.root_field.read(cx).focus.is_focused(window);
         let in_selection = self.selection.has_keyboard(window, cx);
         let in_library = self.library_has_keyboard(window, cx);
         let in_catalogue = self.catalogue_has_keyboard(window, cx);
         let in_schedule = self.schedule_has_keyboard(window, cx);
-        let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_terminal_command || in_root || in_fallback
+        let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_terminal_command || in_this_mac_name || in_root || in_fallback
             || in_selection
             || in_library
             || in_catalogue
@@ -2059,7 +2072,7 @@ impl SettingsView {
                 } else if in_root && !self.root_field.read(cx).text().is_empty() {
                     self.root_note = None;
                     self.root_field.update(cx, |field, cx| field.clear(window, cx));
-                } else if escape_defocuses_field(in_history || in_terminal_command, in_fallback || in_selection) {
+                } else if escape_defocuses_field(in_history || in_terminal_command || in_this_mac_name, in_fallback || in_selection) {
                     window.focus(&self.focus, cx);
                 } else if in_library && self.library_escape(window, cx) {
                     // The field of the library's form was emptied.
@@ -2093,6 +2106,10 @@ impl SettingsView {
             }
             "enter" if in_terminal_command => {
                 self.use_terminal_command(window, cx);
+                cx.stop_propagation();
+            }
+            "enter" if in_this_mac_name => {
+                self.use_this_mac_name(window, cx);
                 cx.stop_propagation();
             }
             "enter" if in_fallback => {
@@ -3930,7 +3947,11 @@ impl SettingsView {
             Page::Tools => self.tools_searchable(),
             Page::Computers => {
                 let words = page_words::COMPUTERS_WORDS;
-                vec![("Your computers", String::new(), words, None), ("Add a computer", String::new(), words, None)]
+                vec![
+                    ("Your computers", String::new(), words, None),
+                    ("Add a computer", String::new(), words, None),
+                    ("Name this Mac", String::new(), this_mac_name_row::THIS_MAC_NAME_WORDS, None),
+                ]
             }
             Page::Schedules => self.schedules_searchable(),
             Page::Plugins => {

@@ -156,6 +156,12 @@ pub fn config_path() -> PathBuf {
         .join("cursio/config.toml")
 }
 
+/// The path of the settings file as one line of text, whole, as a person pastes it (`Copy settings path`, and the button of the About page): what
+/// `config_path` says, with a letter that no text can hold written as the replacement character.
+pub fn config_path_text() -> String {
+    config_path().to_string_lossy().into_owned()
+}
+
 /// Where plugin folders (`<id>/plugin.toml`) live, beside `config.toml`.
 pub fn plugins_dir() -> PathBuf {
     crate::plugin_host::plugins_dir_for(&config_path())
@@ -2993,6 +2999,11 @@ pub struct Config {
     /// shell to read them (`terminal_command.rs`). Empty is the login shell. Only New Terminal, the Terminal line of the plus menu, the Terminal
     /// button of the window with no tab, and New Tab and the first tab of a window with none to restore where `new_tab` says `terminal`, ask for it.
     pub terminal_command: String,
+    /// What this Mac is called in the list of tabs and on the Computers page of Settings (Rex's `Name this Mac`; `build132_rex_small_parity` t2, b649).
+    /// Empty is `This Mac`, as it always was. It is a person's text, kept as it is; what is shown is made of it where it is shown
+    /// (`sidebar::this_mac_label`: one line, trimmed, cut by whole letters). A computer that was added keeps the name it was given, and a window
+    /// with one computer shows no heading at all.
+    pub this_mac_name: String,
     /// `comfortable` or `compact`: how tall the head of a pane is and how much room it keeps round its pieces (`design::pane_head`).
     pub pane_style: PaneStyle,
     /// Whether the panes of a tab are made even whenever one opens or closes (`autobalance_panes`: off unless the file says on). Off, only
@@ -3218,6 +3229,7 @@ impl Default for Config {
             theme_light: ThemeChoice::Auto,
             theme_dark: ThemeChoice::Auto,
             terminal_command: String::new(),
+            this_mac_name: String::new(),
             pane_style: PaneStyle::Comfortable,
             autobalance_panes: false,
             fade_inactive: FadeInactive::None,
@@ -4228,6 +4240,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # that is too long or a quote that is never closed starts your login shell and says so in one line. A Thread,
 # a split and a restored tab are not changed. An example of a text that runs is fish -l.
 # terminal_command = ""
+# What this Mac is called in the list of tabs and on the Computers page of the settings, in place of This Mac. Only
+# this Mac's own name changes: a computer that you added keeps the name you gave it, and a window with only this
+# Mac in it shows no heading. It is one line, cut at 40 letters. Empty is This Mac. An example is Studio.
+# this_mac_name = ""
 # Whether a thread shows what the agent thought, as one line for each thought (`Thinking` while it
 # is written, `Thought 4s` after; press the line to read the words). false shows none of it: the
 # thoughts are kept in the session, and true shows them again. (The settings, Agents, switch it
@@ -7383,6 +7399,8 @@ mod ground_tests;
 mod theme_pair_tests;
 #[cfg(test)]
 mod terminal_command_tests;
+#[cfg(test)]
+mod this_mac_name_tests;
 #[cfg(test)]
 mod pane_style_tests;
 #[cfg(test)]

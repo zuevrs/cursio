@@ -98,12 +98,17 @@ fn a_search_for_update_finds_the_page_and_the_words_of_the_switch_are_those_of_t
     }
     let rows = cx.update(|cx| view.read(cx).searchable_of(Page::About));
     let titles: Vec<&str> = rows.iter().map(|(title, ..)| *title).collect();
-    assert_eq!(titles, ["Version", "Look for updates"], "no row of a newer version while none is known");
+    // The page has one row more at its end since `build132_rex_small_parity` (b649): `Settings file`, whose button copies the path of the file.
+    assert_eq!(titles, ["Version", "Look for updates", "Settings file"], "no row of a newer version while none is known");
     let look = rows.iter().find(|(title, ..)| *title == "Look for updates").unwrap();
     assert_eq!(look.1, "Once a day when Cursio starts, it asks GitHub, npm and your agents' download pages which versions are newest");
     told_of_a_newer(cx, &view);
     let rows = cx.update(|cx| view.read(cx).searchable_of(Page::About));
-    assert_eq!(rows.iter().map(|(title, ..)| *title).collect::<Vec<_>>(), ["Version", "A newer version is out", "Look for updates"]);
+    assert_eq!(
+        rows.iter().map(|(title, ..)| *title).collect::<Vec<_>>(),
+        ["Version", "A newer version is out", "Look for updates", "Settings file"],
+        "the row of a newer version comes second, and the row of the file stays the last"
+    );
 }
 
 #[test]
