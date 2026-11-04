@@ -366,7 +366,7 @@ impl ChatView {
         // Kept for the button of the note that may come back in place of the session (`notes/new_tab.rs`).
         self.remember_refusal(past, cx);
         if self.tell(&chat::Input::OpenSession { session: resume::id_of(past) }, cx) {
-            self.quiet("Opening the session\u{2026}", cx);
+            self.quiet(crate::chat_ui::notes::ON_ITS_WAY, cx);
         }
     }
 }

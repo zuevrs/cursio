@@ -307,7 +307,7 @@ mod button;
 mod instruction;
 mod new_tab;
 
-pub(super) use new_tab::Refusal;
+pub(super) use new_tab::{ON_ITS_WAY, Refusal};
 
 #[cfg(test)]
 mod hostile_tests;

@@ -3004,7 +3004,13 @@ pub fn is_instruction_note(text: &str) -> bool {
 /// Whether a failure note says that a session cannot be opened in this Thread and that a new tab opens it (`omp_rpc::SESSION_OF_ANOTHER_FOLDER` and
 /// `SESSION_BY_ITS_ID` end that way): the window gives the note the button of that tab (`chat_ui/notes/new_tab.rs`).
 pub fn is_new_tab_note(text: &str) -> bool {
-    text.starts_with("Could not open that session: ") && text.contains("; New tab opens it ")
+    is_open_failure(text) && text.contains("; New tab opens it ")
+}
+
+/// Whether a failure note says that a session could not be opened in this Thread, for whatever reason (`acp::engine::swap`, `swap_failed`): what the window said while it waited
+/// for the agent does not stay under it (`chat_ui/notes/new_tab.rs`, `fix200` t2).
+pub fn is_open_failure(text: &str) -> bool {
+    text.starts_with("Could not open that session: ")
 }
 
 /// Where the Thread works as a path of the disk, from the words its agent said it with (`ChatLog::folder`, b713).

@@ -2,6 +2,9 @@
 //! THIS folder stays in this Thread, as it always did; a session of another folder opens in a new tab where it was made (omp cannot open it in a Thread that is
 //! up), and the Thread that was asked is not touched. A Thread that has said no folder is asked as before. The foot says it before the press: on such a row the main
 //! button reads `New tab` and the other one is not drawn. No agent runs, and no folder of the person's own is read.
+//!
+//! Since `fix200` (t2, his b836) the Thread has ONE line for one act: the tests at the end of the file walk the two ways in (the main button on a row that the window
+//! cannot tell to be another folder's, and a row that it can, with the key for the other button) and say how many notes the Thread has after each.
 
 use super::*;
 
@@ -136,4 +139,107 @@ fn the_foot_names_the_main_button_new_tab_on_a_row_of_another_folder_and_keeps_b
     press(cx, handle, "up");
     let back = report(cx, handle, &view);
     assert!(back.contains("buttons [Scope, Close, New tab, Resume]"), "the foot follows the lit row back: {back}");
+}
+
+/// Every note of the Thread, in its order, with its words and whether it is red.
+fn notes_of(terminal: &Entity<Terminal>, cx: &mut TestAppContext) -> Vec<(String, bool)> {
+    cx.update(|cx| {
+        let items = &terminal.read(cx).chat().expect("a conversation").items;
+        items.iter().filter_map(|item| if let Item::Note { text, bad } = item { Some((text.clone(), *bad)) } else { None }).collect()
+    })
+}
+
+/// What omp says when it cannot open a session of another folder in a Thread that is up (`omp_rpc::SESSION_OF_ANOTHER_FOLDER`), as the Thread is told it.
+const REFUSAL: &str = "Could not open that session: omp cannot open a session of another folder in this Thread; New tab opens it where it was made";
+
+/// A real folder named `there` of this run, and an omp home with ONE session of it.
+fn a_session_of_a_folder_that_is_there(name: &str) -> (PathBuf, PathBuf) {
+    let folder = crate::testkit::scratch::fresh(&format!("fix200-{name}")).join("there");
+    std::fs::create_dir_all(&folder).unwrap();
+    let home = home_with_a_session_of(name, &folder);
+    (folder, home)
+}
+
+#[gpui_kit::test]
+fn a_thread_that_cannot_tell_the_folder_opens_the_tab_by_itself_when_omp_refuses_and_says_it_in_one_line(cx: &mut TestAppContext) {
+    // The main button, on a row whose folder the Thread's words do not show to be another: the program is asked (`Opening the session` stands while it answers), omp
+    // refuses, the window opens the tab, and the two lines become the one that says where the session went.
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_folder, home) = a_session_of_a_folder_that_is_there("one-line");
+    let (_guard, handle, terminal, view) = omp_thread_at(cx, "", Path::new("/w"), Vec::new());
+    let (resumed, _listening) = watch_resumes(&view, cx);
+    let lit = pick(cx, handle, &view, &home, true, 0);
+    assert!(lit.contains("lit Mend the link"), "{lit}");
+    assert_eq!(asked_to_open(), ["2026-10-27T10-00-00-000Z_eeee5555.jsonl"], "the program is asked for it: {:?}", said_so());
+    assert_eq!(notes_of(&terminal, cx), [("Opening the session\u{2026}".to_string(), false)], "while it answers, one line says that it is on its way");
+    assert!(resumed.borrow().is_empty(), "no tab yet: {:?}", resumed.borrow());
+    super::super::message_time::tell(cx, handle, &terminal, &view, vec![Event::Note { text: REFUSAL.into(), bad: true }]);
+    assert_eq!(*resumed.borrow(), ["eeee5555"], "the window opens that session in a new tab, once");
+    assert_eq!(
+        notes_of(&terminal, cx),
+        [("Opened in a new tab: Mend the link (there)".to_string(), false)],
+        "ONE line stands for the act, the one that says where the session went"
+    );
+}
+
+#[gpui_kit::test]
+fn a_session_that_cannot_open_anywhere_leaves_the_red_failure_alone_after_a_press_of_the_main_button(cx: &mut TestAppContext) {
+    // The same press, with the folder gone: the program is asked, omp refuses, and no tab can open. `Opening the session` does not stay beside the failure.
+    let _clock = crate::widgets::step_clock_in_test();
+    let home = home_with_a_session_of("gone-one-line", Path::new("/fix200/a/folder/that/is/gone"));
+    let (_guard, handle, terminal, view) = omp_thread_at(cx, "", Path::new("/w"), Vec::new());
+    let (resumed, _listening) = watch_resumes(&view, cx);
+    let lit = pick(cx, handle, &view, &home, true, 0);
+    assert!(lit.contains("lit Mend the link"), "{lit}");
+    assert_eq!(notes_of(&terminal, cx), [("Opening the session\u{2026}".to_string(), false)]);
+    super::super::message_time::tell(cx, handle, &terminal, &view, vec![Event::Note { text: REFUSAL.into(), bad: true }]);
+    assert!(resumed.borrow().is_empty(), "no tab: {:?}", resumed.borrow());
+    assert_eq!(notes_of(&terminal, cx), [(REFUSAL.to_string(), true)], "neither of the two lines of the act stands: the failure, with its own words");
+}
+
+#[gpui_kit::test]
+fn a_session_of_this_folder_says_what_it_said_before_and_no_more_than_one_line(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = omp_thread(cx);
+    let (resumed, _listening) = watch_resumes(&view, cx);
+    pick(cx, handle, &view, &omp_home("same-says"), false, 1);
+    assert!(resumed.borrow().is_empty(), "no tab: {:?}", resumed.borrow());
+    assert_eq!(notes_of(&terminal, cx), [("Opening the session\u{2026}".to_string(), false)], "as before: one line that it is on its way");
+}
+
+/// A session of another folder picked with `key` in a Thread that knows its own folder: the tab it opened, what the Thread was told, and what notes it has.
+fn picked_with(cx: &mut TestAppContext, key: &str) -> (Vec<String>, Vec<chat::Input>, Vec<(String, bool)>) {
+    let (_guard, handle, terminal, view) = omp_thread(cx);
+    let (resumed, _listening) = watch_resumes(&view, cx);
+    let home = omp_home(&format!("either-key-{key}"));
+    typed(cx, handle, &view, &home, "/resume");
+    report(cx, handle, &view);
+    press(cx, handle, "tab");
+    press(cx, handle, "down");
+    let lit = report(cx, handle, &view);
+    assert!(lit.contains("lit Work on another project"), "{lit}");
+    forget_told();
+    press(cx, handle, key);
+    let tabs = resumed.borrow().clone();
+    (tabs, said_so(), notes_of(&terminal, cx))
+}
+
+// Where the window knows that the folder is another, it opens the tab before it asks the program anything (`fix198`); the Thread that was asked is left exactly as it
+// was, so there is no line about the act in it, and none that says the same thing twice. (`Opened in a new tab` is said where a refusal made the window do it.)
+#[gpui_kit::test]
+fn a_session_of_another_folder_picked_with_return_opens_the_tab_and_adds_no_line_to_this_thread(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (tabs, told, notes) = picked_with(cx, "enter");
+    assert_eq!(tabs, ["dddd4444"], "the session opens in a new tab, once");
+    assert!(told.is_empty(), "the Thread is told nothing: {told:?}");
+    assert!(notes.is_empty(), "no note says `Opening the session` or `Opened in a new tab`: {notes:?}");
+}
+
+#[gpui_kit::test]
+fn a_session_of_another_folder_picked_with_the_key_of_the_other_button_opens_the_tab_and_adds_no_line_to_this_thread(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (tabs, told, notes) = picked_with(cx, "cmd-enter");
+    assert_eq!(tabs, ["dddd4444"], "the session opens in a new tab, once");
+    assert!(told.is_empty(), "the Thread is told nothing: {told:?}");
+    assert!(notes.is_empty(), "no note says `Opening the session` or `Opened in a new tab`: {notes:?}");
 }
