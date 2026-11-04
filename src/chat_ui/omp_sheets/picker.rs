@@ -69,6 +69,9 @@ pub(super) struct Item {
     pub depth: usize,
     /// The row is drawn quiet: a turn that was dropped is there to be read, not to be gone to.
     pub faint: bool,
+    /// Where the main button opens the row: a session that this Thread cannot go to opens in a new tab (`sessions::Past::opening_from`), and the foot says so while
+    /// the row is lit (`fix198`).
+    pub opens: crate::sessions::Opening,
 }
 
 /// What the pane of the preview says of the lit row: a title, facts that have a name, what was said (a session's first and last words), the
