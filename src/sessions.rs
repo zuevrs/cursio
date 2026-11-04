@@ -75,8 +75,10 @@ pub(crate) mod one_off;
 
 pub use cli::command;
 
-// Where a session opens when it is asked for from a Thread that is up: the ONE rule (`fix198`).
+// Where a session opens when it is asked for from a Thread that is up: the ONE rule (`fix198`). Only the window asks it, so the headless build names none of it (the module
+// stays, for its tests walk the cards against the engine's own rule).
 mod opening;
+#[cfg(feature = "gui")]
 pub use opening::{Opening, folder_name};
 
 /// The most of a file that is read to find what was asked first in it.
