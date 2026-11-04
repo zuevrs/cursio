@@ -218,10 +218,10 @@ pub fn read_sum(text: &str, name: &str) -> Option<String> {
     if sum.len() != 64 || !sum.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }
-    if let Some(file) = words.next() {
-        if file.trim_start_matches('*') != name || words.next().is_some() {
-            return None;
-        }
+    if let Some(file) = words.next()
+        && (file.trim_start_matches('*') != name || words.next().is_some())
+    {
+        return None;
     }
     Some(sum.to_ascii_lowercase())
 }
