@@ -224,3 +224,179 @@ fn a_failure_that_only_has_the_letters_of_authentication_in_another_word_is_not_
         assert_eq!(words, format!("it failed: {message}"), "{message}: told as it was said");
     }
 }
+
+// ---- what a window was told, as text
+
+/// The answer that a window was told, as one text.
+fn answer_told(told: &[chat::Event]) -> String {
+    told.iter()
+        .filter_map(|event| match event {
+            chat::Event::Said { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The notes that a window was told, in order, each with whether it is red.
+fn notes_told(told: &[chat::Event]) -> Vec<(String, bool)> {
+    told.iter()
+        .filter_map(|event| match event {
+            chat::Event::Note { text, bad } => Some((text.clone(), *bad)),
+            _ => None,
+        })
+        .collect()
+}
+
+// ---- t3 (b739): the lines that pi says about its retries
+
+/// What pi-acp 0.0.34 says as the AGENT'S words when the model fails and it tries again, and when it stops trying (`auto_retry_start` and
+/// `auto_retry_end` in its `dist/index.js`): the second always, whether the retry won or not.
+const RETRY_BEGINS: &str = "Retrying (attempt 1/3, waiting 2s)...";
+const RETRY_ENDS: &str = "Retry finished, resuming.";
+
+#[test]
+fn the_lines_pi_says_about_its_retries_are_notes_and_not_the_answer() {
+    let mut talk = agent(&PI);
+    say(&mut talk, "fix the build");
+    talk.heard();
+    for line in [RETRY_BEGINS, "Retrying (attempt 2/3, waiting 4s)...", "Retrying...", RETRY_ENDS] {
+        talk.update(said(line));
+    }
+    talk.update(said("The build passes now."));
+    finish(&mut talk);
+    let told = talk.heard();
+    let notes: Vec<(String, bool)> = [RETRY_BEGINS, "Retrying (attempt 2/3, waiting 4s)...", "Retrying...", RETRY_ENDS]
+        .iter()
+        .map(|line| (line.to_string(), false))
+        .collect();
+    assert_eq!(notes_told(&told), notes, "{told:?}");
+    assert_eq!(answer_told(&told), "The build passes now.", "the lines are not the answer: {told:?}");
+    assert_eq!(the_end(&told).0, chat::How::Fine, "{told:?}");
+}
+
+#[test]
+fn a_turn_that_ends_with_nothing_after_the_line_that_says_pis_retries_are_over_did_not_finish() {
+    for before in [None, Some("Let me look at the build.")] {
+        let mut talk = agent(&PI);
+        say(&mut talk, "fix the build");
+        if let Some(words) = before {
+            talk.update(said(words));
+        }
+        talk.update(said(RETRY_BEGINS));
+        talk.update(said(RETRY_ENDS));
+        finish(&mut talk);
+        let told = talk.heard();
+        let (how, words) = the_end(&told);
+        assert_eq!(how, chat::How::Failed, "{before:?}: a green Done under a retry that gave up is a lie: {told:?}");
+        assert_eq!(words, "it failed: The answer did not come after pi tried again", "{before:?}");
+        assert_eq!(talk.told.last().and_then(|rail| rail.state), Some(AgentState::Error), "{before:?}");
+    }
+}
+
+#[test]
+fn something_that_came_after_the_retries_ended_makes_the_turn_a_turn_that_finished() {
+    let after = [
+        said("Here it is."),
+        call("t1", "Read a file", "read", "pending"),
+        json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "Hm."}}),
+    ];
+    for update in after {
+        let mut talk = agent(&PI);
+        say(&mut talk, "fix the build");
+        talk.update(said(RETRY_BEGINS));
+        talk.update(said(RETRY_ENDS));
+        talk.update(update.clone());
+        finish(&mut talk);
+        let told = talk.heard();
+        assert_eq!(the_end(&told).0, chat::How::Fine, "{update}: {told:?}");
+    }
+}
+
+#[test]
+fn what_only_says_how_things_are_after_the_retries_ended_is_not_something_that_came() {
+    let mut talk = agent(&PI);
+    say(&mut talk, "fix the build");
+    talk.update(said(RETRY_BEGINS));
+    talk.update(said(RETRY_ENDS));
+    talk.update(json!({"sessionUpdate": "usage_update", "used": 1200, "size": 200000}));
+    finish(&mut talk);
+    let told = talk.heard();
+    assert_eq!(the_end(&told).0, chat::How::Failed, "{told:?}");
+}
+
+#[test]
+fn a_turn_that_was_stopped_after_pis_retries_ended_stays_stopped() {
+    let mut talk = agent(&PI);
+    say(&mut talk, "fix the build");
+    talk.update(said(RETRY_BEGINS));
+    talk.update(said(RETRY_ENDS));
+    let id = last_id(&talk);
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "cancelled"}}));
+    let told = talk.heard();
+    assert_eq!(the_end(&told).0, chat::How::Stopped, "{told:?}");
+}
+
+#[test]
+fn the_end_of_the_retries_in_one_turn_is_not_held_against_the_next() {
+    let mut talk = agent(&PI);
+    say(&mut talk, "fix the build");
+    talk.update(said(RETRY_ENDS));
+    finish(&mut talk);
+    let told = talk.heard();
+    assert_eq!(the_end(&told).0, chat::How::Failed, "{told:?}");
+    say(&mut talk, "and again");
+    talk.update(said("It builds."));
+    finish(&mut talk);
+    let told = talk.heard();
+    assert_eq!(the_end(&told).0, chat::How::Fine, "{told:?}");
+}
+
+#[test]
+fn another_agents_words_that_are_pis_retry_lines_are_its_answer() {
+    for command in [&CLAUDE[..], &CODEX[..], &OMP[..], &["cursor-agent", "acp"][..]] {
+        let mut talk = agent(command);
+        say(&mut talk, "fix the build");
+        talk.update(said(RETRY_BEGINS));
+        talk.update(said(RETRY_ENDS));
+        finish(&mut talk);
+        let told = talk.heard();
+        assert!(notes_told(&told).is_empty(), "{command:?}: {told:?}");
+        assert_eq!(answer_told(&told), format!("{RETRY_BEGINS}{RETRY_ENDS}"), "{command:?}");
+        assert_eq!(the_end(&told).0, chat::How::Fine, "{command:?}: {told:?}");
+    }
+}
+
+#[test]
+fn a_chunk_that_only_begins_like_pis_retry_line_is_the_answer() {
+    for words in [
+        "Retrying (attempt 1/3, waiting 2s)... and then it passed",
+        "retry finished, resuming.",
+        "Retry finished, resuming. The build passes.",
+        "Retrying the build now.",
+        "Retrying (attempt one, waiting a bit)...",
+    ] {
+        let mut talk = agent(&PI);
+        say(&mut talk, "fix the build");
+        talk.update(said(words));
+        finish(&mut talk);
+        let told = talk.heard();
+        assert!(notes_told(&told).is_empty(), "{words:?}: {told:?}");
+        assert_eq!(answer_told(&told), words);
+        assert_eq!(the_end(&told).0, chat::How::Fine, "{words:?}: {told:?}");
+    }
+}
+
+#[cfg(feature = "gui")]
+#[test]
+fn the_turn_that_pi_gave_up_on_is_told_as_one_line_with_try_again() {
+    use crate::chat_states::{Action, plain_error};
+    let mut talk = agent(&PI);
+    say(&mut talk, "fix the build");
+    talk.update(said(RETRY_BEGINS));
+    talk.update(said(RETRY_ENDS));
+    finish(&mut talk);
+    let told = talk.heard();
+    let (_, words) = the_end(&told);
+    let plain = plain_error(&words);
+    assert_eq!((plain.line.as_str(), plain.action.clone()), ("The answer did not come after pi tried again", Some(Action::TryAgain)), "{words:?}");
+}

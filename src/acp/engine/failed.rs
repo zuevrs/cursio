@@ -6,13 +6,31 @@
 //! (`FailureCause::lead`), so that two arms of `turns.rs` never word the same cause two ways.
 
 use super::*;
-use crate::vendors::FailureCause;
+use crate::vendors::{AdapterLine, FailureCause};
+
+/// What the engine keeps of its agent's adapter's own lines (`VendorAcpQuirks::adapter_line`).
+#[derive(Default)]
+pub(super) struct Adapter {
+    /// The adapter said that its tries were over (pi-acp's `Retry finished, resuming.`) and nothing has come after it: a turn that the agent
+    /// ends well now is a turn whose answer never came. Whatever the agent does after the line clears it (`note_what_agent_did`), and so does
+    /// the end of every turn.
+    pub(super) tries_over: bool,
+}
 
 impl Engine {
-    /// A turn that the agent ended WELL (`end_turn`) after it said nothing but a failure is a failed turn: its card knows the sentences that its
-    /// agent says as a reply when it fails (`VendorAcpQuirks::failure_in_answer`, Cursor Agent's `Please sign in to continue`), and a green
-    /// `Done` under the failure is a lie that the person only finds out by reading the answer (b738). The sentence stays in the Thread as the
-    /// agent said it, and the turn's own line is the failure's.
+    /// The result of a turn, with a failure in it where the agent ended the turn WELL and the turn was none: what it said was only a failure
+    /// (`failure_said_as_answer`), or its adapter said that its tries were over and nothing came after (`tries_ran_out`). Every result that
+    /// is not a good end is given back as it was.
+    pub(super) fn ended_in_failure(&mut self, result: Result<Value, Failure>) -> Result<Value, Failure> {
+        let tries_over = std::mem::take(&mut self.adapter.tries_over);
+        let result = self.failure_said_as_answer(result);
+        if tries_over { self.tries_ran_out(result) } else { result }
+    }
+
+    /// A turn that the agent ended well after it said only that it failed is a failed turn: its card knows the sentences that its agent says as
+    /// a reply when it fails (`VendorAcpQuirks::failure_in_answer`, Cursor Agent's `Please sign in to continue`), and a green `Done` under the
+    /// failure is a lie that the person only finds out by reading the answer (b738). The sentence stays in the Thread as the agent said it,
+    /// and the turn's own line is the failure's.
     /// What is not an answer of one sentence whole, and every result that is not a good end, is given back as it was.
     pub(super) fn failure_said_as_answer(&self, result: Result<Value, Failure>) -> Result<Value, Failure> {
         let Ok(value) = &result else {
@@ -25,6 +43,52 @@ impl Engine {
             return result;
         };
         Err(Failure { code: INTERNAL_ERROR, message: self.cause_words(said.cause, &said.said), data: None })
+    }
+
+    /// A turn that ended well after the adapter said that its tries were over, with nothing of the agent's after it, is a turn that did not
+    /// finish: pi-acp drops the words of the failure that its tries were for, says `Retry finished, resuming.` whether they won or not, and
+    /// answers `end_turn`, so that the turn ended green and Done with an empty answer (b739). A turn that was stopped is stopped.
+    fn tries_ran_out(&self, result: Result<Value, Failure>) -> Result<Value, Failure> {
+        let Ok(value) = &result else {
+            return result;
+        };
+        if text(value, "stopReason").unwrap_or("end_turn") != "end_turn" {
+            return result;
+        }
+        let who = if self.who.trim().is_empty() { "the agent" } else { self.who.trim() };
+        Err(Failure { code: INTERNAL_ERROR, message: format!("The answer did not come after {who} tried again"), data: None })
+    }
+
+    /// A chunk of the answer that is the adapter's own line about its work (`VendorAcpQuirks::adapter_line`) is a note of the Thread and no part
+    /// of the answer; the line that ends its tries is kept for the end of the turn (`tries_ran_out`). True where the chunk was taken. Only a turn
+    /// has such lines, and only the card of the agent that is here is asked: another agent's words that are the same are its answer.
+    pub(super) fn adapter_chunk(&mut self, update: &Value, out: &mut Vec<Out>) -> bool {
+        if !matches!(self.phase, Phase::Turn(_)) {
+            return false;
+        }
+        let Some(words) = update.get("content").and_then(|content| text(content, "text")) else {
+            return false;
+        };
+        let Some(line) = self.vendor().and_then(|card| card.acp_quirks.adapter_line(words)) else {
+            return false;
+        };
+        match line {
+            AdapterLine::Note(line) => self.adapter_note(line, false, out),
+            AdapterLine::TriesOver(line) => {
+                self.adapter.tries_over = true;
+                self.adapter_note(line, false, out);
+            }
+        }
+        true
+    }
+
+    /// A note that the adapter makes with the agent's voice: one row of the Thread, counted as the agent's own notes are (`agent_note`), and a quiet
+    /// line on the screen of the engine (the first line, when there are more).
+    pub(super) fn adapter_note(&mut self, text: String, bad: bool, out: &mut Vec<Out>) {
+        let first = text.lines().next().unwrap_or_default();
+        let shown = self.look.dim(&format!("  \u{b7} {}", cut(first, self.room())));
+        self.note(out, &shown);
+        self.agent_note(text, bad, out);
     }
 
     /// What the agent said of a failure, with the lead of its cause in front of it where the cause is known: the words that the window reads

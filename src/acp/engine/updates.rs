@@ -121,7 +121,7 @@ impl Engine {
     /// A note that the agent's own words make (a notice, a compaction that ended, a link it opens, what an extension says before a turn): a row of
     /// the Thread up to `MOST_NOTES` in a turn, then one line that says the rest are left out, then nothing (`Transcript::count_note`). A note that
     /// the engine makes of what happened (a failed change, an end, a sign-in) is its own and is not counted: it is never a flood.
-    fn agent_note(&mut self, text: String, bad: bool, out: &mut Vec<Out>) {
+    pub(super) fn agent_note(&mut self, text: String, bad: bool, out: &mut Vec<Out>) {
         match self.transcript.count_note(bad) {
             Counted::Row => self.window(out, chat::Event::Note { text, bad }),
             Counted::LeftOutLine => self.window(out, chat::Event::Note { text: notes_left_out_words(), bad: false }),
@@ -487,8 +487,14 @@ impl Engine {
                 }
                 return;
             }
-            Some("agent_message_chunk") if !matches!(self.phase, Phase::Turn(_)) && !self.is_replaying() => {
-                if let Some(notify) = crate::vendors::pre_turn_notify(update) {
+            Some("agent_message_chunk") if !self.is_replaying() => {
+                // What an adapter says in the agent's voice about its own work (pi-acp's retries) is a note and no part of the answer.
+                if self.adapter_chunk(update, out) {
+                    return;
+                }
+                if !matches!(self.phase, Phase::Turn(_))
+                    && let Some(notify) = crate::vendors::pre_turn_notify(update)
+                {
                     if let Some((note_text, bad)) = notify {
                         let shown = self.look.dim(&format!("  \u{b7} {}", cut(&note_text, self.room())));
                         self.note(out, &shown);

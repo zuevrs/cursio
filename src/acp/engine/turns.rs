@@ -189,8 +189,9 @@ impl Engine {
 
     /// The end of a turn, as it was said by the agent or as the last try failed: its footer, what is told of it, and the next in line.
     pub(super) fn turn_ended(&mut self, result: Result<Value, Failure>, out: &mut Vec<Out>) {
-        // An agent that ended the turn well after it said only that it failed (Cursor's `Please sign in to continue`) failed it (`failed.rs`).
-        let result = self.failure_said_as_answer(result);
+        // An agent that ended the turn well after it said only that it failed (Cursor's `Please sign in to continue`), or after its adapter said
+        // that its tries were over (pi's `Retry finished, resuming.`), failed it (`failed.rs`).
+        let result = self.ended_in_failure(result);
         // A turn that ends before the agent was told of it (the agent is gone) has no prompt to send any more.
         self.keep_forgets_start();
         // A question that was still asked is asked no more.
