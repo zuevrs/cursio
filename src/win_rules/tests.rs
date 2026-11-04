@@ -102,6 +102,8 @@ const COMMAND: Table = Table {
         ("src/tailscale.rs", 1, "`run_status_json` runs the tailscale program to ask its status"),
         ("src/update_check.rs", 1, "`ask` runs `curl` for the latest release"),
         ("src/update_check/agents.rs", 1, "`fetch` runs `curl` for a page of the update check"),
+        ("src/update_check/download.rs", 3, "`resolve` and `get` run `curl` for the file of a newer Cursio and for its sum, and `sum_of` runs `shasum`"),
+        ("src/update_check/feed.rs", 1, "`ask_why` runs `curl` for the list of the releases of the preview channel"),
         ("src/worktree.rs", 2, "`run` runs git and `run_setup` runs the setup line of a project in a shell"),
     ],
 };
