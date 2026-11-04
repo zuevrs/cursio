@@ -622,7 +622,8 @@ pub(super) fn slots_when(
 impl ChatView {
     /// What the line of each run says, one entry for a run, for a test or a script to read (the `chat` dump): `run 3: Worked for 3s ·
     /// explored 1 file, ran 3 commands | failed: 4`. The line itself does not tell the calls that failed (Cursor's way, `fix7_thread_look`:
-    /// nothing about a failure is drawn red or counted in the words of a run), so the number is here, and only for a run in which a call failed.
+    /// nothing about a failure is drawn red or counted in the words of a run), so the number is here, and only for a run in which a call failed;
+    /// where the last command of a turn that is over failed, the line says it and so does the entry: `run 3: Worked for 3s · ran 3 commands · last command failed | failed: 1`.
     pub fn runs_describe(&self, cx: &App) -> Vec<String> {
         let Some(log) = self.terminal.read(cx).chat() else {
             return Vec::new();
@@ -636,7 +637,13 @@ impl ChatView {
                 };
                 let took: Duration = (at..at + count).filter_map(|ix| self.took.get(&ix).map(Took::how_long)).sum();
                 let (words, failed) = rows::fold_words_of_run(&log.items, at, count, slot.worked, Some(took.as_secs()), |ix| self.tree.parent(ix).is_some());
-                Some(format!("run {at}: {words}{}", if failed > 0 { format!(" | failed: {failed}") } else { String::new() }))
+                // The words that the closed line draws after its own when the last command of the turn failed (`fix186` t2), before the number.
+                let note = if turn::last_command_failed(&log.items, at, at + count, |ix| self.tree.parent(ix).is_some()) {
+                    format!(" \u{b7} {}", crate::activity::LAST_COMMAND_FAILED)
+                } else {
+                    String::new()
+                };
+                Some(format!("run {at}: {words}{note}{}", if failed > 0 { format!(" | failed: {failed}") } else { String::new() }))
             })
             .collect()
     }

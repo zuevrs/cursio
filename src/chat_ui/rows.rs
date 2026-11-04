@@ -1412,7 +1412,8 @@ pub(super) fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: 
 
 /// What the line of a folded run says, and how many of its calls did not go well. The line does not say that (Cursor's way,
 /// `fix7_thread_look`: a failure is not drawn red and is not counted in the words of a run); the number is for the dump of the Thread
-/// (`ChatView::runs_describe`), where a window test and a script read it.
+/// (`ChatView::runs_describe`), where a window test and a script read it. The one thing that the closed line says of a failure is NOT in these words:
+/// that the last command of the turn failed (`turn::last_command_failed`), which `fold_row` draws after them (`fix186` t2).
 pub(super) fn fold_words_of_run(
     items: &[Item],
     ix: usize,
@@ -1445,14 +1446,17 @@ pub(super) fn fold_words_of_run(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motion::Moving>, worked: Option<u64>, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
-    let (words, _) = view
+    // `note`: the last command of the turn failed and the turn is over. It is not part of the words, so that a narrow pane cuts the words and keeps it.
+    let (words, note) = view
         .read_with(cx, |this, cx| {
             this.terminal
                 .read(cx)
                 .chat()
                 .map(|log| {
                     let took: Duration = (ix..ix + count).filter_map(|at| this.took.get(&at).map(Took::how_long)).sum();
-                    fold_words_of_run(&log.items, ix, count, worked, Some(took.as_secs()), |at| this.tree.parent(at).is_some())
+                    let child = |at: usize| this.tree.parent(at).is_some();
+                    let (words, _) = fold_words_of_run(&log.items, ix, count, worked, Some(took.as_secs()), child);
+                    (words, turn::last_command_failed(&log.items, ix, ix + count, child))
                 })
                 .unwrap_or_default()
         })
@@ -1480,6 +1484,9 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
         .text_size(px(THREAD_ROW))
         .text_color(dim)
         .child(div().min_w_0().truncate().child(words))
+        .when(note, |this| {
+            this.child(named(div().flex_none().child(SharedString::from(format!("\u{b7} {}", activity::LAST_COMMAND_FAILED))), move || format!("chat-fold-note-{ix}")))
+        })
         .child(rich::chevron(open, moving, ("fold-chevron", ix), theme))
         .on_click(move |_: &ClickEvent, _, cx| {
             toggle.update(cx, |this, cx| this.toggle_fold(ix, count, cx)).ok();

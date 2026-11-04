@@ -382,6 +382,11 @@ pub fn fold_line(worked: Option<String>, tally: &Tally) -> String {
     }
 }
 
+/// What the closed line of a run says besides its words when the LAST command of the turn did not go well and the turn is over (`fix186` t2, b768; the grill's
+/// F7, his answer A544a to its Q4). It is a signal and not a count (the line still does not say how many calls failed); `fold_row` draws it after the words,
+/// in the same quiet tone, and `turn::last_command_failed` says when.
+pub const LAST_COMMAND_FAILED: &str = "last command failed";
+
 /// What the fold header of a run of thoughts only says: `Thought {secs}s · {title}` (or `Thought {secs}s` when no thought had a title,
 /// or `Thought · {title}` when `< 1s`), matching how a single thought row words its header.
 pub fn thought_fold_line(secs: Option<u64>, title: Option<&str>) -> String {

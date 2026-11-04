@@ -36,11 +36,12 @@ fn a_closed_turn(fails: bool) -> Vec<Event> {
     ]
 }
 
-// Cursor's way (fix7_thread_look): a failure is not drawn red. The closed line of a turn that had a failure is the line of one that had
-// none (it does not say `, 1 failed`), and the dump of the Thread keeps the number.
+// Cursor's way (fix7_thread_look): a failure is not drawn red and is not counted in the words of the line, and the dump of the Thread keeps the number. MENDED to
+// the new fact of fix186 t2 (b768, his A544a to the grill's Q4): the closed line of a turn whose LAST command failed says that, and only that (`last command
+// failed`, after its words, in the same quiet tone), and it is still one line; it used to be as wide as the line of a turn that had none.
 #[gpui_kit::test]
-fn the_closed_line_of_a_turn_that_had_a_failure_says_nothing_of_it_and_is_as_wide_as_one_that_had_none(cx: &mut TestAppContext) {
-    // Two turns, the same but for the last command: the line of the second would have said `1 failed` after what the tools did.
+fn the_closed_line_of_a_turn_whose_last_command_failed_says_only_that_after_its_words_and_stays_one_line(cx: &mut TestAppContext) {
+    // Two turns, the same but for the last command: the line of the second says that it failed, and not how many.
     let mut told = a_closed_turn(false);
     told.extend(a_closed_turn(true));
     let (_guard, handle, _terminal, view) = chat_window(cx, true, told);
@@ -53,13 +54,14 @@ fn the_closed_line_of_a_turn_that_had_a_failure_says_nothing_of_it_and_is_as_wid
             // and the footer.
             assert!(boxes.contains_key("chat-fold-1") && boxes.contains_key("chat-fold-7"), "both turns are one closed line at {width}px: {:?}", boxes.keys().collect::<Vec<_>>());
             let (fine, bad) = (boxes["chat-fold-1"], boxes["chat-fold-7"]);
-            assert!((bad.2 - fine.2).abs() <= 1.0, "the line of the turn that had a failure is as wide as the other ({} against {}) at {width}px", bad.2, fine.2);
+            assert!(bad.2 > fine.2 + 20.0, "the line of the turn whose last command failed is wider by the words that say it ({} against {}) at {width}px", bad.2, fine.2);
             assert!((bad.3 - fine.3).abs() <= 0.5, "and it is the same one line high at {width}px: {} against {}", bad.3, fine.3);
+            assert!(boxes.contains_key("chat-fold-note-7") && !boxes.contains_key("chat-fold-note-1"), "only that one has the note: {:?}", boxes.keys().collect::<Vec<_>>());
             // What the line does not say, the dump of the Thread does, as a number on the entry of the run that had it.
             let runs = view.read(cx).runs_describe(cx);
             assert!(runs.iter().any(|run| run.starts_with("run 1:") && !run.contains("failed")), "the run that went well has no count: {runs:?}");
-            assert!(runs.iter().any(|run| run.starts_with("run 7:") && run.ends_with(" | failed: 1")), "the run that had a failure has its number: {runs:?}");
-            assert!(runs.iter().all(|run| !run.split(" | ").next().unwrap_or_default().contains("failed")), "and the words of the line say nothing of it: {runs:?}");
+            assert!(runs.iter().any(|run| run.starts_with("run 7:") && run.ends_with(" \u{b7} last command failed | failed: 1")), "the run that had a failure has its number and its note: {runs:?}");
+            assert!(runs.iter().all(|run| !run.split(" | ").next().unwrap_or_default().contains("1 failed")), "and the words of the line do not count the calls that failed: {runs:?}");
         })
         .unwrap();
     }
