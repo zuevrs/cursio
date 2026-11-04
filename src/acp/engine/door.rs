@@ -8,7 +8,9 @@
 //!
 //! Which way a session is given its tools is decided here, from the card of the agent and from what it said:
 //! - the card says `Stdio` (every card but dsh's): a program, whatever the agent says. Nothing of such an agent changes.
-//! - the card says `Http` and the agent says it takes an address: the door.
+//! - the card says `Http` and the agent says it takes an address: the door. Cursio's own tools are the address; the person's other tool
+//!   servers are programs, which the agent starts: left out where the card says it refuses them (dsh), kept beside the address where it
+//!   does not (`VendorSpec::refuses_programs`, fix188 t2).
 //! - no card, a program that was refused by an agent that said it takes an address: the door, asked for once.
 //!
 //! `door` and `HTTP` are the code's own words for this. What a person reads of it says `address` (an address of the tools, private to the
@@ -27,6 +29,12 @@ pub(super) struct Doorway {
     takes_an_address: bool,
     /// The tools are given as an address: the card says so, or a program was refused by an agent that takes an address.
     by_door: bool,
+    /// The person's other tool servers go beside the address, as programs: the card gives the agent its tools at an address and says it starts
+    /// programs all the same. False for an agent that takes an address only (dsh) and for one that was asked for the address because it refused
+    /// the program, which has shown that it starts none.
+    programs_too: bool,
+    /// What an agent whose card wants the address was told that it cannot have, because the agent says it takes none, was said (once for the Thread).
+    no_address_said: bool,
     /// What is left out for an agent that takes an address only was said (once for the process).
     left_out_said: bool,
     /// Why the door could not be opened, where it could not: the footer says it in place of the usual reason of `No tools`.
@@ -41,6 +49,7 @@ impl Doorway {
     pub(super) fn learn(&mut self, capabilities: &Value, card: Option<&VendorSpec>) {
         self.takes_an_address = capabilities.get("mcpCapabilities").and_then(|said| said.get("http")).and_then(Value::as_bool).unwrap_or(false);
         self.by_door = self.takes_an_address && card.is_some_and(|card| card.tools_door == ToolsDoor::Http);
+        self.programs_too = self.by_door && card.is_some_and(|card| !card.refuses_programs);
     }
 
     /// Lets go of the door: the agent's process is over, or is begun again, or the agent said no to what it was given.
@@ -51,7 +60,7 @@ impl Doorway {
     /// Forgets what the old process said: the one that is begun again says it anew.
     pub(super) fn forget(&mut self) {
         // What was said of tools that were given up stays for the Thread: `servers_refused` stays too, and the new process is not given the door again.
-        *self = Doorway { left_out_said: self.left_out_said, unreached: self.unreached.take(), ..Doorway::default() };
+        *self = Doorway { left_out_said: self.left_out_said, no_address_said: self.no_address_said, unreached: self.unreached.take(), ..Doorway::default() };
     }
 
     /// Whether a door is open now.
@@ -74,6 +83,29 @@ impl Engine {
     /// Whether the door of the Thread is open now.
     pub(super) fn doorway_is_open(&self) -> bool {
         self.doorway.is_open()
+    }
+
+    /// Whether the address is something the person is told of: it is open, and the agent is one that takes tools at an address only. An agent
+    /// that starts programs (`programs_too`) has Cursio's tools as it always had them, and the address is how one of them reaches it: the
+    /// footer and the screen say nothing of it, as they say nothing of a program.
+    pub(super) fn door_is_news(&self) -> bool {
+        self.doorway_is_open() && !self.doorway.programs_too
+    }
+
+    /// Says, once, what an agent whose card gives it its tools at an address and starts programs all the same is missing when it says it takes
+    /// no address (another version of it than the card was written for): it is given the program, as every agent is, and Cursio's tool that asks the
+    /// person is not in it, so the agent has no way to ask with a card. An agent that refuses programs is not told of this: its card is the one
+    /// that has no program to fall back on (`servers_refused` says it has none).
+    pub(super) fn say_no_address(&mut self, card: Option<&VendorSpec>) {
+        let wanted = card.is_some_and(|card| card.tools_door == ToolsDoor::Http && card.lacks_question_tool && !card.refuses_programs);
+        if !wanted || self.doorway.takes_an_address || self.doorway.no_address_said || self.own_server().is_none() {
+            return;
+        }
+        self.doorway.no_address_said = true;
+        self.skipped_mcp_notes.push(format!(
+            "{} does not take tools at an address, so Cursio cannot give it its tool that asks you with a card: where it needs an answer, it asks in words.",
+            self.who
+        ));
     }
 
     /// An agent that refused the program and said it takes an address is asked again that way, once. False for the one that was asked that way
@@ -132,15 +164,23 @@ impl Engine {
             }
         }
         match self.doorway.door.as_ref() {
-            Some(door) => json!([door.entry(crate::mcp_setup::NAME)]),
+            Some(door) => {
+                let mut servers = vec![door.entry(crate::mcp_setup::NAME)];
+                // An agent that starts programs is given the person's own beside Cursio's address, as it is given them where it is told no address.
+                if self.doorway.programs_too {
+                    servers.extend(self.opts.mcp_servers.iter().filter(|server| server.name != crate::mcp_setup::NAME).map(McpServerSpec::to_json));
+                }
+                Value::Array(servers)
+            }
             None => json!([]),
         }
     }
 
     /// Says, once, what an agent that takes an address only is not given: the programs of the person's library. They are programs, and it
-    /// starts none: only Cursio's own tools reach it, through the door.
+    /// starts none: only Cursio's own tools reach it, through the door. An agent that starts programs is given them (`programs_too`), so nothing
+    /// is left out and nothing is said.
     pub(super) fn say_left_out(&mut self) {
-        if self.doorway.left_out_said {
+        if self.doorway.left_out_said || self.doorway.programs_too {
             return;
         }
         let others: Vec<&str> = self.opts.mcp_servers.iter().filter(|server| server.name != crate::mcp_setup::NAME).map(|server| server.name.as_str()).collect();
@@ -159,7 +199,7 @@ impl Engine {
     /// What the footer says of a Thread whose agent takes its tools through the door, when the door is open: the word, why, and that there is
     /// nothing to do about it. The level is the one the person set.
     pub(super) fn door_state(&self) -> Option<chat::Quiet> {
-        if !self.doorway.is_open() {
+        if !self.door_is_news() {
             return None;
         }
         let level = match self.opts.tools {
@@ -374,5 +414,112 @@ mod tests {
         assert_eq!(engine.door_servers(), servers);
         engine.doorway.shut();
         assert!(!engine.doorway_is_open());
+    }
+
+    fn cursio_server() -> McpServerSpec {
+        McpServerSpec { name: "cursio".into(), command: "/opt/cursio/cursio".into(), args: vec!["mcp".into(), "--panes".into()], env: Vec::new() }
+    }
+
+    fn db_server() -> McpServerSpec {
+        McpServerSpec { name: "db".into(), command: "/opt/db/server".into(), args: vec!["--quiet".into()], env: vec![("DB_HOST".into(), "localhost".into())] }
+    }
+
+    /// The card of an agent that wants its tools at an address and starts programs all the same (fix188 t2): dsh's card with the one fact turned.
+    fn card_that_starts_programs() -> VendorSpec {
+        let mut card = *crate::vendors::VendorId::Dsh.spec();
+        card.refuses_programs = false;
+        card
+    }
+
+    #[test]
+    fn an_agent_that_starts_programs_is_given_the_address_beside_the_programs_of_the_library_and_nothing_is_said_of_it() {
+        let mut engine = engine();
+        engine.opts.mcp_servers = vec![cursio_server(), db_server()];
+        engine.doorway.learn(&json!({"mcpCapabilities": {"http": true}}), Some(&card_that_starts_programs()));
+        assert!(engine.tools_by_door());
+        let servers = engine.door_servers();
+        let list = servers.as_array().expect("a list");
+        assert_eq!(list.len(), 2, "{servers}");
+        assert_eq!((&list[0]["type"], &list[0]["name"]), (&json!("http"), &json!("cursio")), "Cursio's own tools are the address, first");
+        assert_eq!(list[1], db_server().to_json(), "the person's own program, as it is given to every agent");
+        assert!(list.iter().all(|server| server["command"] != "/opt/cursio/cursio"), "Cursio's own program is not in the list: {servers}");
+        assert!(engine.skipped_mcp_notes.is_empty(), "nothing is left out, so nothing is said: {:?}", engine.skipped_mcp_notes);
+        // The address is how one of Cursio's tools reaches the agent and not news to the person: no word of it in the footer, no line of it on the screen.
+        assert!(engine.doorway_is_open() && !engine.door_is_news());
+        assert!(engine.door_state().is_none() && engine.tools_quiet().is_none(), "{:?}", engine.tools_quiet());
+        // Asked again, it is the same address and the same key, and the programs beside it.
+        assert_eq!(engine.door_servers(), servers);
+    }
+
+    #[test]
+    fn an_agent_that_refuses_programs_is_given_the_address_alone_and_is_told_what_was_left_out() {
+        let mut engine = engine();
+        engine.opts.mcp_servers = vec![cursio_server(), db_server()];
+        engine.doorway.learn(&json!({"mcpCapabilities": {"http": true}}), Some(crate::vendors::VendorId::Dsh.spec()));
+        let servers = engine.door_servers();
+        assert_eq!(servers.as_array().map(Vec::len), Some(1), "{servers}");
+        assert_eq!(engine.skipped_mcp_notes.len(), 1, "{:?}", engine.skipped_mcp_notes);
+        assert!(engine.door_is_news(), "dsh's address is told in the footer, as it was");
+        assert_eq!(engine.door_state().map(|quiet| quiet.word), Some("Tools: panes".to_string()));
+    }
+
+    #[test]
+    fn an_agent_that_was_asked_for_the_address_because_it_refused_the_program_keeps_nothing_beside_it() {
+        // No card: the agent showed by its refusal that it starts no program, so what is not Cursio's is left out, as it ever was.
+        let mut engine = engine();
+        engine.opts.mcp_servers = vec![cursio_server(), db_server()];
+        engine.doorway.learn(&json!({"mcpCapabilities": {"http": true}}), None);
+        assert!(!engine.tools_by_door());
+        assert!(engine.door_instead());
+        let servers = engine.door_servers();
+        assert_eq!(servers.as_array().map(Vec::len), Some(1), "{servers}");
+        assert!(engine.door_is_news());
+    }
+
+    #[test]
+    fn an_agent_whose_card_wants_the_address_and_who_takes_none_is_told_of_what_that_costs_it_once() {
+        let card = card_that_starts_programs();
+        for capabilities in [json!({}), json!({"mcpCapabilities": {"http": false}})] {
+            let mut engine = engine();
+            engine.opts.mcp_servers = vec![cursio_server()];
+            engine.doorway.learn(&capabilities, Some(&card));
+            assert!(!engine.tools_by_door(), "{capabilities}: no address is asked of an agent that takes none: it is given the program");
+            engine.say_no_address(Some(&card));
+            engine.say_no_address(Some(&card));
+            assert_eq!(engine.skipped_mcp_notes.len(), 1, "{capabilities}: said once: {:?}", engine.skipped_mcp_notes);
+            let note = engine.skipped_mcp_notes[0].clone();
+            assert_eq!(
+                note,
+                "dsh does not take tools at an address, so Cursio cannot give it its tool that asks you with a card: where it needs an answer, it asks in words."
+            );
+            assert!(!note.to_lowercase().contains("door") && !note.contains("HTTP"), "a person reads `address`: {note}");
+            // The process that comes after is not told it again: the Thread has been.
+            engine.doorway.forget();
+            engine.doorway.learn(&capabilities, Some(&card));
+            engine.say_no_address(Some(&card));
+            assert_eq!(engine.skipped_mcp_notes.len(), 1, "{capabilities}: {:?}", engine.skipped_mcp_notes);
+        }
+    }
+
+    #[test]
+    fn nobody_is_told_of_a_missing_address_where_it_costs_nothing_or_was_not_wanted() {
+        let starts = card_that_starts_programs();
+        let mut said = |card: Option<&VendorSpec>, capabilities: Value, servers: Vec<McpServerSpec>| {
+            let mut engine = engine();
+            engine.opts.mcp_servers = servers;
+            engine.doorway.learn(&capabilities, card);
+            engine.say_no_address(card);
+            engine.skipped_mcp_notes.len()
+        };
+        let none = json!({});
+        // dsh refuses programs: for it the program is no way out, and what it says when it is given one is what is said (`names_servers`).
+        assert_eq!(said(Some(crate::vendors::VendorId::Dsh.spec()), none.clone(), vec![cursio_server()]), 0);
+        // An agent that takes an address is given it.
+        assert_eq!(said(Some(&starts), json!({"mcpCapabilities": {"http": true}}), vec![cursio_server()]), 0);
+        // A Thread with no tools of its own has nothing to give at an address.
+        assert_eq!(said(Some(&starts), none.clone(), Vec::new()), 0);
+        // A card that says `Stdio` never wanted an address, and an agent with no card never did.
+        assert_eq!(said(Some(crate::vendors::VendorId::Codex.spec()), none.clone(), vec![cursio_server()]), 0);
+        assert_eq!(said(None, none, vec![cursio_server()]), 0);
     }
 }

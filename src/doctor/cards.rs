@@ -154,6 +154,7 @@ fn card(spec: &VendorSpec, adapters: &[crate::adapters::Adapter]) -> Value {
         "requires_base_binary_on_path": spec.requires_base_binary_on_path,
         "tools_door": door_word(spec.tools_door),
         "lacks_question_tool": spec.lacks_question_tool,
+        "refuses_programs": spec.refuses_programs,
         "keeps_local_session_files": spec.keeps_local_session_files,
         "asked_sessions": spec.asked_sessions.is_some(),
         "wake": wake_of(spec.wake),

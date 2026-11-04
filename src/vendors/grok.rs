@@ -96,6 +96,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     launch_folder: super::launch_folder::LaunchFolder::STAYS,
     own_places: &[],
     rpc_ui: super::rpc_ui::NO_RPC_UI,
+    refuses_programs: false,
 };
 
 impl VendorHooks for GrokHooks {

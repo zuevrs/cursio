@@ -145,6 +145,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     launch_folder: super::launch_folder::LaunchFolder::STAYS,
     own_places: &[],
     rpc_ui: super::rpc_ui::NO_RPC_UI,
+    // The same fact seen from the other side: it starts no program, so the programs of the person's Library are left out of its Thread and the
+    // Thread says so (`say_left_out`).
+    refuses_programs: true,
 };
 
 /// The profile that is dsh's screen. dsh runs nothing bare (`dsh` alone ends with `error: --profile <name> is required`) and its own

@@ -131,6 +131,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     launch_folder: super::launch_folder::LaunchFolder::STAYS,
     own_places: &[".local/share/opencode"],
     rpc_ui: super::rpc_ui::NO_RPC_UI,
+    refuses_programs: false,
 };
 
 /// What the words of an OpenCode start line mean for its power (`power`). It is at least `Safe`: its plan agent has the edit tools off
