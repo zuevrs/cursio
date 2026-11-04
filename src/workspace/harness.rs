@@ -500,14 +500,15 @@ impl Workspace {
                 ));
             }
         }
-        // What the chip in the bar says of the project the pane in front is in.
+        // What the chip in the bar says of the project the pane in front is in. A pane in no project has no chip (build130_tab_list_one_list),
+        // so the line says `none` and not a word the bar does not draw.
         out.push_str(&match self.bar_project() {
             Some(found) => format!(
                 "bar: projects chip: {}{}\n",
                 projects::name_of(&found.root),
                 found.branch.map(|branch| format!(" on {branch}")).unwrap_or_default()
             ),
-            None => "bar: projects chip: Projects\n".to_string(),
+            None => "bar: projects chip: none\n".to_string(),
         });
         // The notice that a newer Cursio is out, when there is one: a script waits for this line and not for a guess of how long a start takes.
         if let Some(line) = self.describe_update(cx) {

@@ -76,15 +76,22 @@ fn menu_has_a_line_for(cx: &mut TestAppContext, workspace: &Entity<Workspace>, b
     cx.update(|cx| workspace.read(cx).bar_away.borrow().contains(&button))
 }
 
+/// The line of `describe` that says what the chip is, which a script reads: `none` where no chip is drawn.
+fn chip_line(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> String {
+    cx.update(|cx| workspace.read(cx).describe(cx).lines().find(|line| line.starts_with("bar: projects chip:")).unwrap_or("").to_string())
+}
+
 /// What the bar does with the chip as the pane in front goes into a project and out of it again, with the tabs in `layout`.
 fn the_chip_follows_the_project(cx: &mut TestAppContext, layout: TabsLayout) {
     let (_guard, handle, workspace) = open(cx, layout);
     let none = boxes_in(cx, handle, &workspace, None);
     assert!(!none.contains_key("projects-chip"), "{layout:?}: a pane in no project has no chip: {:?}", none.keys().collect::<Vec<_>>());
+    assert_eq!(chip_line(cx, &workspace), "bar: projects chip: none", "{layout:?}: and the describe does not name a chip that is not drawn");
     assert!(none.contains_key("palette"), "{layout:?}: the rest of the bar is drawn: {:?}", none.keys().collect::<Vec<_>>());
     assert!(menu_has_a_line_for(cx, &workspace, "projects-chip"), "{layout:?}: the way to the projects stays, as a line of the one menu");
     let named = boxes_in(cx, handle, &workspace, Some("/work/alpha"));
     assert!(named.contains_key("projects-chip"), "{layout:?}: a pane in a project has the chip: {:?}", named.keys().collect::<Vec<_>>());
+    assert_eq!(chip_line(cx, &workspace), "bar: projects chip: alpha on main", "{layout:?}: and the describe says its name and its branch");
     assert!(!menu_has_a_line_for(cx, &workspace, "projects-chip"), "{layout:?}: and the chip is no line of the menu");
     assert!(!boxes_in(cx, handle, &workspace, None).contains_key("projects-chip"), "{layout:?}: the chip goes when the pane leaves the project");
 }
