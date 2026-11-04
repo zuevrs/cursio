@@ -9,7 +9,7 @@ use std::sync::mpsc;
 
 /// The names of the tools that the agent of a card is given, by the way its card says: from the door's address for an agent that takes one, and
 /// from `cursio mcp` for one that is given the program, which is what the program lists when its agent starts it.
-fn listed_for(key: &str) -> (Vec<String>, Value) {
+pub(super) fn listed_for(key: &str) -> (Vec<String>, Value) {
     let (tx, _events) = mpsc::channel();
     let mut talk = Talk::new(Options { name: Some(key.into()), ..dsh() });
     talk.engine.listen_for_tools(tx);
