@@ -253,7 +253,7 @@ impl Workspace {
         };
         let theme = self.theme;
         let name = cx.new(|cx| {
-            let mut field = Field::new("Name this tab", theme, 12.5, window, cx);
+            let mut field = Field::new(tabs::tab_name_hint(!given.is_empty()), theme, 12.5, window, cx);
             field.preset(&given, window, cx);
             field
         });

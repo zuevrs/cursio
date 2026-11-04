@@ -391,6 +391,22 @@ pub fn clean_name(typed: &str) -> Option<String> {
     tidy(typed, MAX_NAME)
 }
 
+/// What a field that renames a tab shows while it is empty, when there was a name in it (the person cleared it, or has not typed yet and the label
+/// that stood there is still to be replaced): what an empty name does, which is what `clean_name` says, so the words are true wherever the field is
+/// kept (the tab's own, the menu of the rail, the card of the sessions). Rex: "Leave the name empty to restore the default." It is as short as it
+/// can be and still be a sentence, since a tab of the strip is not wide and a hint that is cut at its edge says less than none.
+pub const TAB_NAME_CLEARED: &str = "Empty: automatic name";
+/// The same for a session in the card of the sessions: with no name given it is called by its own title (what the agent calls it).
+pub const SESSION_NAME_CLEARED: &str = "Empty: its own title";
+/// What a field that renames a tab shows while it is empty and there was no name in it to take away: what the field is for.
+pub const TAB_NAME_ASKED: &str = "Name this tab";
+
+/// The hint of a field that renames a tab: what an empty name does where a name was (or a label is) there to be cleared, and what the field is for
+/// where nothing was.
+pub fn tab_name_hint(something_was_there: bool) -> &'static str {
+    if something_was_there { TAB_NAME_CLEARED } else { TAB_NAME_ASKED }
+}
+
 /// What a program set as the title of its pane, tidied as a name is, but let run to `MAX_TITLE`: a pane's head and the palette have
 /// room for far more than a tab has, and the cut is there to keep a title of a megabyte out of every frame, not to shorten a real one.
 pub fn clean_title(title: &str) -> Option<String> {
@@ -1539,3 +1555,6 @@ mod text_folding_tests;
 mod fill_tests;
 #[cfg(test)]
 mod numbers_tests;
+// The hints of the fields that rename a tab or a session (`build134_rex_small_words`, t3).
+#[cfg(test)]
+mod name_words_tests;
