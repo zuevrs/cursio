@@ -30,7 +30,7 @@ An agent you mark as a Manager can start helpers, and the Board shows what needs
 
 <img alt="A Manager Thread starts two helpers that open beside it in the tab. One helper asks to run a command: on the Board the family's card is in Needs you with the answers Allow once, Always allow and Reject. Allow once moves the card to Running, and when both helpers are done it ends in Done." src="docs/img/gif/manager-board.gif">
 
-A Manager starts helpers with `cursio agent start`; they open beside it in the same tab, and the Board keeps the whole family on one card that waits in Needs you while a helper asks (you answer on the card), then runs, then lands in Done.
+A Manager starts helpers with `cursio agent start`; the first two open beside it in the same tab and the rest open as tabs of their own, and the Board keeps the whole family on one card that waits in Needs you while a helper asks (you answer on the card), then runs, then lands in Done.
 
 ## A Task is a Worktree, up to the pull request
 
