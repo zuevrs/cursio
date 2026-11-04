@@ -4,6 +4,7 @@
 //! what is asked of the machine is where the programs of the catalogue are (nothing is started).
 
 use super::agent_door_tests::{begins_a_thread, window_of};
+use super::popover_dismiss_tests::wheel_at;
 use super::popover_kit::{click, spots};
 use super::*;
 use crate::agent_sheet::test_home::TestHome;
@@ -39,6 +40,13 @@ fn the_list_of_agents_is_no_taller_than_the_window_and_no_row_stands_out_of_its_
     let probe_of = |row: &crate::chat_ui::agent_list::AgentRow| format!("agent-list-{}", crate::probe::slug(&row.name, || "agent".to_string()));
     assert!(list.rows.iter().all(|row| rest.contains_key(&probe_of(row))), "at rest every agent that is here is a row: {:?}", rest.keys().collect::<Vec<_>>());
     assert!(!list.more.iter().any(|row| rest.contains_key(&probe_of(row))), "and none of the others is: {:?}", rest.keys().collect::<Vec<_>>());
+    // MENDED to the new fact (fix186 t6, b766, met in r175): a row that has a line of what its agent lacks is 40 pt tall (`ROW_MORE`), so where many agents are installed (this Mac
+    // has seven) the rows at rest are taller than the card's room, the list scrolls inside it and its last row, the fold, stands below the edge. A press on a box that is clipped lands
+    // outside the card and puts the list away (`click` presses the middle of the last drawn box), so the list is brought to its end first, as a hand does with the wheel.
+    let at_rest = spots(cx, handle, "pane-menu").get("pane-menu").copied().expect("the list is drawn in the layer of the pane's menu before its fold is pressed");
+    for _ in 0..4 {
+        wheel_at(cx, handle, at_rest[0] + at_rest[2] / 2.0, at_rest[1] + at_rest[3] / 2.0);
+    }
     click(cx, handle, "chat-agent-more", "chat-agent-more");
     cx.run_until_parked();
     let seen = spots(cx, handle, "pane-menu");
