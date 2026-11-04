@@ -36,7 +36,9 @@ fn fine() -> Item {
 
 #[test]
 fn only_a_run_that_holds_the_last_command_of_a_turn_that_is_over_says_that_it_failed() {
-    let cases: [(&str, Vec<Item>, (usize, usize), bool); 13] = [
+    // What each case says: its name, the items of the Thread, the run that is asked about (`first..end`) and whether its line says that the last command failed.
+    type Case = (&'static str, Vec<Item>, (usize, usize), bool);
+    let cases: [Case; 13] = [
         ("the last command failed and the turn ended well", vec![user(), fine(), failed(), said(), footer(How::Fine)], (1, 3), true),
         ("a command that ended with 1 is one that failed (`rg` that found nothing, OpenCode's `completed`)", vec![user(), command("1", ToolState::Done, vec![Detail::Exit(1)]), said(), footer(How::Fine)], (1, 2), true),
         ("an earlier command failed and the last went well: the agent went on from it", vec![user(), failed(), fine(), said(), footer(How::Fine)], (1, 3), false),
