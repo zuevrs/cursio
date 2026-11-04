@@ -81,7 +81,10 @@ fn tail_of(path: &Path) -> Option<(Vec<u8>, bool)> {
 fn said_in(product: Product, line: &Value, into: &mut Vec<PreviewRow>) {
     let at = said_at(product, line);
     let mut say = |user: bool, text: &str| {
-        if !text.trim().is_empty() {
+        // What Claude Code writes where the person stopped it is a line of the session that nobody typed (b778): the replay leaves it out
+        // (`acp::transcript`), so the preview that the replay takes the place of leaves it out too, for every agent, as it would be a message of the
+        // person and would count as an exchange of its own.
+        if !text.trim().is_empty() && !(user && crate::sessions::is_stop_marker(text)) {
             into.push(PreviewRow { user, text: text.trim().to_string(), at });
         }
     };
@@ -254,3 +257,7 @@ mod tests;
 #[cfg(test)]
 #[path = "tail_times_tests.rs"]
 mod times_tests;
+
+#[cfg(test)]
+#[path = "tail_stop_tests.rs"]
+mod stop_tests;
