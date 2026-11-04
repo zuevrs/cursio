@@ -9,8 +9,8 @@ use crate::theme::{Appearance, Theme, contrast, over, schemes, to_hsla};
 /// What a word is read at (WCAG 1.4.3): the least of the floors for text, and the size of a state word does not lower it.
 const WORDS: f32 = 4.5;
 
-/// Every kind of status there is.
-const ALL: [Status; 4] = [Status::Needs, Status::Failed, Status::Unseen, Status::Working];
+/// Every kind of status there is (`Limit`, the amber of a failure that ends by itself, was added with `fix186` t1: its words are `warn`, as those of waiting).
+const ALL: [Status; 5] = [Status::Needs, Status::Failed, Status::Limit, Status::Unseen, Status::Working];
 
 #[test]
 fn what_asks_and_what_finished_unseen_are_in_warn_and_ok_in_words_and_in_waiting_and_done_in_a_dot_and_a_failure_and_work_in_one_colour() {

@@ -23,6 +23,7 @@ fn tabs(count: usize) -> Vec<Row> {
             agents: usize::from(tab % 3 == 0),
             held: None,
             unread: tab % 11 == 0,
+            limit: false,
             machine: (tab % 17 == 0).then(|| "build-box".to_string()),
             project: (tab % 10 != 9).then(|| PathBuf::from(format!("/work/project-{}", tab % projects))),
             front: tab == 0,

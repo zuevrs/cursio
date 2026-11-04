@@ -553,6 +553,11 @@ mod provider_failure_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_mark_window_tests;
 
+// A failure that is a limit is amber and says `Limit · back in 2h`, where it was red and said `Failed` (`fix186`, t1, b767).
+mod limit_mark;
+#[cfg(all(test, feature = "offscreen"))]
+mod limit_mark_window_tests;
+
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
 use crate::agents::{self, Agent, Form};
@@ -870,8 +875,17 @@ pub(crate) struct Badge {
     pub(crate) look: rail::Look,
     /// It finished, or rang, while nobody was looking: what a finished agent says until it was seen.
     pub(crate) unseen: bool,
+    /// Its failure is a limit of its plan (`rail::stopped_at_limit`): the mark is the amber `Limit` and not the red `Failed`.
+    pub(crate) limit: bool,
     /// What it is and how it is, in a line, for the tooltip.
     pub(crate) said: String,
+}
+
+impl Badge {
+    /// How the pane stands, as the one mark of its tile, its tab and its ring: what `Status::of` says, with a limit told from a failure.
+    pub(crate) fn status(&self) -> Option<mark::Status> {
+        mark::Status::of_stop(self.look, self.unseen, self.limit)
+    }
 }
 
 /// The menu to mark a pane with, open under the bar.

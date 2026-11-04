@@ -13,6 +13,7 @@ pub(super) fn row(tab: u64, machine: Option<&str>, idle: Idle) -> Row {
         face: Face::Initials("X".to_string()),
         tint: 0x888888.into(),
         look: Look::Idle,
+        limit: false,
         agents: 0,
         held: None,
         unread: false,

@@ -20,7 +20,8 @@ pub fn state_of(status: Status) -> State {
     match status {
         Status::Working => State::Working,
         Status::Needs => State::Needs,
-        Status::Failed => State::Error,
+        // A limit is a failure to the grid: a person who turned the error marks off has none for a limit either, and no new row was made for it.
+        Status::Failed | Status::Limit => State::Error,
         Status::Unseen => State::Done,
     }
 }
@@ -93,6 +94,11 @@ pub fn keep(status: Option<Status>) -> Option<Status> {
 /// `Status::of`, as it is drawn.
 pub fn status_of(look: Look, unseen: bool) -> Option<Status> {
     keep(Status::of(look, unseen))
+}
+
+/// `Status::of_stop`, as it is drawn: where the failure is a limit the mark is the amber `Limit`, and the grid's error cell decides whether it shows.
+pub fn status_of_stop(look: Look, unseen: bool, limit: bool) -> Option<Status> {
+    keep(Status::of_stop(look, unseen, limit))
 }
 
 #[cfg(test)]

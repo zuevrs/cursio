@@ -162,6 +162,7 @@ impl Switching {
             tint: self.tint,
             look: rail::Look::Idle,
             unseen: false,
+            limit: false,
             said: format!("{} \u{b7} {}", self.agent, self.words().trim_end_matches('.')),
         }
     }

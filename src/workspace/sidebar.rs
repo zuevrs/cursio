@@ -53,7 +53,7 @@ pub(super) fn row_in_view(top: f32, height: f32, view_top: f32, view_height: f32
 /// read at 4.5 to 1), so it takes the colour of the state's words (`Status::word_colour`) and not the colour of its dot, which is made to be seen at 3 to 1.
 pub(super) fn second_line_ink(status: Option<mark::Status>, theme: Theme) -> gpui_kit::Hsla {
     match status {
-        Some(status @ (mark::Status::Needs | mark::Status::Failed)) => status.word_colour(theme),
+        Some(status @ (mark::Status::Needs | mark::Status::Failed | mark::Status::Limit)) => status.word_colour(theme),
         _ => theme.text_dim,
     }
 }
@@ -707,6 +707,7 @@ impl Workspace {
                 });
                 let agent = lead.and_then(|badge| agent_of(badge.pane));
                 let look = lead.map_or(rail::Look::Idle, |badge| badge.look);
+                let limit = lead.is_some_and(|badge| badge.limit);
                 let (title, folder) = self.tab_label(ix, cx);
                 let agent_count = leaves.iter().filter(|id| agent_of(**id).is_some()).count();
                 // What a tab with no agent in it has going on, for the list of what goes on (`activity_idle`, `idle_tabs.rs`): nothing unless the
@@ -717,6 +718,12 @@ impl Workspace {
                 // Why the pane that speaks for the tab waits for the person, where the window knows: the bare `Needs you` says it (`reason.rs`).
                 let reason = lead.and_then(|badge| self.reason_of_pane(badge.pane)).filter(|_| look == rail::Look::Waiting);
                 let second = match agent {
+                    // A failure that is a limit says so and when it is over, where the others say what failed (`limit_mark`).
+                    Some(agent) if limit && agent.message.is_some() => agent
+                        .message
+                        .as_deref()
+                        .and_then(|said| super::limit_mark::words(said, crate::limits::now()))
+                        .unwrap_or_else(|| look.word().to_string()),
                     Some(agent) => {
                         let line = agent.say_with(look, agent.message.as_deref(), |view| view.line());
                         crate::reason::told_waiting(&model::second_line(look, &line, agent.task.as_deref()), reason, 160)
@@ -740,6 +747,7 @@ impl Workspace {
                     face: lead.map_or(widgets::Face::Glyph(assets::PROMPT), |badge| badge.face.clone()),
                     tint: lead.map_or(SHELL_GREY.into(), |badge| badge.tint),
                     look,
+                    limit,
                     agents: agent_count,
                     held: agent.map(|agent| agent.for_secs).or(idle_held),
                     unread: leaves.iter().any(wants),
@@ -854,7 +862,7 @@ impl Workspace {
         let carried = DraggedTab { id, from: ix, label: SharedString::from(row.title.clone()) };
         let says = self.sidebar.says.clone();
         // A program that ended unseen has the quiet dot of what finished while nobody looked, where the agent has none to give.
-        let status = mark::Status::of(row.look, row.unread).or_else(|| row.idle.status());
+        let status = model::status_of(row).or_else(|| row.idle.status());
         let tone = second_line_ink(status, theme);
         let title = match field {
             Some(field) => div()

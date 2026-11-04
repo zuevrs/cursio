@@ -296,7 +296,7 @@ impl Workspace {
             .iter()
             .filter_map(|id| {
                 let badge = badges.iter().find(|badge| badge.pane == *id)?;
-                let status = mark::Status::of(badge.look, badge.unseen);
+                let status = badge.status();
                 Some(Card {
                     id: *id,
                     name: self.pane_name(*id, cx),

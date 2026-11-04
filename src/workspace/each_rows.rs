@@ -48,13 +48,17 @@ impl Workspace {
                 let badge = badges.iter().find(|badge| badge.pane == *id);
                 let look = badge.map_or(rail::Look::Idle, |badge| badge.look);
                 let wants = self.panes.get(id).is_some_and(|pane| pane.attention || pane.seen == Some(Seen::Asking));
-                let status = mark::Status::of(look, wants);
+                let status = mark::Status::of_stop(look, wants, badge.is_some_and(|badge| badge.limit));
                 let agent = agents.iter().find(|agent| agent.key == (self.machine.clone(), *id));
                 let line = |title: String, words: String, status| Each { pane: *id, title, words, status, focused: focused == *id };
                 if let Some(agent) = agent {
                     let reason = self.reason_of_pane(*id).filter(|_| look == rail::Look::Waiting);
                     let said = agent.say_with(look, agent.message.as_deref(), |view| view.line());
-                    let words = crate::reason::told_waiting(&model::second_line(look, &said, agent.task.as_deref()), reason, 160);
+                    let mut words = crate::reason::told_waiting(&model::second_line(look, &said, agent.task.as_deref()), reason, 160);
+                    // A failure that is a limit says so, and when it is over (`limit_mark`).
+                    if badge.is_some_and(|badge| badge.limit) {
+                        words = agent.message.as_deref().and_then(|said| super::limit_mark::words(said, crate::limits::now())).unwrap_or(words);
+                    }
                     return Some(line(agent.title().to_string(), words, status));
                 }
                 // A pane with no agent: a program the list was asked to keep (`activity_idle`), else a shell that rang.
