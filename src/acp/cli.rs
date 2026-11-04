@@ -588,6 +588,10 @@ pub(super) fn start_agent_in(start: &Start, tx: &mpsc::Sender<Ev>, backlog: &Arc
                     return says_backlog.send(&says_tx, event_of(line, true), &says_retired);
                 }
                 if omp_rpc::parse_stdout_frame(&line).is_none() {
+                    // A question that omp waits for and the bridge cannot read is cancelled by its id: omp holds the turn until it is answered (fix187 t3).
+                    if let Some(reply) = omp_rpc::cancel_for_unread_dialog(&line) {
+                        let _ = says_to.send(reply);
+                    }
                     return says_backlog.send(&says_tx, Ev::Noise(line), &says_retired);
                 }
                 let (replies, msgs, pending_tool) = {
@@ -1247,15 +1251,16 @@ fn run(mut options: Options) -> i32 {
         if interactive && matches!(ev, Ev::InputEnd) {
             break 0;
         }
-        // If `omp --mode rpc` ends before answering its first session request, fall back once to `omp acp`
-        // for this thread so the person never has to choose or restart by hand (from the configured line: see the first start above).
+        // If omp's own protocol ends before answering its first session request, it is started once more in the next plainer way for this Thread, each
+        // way once: from `--mode rpc-ui` to `--mode rpc`, and from there to `omp acp` (`omp_mode::next_after_ended`), so the person never has to choose or
+        // restart by hand (made from the configured line: see the first start above).
         if omp_falls_back(omp_rpc, &ev, &engine)
-            && let Some(acp_cmd) = super::omp_rpc::fallback_omp_acp_command(&configured)
-            && let Ok(fresh) = start_agent_mode(&acp_cmd, &cwd, &tx, &backlog, false)
+            && let Some(next) = super::omp_mode::next_after_ended(&configured, &command)
+            && let Ok(fresh) = start_agent_mode(&next.started, &cwd, &tx, &backlog, next.rpc)
         {
-            omp_rpc = false;
-            command = acp_cmd.clone();
-            configured = acp_cmd.clone();
+            omp_rpc = next.rpc;
+            command = next.started.clone();
+            configured = next.configured.clone();
             AGENT.store(fresh.pid, Ordering::Relaxed);
             engine.began_with(fresh.account.clone());
             if let Some(old) = agent.replace(fresh) {
@@ -1271,7 +1276,7 @@ fn run(mut options: Options) -> i32 {
             for pending_ev in kept {
                 let _ = tx.send(pending_ev);
             }
-            outs = engine.fallback_to_omp_acp(acp_cmd);
+            outs = if next.rpc { engine.fallback_to_omp_plain(next.configured) } else { engine.fallback_to_omp_acp(next.configured) };
             continue;
         }
         // An adapter that was started from its folder and ended before it answered `initialize` is not trusted again: the line that was

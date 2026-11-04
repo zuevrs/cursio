@@ -451,14 +451,9 @@ pub struct ExtensionUiResponse {
     pub confirmed: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cancelled: Option<bool>,
+    /// What omp's `ask` dialog takes (fix187 t3): one `{id, selectedOptions, customInput?}` for each question, in order (`ask_answers`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answers: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub selected: Option<Value>,
-    #[serde(rename = "customText", default, skip_serializing_if = "Option::is_none")]
-    pub custom_text: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub questions: Option<Vec<Value>>,
 }
 
 impl ExtensionUiResponse {
@@ -470,9 +465,6 @@ impl ExtensionUiResponse {
             confirmed: None,
             cancelled: None,
             answers: None,
-            selected: None,
-            custom_text: None,
-            questions: None,
         }
     }
 
@@ -484,23 +476,17 @@ impl ExtensionUiResponse {
             confirmed: Some(confirmed),
             cancelled: None,
             answers: None,
-            selected: None,
-            custom_text: None,
-            questions: None,
         }
     }
 
-    pub fn answers(id: impl Into<String>, answers: Value, single_value: Option<String>) -> ExtensionUiResponse {
+    pub fn answers(id: impl Into<String>, answers: Value) -> ExtensionUiResponse {
         ExtensionUiResponse {
             kind: "extension_ui_response".to_string(),
             id: id.into(),
-            value: single_value,
+            value: None,
             confirmed: None,
             cancelled: None,
             answers: Some(answers),
-            selected: None,
-            custom_text: None,
-            questions: None,
         }
     }
 
@@ -512,9 +498,6 @@ impl ExtensionUiResponse {
             confirmed: None,
             cancelled: Some(true),
             answers: None,
-            selected: None,
-            custom_text: None,
-            questions: None,
         }
     }
 
@@ -1496,69 +1479,79 @@ pub fn elicitation_reply_to_extension_ui(ext_id: impl Into<String>, req: &Extens
             let Some(map) = content.and_then(Value::as_object) else {
                 return ExtensionUiResponse::cancelled(ext_id);
             };
-            let mut answers = serde_json::Map::new();
-            let mut questions_out = Vec::new();
-            let mut single_val = None;
-            let mut single_sel = None;
-            let mut single_custom = None;
-            for (idx, q) in questions.iter().enumerate() {
-                let q_id = q
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_string)
-                    .unwrap_or_else(|| format!("q{idx}"));
-                let q_key = format!("q{idx}");
-                let other_q_key = format!("{q_key}__other");
-                let other_id_key = format!("{q_id}__other");
-                let selected_val = map.get(&q_key).or_else(|| map.get(&q_id)).cloned();
-                let custom_val = map
-                    .get(&other_q_key)
-                    .or_else(|| map.get(&other_id_key))
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_string);
-                let v = match (&custom_val, &selected_val) {
-                    (Some(c), None) => Value::String(c.clone()),
-                    (_, Some(s)) => s.clone(),
-                    (None, None) => Value::Null,
-                };
-                let selected_options: Vec<String> = match &selected_val {
-                    Some(Value::String(s)) if !s.is_empty() => vec![s.clone()],
-                    Some(Value::Array(arr)) => arr.iter().filter_map(Value::as_str).map(str::to_string).collect(),
-                    _ => Vec::new(),
-                };
-                if questions.len() == 1 {
-                    if let Some(s) = v.as_str() {
-                        single_val = Some(s.to_string());
-                    }
-                    single_sel = selected_val.clone().or_else(|| custom_val.as_ref().map(|c| Value::String(c.clone())));
-                    single_custom = custom_val.clone();
-                }
-                let mut q_entry = json!({
-                    "id": q_id,
-                    "selected": selected_val.clone().unwrap_or(Value::Null),
-                    "selectedOptions": selected_options,
-                });
-                if let Some(c) = &custom_val {
-                    q_entry["customText"] = json!(c);
-                    q_entry["customInput"] = json!(c);
-                }
-                questions_out.push(q_entry);
-                answers.insert(q_id, v);
-            }
-            let mut resp = ExtensionUiResponse::answers(ext_id, Value::Object(answers), single_val);
-            if questions.len() > 1 {
-                resp.questions = Some(questions_out);
-            } else {
-                resp.selected = single_sel;
-                resp.custom_text = single_custom;
-            }
-            resp
+            ExtensionUiResponse::answers(ext_id, ask_answers(questions, map))
         }
         _ => ExtensionUiResponse::cancelled(ext_id),
     }
+}
+
+/// The label that a form offers for an option of an `ask` question (`extension_ui_to_elicitation` offers the same words).
+fn ask_option_label(option: &Value) -> Option<&str> {
+    option.as_str().or_else(|| option.get("label").or_else(|| option.get("title")).or_else(|| option.get("value")).and_then(Value::as_str))
+}
+
+/// The `answers` of omp's `ask` dialog as its `parseAskDialogResponse` takes them (fix187 t3, `rpc-mode.ts`): an ARRAY with one entry for each question
+/// in the order they were asked, `{id, selectedOptions, customInput?}`: the question's own id, the labels that were chosen (labels of THAT question, none
+/// twice) and the person's own words. omp throws at any other shape and the tool then fails, and at a question of one choice that has a choice and words
+/// together, so for that one the words win. A label that the question does not have is left out here and not sent for omp to throw at. The form keeps
+/// its answers under `q0`, `q1`... (the question's own id for a single question) and the words under `<key>__other` (`extension_ui_to_elicitation`); a
+/// question with no options to choose from is answered by words only, which the form keeps under the question's key.
+fn ask_answers(questions: &[Value], content: &serde_json::Map<String, Value>) -> Value {
+    let words_of = |key: &str| content.get(key).and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty()).map(str::to_string);
+    let answers = questions
+        .iter()
+        .enumerate()
+        .map(|(idx, question)| {
+            let id = question.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()).map(str::to_string).unwrap_or_else(|| format!("q{idx}"));
+            let labels: Vec<&str> = question.get("options").and_then(Value::as_array).into_iter().flatten().filter_map(ask_option_label).collect();
+            let multi = question
+                .get("multi")
+                .or_else(|| question.get("multiSelect"))
+                .or_else(|| question.get("multi_select"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let key = format!("q{idx}");
+            let mut custom = words_of(&format!("{key}__other")).or_else(|| words_of(&format!("{id}__other")));
+            let mut selected: Vec<String> = Vec::new();
+            match content.get(&key).or_else(|| content.get(&id)) {
+                Some(Value::String(text)) if labels.is_empty() => custom = custom.or_else(|| Some(text.trim().to_string()).filter(|text| !text.is_empty())),
+                Some(Value::String(label)) => selected.extend(Some(label.clone()).filter(|label| labels.contains(&label.as_str()))),
+                Some(Value::Array(chosen)) => {
+                    for label in chosen.iter().filter_map(Value::as_str) {
+                        if labels.contains(&label) && !selected.iter().any(|kept| kept == label) {
+                            selected.push(label.to_string());
+                        }
+                    }
+                }
+                _ => {}
+            }
+            if !multi {
+                selected.truncate(1);
+                if custom.is_some() {
+                    selected.clear();
+                }
+            }
+            let mut entry = json!({"id": id, "selectedOptions": selected});
+            if let Some(words) = custom {
+                entry["customInput"] = json!(words);
+            }
+            entry
+        })
+        .collect();
+    Value::Array(answers)
+}
+
+/// The cancelling of a line of omp's output that asked for something and was not read (fix187 t3): omp holds its turn until an `extension_ui_request` that
+/// waits is answered, and a line that the bridge cannot read (a method that a later omp adds, a list that is none) reaches the Thread as noise and nothing
+/// answers it. `cancelled` is the person's no that omp knows (`wire/frames.ts`, `CancelUiResponse`), by the id of the request; omp ignores an answer to an id
+/// it does not hold, so a line that asked for no answer is harmless to answer. None for a line that is no request, or one with no id to answer by.
+pub fn cancel_for_unread_dialog(line: &str) -> Option<String> {
+    let frame: Value = serde_json::from_str(line).ok()?;
+    if frame.get("type").and_then(Value::as_str) != Some("extension_ui_request") {
+        return None;
+    }
+    let id = frame.get("id").and_then(Value::as_str).filter(|id| !id.is_empty())?;
+    Some(ExtensionUiResponse::cancelled(id).to_json_line())
 }
 
 /// Formats an `omp --mode rpc` `prompt_result` `error` payload (either a plain string or a structured
@@ -3895,8 +3888,10 @@ impl OmpRpcBridge {
                             self.next_elicit_id = self.next_elicit_id.wrapping_add(1);
                             if self.pending_elicit.len() >= MAX_PENDING_RPC
                                 && let Some(&oldest_id) = self.pending_elicit.keys().min()
+                                && let Some(pushed_out) = self.pending_elicit.remove(&oldest_id)
                             {
-                                self.pending_elicit.remove(&oldest_id);
+                                // omp holds its turn until the form is answered, and nothing will answer one that is no longer kept: it is cancelled (fix187 t3).
+                                to_rpc.push(ExtensionUiResponse::cancelled(pushed_out.id()).to_json_line());
                             }
                             self.pending_elicit.insert(elicit_id, req.clone());
                             to_engine.push(msg);
@@ -5940,7 +5935,9 @@ mod tests {
             json!({"action": "accept", "content": {"target": "release"}}),
         ));
         assert_eq!(to_rpc.len(), 1);
-        assert!(to_rpc[0].contains(r#""type":"extension_ui_response""#) && to_rpc[0].contains(r#""answers":{"target":"release"}"#));
+        // fix187 t3: mended to the new fact. omp's `parseAskDialogResponse` takes an ARRAY of `{id, selectedOptions}`; the object keyed by id that this line
+        // pinned before is what it threw at.
+        assert!(to_rpc[0].contains(r#""type":"extension_ui_response""#) && to_rpc[0].contains(r#""answers":[{"id":"target","selectedOptions":["release"]}]"#));
 
         // extension_ui_request: cancel removes pending elicitation
         let _ = bridge.from_rpc(
@@ -6223,13 +6220,13 @@ mod tests {
         let resp_val: Value = serde_json::from_str(&to_rpc[0]).unwrap();
         assert_eq!(resp_val["type"], "extension_ui_response");
         assert_eq!(resp_val["id"], "ask-multi-1");
-        let questions_arr = resp_val["questions"].as_array().expect("multi-question response has questions array");
-        assert_eq!(questions_arr.len(), 2);
-        assert_eq!(questions_arr[0]["id"], "target");
-        assert_eq!(questions_arr[0]["selected"], "release");
-        assert_eq!(questions_arr[1]["id"], "features");
-        assert_eq!(questions_arr[1]["selected"], json!(["gui", "offscreen"]));
-        assert_eq!(questions_arr[1]["customText"], "custom-feat");
+        // fix187 t3: mended to the new fact. omp reads ONE array of answers in the order of the questions, each `{id, selectedOptions, customInput?}`; the
+        // `questions` list with `selected` and `customText` that this line pinned before is not read by omp at all.
+        assert_eq!(
+            resp_val["answers"],
+            json!([{"id": "target", "selectedOptions": ["release"]}, {"id": "features", "selectedOptions": ["gui", "offscreen"], "customInput": "custom-feat"}])
+        );
+        assert!(resp_val.get("questions").is_none(), "{resp_val}");
     }
 
     #[test]
