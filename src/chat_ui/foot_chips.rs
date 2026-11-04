@@ -1,7 +1,9 @@
 //! The row over the field, drawn (build125, `foot_stack_calm`; the rule of the row is `foot_row.rs`). What stood over the card as strips and pills, one
 //! above the other, is ONE row of chips at the card's own edge: `Plan 3/7`, `Agents 2`, `Queue 2`, `Files 3`, then the three that say how the folder stands
 //! (the changes, the branch, the server). A press on a chip of the first four opens its card over it, which holds what its strip held (the plan, the
-//! roster of the agents and the panes the Thread started, the queued lines, the offered files); the other three keep the action that their pill had. One card
+//! roster of the agents and the panes the Thread started, the queued lines, the offered files); the other three keep the action that their pill had, and the
+//! last chip, where there is one, is the word of what the Thread has off (`Undo off`, b770: it is said here once and nothing stands under the field), whose press opens
+//! a small card that says why and what to do. One card
 //! is open at a time, a press away from it or Escape shuts it, and it stands over the row and over the Thread without taking any room from either.
 //!
 //! The working line (`edge`) stands at the left end of the row while the row has chips, and on the card's top edge, half over it, as it always did, when it
@@ -116,6 +118,7 @@ impl ChatView {
         let queued = self.queued_lines(cx).0.len();
         let files_up = self.pills.foot.hold.is_open(Kind::Files) && !asking;
         let (files, error) = self.offered(field_is_there, files_up, window, cx);
+        let undo = self.terminal.read(cx).chat().and_then(|log| log.quiet_of(chat::QuietKey::Undo).cloned());
         let facts = Facts {
             plan: plan.facts,
             goal: plan.goal,
@@ -126,6 +129,7 @@ impl ChatView {
             changes: acts.changes.as_ref().map(|(words, _)| words.clone()),
             branch: acts.branch.as_ref().map(|(words, dot, _)| (words.clone(), *dot)),
             ports: acts.ports.as_ref().map(|(words, _)| words.clone()),
+            undo: undo.as_ref().map(|quiet| quiet.word.clone()),
             asking,
         };
         // The room is the card's: the pane without the sides of the composer, and no wider than the column.
@@ -176,6 +180,11 @@ impl ChatView {
             Some(Slot::Chip(Kind::Queue)) => self.queued_strip(cx).map(|strip| vec![self.chrome(strip)]),
             Some(Slot::Chip(Kind::Files)) => self.suggestions_card(files, error, cx).map(|card| vec![card]),
             Some(Slot::More) => Some(vec![self.more_card(&row, &mut acts, cx)]),
+            // What the Thread has off says why in its card, in a column that reads (`view_strips::quiet_body`), the parts of it named `chat-foot-card-undo-*`.
+            Some(Slot::Chip(Kind::Undo)) => undo.map(|quiet| {
+                let words = super::view_strips::quiet_body(&quiet, "chat-foot-card-undo", self.theme, None);
+                vec![self.chrome(div().w_full().p(px(S3)).child(words).into_any_element())]
+            }),
             // The three that say how the folder stands have no card of their own: their press is what their pill did.
             Some(Slot::Chip(_)) | None => None,
         };
@@ -215,7 +224,7 @@ impl ChatView {
         let piece = |taken: Option<AnyElement>| div().flex_none().children(taken);
         let kind = chip.kind;
         match kind {
-            Kind::Plan | Kind::Agents | Kind::Queue | Kind::Files => self.count_chip(chip, open, cx),
+            Kind::Plan | Kind::Agents | Kind::Queue | Kind::Files | Kind::Undo => self.count_chip(chip, open, cx),
             Kind::Changes => named(piece(acts.changes.take().map(|(_, element)| element)), move || kind.probe().to_string()).into_any_element(),
             Kind::Branch => named(piece(acts.branch.take().map(|(_, _, element)| element)), move || kind.probe().to_string()).into_any_element(),
             Kind::Ports => named(piece(acts.ports.take().map(|(_, element)| element)), move || kind.probe().to_string()).into_any_element(),
@@ -247,6 +256,11 @@ impl ChatView {
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.foot_toggle(Slot::Chip(kind), cx)))
             .children(dot)
             .child(SharedString::from(chip.text.clone()));
+        // The word of what is off says why when it is rested on, as it did in the strip; its card says it again with what a person can do.
+        let chip = match (kind, self.terminal.read(cx).chat().and_then(|log| log.quiet_of(chat::QuietKey::Undo))) {
+            (Kind::Undo, Some(quiet)) => chip.tooltip(widgets::tip_with(quiet.word.clone(), quiet.reason.clone(), theme)),
+            _ => chip,
+        };
         named(chip, move || kind.probe().to_string()).into_any_element()
     }
 
