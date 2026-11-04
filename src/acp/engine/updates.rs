@@ -13,6 +13,8 @@ impl Engine {
             Message::Response { id, result } => self.answered(&id, result, out),
             Message::Notice { method, params } => match method.as_str() {
                 "session/update" => self.updated(&params, out),
+                // The agent took a request of its own back (a question it no longer waits for): its card is taken away (`withdrawn.rs`).
+                "$/cancel_request" => self.request_withdrawn(&params, out),
                 _ => {
                     if let Some(action) = crate::vendors::handle_custom_rpc(self.vendor(), &method, None, &params) {
                         self.handle_vendor_rpc_action(None, &params, action, out);

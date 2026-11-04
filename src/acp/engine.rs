@@ -16,6 +16,7 @@ mod instructions;
 mod own_log;
 mod plan_hold;
 mod failed;
+mod withdrawn;
 
 #[cfg(test)]
 pub(crate) use self::session::learned_settings;
