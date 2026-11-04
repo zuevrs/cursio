@@ -179,6 +179,11 @@ impl Workspace {
             // One word of the file each, the same the row of Settings writes (`tabs_hide`); `tabs` is not what they change.
             Command::HideTabListUntilNeeded => cx.emit(WorkspaceEvent::Setting(Pick::TabsHide(crate::config::TabsHide::Auto))),
             Command::AlwaysShowTabList => cx.emit(WorkspaceEvent::Setting(Pick::TabsHide(crate::config::TabsHide::Never))),
+            // The whole list put away or brought back is the window's own memory, as a swipe's (`sidebar_swipe.rs`): nothing is written.
+            Command::HideTabList => self.put_the_list_away(cx),
+            Command::ShowTabList => {
+                self.bring_back_the_list(cx);
+            }
             // The two doors that the calm top bar leaves to the palette and the menus (`chrome_buttons`): the menu of Customize View, and the Board.
             Command::CustomizeView => self.open_customize_default(window, cx),
             Command::OpenBoard => self.open_board(window, cx),
@@ -572,6 +577,23 @@ impl Workspace {
 
     pub(super) fn on_toggle_tab_layout(&mut self, _: &ToggleTabLayout, window: &mut Window, cx: &mut Context<Self>) {
         let command = if self.vertical() && !self.sidebar.away { Command::HorizontalTabs } else { Command::VerticalTabs };
+        self.run_command(command, window, cx);
+    }
+
+    /// The View menu's `Show or Hide Tab List`: the list put away or brought back by the commands of the palette, or, where the list hides itself
+    /// (`tabs_hide`), its drawer in or out; with the tabs along the top there is no list to show, and it asks for the vertical tabs, the one door to it.
+    pub(super) fn on_toggle_tab_list(&mut self, _: &ToggleTabList, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tabs_hide_on() && !self.sidebar.away {
+            self.toggle_the_drawer(cx);
+            return;
+        }
+        let command = if !self.vertical() {
+            Command::VerticalTabs
+        } else if self.sidebar.away {
+            Command::ShowTabList
+        } else {
+            Command::HideTabList
+        };
         self.run_command(command, window, cx);
     }
 

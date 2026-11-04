@@ -214,6 +214,8 @@ fn part_of(command: Command) -> Part {
         | RailOverFullScreen | ZoomInterfaceIn | ZoomInterfaceOut | ZoomInterfaceReset | ToggleDensity | TogglePaneStyle | ToggleExtendedPalette | ShowScheduleRuns | AddChatAgent
         | TeachAgents | OpenPlugins | ToggleSecureKeyboardEntry | ForwardPort | UpdateThere | SendFile | FetchFile | CopyPaneNumber
         | CopyVersionInfo | ChangeOptionKeyBehavior | ChangeCursorBlinkInterval | ToggleActivityIdle | ToggleEachProcess | HideTabListUntilNeeded | AlwaysShowTabList => Part::Out(SHELL_ONLY),
+        // The list put away is the window's own memory (`SidebarState::away`), and the bar draws the way back for it: the walk takes it in.
+        HideTabList | ShowTabList => Part::In(2),
         // Lists of the palette that read the disk.
         GoToSession | History | FindFile | Projects | ChangeTheme | InsertPrompt | NewChatWith | RunSchedule | ChangeKeybinding => Part::Out(PALETTE),
         // Git, GitHub, a project's state.

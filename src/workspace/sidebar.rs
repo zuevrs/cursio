@@ -20,6 +20,17 @@ pub(super) const FOOT: f32 = 46.0;
 const LIST_END: f32 = 20.0;
 /// How tall the one block is that the list says when no tab is listed (the eye is on and nothing is going on).
 const NO_ROWS: f32 = 64.0;
+/// What the head of the list keeps clear at its right: the eye is not at the very edge of the column.
+const HEAD_RIGHT: f32 = 12.0;
+
+/// Whether the head of a column `column` wide, with `left` kept clear for the traffic lights, has room for all four of its buttons: the one that
+/// puts the list away, Sessions, the layout button and the eye (`ICON_BUTTON` each, a gap between them, and `HEAD_RIGHT` kept clear at the right).
+/// A narrower column drops the Sessions button, which is also a line of the bar's menu, of the View menu and of the palette, and keeps the other
+/// three: the one that puts the list away is what this group adds, and the layout button and the eye were there before it.
+pub(super) fn head_has_sessions(column: f32, left: f32) -> bool {
+    column >= left + 4.0 * controls::ICON_BUTTON + 3.0 * controls::SM + HEAD_RIGHT
+}
+
 /// How often the ages are painted again while the window is in front.
 const AGES_EVERY: Duration = Duration::from_secs(60);
 /// The size of the branch that a tab has before its title when another pane began it.
@@ -1593,29 +1604,29 @@ impl Workspace {
                         .bg(theme.accent),
                 )
             });
+        // The head's buttons (`build130_tab_list_one_list`): the one that puts the whole list away first, then Sessions, the layout button and, at the far
+        // end, the eye. A column too narrow for the four drops the Sessions button (`head_has_sessions`), which the bar, the menus and the palette have too.
+        // The drawer of a hidden list has no hide button: its buttons stand where the bar's own stand (the drawer covers the bar there).
+        let head_left = left_room(window.is_fullscreen(), crate::scale::factor());
+        let hide_button = (!in_drawer).then(|| self.hide_toggle(cx));
+        let sessions_button = (in_drawer || head_has_sessions(width, head_left)).then(|| self.sessions_toggle(cx));
+        let door_button = if in_drawer { self.list_toggle(cx).into_any_element() } else { self.layout_toggle(cx).into_any_element() };
         let top = div()
             .relative()
             .h(px(BAR_HEIGHT))
             .flex_none()
-            .pl(px(left_room(window.is_fullscreen(), crate::scale::factor())))
-            .pr(px(12.0))
+            .pl(px(head_left))
+            .pr(px(HEAD_RIGHT))
             .flex()
             .items_center()
             .justify_between()
             // The window has no title bar of its own to drag it by: the empty part of this row does the job.
             .child(div().absolute().top_0().left_0().size_full().on_mouse_down(MouseButton::Left, drag_window))
-            // Rex's first row: the button of the sessions at the left, the layout button after it (the way back to the tabs along the
-            // top, in the place where the strip has the way here) and the eye at the right, so that the bar over the panes has none.
-            // In the drawer of a hidden list the second button is the one that puts the drawer away: it stands where the bar's own button
-            // for the drawer is (the drawer covers the bar there), so a press in that place never flips the layout by mistake.
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(controls::SM))
-                    .child(self.sessions_toggle(cx))
-                    .child(if in_drawer { self.list_toggle(cx).into_any_element() } else { self.layout_toggle(cx).into_any_element() }),
-            )
+            // Rex's first row: the button that puts the list away at the left, the button of the sessions after it, the layout button after that
+            // (the way back to the tabs along the top, in the place where the strip has the way here) and the eye at the right, so that the bar over
+            // the panes has none of them. In the drawer of a hidden list the second button is the one that puts the drawer away: it stands where the
+            // bar's own button for the drawer is (the drawer covers the bar there), so a press in that place never flips the layout by mistake.
+            .child(div().flex().items_center().gap(px(controls::SM)).children(hide_button).children(sessions_button).child(door_button))
             .child(eye);
         let foot = div().flex_none().h(px(FOOT)).px(px(14.0)).flex().items_center().child(probe::named(
             controls::icon_button("new-tab", assets::PLUS, theme)

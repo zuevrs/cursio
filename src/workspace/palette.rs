@@ -495,6 +495,10 @@ impl Workspace {
                     // says it hides, also with the tabs along the top (the key stays in the file, and this is the one door back).
                     Command::HideTabListUntilNeeded => self.vertical() && self.config.tabs_hide == crate::config::TabsHide::Never,
                     Command::AlwaysShowTabList => self.config.tabs_hide == crate::config::TabsHide::Auto,
+                    // The whole list put away and brought back (`sidebar_swipe.rs`): said where the list stands in the layout, and the way back where it is
+                    // away. A list that hides itself has its drawer, and tabs along the top have no list.
+                    Command::HideTabList => self.vertical() && !self.sidebar.away && !self.tabs_hide_on(),
+                    Command::ShowTabList => self.vertical() && self.sidebar.away,
                     // The lens that folds a long output has no door in the palette while its switch is off (`terminal.lens_long`).
                     Command::FoldLongOutput => self.config.terminal.lens_long,
                     // The lenses of a program are listed where the pane in front has a block of one: a command line that starts with it.

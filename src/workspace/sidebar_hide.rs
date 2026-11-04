@@ -502,6 +502,34 @@ impl Workspace {
         )
     }
 
+    /// The first button of the list's head: it puts the whole list away (`put_the_list_away`, `sidebar_swipe.rs`). Its sign is the panel at the left edge,
+    /// the one a window draws for its sidebar; the Sessions button after it wears the clock and the layout button the list or the window's top band, so no
+    /// two buttons of the head are alike (`build130_tab_list_one_list`).
+    pub(super) fn hide_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        probe::named(
+            controls::icon_button("side-hide", assets::PANEL_LEFT, self.theme)
+                .on(Tone::Ground)
+                .chrome()
+                .tooltip(widgets::tip("Hide the tab list", None, None, self.theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.put_the_list_away(cx))),
+            || "side-hide".to_string(),
+        )
+    }
+
+    /// The same button in the bar while the list is away, first, in the place where the head's was: it brings the list back, as wide as it was.
+    pub(super) fn show_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        probe::named(
+            controls::icon_button("side-show", assets::PANEL_LEFT, self.theme)
+                .on(Tone::Ground)
+                .chrome()
+                .tooltip(widgets::tip("Show the tab list", None, None, self.theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.bring_back_the_list(cx);
+                })),
+            || "side-show".to_string(),
+        )
+    }
+
     /// The card of a tab, counted while it is open (the pointer goes onto it, over the panes, and the drawer stays): the builder of the card
     /// is wrapped, and a window that does not hide its list builds the card as it was.
     pub(super) fn counted_card(

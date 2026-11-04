@@ -145,9 +145,11 @@ fn the_button_is_drawn_in_the_strip_only_where_the_list_could_be_and_says_where_
     // the top; two pictures that are not the Sessions sign beside them.
     assert_eq!(layout_button_face(false), (assets::LIST, "Vertical tabs"));
     assert_eq!(layout_button_face(true), (assets::PANEL_TOP, "Horizontal tabs"));
+    // The panel at the left is the button that puts the list away (`build130_tab_list_one_list`) and the clock is Sessions' own.
     for icon in [assets::LIST, assets::PANEL_TOP] {
         assert_ne!(icon, assets::PANEL_LEFT);
         assert_ne!(icon, assets::PANEL_RIGHT);
+        assert_ne!(icon, assets::HISTORY);
     }
     // Its words are the palette's, without the verb: what the command of the same flip says it does.
     for (vertical, command) in [(false, Command::VerticalTabs), (true, Command::HorizontalTabs)] {
@@ -160,13 +162,15 @@ fn the_button_is_drawn_in_the_strip_only_where_the_list_could_be_and_says_where_
 #[test]
 fn the_two_pictures_of_the_button_are_drawn_here_on_the_grid_of_the_panel_signs() {
     use gpui_kit::AssetSource as _;
-    let panel = assets::Assets.load(assets::PANEL_LEFT).unwrap().expect("the Sessions sign");
+    let panel = assets::Assets.load(assets::PANEL_LEFT).unwrap().expect("the panel sign, the hide button's");
+    let clock = assets::Assets.load(assets::HISTORY).unwrap().expect("the Sessions sign");
     for path in [assets::LIST, assets::PANEL_TOP] {
         assert!(path.starts_with("cursio/"), "{path} is drawn here: the kit's default set does not carry it");
         let svg = assets::Assets.load(path).unwrap().unwrap_or_else(|| panic!("{path} is not drawn"));
         let text = std::str::from_utf8(&svg).unwrap();
         assert!(text.contains("stroke=\"currentColor\"") && text.contains("viewBox=\"0 0 24 24\""), "{text}");
-        assert_ne!(svg, panel, "{path} must not be the Sessions sign");
+        assert_ne!(svg, panel, "{path} must not be the panel sign");
+        assert_ne!(svg, clock, "{path} must not be the Sessions sign");
     }
     // The panel's band is where the panel signs have their bar (6.5 from the edge: 9.5), so the two signs are of one family.
     let top = String::from_utf8(assets::Assets.load(assets::PANEL_TOP).unwrap().unwrap().into_owned()).unwrap();
