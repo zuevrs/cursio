@@ -144,6 +144,9 @@ fn a_plan_that_the_agent_just_said_as_its_message_is_not_drawn_a_second_time() {
     talk.update(typed("01a1a231-plan", CODEX_PLAN));
     let told = talk.heard();
     assert!(said_told(&told).is_empty(), "the Thread has these words as the agent's message already: {told:?}");
+    // The same words with the lines set a little otherwise (a blank line more, a space less) are the same words.
+    talk.update(typed("again", &CODEX_PLAN.replace('\n', "\n\n")));
+    assert!(said_told(&talk.heard()).is_empty());
     // Other words of the same agent are drawn.
     talk.update(typed("other", PLAN));
     assert_eq!(said_told(&talk.heard()).len(), 1);

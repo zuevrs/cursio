@@ -79,6 +79,16 @@ pub(in crate::acp) fn is_typed_plan(update: &Value) -> bool {
     text(update, "sessionUpdate") == Some("plan_update") && update.get("plan").is_some_and(|plan| text(plan, "type").is_some())
 }
 
+/// Whether what the agent said as its message ends with the words of the plan, whatever the blank lines and the spaces between them are: Codex says
+/// its plan as a message and may send it again as the document, set a little otherwise.
+fn same_words(said: &str, plan: &str) -> bool {
+    fn squeeze(text: &str) -> String {
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+    let (said, plan) = (squeeze(said), squeeze(plan));
+    !said.is_empty() && !plan.is_empty() && said.ends_with(plan.as_str())
+}
+
 impl Transcript {
     /// Whether the plan with this id is the one that was drawn last as a document (a removal of it is no removal of steps).
     pub(in crate::acp) fn holds_document(&self, id: Option<&str>) -> bool {
@@ -111,8 +121,7 @@ impl Transcript {
         }
         let id = text(plan, "planId").unwrap_or_default().to_string();
         let words = super::super::ask::cut_plan(words, MOST_CHARS);
-        let said = self.said.trim();
-        let by_message = !said.is_empty() && (said == words || said.ends_with(words.as_str()));
+        let by_message = same_words(&self.said, &words);
         let same = self.document.last.as_ref().is_some_and(|(was, before)| *was == id && *before == words);
         if same || by_message {
             self.document.last = Some((id, words));
@@ -122,11 +131,13 @@ impl Transcript {
             Some((was, before)) if self.document.open && *was == id && words.starts_with(before.as_str()) => {
                 let more = words[before.len()..].to_string();
                 self.said.push_str(&more);
+                self.trim_said();
                 Draw::Said { text: more, fresh: false }
             }
             _ => {
                 self.said.clear();
                 self.said.push_str(&words);
+                self.trim_said();
                 self.message = Some(format!("plan:{id}"));
                 Draw::Said { text: words.clone(), fresh: true }
             }
