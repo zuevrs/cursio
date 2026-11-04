@@ -1014,6 +1014,17 @@ impl Transcript {
         }
     }
 
+    /// What the agent said is kept to its end, and trimmed at twice that, so that a message that never ends costs little at each piece.
+    fn trim_said(&mut self) {
+        if self.said.len() > 2 * MOST_SAID {
+            let mut from = self.said.len() - MOST_SAID;
+            while !self.said.is_char_boundary(from) {
+                from += 1;
+            }
+            self.said.drain(..from);
+        }
+    }
+
     /// A plan as a list of steps, told whole each time it changes: `plan` has always been this, and so has the `plan_update` of omp (`dialect::steps_of`),
     /// and the typed `plan_update` of the kind `items` is read by the same lines (`plan_document`, b747).
     fn steps_update(&mut self, update: &Value) -> Vec<Draw> {
@@ -1065,14 +1076,7 @@ impl Transcript {
                     self.said.clear();
                 }
                 self.said.push_str(&piece);
-                // Kept to its end, and trimmed at twice that, so that a message that never ends costs little at each piece.
-                if self.said.len() > 2 * MOST_SAID {
-                    let mut from = self.said.len() - MOST_SAID;
-                    while !self.said.is_char_boundary(from) {
-                        from += 1;
-                    }
-                    self.said.drain(..from);
-                }
+                self.trim_said();
                 vec![Draw::Said { text: piece, fresh }]
             }
             Some("agent_thought_chunk" | "compaction_summary_chunk") => {
