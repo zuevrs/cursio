@@ -962,7 +962,40 @@ fn fetch(look: &Look, cx: &App) -> AnyElement {
 
 // ---- a tool of a server -------------------------------------------------------------------------------------------------------
 
-/// A call of a tool of a server: the server and the tool as two names, and what it was given in a few words; it opens to what came of it.
+/// What the row of a call of a tool of a server says, apart from how it is drawn (b799).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum ServerRow {
+    /// Cursio's own question tool (`mcp::ask::NAME` on the server that Cursio gives a Thread, `mcp_setup::NAME`). The row says what the call IS, a
+    /// question put to the person: `Asking you` while the card of the question stands and the call is at work, `Asked you` after it, in the words of the
+    /// line that the answered card leaves and of the rows next to it. `names` (the server, the tool and what it was given, which the row used to say
+    /// as its words) is the first line of what the row opens to, and is said nowhere else.
+    Question { verb: &'static str, names: String },
+    /// A tool of any server, and a tool of the name of the question tool on another server too: the server and the tool as two names.
+    Tool { verb: &'static str, server: String, name: String },
+    /// A title that names no server.
+    Title { verb: &'static str },
+}
+
+/// The words of the row of a call of a tool of a server: by its title (`mcp__cursio__ask_user_question` or `Tool: cursio/ask_user_question`), what it
+/// was given in a few words and how it stands.
+pub(super) fn server_row(title: &str, args: Option<&str>, state: ToolState) -> ServerRow {
+    let calling = if state == ToolState::Running { "Calling" } else { "Called" };
+    match tools::server_of(title) {
+        Some((server, name)) if server == crate::mcp_setup::NAME && name == crate::mcp::ask::NAME => ServerRow::Question {
+            verb: if state == ToolState::Running { "Asking" } else { "Asked" },
+            names: match args.map(str::trim).filter(|args| !args.is_empty()) {
+                Some(args) => format!("{server} {name} {args}"),
+                None => format!("{server} {name}"),
+            },
+        },
+        Some((server, name)) => ServerRow::Tool { verb: calling, server, name },
+        None => ServerRow::Title { verb: calling },
+    }
+}
+
+/// A call of a tool of a server: the server and the tool as two names, and what it was given in a few words; it opens to what came of it. A call of
+/// Cursio's own question tool says `Asking you` and `Asked you` instead (`server_row`), with the names and the words it was given as the first line
+/// of what it opens to.
 fn by_server(look: &Look, cx: &App) -> AnyElement {
     let tool = look.tool;
     let theme = look.theme;
@@ -970,9 +1003,15 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
     let ix = look.ix;
     // What it was given, after its names, in the size of the line (the quiet ink tells it from them, not a smaller size).
     let args = |args: String| named(div().min_w_0().truncate().text_size(px(THREAD_ROW)).text_color(dim(theme)).child(SharedString::from(args)), move || format!("chat-line-args-{ix}"));
-    let (verb, object) = match tools::server_of(&tool.title) {
-        Some((server, name)) => (
-            if look.state == ToolState::Running { "Calling" } else { "Called" }.to_string(),
+    let row = server_row(&tool.title, tool.args.as_deref(), look.state);
+    let names = if let ServerRow::Question { names, .. } = &row { Some(names.clone()) } else { None };
+    let (verb, object) = match row {
+        ServerRow::Question { verb, .. } => (
+            verb.to_string(),
+            named(div().min_w_0().truncate().text_size(px(THREAD_ROW)).text_color(theme.text).child("you"), move || format!("chat-line-asked-{ix}")).into_any_element(),
+        ),
+        ServerRow::Tool { verb, server, name } => (
+            verb.to_string(),
             div()
                 .min_w_0()
                 .flex()
@@ -983,8 +1022,8 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
                 .when_some(tool.args.clone(), |this, words| this.child(args(words)))
                 .into_any_element(),
         ),
-        None => (
-            if look.state == ToolState::Running { "Calling" } else { "Called" }.to_string(),
+        ServerRow::Title { verb } => (
+            verb.to_string(),
             div()
                 .min_w_0()
                 .flex()
@@ -997,14 +1036,20 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
     };
     let (kept, left) = counted(tool, lines);
     let all = Some((opens_to_more(lines, &tool.whole, MOST_DETAIL), all_words(kept, left)));
-    let parts = Parts { verb, object, chips: Vec::new(), usual: turn::opens(&tool.details).then_some(false), line: None };
+    // A row that says `Asking you` always opens, to the names it hides, also when the call has printed nothing yet.
+    let parts = Parts { verb, object, chips: Vec::new(), usual: (names.is_some() || turn::opens(&tool.details)).then_some(false), line: None };
     let whole = tool.whole.clone();
     frame(
         look,
         parts,
         |all_open| {
-            let source: Vec<Detail> = plain(if all_open && !whole.is_empty() { &whole } else { lines });
-            Some(lit(&source, if all_open { usize::MAX } else { MOST_DETAIL }, look, None))
+            let mut source: Vec<Detail> = plain(if all_open && !whole.is_empty() { &whole } else { lines });
+            // The line of names is one more line than the call printed, so the room at rest grows by it and no printed line is lost to it.
+            let room = if all_open { usize::MAX } else { MOST_DETAIL + usize::from(names.is_some()) };
+            if let Some(names) = &names {
+                source.insert(0, Detail::Output(names.clone()));
+            }
+            Some(lit(&source, room, look, None))
         },
         all,
         cx,
