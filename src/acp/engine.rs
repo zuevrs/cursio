@@ -685,6 +685,10 @@ pub struct Engine {
     log: VecDeque<String>,
     told: Option<Told>,
     cancelling: Option<Duration>,
+    /// The Stop that is ending this turn met a shell command that was running, and the agent's card says its Stop leaves such a command running
+    /// (`stop_leaves_commands`): the line that ends the turn says that the command may still be running. Set where the Stop is pressed, before
+    /// the call is ended, and put back as each turn begins and ends.
+    stop_left_command: bool,
     cancel_said: bool,
     turn_began: Duration,
     thought_of: bool,
@@ -888,6 +892,7 @@ impl Engine {
             log: VecDeque::new(),
             told: None,
             cancelling: None,
+            stop_left_command: false,
             cancel_said: false,
             turn_began: Duration::ZERO,
             thought_of: false,

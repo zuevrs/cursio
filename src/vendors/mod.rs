@@ -759,6 +759,16 @@ pub trait VendorAcpQuirks: Send + Sync {
     fn old_value_in_change_answer(&self) -> Option<std::time::Duration> {
         None
     }
+
+    /// Whether this agent's Stop ends the turn and leaves a shell command that was running to go on (`fix192`, t4, b816). Codex's adapter sends
+    /// `turn/interrupt`, and Codex's unified exec keeps a command that went past its yield time as a background terminal; dsh was seen to go on with
+    /// one too (row 20 of the first real sweep, 2026-11-04: a 30 s loop that was stopped at 15 s ended by itself at 31 s on both, while Claude Code,
+    /// OpenCode, omp and Cursor Agent ended it at the Stop). Cursio cannot end the command and ends nothing. For a card that says this, the line of a
+    /// Stop that met a running command reads `Stopped, may still be running` (`chat::STOPPED_MAY_RUN`), where it would say `Stopped` for a command that
+    /// is over. `stop_leaves_commands_note` is the other half: the words about where to end it, for a card that knows. False for every other agent.
+    fn stop_leaves_commands(&self) -> bool {
+        false
+    }
 }
 
 pub struct NoQuirks;

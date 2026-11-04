@@ -290,6 +290,13 @@ impl VendorAcpQuirks for DshQuirks {
     fn local_history(&self, session: &str, cwd: &Path) -> Option<Vec<Value>> {
         crate::acp::dsh_history::load(session, cwd).map(|h| h.updates)
     }
+
+    /// Seen in row 20 of the first real sweep (2026-11-04): a command that dsh was running went on for 15 s after the Stop. Its `--help` (`.par/ref/agent_help/dsh.help.txt`)
+    /// says nothing of how to end a command, so this card has no note about where to end it (`stop_leaves_commands_note`): the line of the Stop says that
+    /// the command may still be running, and a second line would say the same.
+    fn stop_leaves_commands(&self) -> bool {
+        true
+    }
 }
 
 impl VendorHooks for DshHooks {
