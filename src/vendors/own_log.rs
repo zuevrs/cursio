@@ -8,7 +8,24 @@
 //! uses the facts is `acp::engine::own_log`; the words that a Thread is ended with, and that the window knows it by, are here too, so that
 //! the engine (which is in every build) and the window (which is not) say the same.
 //!
+//! A fact about an agent's own FILE is copied from a real file or it says `from memory` (`fix192`, b813): the first reader of this was
+//! written from the card and from memory, and the real OpenCode 1.19.0 wrote its log another way, so that it read none of its lines and the
+//! Thread stood at `Working` for 240 s three times. Each shape below says where it was seen.
+//!
 //! Nothing here reads a file: the facts are plain data and the two functions at the end are text.
+
+/// One way that a version of an agent writes a line of its log. A line is read by the first shape of the card that it fits.
+#[derive(Debug, Clone, Copy)]
+pub enum Shape {
+    /// `ERROR 2026-11-03T14:17:05 +12ms service=llm session.id=ses_x stream error error.error=AI_APICallError: the words`: the level is the
+    /// first word and the time is the word at `time_word` (counted from 0), the parts after them are `key=value`, and the agent's own words
+    /// are bare: they go on to the next `key=` of the line, or to its end. The time is UTC, to the second.
+    Bare { time_word: usize },
+    /// `timestamp=2026-11-04T05:13:43.396Z level=ERROR run=x message="stream error" session.id=ses_x error.error="the words"`: every part
+    /// is `key=value`, the level and the time are the values of the keys `level` and `time` named here, and a value that has a space in it
+    /// stands in double quotes (a `\"` in it is a quote), so the agent's own words are what the quotes hold. The time has its fraction and a `Z`.
+    Keyed { level: &'static str, time: &'static str },
+}
 
 /// Where one agent writes the errors of its provider, and how a line of that file is read.
 #[derive(Debug)]
@@ -20,18 +37,24 @@ pub struct OwnLog {
     pub moved_by: Option<(&'static str, &'static str)>,
     /// What the name of a log file ends with (`.log`): the agent keeps one file for each run, or one that it rotates, and the newest are read.
     pub ends: &'static str,
-    /// The first word of a line that tells of an error (`ERROR`; the others are `INFO`, `WARN`, `DEBUG`).
+    /// The ways that a line of the file is written, each seen in some version of the agent: the engine reads a line by the first that fits it.
+    pub shapes: &'static [Shape],
+    /// The versions of the agent that the shapes were seen in, in words, for the line that says no line is of a shape that is known (the agent
+    /// was updated, and what was copied from a file of an older one has rotted).
+    pub read_from: &'static str,
+    /// What the level of a line that tells of an error is (`ERROR`; the others are `INFO`, `WARN`, `DEBUG`).
     pub level: &'static str,
     /// The words that a line has when it is the failure of a request to the provider, all of them (`stream error`): an error of the agent
     /// that is not that (a tool that failed, a file that was not there) is the agent's own business, and the agent says it on the wire.
     pub says: &'static [&'static str],
+    /// The `key=value` words that a line must not have to be the turn's: a failure of the small model that the agent asks for a title is not
+    /// the failure of the request that the person made (`small=true`), and a title that failed does not hold a turn up.
+    pub not_this: &'static [&'static str],
     /// The keys whose value is the id of the session that the line is about (`session.id`, `sessionID`), each written `key=value`.
     pub session_keys: &'static [&'static str],
     /// The keys after which the agent's own words stand, the first that the line has (`error.error=`): the words go on to the next
-    /// `key=` of the line, or to its end.
+    /// `key=` of the line, or to its end, or, where the line is of a shape that quotes its values, to the closing quote.
     pub words_keys: &'static [&'static str],
-    /// Which word of a line is its time, counted from 0 (the level is 0): the agent writes UTC to the second, as `2026-11-03T14:17:05`.
-    pub time_word: usize,
 }
 
 /// What a Thread is ended with where the agent's own log said what went wrong: after the agent's name and what it is that refused. The window

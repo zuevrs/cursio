@@ -733,6 +733,8 @@ mod cards_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
+mod own_log_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 

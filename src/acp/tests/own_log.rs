@@ -12,28 +12,28 @@ use std::time::SystemTime;
 
 const WORDS: &str = "Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go";
 
-fn facts() -> &'static OwnLog {
+pub(super) fn facts() -> &'static OwnLog {
     crate::vendors::VendorId::OpenCode.spec().acp_quirks.own_log().expect("OpenCode's card names its log")
 }
 
 /// A line of OpenCode's log as the error of 2026-11-03 looked: the level, the time to the second in UTC, the keys, and the logger's message.
-fn line_at(unix: i64, session: &str, words: &str) -> String {
+pub(super) fn line_at(unix: i64, session: &str, words: &str) -> String {
     format!("ERROR {} +12ms service=llm providerID=opencode modelID=big-pickle session.id={session} error.error=AI_APICallError: {words} stream error", utc(unix))
 }
 
 /// `2026-11-03T14:17:05`, the way the agent writes a time.
-fn utc(unix: i64) -> String {
+pub(super) fn utc(unix: i64) -> String {
     let (year, month, day) = crate::zone::civil_from_days(unix.div_euclid(86_400));
     let in_day = unix.rem_euclid(86_400);
     format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}", in_day / 3600, in_day % 3600 / 60, in_day % 60)
 }
 
-fn now() -> i64 {
+pub(super) fn now() -> i64 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs() as i64
 }
 
 /// A folder of this test's own, empty.
-fn scratch(name: &str) -> PathBuf {
+pub(super) fn scratch(name: &str) -> PathBuf {
     static MADE: AtomicU32 = AtomicU32::new(0);
     let dir = std::env::temp_dir().join(format!("cursio-own-log-{name}-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
     let _ = std::fs::remove_dir_all(&dir);
@@ -41,7 +41,7 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-fn write(folder: &Path, name: &str, text: &str) -> PathBuf {
+pub(super) fn write(folder: &Path, name: &str, text: &str) -> PathBuf {
     let path = folder.join(name);
     std::fs::write(&path, text).unwrap();
     path
@@ -219,12 +219,12 @@ fn a_file_is_read_from_its_end_only() {
 
 // ---- a Thread
 
-fn opencode() -> Options {
+pub(super) fn opencode() -> Options {
     Options { command: vec!["opencode".into(), "acp".into()], ..chatty() }
 }
 
 /// A Thread of the stand-in OpenCode that is up, whose log is in `folder`, with a message sent that the agent never answers.
-fn waiting(folder: &Path, command: Options) -> Talk {
+pub(super) fn waiting(folder: &Path, command: Options) -> Talk {
     let mut talk = Talk::new(command);
     talk.engine.own_log_in(vec![folder.to_path_buf()]);
     talk.up();
@@ -235,7 +235,7 @@ fn waiting(folder: &Path, command: Options) -> Talk {
     talk
 }
 
-fn dones(told: &[chat::Event]) -> Vec<(chat::How, String)> {
+pub(super) fn dones(told: &[chat::Event]) -> Vec<(chat::How, String)> {
     told.iter()
         .filter_map(|event| match event {
             chat::Event::Done { how, words, .. } => Some((*how, words.clone())),
@@ -244,12 +244,12 @@ fn dones(told: &[chat::Event]) -> Vec<(chat::How, String)> {
         .collect()
 }
 
-fn cancels(talk: &Talk) -> usize {
+pub(super) fn cancels(talk: &Talk) -> usize {
     talk.sent_methods().iter().filter(|method| *method == "session/cancel").count()
 }
 
 /// Lets `by` pass, and the engine is ticked once.
-fn pass(talk: &mut Talk, by: Duration) {
+pub(super) fn pass(talk: &mut Talk, by: Duration) {
     talk.later(by);
     talk.ev(Ev::Tick);
 }

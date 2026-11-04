@@ -4,6 +4,11 @@
 //! error.error=AI_APICallError: Free usage limit reached. ...` to its log and sent its client nothing: no update, no error, not the end of
 //! the turn (50 s of silence on the wire, and 6 minutes in a Thread by hand). The Thread said `Working` for as long as a person stayed.
 //!
+//! The first reader knew ONE shape of a line, written from the card and from memory. The real OpenCode 1.19.0 wrote another
+//! (`timestamp=... level=ERROR ... message="stream error" ... error.error="the words"`), the reader found no failure in any line of it and the
+//! Thread stood at `Working` for 240 s three times (`fix192`, b813). A card now lists every shape it has seen (`vendors::own_log::Shape`); a
+//! line is read by the first that fits, and `cursio doctor --session` says when no line of the newest file fits any (`lines_seen`).
+//!
 //! What the engine does about it, for an agent whose card gives the facts of its log (`VendorAcpQuirks::own_log`, `vendors::own_log`):
 //! while a turn has had no word from the agent for `QUIET_BEFORE`, it looks, every `LOOK_EVERY`, at the end of the newest log files of the
 //! agent. A line counts when it is an error of the provider as the card describes it, names THIS session, and is not older than the second the
@@ -17,7 +22,8 @@
 //! nobody is being asked, so a turn that works is never read about.
 
 use super::*;
-use crate::vendors::own_log::{OwnLog, told};
+use crate::vendors::own_log::{OwnLog, Shape, told};
+use std::borrow::Cow;
 use std::io::{Read, Seek, SeekFrom};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -111,8 +117,7 @@ impl Engine {
         if let Some(folders) = &self.own_log.folders {
             return folders.clone();
         }
-        let moved = facts.moved_by.and_then(|(variable, _)| std::env::var(variable).ok());
-        folders_of(facts, crate::procinfo::home().as_deref(), moved.as_deref())
+        folders_here(facts)
     }
 
     /// Where a test says the agent's log is, in a folder of its own.
@@ -138,6 +143,13 @@ pub(in crate::acp) fn folders_of(facts: &OwnLog, home: Option<&Path>, moved: Opt
     folders
 }
 
+/// The folders that hold the agent's log for the person who runs this program: `folders_of` with this computer's home and the variable of
+/// the card, as the engine looks and as `cursio doctor --session` does.
+pub(crate) fn folders_here(facts: &OwnLog) -> Vec<PathBuf> {
+    let moved = facts.moved_by.and_then(|(variable, _)| std::env::var(variable).ok());
+    folders_of(facts, crate::procinfo::home().as_deref(), moved.as_deref())
+}
+
 fn unix_secs(at: SystemTime) -> i64 {
     at.duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64)
 }
@@ -149,6 +161,14 @@ pub(in crate::acp) fn failure_since(facts: &OwnLog, folders: &[PathBuf], session
         return None;
     }
     let written_since = UNIX_EPOCH + Duration::from_secs(since.saturating_sub(SLACK_SECS).max(0) as u64);
+    let mut files = newest_files(facts, folders, Some(written_since));
+    files.truncate(MOST_FILES);
+    files.iter().find_map(|(_, path)| failure_in_text(facts, &tail_of(path)?, session, since))
+}
+
+/// The plain files of the card's folders whose name ends the way a log's does, written at or after `written_since` where that is given,
+/// the newest first. The entry's own facts are read, not the target's: a link is left alone, and so is a pipe, a socket and a folder.
+fn newest_files(facts: &OwnLog, folders: &[PathBuf], written_since: Option<SystemTime>) -> Vec<(SystemTime, PathBuf)> {
     let mut files: Vec<(SystemTime, PathBuf)> = Vec::new();
     for folder in folders {
         let Ok(read) = std::fs::read_dir(folder) else { continue };
@@ -156,20 +176,39 @@ pub(in crate::acp) fn failure_since(facts: &OwnLog, folders: &[PathBuf], session
             if !entry.file_name().to_string_lossy().ends_with(facts.ends) {
                 continue;
             }
-            // The entry's own facts, not the target's: a link is left alone, and so is a pipe, a socket and a folder.
             let Ok(meta) = entry.metadata() else { continue };
             if !meta.is_file() {
                 continue;
             }
             match meta.modified() {
-                Ok(modified) if modified >= written_since => files.push((modified, entry.path())),
+                Ok(modified) if written_since.is_none_or(|since| modified >= since) => files.push((modified, entry.path())),
                 _ => {}
             }
         }
     }
     files.sort_by(|a, b| b.cmp(a));
-    files.truncate(MOST_FILES);
-    files.iter().find_map(|(_, path)| failure_in_text(facts, &tail_of(path)?, session, since))
+    files
+}
+
+/// How many lines the newest log file has in its last `TAIL` bytes, and how many of them are of a shape that the card knows, at any level
+/// (`cursio doctor --session`). An agent that is updated may write its log another way, and then the card's facts have rotted and no failure
+/// is told: a count of lines with none of them known is how that is seen. None where there is no file to read.
+pub(crate) fn lines_seen(facts: &OwnLog, folders: &[PathBuf]) -> Option<LinesSeen> {
+    let (_, newest) = newest_files(facts, folders, None).into_iter().next()?;
+    let text = tail_of(&newest)?;
+    let mut seen = LinesSeen { total: 0, known: 0 };
+    for line in text.lines().filter(|line| !line.trim().is_empty()) {
+        seen.total += 1;
+        seen.known += usize::from(head_of(facts, line).is_some());
+    }
+    Some(seen)
+}
+
+/// The count that `lines_seen` makes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LinesSeen {
+    pub total: usize,
+    pub known: usize,
 }
 
 /// The last `TAIL` bytes of a file, from the first whole line on; none for a file that cannot be read.
@@ -192,18 +231,136 @@ pub(in crate::acp) fn failure_in_text(facts: &OwnLog, text: &str, session: &str,
 }
 
 /// What one line of the agent's log tells of a failure of its provider for `session`, at or after `since`: the agent's own words, cleaned. None
-/// for a line that is not an error of the kind the card names, that names another session (or none), that is older, or that has no words.
+/// for a line that is not an error of the kind the card names, that is of no shape the card has, that names another session (or none), that is
+/// older, that is the failure of something that the turn did not ask for (`not_this`), or that has no words.
 pub(in crate::acp) fn failure_in_line(facts: &OwnLog, line: &str, session: &str, since: i64) -> Option<String> {
-    if line.split_whitespace().next()? != facts.level || !facts.says.iter().all(|phrase| line.contains(phrase)) {
+    // The cheap look first: most lines of a log do not say that a stream failed.
+    if !facts.says.iter().all(|phrase| line.contains(phrase)) {
         return None;
     }
-    if crate::limits::rfc3339(line.split_whitespace().nth(facts.time_word)?)? < since {
+    let head = head_of(facts, line)?;
+    if head.level != facts.level || head.time < since {
         return None;
     }
-    if !names_session(facts, line, session) {
+    let words: Cow<str> = match head.shape {
+        Shape::Bare { .. } => {
+            if !names_session(facts, line, session) || line.split_whitespace().any(|word| facts.not_this.contains(&word)) {
+                return None;
+            }
+            Cow::Borrowed(words_after(facts, line)?)
+        }
+        Shape::Keyed { .. } => Cow::Owned(keyed_words(facts, line, session)?),
+    };
+    cleaned(facts, &words)
+}
+
+/// What the first part of a line says of it: the shape of the card that it fits, its level and its time (Unix seconds).
+struct Head {
+    shape: Shape,
+    level: String,
+    time: i64,
+}
+
+/// The head of a line, read by the first of the card's shapes that the line fits. None where it fits none: it is no line of this agent's log,
+/// or of a version that writes it another way.
+fn head_of(facts: &OwnLog, line: &str) -> Option<Head> {
+    facts.shapes.iter().find_map(|&shape| {
+        let (level, time) = match shape {
+            Shape::Bare { time_word } => {
+                let level = line.split_whitespace().next()?;
+                (level.to_string(), crate::limits::rfc3339(line.split_whitespace().nth(time_word)?)?)
+            }
+            Shape::Keyed { level, time } => {
+                let (mut found_level, mut found_time) = (None, None);
+                for (key, value) in pairs(line) {
+                    if found_level.is_none() && key == level {
+                        found_level = Some(value.into_owned());
+                    } else if found_time.is_none() && key == time {
+                        found_time = Some(crate::limits::rfc3339(&value)?);
+                    }
+                    if found_level.is_some() && found_time.is_some() {
+                        break;
+                    }
+                }
+                (found_level?, found_time?)
+            }
+        };
+        Some(Head { shape, level, time })
+    })
+}
+
+/// The words of a line of the keyed shape, when it names `session` by one of the card's keys, has none of the words that the card bars and has
+/// one of the keys that the agent's words stand in: the value of the first such key that the line has, with its quotes taken off.
+fn keyed_words(facts: &OwnLog, line: &str, session: &str) -> Option<String> {
+    let parts: Vec<(&str, Cow<str>)> = pairs(line).collect();
+    let named = parts.iter().any(|(key, value)| facts.session_keys.contains(key) && value == session);
+    let barred = parts.iter().any(|(key, value)| facts.not_this.iter().any(|bar| bar.split_once('=').is_some_and(|(bar_key, bar_value)| bar_key == *key && bar_value == value)));
+    if !named || barred {
         return None;
     }
-    cleaned(facts, words_after(facts, line)?)
+    facts.words_keys.iter().find_map(|wanted| {
+        let wanted = wanted.trim_end_matches('=');
+        parts.iter().find(|(key, _)| *key == wanted).map(|(_, value)| value.to_string())
+    })
+}
+
+/// The `key=value` parts of a line of the keyed shape, in the order that they stand. A value that opens with a double quote runs to the closing
+/// quote (`unquoted` takes the escapes off what is between), any other value to the next space. A word with no `=` before its end is no part
+/// and is passed by; a quote that is never closed runs to the end of the line, which is as far as a line of a file goes.
+fn pairs(line: &str) -> impl Iterator<Item = (&str, Cow<'_, str>)> {
+    let mut rest = line;
+    std::iter::from_fn(move || {
+        loop {
+            rest = rest.trim_start();
+            if rest.is_empty() {
+                return None;
+            }
+            let stop = rest.find(|ch: char| ch == '=' || ch.is_whitespace()).unwrap_or(rest.len());
+            if !rest[stop..].starts_with('=') {
+                rest = &rest[stop..];
+                continue;
+            }
+            let key = &rest[..stop];
+            let after = &rest[stop + 1..];
+            let (value, used) = match after.strip_prefix('"') {
+                Some(inside) => {
+                    let (value, used) = unquoted(inside);
+                    (Cow::Owned(value), 1 + used)
+                }
+                None => {
+                    let end = after.find(char::is_whitespace).unwrap_or(after.len());
+                    (Cow::Borrowed(&after[..end]), end)
+                }
+            };
+            rest = &after[used..];
+            return Some((key, value));
+        }
+    })
+}
+
+/// What stands inside a quoted value, which begins just after its opening quote: the words with `\"` made a quote, `\\` a backslash and
+/// `\n`, `\r` and `\t` a space (a person's sentence is one line), up to the closing quote or the end of the text, and how much of the text was
+/// used, the closing quote with it. Any other escape is left as it was written.
+fn unquoted(inside: &str) -> (String, usize) {
+    let mut words = String::new();
+    let mut chars = inside.char_indices();
+    while let Some((at, ch)) = chars.next() {
+        match ch {
+            '"' => return (words, at + 1),
+            '\\' => match chars.next() {
+                Some((_, '"')) => words.push('"'),
+                Some((_, '\\')) => words.push('\\'),
+                Some((_, 'n' | 'r' | 't')) => words.push(' '),
+                Some((_, other)) => {
+                    words.push('\\');
+                    words.push(other);
+                }
+                None => words.push('\\'),
+            },
+            _ => words.push(ch),
+        }
+    }
+    (words, inside.len())
 }
 
 /// Whether the line says `key=session` for one of the keys that the card names (a quote or a comma around the value is not part of it).
