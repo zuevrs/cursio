@@ -64,6 +64,7 @@ const COMMAND: Table = Table {
     places: |line, code| count(line, code, "Command::new(", true),
     rows: &[
         ("src/acp/cli.rs", 2, "`start_agent_in` starts the agent's own line and `run_login_within` its sign-in line"),
+        ("src/acp/engine/client_terminal.rs", 1, "`terminal_create` runs the command that the agent asked the Thread's own terminal to run (a spike no card turns on)"),
         ("src/acp/omp_rpc.rs", 1, "`spawn` starts a tool server that the session's list names"),
         ("src/acp_registry.rs", 1, "`fetch` runs `curl` for the one file of the registry of agents"),
         ("src/adapters.rs", 2, "`run_tool` runs `npm` and `warm_run` runs an installed adapter once with `--version`"),

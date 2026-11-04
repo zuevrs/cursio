@@ -64,7 +64,7 @@ impl Run {
                 return answer;
             }
             assert!(Instant::now() < deadline, "the request {id} was never answered");
-            match self.wake.recv_timeout(Duration::from_millis(100)) {
+            match self.wake.recv_timeout(crate::testkit::slack_for(Duration::from_millis(100))) {
                 Ok(ev) => self.talk.ev(ev),
                 Err(_) => self.talk.ev(Ev::Tick),
             }
