@@ -740,6 +740,15 @@ pub trait VendorAcpQuirks: Send + Sync {
     fn text_only_failure_words(&self) -> &'static [&'static str] {
         &[]
     }
+
+    /// Whether the client says in `initialize` that it takes the plan as a document (`clientCapabilities.plan`, the unstable `plan_update` and
+    /// `plan_removed`; `b747`). An agent that is told so sends its plan in one typed update: Claude Code's adapter (0.99.0, `exit-plan.js`) after an
+    /// approved `ExitPlanMode`, as one markdown plan with the id `plan-mode` that each approval replaces; Codex's SDK sends its plan so too, as the study
+    /// `research28` read its source (a wire of Codex with `plan` said is not in the tree yet: `features_real.py codex plan` is where it is looked at).
+    /// Only the agents whose card says so are told: another agent that is told `plan` may send what nothing here has seen.
+    fn wants_plan_document(&self) -> bool {
+        false
+    }
 }
 
 pub struct NoQuirks;

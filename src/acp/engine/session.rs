@@ -23,6 +23,12 @@ impl Engine {
             capabilities["subagents"] = json!({});
             capabilities["_meta"]["subagents"] = json!(true);
         }
+        // The plan as a document: an agent that is told so sends its plan in one typed update (`plan_update`), which the Thread draws
+        // (`transcript::plan_document`). Said only to an agent whose card asks for it (`wants_plan_document`, b747): another that is told `plan` may
+        // send what nothing here has read.
+        if self.vendor().is_some_and(|card| card.acp_quirks.wants_plan_document()) {
+            capabilities["plan"] = json!({});
+        }
         if self.opts.interactive {
             // The agent may ask the user for words, and for choices, and to open a link (which the user is asked first).
             capabilities["elicitation"] = json!({"form": {}, "url": {}});

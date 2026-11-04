@@ -425,6 +425,13 @@ impl VendorAcpQuirks for CodexQuirks {
             _ => return None,
         })
     }
+
+    /// Codex says its plan as a message (`messageId: "<turn>-plan"`, the wire of 2026-11-03) and then asks `Implement this plan?`; its SDK sends the plan
+    /// as one markdown `plan_update` to a client that says `plan` (`research28`, gap 10). The Thread draws the document as the same message and the card
+    /// does not set it twice (`transcript::plan_document`, b747); what Codex sends with `plan` said is looked at by `features_real.py codex plan`.
+    fn wants_plan_document(&self) -> bool {
+        true
+    }
 }
 
 impl VendorHooks for CodexHooks {
