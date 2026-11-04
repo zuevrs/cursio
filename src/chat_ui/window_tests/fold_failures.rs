@@ -56,7 +56,7 @@ fn the_closed_line_of_a_turn_whose_last_command_failed_says_only_that_after_its_
             let (fine, bad) = (boxes["chat-fold-1"], boxes["chat-fold-7"]);
             assert!(bad.2 > fine.2 + 20.0, "the line of the turn whose last command failed is wider by the words that say it ({} against {}) at {width}px", bad.2, fine.2);
             assert!((bad.3 - fine.3).abs() <= 0.5, "and it is the same one line high at {width}px: {} against {}", bad.3, fine.3);
-            assert!(boxes.contains_key("chat-fold-note-7") && !boxes.contains_key("chat-fold-note-1"), "only that one has the note: {:?}", boxes.keys().collect::<Vec<_>>());
+            assert!(boxes.contains_key("chat-last-failed-7") && !boxes.contains_key("chat-last-failed-1"), "only that one has the note: {:?}", boxes.keys().collect::<Vec<_>>());
             // What the line does not say, the dump of the Thread does, as a number on the entry of the run that had it.
             let runs = view.read(cx).runs_describe(cx);
             assert!(runs.iter().any(|run| run.starts_with("run 1:") && !run.contains("failed")), "the run that went well has no count: {runs:?}");
