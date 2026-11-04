@@ -292,6 +292,7 @@ mod scroll_way_back;
 mod scroll_buttons;
 mod scroll_changes;
 mod omp_plan_held;
+mod switch_way_held;
 mod plan_of_its_turn;
 mod roster_after_turn;
 mod foot_agent_row;

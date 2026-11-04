@@ -2591,6 +2591,8 @@ impl Palette {
                     },
                     // The tick of the style that is worn is the row's own: the same mark a mode that is on has.
                     Choice::Style(_) => Trailing::Command { show: entry.show.clone(), keys: None, chevron: false },
+                    // The switch of the pane in front says its key, as the head's button does (`build133` t5).
+                    Choice::Switch { .. } => switch_trailing(),
                     _ => Trailing::None,
                 };
                 let (detail, detail_ranges) = drawn_detail(entry, &row.matched_detail);
@@ -3257,6 +3259,15 @@ fn command_trailing(command: Command, show: &Show) -> Trailing {
         return Trailing::None;
     }
     Trailing::Command { show: show.clone(), keys, chevron }
+}
+
+/// What stands at the right of the line that switches the pane in front between its Thread and its own screen: the key of the switch (`switch-form`),
+/// or nothing where a person took the key away.
+fn switch_trailing() -> Trailing {
+    match crate::keymap::live::shown("switch-form") {
+        "" => Trailing::None,
+        keys => Trailing::Command { show: Show::Nothing, keys: Some(keys.to_string()), chevron: false },
+    }
 }
 
 /// Where each group of rows begins and what it is called: a group begins at a row that has a heading. There is always a first
@@ -5380,3 +5391,5 @@ mod rex_commands_tests;
 mod tabs_hide_tests;
 #[cfg(test)]
 mod tab_mark_tests;
+#[cfg(test)]
+mod switch_key_tests;

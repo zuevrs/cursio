@@ -47,7 +47,7 @@ impl ChatView {
                 true
             }
             Said::Away(name) => {
-                self.quiet(&chat_offer::away_words(&talk.who, name, talk.screen), cx);
+                self.quiet(&chat_offer::away_words_by(&talk.who, name, talk.screen, self.screen_way(cx)), cx);
                 self.spent(text, window, cx);
                 true
             }
@@ -90,7 +90,7 @@ impl ChatView {
     /// The words that say where a command of the agent's screen is, as a quiet note; not twice in a row for the same command, so that
     /// Return pressed again over the words that stayed in the field does not fill the Thread with the same line.
     fn say_where_it_is(&mut self, name: &str, talk: &Talk, cx: &mut Context<Self>) {
-        let words = chat_offer::away_words(&talk.who, name, talk.screen);
+        let words = chat_offer::away_words_by(&talk.who, name, talk.screen, self.screen_way(cx));
         let again = self.terminal.read(cx).chat().and_then(|log| log.items.last()).is_some_and(|last| matches!(last, Item::Note { text, bad: false } if *text == words));
         if !again {
             self.quiet(&words, cx);

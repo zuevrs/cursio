@@ -61,8 +61,8 @@ pub(super) struct HeaderChips {
 }
 
 /// What the person hid of the head's own buttons, as the width arithmetic and the drawing ask it (`chrome_buttons::Hidden` is what the file
-/// says; the buttons of plugins are told apart by their own names and are not here). The mark, the name, the folder, the switch and the
-/// close button cannot be hidden.
+/// says; the buttons of plugins are told apart by their own names and are not here). The mark, the name, the folder and the close button cannot
+/// be hidden; the switch between a Thread and the agent's screen can since `build133` t5 (`pane-switch`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct PaneHide {
     pub find: bool,
@@ -70,6 +70,7 @@ pub(super) struct PaneHide {
     pub split_right: bool,
     pub split_down: bool,
     pub float: bool,
+    pub switch: bool,
 }
 
 impl PaneHide {
@@ -80,6 +81,7 @@ impl PaneHide {
             split_right: hidden.has("pane-split-right"),
             split_down: hidden.has("pane-split-down"),
             float: hidden.has("pane-float"),
+            switch: hidden.has("pane-switch"),
         }
     }
 }
@@ -523,7 +525,7 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
     let present = |on: bool| if on { ChipFit::Full } else { ChipFit::Hidden };
     let mut fit = HeaderFit {
         zoomed: present(chips.zoomed),
-        form: present(chips.form),
+        form: present(chips.form && !chips.hidden.switch),
         state: present(chips.state_chars.is_some()),
         running: present(chips.running),
         silence: present(chips.silence.is_some()),
@@ -1275,9 +1277,12 @@ impl Workspace {
         let find_sign = (fit.find != ChipFit::Hidden).then(|| self.find_sign(id, group.clone(), menu_open, cx));
         // An agent that has both forms (Claude Code, Codex, omp, pi, Cursor Agent, OpenCode) can be switched between its thread and its
         // own screen; a thread-only agent has no terminal form to switch to. One button, 24 points, as the head's others are, that
-        // shows the place it goes to (the speech bubble in a terminal, the prompt in a thread) and is there at rest: a person looks for
-        // a way to the thread before the pointer comes. While the other form opens it still says the place it goes to, which is the one
+        // shows the place it goes to (the speech bubble in a terminal, the prompt in a thread) and shows with the pane as they do
+        // (`shown_with`): it alone stood at rest, a lone `>_` at the far right of an otherwise empty head (the owner's pictures 02 and 03).
+        // A person may hide it (`pane-switch`: the calm set does), and its key, `switch-form`, the palette's line and the line of the `...`
+        // menu are the other doors (`build133` t5). While the other form opens it still says the place it goes to, which is the one
         // the pane came from, and a press there goes back (`forms::press_of_switch`); it is dimmed only where it cannot.
+        let switch_keys = Some(crate::keymap::live::shown("switch-form")).filter(|keys| !keys.is_empty());
         let switch_button = (has_form_switch && fit.form != ChipFit::Hidden).then(|| {
             let flip = cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.switch_form_with(id, Some(switch.to), event.click_count() > 1, window, cx);
@@ -1285,9 +1290,11 @@ impl Workspace {
             probe::named(
                 controls::icon_button(("pane-form", id), switch.picture, theme)
                     .chrome()
+                    .shown_with(group.clone())
                     .disabled(no_way_back)
-                    .when(!menu_open, |btn| btn.tip(if still_opening { forms::STILL_OPENING_TIP } else { switch.tip }, None))
-                    .on_click(flip),
+                    .when(!menu_open, |btn| btn.tip(if still_opening { forms::STILL_OPENING_TIP } else { switch.tip }, switch_keys))
+                    .on_click(flip)
+                    .on_mouse_down(MouseButton::Right, self.hide_on_right_press("pane-switch", cx)),
                 move || format!("{}-{id}", switch.probe),
             )
             .into_any_element()

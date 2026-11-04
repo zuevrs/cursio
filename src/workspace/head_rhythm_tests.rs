@@ -95,3 +95,39 @@ fn the_buttons_of_the_heads_right_group_are_one_gap_of_the_table_apart(cx: &mut 
     }
     assert!(gaps >= 4 * 2 * 2, "the test looked at {gaps} gaps only");
 }
+
+/// The owner's pictures 02 and 03 showed a lone `>_` at the far right of an otherwise empty head: the switch was the one button that stood at rest. It is
+/// hideable now (`pane-switch`), the calm set hides it, so no calm head draws it at any width; and a head that has it shown draws it in the table's order,
+/// after the picture in picture and before the `...` and the close button, on the same line as they are (`the_head_keeps_one_centre_line...` reads that).
+#[gpui_kit::test]
+fn the_calm_head_has_no_lone_switch_at_any_width_and_a_shown_one_stands_in_the_tables_order(cx: &mut TestAppContext) {
+    for width in WIDTHS {
+        for form in [Form::Thread, Form::Screen] {
+            let (_guard, boxes) = head(cx, width, 1, form, true);
+            for gone in [format!("pane-term-{FIRST}"), format!("pane-chat-{FIRST}")] {
+                assert!(!boxes.contains_key(&gone), "at {width} ({form:?}) the calm head draws {gone}: {:?}", boxes.keys().collect::<Vec<_>>());
+            }
+            for stays in [format!("pane-move-{FIRST}"), format!("pane-close-{FIRST}")] {
+                assert!(boxes.contains_key(&stays), "at {width} ({form:?}) the calm head has {stays}: {:?}", boxes.keys().collect::<Vec<_>>());
+            }
+        }
+    }
+    for width in [860.0, 1100.0] {
+        for (form, switch) in [(Form::Thread, "pane-term"), (Form::Screen, "pane-chat")] {
+            let (_guard, boxes) = head(cx, width, 2, form, false);
+            let left = |name: &str| boxes.get(&format!("{name}-{FIRST}")).unwrap_or_else(|| panic!("no {name} at {width}: {:?}", boxes.keys().collect::<Vec<_>>()))[0];
+            let order = [left("pane-zoom"), left("pane-split-right"), left("pane-split-down"), left("pane-float"), left(switch), left("pane-move"), left("pane-close")];
+            assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "at {width} ({form:?}) the buttons stand in the table's order: {order:?}");
+        }
+    }
+}
+
+/// The switch shows with the pane as its neighbours do: a button drawn at rest all by itself is what the owner's pictures showed. The pictures of the head's
+/// buttons are hover-only (`shown_with`); a box test cannot see a picture that is not drawn, so the line is read from the source.
+#[test]
+fn the_switch_is_shown_with_the_pane_as_its_neighbours_are_and_does_not_stand_alone_at_rest() {
+    let source = include_str!("pane_view.rs");
+    let at = source.find("controls::icon_button((\"pane-form\", id)").expect("the switch is built in pane_view.rs");
+    let built = &source[at..at + 420];
+    assert!(built.contains(".shown_with(group.clone())"), "the switch's picture comes with the pane: {built}");
+}

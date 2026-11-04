@@ -3067,8 +3067,8 @@ pub struct Config {
     /// does nothing. Not written, the calm set (a new task and the board are hidden; the board comes back with its number while something
     /// waits); `[]` hides nothing. Read it through `bar_buttons`.
     pub bar_buttons_hidden: Option<Vec<String>>,
-    /// The same for the head of a pane: not written, the calm set hides zoom, the two splits and the picture in picture. Read it through
-    /// `pane_buttons`.
+    /// The same for the head of a pane: not written, the calm set hides zoom, the two splits, the picture in picture and the switch between a
+    /// Thread and a Terminal (`pane-switch`, which has its own key). Read it through `pane_buttons`.
     pub pane_buttons_hidden: Option<Vec<String>>,
 }
 
@@ -3807,9 +3807,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # The buttons of the bar over the panes, and of the head of a pane, that you hid: lists of ids (Settings, Appearance, Buttons and Customize
 # View in the View menu write them). A hidden button is a line, with its key, in the `...` menu. Not written, the bar hides "bar-new-task"
 # and "bar-board" (the board comes back with its number while something waits) and the head hides "pane-zoom", "pane-split-right",
-# "pane-split-down" and "pane-float". [] shows every button.
+# "pane-split-down", "pane-float" and "pane-switch" (the switch between a Thread and a Terminal: its key stays). [] shows every button.
 # bar_buttons_hidden = ["bar-new-task", "bar-board"]
-# pane_buttons_hidden = ["pane-zoom", "pane-split-right", "pane-split-down", "pane-float"]
+# pane_buttons_hidden = ["pane-zoom", "pane-split-right", "pane-split-down", "pane-float", "pane-switch"]
 
 # The command palette (Shift-Command-P) starts coding agents in a new tab, or
 # beside the current pane with Command-Return. The usual ones (claude, codex,

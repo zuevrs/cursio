@@ -18,8 +18,13 @@ use std::time::Duration;
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
-/// Every button of a pane's head that a person can hide (`chrome_buttons`): the sign of Find and the four of the calm set.
-const EVERY_HIDEABLE_PANE_BUTTON: [&str; 5] = ["chat-find-open", "pane-zoom", "pane-split-right", "pane-split-down", "pane-float"];
+/// Every button of a pane's head that a person can hide (`chrome_buttons`): the sign of Find, the four of the calm set that arrange panes, and the
+/// switch between a Thread and the agent's screen (`build133` t5).
+const EVERY_HIDEABLE_PANE_BUTTON: [&str; 6] = ["chat-find-open", "pane-zoom", "pane-split-right", "pane-split-down", "pane-float", "pane-switch"];
+
+/// The same without the switch: the test of the switch's place hides everything else, so that the switch is still drawn (it can be hidden since
+/// `build133` t5, and a hidden switch has no place to test).
+const EVERY_PANE_BUTTON_BUT_THE_SWITCH: [&str; 5] = ["chat-find-open", "pane-zoom", "pane-split-right", "pane-split-down", "pane-float"];
 
 fn strings(list: &[&str]) -> Vec<String> {
     list.iter().map(|word| word.to_string()).collect()
@@ -89,6 +94,14 @@ fn head_of(cx: &mut TestAppContext, handle: AnyWindowHandle, pane: PaneId, switc
     (at(format!("pane-head-{pane}")), at(format!("pane-move-{pane}")), at(format!("{switch}-{pane}")), at(format!("pane-close-{pane}")))
 }
 
+/// The keys that the lines of the head menu of this pane say beside their words, by the line's key.
+fn head_menu_shortcuts(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) -> std::collections::BTreeMap<String, &'static str> {
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        pane_menu_lines(PaneMenuKind::Head, ws.pane_facts(pane, PaneMenuKind::Head, cx)).groups.into_iter().flatten().map(|line| (line.key, line.shortcut)).collect()
+    })
+}
+
 /// The keys of the lines of the head menu of this pane, in the order they are shown.
 fn head_menu_keys(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) -> Vec<String> {
     cx.update(|cx| {
@@ -114,7 +127,9 @@ fn the_switch_stands_two_buttons_before_the_end_whatever_else_the_head_has(cx: &
     let cases: [Case; 7] = [
         ("a Thread alone in its tab: no zoom, no float", 1100.0, &[91], None, a_thread(91, "src/main.rs calls it twice.")),
         ("a Thread with company: zoom and float are drawn", 1500.0, &[91, 92], None, a_thread(91, "src/main.rs calls it twice.")),
-        ("the same with every button that can be hidden hidden", 1500.0, &[91, 92], Some(&EVERY_HIDEABLE_PANE_BUTTON), a_thread(91, "src/main.rs calls it twice.")),
+        // Mended to the new fact (`build133` t5, rule 8): the list of every button that can be hidden now holds the switch, which would take the very
+        // button this test measures away, so the case hides every other one.
+        ("the same with every other button that can be hidden hidden", 1500.0, &[91, 92], Some(&EVERY_PANE_BUTTON_BUT_THE_SWITCH), a_thread(91, "src/main.rs calls it twice.")),
         ("a narrow pane alone", 380.0, &[91], None, a_thread(91, "src/main.rs calls it twice.")),
         ("a narrow pane with company", 760.0, &[91, 92], None, a_thread(91, "src/main.rs calls it twice.")),
         ("an empty Thread", 1100.0, &[91], None, an_empty_thread(91)),
@@ -176,21 +191,29 @@ fn a_button_the_person_hid_is_not_drawn_and_its_line_is_in_the_menu_of_the_head(
     let (_guard, handle, workspace) = scene(cx, 1500.0, &[91, 92], None, Some(&EVERY_HIDEABLE_PANE_BUTTON));
     hear(cx, handle, &workspace, 91, &a_thread(91, "src/main.rs calls it twice."));
     let names = drawn(cx, handle, "");
-    for gone in ["chat-find-open", "pane-zoom-91", "pane-split-right-91", "pane-split-down-91", "pane-float-91", "pane-zoom-92", "pane-split-right-92", "pane-float-92"] {
+    // Mended to the new fact (`build133` t5, rule 8): the switch is one of the buttons that a person may hide (`pane-switch`), so it is gone from the
+    // head here and has its line in the menu, with its key; it was the one that stayed on every pane that has the choice.
+    for gone in ["chat-find-open", "pane-zoom-91", "pane-split-right-91", "pane-split-down-91", "pane-float-91", "pane-term-91", "pane-zoom-92", "pane-split-right-92", "pane-float-92"] {
         assert!(!names.contains(&gone.to_string()), "{gone} is hidden and not drawn: {names:?}");
     }
-    for stays in ["pane-move-91", "pane-close-91", "pane-term-91", "pane-move-92", "pane-close-92"] {
+    for stays in ["pane-move-91", "pane-close-91", "pane-move-92", "pane-close-92"] {
         assert!(names.contains(&stays.to_string()), "{stays} cannot be hidden: {names:?}");
     }
     let keys = head_menu_keys(cx, &workspace, 91);
-    for line in ["split-right", "split-down", "float", "zoom", "find-in-thread"] {
+    for line in ["split-right", "split-down", "float", "zoom", "find-in-thread", "form-screen"] {
         assert!(keys.contains(&line.to_string()), "the menu has a line `{line}`: {keys:?}");
+    }
+    // Each line that stands for a button that the head does not draw says the key that does the same, switch included.
+    let shortcuts = head_menu_shortcuts(cx, &workspace, 91);
+    for (line, key) in [("split-right", "split-right"), ("split-down", "split-down"), ("float", "pop-out-pane"), ("zoom", "zoom-pane"), ("find-in-thread", "find"), ("form-screen", "switch-form")] {
+        assert_eq!(shortcuts.get(line).copied(), Some(crate::keymap::live::shown(key)), "the line `{line}` says the key of `{key}`: {shortcuts:?}");
     }
 }
 
-/// The calm head: the sign of Find, the switch, the `...` and Close; no split, no zoom, no picture in picture.
+/// The calm head: the sign of Find, the `...` and Close; no split, no zoom, no picture in picture, and no switch (`build133` t5: it was the one that
+/// stood alone at the far right of an otherwise empty head, the owner's pictures 02 and 03, and its line is in the `...` menu with its key).
 #[gpui_kit::test]
-fn the_calm_head_draws_find_the_switch_the_menu_and_close_and_nothing_to_split_zoom_or_float(cx: &mut TestAppContext) {
+fn the_calm_head_draws_find_the_menu_and_close_and_nothing_to_switch_split_zoom_or_float(cx: &mut TestAppContext) {
     let calm = Hidden::calm(Place::Pane);
     let calm: Vec<&str> = calm.written().iter().map(String::as_str).collect();
     let (_guard, handle, workspace) = scene(cx, 1500.0, &[91, 92], None, Some(&calm));
@@ -198,12 +221,13 @@ fn the_calm_head_draws_find_the_switch_the_menu_and_close_and_nothing_to_split_z
     let names = drawn(cx, handle, "");
     let head: Vec<&String> = names.iter().filter(|name| name.starts_with("pane-") && name.ends_with("-91")).collect();
     assert!(names.contains(&"chat-find-open".to_string()), "Find stays where there is a Thread: {names:?}");
-    for stays in ["pane-move-91", "pane-term-91", "pane-close-91"] {
+    for stays in ["pane-move-91", "pane-close-91"] {
         assert!(names.contains(&stays.to_string()), "{stays}: {head:?}");
     }
-    for gone in ["pane-zoom-91", "pane-split-right-91", "pane-split-down-91", "pane-float-91"] {
+    for gone in ["pane-zoom-91", "pane-split-right-91", "pane-split-down-91", "pane-float-91", "pane-term-91"] {
         assert!(!names.contains(&gone.to_string()), "{gone} is not in the calm head: {head:?}");
     }
+    assert!(head_menu_keys(cx, &workspace, 91).contains(&"form-screen".to_string()), "the switch is a line of the `...` menu then");
 }
 
 /// A hidden button gives its room back and takes nothing from the rest: at no width does anything else of the head go that stayed without the
@@ -215,7 +239,7 @@ fn hiding_a_button_never_takes_anything_else_from_the_head() {
         HeaderChips { heading_chars: 3, form: true, state_chars: Some(9), zoomable: true, find: true, running: true, ..Default::default() },
         HeaderChips { heading_chars: 30, form: true, folder_chars: 30, branch_chars: 12, sentence_chars: 80, zoomable: true, ..Default::default() },
     ];
-    let hide = PaneHide { find: false, zoom: true, split_right: true, split_down: true, float: true };
+    let hide = PaneHide { zoom: true, split_right: true, split_down: true, float: true, ..Default::default() };
     for head in heads {
         for width in (120..1400).step_by(4) {
             let width = width as f32;

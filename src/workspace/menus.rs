@@ -333,8 +333,13 @@ impl Workspace {
                 self.header_menu_rows(id, cx)
                     .into_iter()
                     .map(|(label, key, what, enabled)| {
-                        // The key beside a line that has one: the sign of Find that had no room in the head is Command-F.
-                        let keys = if what == HeaderMenuDo::FindInThread { crate::keymap::live::shown("find") } else { "" };
+                        // The key beside a line that has one: the sign of Find that had no room in the head is Command-F, and the switch that the head
+                        // does not draw (no room, or the person hid it) is its own key (`switch-form`).
+                        let keys = match what {
+                            HeaderMenuDo::FindInThread => crate::keymap::live::shown("find"),
+                            HeaderMenuDo::SwitchForm(_) => crate::keymap::live::shown("switch-form"),
+                            _ => "",
+                        };
                         MenuLine { enabled, ..MenuLine::new(label, key, keys, LineDo::Head(what)) }
                     })
                     .collect()

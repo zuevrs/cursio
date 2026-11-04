@@ -34,6 +34,10 @@ pub(super) mod menus;
 /// agents there are to hand a session to; the Thread does not).
 pub(crate) type DoorSource = Rc<dyn Fn(&App) -> bool>;
 
+/// How the window names the way to the agent's own screen in the words of a Thread (`chat_offer::ScreenWay`): the head's button, or its key where the
+/// person hid the button.
+pub(crate) type ScreenWaySource = Rc<dyn Fn(&App) -> crate::chat_offer::ScreenWay>;
+
 /// Where the field stands in the pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Stand {
@@ -202,6 +206,8 @@ pub(super) struct Placing {
     agents: Option<super::agent_list::AgentsSource>,
     /// Where the agent a Thread stopped at a limit can go on with comes from (`chat_states::continue_with`); none until the window has said.
     next: Option<crate::chat_states::continue_with::NextSource>,
+    /// How the words that send a person to the agent's own screen name the way (`ScreenWaySource`); none until the window has said: the button.
+    screen_way: Option<ScreenWaySource>,
     marks: Rc<Marks>,
     /// A list of offers or a menu of the footer has brought the field down to the foot, and is still open (see `stand`).
     dropped: bool,
@@ -293,6 +299,17 @@ impl ChatView {
     /// The window tells where the agent that a Thread stopped at its limit can go on with comes from: the limit line has its button where there is one.
     pub fn set_next_agent_source(&mut self, source: crate::chat_states::continue_with::NextSource) {
         self.placing.next = Some(source);
+    }
+
+    /// The window tells how the way to the agent's own screen is named in the words of this Thread (the head's button, or its key where the person hid
+    /// the button). Without it the words name the button, as they always did.
+    pub fn set_screen_way_source(&mut self, source: ScreenWaySource) {
+        self.placing.screen_way = Some(source);
+    }
+
+    /// The way that the words of this Thread name for the agent's own screen now.
+    pub(super) fn screen_way(&self, cx: &App) -> crate::chat_offer::ScreenWay {
+        self.placing.screen_way.as_ref().map_or(crate::chat_offer::ScreenWay::Button, |source| source(cx))
     }
 
     /// The agent that this Thread can go on with, when it is stopped at a limit that no account of its own agent gets round: none where the window has

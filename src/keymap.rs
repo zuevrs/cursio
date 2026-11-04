@@ -44,3 +44,5 @@ mod taps_tests;
 mod add_to_prompt_tests;
 #[cfg(test)]
 mod send_tests;
+#[cfg(test)]
+mod switch_key_tests;

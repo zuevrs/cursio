@@ -1052,11 +1052,42 @@ pub fn tier3_action(product: Option<Product>, name: &str) -> Tier3Action {
     Tier3Action::OpenTerminal
 }
 
-/// The quiet words for a command of the agent's screen that was typed in a thread (or chosen in it, where the agent has no screen).
+/// How a sentence of the window sends a person to the agent's own screen (`build133` t5): by the head's button while the head draws it (its tip is
+/// the name of the way), by the key of the switch where the person hid the button (the calm set does), and by the palette's line where the key is
+/// unbound as well. A sentence that names a button that is not there is a fault.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScreenWay {
+    Button,
+    Key(&'static str),
+    Palette,
+}
+
+impl ScreenWay {
+    /// The way for a head whose button is hidden or not, and a key that `keymap::live::shown` says (empty where it has none).
+    pub fn when(button_hidden: bool, key: &'static str) -> ScreenWay {
+        match (button_hidden, key.is_empty()) {
+            (false, _) => ScreenWay::Button,
+            (true, false) => ScreenWay::Key(key),
+            (true, true) => ScreenWay::Palette,
+        }
+    }
+}
+
+/// The quiet words for a command of the agent's screen that was typed in a thread (or chosen in it, where the agent has no screen), naming the head's
+/// button: for a window that has not been told how the way is named (`away_words_by` says it).
 pub fn away_words(who: &str, name: &str, terminal: bool) -> String {
+    away_words_by(who, name, terminal, ScreenWay::Button)
+}
+
+/// The same, with the way that the window names for the agent's own screen.
+pub fn away_words_by(who: &str, name: &str, terminal: bool, way: ScreenWay) -> String {
     match (terminal, who.is_empty()) {
         // The one name that a Thread also seems to have, as a Mode that says Plan: it is said as it is, not as a list's command (fix170).
-        (true, false) if name == "plan" => format!("{who}'s Plan mode is in its own screen: Show Terminal opens it."),
+        (true, false) if name == "plan" => match way {
+            ScreenWay::Button => format!("{who}'s Plan mode is in its own screen: Show Terminal opens it."),
+            ScreenWay::Key(key) => format!("{who}'s Plan mode is in its own screen: {key} opens it."),
+            ScreenWay::Palette => format!("{who}'s Plan mode is in its own screen: Switch {who} to Terminal, in the palette, opens it."),
+        },
         (true, _) => format!("/{name} is a screen of {who}'s terminal. Choose it from the / menu to open it."),
         (false, false) => format!("/{name} is not available in a Thread with {who}."),
         (false, true) => format!("/{name} is not available in a Thread."),
@@ -1224,6 +1255,8 @@ mod thread_tests;
 mod git_words_tests;
 #[cfg(test)]
 mod omp_plan_tests;
+#[cfg(test)]
+mod switch_way_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
