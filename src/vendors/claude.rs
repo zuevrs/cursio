@@ -122,6 +122,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         fork: super::session_facts::ForkOnScreen::ResumeFlag(&["--resume", "{id}", "--fork-session"]),
         native_source: Some(crate::library::NativeSource::Claude),
         wire: "claude",
+        in_a_thread: super::session_facts::InAThread::Never,
     },
     mcp_install: true,
     extension: None,
