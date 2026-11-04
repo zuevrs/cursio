@@ -535,7 +535,19 @@ impl Workspace {
     /// what a script reads of the list are this one; moving a tab or a project works on the order of the tabs and asks `model::sections`.
     pub(super) fn sidebar_sections(&self, rows: &[Row]) -> Vec<model::Section> {
         let sections = model::sections(rows, self.sidebar.activity, &[]);
-        if self.sidebar.activity && self.config.eye_group == crate::config::EyeGroup::NeedsYou { model::by_need(rows, sections) } else { sections }
+        let sections = if self.sidebar.activity && self.config.eye_group == crate::config::EyeGroup::NeedsYou { model::by_need(rows, sections) } else { sections };
+        // A project whose heading was pressed (`Workspace.folded`, the strip's own memory of it) keeps in the list only the tab in front and what waits.
+        if self.folded.is_empty() { sections } else { model::folded(rows, sections, |root| self.folded.contains(root)) }
+    }
+
+    /// A press on a project's heading: its tabs are put away but the one in front and the ones that wait (`model::folded`), or, pressed again, are all
+    /// listed. It is the strip's own fold (`Workspace.folded`, kept in the layout), but it moves no tab: the one in front stays where it is, listed.
+    pub(super) fn toggle_list_fold(&mut self, root: &Path, cx: &mut Context<Self>) {
+        if !self.folded.remove(root) {
+            self.folded.insert(root.to_path_buf());
+        }
+        self.touch(cx);
+        cx.notify();
     }
 
     /// What the config says of the tabs was changed.
@@ -1132,9 +1144,14 @@ impl Workspace {
     /// The name of a project over its tabs, small and quiet. A locked project has a small padlock after its name (`project_lock.rs`), and a
     /// right click on the name of a project opens its menu, the one row that locks or unlocks its tabs; the heading of the pinned tabs, and of
     /// the tabs that are in no project, has none.
-    fn side_heading(&self, group: &model::Group, at: usize, machine: &Option<String>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn side_heading(&self, group: &model::Group, at: usize, machine: &Option<String>, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let root = group.project.clone();
+        // A project's heading folds on a press; the pinned tabs and the tabs of no project have no folder to fold by. The chevron that says so is drawn
+        // for as long as the pointer is on the heading and not before, and a folded project says how many of its tabs are put away.
+        let foldable = root.is_some() && !group.pinned;
+        let pointed = window.use_keyed_state(("side-heading-pointed", at), cx, |_, _| false);
+        let under_pointer = *pointed.read(cx);
         let locked = root.as_deref().is_some_and(|root| self.is_project_locked(root));
         // A project's heading is taken and let go on the heading of another project, which it then takes the place of (`project_move.rs`); the
         // heading of the pinned tabs and of the tabs in no project is neither taken nor a place.
@@ -1169,6 +1186,34 @@ impl Workspace {
                         move || format!("side-lock-{at}"),
                     ))
                 })
+                // What a fold says, at the end of the line: how many tabs it put away, and, under the pointer, the chevron that a press turns.
+                .when(foldable, |heading| {
+                    let (folded, hidden) = (group.folded, group.hidden);
+                    heading
+                        .cursor_pointer()
+                        .child(div().flex_1().min_w_0())
+                        .when(folded && hidden > 0, |heading| {
+                            heading.child(probe::named(
+                                div().flex_none().child(SharedString::from(hidden.to_string())),
+                                move || format!("side-fold-away-{at}"),
+                            ))
+                        })
+                        .when(under_pointer, |heading| {
+                            let chevron = if folded { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN };
+                            heading.child(probe::named(
+                                div().flex_none().child(glyph(chevron, controls::ICON_SMALL, theme.text_faint)),
+                                move || format!("side-fold-chevron-{at}"),
+                            ))
+                        })
+                        .on_hover(move |now, _, cx| {
+                            pointed.update(cx, |pointed, cx| {
+                                if *pointed != *now {
+                                    *pointed = *now;
+                                    cx.notify();
+                                }
+                            });
+                        })
+                })
                 // The heading that the carried project would take the place of is lit; a script reads it as `side-project-lit-N`.
                 .when(lit, |heading| {
                     heading
@@ -1177,13 +1222,20 @@ impl Workspace {
                         .child(probe::named(div().absolute().size(px(0.0)), move || format!("side-project-lit-{at}")))
                 })
                 .when_some(root, |heading, root| {
-                    heading.on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.open_project_menu(root.clone(), event.position, window, cx);
-                        }),
-                    )
+                    let folds = root.clone();
+                    heading
+                        .when(foldable, |heading| {
+                            heading.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.toggle_list_fold(&folds, cx);
+                            }))
+                        })
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.open_project_menu(root.clone(), event.position, window, cx);
+                            }),
+                        )
                 });
         let heading = match carried {
             Some(carried) => {
@@ -1415,7 +1467,7 @@ impl Workspace {
                             let h = HEADING;
                             if row_in_view(y, h, view_top, view_height) {
                                 flush_spacer(&mut list, &mut spacer);
-                                list.push(self.side_heading(group, heading, &section.machine, cx));
+                                list.push(self.side_heading(group, heading, &section.machine, window, cx));
                             } else {
                                 spacer += h;
                             }
@@ -2086,7 +2138,13 @@ impl Workspace {
                 for group in &section.groups {
                     if group.headed {
                         let locked = group.project.as_deref().is_some_and(|root| self.is_project_locked(root));
-                        out.push_str(&format!("    heading {}{}\n", group.name, if locked { " [locked]" } else { "" }));
+                        // A folded project says how many of its tabs are put away; the rows under it are the ones that stayed.
+                        let folded = match (group.folded, group.hidden) {
+                            (false, _) => String::new(),
+                            (true, 0) => " [folded]".to_string(),
+                            (true, away) => format!(" [folded, {away} away]"),
+                        };
+                        out.push_str(&format!("    heading {}{}{}\n", group.name, if locked { " [locked]" } else { "" }, folded));
                     }
                     for at in &group.rows {
                         let row = &rows[*at];

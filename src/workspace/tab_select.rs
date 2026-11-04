@@ -114,13 +114,14 @@ impl Workspace {
             return;
         };
         if range {
-            let order: Vec<u64> = self
-                .listed_tabs(window, cx)
-                .unwrap_or_else(|| (0..self.tabs.len()).collect())
-                .into_iter()
-                .filter(|at| !self.tab_folded(*at))
-                .filter_map(|at| self.tabs.get(at).map(|tab| tab.id))
-                .collect();
+            // The list has left out what it folded away already (and keeps what waits, which `tab_folded` would drop); the strip's tabs are filtered.
+            let order: Vec<u64> = match self.listed_tabs(window, cx) {
+                Some(listed) => listed,
+                None => (0..self.tabs.len()).filter(|at| !self.tab_folded(*at)).collect(),
+            }
+            .into_iter()
+            .filter_map(|at| self.tabs.get(at).map(|tab| tab.id))
+            .collect();
             self.chosen.range(id, front, &order);
         } else {
             self.chosen.toggle(id, front);

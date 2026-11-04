@@ -347,6 +347,9 @@ mod tab_x_tests;
 // The rows of the one list of tabs: one line, the x under the pointer, one flat step to light a row, the eye's 46 (`build130_tab_list_one_list`).
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_list_rows_tests;
+// A project's heading folds on a press: the tab in front and what waits stay (`build130_tab_list_one_list`, group 5).
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_list_fold_tests;
 // Choosing several tabs at once and closing them together (`build96`, t3).
 mod tab_select;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1827,8 +1830,11 @@ impl Render for Workspace {
         } else {
             self.strip_pass.settled();
         }
-        // The tab in front is where the keyboard is: its project is not folded away, however it came to be in front.
-        if let Some(root) = self.tab_root_at(self.active)
+        // The tab in front is where the keyboard is: its project is not folded away, however it came to be in front. That is the strip's rule: it
+        // has one chip for the tabs of a folded project and no place for the one in front. The list of tabs keeps the tab in front listed under a
+        // folded heading (`sidebar::folded`), so a fold that was pressed there stays (`build130_tab_list_one_list`, group 5).
+        if !self.vertical()
+            && let Some(root) = self.tab_root_at(self.active)
             && self.folded.remove(&root)
         {
             self.touch(cx);
