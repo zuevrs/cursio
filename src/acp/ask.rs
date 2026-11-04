@@ -61,18 +61,23 @@ pub(super) fn plan_of(tool: &Tool) -> Option<String> {
             .collect();
         (!told.is_empty()).then(|| told.join("\n\n"))
     })?;
-    let plan = plan.trim_end();
-    if plan.chars().count() <= MOST_PLAN_CHARS {
-        return Some(plan.to_string());
+    Some(cut_plan(plan.trim_end(), MOST_PLAN_CHARS))
+}
+
+/// A plan of at most `most` characters as it is, and a longer one cut at the end of the last whole line that fits with the cut said (a plan with one
+/// line that is longer than all of it is cut inside it, at a whole grapheme). The one cut of every plan that is told to a window: the card's (`plan_of`)
+/// and the document that an agent sends (`transcript::plan_document`, b747).
+pub(super) fn cut_plan(plan: &str, most: usize) -> String {
+    if plan.chars().count() <= most {
+        return plan.to_string();
     }
-    // Cut at the end of the last whole line that fits (a plan with one line that is longer than all of it is cut inside it, at a whole grapheme).
-    let head = crate::graphemes::head(plan, MOST_PLAN_CHARS);
+    let head = crate::graphemes::head(plan, most);
     let head = head.rsplit_once('\n').map_or(head, |(lines, _)| lines);
     let left = plan.lines().count().saturating_sub(head.lines().count());
-    Some(match left {
+    match left {
         0 => format!("{}\u{2026}", head.trim_end()),
         _ => format!("{}\n\n\u{2026} {left} more {}", head.trim_end(), if left == 1 { "line" } else { "lines" }),
-    })
+    }
 }
 
 /// A permission the agent asks for.

@@ -429,6 +429,13 @@ impl VendorAcpQuirks for ClaudeQuirks {
             _ => return None,
         })
     }
+
+    /// The adapter publishes the plan that a person approved as one markdown `plan_update` (`planId: "plan-mode"`, `exit-plan.js` of 0.99.0, after the
+    /// result of `ExitPlanMode`, with the person's edits in it) to a client that says `plan`. Its permission card is not changed by it: the question, the
+    /// three offers and the plan in the call are the same. The Thread draws the document (`transcript::plan_document`, b747).
+    fn wants_plan_document(&self) -> bool {
+        true
+    }
 }
 
 impl VendorHooks for ClaudeHooks {

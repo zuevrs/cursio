@@ -1,0 +1,150 @@
+//! The plan as a document (`plan_update`, b747): what the Thread does with the typed update that an agent sends its plan in once the client has said that
+//! it takes `plan` (`VendorAcpQuirks::wants_plan_document`; `session/update` of the unstable ACP `plan_update` and `plan_removed`).
+//!
+//! The update has a kind. `items` is a list of steps, which `plan` always was, and the same lines read it (`Transcript::steps_update`). `file` is a URI that
+//! nothing here opens, and a kind that nothing here knows is the agent's own: both draw nothing and break nothing. `markdown` is the plan itself, and the
+//! Thread draws it as what the agent says: a message, set as every answer is (the Thread's prose, a heading a heading, a list a list), so that the card of
+//! a permission that comes after it (Codex asks `Implement this plan?` about the plan it has just said) does not set the words a second time (the window
+//! reads the message above the card: `ask_card::said_above`), and the plan that Claude Code's adapter publishes after the person approved it (its
+//! `ExitPlanMode` card has the plan in the well of the card, b723, and the update comes behind the answer: `exit-plan.js` of 0.99.0) stays in the Thread as
+//! the record of what was approved, with the person's own edits in it.
+//!
+//! A plan is a document that the agent may send again: each update of an id replaces the plan before it. The Thread is a record and has no row to replace, so
+//! the rule is this. The same words again are not drawn again. Words that go on from the last ones, with nothing drawn after them, go on in the same message,
+//! as words that stream do. Anything else is a message of its own and whole, so that a few lines alone never stand under a call that came between. What the
+//! agent just said as its own message (Codex says its plan so, and the update may repeat it) is not drawn twice. A plan longer than `MOST_CHARS` is cut at
+//! the end of a line, as the plan in a card is, and the cut is said. What the agent says next is a message of its own whether or not it names the message.
+
+use super::*;
+
+/// The most characters of a plan that the Thread is told: some 1,500 lines of a plan that is written for a person to read, and no more than the
+/// answer of an agent that is not asked for one. The cut is said (`ask::cut_plan`, the same as the card's).
+const MOST_CHARS: usize = 60_000;
+
+/// What a transcript keeps of the plans that it drew: the last one, and where it stands in the Thread.
+#[derive(Default)]
+pub(super) struct Held {
+    /// The id of the plan and its words as they were drawn.
+    last: Option<(String, String)>,
+    /// Whether those words are the last thing the Thread was told: nothing else was drawn after them, so words that go on from them go on in their row.
+    open: bool,
+    /// Whether the next words of the agent begin a message of their own.
+    apart: bool,
+}
+
+impl Held {
+    /// What a `session/update` of this kind is, as the words of a plan see it: a thing that draws something ends their row, and what only says how
+    /// things are (a count of tokens, a setting, the commands the agent has) draws nothing and leaves it.
+    pub(super) fn after(&mut self, kind: Option<&str>) {
+        let quiet = matches!(
+            kind,
+            Some("plan_update" | "usage_update" | "config_option_update" | "current_mode_update" | "available_commands_update" | "session_info_update")
+        );
+        if !quiet {
+            self.open = false;
+        }
+    }
+
+    /// Something was drawn that is not the words of the plan: a call, a step, a question.
+    pub(super) fn close(&mut self) {
+        self.open = false;
+    }
+
+    /// The words of the agent that come now: whether they begin a message, as they do after a plan. Asked once for each; the answer is given once.
+    pub(super) fn begin_apart(&mut self) -> bool {
+        std::mem::take(&mut self.apart)
+    }
+
+    /// The plan with this id is removed: its words, when they are the last that were drawn, so that they may be told again as a new plan.
+    pub(super) fn forget(&mut self, id: Option<&str>) -> Option<String> {
+        let id = id?;
+        match self.last.take() {
+            Some((was, words)) if was == id => {
+                self.open = false;
+                Some(words)
+            }
+            other => {
+                self.last = other;
+                None
+            }
+        }
+    }
+}
+
+/// Whether an update tells a plan in the typed form of the unstable ACP: a `plan_update` whose `plan` is an object that has a `type`. The Thread reads it by
+/// itself (`Transcript::plan_update`), and the engine asks before it reads an update for tasks: a document that has a list in it is no list of tasks (the Todos
+/// would be made of its headings and its lines), and a kind that nothing here knows is not one either. The older shapes, omp's `plan` that is a string of
+/// markdown or a list of tasks, are no typed plan and are read for tasks as they always were.
+pub(in crate::acp) fn is_typed_plan(update: &Value) -> bool {
+    text(update, "sessionUpdate") == Some("plan_update") && update.get("plan").is_some_and(|plan| text(plan, "type").is_some())
+}
+
+impl Transcript {
+    /// Whether the plan with this id is the one that was drawn last as a document (a removal of it is no removal of steps).
+    pub(in crate::acp) fn holds_document(&self, id: Option<&str>) -> bool {
+        id.is_some_and(|id| self.document.last.as_ref().is_some_and(|(was, _)| was == id))
+    }
+
+    /// A `plan_update`: what it draws, by the kind of plan it carries.
+    pub(super) fn plan_update(&mut self, update: &Value) -> Vec<Draw> {
+        let Some(plan) = update.get("plan").filter(|plan| plan.is_object()) else {
+            // The older shape (omp's): the entries beside the kind of the update, if it has any. One that has neither is no plan, and says nothing of
+            // the steps that the Thread has.
+            return if update.get("entries").is_some() || dialect::steps_of(update).is_some() { self.steps_update(update) } else { Vec::new() };
+        };
+        match text(plan, "type") {
+            Some("markdown") => self.document(plan),
+            Some("items") => self.steps_update(plan),
+            _ => Vec::new(),
+        }
+    }
+
+    /// A plan of markdown: drawn as the agent's words (see the head of this file for when it is not, and for how it goes on).
+    fn document(&mut self, plan: &Value) -> Vec<Draw> {
+        let Some(content) = text(plan, "content") else {
+            return Vec::new();
+        };
+        // The plan as the agent wrote it, without the blank lines round it.
+        let words = content.trim_start_matches(['\n', '\r']).trim_end();
+        if words.trim().is_empty() {
+            return Vec::new();
+        }
+        let id = text(plan, "planId").unwrap_or_default().to_string();
+        let words = super::super::ask::cut_plan(words, MOST_CHARS);
+        let said = self.said.trim();
+        let by_message = !said.is_empty() && (said == words || said.ends_with(words.as_str()));
+        let same = self.document.last.as_ref().is_some_and(|(was, before)| *was == id && *before == words);
+        if same || by_message {
+            self.document.last = Some((id, words));
+            return Vec::new();
+        }
+        let draw = match &self.document.last {
+            Some((was, before)) if self.document.open && *was == id && words.starts_with(before.as_str()) => {
+                let more = words[before.len()..].to_string();
+                self.said.push_str(&more);
+                Draw::Said { text: more, fresh: false }
+            }
+            _ => {
+                self.said.clear();
+                self.said.push_str(&words);
+                self.message = Some(format!("plan:{id}"));
+                Draw::Said { text: words.clone(), fresh: true }
+            }
+        };
+        self.document = Held { last: Some((id, words)), open: true, apart: true };
+        vec![draw]
+    }
+
+    /// A plan is removed (`plan_removed`): when it is the plan that was drawn as a document, nothing of the Thread is taken back (it is a record) and the
+    /// same words may be told again as a new plan. Returns whether it was.
+    pub(super) fn document_removed(&mut self, id: Option<&str>) -> bool {
+        let Some(words) = self.document.forget(id) else {
+            return false;
+        };
+        // What the agent said as its plan is not its answer any more.
+        if self.said.trim() == words {
+            self.said.clear();
+        }
+        true
+    }
+}

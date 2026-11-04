@@ -223,6 +223,8 @@ impl Engine {
             Some("tool_call" | "tool_call_update" | "todo_reminder" | "todo_state" | "subagent_progress" | "plan_update") => {
                 self.learn_plan_of(update, out);
             }
+            // The removal of a plan that the Thread drew as a document takes no list of tasks away: the document is not one (`transcript::plan_document`).
+            Some("plan_removed") if self.transcript.holds_document(text(update, "planId")) => {}
             Some("todo_auto_clear" | "plan_removed") => {
                 self.tell_todos(Vec::new(), out);
                 self.plan_hold.begin();
@@ -523,7 +525,8 @@ impl Engine {
     /// What an update of a tool says of omp's own plan or of todo/subagent updates from Cursor Agent, Codex, OpenCode, and Pi:
     /// the list whole (`details.phases` or `todos`/`plan`) and the subagents (`details.progress` or `subagents`). A call that failed says neither.
     fn learn_plan_of(&mut self, update: &Value, out: &mut Vec<Out>) {
-        if !self.chat.on || text(update, "status") == Some("failed") {
+        // A plan in the typed form is read by the Thread by itself (`transcript::plan_document`): a document is not a list of tasks, whatever lines it has.
+        if !self.chat.on || text(update, "status") == Some("failed") || super::super::transcript::is_typed_plan(update) {
             return;
         }
         let title = text(update, "title")

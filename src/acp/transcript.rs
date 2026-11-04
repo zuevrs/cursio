@@ -1,5 +1,8 @@
 use super::*;
 
+mod plan_document;
+pub(super) use plan_document::is_typed_plan;
+
 // ---- what it says ---------------------------------------------------------------------
 
 /// What there is to show of what an agent said.
@@ -171,6 +174,9 @@ pub struct Transcript {
     /// The words that the agent's card says name no kind where one stands in front of a title (`dialect::is_kindless_echo`, b782). The engine gives
     /// the card's words when it is made and a swap of the session keeps them; a transcript that is read back or made by a test has none.
     pub(super) kindless: &'static [&'static str],
+    /// The plan that the agent sent as a document and the Thread was told of last, and what makes the next words of the agent a message of their own
+    /// (`plan_document`, b747).
+    document: plan_document::Held,
 }
 
 pub(super) const MOST_DETAIL: usize = 8;
@@ -1008,15 +1014,50 @@ impl Transcript {
         }
     }
 
+    /// A plan as a list of steps, told whole each time it changes: `plan` has always been this, and so has the `plan_update` of omp (`dialect::steps_of`),
+    /// and the typed `plan_update` of the kind `items` is read by the same lines (`plan_document`, b747).
+    fn steps_update(&mut self, update: &Value) -> Vec<Draw> {
+        let steps: Vec<Step> = update
+            .get("entries")
+            .and_then(Value::as_array)
+            .map(|entries| {
+                entries
+                    .iter()
+                    .take(MOST_STEPS)
+                    .map(|entry| Step {
+                        what: cut(text(entry, "content").unwrap_or_default(), MOST_STEP),
+                        status: match text(entry, "status") {
+                            Some("completed") => StepStatus::Done,
+                            Some("in_progress") => StepStatus::Doing,
+                            _ => StepStatus::Pending,
+                        },
+                    })
+                    .collect()
+            })
+            .or_else(|| dialect::steps_of(update))
+            .unwrap_or_default();
+        if steps == self.plan {
+            return Vec::new();
+        }
+        self.plan = steps.clone();
+        vec![Draw::Plan(steps)]
+    }
+
     fn told(&mut self, update: &Value) -> Vec<Draw> {
-        match text(update, "sessionUpdate") {
+        let kind = text(update, "sessionUpdate");
+        // What is drawn after a plan that was sent as a document is no part of its row (`plan_document`).
+        self.document.after(kind);
+        match kind {
             Some("agent_message_chunk") => {
                 let piece = block_text(update.get("content"));
                 if piece.is_empty() {
                     return Vec::new();
                 }
                 let id = text(update, "messageId").map(str::to_string);
-                let fresh = id.is_some() && id != self.message;
+                // The words that follow a plan that was sent as a document are a message of their own, whether or not the agent names the message.
+                // The question is asked of every piece, so that the answer is given once and a message that goes on is not cut in two.
+                let apart = self.document.begin_apart();
+                let fresh = (id.is_some() && id != self.message) || apart;
                 if id.is_some() {
                     self.message = id;
                 }
@@ -1045,32 +1086,8 @@ impl Transcript {
             }
             Some("tool_call") => self.tool_call(update),
             Some("tool_call_update") => self.tool_call(update),
-            Some("plan" | "plan_update") => {
-                let steps: Vec<Step> = update
-                    .get("entries")
-                    .and_then(Value::as_array)
-                    .map(|entries| {
-                        entries
-                            .iter()
-                            .take(MOST_STEPS)
-                            .map(|entry| Step {
-                                what: cut(text(entry, "content").unwrap_or_default(), MOST_STEP),
-                                status: match text(entry, "status") {
-                                    Some("completed") => StepStatus::Done,
-                                    Some("in_progress") => StepStatus::Doing,
-                                    _ => StepStatus::Pending,
-                                },
-                            })
-                            .collect()
-                    })
-                    .or_else(|| dialect::steps_of(update))
-                    .unwrap_or_default();
-                if steps == self.plan {
-                    return Vec::new();
-                }
-                self.plan = steps.clone();
-                vec![Draw::Plan(steps)]
-            }
+            Some("plan") => self.steps_update(update),
+            Some("plan_update") => self.plan_update(update),
             Some("todo_reminder" | "todo_state" | "todo_auto_clear") => {
                 let Some(phases) = dialect::todo_phases_of(update, "") else {
                     return Vec::new();
@@ -1083,7 +1100,8 @@ impl Transcript {
                 vec![Draw::Plan(steps)]
             }
             Some("plan_removed") => {
-                if self.plan.is_empty() {
+                // The removal of a plan that was drawn as a document takes nothing out of the Thread and touches no steps (`plan_document`).
+                if self.document_removed(text(update, "planId")) || self.plan.is_empty() {
                     return Vec::new();
                 }
                 self.plan.clear();
@@ -1107,6 +1125,8 @@ impl Transcript {
         let Some(id) = text(update, "toolCallId") else {
             return Vec::new();
         };
+        // A call (and the question that is asked about one: it comes this way too) is drawn after a plan that was sent as a document.
+        self.document.close();
         let mut draws = Vec::new();
         let new = !self.tools.contains_key(id);
         if new && self.tools.len() >= MOST_TOOLS {
@@ -1421,12 +1441,14 @@ impl Transcript {
     /// A step was taken: what was said before it is not the answer.
     pub(super) fn stepped(&mut self) {
         self.said.clear();
+        self.document.close();
     }
 
     /// A turn begins: what an agent numbers its tools by is its own, and may begin again with
     /// this one; the tools of the last are not the tools of this, and are not to be kept for ever.
     pub(super) fn began_turn(&mut self) {
         self.stepped();
+        self.document = plan_document::Held::default();
         self.tools.clear();
         self.recount();
         self.last_subagent = None;

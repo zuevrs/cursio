@@ -122,8 +122,10 @@ impl Cassette {
 
     /// The same, and the words of what did not meet as the error.
     pub(super) fn try_play(&self, talk: &mut Talk) -> Result<Vec<chat::Event>, String> {
-        let kept_back = if crate::vendors::acp_vendor(&self.command(), "", self.is_rpc()).is_some_and(|card| !card.acp_quirks.says_subagents()) { SUBAGENTS } else { &[] };
-        let mut player = Player { bridge: self.is_rpc().then(OmpRpcBridge::new), kept_back, ..Player::default() };
+        let card = crate::vendors::acp_vendor(&self.command(), "", self.is_rpc());
+        let kept_back = if card.is_some_and(|card| !card.acp_quirks.says_subagents()) { SUBAGENTS } else { &[] };
+        let stated_since = if card.is_some_and(|card| card.acp_quirks.wants_plan_document()) { PLAN } else { &[] };
+        let mut player = Player { bridge: self.is_rpc().then(OmpRpcBridge::new), kept_back, stated_since, ..Player::default() };
         talk.ev(Ev::Start);
         player.settle(talk);
         for line in &self.lines {
@@ -160,6 +162,8 @@ struct Player {
     left_out: HashSet<String>,
     /// The keys of the client's capabilities that the wire was recorded with and that the card of its agent has stopped saying since (`SUBAGENTS`).
     kept_back: &'static [&'static str],
+    /// The keys of the client's capabilities that the card of the agent says now and the wire was recorded without (`PLAN`).
+    stated_since: &'static [&'static str],
     told: Vec<chat::Event>,
 }
 
@@ -168,6 +172,11 @@ struct Player {
 /// recorded, a fact about what was said then, and the pin is mended to the new one: the engine must say the wire's keys but these, and a card that
 /// says one of them again is an extra key of the engine that the player refuses.
 const SUBAGENTS: &[&str] = &["subagents", "_meta.subagents"];
+
+/// What the card of Claude Code and of Codex says in `initialize` now and their recordings, which were made before, do not have: `plan`, the client that
+/// takes the plan as a document (`VendorAcpQuirks::wants_plan_document`, b747). The recorded fact stays as it was recorded and the pin is mended to the new
+/// one: the engine says the wire's keys and this one; a wire that has the key itself (a recording made since) is compared with it as it is.
+const PLAN: &[&str] = &["plan"];
 
 /// The value with the key at this path (`_meta.subagents`) taken out of it, when it has one.
 fn without(value: &mut Value, path: &str) {
@@ -247,7 +256,15 @@ impl Player {
                 without(&mut wire["params"]["clientCapabilities"], path);
             }
         }
-        compare(&want, &wire, &self.sent[at].value)?;
+        let mut said = self.sent[at].value.clone();
+        if want == "initialize" {
+            for path in self.stated_since {
+                if wire["params"]["clientCapabilities"].get(path).is_none() {
+                    without(&mut said["params"]["clientCapabilities"], path);
+                }
+            }
+        }
+        compare(&want, &wire, &said)?;
         self.sent[at].met = true;
         if let (Some(id), Some(used)) = (id_of(&wire), self.sent[at].value.get("id")) {
             self.ids.insert(id, used.clone());
