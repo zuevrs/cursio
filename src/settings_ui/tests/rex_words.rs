@@ -73,8 +73,9 @@ fn the_border_animation_row_says_what_reduce_motion_does_to_it_and_the_search_fi
 #[test]
 fn a_failed_set_up_says_what_could_not_be_done_and_for_which_agent() {
     use welcome::Agent as A;
-    assert_eq!(agents_page::setup_failed(A::Claude, false, None), format!("Could not set up Cursio for {}", A::Claude.title()));
-    assert_eq!(agents_page::setup_failed(A::Codex, true, None), format!("Could not take Cursio out of {}", A::Codex.title()));
+    // The subject comes first: `words_test` refuses an error that opens with `Could not` (mended in r182 to the lint's way of saying it).
+    assert_eq!(agents_page::setup_failed(A::Claude, false, None), format!("Cursio could not be set up for {}", A::Claude.title()));
+    assert_eq!(agents_page::setup_failed(A::Codex, true, None), format!("Cursio could not be taken out of {}", A::Codex.title()));
     // On another computer the sentence says which one.
     let title = agents_page::setup_failed(A::Claude, false, None);
     assert_eq!(agents_page::setup_failed(A::Claude, false, Some("devbox")), format!("{title} on devbox"));
@@ -102,7 +103,7 @@ fn what_a_failed_change_leaves_under_the_row_starts_with_the_title_and_the_lines
     std::fs::create_dir_all(skills.join("cursio")).unwrap();
     std::fs::write(skills.join("cursio/SKILL.md"), "mine").unwrap();
     let lines = agents_page::failed_lines(A::Claude, false, agents_page::change(&places, A::Claude, false));
-    assert_eq!(lines.first().map(String::as_str), Some("Could not set up Cursio for Claude Code"), "{lines:?}");
+    assert_eq!(lines.first().map(String::as_str), Some("Cursio could not be set up for Claude Code"), "{lines:?}");
     let named = format!("{}: ", A::Claude.title());
     assert!(lines.iter().skip(1).any(|line| line.starts_with(&named) && line.contains("folder of its own")), "{lines:?}");
     assert_eq!(std::fs::read_to_string(skills.join("cursio/SKILL.md")).unwrap(), "mine", "the person's folder is left as it is");
