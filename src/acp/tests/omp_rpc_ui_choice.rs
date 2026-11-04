@@ -131,7 +131,6 @@ fn the_help_of_a_file_is_read_once_and_again_when_the_file_is_not_the_same_or_co
     };
     assert!(lists_once(&seen, &program, &fact, || ask(Some(HELP_WITH))));
     assert!(lists_once(&seen, &program, &fact, || ask(Some(HELP_WITHOUT))), "the answer kept for the file is the one given");
-    drop(ask);
     assert_eq!(asked, 1, "the help of one file is asked once");
     // The file is replaced (an update): it is asked again, and the new answer is kept.
     std::fs::write(&program, b"#!/bin/sh\n# a newer omp\n").unwrap();
