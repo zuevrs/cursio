@@ -84,7 +84,9 @@ fn the_cells_of_a_column_whose_master_is_off_are_still_drawn_and_still_press(cx:
     // the master comes back).
     let off = Config::parse("dock_badge = false\n[notifications]\nenabled = false\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Notifications, &off);
-    let boxes = narrow(cx, handle, 640.0, 1400.0);
+    // Mended to the NEW fact (r182, build134 t2): while a column is faded the page says which switch brings it back in one more line over the
+    // grid, so the Done row, which was the last that 1400 points showed, is now under the page's window and a press there landed on nothing.
+    let boxes = narrow(cx, handle, 640.0, 1800.0);
     for state in STATES {
         assert!(boxes.has(&cell_name(state, Way::Banner)) && boxes.has(&cell_name(state, Way::Badge)), "{state:?} keeps its cells in the two columns");
     }

@@ -68,7 +68,7 @@ fn an_address_that_was_added_is_refused_with_the_name_of_its_computer() {
     // The same name and the same address: the address is said, since the name is not what is wrong.
     assert_eq!(machine_to_add("devbox", "me@devbox", &have).err().map(|refused| refused.note).as_deref(), Some("Already added as devbox"));
     // Another address with a name that is taken stays the name's refusal, and a new address is added.
-    let refused = machine_to_add("devbox", "me@elsewhere", &have).err().expect("the name is taken");
+    let refused = machine_to_add("devbox", "me@elsewhere", &have).expect_err("the name is taken");
     assert_eq!(refused.note, NAME_TAKEN);
     assert_eq!(machine_to_add("", "me@new", &have).ok(), Some(("new".to_string(), "me@new".to_string())));
 }
@@ -106,6 +106,6 @@ fn an_address_of_5000_characters_that_was_added_is_still_one_short_line() {
     assert_eq!(machine_to_add("", &host, &have).err().map(|refused| refused.note).as_deref(), Some("Already added as big"));
     // And the name of a computer of 5,000 characters is cut.
     let have = [machine(&"n".repeat(5_000), "me@n.example")];
-    let refused = machine_to_add("", "me@n.example", &have).err().expect("it is there");
+    let refused = machine_to_add("", "me@n.example", &have).expect_err("it is there");
     assert!(refused.note.starts_with("Already added as nnnn") && refused.note.chars().count() <= ONE_LINE, "{}", refused.note);
 }
