@@ -19,7 +19,7 @@ fn the_empty_list_says_what_fills_it_in_one_plain_sentence_that_is_one_line_of_t
     );
     // The sentence is in the window's words and not a full stop or a shout, as the Files panel's own line is (`A file you make shows up here`).
     assert!(!NO_AGENT_FILLS.ends_with('.') && !NO_AGENT_FILLS.contains('!'), "{NO_AGENT_FILLS:?}");
-    assert!(NO_AGENT_FILLS.chars().all(|ch| ch.is_ascii()), "{NO_AGENT_FILLS:?}");
+    assert!(NO_AGENT_FILLS.is_ascii(), "{NO_AGENT_FILLS:?}");
     assert!(NO_AGENT_FILLS.ends_with("shows up here") || NO_AGENT_FILLS.ends_with("show up here"), "it says what shows up where: {NO_AGENT_FILLS:?}");
 }
 

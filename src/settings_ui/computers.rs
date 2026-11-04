@@ -175,10 +175,10 @@ pub(super) fn machine_to_add(name: &str, host: &str, existing: &[MachineConfig])
     if host.is_empty() {
         return Err(Refused { note: ADDRESS_MISSING.to_string(), name_made: false });
     }
-    if remote::is_place(host) {
-        if let Some(one) = existing.iter().find(|one| one.host.trim().eq_ignore_ascii_case(host)) {
-            return Err(Refused { note: address_taken(&one.name), name_made: false });
-        }
+    if remote::is_place(host)
+        && let Some(one) = existing.iter().find(|one| one.host.trim().eq_ignore_ascii_case(host))
+    {
+        return Err(Refused { note: address_taken(&one.name), name_made: false });
     }
     let name_made = name.is_empty();
     let name = if name_made { name_from_host(host) } else { name.to_string() };

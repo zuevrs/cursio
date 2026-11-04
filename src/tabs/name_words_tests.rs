@@ -32,7 +32,7 @@ fn the_hints_are_plain_words_short_enough_for_a_narrow_tab() {
     for hint in [TAB_NAME_CLEARED, SESSION_NAME_CLEARED, TAB_NAME_ASKED] {
         assert!(hint.chars().count() <= 24, "{hint:?} is {} letters", hint.chars().count());
         assert!(!hint.ends_with('.') && !hint.contains('!'), "{hint:?}");
-        assert!(hint.chars().all(|ch| ch.is_ascii()), "{hint:?}");
+        assert!(hint.is_ascii(), "{hint:?}");
         assert!(!hint.to_lowercase().contains("machine") && !hint.to_lowercase().contains("chat"), "{hint:?} says a banned word");
     }
 }
