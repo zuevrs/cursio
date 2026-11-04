@@ -561,6 +561,9 @@ mod limit_mark_window_tests;
 // What the menu of the eye says the list keeps (`build131_tab_list_computers_and_eye`, b755).
 #[cfg(all(test, feature = "offscreen"))]
 mod eye_keeps_tests;
+// The right end of a row of the list at rest (`build131_tab_list_computers_and_eye`, t3).
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_list_slot_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
