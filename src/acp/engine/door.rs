@@ -96,15 +96,20 @@ impl Engine {
     /// no address (another version of it than the card was written for): it is given the program, as every agent is, and Cursio's tool that asks the
     /// person is not in it, so the agent has no way to ask with a card. An agent that refuses programs is not told of this: its card is the one
     /// that has no program to fall back on (`servers_refused` says it has none).
+    ///
+    /// The note has two lines (`fix200` t4). A Thread shows the first and keeps the rest behind `Details` (`chat_ui/notes.rs`), so the first is
+    /// what a person reads and has no `address` and no name of a tool in it; the second is the reason, for the one who opens it. The agent is
+    /// named as its card names it (`Codex`), not as the command line spelt it.
     pub(super) fn say_no_address(&mut self, card: Option<&VendorSpec>) {
         let wanted = card.is_some_and(|card| card.tools_door == ToolsDoor::Http && card.lacks_question_tool && !card.refuses_programs);
         if !wanted || self.doorway.takes_an_address || self.doorway.no_address_said || self.own_server().is_none() {
             return;
         }
         self.doorway.no_address_said = true;
+        let name = card.map_or(self.who.as_str(), |card| card.display_name);
         self.skipped_mcp_notes.push(format!(
-            "{} does not take tools at an address, so Cursio cannot give it its tool that asks you with a card: where it needs an answer, it asks in words.",
-            self.who
+            "{name} cannot use Cursio's question card, so where it needs an answer it asks in words.\n\
+             {name} does not take tools at an address, so Cursio cannot give it its tool that asks you with a card."
         ));
     }
 
@@ -489,9 +494,11 @@ mod tests {
             engine.say_no_address(Some(&card));
             assert_eq!(engine.skipped_mcp_notes.len(), 1, "{capabilities}: said once: {:?}", engine.skipped_mcp_notes);
             let note = engine.skipped_mcp_notes[0].clone();
+            // Mended to the new fact (fix200 t4, his b834): the first line is the plain one, and the old sentence is the reason, on the second line.
             assert_eq!(
                 note,
-                "dsh does not take tools at an address, so Cursio cannot give it its tool that asks you with a card: where it needs an answer, it asks in words."
+                "dsh cannot use Cursio's question card, so where it needs an answer it asks in words.\n\
+                 dsh does not take tools at an address, so Cursio cannot give it its tool that asks you with a card."
             );
             assert!(!note.to_lowercase().contains("door") && !note.contains("HTTP"), "a person reads `address`: {note}");
             // The process that comes after is not told it again: the Thread has been.

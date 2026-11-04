@@ -321,8 +321,14 @@ fn codex_that_takes_no_address_is_given_the_program_as_it_ever_was_and_the_threa
         let told = up_told(&mut talk);
         let notes = notes_in(&told);
         assert_eq!(notes.len(), 1, "{notes:?}");
-        assert!(notes[0].starts_with("codex does not take tools at an address, so Cursio cannot give it its tool that asks you with a card"), "{}", notes[0]);
-        assert!(notes[0].ends_with("it asks in words."), "{}", notes[0]);
+        // Mended to the new fact (fix200 t4, his b834): the note begins with the plain sentence (the agent as its card names it), and the old words of
+        // the reason are its second line, which a Thread keeps behind `Details`.
+        assert!(notes[0].starts_with("Codex cannot use Cursio's question card, so where it needs an answer it asks in words.\n"), "{}", notes[0]);
+        assert!(
+            notes[0].ends_with("Codex does not take tools at an address, so Cursio cannot give it its tool that asks you with a card."),
+            "{}",
+            notes[0]
+        );
         assert!(!notes[0].to_lowercase().contains("door") && !notes[0].contains("HTTP"), "a person reads `address`: {}", notes[0]);
         // Its tools are there: the footer does not say `No tools`, and does not speak of an address.
         assert!(!told.iter().any(|event| matches!(event, chat::Event::Quiet { key: chat::QuietKey::ToolsHttp | chat::QuietKey::Tools, .. })), "{told:?}");
@@ -335,6 +341,29 @@ fn codex_that_takes_no_address_is_given_the_program_as_it_ever_was_and_the_threa
             .expect("an answer");
         let names: Vec<&str> = list["result"]["tools"].as_array().expect("tools").iter().filter_map(|tool| tool["name"].as_str()).collect();
         assert!(names.contains(&"pane_list") && !names.contains(&"ask_user_question"), "{names:?}");
+    }
+}
+
+#[test]
+fn the_visible_line_of_codexs_note_is_plain_and_the_reason_is_the_second_line_behind_details() {
+    // fix200 t4, his b834: a person who read `address`, `MCP` or `tool that asks` could not tell what it meant for them. A Thread shows the FIRST line of
+    // a note (cut to the pane's width) and keeps every line after it behind `Details` (`chat_ui/notes.rs`, `look_in`), so what is asked of the first line
+    // is asked of all that is visible.
+    for said in [codex_that_takes_no_address(), json!({})] {
+        let mut talk = Talk::new(codex_with(vec![cursio_server(&["mcp"])]));
+        up_with(&mut talk, said.clone());
+        let told = up_told(&mut talk);
+        let notes = notes_in(&told);
+        assert_eq!(notes.len(), 1, "{said}: {notes:?}");
+        let lines: Vec<&str> = notes[0].lines().collect();
+        assert_eq!(lines.len(), 2, "the plain sentence, and the reason under it: {}", notes[0]);
+        let visible = lines[0].to_lowercase();
+        for word in ["address", "mcp", "tool that asks"] {
+            assert!(!visible.contains(word), "`{word}` is in the visible line of a note a person reads: {}", lines[0]);
+        }
+        assert_eq!(lines[0], "Codex cannot use Cursio's question card, so where it needs an answer it asks in words.");
+        // Nothing that was said is lost: the reason is there for the one who opens `Details`.
+        assert!(lines[1].contains("address") && lines[1].contains("tool that asks you with a card"), "{}", lines[1]);
     }
 }
 
