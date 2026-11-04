@@ -286,9 +286,10 @@ pub struct VendorSpec {
     /// How the agent takes the tool servers that a session is given (`mcpServers` of `session/new`, `load` and `resume`): as programs it starts
     /// itself, which is the protocol's baseline, or as an address (`ToolsDoor`).
     pub tools_door: ToolsDoor,
-    /// Whether the agent has no tool of its own that asks the person a question (dsh's ACP profile has none: a call of one ends in `unknown
-    /// tool`). Cursio gives such an agent its own `ask_user_question` among the tools it offers; every other card has a way of its own to ask
-    /// and is not given a second.
+    /// Whether the agent has no tool of its own that asks the person a question, or has one in some of its modes only (dsh's ACP profile has none:
+    /// a call of one ends in `unknown tool`; Codex has `request_user_input` in its Plan mode and none in its Default mode). Cursio gives such an
+    /// agent its own `ask_user_question` among the tools it offers, and the words of that tool send a model to its own tool first where it has
+    /// one; every other card has a way of its own to ask in every mode and is not given a second.
     pub lacks_question_tool: bool,
     /// How a person gets the agent, the way to prefer first (`first_hour`): the lines are shown, copied, or typed into a terminal and never run.
     /// The first screen, the Thread's band of an agent that is not installed and the Agents page all read this one list, in this order, and the
