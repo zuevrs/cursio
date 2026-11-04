@@ -311,6 +311,10 @@ pub enum Pick {
     /// Whether Cursio asks GitHub and the places of the installed agents, once a day when it starts, which versions are the newest
     /// (`check_updates`: on unless the file says not).
     CheckUpdates(bool),
+    /// Whether a newer Cursio that the look found is downloaded and checked in the background (`download_updates`: on unless the file says not).
+    DownloadUpdates(bool),
+    /// Which releases the look reads (`update_channel`: `stable` unless the file says `preview`).
+    UpdateChannel(config::UpdateChannel),
     /// The shape of the cursor of a pane: what the program asks for, or one that stays whatever it asks (`terminal.cursor_shape`).
     CursorShape(config::CursorShapeSetting),
     /// Whether the cursor of a pane blinks: never, always, or when the program asks (`terminal.cursor_blink`).
@@ -710,6 +714,8 @@ impl Pick {
             Pick::NewPage(on) => one("", "new_page", Setting::Bool(*on)),
             Pick::ThreadSleep(after) => one("", "thread_sleep", Setting::Text(after.word().to_string())),
             Pick::CheckUpdates(on) => one("", "check_updates", Setting::Bool(*on)),
+            Pick::DownloadUpdates(on) => one("", "download_updates", Setting::Bool(*on)),
+            Pick::UpdateChannel(channel) => one("", "update_channel", Setting::Text(channel.word().to_string())),
             Pick::CursorShape(shape) => one("terminal", "cursor_shape", Setting::Text(shape.word().to_string())),
             Pick::CursorBlink(blink) => one("terminal", "cursor_blink", Setting::Text(blink.word().to_string())),
             Pick::CursorFade(on) => one("terminal", "cursor_fade", Setting::Bool(*on)),

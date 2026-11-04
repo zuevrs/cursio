@@ -462,6 +462,7 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
     cx.set_menus(vec![
         Menu::new("Cursio").items([
             MenuItem::action("About Cursio", About),
+            MenuItem::action("Check for Updates…", CheckForUpdates),
             MenuItem::separator(),
             MenuItem::action("Settings…", OpenSettings),
             MenuItem::action("Secure Keyboard Entry", ToggleSecureKeyboardEntry).checked(SECURE_MENU_CHECK.get()),
@@ -1025,6 +1026,7 @@ mod tests {
             cursio_labels,
             vec![
                 "About Cursio",
+                "Check for Updates…",
                 "---",
                 "Settings…",
                 "Secure Keyboard Entry",
@@ -1042,6 +1044,7 @@ mod tests {
         assert!(menu_action(cx, "Cursio", "Hide Cursio").partial_eq(&Hide));
         assert!(menu_action(cx, "Cursio", "Hide Others").partial_eq(&HideOthers));
         assert!(menu_action(cx, "Cursio", "Show All").partial_eq(&ShowAll));
+        assert!(menu_action(cx, "Cursio", "Check for Updates…").partial_eq(&CheckForUpdates), "the look for a newer Cursio, under About, as a Mac app has it");
         assert!(menu_action(cx, "Help", "Welcome and Setup…").partial_eq(&OpenWelcome));
         assert!(menu_action(cx, "Help", "Open Config File").partial_eq(&OpenConfigFile));
         assert!(menu_action(cx, "Help", "Release Notes").partial_eq(&ReleaseNotes), "the Help menu has the page of the version that runs");

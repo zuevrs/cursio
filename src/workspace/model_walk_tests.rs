@@ -226,7 +226,7 @@ fn part_of(command: Command) -> Part {
         | ClearViewed | OpenFileAtRevision => Part::Out(GIT),
         // Another program, or a file outside the test's home.
         OpenScrollbackInEditor | OpenGuide | ReleaseNotes | OpenInCursor | OpenInZed | OpenInVsCode | OpenInEditor | InstallCommandLine
-        | ReportProblem | SaveSelectionAsPrompt => Part::Out(OPENS),
+        | ReportProblem | SaveSelectionAsPrompt | CheckForUpdates => Part::Out(OPENS),
         RestartShell => Part::Out(NEEDS_A_SERVER),
         ResumeLastSessionAgents => Part::Out(STARTS_AGENTS),
         Browser => Part::Out(A_WEB_VIEW),

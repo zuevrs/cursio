@@ -2123,6 +2123,28 @@ impl ThreadSleep {
     }
 }
 
+/// Which releases the check of Cursio's own version reads (`update_channel`, `build135_updates_download` t5). `Stable` is what it always was: the release
+/// that GitHub calls the latest (`releases/latest`, which never names a pre-release). `Preview` reads the list of the repository's releases and takes the
+/// newest tag that is a version, whether or not it is marked as a pre-release. There is no third channel: no build of every commit exists.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+pub enum UpdateChannel {
+    #[default]
+    #[serde(rename = "stable")]
+    Stable,
+    #[serde(rename = "preview")]
+    Preview,
+}
+
+impl UpdateChannel {
+    /// The word for it, as the config says it.
+    pub fn word(self) -> &'static str {
+        match self {
+            UpdateChannel::Stable => "stable",
+            UpdateChannel::Preview => "preview",
+        }
+    }
+}
+
 /// What the number on the Dock icon counts (`dock_badge_counts`, `build105`). `Waiting` is the agents that ask for the person, as it always
 /// was; `WaitingAndDone` adds each tab whose agent finished or failed while nobody looked, until somebody looks at it
 /// (`workspace/dock_count.rs`).
@@ -2958,6 +2980,13 @@ pub struct Config {
     /// installed which version of that agent is (`update_check.rs`, `update_check/agents.rs`), which it does unless this says `false`
     /// (`check_updates()` is the answer; the file's own word is kept so that a default is not written out).
     pub check_updates: Option<bool>,
+    /// Whether a newer Cursio that the check found is downloaded in the background, checked against its checksum and kept in Cursio's own folder for the
+    /// person to open (`downloads()` is the answer: on unless this says `false`, and only while `check_updates` is on; the file's own word is kept so that
+    /// a default is not written out). Cursio never installs or replaces itself (`update_check/download.rs`).
+    pub download_updates: Option<bool>,
+    /// Which releases the check of Cursio's own version reads: `stable` (the default, never written) is the release that GitHub calls the latest, `preview`
+    /// also takes a version that is marked as a pre-release (`update_channel()` is the answer; `update_check/feed.rs`).
+    pub update_channel: Option<UpdateChannel>,
     /// Whether the window moves less than it would: `auto` (the default) follows System Settings, Accessibility, Display, Reduce motion;
     /// `on` and `off` are Cursio's own word over the system's (`access.rs`).
     pub reduce_motion: ReduceMotion,
@@ -3217,6 +3246,8 @@ impl Default for Config {
             agents_may_focus: false,
             remote_control: true,
             check_updates: None,
+            download_updates: None,
+            update_channel: None,
             reduce_motion: ReduceMotion::Auto,
             secure_keyboard_entry: false,
             auto_secure_input: true,
@@ -3362,6 +3393,21 @@ impl Config {
     /// shows a mark when a newer one is out.
     pub fn check_updates(&self) -> bool {
         self.check_updates.unwrap_or(true)
+    }
+
+    /// What the file says of downloading a newer Cursio, whether or not the look is on: on unless it says `false`. `downloads()` is what happens.
+    pub fn download_updates(&self) -> bool {
+        self.download_updates.unwrap_or(true)
+    }
+
+    /// Whether a newer Cursio that the check found is downloaded: the look is on, and so is the download (it is off where the look is).
+    pub fn downloads(&self) -> bool {
+        self.check_updates() && self.download_updates()
+    }
+
+    /// Which releases the check of Cursio's own version reads (`stable` unless the file says `preview`).
+    pub fn update_channel(&self) -> UpdateChannel {
+        self.update_channel.unwrap_or_default()
     }
 
     /// How many megabytes the index of the words of the Threads may take: `session_index::DEFAULT_MB` unless the file says another number,
@@ -4374,14 +4420,27 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # a cell that the file says wins.
 # dock_badge_counts = "waiting"
 
-# Once a day, when Cursio starts, it asks github.com which version of Cursio is the newest: one request
-# for the page of the latest release, made by curl, with no version number of yours in it. For each
-# agent you have installed it also asks the one place where that agent publishes its newest version
-# (npm, GitHub or the agent's own download page: one request each, made by curl) and runs the agent's
-# own --version, one agent at a time, to learn which one you have. When a newer one is out the top bar
-# shows a mark. Nothing is downloaded or installed. false asks nothing and shows nothing; Settings,
-# About has the same switch.
+# Once a day, when Cursio starts, and when you press Check for Updates (at most once a minute), it asks
+# github.com which version of Cursio is the newest: one request for the page of the latest release, made
+# by curl, with no version number of yours in it. For each agent you have installed it also asks the one
+# place where that agent publishes its newest version (npm, GitHub or the agent's own download page: one
+# request each, made by curl) and runs the agent's own --version, one agent at a time, to learn which one
+# you have. When a newer one is out the top bar shows a mark. The look installs nothing (the next key is
+# the download). false asks nothing and shows nothing; Settings, About has the same switch.
 # check_updates = true
+
+# When a newer Cursio is out (the look above found it), Cursio downloads it in the background: ONE file, the
+# dmg of that release and its checksum, from the same place, with the same request (no version number of
+# yours, no account), only while the look is on and never while an agent of the window is at work. It is
+# checked against the checksum before it takes its name, kept in Cursio's own data folder (updates/), and
+# shown to you in Finder when you ask: Cursio never opens, installs or replaces anything by itself. false
+# downloads nothing and leaves the look as it is; the look turned off turns this off too.
+# download_updates = true
+
+# Which releases the look reads. "stable" is the newest release that GitHub calls the latest; it never
+# takes a pre-release. "preview" reads the list of the releases and also takes a version that is marked as
+# a pre-release; there is no other channel, and no preview exists unless the project has published one.
+# update_channel = "stable"
 
 # The one search (Command-P) finds a message by the words that were said in it: Cursio reads the
 # sessions that Claude Code, Codex, omp and pi keep on this Mac, and writes the words of them (what you
@@ -7303,6 +7362,9 @@ mod data_dir_tests;
 
 #[cfg(test)]
 mod check_updates_tests;
+
+#[cfg(test)]
+mod download_updates_tests;
 
 #[cfg(test)]
 mod wheel_tests;

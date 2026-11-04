@@ -139,6 +139,8 @@ actions!(
         SplitBestFit,
         // The head's switch between a Thread and the agent's own screen, as a key (`build133` t5; `workspace/forms.rs`: `switch_form_focused`).
         SwitchForm,
+        // The Cursio menu's Check for Updates...: the look for a newer Cursio at once (`workspace/update_now.rs`, `build135_updates_download`, t1).
+        CheckForUpdates,
     ]
 );
 

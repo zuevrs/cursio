@@ -63,6 +63,8 @@ fn start(cx: &mut TestAppContext, workspace: &Entity<Workspace>, dir: &Path) {
     cx.update(|cx| {
         workspace.update(cx, |ws, cx| {
             ws.update.installed = INSTALLED.to_string();
+            // What these tests count is what the stand-in is asked: a newer version is told, not downloaded (`update_download_window_tests.rs` downloads).
+            ws.config.download_updates = Some(false);
             ws.update_check_with(Some(REPO.to_string()), program.into(), path, Vec::new(), cx);
         })
     });
