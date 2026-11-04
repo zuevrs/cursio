@@ -116,6 +116,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         fork: super::session_facts::ForkOnScreen::No,
         native_source: Some(crate::library::NativeSource::Cursor),
         wire: "cursor",
+        in_a_thread: super::session_facts::InAThread::Never,
     },
     mcp_install: true,
     extension: None,

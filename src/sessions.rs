@@ -75,6 +75,10 @@ pub(crate) mod one_off;
 
 pub use cli::command;
 
+// Where a session opens when it is asked for from a Thread that is up: the ONE rule (`fix198`).
+mod opening;
+pub use opening::{Opening, folder_name};
+
 /// The most of a file that is read to find what was asked first in it.
 pub(crate) const HEAD: u64 = 384 * 1024;
 

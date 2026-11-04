@@ -129,6 +129,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         fork: super::session_facts::ForkOnScreen::Acp,
         native_source: Some(crate::library::NativeSource::Omp),
         wire: "omp",
+        // omp's `switch_session` takes the session's file and answers `cancelled` for one of another folder (`way_not_to_open`).
+        in_a_thread: super::session_facts::InAThread::SameFolder,
     },
     mcp_install: true,
     extension: None,

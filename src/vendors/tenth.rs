@@ -112,6 +112,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         fork: super::session_facts::ForkOnScreen::No,
         native_source: None,
         wire: "tenth",
+        in_a_thread: super::session_facts::InAThread::Never,
     },
     mcp_install: true,
     extension: Some(super::extension::Extension {

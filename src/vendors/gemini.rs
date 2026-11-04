@@ -103,6 +103,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         fork: super::session_facts::ForkOnScreen::No,
         native_source: None,
         wire: "gemini",
+        in_a_thread: super::session_facts::InAThread::Never,
     },
     mcp_install: false,
     extension: None,

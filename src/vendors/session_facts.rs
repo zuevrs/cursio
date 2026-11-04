@@ -18,6 +18,19 @@ pub enum ForkOnScreen {
     Acp,
 }
 
+/// What a Thread of an agent that is already up can do when a person asks it for another session (`fix198_resume_where_it_was_made`). It says what
+/// Cursio's Thread does, not what the agent's protocol could: `sessions::Past::opening_from` asks it before the window sends a request that the Thread's
+/// engine refuses, and a session that the Thread cannot take opens in a new tab, in the folder it was made in, as the Sessions panel's row does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InAThread {
+    /// None: the Thread that is up stays in its own session and every other session opens in a tab of its own. What `NONE` says and what a new card
+    /// says until it is known otherwise: a new tab is never wrong.
+    Never,
+    /// A session of the folder the Thread works in, and no other: omp's `switch_session` takes the session's file and answers `cancelled` for one of
+    /// another folder (`acp::omp_rpc::way_not_to_open`).
+    SameFolder,
+}
+
 /// The facts of one card about its sessions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SessionFacts {
@@ -34,10 +47,18 @@ pub struct SessionFacts {
     /// What it is called in the JSON of a list of sessions, which a Cursio on another computer reads too: its key, except that OpenCode has
     /// been `open_code` since the first list was written, and a list that an older Cursio wrote or reads says so.
     pub wire: &'static str,
+    /// Which sessions a Thread of it that is up can be sent to (`fix198`); `opening_from` is the one reader.
+    pub in_a_thread: InAThread,
 }
 
 impl SessionFacts {
     /// An agent that keeps no session Cursio can go back to.
-    pub const NONE: SessionFacts =
-        SessionFacts { resume_words: &[], format: None, fork: ForkOnScreen::No, native_source: None, wire: "" };
+    pub const NONE: SessionFacts = SessionFacts {
+        resume_words: &[],
+        format: None,
+        fork: ForkOnScreen::No,
+        native_source: None,
+        wire: "",
+        in_a_thread: InAThread::Never,
+    };
 }
