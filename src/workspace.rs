@@ -558,6 +558,10 @@ mod limit_mark;
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_mark_window_tests;
 
+// What the menu of the eye says the list keeps (`build131_tab_list_computers_and_eye`, b755).
+#[cfg(all(test, feature = "offscreen"))]
+mod eye_keeps_tests;
+
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
 use crate::agents::{self, Agent, Form};
