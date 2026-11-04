@@ -509,6 +509,9 @@ mod fold_tests;
 // The rows of a computer that is not in front, and the fold of a whole computer (`build131_tab_list_computers_and_eye`, b754).
 #[cfg(test)]
 mod far_tests;
+// The row in front over the list's ground in each of the sixteen schemes (`build131_tab_list_computers_and_eye`, t4).
+#[cfg(test)]
+mod steps_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
