@@ -59,6 +59,9 @@ mod hooks;
 mod import;
 mod install;
 mod io_words;
+mod error_line;
+#[cfg(test)]
+mod error_line_tests;
 mod kept_pictures;
 mod log_tidy;
 #[cfg(test)]

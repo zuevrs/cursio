@@ -2358,7 +2358,8 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
             "aborted" => vec![chat::Event::Done { how: chat::How::Stopped, words: "Stopped".to_string(), secs: 0 }],
             "error" => vec![chat::Event::Done {
                 how: chat::How::Failed,
-                words: format_prompt_error(error.as_ref()).unwrap_or_else(|| "error".to_string()),
+                // omp's own words, as one plain line as the engine's footer has them (`error_line`, b781).
+                words: crate::error_line::plain(&format_prompt_error(error.as_ref()).unwrap_or_else(|| "error".to_string())),
                 secs: 0,
             }],
             _ => vec![chat::Event::Done { how: chat::How::Fine, words: String::new(), secs: 0 }],

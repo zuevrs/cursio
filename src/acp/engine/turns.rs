@@ -258,6 +258,8 @@ impl Engine {
             (Err(failure), _) => {
                 // The agent's words about a shell that could not start are not the cause when the folder is gone.
                 let said = self.removed_folder_failure(&failure.said()).unwrap_or_else(|| failure.said());
+                // What the agent wrote is made ONE plain line here, before the footer, the screen and the pane's status take it (`error_line`, b781).
+                let said = crate::error_line::plain(&said);
                 (self.look.red("\u{2717}"), format!("it failed: {said}"), AgentState::Error, said)
             }
             (_, "end_turn") => {
