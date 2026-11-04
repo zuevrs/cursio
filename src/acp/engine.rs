@@ -1715,8 +1715,19 @@ pub(crate) fn launcher_silent_words(program: &str, press: &str) -> String {
 fn tidy_home(path: &std::path::Path) -> String {
     let shown = path.display().to_string();
     match std::env::var("HOME") {
-        Ok(home) if !home.is_empty() && shown.starts_with(&home) => format!("~{}", &shown[home.len()..]),
+        Ok(home) => tidy_home_in(&shown, &home),
         _ => shown,
+    }
+}
+
+/// `shown` with the home folder written as `~`: the folder itself is `~` and what is under it is `~/rest`. The home counts only as a whole name of a folder: with the home
+/// `/Users/me` the folder `/Users/me2/x` is another person's, and `~2/x` (what the text prefix made of it) is a word that no place turns back into a folder, since they know `~`
+/// and `~/rest` and a whole path (`fix186` t5, b760). A home that ends in a slash is the same home, and the root of the disk is no home to write as `~`.
+pub(super) fn tidy_home_in(shown: &str, home: &str) -> String {
+    let home = home.trim_end_matches('/');
+    match shown.strip_prefix(home) {
+        Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => format!("~{rest}"),
+        _ => shown.to_string(),
     }
 }
 

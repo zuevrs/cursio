@@ -72,3 +72,5 @@ mod plan_card;
 mod waits_for_person;
 mod footer_clock;
 mod last_command_failed;
+mod folder_words_lint;
+mod folder_of;

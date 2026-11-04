@@ -85,6 +85,22 @@ fn files_of(details: &[Detail]) -> Vec<&str> {
         .collect()
 }
 
+/// The folder that a Thread works in, as the text of a path of the disk, for the places of this file that compare a file's path with it. What a Thread says
+/// (`ChatLog::cwd`) is the engine's WORDS for a person (`~/proj`), and the files that an agent names are whole (`/Users/me/proj/src/a.rs`): compared as they were, a project
+/// under the home folder never held a file, so `Always allow` for an edit was never offered and the banner of a turn named whole paths (`fix186` t5, b760). `~` and `~/rest` are the
+/// home folder and what is under it (the home of this computer, `procinfo::home`), a whole path is itself, and anything else (no words, `~name`, a path that is not whole) is
+/// no folder: the empty text, which `inside_project` and `relative` take as a root with nothing inside it.
+pub(super) fn folder_of(said: &str) -> String {
+    folder_in(said, crate::procinfo::home().as_deref())
+}
+
+/// `folder_of` with the home given: a test names its own, since it never sets `HOME`.
+pub(super) fn folder_in(said: &str, home: Option<&std::path::Path>) -> String {
+    let said = said.trim();
+    let folder = if said == "~" { home.map(std::path::Path::to_path_buf) } else { crate::projects::expand_root(said, home) };
+    folder.map(|folder| folder.display().to_string()).unwrap_or_default()
+}
+
 /// Whether a file is inside the project that the agent works in: a path from its root, or an absolute one that begins with it, and never
 /// one that climbs out or begins at home.
 fn inside_project(file: &str, cwd: &str) -> bool {
@@ -371,6 +387,11 @@ pub(super) fn relative<'a>(path: &'a str, cwd: &str) -> &'a str {
 /// does not name `src`. A folder that every project has (`src`) is named only with its slash: the word alone is as likely to be about
 /// something else.
 fn names_folder(text: &str, folder: &str) -> bool {
+    // The empty text is found at every place, and the search below never moves on from it: a file whose whole path is not under the folder of the Thread has an empty first piece
+    // (`/etc/hosts` is `""`, `etc`, `hosts`), and the check of a plan that has such a file stood in this loop for good (`fix186` t5, b760: the test of the banner never came back).
+    if folder.is_empty() {
+        return false;
+    }
     let in_a_path = |ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.');
     let slash = folder.rsplit('/').next().is_some_and(is_plain_folder);
     let mut from = 0;
@@ -505,7 +526,7 @@ impl ChatView {
         }
         let at = allow_option(&ask.offers)?;
         let tool = call_of(&log.items, ix, &ask.title)?;
-        let key = category(&tool.kind, &ask.title, &ask.details, &tool.details, &log.cwd)?;
+        let key = category(&tool.kind, &ask.title, &ask.details, &tool.details, &folder_of(&log.cwd))?;
         Some((key, at))
     }
 
@@ -573,8 +594,9 @@ impl ChatView {
         }
         let plan = plan_words(&log.items, ix, &log.todos);
         let changed: Vec<&str> = turn_counts(&log.items, ix, &log.cwd).into_iter().map(|(path, _, _)| path).collect();
-        let (accepted, pending): (Vec<String>, Vec<String>) = drift(&plan, &changed, &log.cwd).into_iter().partition(|path| self.govern.accepted.contains(path));
-        (!pending.is_empty() || !accepted.is_empty()).then(|| Strays { pending, accepted: accepted.len(), cwd: log.cwd.clone() })
+        let folder = folder_of(&log.cwd);
+        let (accepted, pending): (Vec<String>, Vec<String>) = drift(&plan, &changed, &folder).into_iter().partition(|path| self.govern.accepted.contains(path));
+        (!pending.is_empty() || !accepted.is_empty()).then(|| Strays { pending, accepted: accepted.len(), cwd: folder })
     }
 
     /// "Accept into plan": the files are part of what was meant, and the banner is a quiet line. The row of the footer at `ix` is measured again.
