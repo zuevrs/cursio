@@ -53,6 +53,7 @@ impl Engine {
             if change.taken_back {
                 self.changed_late(&change, result, out);
             } else {
+                self.hold_if_stale(&change, &result);
                 self.changed(&change.id, &change.before, &change.value, result, out);
             }
             return;

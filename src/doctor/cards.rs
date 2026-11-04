@@ -47,6 +47,7 @@ const QUIRKS: [(VendorId, &[&str]); 9] = [
             "effort_levels_note",
             "unworded_events",
             "text_only_failure_words",
+            "old_value_in_change_answer",
         ],
     ),
     (

@@ -858,6 +858,8 @@ impl Engine {
                 older.push(("model".to_string(), "session/set_model"));
             }
         }
+        // Before the card looks at the settings: what it works out from the model (omp's preset) is worked out from the model that is held.
+        self.keep_change_holds(&mut settings);
         if let Some(vendor) = self.vendor() {
             let mut cmds = self.commands.clone();
             if vendor.acp_quirks.learn_vendor_settings(&mut settings, &mut cmds) && cmds != self.commands {
@@ -1078,6 +1080,7 @@ impl Engine {
 
     /// The value of a setting is what the agent says now.
     pub(super) fn set_current(&mut self, id: &str, value: &str, out: &mut Vec<Out>) {
+        self.drop_change_hold(id);
         let Some(setting) = self.settings.iter_mut().find(|setting| setting.id == id) else {
             return;
         };
