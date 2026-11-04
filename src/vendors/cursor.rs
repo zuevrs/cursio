@@ -665,6 +665,13 @@ impl VendorAcpQuirks for CursorQuirks {
     fn failure_in_answer(&self, answer: &str) -> Option<SaidFailure> {
         failure_said_as_answer(answer)
     }
+
+    /// The last update of a sub-task's call carries its title again with `unspecified:` in front (the real Cursor Agent, `fix185`: `Task: Count files
+    /// in current folder` ended as `unspecified: Count files in current folder`). `other` and `unknown` were not seen: they are the same sort of word
+    /// (the protocol's own `other` kind, and a tool with no name) and are taken the same way, as the task that asked for this fact says.
+    fn kindless_title_words(&self) -> &'static [&'static str] {
+        &["unspecified", "other", "unknown"]
+    }
 }
 
 /// The sentences that Cursor Agent's prompt sends as an agent message when it fails, and what each is (`failure_said_as_answer`). They are

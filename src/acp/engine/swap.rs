@@ -66,11 +66,13 @@ impl Engine {
         self.chat.takes_in_turn = old.takes_in_turn.clone();
         self.chat.quiet = old.quiet.clone();
         self.chat.models = old.models.clone();
+        // The new session is the same agent: its card's words about titles are the old transcript's (b782).
+        let fresh = self.transcript.begun_again();
         self.swap = Some(Swap {
             session: self.session.take(),
             resume: self.opts.resume.take(),
             forked: self.forked.take(),
-            transcript: std::mem::take(&mut self.transcript),
+            transcript: std::mem::replace(&mut self.transcript, fresh),
             chat: old,
             titled: self.titled.take(),
             last_usage: self.last_usage.take(),
