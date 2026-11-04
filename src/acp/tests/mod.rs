@@ -763,3 +763,4 @@ mod empty_turn;
 mod cursor_helper_task;
 mod codex_refusal_answer;
 mod client_terminal_orphan;
+mod omp_chip_once;

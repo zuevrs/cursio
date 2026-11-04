@@ -3173,6 +3173,9 @@ pub struct OmpRpcBridge {
     pending_thinking: Option<ThinkingLevel>,
     pending_model: Option<String>,
     pending_fast: Option<bool>,
+    /// The `get_state` that was put to omp because it said `model_changed` and did not say which model (fix197, b829): the id of the question, none where no
+    /// question is out. Its answer tells the engine the options; until it comes, the bridge tells none out of what it holds, which is the old model.
+    state_asked_for_chip: Option<String>,
     pending_fork_acp_id: Option<Value>,
     /// A fork of a session by its id waits for the `get_state` in which omp says which folder it files its sessions in: the copy is made there.
     pending_fork_copy: Option<ForkByCopy>,
@@ -3265,6 +3268,7 @@ impl OmpRpcBridge {
             pending_thinking: None,
             pending_model: None,
             pending_fast: None,
+            state_asked_for_chip: None,
             pending_fork_acp_id: None,
             pending_fork_copy: None,
             fork_copy_file: None,
@@ -3467,6 +3471,22 @@ impl OmpRpcBridge {
             }));
         }
         options
+    }
+
+    /// Whether what the bridge holds of the settings may be behind omp: the engine asked for a change that omp has not answered yet, or a `model_changed` that
+    /// named no model was put to omp and is not answered yet (fix197, b829). omp 18.14.0 says `model_changed` (no model) and `thinking_level_changed` BEFORE it
+    /// answers `set_model`, and the bridge learns the model from the answer, so an update made out of its own options in between says the OLD model: the person
+    /// chose, the chip said the new one, then the old one twice, then the new one again. While this is so the events teach what they carry and tell the engine
+    /// nothing, and the answer (to the change or to the question) tells the whole truth in one message.
+    fn options_may_lag(&self) -> bool {
+        self.pending_config_acp_id.is_some() || self.state_asked_for_chip.is_some()
+    }
+
+    /// The options as an update for the engine, told only where they are not behind omp (`options_may_lag`).
+    fn tell_options(&self, to_engine: &mut Vec<Message>) {
+        if !self.options_may_lag() {
+            to_engine.push(session_update_notice(&self.session_id, json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options()})));
+        }
     }
 
     /// Processes a JSON-RPC 2.0 line emitted by `Engine` (`Out::Agent`), returning `(rpc_lines_to_send, acp_messages_for_engine)`.
@@ -3990,20 +4010,19 @@ impl OmpRpcBridge {
                         if let Some(fm) = fast_mode {
                             self.fast_mode = Some(*fm);
                         }
-                        to_engine.push(session_update_notice(
-                            &self.session_id,
-                            json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options()}),
-                        ));
+                        self.tell_options(&mut to_engine);
                         return (to_rpc, to_engine, None);
                     }
                     RpcEvent::ModelChanged { model } => {
                         if let Some(m) = model {
                             self.apply_model_value(m);
+                        } else if self.pending_config_acp_id.is_none() {
+                            // omp 18.14.0 says THAT the model changed and not which (fix197, b829). With no change of the engine's waiting, nobody else will
+                            // say it: omp is asked, and its answer is what tells the options. Where a change waits, its answer is the one that says the model.
+                            let question = self.send_cmd(RpcCommand::GetState, &mut to_rpc);
+                            self.state_asked_for_chip = Some(question);
                         }
-                        to_engine.push(session_update_notice(
-                            &self.session_id,
-                            json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options()}),
-                        ));
+                        self.tell_options(&mut to_engine);
                         return (to_rpc, to_engine, None);
                     }
                     RpcEvent::ThinkingLevelChanged {
@@ -4019,10 +4038,7 @@ impl OmpRpcBridge {
                         if let Some(tl) = lvl {
                             self.thinking = tl;
                         }
-                        to_engine.push(session_update_notice(
-                            &self.session_id,
-                            json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options()}),
-                        ));
+                        self.tell_options(&mut to_engine);
                         return (to_rpc, to_engine, None);
                     }
                     RpcEvent::SessionInfoUpdate { session_id, .. } => {
@@ -4378,6 +4394,19 @@ impl OmpRpcBridge {
                 }
             }
             "get_state" => {
+                // The answer to the question that a `model_changed` with no model put to omp (fix197, b829), found by its id before the arms below, which take
+                // the first `get_state` that comes: it is learned, and the options are what is told of it (the title, the plan, the usage and the queue have
+                // events of their own). Where a change of the engine's waits, its answer tells them, and where a session is being opened, so does the open's.
+                if resp.id.is_some() && resp.id == self.state_asked_for_chip {
+                    self.state_asked_for_chip = None;
+                    if let Some(data) = resp.data.as_ref().filter(|_| resp.success) {
+                        self.apply_state(data);
+                        if self.pending_session_open.is_none() {
+                            self.tell_options(to_engine);
+                        }
+                    }
+                    return;
+                }
                 if let Some(fork) = self.pending_fork_copy.take() {
                     return self.fork_from_state(fork, &resp, to_rpc, to_engine);
                 }
@@ -5236,6 +5265,10 @@ impl OmpModelConfig {
 /// Which program a tool server of omp's list is started by (fix114 q1).
 #[cfg(test)]
 mod tool_server_path_tests;
+
+/// What the bridge tells the engine of omp's events while a change that the engine asked for waits for its answer (fix197, b829).
+#[cfg(test)]
+mod change_in_flight_tests;
 
 #[cfg(test)]
 mod tests {

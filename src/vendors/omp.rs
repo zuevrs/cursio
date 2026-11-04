@@ -26,9 +26,12 @@ pub const OMP_DEFAULT_MODE_NOTE: &str = "Full tool access to edit files and run 
 pub const OMP_NON_REASONING_NOTE: &str = "This model has no thinking levels";
 
 /// How long the engine holds a setting that omp's answer to a change still says the old value of, for omp's own `config_option_update`
-/// (`old_value_in_change_answer`). The first real sweep of 2026-11-04 (row 19) saw the update about 100 ms after the answer, by its report: no capture
-/// of it is kept in this tree. 1.5 s is fifteen times that, room for a loaded machine, and short enough that an omp that never says it is believed,
-/// and the chip goes back, before a person has looked away from it.
+/// (`old_value_in_change_answer`). The first real sweep of 2026-11-04 (row 19) read an update about 100 ms after the answer, by its report: no capture
+/// of it is kept in this tree, and the tap of the real `omp --mode rpc` 18.14.0 the same day (`fix197`, b829) shows none: its answer to `set_model` says
+/// the NEW model, and what the sweep read as an update was the bridge's own (it told the old options on `model_changed`, before the answer; it no longer
+/// does, `OmpRpcBridge::options_may_lag`). So with real omp this hold does not fire; it is kept for an answer that does say the old value. 1.5 s is
+/// fifteen times the 100 ms, room for a loaded machine, and short enough that an omp that never says it is believed, and the chip goes back, before
+/// a person has looked away from it.
 pub const CHANGE_UPDATE_WITHIN: Duration = Duration::from_millis(1500);
 
 use super::effort_look::{EffortLook, Handle, Hue, Show};
