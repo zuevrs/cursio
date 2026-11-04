@@ -8,8 +8,8 @@
 //! behind it. What is hidden is saved as the person's own list (`bar_buttons_hidden`, `pane_buttons_hidden`); `Reset` takes the key out
 //! of the file, which is the calm set again.
 //!
-//! The head itself (the mark, the name, the folder, the switch and the close button) stays on every pane, and the list says so in its
-//! own words. A right press on a button of the bar or of a head has one line, `Hide this button`.
+//! The head itself (the mark, the name, the folder and the close button) stays on every pane, and the list says so in its own words. The
+//! switch between a Thread and the agent's screen is a line of the list since `build133` t5, and the calm set hides it. A right press on a button of the bar or of a head has one line, `Hide this button`.
 
 use super::*;
 use crate::chrome_buttons::{self, Hidden, Place};
@@ -259,7 +259,7 @@ pub(super) fn lines(level: Level, facts: &Facts) -> Vec<Line> {
                 if place == Place::Bar {
                     "The list of all tabs and the \u{22ef} menu stay"
                 } else {
-                    "The mark, name, folder, switch and close stay on every pane"
+                    "The mark, name, folder and close stay on every pane"
                 },
             ));
             lines
@@ -541,7 +541,8 @@ mod tests {
         let words: Vec<&str> = top.iter().map(|line| line.label.as_str()).collect();
         assert_eq!(words, ["Customize view", "Color scheme", "Tab style", "Pane style", "Interface style", "Tab buttons", "Pane buttons"]);
         let notes: Vec<Option<&str>> = top.iter().map(|line| line.note.as_deref()).collect();
-        assert_eq!(notes, [None, Some("Cursio Dark"), Some("Horizontal"), Some("Comfortable"), Some("Classic"), Some("2 hidden"), Some("4 hidden")]);
+        // The head's calm set hides five since `build133` t5 (zoom, the two splits, picture in picture and the switch): mended to the new fact (rule 8).
+        assert_eq!(notes, [None, Some("Cursio Dark"), Some("Horizontal"), Some("Comfortable"), Some("Classic"), Some("2 hidden"), Some("5 hidden")]);
         assert!(top.iter().skip(1).all(|line| line.opens && matches!(line.what, Do::Open(_))));
         assert_eq!(top.iter().filter(|line| line.rule).map(|line| line.key.as_str()).collect::<Vec<_>>(), ["customize-tab-buttons"], "a line sets the two lists of buttons apart");
         assert!(!top[0].enabled, "the caption is words, not a row");
@@ -670,7 +671,8 @@ mod tests {
         }
         let pane = lines(Level::PaneButtons, &facts());
         let foot = pane.last().unwrap();
-        assert_eq!(foot.label, "The mark, name, folder, switch and close stay on every pane");
+        // Mended to the new fact (`build133` t5, rule 8): the switch is a line of the list, so the foot no longer says it stays.
+        assert_eq!(foot.label, "The mark, name, folder and close stay on every pane");
         assert!(!foot.enabled);
         assert!(!lines(Level::TabButtons, &facts()).last().unwrap().label.is_empty());
     }

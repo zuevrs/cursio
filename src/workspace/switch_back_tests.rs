@@ -15,20 +15,20 @@ use gpui_kit::{AnyWindowHandle, InputEvent as _, TestAppContext};
 /// What the Thread of Claude Code is configured to be in these tests: a stand-in, never `npx`, never the real agent.
 const STAND_IN: &str = "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- /tmp/standin-claude-acp";
 
-type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+pub(super) type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 /// What a Thread of Claude Code at `session` is typed into a shell as, by the window (with the tools the settings say).
-fn thread_command(session: &str) -> String {
+pub(super) fn thread_command(session: &str) -> String {
     format!("\"$CURSIO_BIN\" acp --name \"Claude Code\" --resume {session} --tools panes -- /tmp/standin-claude-acp\r")
 }
 
 /// What Claude Code at `session`, in its own screen, is typed into a shell as.
-fn terminal_command(session: &str) -> String {
+pub(super) fn terminal_command(session: &str) -> String {
     format!("{}\r", Product::Claude.terminal(Some(session)).expect("Claude Code can go back to a session"))
 }
 
 /// A window with one tab and one pane in it, `pane`: Claude Code in `form`, at `session`, at work when `working`. Nothing of it is started.
-fn scene(cx: &mut TestAppContext, pane: PaneId, form: Form, session: &str, working: bool) -> Scene {
+pub(super) fn scene(cx: &mut TestAppContext, pane: PaneId, form: Form, session: &str, working: bool) -> Scene {
     let session = session.to_string();
     window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
@@ -62,7 +62,7 @@ fn scene(cx: &mut TestAppContext, pane: PaneId, form: Form, session: &str, worki
 }
 
 /// Runs `run` on the workspace of the scene, in its window.
-fn with<R>(
+pub(super) fn with<R>(
     cx: &mut TestAppContext,
     handle: AnyWindowHandle,
     workspace: &Entity<Workspace>,
@@ -71,7 +71,7 @@ fn with<R>(
     handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| run(ws, window, cx))).expect("the window is open")
 }
 
-fn focused(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> PaneId {
+pub(super) fn focused(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> PaneId {
     cx.update(|cx| workspace.read(cx).tabs[0].focused)
 }
 
@@ -82,7 +82,7 @@ fn let_card_in(ws: &mut Workspace, pane: PaneId, by: Duration) {
 }
 
 /// What was typed into the shell of the pane when it began.
-fn command_of(ws: &Workspace, pane: PaneId, cx: &gpui_kit::App) -> String {
+pub(super) fn command_of(ws: &Workspace, pane: PaneId, cx: &gpui_kit::App) -> String {
     ws.panes[&pane].terminal.read(cx).initial_command().unwrap_or_default().to_string()
 }
 

@@ -592,6 +592,9 @@ mod bar_rhythm_tests;
 // The head's one centre line and one gap between its buttons, read from the boxes it draws (`build133`, t4).
 #[cfg(all(test, feature = "offscreen"))]
 mod head_rhythm_tests;
+// The key of the head's switch between a Thread and the agent's own screen, pressed in a window (`build133`, t5).
+#[cfg(all(test, feature = "offscreen"))]
+mod switch_key_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2095,6 +2098,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_equalize))
             .on_action(cx.listener(|this, _: &ParkPane, window, cx| this.park_focused(window, cx)))
             .on_action(cx.listener(|this, _: &PopOutPane, window, cx| this.toggle_float_focused(window, cx)))
+            .on_action(cx.listener(|this, _: &SwitchForm, window, cx| this.switch_form_focused(window, cx)))
             .on_action(cx.listener(|this, _: &ParkedPanes, window, cx| this.toggle_hand(window, cx)))
             .on_action(cx.listener(|this, _: &MoveTabLeft, _, cx| this.move_front_tab(-1, cx)))
             .on_action(cx.listener(|this, _: &MoveTabRight, _, cx| this.move_front_tab(1, cx)))

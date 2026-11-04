@@ -137,6 +137,8 @@ actions!(
         AddToPrompt,
         // The Shell menu's Split Best Fit: Split Right or Split Down, whichever the shape of the pane that has the keyboard asks for (`build132`, b648).
         SplitBestFit,
+        // The head's switch between a Thread and the agent's own screen, as a key (`build133` t5; `workspace/forms.rs`: `switch_form_focused`).
+        SwitchForm,
     ]
 );
 

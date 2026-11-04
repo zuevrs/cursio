@@ -39,6 +39,8 @@ impl Workspace {
             // What git says of that folder for the line over the field that offers the next step (a commit, a push, a pull request).
             let git = workspace.clone();
             let halfway = workspace.clone();
+            // How the words that send a person to the agent's own screen name the way: the button, or its key where the person hid the button.
+            let screen_way = workspace.clone();
             chat.update(cx, |chat, cx| {
                 chat.set_terminal_source(std::rc::Rc::new(move |cx: &gpui_kit::App, lines| workspace.upgrade()?.read(cx).nearest_terminal(id, lines, cx)));
                 chat.set_family_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
@@ -63,6 +65,9 @@ impl Workspace {
                 }));
                 // A switch of branch that a hook stopped halfway in the folder of this pane: the pill that offers a commit is off while it stands.
                 chat.set_halfway_source(std::rc::Rc::new(move |cx: &gpui_kit::App| halfway.upgrade()?.read(cx).halfway_words_of(id)));
+                chat.set_screen_way_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
+                    screen_way.upgrade().map_or(crate::chat_offer::ScreenWay::Button, |workspace| workspace.read(cx).screen_way_of())
+                }));
                 chat.set_side_source(self.side_maker());
                 chat.set_machine(self.machine.clone(), cx);
                 chat.set_plugin_actions(super::plugins::composer_actions_of(&self.plugins), cx);
@@ -298,6 +303,22 @@ impl Workspace {
     /// What the agent of a pane is turned to by the switch at the top of it, when it has one (see `switch_offer`).
     pub(super) fn form_to_switch_to(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Form> {
         self.switch_offer(id, cx).map(|(_, to)| to)
+    }
+
+    /// The key of the switch (`switch-form`, `⌃⌘T`; `build133` t5): what the head's button and the palette's line do, for the pane that has the
+    /// keyboard, to the form the button says now. A pane whose agent has no other form (a plain shell, an agent with one form, an ended pane) is left as
+    /// it is: the key does nothing there, and says nothing.
+    pub(super) fn switch_form_focused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
+        if let Some(to) = self.form_to_switch_to(id, cx) {
+            self.switch_form_with(id, Some(to), false, window, cx);
+        }
+    }
+
+    /// How a sentence of this pane's Thread sends a person to the agent's own screen: by the head's button where the head draws it, by its key where the
+    /// person hid the button (the calm set hides it), and by the palette's line where the key is unbound as well (`chat_offer::ScreenWay`).
+    pub(super) fn screen_way_of(&self) -> crate::chat_offer::ScreenWay {
+        crate::chat_offer::ScreenWay::when(self.config.pane_buttons().has("pane-switch"), crate::keymap::live::shown("switch-form"))
     }
 
     /// What is typed in a shell to start or resume a conversation of `product`: the pane's own recorded chat command first, then
@@ -980,7 +1001,8 @@ pub(super) struct SwitchButton {
     pub to: Form,
     /// The picture of that place (a path of the assets).
     pub picture: &'static str,
-    /// What it says when it is rested on. It has no key: `⌘J` is "next tab that needs you", and a key for this switch is another decision.
+    /// What it says when it is rested on, with the key of the switch beside it (`switch-form`, `⌃⌘T`: `build133` t5 gave it one, and `⌘J` is
+    /// "next tab that needs you", which it is not).
     pub tip: &'static str,
     /// What a script calls it before the number of the pane: `pane-chat` goes to the thread, `pane-term` goes to the terminal.
     pub probe: &'static str,

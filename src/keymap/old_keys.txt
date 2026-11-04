@@ -92,6 +92,7 @@ alt-cmd-c	cursio::FocusChanges	Workspace
 shift-f10	cursio::ContextMenu	Workspace
 menu	cursio::ContextMenu	Workspace
 ctrl-cmd-p	cursio::PopOutPane	Workspace
+ctrl-cmd-t	cursio::SwitchForm	Workspace
 cmd-;	cursio::AskOnTheSide	Workspace
 alt-cmd-v	cursio::NextUnviewed	Workspace
 alt-cmd-[	cursio::GoBack	Workspace
@@ -188,6 +189,7 @@ alt-cmd-shift-right	zed::NoAction	Palette
 alt-cmd-shift-up	zed::NoAction	Palette
 alt-cmd-shift-down	zed::NoAction	Palette
 ctrl-cmd-p	zed::NoAction	Palette
+ctrl-cmd-t	zed::NoAction	Palette
 tab	zed::NoAction	QuickEntry
 shift-tab	zed::NoAction	QuickEntry
 tab	zed::NoAction	Permit

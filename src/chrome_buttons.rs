@@ -54,8 +54,10 @@ const fn fixed(id: &'static str, words: &'static str, place: Place) -> Button {
 /// Every button the model knows, in the order a list shows them (the bar's from the left, then the head's).
 ///
 /// `tabs-all` (the list of all tabs), `tabs-list`, the update mark, the plugins' chips and the head's state chips are not here: they are
-/// facts that show only while they are true, and a person never chose them. The head's switch between a Thread and the agent's screen
-/// (`pane-chat` or `pane-term`, by where it goes) is not here either: it stays on every pane that has the choice.
+/// facts that show only while they are true, and a person never chose them. The head's switch between a Thread and the agent's screen is
+/// ONE id here, `pane-switch`, for both directions (`build133` t5): what is drawn is called `pane-chat` or `pane-term` by where it goes, and those
+/// stay the probe names a script clicks, but they are no ids of this table. It is drawn only on a pane whose agent has both forms, so a line of the
+/// list that hides it says nothing of a pane that has none.
 pub const BUTTONS: &[Button] = &[
     bar("sessions", "Sessions", "focus-sessions", false),
     bar("tabs-layout", "Tab layout", "", false),
@@ -71,6 +73,7 @@ pub const BUTTONS: &[Button] = &[
     pane("pane-split-right", "Split right", "split-right", true),
     pane("pane-split-down", "Split down", "split-down", true),
     pane("pane-float", "Picture in picture", "pop-out-pane", true),
+    pane("pane-switch", "Switch Thread and Terminal", "switch-form", true),
     fixed("pane-move", "More", Place::Pane),
     fixed("pane-close", "Close pane", Place::Pane),
 ];
@@ -272,8 +275,8 @@ mod tests {
         assert_eq!(calm_ids(Place::Bar), words(&["bar-new-task", "bar-board"]), "the bar hides a new task and the board");
         assert_eq!(
             calm_ids(Place::Pane),
-            words(&["pane-zoom", "pane-split-right", "pane-split-down", "pane-float"]),
-            "the head hides what arranges panes: its find, switch, menu and close stay"
+            words(&["pane-zoom", "pane-split-right", "pane-split-down", "pane-float", "pane-switch"]),
+            "the head hides what arranges panes and the switch between a Thread and a Terminal (the owner's pictures 02 and 03: a lone `>_`): its find, menu and close stay"
         );
         for kept in ["sessions", "tabs-layout", "new-tab", "projects-chip", "palette", "files", "bar-more", "chat-find-open", "pane-move", "pane-close"] {
             let place = button(kept).expect("a button of ours").place;
@@ -287,7 +290,10 @@ mod tests {
         assert!(!hidden.has("bar-more") && !hidden.has("pane-close") && !hidden.has("pane-move"));
         assert!(!hidden.has("tabs-all"), "the list of all tabs is a state, never a choice");
         assert!(hidden.has("palette"));
-        assert!(!can_hide("pane-chat") && !can_hide("pane-term"), "the switch stays on every pane that has the choice");
+        // Mended to the new fact (`build133` t5, rule 8): the switch is hidden by its one id, `pane-switch`, which the calm set hides; `pane-chat` and
+        // `pane-term` are what is drawn, the probe names a script clicks, and are no ids of the table.
+        assert!(can_hide("pane-switch") && !can_hide("pane-chat") && !can_hide("pane-term"), "the switch is one id, and the names of what is drawn are none");
+        assert_eq!(button("pane-switch").map(|button| (button.key, button.calm_hidden)), Some(("switch-form", true)));
     }
 
     #[test]

@@ -261,6 +261,7 @@ const LEFT_OUT_KEYS: &[(&str, &str)] = &[
     ("ContextMenu", "shift-f10"),
     ("SelectTab", "cmd-1"),
     ("PopOutPane", "ctrl-cmd-p"),
+    ("SwitchForm", "ctrl-cmd-t"),
 ];
 
 #[gpui_kit::test]

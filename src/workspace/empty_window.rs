@@ -98,6 +98,7 @@ pub(super) const NOT_HEARD: &[(&str, &str)] = &[
     ("GoForward", "there is no place to go forward to: no tab is open (build99)"),
     ("FocusNextArea", "there is no area to go to: no tab is open, and no list, panel or pane is drawn (build99)"),
     ("FocusPreviousArea", "there is no area to go to: no tab is open, and no list, panel or pane is drawn (build99)"),
+    ("SwitchForm", "there is no pane to switch: no tab is open (build133)"),
 ];
 
 impl Workspace {

@@ -77,8 +77,10 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // Mended in r141 to the new fact: the two packs met, 215 + 4 + 8 = 227.
     // Mended again to the new fact in `fix180_thread_quality` t5 (b509): one line more, `cmd-l` for Add to prompt in the context of the change and the file that
     // are looked at, put beside Quote's line where the table binds it: 227 + 1 = 228, and the last line is the one that it always was, one place later.
+    // Mended again to the new fact in `build133` t5: two lines more, `ctrl-cmd-t` for Switch Thread and Terminal in the Workspace and its quiet line in
+    // the Palette, put beside Pop out pane's: 228 + 2 = 230, and the last line is still the one that it always was, two places later.
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 228);
+    assert_eq!(lines.len(), 230);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
-    assert_eq!(lines[227], "escape\tcursio::OfferClose\tOffering > Input");
+    assert_eq!(lines[229], "escape\tcursio::OfferClose\tOffering > Input");
 }
