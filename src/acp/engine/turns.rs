@@ -1143,6 +1143,8 @@ impl Engine {
     pub(super) fn gone(&mut self, code: Option<i32>, out: &mut Vec<Out>) {
         // The door was for the process that ended, and what the tool that asks the person held for it is no longer asked for.
         self.doorway.shut();
+        // So are the commands that it asked this program to run: nothing is left that could ask after them.
+        self.end_terminals();
         self.end_held(true, out);
         // omp that was started in a session it does not have says so on its error output and ends within a tenth of a second: the Thread says it in plain
         // words, once, and that line of omp's is not shown under them.

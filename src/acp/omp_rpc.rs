@@ -5562,6 +5562,7 @@ mod tests {
             mcp_servers: Vec::new(),
             checkpoints: None,
             omp_rpc: true,
+            client_terminal: false,
         };
         let mut engine = Engine::new(opts);
         let mut bridge = OmpRpcBridge::new();
@@ -6538,6 +6539,7 @@ modelPresets:
             mcp_servers: Vec::new(),
             checkpoints: None,
             omp_rpc: true,
+            client_terminal: false,
         };
         let mut engine = Engine::new(opts);
         let start_outs = engine.on(Ev::Start, Duration::ZERO);

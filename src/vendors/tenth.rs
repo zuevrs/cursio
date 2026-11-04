@@ -128,6 +128,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     own_places: &[],
     rpc_ui: super::rpc_ui::NO_RPC_UI,
     refuses_programs: false,
+    client_terminal: false,
 };
 
 impl VendorHooks for TenthHooks {

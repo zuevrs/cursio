@@ -38,3 +38,13 @@ fn only_dsh_refuses_a_program_and_a_card_that_refuses_one_takes_its_tools_at_an_
         assert!(!card.refuses_programs || card.tools_door == ToolsDoor::Http, "{}", card.key);
     }
 }
+
+#[test]
+fn no_card_tells_its_agent_that_this_program_runs_commands_for_it() {
+    // fix188 t3 is a spike: `client_terminal` (ACP `clientCapabilities.terminal`) is false for every agent, because a command that the client runs is
+    // outside the agent's own sandbox and no real turn of it has been looked at. The only thing that turns it on is a stand-in begun with
+    // `cursio acp --client-terminal`; a card that says true later is a deliberate commit that changes this line and says why.
+    for vendor in VendorId::ALL {
+        assert!(!vendor.spec().client_terminal, "{}: told that the client runs its commands", vendor.spec().key);
+    }
+}

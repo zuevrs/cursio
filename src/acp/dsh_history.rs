@@ -893,6 +893,7 @@ mod tests {
                 resume: Some(session_id.to_string()),
                 fork: None,
                 side: None,
+                client_terminal: false,
                 list: false,
                 tools: crate::config::ChatTools::None,
                 mcp_servers: Vec::new(),

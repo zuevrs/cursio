@@ -25,6 +25,10 @@ impl Engine {
                 "session/request_permission" => self.permission(id, &params, out),
                 // What agents ask by the standard way of asking a user for words: a form.
                 "elicitation/create" => self.elicit(id, &params, out),
+                // The commands that the agent asks this program to run: refused as any method that is not done, unless the Thread told the agent that it runs them.
+                "terminal/create" | "terminal/output" | "terminal/wait_for_exit" | "terminal/kill" | "terminal/release" => {
+                    self.terminal_request(id, &method, &params, out)
+                }
                 other => {
                     if let Some(action) = crate::vendors::handle_custom_rpc(self.vendor(), other, Some(&id), &params) {
                         self.handle_vendor_rpc_action(Some(id), &params, action, out);

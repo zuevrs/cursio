@@ -332,6 +332,11 @@ pub struct VendorSpec {
     /// says what it left out. False for every other card: an agent that is given Cursio's own tools at an address (`tools_door`) and starts
     /// programs all the same is still given the person's other tool servers as programs, as it ever was.
     pub refuses_programs: bool,
+    /// Whether the agent is told that this program runs commands for it (ACP `clientCapabilities.terminal`, answered by `terminal/create` and the four
+    /// that follow it: `acp::engine::client_terminal`). A SPIKE of fix188 (t3): false for every card, so that no real agent is told, and the only
+    /// thing that turns it on is a stand-in begun with `cursio acp --client-terminal`. A command that the client runs is not inside the agent's own
+    /// sandbox, so a card turns this on only after one real turn has been looked at (`.par/runs/fix188_agent_doors/report.md`).
+    pub client_terminal: bool,
 }
 
 /// How an agent takes the tool servers of a session.

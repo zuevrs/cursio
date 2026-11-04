@@ -73,6 +73,7 @@ mod agent_pipes;
 mod own_log;
 mod allowed_edit_diff;
 mod failures_told;
+mod client_terminal;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
@@ -96,6 +97,7 @@ pub(super) fn options(interactive: bool) -> Options {
         mcp_servers: Vec::new(),
         checkpoints: None,
         omp_rpc: false,
+        client_terminal: false,
     }
 }
 

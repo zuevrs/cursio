@@ -7,7 +7,7 @@ impl Engine {
     fn capabilities(&self) -> Value {
         let mut capabilities = json!({
             "fs": {"readTextFile": false, "writeTextFile": false},
-            "terminal": false,
+            "terminal": self.serves_terminals(),
             "session": {
                 "configOptions": {"boolean": {}},
                 "notices": {},
@@ -910,6 +910,7 @@ pub(crate) fn learned_settings(said: &Value) -> Vec<chat::Setting> {
         resume: None,
         fork: None,
         side: None,
+        client_terminal: false,
         list: false,
         tools: crate::config::ChatTools::None,
         mcp_servers: Vec::new(),

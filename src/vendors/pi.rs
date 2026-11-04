@@ -131,6 +131,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     own_places: &[],
     rpc_ui: super::rpc_ui::NO_RPC_UI,
     refuses_programs: false,
+    client_terminal: false,
 };
 
 /// pi "has no approval step: it runs a tool call without asking" (the note of the card's own sheet below), so it is `Full` whatever it is

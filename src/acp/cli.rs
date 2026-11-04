@@ -23,6 +23,8 @@ pub(super) extern "C" fn ended_by(signal: libc::c_int) {
         ttyio::gone();
     }
     ttyio::restore_now();
+    // The commands that the agent asked this program to run are groups of their own, which nothing but this ends (`engine::client_terminal`).
+    engine::end_all_from_signal();
     let agent = AGENT.load(Ordering::Relaxed);
     if agent > 0 {
         // SAFETY: nanosleep and _exit are async-signal-safe, and so are the kills of `os_process`. The agent has a
