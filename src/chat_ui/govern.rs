@@ -596,7 +596,7 @@ impl ChatView {
         let changed: Vec<&str> = turn_counts(&log.items, ix, &log.cwd).into_iter().map(|(path, _, _)| path).collect();
         let folder = folder_of(&log.cwd);
         let (accepted, pending): (Vec<String>, Vec<String>) = drift(&plan, &changed, &folder).into_iter().partition(|path| self.govern.accepted.contains(path));
-        (!pending.is_empty() || !accepted.is_empty()).then(|| Strays { pending, accepted: accepted.len(), cwd: folder })
+        (!pending.is_empty() || !accepted.is_empty()).then_some(Strays { pending, accepted: accepted.len(), cwd: folder })
     }
 
     /// "Accept into plan": the files are part of what was meant, and the banner is a quiet line. The row of the footer at `ix` is measured again.
