@@ -170,21 +170,23 @@ fn agent_row(ix: usize, row: &AgentRow, theme: Theme) -> AnyElement {
         }
         widgets::tip_rows_of(rows, note, theme)
     });
-    // The name alone where the agent lacks nothing; the name over one quiet line where it lacks something.
-    let words = if row.lacks.is_empty() {
-        div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(row.name.clone()))
+    // The name alone where the agent lacks nothing, with its word at the right of the row; the name over one quiet line where it lacks something, and then
+    // the word stands on the line of the name, so that the quiet line has the whole width of the column (`stops to send · no usage numbers` fits it, and
+    // would be cut at the word's left if the word kept the middle of the row).
+    let (words, word) = if row.lacks.is_empty() {
+        (div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(row.name.clone())), word)
     } else {
         let line = named(
             div().truncate().text_size(px(LACKS_SIZE)).text_color(theme.text_faint).child(SharedString::from(row.lacks.clone())),
             { let slug = slug.clone(); move || format!("agent-list-{slug}-lacks") },
         );
-        div()
-            .flex_1()
-            .min_w_0()
+        let head = div()
             .flex()
-            .flex_col()
-            .child(div().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(row.name.clone())))
-            .child(line)
+            .items_center()
+            .gap(px(design::SM))
+            .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(row.name.clone())))
+            .children(word);
+        (div().flex_1().min_w_0().flex().flex_col().child(head).child(line), None)
     };
     named(
         div()
