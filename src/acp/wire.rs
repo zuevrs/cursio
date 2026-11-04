@@ -25,6 +25,8 @@ pub(super) const NO_SUCH_METHOD: i64 = -32601;
 /// The code of a failure that is this side's and not the agent's (JSON-RPC's "internal error"): a line that could not be
 /// written, a sign-in that was given up on.
 pub(super) const INTERNAL_ERROR: i64 = -32603;
+/// The code of a request that was cancelled: what a side answers a request with when the other side took it back (`$/cancel_request`).
+pub(super) const REQUEST_CANCELLED: i64 = -32800;
 
 impl Failure {
     /// Whether the agent says it wants signing in: by the code ACP has for it, or in words, as some agents do under another

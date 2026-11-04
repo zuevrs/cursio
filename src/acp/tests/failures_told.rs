@@ -792,3 +792,124 @@ fn omps_notice_goes_on_as_a_notice_with_its_level_and_not_as_a_thought() {
     assert_eq!(params["update"]["sessionUpdate"], "agent_thought_chunk");
 }
 
+// ---- t6 (b743): a question that the agent took back
+
+/// The agent withdraws the request that it made, as ACP's own `$/cancel_request` says it (Codex's SDK sends it after a time or a cancel).
+fn withdraws(talk: &mut Talk, id: u64) {
+    talk.hears(json!({"jsonrpc": "2.0", "method": "$/cancel_request", "params": {"requestId": id}}));
+}
+
+/// A turn in which Codex asks a permission, and the question that a window was told of it.
+fn asked_by_codex(id: u64) -> (Talk, u64) {
+    let mut talk = agent(&CODEX);
+    say(&mut talk, "fix the build");
+    talk.update(call("t1", "Run the tests", "execute", "pending"));
+    talk.hears(permission_request(id, "t1", &ALLOW_OR_NOT));
+    let told = talk.heard();
+    let (ask, ..) = ask_of(&told);
+    (talk, ask)
+}
+
+#[test]
+fn a_question_that_the_agent_withdrew_is_taken_off_the_screen_and_answered_as_cancelled() {
+    let (mut talk, ask) = asked_by_codex(7);
+    assert!(!talk.asks_is_empty());
+    let sent = talk.sent.len();
+    withdraws(&mut talk, 7);
+    let told = talk.heard();
+    assert!(talk.asks_is_empty(), "the question is gone: {told:?}");
+    assert!(told.contains(&chat::Event::Answered { id: ask, label: None, ok: false }), "the window is told that it is no longer asked: {told:?}");
+    assert_eq!(talk.sent.len(), sent + 1, "the agent is answered once: {:?}", &talk.sent[sent..]);
+    let reply = talk.sent.last().unwrap();
+    assert_eq!((&reply["id"], reply["error"]["code"].as_i64()), (&json!(7), Some(-32800)), "{reply}");
+    assert!(reply.get("result").is_none(), "it is the cancelled answer, and not a choice: {reply}");
+    // The turn goes on: the rail says it works.
+    assert_eq!(talk.told.last().and_then(|rail| rail.state), Some(AgentState::Working), "{:?}", talk.told.last());
+}
+
+#[test]
+fn a_question_that_waits_behind_another_is_taken_back_without_moving_the_one_in_front() {
+    let (mut talk, first) = asked_by_codex(7);
+    talk.hears(permission_request(8, "t1", &ALLOW_OR_NOT));
+    talk.heard();
+    assert_eq!(talk.engine.asks.len(), 2);
+    let sent = talk.sent.len();
+    withdraws(&mut talk, 8);
+    let told = talk.heard();
+    assert_eq!(talk.engine.asks.len(), 1, "{told:?}");
+    assert_eq!(talk.sent[sent]["id"], 8);
+    assert_eq!(talk.sent[sent]["error"]["code"], -32800);
+    assert_eq!(talk.sent.len(), sent + 1, "{:?}", &talk.sent[sent..]);
+    // The one in front is still the one that is asked, and is answered as a person answers it.
+    talk.types(b"\r");
+    let reply = talk.sent.last().unwrap();
+    assert_eq!(reply["id"], 7, "{reply}");
+    assert!(reply.get("result").is_some(), "{reply}");
+    let _ = first;
+}
+
+#[test]
+fn a_question_that_stands_in_front_is_taken_back_and_the_next_is_asked() {
+    let (mut talk, first) = asked_by_codex(7);
+    // What a window is told of a question that comes behind is the one in front again, with the count: its id is the first one's.
+    talk.hears(permission_request(8, "t1", &ALLOW_OR_NOT));
+    talk.heard();
+    withdraws(&mut talk, 7);
+    let told = talk.heard();
+    assert_eq!(talk.engine.asks.len(), 1, "{told:?}");
+    assert!(told.contains(&chat::Event::Answered { id: first, label: None, ok: false }), "{told:?}");
+    let (now, ..) = ask_of(&told);
+    assert_ne!(now, first, "the question that was behind is asked now: {told:?}");
+    // It is the one that a person's answer goes to.
+    talk.types(b"\r");
+    let reply = talk.sent.last().unwrap();
+    assert_eq!(reply["id"], 8, "{reply}");
+}
+
+#[test]
+fn a_request_that_nothing_waits_on_is_withdrawn_for_nothing() {
+    let (mut talk, _) = asked_by_codex(7);
+    let sent = talk.sent.len();
+    withdraws(&mut talk, 99);
+    let told = talk.heard();
+    assert_eq!(talk.engine.asks.len(), 1, "{told:?}");
+    assert_eq!(talk.sent.len(), sent, "nothing is said to the agent: {:?}", &talk.sent[sent..]);
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Answered { .. })), "{told:?}");
+    // A withdrawal with no request in it is no withdrawal.
+    talk.hears(json!({"jsonrpc": "2.0", "method": "$/cancel_request", "params": {}}));
+    assert_eq!(talk.engine.asks.len(), 1);
+}
+
+#[test]
+fn omp_taking_its_dialog_back_reaches_the_engine_as_a_withdrawn_request_and_the_question_goes() {
+    use crate::acp::omp_rpc::OmpRpcBridge;
+    use crate::acp::wire::Message;
+    let mut bridge = OmpRpcBridge::new();
+    let (_, to_engine) = bridge.from_rpc(r#"{"type":"extension_ui_request","id":"u1","method":"select","title":"Pick one","options":["a","b"]}"#);
+    let [asked] = to_engine.as_slice() else { panic!("the dialog is one request: {to_engine:?}") };
+    let Message::Request { id, .. } = asked else { panic!("{asked:?}") };
+    let id = id.clone();
+    assert_eq!(bridge.pending_elicit_count(), 1);
+
+    let mut talk = agent(&OMP);
+    say(&mut talk, "go");
+    talk.heard();
+    talk.ev(Ev::Agent(asked.clone()));
+    assert_eq!(talk.engine.asks.len(), 1, "omp's dialog is asked");
+
+    let (to_rpc, to_engine) = bridge.from_rpc(r#"{"type":"extension_ui_request","id":"c1","method":"cancel","targetId":"u1"}"#);
+    assert_eq!(bridge.pending_elicit_count(), 0, "the bridge forgets it");
+    assert!(to_rpc.is_empty(), "{to_rpc:?}");
+    let [Message::Notice { method, params }] = to_engine.as_slice() else { panic!("the engine is told once: {to_engine:?}") };
+    assert_eq!(method, "$/cancel_request");
+    assert_eq!(params["requestId"], id);
+
+    let sent = talk.sent.len();
+    talk.ev(Ev::Agent(to_engine[0].clone()));
+    assert!(talk.asks_is_empty(), "the engine takes the question off");
+    assert_eq!(talk.sent.len(), sent + 1, "{:?}", &talk.sent[sent..]);
+    // What the engine answers to a request that the bridge has forgotten is not sent on to omp as the person's choice.
+    let answer = talk.sent[sent].to_string();
+    let (to_rpc, _) = bridge.from_engine(&answer);
+    assert!(to_rpc.is_empty(), "{to_rpc:?}");
+}

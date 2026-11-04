@@ -3916,7 +3916,13 @@ impl OmpRpcBridge {
                         }
                     }
                     RpcEvent::ExtensionUiRequest(ExtensionUiRequest::Cancel { target_id, .. }) => {
-                        self.pending_elicit.retain(|_, r| r.id() != target_id);
+                        // omp took its dialog back (the person answered it in omp's own screen, or its time ran out): the question stood in the
+                        // Thread for good. The engine is told in ACP's own words, which it already understands from Codex (`$/cancel_request`).
+                        let taken: Vec<u64> = self.pending_elicit.iter().filter(|(_, request)| request.id() == target_id).map(|(id, _)| *id).collect();
+                        for elicit_id in taken {
+                            self.pending_elicit.remove(&elicit_id);
+                            to_engine.push(Message::Notice { method: "$/cancel_request".to_string(), params: json!({"requestId": elicit_id}) });
+                        }
                         return (to_rpc, to_engine, None);
                     }
                     RpcEvent::ExtensionUiRequest(req) if req.is_dialog() => {
