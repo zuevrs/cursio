@@ -137,12 +137,48 @@ pub(super) struct Refused {
     pub(super) name_made: bool,
 }
 
+/// What the form says when nothing is in the address box. It names both forms `remote::is_place` takes, as the box's hint does
+/// (`page_words::MACHINE_HOST_HINT`).
+pub(super) const ADDRESS_MISSING: &str = "Say where ssh goes: user@host, or a name from your ssh config";
+
+/// What the form says of an address that is no place (a space in it, a dash at its start, a user with no host). It names the same two
+/// forms and not only `not valid`, so that the person knows what to write. One line at 640 points: the row under the box is one line
+/// tall (`NOTE_HEIGHT`) and a second line would stand over `Name it`.
+pub(super) const ADDRESS_NOT_VALID: &str = "That address is not valid: use user@host or an ssh config name";
+
+/// How much of a name `address_taken` shows: the line under the box is one line at 640 points, and a name may be of wide letters.
+const ADDRESS_TAKEN_NAME_MOST: usize = 18;
+
+/// What the form says when the address is one that was added already: under which name, so that a person who cannot find the
+/// computer knows what to look for. It stands right under the address box, so it does not say `address` again. The name is the
+/// person's own and may be of any length or of emoji, so it is cut between whole clusters (`graphemes::head`) and ends with an
+/// ellipsis where it was cut.
+pub(super) fn address_taken(name: &str) -> String {
+    let name = name.trim();
+    if name.is_empty() {
+        return "Already added".to_string();
+    }
+    let shown = crate::graphemes::head(name, ADDRESS_TAKEN_NAME_MOST);
+    if shown.len() < name.len() {
+        format!("Already added as {}\u{2026}", shown.trim_end())
+    } else {
+        format!("Already added as {shown}")
+    }
+}
+
 /// What a press on Connect makes of what is in the fields: the name and the place to add, or why it adds nothing. A name that was
-/// left empty is made from the place (`name_from_host`).
+/// left empty is made from the place (`name_from_host`). The same place under another name is the same computer twice, so it is
+/// refused and the computer that has it is named; that comes before the name's own refusal, because a person who typed the same address
+/// again is told which one it is, and not asked to find another name for it.
 pub(super) fn machine_to_add(name: &str, host: &str, existing: &[MachineConfig]) -> Result<(String, String), Refused> {
     let (name, host) = (name.trim(), host.trim());
     if host.is_empty() {
-        return Err(Refused { note: "Say where ssh goes: user@host, or a name from your ssh config".to_string(), name_made: false });
+        return Err(Refused { note: ADDRESS_MISSING.to_string(), name_made: false });
+    }
+    if remote::is_place(host) {
+        if let Some(one) = existing.iter().find(|one| one.host.trim().eq_ignore_ascii_case(host)) {
+            return Err(Refused { note: address_taken(&one.name), name_made: false });
+        }
     }
     let name_made = name.is_empty();
     let name = if name_made { name_from_host(host) } else { name.to_string() };
@@ -150,7 +186,7 @@ pub(super) fn machine_to_add(name: &str, host: &str, existing: &[MachineConfig])
         return Err(Refused { note: NAME_TAKEN.to_string(), name_made });
     }
     if name.is_empty() || !remote::is_place(host) {
-        return Err(Refused { note: "That address is not valid: write me@host, with no spaces.".to_string(), name_made: false });
+        return Err(Refused { note: ADDRESS_NOT_VALID.to_string(), name_made: false });
     }
     Ok((name, host.to_string()))
 }

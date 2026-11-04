@@ -311,3 +311,5 @@ mod calls_row;
 mod switch_carries_row;
 // The sentence under the Notifications grid that names the switch of a faded column, and the line under the Computers page (`build134_rex_small_words`).
 mod rex_words_page;
+// What stands under the address box of the Computers page, in one line at the width of a small window (`build134_rex_small_words`).
+mod computers_words;
