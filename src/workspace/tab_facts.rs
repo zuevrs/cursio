@@ -541,7 +541,9 @@ struct FactsCard {
     answer: Option<PaneId>,
 }
 
-/// A row of the card's list of programs, and whether it is of a pane in another tab, which a click goes to.
+/// A row of the card's list of programs, and whether a press on it goes to its pane: any pane that a tab holds is a door, the pane in another tab (the
+/// tab comes in front with it) and the pane of this very tab (it comes in front: the strip draws ONE tile for the tab, so the card is where the others are
+/// reached, `build133` t1; the tiles that lay behind the front one used to be those doors).
 struct Listed {
     row: facts::ProgramRow<Mark>,
     link: bool,
@@ -636,7 +638,7 @@ impl Render for FactsCard {
         });
         // The programs of the tab: a row for each, with the mark of its pane, its name, what its agent said last in a line of its own and the
         // folder under it, and at the right how it stands in the colour of how it stands (a program that runs has no word). What another pane
-        // began is a step in and has the branch that its own tab has (`tab_started_by`); a row of a pane in another tab is a link to it.
+        // began is a step in and has the branch that its own tab has (`tab_started_by`); a row is a link to its pane, in this tab or in another.
         let programs = (!self.programs.is_empty()).then(|| {
             let rows = self.programs.iter().enumerate().map(|(at, listed)| {
                 let (row, pane) = (&listed.row, listed.row.pane);
@@ -887,7 +889,7 @@ impl Workspace {
         let (shown, more) = facts::cut_programs(&rows);
         let programs: Vec<Listed> = shown
             .iter()
-            .map(|row| Listed { row: row.clone(), link: self.tab_of_pane(row.pane).is_some_and(|at| at != ix) })
+            .map(|row| Listed { row: row.clone(), link: self.tab_of_pane(row.pane).is_some() })
             .collect();
         let listed: Vec<PaneId> = programs.iter().map(|listed| listed.row.pane).collect();
         let procs = self.tab_proc_rows(ix, &listed, cx);
@@ -1118,3 +1120,7 @@ mod reason_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "tab_facts/look_follow_tests.rs"]
 mod look_follow_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "tab_facts/card_doors_tests.rs"]
+mod card_doors_tests;

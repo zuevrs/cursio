@@ -577,6 +577,12 @@ mod split_best_fit_tests;
 // `Send Key`: an entry `send-ctrl-u` of `[keys]` types a key into the Terminal pane that has the keyboard (`build132_rex_small_parity` t1, b648).
 #[cfg(all(test, feature = "offscreen"))]
 mod send_key_window_tests;
+// One mark for each tab of the horizontal strip: the tile in front and a quiet `+N` (`build133`, t1).
+#[cfg(all(test, feature = "offscreen"))]
+mod strip_mark_tests;
+// The pile of the vertical list: one or two cards behind the tile, told from the picked row's fill (`build133`, t1).
+#[cfg(test)]
+mod side_stack_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1659,18 +1665,6 @@ fn own_face(agent: Option<&rail::Agent>, one_letter: bool) -> widgets::Face {
         },
         None => widgets::Face::Glyph(assets::PROMPT),
     }
-}
-
-/// The shadow of a disc of a tab on the disc that is behind it, to the right.
-fn deck_shadow(theme: Theme) -> Vec<BoxShadow> {
-    let dark = theme.appearance == Appearance::Dark;
-    vec![BoxShadow {
-        color: gpui_kit::black().opacity(if dark { 0.55 } else { 0.28 }),
-        offset: point(px(1.5), px(0.0)),
-        blur_radius: px(3.0),
-        spread_radius: px(0.0),
-        inset: false,
-    }]
 }
 
 pub(crate) fn soft_shadow(color: Hsla, blur: f32) -> Vec<BoxShadow> {

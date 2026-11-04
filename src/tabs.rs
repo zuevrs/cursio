@@ -148,9 +148,14 @@ pub const CROWDED_WIDTH: f32 = 120.0;
 /// How high a tab is, and so is what else stands in the strip's row (the chip of folded tabs, the list of all
 /// tabs, the project's chip): a thing to click is never lower than this.
 pub const HEIGHT: f32 = 32.0;
-/// The tile of a pane in a tab, and how much of it shows from behind the tile in front of it.
+/// The tile of a pane in a tab: the strip draws ONE for a tab (the pane in front), whole.
 pub const DISC: f32 = 20.0;
-pub const PEEK: f32 = 6.0;
+
+/// What a tab says after its one tile when it holds more panes than that tile stands for: how many more, as `+2`; nothing for a tab of one pane
+/// (`build133`, t1: the strip used to fan up to three tiles and count the rest, and the narrow chip of a pinned tab cut the fan).
+pub fn more_words(panes: usize) -> Option<String> {
+    (panes > 1).then(|| format!("+{}", panes - 1))
+}
 
 /// What the list of all tabs takes of the bar when it stands by itself: the chip, with one digit in it (40 points), and the gap
 /// before it (`controls::SM`, 8). A lone tab with no room is told by that chip alone, so the room it gave up is added back when the
@@ -1032,8 +1037,15 @@ mod tests {
         // The bar has air above and below them, and a tab has some round its tile.
         assert!(crate::workspace::BAR_HEIGHT >= HEIGHT.max(crate::controls::ICON_BUTTON) + 12.0);
         const { assert!(HEIGHT - DISC >= 8.0, "a tile has no air in its tab") };
-        // The tile behind shows a part of itself, as the scripts click it: not nothing, and not the half of it.
-        const { assert!(PEEK >= 5.0 && PEEK < DISC / 2.0, "the part of a tile that shows is too little or too much") };
+    }
+
+    #[test]
+    fn a_tab_says_how_many_panes_more_it_holds_than_its_one_tile_stands_for() {
+        assert_eq!(more_words(0), None);
+        assert_eq!(more_words(1), None, "a tab of one pane has nothing to add");
+        assert_eq!(more_words(2).as_deref(), Some("+1"));
+        assert_eq!(more_words(3).as_deref(), Some("+2"), "the tile of the pane in front and two more: `+2`, as the card lists them");
+        assert_eq!(more_words(12).as_deref(), Some("+11"));
     }
 
     #[test]

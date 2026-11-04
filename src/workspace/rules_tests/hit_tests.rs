@@ -27,6 +27,7 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("overview-word-*", "the heading of a column of the Board: words"),
     ("overview-count-*", "the count in a column's heading: a number to read"),
     ("overview-title-*", "the name of a card and the folder after it, on one line (`name_and_rest`): words, and the card (`overview-card-*`) takes the press"),
+    ("tab-more-*", "the `+N` after a tab's one tile (`tabs::more_words`, `build133`): words to read, and the tab (`tab-N`) takes the press"),
     ("tabs-title-*", "the name of a tab of the strip and the folder after it, on one line (`name_and_rest`, b42): words, and the tab (`tab-N`) takes the press"),
     ("side-title-*", "the title of a row of the sidebar and the place after it, on one line (`name_and_rest`, b42): words, and the row (`side-tab-N`) takes the press"),
     ("side-front-*", "the name of the tab in front and its folder where the bar names it (`name_and_rest`, b42): words, and a press on them drags the window"),
@@ -52,7 +53,7 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     // Pressed, and left under 24 on purpose.
     ("sessions-edge", "the edge that is dragged to size the Sessions panel: 10 wide down the whole panel, found by a drag, and a wider one would take the panes' room"),
     ("files-edge", "the edge that is dragged to size the Files panel: as the Sessions one"),
-    ("tab-disc-*", "the pane tiles of a tab are stacked and overlap by design (20 points, 6 apart): a box of 24 would take the press from the tile beside it, and a press next to one selects the tab, 32 high"),
+    ("tab-disc-*", "the tile of a tab is 20 points in its chip (`build133`: ONE tile for a tab, the pane in front): a box of 24 would take the press from the chip round it, and a press next to the tile selects the tab"),
 ];
 
 /// A thread that has said something, in the pane `pane`: what a program that began a conversation would have told.
