@@ -693,6 +693,8 @@ pub(super) fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<Fa
     // The folder is asked about once, not for each file: a path that is not the full one is joined to it, and where the folder is not there the
     // path is the process's own.
     let cwd = base.as_deref().filter(|cwd| cwd.is_dir());
+    // The agent's own files are told from a relative path by the folder as a path of the disk, not by the words (`~/proj`) that the Thread says (b760 and b724 met in r175).
+    let own_folder = super::govern::folder_of(&log.cwd);
     let looks = std::cell::Cell::new(0usize);
     let is_file = |candidate: &str| {
         looks.set(looks.get() + 1);
@@ -720,7 +722,7 @@ pub(super) fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<Fa
             if let Detail::File(path) = detail {
                 let p = path.trim();
                 // The agent's own files (its plan, its notes) are not what a person is offered to attach again.
-                if files.len() < 3 && !p.is_empty() && !is_agents_own(p, &log.cwd) && !files.iter().any(|existing| same_file(existing, p)) {
+                if files.len() < 3 && !p.is_empty() && !is_agents_own(p, &own_folder) && !files.iter().any(|existing| same_file(existing, p)) {
                     asked.push(p);
                     if is_file(p) {
                         files.push(p.to_string());
@@ -738,7 +740,7 @@ pub(super) fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<Fa
             let clean = token.split(':').next().unwrap_or(token).trim();
             if !clean.is_empty()
                 && (clean.contains('.') || clean.contains('/'))
-                && !is_agents_own(clean, &log.cwd)
+                && !is_agents_own(clean, &own_folder)
                 && !asked.contains(&clean)
                 && !files.iter().any(|existing| same_file(existing, clean))
                 && is_file(clean)

@@ -274,7 +274,7 @@ pub(super) fn signature_at(
     slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked, slot.fresh, slot.fold, slot.over)).hash(&mut hasher);
     // The card of what a turn changed is part of the row that ends the turn.
     if matches!(item, Item::Footer { .. }) {
-        turn_counts(&log.items, at, &log.cwd).hash(&mut hasher);
+        turn_counts(&log.items, at, &super::govern::folder_of(&log.cwd)).hash(&mut hasher);
         cursor::finished_children(&log.items, at).hash(&mut hasher);
     }
     (again == Some(at)).hash(&mut hasher);
@@ -514,7 +514,7 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
             Item::Checkpoint { turn, scope, root, files } => {
                 // The line at the end of a turn that changed files has the way back (`Undo All`, through this very checkpoint): a second
                 // line with another one would say it twice, so this one has no height (the item is still there for the line to use).
-                let yields = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().is_some_and(|log| turn::checkpoint_yields(&log.items, ix, &log.cwd))).unwrap_or(false);
+                let yields = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().is_some_and(|log| turn::checkpoint_yields(&log.items, ix, &super::govern::folder_of(&log.cwd)))).unwrap_or(false);
                 if yields {
                     div().w_full().h(px(0.0)).into_any_element()
                 } else {
@@ -737,7 +737,7 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
                 .copied()
                 .or_else(|| log.and_then(|log| log.told_time(ix)))
                 .map(|at| clock_words(at, crate::sessions::utc_offset(at)));
-            let edits = log.map(|log| turn_edits(&log.items, ix, &log.cwd)).unwrap_or_default();
+            let edits = log.map(|log| turn_edits(&log.items, ix, &super::govern::folder_of(&log.cwd))).unwrap_or_default();
             let finished = log.map_or(0, |log| cursor::finished_children(&log.items, ix));
             // The end of a turn is the agent's that said it: its account is the one a failure of the turn is about.
             let who = log.map(|log| log.author_of(ix).to_string()).unwrap_or_default();

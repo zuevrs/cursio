@@ -593,8 +593,9 @@ impl ChatView {
             return None;
         }
         let plan = plan_words(&log.items, ix, &log.todos);
-        let changed: Vec<&str> = turn_counts(&log.items, ix, &log.cwd).into_iter().map(|(path, _, _)| path).collect();
+        // The folder as a path of the disk goes to every place that compares it with a file's path, `turn_counts` (the agent's own files) too (b760 and b724 met in r175).
         let folder = folder_of(&log.cwd);
+        let changed: Vec<&str> = turn_counts(&log.items, ix, &folder).into_iter().map(|(path, _, _)| path).collect();
         let (accepted, pending): (Vec<String>, Vec<String>) = drift(&plan, &changed, &folder).into_iter().partition(|path| self.govern.accepted.contains(path));
         (!pending.is_empty() || !accepted.is_empty()).then_some(Strays { pending, accepted: accepted.len(), cwd: folder })
     }
