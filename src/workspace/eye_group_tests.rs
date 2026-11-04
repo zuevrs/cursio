@@ -153,7 +153,11 @@ fn a_right_press_on_the_eye_opens_group_by_with_the_two_lines_and_does_not_turn_
     let (_guard, handle, workspace) = open(cx, EyeGroup::Session, false);
     right_press(cx, handle, "side-eye");
     assert!(workspace.read_with(cx, |ws, _| ws.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == "eye-menu")), "the right press opens the menu of the eye");
-    assert_eq!(drawn(cx, handle, "eye-menu"), ["eye-menu", "eye-menu-heading", "eye-menu-needs-you", "eye-menu-session"]);
+    // b755: the menu has the block `Keep in the list` over `Group by` now (`eye_keeps_tests.rs` pins its order and its lines).
+    assert_eq!(
+        drawn(cx, handle, "eye-menu"),
+        ["eye-menu", "eye-menu-each", "eye-menu-heading", "eye-menu-idle", "eye-menu-keep-heading", "eye-menu-needs-you", "eye-menu-session"]
+    );
     assert!(top_of("eye-menu-heading") < top_of("eye-menu-session"), "Group by is the caption over the lines");
     assert!(top_of("eye-menu-session") < top_of("eye-menu-needs-you"), "Session, which is what the list is, is the first line");
     assert!(!workspace.read_with(cx, |ws, _| ws.sidebar.activity), "the right press did not turn the eye");

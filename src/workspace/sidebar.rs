@@ -389,6 +389,42 @@ pub(super) fn eye_menu_lines(now: crate::config::EyeGroup) -> [EyeLine; 2] {
     ]
 }
 
+/// Which of the two filters of the list of what goes on a line of `Keep in the list` is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Keep {
+    /// `activity_idle`: the tab of a program that ended unseen or runs stays in the list (`idle_tabs.rs`).
+    Idle,
+    /// `activity_each_process`: a tab with more than one busy pane has a line for each of them (`each_rows.rs`).
+    Each,
+}
+
+/// One line of the block `Keep in the list` of the menu of the eye: the name scripts know it by, its words, the filter it flips, and whether the filter is on.
+#[derive(Clone, Copy)]
+pub(super) struct KeepLine {
+    pub(super) key: &'static str,
+    pub(super) label: &'static str,
+    pub(super) keep: Keep,
+    pub(super) ticked: bool,
+}
+
+/// The two lines of `Keep in the list` (`build131_tab_list_computers_and_eye`, t2, b755), above `Group by`: the two filters that the list of what goes on had only as
+/// commands and as keys of the file, each ticked where it is on. A press flips the key by the setter its command has; no new key and no new command.
+pub(super) fn keep_lines(idle: bool, each: bool) -> [KeepLine; 2] {
+    [
+        KeepLine { key: "eye-menu-idle", label: "Programs that ended", keep: Keep::Idle, ticked: idle },
+        KeepLine { key: "eye-menu-each", label: "Each busy pane", keep: Keep::Each, ticked: each },
+    ]
+}
+
+/// What the tip of the eye says under its name: how the eye is used (its two parts, which state it is in), and the menu that a right press opens.
+pub(super) fn eye_tip_hint(on: bool) -> &'static str {
+    if on {
+        "Back to all the tabs, a line each. Right-click: what the list keeps and how it is ordered"
+    } else {
+        "List only the tabs with an agent in them, and how each is. Right-click: what the list keeps and how it is ordered"
+    }
+}
+
 /// What the list of the closed tabs says when there is none to bring back.
 const NONE_CLOSED: &str = "No tab was closed lately";
 
@@ -1637,11 +1673,7 @@ impl Workspace {
                     .when(self.sidebar.menu.is_none(), |btn| {
                         btn.tooltip(widgets::tip(
                             if activity { "Every tab" } else { "Only what the agents do" },
-                            Some(if activity {
-                                "Back to all the tabs, a line each"
-                            } else {
-                                "List only the tabs with an agent in them, and how each is"
-                            }),
+                            Some(eye_tip_hint(activity)),
                             None,
                             theme,
                         ))
@@ -1989,12 +2021,30 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Opens the menu of the eye where it was asked for (a right press on it): `Group by` over the two ways the list of what goes on can be put in
-    /// order, the one in force ticked (`eye_group`, `build129` t4). A line writes the key and the menu goes; the line in force writes nothing.
+    /// Opens the menu of the eye where it was asked for (a right press on it): `Keep in the list` over the two filters of the list of what goes on
+    /// (`build131_tab_list_computers_and_eye`, t2), and under them `Group by` over the two ways the list can be put in order, the one in force of
+    /// each ticked (`eye_group`, `build129` t4). A line writes its key and the menu goes; the `Group by` line in force writes nothing.
     pub(super) fn open_eye_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, this, now) = (self.theme, cx.entity().downgrade(), self.config.eye_group);
+        let (idle, each) = (self.config.activity_idle, self.config.activity_each_process);
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(200.0));
+            menu = menu.item(
+                PopupMenuItem::element(move |_, _| probe::named(super::popover_kit::caption("Keep in the list", theme), || "eye-menu-keep-heading".to_string())).disabled(true),
+            );
+            for line in keep_lines(idle, each) {
+                let this = this.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        let look = controls::MenuLook { icon: Some(if line.ticked { assets::CHECK } else { assets::BLANK }), ..Default::default() };
+                        probe::named(controls::menu_line(line.label, look, true, theme), move || line.key.to_string())
+                    })
+                    .on_click(move |_, window, cx| {
+                        this.update(cx, |this, cx| this.eye_menu_keep(line.keep, window, cx)).ok();
+                    }),
+                );
+            }
+            menu = menu.separator();
             menu = menu.item(
                 PopupMenuItem::element(move |_, _| probe::named(super::popover_kit::caption("Group by", theme), || "eye-menu-heading".to_string())).disabled(true),
             );
@@ -2013,6 +2063,18 @@ impl Workspace {
             menu
         });
         self.show_tab_menu("eye-menu", None, at, popup, window, cx);
+    }
+
+    /// A line of `Keep in the list` was picked: the menu goes, and the filter is flipped by the setter that its command has (`toggle_activity_idle`,
+    /// `toggle_each_process`), which asks the shell to write the key.
+    fn eye_menu_keep(&mut self, keep: Keep, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar.menu = None;
+        self.focus_current(window, cx);
+        match keep {
+            Keep::Idle => self.toggle_activity_idle(cx),
+            Keep::Each => self.toggle_each_process(cx),
+        }
+        cx.notify();
     }
 
     /// A line of the menu of the eye was picked: the menu goes, and the key is written unless the line is the one in force already.
