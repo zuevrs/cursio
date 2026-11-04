@@ -240,6 +240,13 @@ pub fn is_stacked(row: &Row) -> bool {
     row.programs >= 2
 }
 
+/// How many cards stand behind the tile of a row that is a pile: one for a tab of two programs, two for three or more. Two are the most that are
+/// drawn, as Rex draws them: a third sliver is no room that a row has above its tile, and the count is on the card that the row opens (`build133`, t1:
+/// the one square that stood behind the tile touched it and read as a smear, and a pile of one card cannot tell two programs from nine).
+pub fn cards_behind(programs: usize) -> usize {
+    programs.saturating_sub(1).min(2)
+}
+
 /// How the pane that speaks for a row stands, as the one mark of its tile: what `mark::Status::of` says, with a limit told from a failure.
 pub fn status_of(row: &Row) -> Option<crate::mark::Status> {
     crate::mark::Status::of_stop(row.look, row.unread, row.limit)
@@ -573,6 +580,17 @@ mod tests {
         assert!(!is_stacked(&with(1)));
         assert!(is_stacked(&with(2)));
         assert!(is_stacked(&with(9)));
+    }
+
+    #[test]
+    fn a_pile_has_one_card_behind_its_tile_for_two_programs_and_two_for_more() {
+        let drawn: Vec<usize> = [0, 1, 2, 3, 4, 9].iter().map(|&programs| cards_behind(programs)).collect();
+        assert_eq!(drawn, [0, 0, 1, 2, 2, 2]);
+        // The same fact as `is_stacked`: a card behind the tile exactly where the mark is a pile.
+        for programs in 0..12 {
+            let row = Row { programs, ..row(1, None, None, Look::Idle, 0) };
+            assert_eq!(is_stacked(&row), cards_behind(programs) > 0, "{programs} programs");
+        }
     }
 
     /// Each machine's name with its groups: the name of the project and the places of its rows.

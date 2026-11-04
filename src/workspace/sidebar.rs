@@ -35,10 +35,21 @@ pub(super) fn head_has_sessions(column: f32, left: f32) -> bool {
 const AGES_EVERY: Duration = Duration::from_secs(60);
 /// The size of the branch that a tab has before its title when another pane began it.
 const KID_GLYPH: f32 = crate::controls::ICON_SMALL;
-/// How much higher the second square stands behind the mark of a tab with more than one program, and how far it is drawn in from the
-/// sides of the mark: its top edge is what shows.
-const STACK_RISE: f32 = 3.0;
-const STACK_INSET: f32 = 2.5;
+/// The cards behind the mark of a tab with more than one program, the nearest first (`model::cards_behind` says how many are drawn): how much higher each
+/// stands than the tile, and how far it is drawn in from the sides of the mark: only its top edge shows, as a band that is narrower than the one before it.
+/// The steps are 3 and 2.5 points more, so that a row of 32 points keeps half a point above the farthest and the bands are told apart from the tile and from
+/// each other (`build133`, t1).
+pub(super) const STACK_RISE: [f32; 2] = [3.0, 5.5];
+pub(super) const STACK_INSET: [f32; 2] = [2.5, 4.5];
+
+/// The ink of a card behind the tile: the colour of a quiet tile taken a step towards the text, the nearer card a longer step than the farther, so that the
+/// pile gets fainter as it goes back. The steps are what a mark must have to be told from the picked row's fill, which is its hardest ground: the one square
+/// that was here took 24 per cent on both themes and read 2.65 to 1 on Cursio Dark and 1.47 to 1 on Cursio Light (measured from the golden pictures, t0).
+pub(super) fn stack_ink(theme: Theme, card: usize) -> gpui_kit::Hsla {
+    let dark = theme.appearance == Appearance::Dark;
+    let step = [if dark { 0.33 } else { 0.50 }, if dark { 0.24 } else { 0.35 }][card];
+    crate::theme::mix(widgets::quiet_tile(theme), gpui_kit::Hsla { a: 1.0, ..theme.text }, step)
+}
 /// How much of the list above and below the visible window is still built as rows: two rows each way, so a wheel step shows
 /// a row at once.
 const SIDE_OVERSCAN: f32 = 72.0;
@@ -58,26 +69,34 @@ pub(super) fn second_line_ink(status: Option<mark::Status>, theme: Theme) -> gpu
     }
 }
 
-/// The mark of a row: the tile of the pane that speaks for its tab, and with more than one program in the tab another rounded square
-/// behind it, which shows over it as the edge of a pile does. Nothing else of the row changes: the pile is drawn in the room the tile has.
-/// The edge is the colour of a quiet tile taken a step towards the text, so that it stands out of the row's own ground, picked or not.
+/// The mark of a row: the tile of the pane that speaks for its tab, and with more than one program in the tab a card or two behind it, which show over it as
+/// the edges of a pile do (`model::cards_behind`). Nothing else of the row changes: the pile is drawn in the room the tile has.
+/// A card is the colour of a quiet tile taken a step towards the text (`stack_ink`) with a hairline of shade round it, so that it stands out of the row's own
+/// ground, picked or not, and the bands are told from each other and from the tile.
 fn side_mark(row: &Row, status: Option<mark::Status>, number: Option<gpui_kit::AnyElement>, lift: f32, theme: Theme) -> gpui_kit::AnyElement {
     // While Cmd is held the number of the key that goes to the tab hangs out of the tile's corner (`tab_numbers`).
     let tile = tab_pulse::tile(tabs::DISC, row.tint, row.face.clone(), status, theme, ("side-mark", row.tab), row.place, row.colour)
         .when_some(number, |tile, number| tile.child(number));
     // While the icon hops (`tab_bounce`) the whole mark is up by `lift` points.
-    if !model::is_stacked(row) {
+    let cards = model::cards_behind(row.programs);
+    if cards == 0 {
         return tile.when(lift > 0.0, |tile| tile.top(px(-lift))).into_any_element();
     }
-    let behind = div()
-        .absolute()
-        .top(px(-STACK_RISE))
-        .left(px(STACK_INSET))
-        .w(px(tabs::DISC - 2.0 * STACK_INSET))
-        .h(px(tabs::DISC))
-        .rounded(px(design::R_SMALL))
-        .bg(crate::theme::mix(widgets::quiet_tile(theme), gpui_kit::Hsla { a: 1.0, ..theme.text }, 0.24));
-    div().relative().flex_none().size(px(tabs::DISC)).when(lift > 0.0, |mark| mark.top(px(-lift))).child(behind).child(tile).into_any_element()
+    let dark = theme.appearance == Appearance::Dark;
+    // The farthest card is painted first.
+    let behind = (0..cards).rev().map(|card| {
+        div()
+            .absolute()
+            .top(px(-STACK_RISE[card]))
+            .left(px(STACK_INSET[card]))
+            .w(px(tabs::DISC - 2.0 * STACK_INSET[card]))
+            .h(px(tabs::DISC))
+            .rounded(px(design::R_SMALL))
+            .bg(stack_ink(theme, card))
+            .border_1()
+            .border_color(gpui_kit::black().opacity(if dark { 0.40 } else { 0.12 }))
+    });
+    div().relative().flex_none().size(px(tabs::DISC)).when(lift > 0.0, |mark| mark.top(px(-lift))).children(behind).child(tile).into_any_element()
 }
 
 /// The menu of a tab, open where it was asked for; or, with no tab, the list of the tabs that were closed lately (a right click on

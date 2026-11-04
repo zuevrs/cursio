@@ -321,14 +321,14 @@ pub fn forget_exact(name: &str) {
     let _ = name;
 }
 
-/// The controls of the tabs (`tab-3`, `tab-disc-3-0`): a tab that is gone must not be
+/// The controls of the tabs (`tab-3`, `tab-disc-3-0`, `tab-more-3`): a tab that is gone must not be
 /// found where it was. Other names that begin with `tab-` are not theirs.
 pub fn forget_tabs() {
     #[cfg(feature = "offscreen")]
     with_seen(|seen| {
         seen.retain(|name, _| {
             let numbered = name.strip_prefix("tab-").is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()));
-            !(numbered || name.starts_with("tab-disc-"))
+            !(numbered || name.starts_with("tab-disc-") || name.starts_with("tab-more-"))
         });
     });
 }
