@@ -42,9 +42,12 @@ pub(super) const BORDER_STRENGTH: (&str, &str) = (
     "How thick that line is: one, two or three points",
     "focus border highlight active pane edge outline line strength thickness width thin normal strong thick",
 );
+/// The last words are Rex's "Animations are disabled by the Reduce Motion option in System Settings": the line is at the new pane at once wherever
+/// the window moves less (`focus_border.rs`, `widgets::moves`), and a person who chose Fade or Glide and sees nothing move is told why. The words
+/// of the search have `reduce motion`.
 pub(super) const BORDER_ANIMATION: (&str, &str) = (
-    "How that line goes from one pane to the next: Fade crosses over, Glide slides, None moves it at once",
-    "focus border highlight active pane edge outline line animate animation motion fade glide slide move none",
+    "How that line goes from one pane to the next: Fade crosses over, Glide slides, None moves it at once, and so does Reduce motion in System Settings",
+    "focus border highlight active pane edge outline line animate animation motion fade glide slide move none reduce motion system settings accessibility",
 );
 
 /// The row of focus that follows the pointer.
