@@ -1,6 +1,6 @@
 //! Vendor specification for Codex.
 
-use super::{FailureCause, McpCliSetup, McpConfigShape, SessionFold, StoppedTurn, VendorAcpQuirks, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
+use super::{FailureCause, McpCliSetup, McpConfigShape, SaidFailure, SessionFold, StoppedTurn, VendorAcpQuirks, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
 use super::settings_sheet::{FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file, word};
 use super::SettingsSheet;
 use crate::codex_hooks;
@@ -374,6 +374,11 @@ impl VendorAcpQuirks for CodexQuirks {
         Some(crate::mcp::ask::OneModeTool { tool: "request_user_input", mode: "Plan" })
     }
 
+    /// The refusal of the provider that Codex's client says as its answer (b823): see `provider_refusal`.
+    fn failure_in_answer(&self, answer: &str) -> Option<SaidFailure> {
+        provider_refusal(answer)
+    }
+
     fn steer_turn_request(&self, session_id: &str, expected_turn_id: &str, text: &str) -> Option<(&'static str, Value)> {
         if session_id.trim().is_empty() || expected_turn_id.trim().is_empty() || text.trim().is_empty() {
             return None;
@@ -445,6 +450,79 @@ impl VendorAcpQuirks for CodexQuirks {
     fn stop_leaves_commands(&self) -> bool {
         true
     }
+}
+
+/// How much of the provider's own sentence is told: a gateway may answer with a page, and a failure of a Thread is a line.
+const MOST_BODY: usize = 300;
+/// The reason that follows a status (`Too Many Requests`, `<unknown status code>`) is a few words of the standard's; a longer one is a sentence of
+/// somebody's.
+const MOST_REASON_WORDS: usize = 6;
+const MOST_REASON_CHARS: usize = 40;
+/// The words of a 403 that says that the account has nothing left to spend, in English and in Chinese (`额度` is the quota and `余额` the balance; the
+/// providers that Codex is pointed at by a person's own `base_url` are of both kinds). A 403 that has none of them is a refusal like any other and is told whole.
+const SPENT_WORDS: [&str; 6] = ["quota", "credit", "balance", "billing", "额度", "余额"];
+
+/// Whether the body of a refusal says that the account has nothing left to spend: one of `SPENT_WORDS`, in any case.
+fn says_spent(body: &str) -> bool {
+    let lowered = body.to_lowercase();
+    SPENT_WORDS.iter().any(|word| lowered.contains(word))
+}
+
+/// Whether `answer`, the whole of what the agent said since its last step, is the refusal of its provider as Codex's client words it (b823): ONE line,
+/// `unexpected status <NNN> <reason>: <body>, url: <address>`, that its adapter sends as an agent message before it ends the turn well (the real run of
+/// 2026-11-04 11:30, the provider's balance spent: a green `Done` under a refusal). The tail that the client may add after the address (`, cf-ray: X`,
+/// `, request id: Y`) is part of the line. What is not the line whole, with words before or after it, a second line, or a status, a reason or an address
+/// that is not what they are, is an answer. The cause is the one that the status means by itself (401 not signed in, 402 plan, 429 rate limit,
+/// 500 to 504 busy) or, for a 403, the one that its body says (`SPENT_WORDS`: the plan); every other status has none, and no cause is guessed from it.
+/// The body is cut at a whole letter at `MOST_BODY` and the rest of the line, with the address, is kept whole. Nothing is added to it: the line is the
+/// agent's words, and no key, token or request number is put in.
+fn provider_refusal(answer: &str) -> Option<SaidFailure> {
+    let line = answer.trim();
+    if line.contains('\n') {
+        return None;
+    }
+    let (status, rest) = line.strip_prefix("unexpected status ")?.split_once(' ')?;
+    if status.len() != 3 || !status.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let status: u16 = status.parse().ok().filter(|status| (100..=599).contains(status))?;
+    let (reason, from_body) = rest.split_once(": ")?;
+    if reason.is_empty() || reason.split_whitespace().count() > MOST_REASON_WORDS || reason.chars().count() > MOST_REASON_CHARS {
+        return None;
+    }
+    // What the client adds after the address, if it does: the last of each, in the order that it says them, with one word for a value.
+    let mut held = from_body;
+    for key in [", request id: ", ", cf-ray: "] {
+        if let Some(at) = held.rfind(key) {
+            let value = &held[at + key.len()..];
+            if !value.is_empty() && !value.contains(char::is_whitespace) {
+                held = &held[..at];
+            }
+        }
+    }
+    const URL: &str = ", url: ";
+    let at = held.rfind(URL)?;
+    let (body, address) = (&held[..at], &held[at + URL.len()..]);
+    let host = address.strip_prefix("https://").or_else(|| address.strip_prefix("http://"))?;
+    if host.is_empty() || address.contains(char::is_whitespace) {
+        return None;
+    }
+    let cause = match status {
+        401 => Some(FailureCause::SignedOut),
+        402 => Some(FailureCause::PlanLimit),
+        403 if says_spent(body) => Some(FailureCause::PlanLimit),
+        429 => Some(FailureCause::RateLimit),
+        500..=504 => Some(FailureCause::ServiceBusy),
+        _ => None,
+    };
+    let shown = crate::graphemes::head(body, MOST_BODY);
+    let said = if shown.len() < body.len() {
+        let front = &line[..line.len() - from_body.len()];
+        format!("{front}{shown}\u{2026}{}", &line[front.len() + body.len()..])
+    } else {
+        line.to_string()
+    };
+    Some(SaidFailure { cause, said })
 }
 
 impl VendorHooks for CodexHooks {
