@@ -1,7 +1,7 @@
 //! The tool `ask_user_question` as the server serves it (build88 h4): listed only where there is someone to ask, the questions read and refused
 //! in words that say what to mend, what the asker gives said as the tool's result, and a call that is taken back reaching the asker.
 
-use super::ask::{Answer, Asker, Opt, Question, Said};
+use super::ask::{Answer, Asker, OneModeTool, Opt, Question, Said};
 use super::*;
 
 /// An asker that is shown the questions it is given and gives what it was told to give.
@@ -69,6 +69,51 @@ fn the_tool_is_listed_where_there_is_someone_to_ask_and_nowhere_else() {
     assert_eq!(names.last().map(String::as_str), Some("ask_user_question"), "{names:?}");
     // The same tools come before it, whoever is asked.
     assert_eq!(names[..names.len() - 1], listed_names(&server_with(None))[..]);
+}
+
+/// An asker of an agent whose card says that it has a question tool of its own in one mode (`own_question_tool`): the rest is `Fixed`.
+#[derive(Debug)]
+struct InOneMode(Arc<Fixed>, OneModeTool);
+
+impl Asker for InOneMode {
+    fn own_question_tool(&self) -> Option<OneModeTool> {
+        Some(self.1)
+    }
+
+    fn ask(&self, questions: &[Question], cancel: &Cancel, hold: Option<Duration>) -> Result<Said, String> {
+        self.0.ask(questions, cancel, hold)
+    }
+}
+
+/// The words that a server lists for the tool, as its asker makes them.
+fn words_listed_for(asker: Arc<dyn Asker>) -> String {
+    let listed = say(&server_with(Some(asker)), json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}));
+    let tools = listed["result"]["tools"].as_array().expect("tools").clone();
+    tools.iter().find(|tool| tool["name"] == "ask_user_question").expect("the tool is listed")["description"].as_str().expect("words").to_string()
+}
+
+#[test]
+fn the_words_follow_what_the_asker_says_of_its_agents_own_question_tool_and_stay_as_they_were_when_it_says_nothing() {
+    // An asker that says nothing of the kind (a Thread of an agent whose card has no such fact, and a test's own): the words of the day before,
+    // which send a model to a question tool of its own first (b817).
+    let plain = words_listed_for(Fixed::giving(Ok(Said::Skipped)));
+    assert_eq!(plain, ask::listed()["description"].as_str().expect("words"));
+    assert!(plain.contains("If you have a question tool of your own") && plain.contains("this tool is only for when you have none"), "{plain}");
+    // One that says a tool and the one mode that has it: both are in the words, and the sentence that sends a model away from this tool is gone.
+    let one = OneModeTool { tool: "ponder", mode: "Nightly" };
+    let words = words_listed_for(Arc::new(InOneMode(Fixed::giving(Ok(Said::Skipped)), one)));
+    assert!(words.contains("ponder is your own question tool in the Nightly mode only: there, use that one."), "{words}");
+    assert!(words.contains("In every other mode you have no question tool of your own, and this is the question tool"), "{words}");
+    assert!(!words.contains("only for when you have none") && !words.contains("AskUserQuestion"), "{words}");
+    // What a card says is put in as it is said: a brace, a quote or a percent sign is a letter, never a hole of the words, and nothing panics.
+    let odd = OneModeTool { tool: "a{}b{0}\"c\"", mode: "50% {x}" };
+    let words = ask::listed_for(Some(&odd))["description"].as_str().expect("words").to_string();
+    assert!(words.contains("a{}b{0}\"c\" is your own question tool in the 50% {x} mode only: there, use that one."), "{words}");
+    // Only the words change: the name, the title, the schema and the notes of the tool are the same whoever is asked.
+    let (mut without, mut with) = (ask::listed_for(None), ask::listed_for(Some(&one)));
+    without.as_object_mut().expect("an object").remove("description");
+    with.as_object_mut().expect("an object").remove("description");
+    assert_eq!(without, with);
 }
 
 #[test]

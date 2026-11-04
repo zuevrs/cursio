@@ -288,8 +288,10 @@ pub struct VendorSpec {
     pub tools_door: ToolsDoor,
     /// Whether the agent has no tool of its own that asks the person a question, or has one in some of its modes only (dsh's ACP profile has none:
     /// a call of one ends in `unknown tool`; Codex has `request_user_input` in its Plan mode and none in its Default mode). Cursio gives such an
-    /// agent its own `ask_user_question` among the tools it offers, and the words of that tool send a model to its own tool first where it has
-    /// one; every other card has a way of its own to ask in every mode and is not given a second.
+    /// agent its own `ask_user_question` among the tools it offers. The words of that tool say whose tool is the one to use: a card with no
+    /// fact about a mode of its own (dsh) sends a model to its own tool first where it has one, and a card that has one in ONE mode says which
+    /// (`VendorAcpQuirks::question_tool_in_one_mode`, Codex), so that in every other mode this tool is the one. Every other card has a way of
+    /// its own to ask in every mode and is not given a second.
     pub lacks_question_tool: bool,
     /// How a person gets the agent, the way to prefer first (`first_hour`): the lines are shown, copied, or typed into a terminal and never run.
     /// The first screen, the Thread's band of an agent that is not installed and the Agents page all read this one list, in this order, and the
@@ -670,6 +672,16 @@ pub trait VendorAcpQuirks: Send + Sync {
     /// The line at the end of the Thread says it for such an agent (`live_line::waits_words`). Empty for an agent that was not seen to do it.
     fn waits_for_person(&self) -> &'static [&'static str] {
         &[]
+    }
+
+    /// The question tool that this agent has of its own in ONE of its modes only, for an agent that Cursio gives its own `ask_user_question`
+    /// (`lacks_question_tool`): the name its model calls the tool by and the mode that has it (`mcp::ask::OneModeTool`). Codex has `request_user_input`
+    /// in its Plan mode and none in its Default mode, and its model, told `use your question tool`, took the words for the tool that is not there
+    /// and wrote its question in a paragraph (three real runs of three, `fix193` t1, b817). The words that the Thread's address lists for Cursio's
+    /// tool say whose tool is which, by this fact. `None` for an agent that has no such fact (dsh has no question tool of its own in any mode, and
+    /// its words stay the ones that were always there) and for every agent that is not given Cursio's tool.
+    fn question_tool_in_one_mode(&self) -> Option<crate::mcp::ask::OneModeTool> {
+        None
     }
 
     /// Whether a Thread says in `initialize` that the client takes subagents (`capabilities.subagents` and `_meta.subagents`). Every agent is

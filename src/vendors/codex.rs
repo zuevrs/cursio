@@ -107,7 +107,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     tools_door: super::ToolsDoor::Http,
     // Codex has a tool that asks the person in its PLAN collaboration mode only (`request_user_input`, which the adapter passes on as a card: C67
     // of 2026-11-03); in its DEFAULT mode the model has none, and its turn ends with no question asked (row 13 of the real checks). So Cursio gives
-    // it its own `ask_user_question`, whose words send a model to its own tool first where it has one (`mcp::ask::listed`). One real turn is the
+    // it its own `ask_user_question`. Its words used to send a model to its own tool first, and a Codex in Default mode, told `use your question tool`,
+    // took them for a tool that is not there and wrote the question in a paragraph (`fix193`, b817): they say now, from `question_tool_in_one_mode`
+    // below, that `request_user_input` is the Plan mode's and that this tool is the one in every other mode (`mcp::ask::listed_for`). One real turn is the
     // proof of this flip (`Use your question tool to ask me one thing with two options`): the commit that made it is the one to revert if that turn fails.
     lacks_question_tool: true,
     install: &[super::first_hour::InstallWay { label: "npm", line: "npm install -g @openai/codex" }],
@@ -363,6 +365,13 @@ impl VendorAcpQuirks for CodexQuirks {
     /// response`, `Waiting for your answer`, `Waiting for user input` and `Waiting for user response`.
     fn waits_for_person(&self) -> &'static [&'static str] {
         &["waiting for your response", "waiting for your answer", "waiting for user input", "waiting for user response"]
+    }
+
+    /// `request_user_input` is in Codex's PLAN collaboration mode only: the adapter passes it on as a card there (C67 of 2026-11-03), and in the
+    /// Default mode the model has none (row 13 of the real checks). The words of Cursio's own question tool say so (`mcp::ask::listed_for`), so that
+    /// a model in the Default mode that is told `use your question tool` uses ours and does not write the question in a paragraph (b817).
+    fn question_tool_in_one_mode(&self) -> Option<crate::mcp::ask::OneModeTool> {
+        Some(crate::mcp::ask::OneModeTool { tool: "request_user_input", mode: "Plan" })
     }
 
     fn steer_turn_request(&self, session_id: &str, expected_turn_id: &str, text: &str) -> Option<(&'static str, Value)> {
