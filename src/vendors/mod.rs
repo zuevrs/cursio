@@ -70,6 +70,9 @@ mod own_files_tests;
 pub(crate) mod tenth;
 #[cfg(test)]
 mod one_card_tests;
+// A mode of omp's own protocol is no power (fix187, t4): the two modes ask for the same and a Manager in either is the same Manager.
+#[cfg(test)]
+mod power_rpc_ui_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};

@@ -743,3 +743,4 @@ mod omp_rpc_ui_choice;
 mod omp_rpc_ui_dialogs;
 mod omp_rpc_ui_unread;
 mod omp_rpc_ui_fallback;
+mod omp_rpc_ui_side;
