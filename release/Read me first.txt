@@ -12,6 +12,8 @@ not open it at once. You do the steps below one time.
    says Cursio was blocked, and click Open Anyway. Confirm with your password
    or Touch ID.
 
+4. Open Cursio again. If macOS asks once more, click Open.
+
 After that Cursio opens like any other app.
 
 Do this only with a copy you got from the page you trust. The page lists a
