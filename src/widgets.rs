@@ -1339,7 +1339,7 @@ pub fn dot(color: gpui_kit::Hsla, size: f32) -> Div {
 }
 
 /// What is shown in a disc of an agent.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Face {
     /// Its two letters.
     Initials(String),
