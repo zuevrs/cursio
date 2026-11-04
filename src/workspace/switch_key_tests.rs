@@ -11,7 +11,7 @@ use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 /// The key, through the keys of the app, in the window of `scene`, as a person with the keyboard in the pane presses it.
 fn press_the_key(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
-    cx.update(|cx| crate::app::bind_keys(cx));
+    cx.update(crate::app::bind_keys);
     with(cx, handle, workspace, |ws, window, cx| ws.focus_current(window, cx));
     cx.run_until_parked();
     cx.simulate_keystrokes(handle, "ctrl-cmd-t");
@@ -69,7 +69,7 @@ fn the_key_does_nothing_in_a_pane_that_is_a_plain_shell(cx: &mut TestAppContext)
 
 #[gpui_kit::test]
 fn the_key_does_nothing_in_a_window_with_no_tab_and_does_not_panic(cx: &mut TestAppContext) {
-    let (_guard, handle, workspace) = window(cx, |window, cx| quiet_workspace(window, cx));
+    let (_guard, handle, workspace) = window(cx, quiet_workspace);
     assert!(cx.update(|cx| workspace.read(cx).tabs.is_empty()), "the window has no tab");
     with(cx, handle, &workspace, |ws, window, cx| ws.switch_form_focused(window, cx));
     cx.update(|cx| assert!(workspace.read(cx).tabs.is_empty() && workspace.read(cx).panes.is_empty()));
