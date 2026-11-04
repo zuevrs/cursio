@@ -481,6 +481,7 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::action("New Terminal", NewTerminal),
             MenuItem::action("Split Right", SplitRight),
             MenuItem::action("Split Down", SplitDown),
+            MenuItem::action("Split Best Fit", SplitBestFit),
             MenuItem::action("Zoom Pane", ZoomPane),
             MenuItem::separator(),
             MenuItem::action("Close Pane", ClosePane),

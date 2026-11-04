@@ -11,6 +11,7 @@ impl Workspace {
             Command::NewTerminal => self.new_terminal_tab(window, cx),
             Command::SplitRight => self.split(Axis::Columns, window, cx),
             Command::SplitDown => self.split(Axis::Rows, window, cx),
+            Command::SplitBestFit => self.split_best_fit(window, cx),
             Command::ClosePane => {
                 if self.front_is_chosen() {
                     // Tabs were chosen and the one in front is among them: the key is for the lot (`tab_select.rs`).
@@ -369,6 +370,10 @@ impl Workspace {
 
     pub(super) fn on_split_down(&mut self, _: &SplitDown, window: &mut Window, cx: &mut Context<Self>) {
         self.run_command(Command::SplitDown, window, cx);
+    }
+
+    pub(super) fn on_split_best_fit(&mut self, _: &SplitBestFit, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::SplitBestFit, window, cx);
     }
 
     pub(super) fn on_next_attention(&mut self, _: &NextAttention, window: &mut Window, cx: &mut Context<Self>) {
