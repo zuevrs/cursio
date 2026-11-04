@@ -10,7 +10,7 @@ use crate::acp::omp_rpc::OmpModelConfig;
 use crate::chat::ModelFact;
 use crate::chat_offer::Talk;
 use crate::chat_ui::{ChatEvent, ChatView};
-use crate::sessions::{self, Past};
+use crate::sessions::{self, Opening, Past};
 use gpui_kit::{App, AppContext as _, Context, Window};
 use std::path::PathBuf;
 
@@ -70,6 +70,17 @@ impl ChatView {
         self.terminal.read(cx).cwd.clone().or_else(|| std::env::current_dir().ok())
     }
 
+    /// The folder the Thread's program SAID it works in (`ChatLog::folder`: the one that a session has to be of for omp to open it here), or none while it has said none.
+    pub(in crate::chat_ui) fn folder_it_said(&self, cx: &App) -> Option<PathBuf> {
+        self.terminal.read(cx).chat().and_then(|log| log.folder())
+    }
+
+    /// Where `past` opens when it is asked for from this Thread: here, or in a new tab where it was made (`Past::opening_from`, the ONE rule of it, which the card of the
+    /// session's agent and the folder the Thread said it works in decide).
+    pub(in crate::chat_ui) fn session_opening(&self, past: &Past, cx: &App) -> Opening {
+        past.opening_from(self.folder_it_said(cx).as_deref())
+    }
+
     /// The window that a command of the agent's own screen has in this Thread, opened over it. `words` go into its search.
     pub(in crate::chat_ui) fn open_sheet(&mut self, sheet: crate::chat_offer::Sheet, words: &str, window: &mut Window, cx: &mut Context<Self>) {
         match sheet {
@@ -117,7 +128,7 @@ impl ChatView {
         let folder = self.thread_folder(cx).unwrap_or_default();
         let home = crate::procinfo::home();
         let now = sessions::wall_now();
-        let empty = resume::props(&[], Scope::Folder, None, now, home.as_deref(), &folder_name(&folder));
+        let empty = resume::props(&[], Scope::Folder, None, now, home.as_deref(), &sessions::folder_name(&folder), self.folder_it_said(cx).as_deref());
         let (theme, mono) = (self.theme, self.mono.clone());
         let words = words.to_string();
         let sheet = cx.new(|cx| PickerSheet::new(theme, mono, RESUME, empty, Load::Reading, Scope::Folder, &words, window, cx));
@@ -236,7 +247,16 @@ impl ChatView {
             Ok(found) => {
                 let folder = self.thread_folder(cx).unwrap_or_default();
                 let current = self.terminal.read(cx).session().map(str::to_string);
-                let props = resume::props(&found, scope, current.as_deref(), sessions::wall_now(), crate::procinfo::home().as_deref(), &folder_name(&folder));
+                let thread = self.folder_it_said(cx);
+                let props = resume::props(
+                    &found,
+                    scope,
+                    current.as_deref(),
+                    sessions::wall_now(),
+                    crate::procinfo::home().as_deref(),
+                    &sessions::folder_name(&folder),
+                    thread.as_deref(),
+                );
                 if let Some(open) = &mut self.picker_sheet {
                     open.pasts = found;
                 }
@@ -283,7 +303,8 @@ impl ChatView {
         }
     }
 
-    /// A row was picked: the main button goes back to it in this Thread, the other one in a new tab.
+    /// A row was picked: the main button goes back to it in this Thread (a session of another folder is not this Thread's to open, so the main button opens it in a new tab,
+    /// where it was made: `resume_here`), the other one in a new tab.
     fn picker_pick(&mut self, id: String, how: Do, window: &mut Window, cx: &mut Context<Self>) {
         let name = self.picker_sheet.as_ref().map(|open| open.sheet.read(cx).name());
         match name {
@@ -321,10 +342,15 @@ impl ChatView {
 
     /// Goes back to `past` in this Thread: the program opens it (`chat::Input::OpenSession`), and the Thread is the session's when it is open; when it
     /// cannot be, the Thread stays as it is and says why. A Thread that is in that session says so, and one that is at work is not asked: it is stopped
-    /// first, as the program would say.
+    /// first, as the program would say. A session that this Thread cannot go to (another folder: `session_opening`) is not asked of the program at all, for the program
+    /// would refuse it: it opens in a new tab where it was made, as the other button does, and this Thread stays exactly as it is, at work or not (`fix198`).
     fn resume_here(&mut self, past: &Past, cx: &mut Context<Self>) {
         if self.terminal.read(cx).session().is_some_and(|session| session == past.id) {
             self.quiet("This Thread is already in that session.", cx);
+            return;
+        }
+        if self.session_opening(past, cx) == Opening::NewTab {
+            cx.emit(ChatEvent::ResumeOmp(Box::new(past.clone())));
             return;
         }
         if self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || log.asked().is_some()) {
@@ -337,9 +363,4 @@ impl ChatView {
             self.quiet("Opening the session\u{2026}", cx);
         }
     }
-}
-
-/// The name of a folder as the placeholder says it: its last part.
-fn folder_name(folder: &std::path::Path) -> String {
-    folder.file_name().map_or_else(|| folder.display().to_string(), |name| name.to_string_lossy().into_owned())
 }

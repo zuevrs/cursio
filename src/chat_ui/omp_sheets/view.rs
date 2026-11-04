@@ -13,6 +13,7 @@ use crate::design::{self, Surface as _, Tone};
 use crate::field::{Field, FieldEvent};
 use crate::probe::{forget_named, named};
 use crate::scale::{self, px};
+use crate::sessions::Opening;
 use crate::theme::Theme;
 use crate::widgets;
 use crate::workspace::glyph;
@@ -394,7 +395,7 @@ impl PickerSheet {
             Load::Ready => "ready".to_string(),
         };
         let glance = self.glance().map_or("none".to_string(), |glance| glance.title.clone());
-        let buttons: Vec<String> = self.props.actions.iter().map(|action| action.label.clone()).collect();
+        let buttons: Vec<String> = self.foot_actions().iter().map(|action| action.label.clone()).collect();
         let note = if self.props.note.is_empty() { String::new() } else { format!(" | note \"{}\"", self.props.note) };
         format!(
             "picker {}: {} | {} | scope {} | search \"{}\" | {} {} | lit {} | glance {} | buttons [{}]{note} | rows [{}]",
@@ -962,7 +963,8 @@ impl PickerSheet {
             )
         });
         let hints = div().flex_1().min_w_0().flex().justify_end().text_size(px(11.5)).text_color(theme.text_faint).when(wide, |hints| hints.child(SharedString::from(self.hints())));
-        let buttons = self.props.actions.iter().filter(|action| action.what != Do::Scope).map(|action| self.button(action, cx));
+        let actions = self.foot_actions();
+        let buttons = actions.iter().filter(|action| action.what != Do::Scope).map(|action| self.button(action, cx));
         div()
             .flex_none()
             .flex()
@@ -977,11 +979,28 @@ impl PickerSheet {
             .child(div().flex().items_center().gap(px(controls::SM)).children(buttons))
     }
 
+    /// The buttons of the foot for the row that is lit (`fix198`): a row that opens only in a new tab (`Item::opens`, a session of another folder) has the main button
+    /// say so, in the words of the other button, and has no other button, since two buttons would do the one thing; Command-Return still does it. Every other row has the
+    /// foot as the list made it.
+    fn foot_actions(&self) -> Vec<Action> {
+        let tab_only = self.lit.and_then(|at| self.props.items.get(at)).is_some_and(|item| item.opens == Opening::NewTab);
+        let Some(other) = self.props.action(Do::PickOther).filter(|_| tab_only) else {
+            return self.props.actions.clone();
+        };
+        let words = other.label.clone();
+        self.props
+            .actions
+            .iter()
+            .filter(|action| action.what != Do::PickOther)
+            .map(|action| if action.what == Do::Pick { Action { label: words.clone(), ..action.clone() } } else { action.clone() })
+            .collect()
+    }
+
     /// The keys that work, for the middle of the foot.
     fn hints(&self) -> String {
         // A table that only tells has no row to move to.
         let mut parts = if self.props.layout == Layout::Info { Vec::new() } else { vec!["Up Down move".to_string()] };
-        for action in &self.props.actions {
+        for action in &self.foot_actions() {
             if !action.key.is_empty() {
                 parts.push(format!("{} {}", action.key, action.label.to_lowercase()));
             }

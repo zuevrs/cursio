@@ -6,7 +6,7 @@
 use super::picker::{Action, Badge, Do, Glance, Group, Item, Layout, Mood, Props, Size};
 use crate::assets;
 use crate::elapsed;
-use crate::sessions::{self, Past, Product, Reach};
+use crate::sessions::{self, Opening, Past, Product, Reach};
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -79,11 +79,14 @@ pub(super) fn folder_words(folder: &Path, home: Option<&Path>) -> String {
     folder.display().to_string()
 }
 
-/// One row of the list. `current` is the id of the session that this Thread is in now.
-fn row(past: &Past, scope: Scope, current: Option<&str>, now: SystemTime, offset: i64, home: Option<&Path>) -> Item {
+/// One row of the list. `current` is the id of the session that this Thread is in now; `thread` is the folder that the Thread's program said it works in, which with
+/// the card of the session's agent says where the main button opens the row (`Past::opening_from`). A row that opens in a new tab says why BEFORE the press: in the list of
+/// this folder, where no row says its folder, it carries the last name of its own, as the list of all projects carries the whole folder of every row.
+fn row(past: &Past, scope: Scope, current: Option<&str>, now: SystemTime, offset: i64, home: Option<&Path>, thread: Option<&Path>) -> Item {
     let size = past.file.as_ref().and_then(|file| std::fs::metadata(file).ok()).map(|meta| meta.len());
     let is_current = current == Some(past.id.as_str());
     let folder = folder_words(&past.cwd, home);
+    let opens = past.opening_from(thread);
     let mut badges = Vec::new();
     if is_current {
         badges.push(Badge::new("current", Mood::Good, "This Thread is in this session"));
@@ -91,7 +94,11 @@ fn row(past: &Past, scope: Scope, current: Option<&str>, now: SystemTime, offset
     Item {
         id: id_of(past),
         label: past.title.clone(),
-        detail: if scope == Scope::All { folder.clone() } else { String::new() },
+        detail: match (scope, opens) {
+            (Scope::All, _) => folder.clone(),
+            (Scope::Folder, Opening::NewTab) => sessions::folder_name(&past.cwd),
+            (Scope::Folder, Opening::Here) => String::new(),
+        },
         facts: vec![
             elapsed::span(now.duration_since(past.at).map_or(0, |gone| gone.as_secs())),
             size.map(|bytes| crate::chat_tools::size_words(bytes as usize)).unwrap_or_default(),
@@ -101,18 +108,36 @@ fn row(past: &Past, scope: Scope, current: Option<&str>, now: SystemTime, offset
         tip: format!("{} \u{b7} {folder}", elapsed::ago_at(now, past.at)),
         current: is_current,
         also: format!("{folder} {}", past.id),
+        opens,
         ..Item::default()
     }
 }
 
 /// The picker of the sessions: `sessions` is the newest first, as `sessions::earlier` lists them. A session is never listed twice (omp
 /// writes one file for a session, but a folder that is a link to another is read twice), the first of its id is the one.
-pub(super) fn props(sessions: &[Past], scope: Scope, current: Option<&str>, now: SystemTime, home: Option<&Path>, folder: &str) -> Props {
-    props_with(sessions, scope, current, now, sessions::utc_offset(now), home, folder)
+pub(super) fn props(sessions: &[Past], scope: Scope, current: Option<&str>, now: SystemTime, home: Option<&Path>, folder: &str, thread: Option<&Path>) -> Props {
+    props_in(sessions, scope, current, now, sessions::utc_offset(now), home, folder, thread)
 }
 
-/// `props` on a clock that is `offset` seconds east of UTC (a test says which, so that its days do not depend on where it runs).
+/// `props` for a Thread that has said no folder, on a clock that is `offset` seconds east of UTC (a test says which, so that its days do not depend on where it runs).
+#[cfg(test)]
 pub(super) fn props_with(sessions: &[Past], scope: Scope, current: Option<&str>, now: SystemTime, offset: i64, home: Option<&Path>, folder: &str) -> Props {
+    props_in(sessions, scope, current, now, offset, home, folder, None)
+}
+
+/// `props` on a clock that is `offset` seconds east of UTC. `thread` is the folder the Thread's program said it works in, or none: it says, with each session's card, which
+/// rows open in a new tab (`Item::opens`).
+#[allow(clippy::too_many_arguments)] // what the rows are made against: the list, the scope, this Thread's session and folder, the clock, the home folder and the name of the folder
+pub(super) fn props_in(
+    sessions: &[Past],
+    scope: Scope,
+    current: Option<&str>,
+    now: SystemTime,
+    offset: i64,
+    home: Option<&Path>,
+    folder: &str,
+    thread: Option<&Path>,
+) -> Props {
     let mut seen: Vec<&str> = Vec::new();
     let items: Vec<Item> = sessions
         .iter()
@@ -122,7 +147,7 @@ pub(super) fn props_with(sessions: &[Past], scope: Scope, current: Option<&str>,
             fresh
         })
         .take(MOST_SESSIONS)
-        .map(|past| row(past, scope, current, now, offset, home))
+        .map(|past| row(past, scope, current, now, offset, home, thread))
         .collect();
     let placeholder = match scope {
         Scope::Folder => format!("Search sessions in {folder}\u{2026}"),
@@ -157,7 +182,8 @@ pub(super) fn id_of(past: &Past) -> String {
 }
 
 /// The buttons of the foot: the scope, Close, New tab and Resume, the main one, last. Resume goes back to the session in this Thread (Return);
-/// New tab (Command-Return) opens it as the Sessions panel does for a row of it, and leaves this Thread as it is.
+/// New tab (Command-Return) opens it as the Sessions panel does for a row of it, and leaves this Thread as it is. On a row that this Thread cannot go to (a session of
+/// another folder, `Item::opens`) the sheet draws Return as New tab and no second button (`PickerSheet::foot_actions`): Resume would be a button that cannot do what it says.
 pub(super) fn actions(scope: Scope) -> Vec<Action> {
     let _ = scope;
     vec![
@@ -361,6 +387,22 @@ mod tests {
         assert_eq!(p.placeholder, "Search all sessions\u{2026}");
         let found = super::super::picker::shown(&p, "other");
         assert_eq!(found.items().collect::<Vec<_>>(), [1], "the folder is a word of the search");
+    }
+
+    #[test]
+    fn a_row_of_another_folder_says_that_it_opens_in_a_new_tab_and_in_the_threads_own_list_says_its_folders_last_name() {
+        let sessions = [past("a", "Fix the build", ago(3600), "/w/cursio"), past("b", "Old idea", ago(7200), "/w/other")];
+        let thread = Some(Path::new("/w/cursio"));
+        let home = Some(Path::new("/w"));
+        // The list of the Thread's folder is read from the folder of its pane, which is the Thread's own as a rule; where it is not, the row of the other folder says where it is.
+        let own = props_in(&sessions, Scope::Folder, None, noon(), 0, home, "cursio", thread);
+        assert_eq!(own.items.iter().map(|item| (item.opens, item.detail.as_str())).collect::<Vec<_>>(), [(Opening::Here, ""), (Opening::NewTab, "other")]);
+        // All projects says the folder in words on every row, as it did; only what the main button does differs.
+        let all = props_in(&sessions, Scope::All, None, noon(), 0, home, "cursio", thread);
+        assert_eq!(all.items.iter().map(|item| (item.opens, item.detail.as_str())).collect::<Vec<_>>(), [(Opening::Here, "~/cursio"), (Opening::NewTab, "~/other")]);
+        // A Thread that has said no folder cannot be shown to be elsewhere than a session: every row is as it was.
+        let none = props_in(&sessions, Scope::Folder, None, noon(), 0, home, "cursio", None);
+        assert!(none.items.iter().all(|item| item.opens == Opening::Here && item.detail.is_empty()));
     }
 
     #[test]

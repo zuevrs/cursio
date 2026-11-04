@@ -316,9 +316,12 @@ fn the_window_that_the_menu_row_opens_has_the_keyboard_so_the_words_and_escape_a
 }
 
 #[gpui_kit::test]
-fn a_session_of_another_folder_that_the_program_refuses_here_has_a_new_tab_button_for_that_very_session(cx: &mut TestAppContext) {
-    // `fix172` t2b: omp cannot open a session of another folder in a running Thread and says so in a note (`omp_rpc::SESSION_OF_ANOTHER_FOLDER`). The window
-    // kept which session the person asked for, so the `New tab` of that note opens that one, where it was made.
+fn a_session_of_another_folder_picked_with_return_opens_in_a_new_tab_and_the_program_is_asked_nothing(cx: &mut TestAppContext) {
+    // `fix198` t1, mended to the NEW fact over the line (rule 8). This test was `a_session_of_another_folder_that_the_program_refuses_here_has_a_new_tab_button_for_that_very_session`
+    // (`fix172` t2b): Return on a row of another folder asked the program, omp refused (`omp_rpc::SESSION_OF_ANOTHER_FOLDER`) and the Thread said so in a red note whose `New tab`
+    // button opened the session. The window knows before it asks that omp cannot do that (`Past::opening_from`), so Return on such a row IS the new tab: ONE `ResumeOmp` for that very
+    // session, nothing told to the program, no `Opening the session` line, no red note, and the Thread is left as it was. The note's button and words are still pinned in
+    // `refused_open_note.rs` (for a refusal that comes all the same) and omp's refusal in `acp/tests/omp_resume_missing.rs`.
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = omp_thread(cx);
     let (resumed, _listening) = watch_resumes(&view, cx);
@@ -332,17 +335,19 @@ fn a_session_of_another_folder_that_the_program_refuses_here_has_a_new_tab_butto
     forget_told();
     press(cx, handle, "enter");
     cx.run_until_parked();
-    assert_eq!(asked_to_open(), ["2026-10-27T08-00-00-000Z_dddd4444.jsonl"], "the program is asked for it by its file");
-    let refusal = "Could not open that session: omp cannot open a session of another folder in this Thread; New tab opens it where it was made";
-    super::message_time::tell(cx, handle, &terminal, &view, vec![Event::Note { text: refusal.into(), bad: true }]);
-    cx.update_window(handle, |_, window, cx| {
-        for _ in 0..4 {
-            view.update(cx, |_, cx| cx.notify());
-            window.render_frame(cx);
-        }
+    assert_eq!(*resumed.borrow(), ["dddd4444"], "that very session is opened in ONE new tab, whole, by its id");
+    assert!(said_so().is_empty(), "the program is told nothing, so it has nothing to refuse: {:?}", said_so());
+    cx.update_window(handle, |_, _, cx| {
+        assert!(view.read(cx).picker_sheet_report(cx).is_none(), "the window is put away");
+        assert!(
+            quiet_notes(&terminal, cx).iter().all(|note| !note.contains("Opening the session")),
+            "no line says that the Thread is on its way to it: {:?}",
+            quiet_notes(&terminal, cx)
+        );
+        let red = terminal.read(cx).chat().expect("a conversation").items.iter().filter(|item| matches!(item, Item::Note { bad: true, .. })).count();
+        assert_eq!(red, 0, "and no red note stands in the Thread");
     })
     .unwrap();
-    cx.update_window(handle, |_, window, cx| click_on(window, cx, "chat-note-refused-tab")).unwrap();
-    cx.run_until_parked();
-    assert_eq!(*resumed.borrow(), ["dddd4444"], "that very session is opened in a new tab");
 }
+
+mod other_folder;
