@@ -1,0 +1,107 @@
+//! The project's chip of the bar is drawn where there is a project to name (`build130_tab_list_one_list`, group 7, his A556 «projects хз зачем в шапке»): a pane
+//! in no project used to make it the word `Projects`, which names nothing and sat in every window's head. Now the chip is there for a pane that is in a
+//! project, with its name and its branch, and a pane that is in none has no chip. The doors to the projects stay: the search (⌘O) and `Go to project`
+//! of the palette, the View menu's `Go to a Project…`, and a line `Projects` of the bar's one menu, which every button that is not drawn has.
+//! The windows are GPUI's test platform and nothing is saved anywhere.
+
+use super::door_tests::{quiet_workspace, tab_of};
+use super::popover_kit::spots;
+use super::*;
+use crate::config::TabsLayout;
+use gpui_kit::{AnyWindowHandle, TestAppContext};
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+
+/// A window 1000 points wide with two tabs, the tabs in the list or in the strip as `layout` says. The panes are in no project.
+fn open(cx: &mut TestAppContext, layout: TabsLayout) -> Scene {
+    let guard = crate::probe::lock_window();
+    let options = gpui_kit::WindowOptions {
+        window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
+            gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)),
+            gpui_kit::size(gpui_kit::px(1000.0), gpui_kit::px(700.0)),
+        ))),
+        ..Default::default()
+    };
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| {
+                let mut ws = quiet_workspace(window, cx);
+                ws.config.tabs = layout;
+                for n in 0..2 {
+                    tab_of(&mut ws, &[100 + n], &format!("tab {n}"), window, cx);
+                }
+                ws.active = 0;
+                ws
+            })
+        })
+        .expect("a window")
+    });
+    settle(cx);
+    (guard, handle, view)
+}
+
+/// Time passes for what eases in, and what was asked away from the window comes back.
+fn settle(cx: &mut TestAppContext) {
+    let time = Duration::from_millis(600);
+    cx.executor().advance_clock(time);
+    crate::widgets::advance_clock(time);
+    cx.run_until_parked();
+}
+
+/// The boxes of the bar with the pane in front in this project, or in none. The window reads the folder of each pane in the background and the
+/// folder of a stand-in pane is no project, so whenever the executor has run the pane is put back out of it: the project is given AFTER
+/// the executor has run, and the frames are drawn with nothing run between (the way `project_colour_tests::in_its_project` does).
+fn boxes_in(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, root: Option<&str>) -> BTreeMap<String, [f32; 4]> {
+    settle(cx);
+    put_in_project(cx, workspace, root);
+    spots(cx, handle, "")
+}
+
+/// The pane in front is in this project, on the branch `main`, or in none.
+fn put_in_project(cx: &mut TestAppContext, workspace: &Entity<Workspace>, root: Option<&str>) {
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            let front = ws.tabs[ws.active].focused;
+            ws.panes.get_mut(&front).expect("the pane in front").project = root.map(|root| projects::Found::new(PathBuf::from(root), Some("main".to_string())));
+            cx.notify();
+        })
+    });
+}
+
+/// Whether the bar's one menu has a line for the button of this name: a button that is not drawn has its line there.
+fn menu_has_a_line_for(cx: &mut TestAppContext, workspace: &Entity<Workspace>, button: &str) -> bool {
+    cx.update(|cx| workspace.read(cx).bar_away.borrow().iter().any(|id| *id == button))
+}
+
+/// What the bar does with the chip as the pane in front goes into a project and out of it again, with the tabs in `layout`.
+fn the_chip_follows_the_project(cx: &mut TestAppContext, layout: TabsLayout) {
+    let (_guard, handle, workspace) = open(cx, layout);
+    let none = boxes_in(cx, handle, &workspace, None);
+    assert!(!none.contains_key("projects-chip"), "{layout:?}: a pane in no project has no chip: {:?}", none.keys().collect::<Vec<_>>());
+    assert!(none.contains_key("palette"), "{layout:?}: the rest of the bar is drawn: {:?}", none.keys().collect::<Vec<_>>());
+    assert!(menu_has_a_line_for(cx, &workspace, "projects-chip"), "{layout:?}: the way to the projects stays, as a line of the one menu");
+    let named = boxes_in(cx, handle, &workspace, Some("/work/alpha"));
+    assert!(named.contains_key("projects-chip"), "{layout:?}: a pane in a project has the chip: {:?}", named.keys().collect::<Vec<_>>());
+    assert!(!menu_has_a_line_for(cx, &workspace, "projects-chip"), "{layout:?}: and the chip is no line of the menu");
+    assert!(!boxes_in(cx, handle, &workspace, None).contains_key("projects-chip"), "{layout:?}: the chip goes when the pane leaves the project");
+}
+
+#[gpui_kit::test]
+fn a_pane_in_no_project_has_no_chip_and_a_pane_in_one_has_it_with_the_tabs_in_the_list(cx: &mut TestAppContext) {
+    the_chip_follows_the_project(cx, TabsLayout::Vertical);
+}
+
+#[gpui_kit::test]
+fn a_pane_in_no_project_has_no_chip_and_a_pane_in_one_has_it_with_the_tabs_in_the_strip(cx: &mut TestAppContext) {
+    the_chip_follows_the_project(cx, TabsLayout::Horizontal);
+}
+
+#[gpui_kit::test]
+fn the_search_and_the_palette_still_go_to_a_project_from_a_pane_that_is_in_none(cx: &mut TestAppContext) {
+    let (_guard, _handle, workspace) = open(cx, TabsLayout::Vertical);
+    let offered = cx.update(|cx| workspace.read(cx).palette_entries(cx).iter().any(|entry| entry.choice == Choice::Command(Command::Projects)));
+    assert!(offered, "`Go to project` is in the palette with no chip in the bar");
+}

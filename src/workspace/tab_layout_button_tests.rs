@@ -257,10 +257,21 @@ fn the_bar_keeps_the_project_from_522_points_with_the_strip_and_not_under(cx: &m
     // The strip has 32 points less for the button, so the right side keeps the project's chip from 522 (it kept it from 490 without the
     // button): `bar_narrow_tests` writes the arithmetic out and this is the bar that lays it. The two buttons to split that stood before the
     // search from `t1` (it was 578 then) are out of the bar (`fix99_bar_split_buttons_out`), and the 56 points are the strip's again.
-    let (_guard, handle, _workspace) = open(cx, 700.0, TabsLayout::Horizontal, 3);
+    let (_guard, handle, workspace) = open(cx, 700.0, TabsLayout::Horizontal, 3);
     for (width, project) in [(700.0, true), (560.0, true), (523.0, true), (522.0, true), (521.0, false), (520.0, false), (490.0, false), (480.0, false), (479.0, false)] {
         resize_to(cx, handle, width);
-        let all = boxes(cx, handle);
+        // The one list (build130_tab_list_one_list): the bar draws the chip only for a pane that is in a project (the room it keeps is this test's
+        // subject). The window puts a stand-in pane back out of its project whenever the executor runs, so the project is given AFTER `settle`
+        // and the frames are drawn with nothing run between.
+        settle(cx);
+        cx.update(|cx| {
+            workspace.update(cx, |ws, cx| {
+                let front = ws.tabs[ws.active].focused;
+                ws.panes.get_mut(&front).expect("the pane in front").project = Some(projects::Found::new(PathBuf::from("/work/alpha"), Some("main".to_string())));
+                cx.notify();
+            })
+        });
+        let all = spots(cx, handle, "");
         assert_eq!(all.contains_key("projects-chip"), project, "{width}: {:?}", all.keys().collect::<Vec<_>>());
         // The rest of the right side is there at every one of these widths (a new task, the files' button).
         assert!(all.contains_key("bar-new-task") && all.contains_key("files"), "{width}");
