@@ -4,7 +4,8 @@
 //! none: its model called a tool that was not there, was told `unknown tool` and went on without the answer). It is listed by the door that the
 //! Thread opens for such an agent (`mcp_http`), the one way in that leads back to the Thread. `cursio mcp` runs on its own, away from the
 //! Thread, and has no one to ask, so it never lists this tool. The question reaches the person as the card that the questions of other agents
-//! are, and the call waits for the person for as long as the turn runs.
+//! are, and the call waits for the person for as long as the turn runs. An agent may have a question tool of its own in one mode and none in
+//! another (Codex's `request_user_input` is its Plan mode's), so the words that a model reads for the tool say to use its own first (`listed`).
 //!
 //! A client gives up a call that waits too long (dsh does at 60 s: its call is cut and its model is told an error), so the door gives a call a
 //! HOLD (`mcp_http::HOLD`). A question that is still unanswered when the hold ends is not given up: the call ends with a RESULT that asks the agent
@@ -90,11 +91,12 @@ pub fn listed() -> Value {
     json!({
         "name": NAME,
         "title": "Ask the person",
-        "description": "Ask the person you are working with one or more questions and wait for their answers. Use it when a decision or a fact is \
-            theirs to give and you cannot find it out yourself: which of several ways to take, what they prefer, what a name or a value should be. \
-            Give each question a short id, the question as a full sentence, and 2 to 4 answers to choose from, each with a short label and a line \
-            on what it means. The person may also write an answer of their own. The call returns after they have answered; do not call it for what \
-            you can read in the project.",
+        "description": "Ask the person you are working with one or more questions and wait for their answers. If you have a question tool of your \
+            own that asks the person (for example AskUserQuestion or request_user_input), use that one: this tool is only for when you have none. \
+            Use it when a decision or a fact is theirs to give and you cannot find it out yourself: which of several ways to take, what they \
+            prefer, what a name or a value should be. Give each question a short id, the question as a full sentence, and 2 to 4 answers to \
+            choose from, each with a short label and a line on what it means. The person may also write an answer of their own. The call returns \
+            after they have answered; do not call it for what you can read in the project.",
         "inputSchema": {
             "type": "object",
             "properties": {
