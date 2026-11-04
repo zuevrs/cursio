@@ -7,12 +7,20 @@
 //! Since `fix198` a person is not left to press it where the window can do it itself: the sheet sends a session of another folder to a new tab before it asks the
 //! program anything (`Past::opening_from`), and the refusal that still comes for the last ask (a session known by its id only, a folder that the Thread's words did not
 //! show to be another) opens the tab BY ITSELF, once for each ask (`open_refused_by_itself`), and is replaced by one quiet line that says where the session went.
+//!
+//! Since `fix200` (t2) the act is ONE line in the end. The window says `Opening the session` while it waits for the agent (`ON_ITS_WAY`); when the agent's
+//! refusal comes, that line and the refusal are taken back together and the line that says where the session went stands in their place (the same way a rolled-back
+//! turn is taken, `ChatLog::spent`); and when a session could not be opened at all, the line that said it was on its way goes and the red failure keeps its own words.
 
 use super::*;
 use crate::sessions::Past;
 
 /// The word of the button, the same as the window of the sessions has for it.
 const NEW_TAB: &str = "New tab";
+
+/// What the window says while it waits for the agent to open a session in this Thread (`omp_sheets::host`, `resume_here`). It is a line for the wait, so it does not stay
+/// beside what came of it: `open_refused_by_itself` takes it back when the open failed or was taken over by a new tab (`fix200` t2, his b836).
+pub(in crate::chat_ui) const ON_ITS_WAY: &str = "Opening the session\u{2026}";
 
 /// How many letters of a session's title and of its folder's name the line that says where a tab was opened keeps: the title is the person's first words in the
 /// session and may be a paragraph, a folder's last name is short as a rule.
@@ -64,18 +72,37 @@ impl ChatView {
     /// stands in the place of the red note, which no person is left to answer with a press. Once for each ask. These stay what they were, the red note and its button: a second
     /// refusal of the same ask, one that comes after the person said or did something else (a row that is no note stands between the ask and the refusal), one for an ask that
     /// was never made (no session is remembered), one that does not say that a new tab opens it, and one where no tab can open (`a_tab_can_open`).
+    ///
+    /// ONE line for one act (`fix200` t2, his b836): where the log ends in the two rows of the act, the line that said the session was on its way and the failure, both go and
+    /// one row takes their place, the line that says where the session went (when the tab was opened) or the failure with its own words (when nothing opened). This is for
+    /// every failure to open a session that comes straight after the ask, the ones that name no new tab too: `Opening the session` is a line for the wait and no one stays
+    /// under a failure of it. Where the log ends in anything else, the old way stays: the failure is replaced in its place, or left.
     pub(in crate::chat_ui) fn open_refused_by_itself(&mut self, cx: &mut Context<Self>) {
         let Some(ask) = self.refused_open.as_ref().filter(|ask| !ask.taken) else { return };
         let (rows, past) = (ask.rows, ask.past.clone());
-        let Some(at) = self.terminal.read(cx).chat().and_then(|log| refusal_after(log, rows)) else { return };
-        if !self.a_tab_can_open(&past) {
+        let Some(failed) = self.terminal.read(cx).chat().and_then(|log| failure_after(log, rows)) else { return };
+        let takes_it = crate::chat::is_new_tab_note(&failed.words) && self.a_tab_can_open(&past);
+        if !takes_it {
+            if failed.ends_the_act {
+                self.terminal.update(cx, |terminal, cx| {
+                    terminal.chat_spent(crate::chat::ChatLog::TRUNCATE_TAG + rows, cx);
+                    terminal.note(&failed.words, cx);
+                });
+            }
             return;
         }
         if let Some(ask) = self.refused_open.as_mut() {
             ask.taken = true;
         }
         let words = opened_words(&past);
-        self.terminal.update(cx, |terminal, cx| terminal.replace_red_note(at, &words, cx));
+        self.terminal.update(cx, |terminal, cx| {
+            if failed.ends_the_act {
+                terminal.chat_spent(crate::chat::ChatLog::TRUNCATE_TAG + rows, cx);
+                terminal.note_plainly(&words, cx);
+            } else {
+                terminal.replace_red_note(failed.at, &words, cx);
+            }
+        });
         cx.emit(ChatEvent::ResumeOmp(Box::new(past)));
     }
 
@@ -87,13 +114,27 @@ impl ChatView {
     }
 }
 
-/// The place of the refusal that answers the ask made when the log had `rows` rows: the first red note of the new-tab kind after them, when nothing but notes stands before it
-/// (the line that says the session is on its way is one). A row that is no note between the two is what the person did or the agent said after the ask, and the refusal
-/// is then for an ask that is no longer the last.
-fn refusal_after(log: &crate::chat::ChatLog, rows: usize) -> Option<usize> {
+/// The failure to open a session that answers the ask made when the log had `rows` rows, and how it stands (`failure_after`).
+struct Failed {
+    /// The place of the red note.
+    at: usize,
+    words: String,
+    /// The log ends in exactly two rows after the ask: the line that said the session was on its way (`ON_ITS_WAY`), and this note. They are the two rows of one act, and
+    /// one row takes their place.
+    ends_the_act: bool,
+}
+
+/// The place of the failure that answers the ask made when the log had `rows` rows: the first red note of a session that could not be opened after them, when nothing but notes
+/// stands before it (the line that says the session is on its way is one). A row that is no note between the two is what the person did or the agent said after the ask, and
+/// the failure is then for an ask that is no longer the last.
+fn failure_after(log: &crate::chat::ChatLog, rows: usize) -> Option<Failed> {
     for (at, item) in log.items.iter().enumerate().skip(rows) {
         match item {
-            crate::chat::Item::Note { text, bad: true } if crate::chat::is_new_tab_note(text) => return Some(at),
+            crate::chat::Item::Note { text, bad: true } if crate::chat::is_open_failure(text) => {
+                let on_its_way = matches!(&log.items[rows], crate::chat::Item::Note { text, bad: false } if text == ON_ITS_WAY);
+                let ends_the_act = on_its_way && at == rows + 1 && log.items.len() == at + 1;
+                return Some(Failed { at, words: text.clone(), ends_the_act });
+            }
             crate::chat::Item::Note { .. } => {}
             _ => return None,
         }
