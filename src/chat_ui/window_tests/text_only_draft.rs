@@ -28,7 +28,7 @@ fn a_refused_picture_comes_back_to_the_field_with_its_words_and_the_footer_says_
     cx.update_window(handle, |_, _window, cx| {
         view.read_with(cx, |view, cx| {
             assert_eq!(view.draft(cx), "what is in it", "the words are in the field to be sent again");
-            assert_eq!(view.attached(), [shot.clone()], "the picture is on the field again");
+            assert_eq!(view.attached(), std::slice::from_ref(&shot), "the picture is on the field again");
             assert_eq!(view.errors_describe(cx), [format!("error 1: {LINE} | Try again")], "the footer says the line whole, with no `more` behind it");
             let lines = view.terminal.read(cx).chat().expect("a conversation").describe();
             assert!(!lines.iter().any(|line| line.starts_with("note")), "the window did not refuse its own picture as it came back: {lines:?}");
@@ -62,7 +62,7 @@ fn what_was_typed_while_the_turn_failed_stays_and_the_words_that_came_back_follo
     cx.update_window(handle, |_, _window, cx| {
         view.read_with(cx, |view, cx| {
             assert_eq!(view.draft(cx), "and the colours\n\nwhat is in it", "what was typed stays, and what came back follows it");
-            assert_eq!(view.attached(), [shot.clone()]);
+            assert_eq!(view.attached(), std::slice::from_ref(&shot));
         });
     })
     .unwrap();
