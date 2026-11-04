@@ -357,10 +357,10 @@ impl Engine {
     /// with the words that it was released.
     fn terminal_release(&mut self, params: &Value, out: &mut Vec<Out>) -> Result<Value, (i64, String)> {
         let (name, _) = self.terminals.find(params).map_err(|words| (BAD_PARAMS, words))?;
-        if let Some(terminal) = self.terminals.items.remove(&name) {
-            if held(&terminal.shared).exit.is_none() {
-                end_gently(terminal.group, terminal.shared.clone());
-            }
+        if let Some(terminal) = self.terminals.items.remove(&name)
+            && held(&terminal.shared).exit.is_none()
+        {
+            end_gently(terminal.group, terminal.shared.clone());
         }
         let waiting = std::mem::take(&mut self.terminals.waiting);
         for (id, of) in waiting {
