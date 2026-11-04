@@ -232,6 +232,99 @@ pub fn lead_session(command: &mut Command) -> &mut Command {
     command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW)
 }
 
+/// A small program that holds the group of programs of a command to the one that started it, so that nothing of the group outlives that one: see
+/// `guard_group`.
+#[cfg(unix)]
+pub struct GroupGuard {
+    /// The holder: a shell that has joined the group and waits for the line to close.
+    holder: Child,
+    /// The write end of the pipe that the holder reads. The system closes it when the program that has it is gone, however it went.
+    line: Option<std::process::ChildStdin>,
+}
+
+/// What the holder runs (`sh`, whose `read` and `kill` are its own, so that it starts nothing else): it reads one line of its standard input, a pipe
+/// that nobody writes to, so it waits until the write end is closed. A line that comes is the word that the holding is over, and it ends by itself; the
+/// end of the pipe with no line is the word that the program that held the other end is gone, and it ends the whole group, itself with it (`$1` is
+/// the group's number; `kill -s KILL -- "-$1"` is the form that `dash`, `bash` and the `sh` of macOS all take).
+#[cfg(unix)]
+const HOLDER: &str = "IFS= read -r line && exit 0; kill -s KILL -- \"-$1\" 2>/dev/null; exit 0";
+
+/// How long a holder that has been told to end is waited for: it ends in a few milliseconds, and one that cannot is not waited for longer.
+#[cfg(unix)]
+const HOLDER_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// Waits for `child` to end for at most `within`, looking every 2 ms; it takes the child's end, so that none is left behind as a zombie.
+#[cfg(unix)]
+fn wait_a_little(child: &mut Child, within: std::time::Duration) {
+    let until = std::time::Instant::now() + within;
+    while child.try_wait().is_ok_and(|status| status.is_none()) && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+/// Holds the group `pgid` to this program, so that its programs do not outlive it whatever happens to it, SIGKILL included, which no code of this
+/// program can answer (b798: a command of the client's terminal ran on when `cursio acp` was killed outright). A holder of its own joins the group as
+/// one of its members and reads a pipe whose write end is this program's: when the system closes it, the holder ends the group. Nothing else can be
+/// done on a Mac, which has no way for a child to be told that its parent is gone (Linux has `PR_SET_PDEATHSIG`, and that for the thread that began
+/// the child). The holder is a member of the group, so it is signalled with the rest when the group is ended by any other way, and it takes nothing of
+/// this program's environment. It is an error where there is no group to join (its leader is gone and nobody else is in it) or the holder could not
+/// start: the caller goes on without one.
+#[cfg(unix)]
+pub fn guard_group(pgid: Pid) -> io::Result<GroupGuard> {
+    use std::os::unix::process::CommandExt as _;
+    if pgid <= 1 { return Err(no_such_process()); }
+    let mut command = Command::new("/bin/sh");
+    command
+        .args(["-c", HOLDER, "cursio-holder", &pgid.to_string()])
+        .env_clear()
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .process_group(pgid);
+    let mut holder = command.spawn()?;
+    let line = holder.stdin.take();
+    Ok(GroupGuard { holder, line })
+}
+
+#[cfg(unix)]
+impl GroupGuard {
+    /// Lets go of the group: the holder is told that the holding is over and ends by itself, and what is left of the group is as it was. For a command
+    /// whose leader has ended: what it left running is no longer held to anything.
+    pub fn stand_down(mut self) {
+        if let Some(mut line) = self.line.take() {
+            use std::io::Write as _;
+            let _ = line.write_all(b"\n");
+        }
+        wait_a_little(&mut self.holder, HOLDER_WAIT);
+    }
+}
+
+#[cfg(unix)]
+impl Drop for GroupGuard {
+    /// Closing the line with nothing said on it is what tells the holder to end the group: a guard that is dropped while its group runs ends it.
+    fn drop(&mut self) {
+        drop(self.line.take());
+        wait_a_little(&mut self.holder, HOLDER_WAIT);
+    }
+}
+
+/// There is no holder on Windows: a group is ended through a job object (M4), which ends its programs when the last handle to it is closed, and that
+/// is the way to do this there.
+#[cfg(windows)]
+pub struct GroupGuard;
+
+#[cfg(windows)]
+impl GroupGuard {
+    pub fn stand_down(self) {}
+}
+
+/// Holding a group to the program that started it needs the job object (M4); until then it says so, and the caller goes on without one.
+#[cfg(windows)]
+pub fn guard_group(pgid: Pid) -> io::Result<GroupGuard> {
+    let _ = pgid;
+    Err(crate::os_pty::not_yet("holding a group of programs to the one that started it"))
+}
+
 /// The signal that ended a program, if one did and it did not end by itself with a code.
 #[cfg(unix)]
 pub fn signal_of(status: &ExitStatus) -> Option<i32> {
@@ -268,6 +361,56 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         done()
+    }
+
+    /// The status of `child` once it has ended, looking every 10 ms for `limit`; none if it is still there.
+    fn ended_within(child: &mut Child, limit: Duration) -> Option<ExitStatus> {
+        let until = Instant::now() + limit;
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                return Some(status);
+            }
+            if Instant::now() >= until {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn a_group_that_is_held_is_ended_when_the_guard_is_dropped_which_is_what_the_closing_of_its_line_does_when_the_program_that_held_it_is_killed() {
+        let mut child = sleeper();
+        let pgid = child.id() as Pid;
+        let guard = guard_group(pgid).expect("the group is there to be joined");
+        assert!(is_group_alive(pgid), "it runs, and the holder is one of it");
+        drop(guard);
+        let Some(status) = ended_within(&mut child, crate::testkit::slack_for(Duration::from_secs(3))) else {
+            let _ = kill_hard_group(pgid);
+            panic!("the group was still running 3 s after the line of its holder was closed");
+        };
+        assert_eq!(signal_of(&status), Some(libc::SIGKILL), "it was ended by a kill, whole: {status:?}");
+        assert!(within(crate::testkit::slack_for(Duration::from_secs(3)), || !is_group_alive(pgid)), "nobody of the group is left, the holder with them");
+    }
+
+    #[test]
+    fn a_guard_that_stands_down_leaves_the_group_running_as_it_was_and_leaves_nothing_of_its_own_in_it() {
+        let mut child = sleeper();
+        let pgid = child.id() as Pid;
+        guard_group(pgid).expect("the group is there to be joined").stand_down();
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(child.try_wait().unwrap().is_none(), "the group is as it was: the program of it still runs");
+        assert!(is_group_alive(pgid));
+        kill_hard(pgid).unwrap();
+        child.wait().unwrap();
+        assert!(within(crate::testkit::slack_for(Duration::from_secs(3)), || !is_group_alive(pgid)), "only the sleeper was left in the group: the holder is gone");
+    }
+
+    #[test]
+    fn a_number_that_is_no_group_is_not_held_and_a_group_that_is_not_there_is_an_error_and_not_a_hang() {
+        for number in [-5, 0, 1] {
+            assert!(guard_group(number).is_err(), "{number}");
+        }
+        assert!(guard_group(2_000_000_000).is_err(), "a number that no process has");
     }
 
     #[test]
