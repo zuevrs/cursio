@@ -401,11 +401,30 @@ fn closed_line(title: &str, detail: &str, theme: Theme) -> gpui_kit::Div {
         .child(div().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(detail.to_string())))
 }
 
-/// How high the row of a tab is: a line, or the two lines that every list gives a row with a second one. The second line is what the
-/// agent does when the list is of that (`two`), and else the quiet line of what the tab knows of itself (`with_facts`): a row is
-/// never three lines, so the facts do not add a height of their own.
+/// How high the row of a tab is: ONE line (32) whatever the tab is, `build130_tab_list_one_list`; the eye's row, a name over how its agent stands and
+/// for how long (`two`: `Row::Agent`, 46); or the two lines of a person who named `tab_facts` and so asked the list for a line of facts under the name
+/// (`with_facts`: `Row::Two`, 36). A row is never three lines, so the facts do not add a height to the eye's row.
 pub(super) fn row_height(two: bool, with_facts: bool) -> f32 {
-    crate::scale::row_height(if two || with_facts { crate::scale::Row::Two } else { crate::scale::Row::Tab })
+    crate::scale::row_height(match (two, with_facts) {
+        (true, _) => crate::scale::Row::Agent,
+        (false, true) => crate::scale::Row::Two,
+        (false, false) => crate::scale::Row::Tab,
+    })
+}
+
+/// The size of the state under a name in the eye's row: 11 points, two under the 13 of the name.
+const STATE_SIZE: f32 = 11.0;
+
+/// The ink of the name of a row. The tab in front, and the ones chosen with it (`lit`), are read in `text`; of the others an agent's name is `text_dim` and
+/// a plain Terminal's `text_faint`, so that the list tells the two kinds by their ink and the status stays what the tile's dot says.
+pub(super) fn title_ink(row: &Row, lit: bool, theme: Theme) -> gpui_kit::Hsla {
+    if lit {
+        theme.text
+    } else if row.agents > 0 {
+        theme.text_dim
+    } else {
+        theme.text_faint
+    }
 }
 
 /// How much of its height the picture of a tab that was closed a moment ago still has: the room it takes in the list as it
@@ -423,7 +442,7 @@ impl Workspace {
             return row_height(false, false);
         }
         let room = super::tab_facts::room_for(self.sidebar.width.map_or(model::WIDTH, model::clamp_width));
-        let with_facts = !crate::facts::line(&row.facts, self.config.tab_facts, room).is_empty();
+        let with_facts = !crate::facts::line(&row.facts, self.config.list_facts(), room).is_empty();
         row_height(self.sidebar.activity, with_facts)
     }
 
@@ -442,7 +461,7 @@ impl Workspace {
             .items_center()
             .gap(px(10.0))
             .rounded(px(design::R_CONTROL))
-            .when(row.front, |this| this.picked_pill(&theme))
+            .when(row.front, |this| this.bg(design::selected(&theme, Tone::Ground)))
             .child(self.side_face_small(row))
             .child(
                 div()
@@ -456,14 +475,14 @@ impl Workspace {
                             .truncate()
                             .text_size(px(13.0))
                             .font_weight(if row.front { gpui_kit::FontWeight::MEDIUM } else { gpui_kit::FontWeight::NORMAL })
-                            .text_color(if row.front { theme.text } else { theme.text_dim })
+                            .text_color(title_ink(row, row.front, theme))
                             .child(SharedString::from(row.title.clone())),
                     )
                     .when(self.sidebar.activity && model::each_of(row).is_empty(), |this| {
                         this.child(
                             div()
                                 .truncate()
-                                .text_size(px(11.5))
+                                .text_size(px(STATE_SIZE))
                                 .line_height(px(15.0))
                                 .text_color(theme.text_dim)
                                 .child(SharedString::from(row.second.clone())),
@@ -812,10 +831,13 @@ impl Workspace {
             .collect()
     }
 
-    /// One tab, as a row of the foundation's lists is: 36 high, flat on the window at rest, a tone under the pointer and a raised
-    /// pill when it is the tab in front. Its tile carries the one mark of how its agent is. At the right how long it has been so
-    /// gives way to the close while the pointer is on the row; all the rest a tab can do is in its menu (a right click) and in the
-    /// palette. `after` is what the row says after its title when another tab shares that title.
+    /// One tab, as a row of the one list is (`build130_tab_list_one_list`): ONE line at rest whatever the tab is (an agent with a Thread's title, an agent
+    /// with none, a plain Terminal): its tile, its name at 13 points and nothing at the right. The tab in front and a tab chosen with others are one flat
+    /// step of the ground (`design::selected`), a row pointed at the lighter step (`lit_on`), and nothing else lights a row: no pill, no shadow. Under the
+    /// pointer the close comes at the right, and only then is its box laid out, so the name has its whole width at rest. How the agent stands, and for how
+    /// long, is the second line of the eye's row (`two`, 46 points); what the tab knows of itself is in the card that opens when the row is rested on, and
+    /// under the name only for a person who named `tab_facts` (`Config::list_facts`). All the rest a tab can do is in its menu (a right click) and in
+    /// the palette. `after` is what the row says after its title when another tab shares that title.
     #[allow(clippy::too_many_arguments)]
     fn side_row(
         &self,
@@ -831,17 +853,19 @@ impl Workspace {
         let (id, ix, picked) = (row.tab, row.place, row.front);
         // A row that was chosen with others wears the fill of the one in front (`tab_select.rs`).
         let selected = self.is_chosen(id);
-        let group = SharedString::from(format!("side-row-{id}"));
         let field = self.renaming.as_ref().filter(|renaming| renaming.tab == id).map(|renaming| renaming.field.clone());
         let renaming = field.is_some();
-        // What the tab says of itself goes under what the row says, as a quiet line, when there is something to say.
+        // Whether the pointer is on the row: the close is built for as long as it is, and not before.
+        let pointed = window.use_keyed_state(("side-pointed", id), cx, |_, _| false);
+        let under_pointer = *pointed.read(cx);
+        // What the tab says of itself goes under what the row says, as a quiet line, only for a person who asked the list for it.
         // The dot of a branch with changes is a fact and not a call for the person, so here it has the quiet colour: the one
         // coloured mark of a row is its status (a failing check keeps its colour).
         let facts_pieces = if renaming || !model::each_of(row).is_empty() {
             Vec::new()
         } else {
             let room = super::tab_facts::room_for(self.sidebar.width.map_or(model::WIDTH, model::clamp_width));
-            crate::facts::line(&row.facts, self.config.tab_facts, room)
+            crate::facts::line(&row.facts, self.config.list_facts(), room)
                 .into_iter()
                 .map(|piece| match piece.tone {
                     crate::facts::Tone::Dirty => crate::facts::Piece { tone: crate::facts::Tone::Calm, ..piece },
@@ -855,8 +879,6 @@ impl Workspace {
         // A program that ended unseen has the quiet dot of what finished while nobody looked, where the agent has none to give.
         let status = mark::Status::of(row.look, row.unread).or_else(|| row.idle.status());
         let tone = second_line_ink(status, theme);
-        // What the close stands on: the pill that is picked is lit one step above the pane's, so its states come from the tone above.
-        let on = if picked || selected { Tone::Floating } else { Tone::Ground };
         let title = match field {
             Some(field) => div()
                 .flex_1()
@@ -882,8 +904,7 @@ impl Workspace {
                 controls::SM,
                 (
                     SharedString::from(row.title.clone()),
-                    // What is in front, and what asks for a look, is read; the rest is a little further back.
-                    if picked || status.is_some() { theme.text } else { theme.text_dim },
+                    title_ink(row, picked || selected, theme),
                     if picked { gpui_kit::FontWeight::MEDIUM } else { gpui_kit::FontWeight::NORMAL },
                 ),
                 after.map(|place| (SharedString::from(place.to_string()), theme.text_faint)),
@@ -918,31 +939,14 @@ impl Workspace {
                 move || format!("side-mute-{ix}"),
             )
         });
-        // At the right: how long the agent has been as it is (from a minute on), which gives way to the close under the pointer, and on the row in
-        // front, whose close is drawn at rest (`bar::close_at_rest`), always: the row that is open needs no word of how long it has been so.
-        let close_at_rest = bar::close_at_rest(picked);
-        let age = row
-            .held
-            .filter(|secs| *secs >= 60 && look.crown == tab_hook::Crown::None && !close_at_rest)
-            .map(crate::elapsed::span);
-        let slot = div().relative().flex_none().w(px(32.0)).h_full().when(!renaming, |this| {
-            let close = controls::small_button(("side-close", id), assets::CLOSE, theme).on(on).lifted();
-            let close = if close_at_rest { close } else { close.shown_with(group.clone()) };
-            this.child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .text_size(px(12.0))
-                    .text_color(theme.text_faint)
-                    .visible()
-                    .group_hover(group.clone(), |style| style.invisible())
-                    .child(SharedString::from(age.unwrap_or_default())),
-            )
-            .child(div().absolute().inset_0().flex().items_center().justify_end().child(probe::named(
-                close.on_click(cx.listener(
+        // The age is the end of the eye's second line, always: how long the agent has been as it is (`model::age`). It is not drawn at the end of a row
+        // that a carried tab would go under, where the crown is.
+        let age = row.held.filter(|_| two && !renaming && look.crown == tab_hook::Crown::None).map(model::age);
+        // The close, built only under the pointer (and never while the name is being typed): the one thing at the right of a row, and its box is the
+        // 32 points that the old slot was, so the name gives way by that much while the pointer is on the row.
+        let close = (under_pointer && !renaming).then(|| {
+            div().relative().flex_none().w(px(32.0)).h_full().child(div().absolute().inset_0().flex().items_center().justify_end().child(probe::named(
+                controls::small_button(("side-close", id), assets::CLOSE, theme).on(Tone::Ground).lifted().on_click(cx.listener(
                     move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.close_by_x(ix, window, cx);
@@ -963,15 +967,29 @@ impl Workspace {
             .when(two && !renaming, |this| {
                 this.child(
                     div()
-                        .truncate()
+                        .flex()
+                        .items_center()
+                        .gap(px(controls::SM))
                         .when_some(hang, |this, by| this.pl(px(by)))
-                        .text_size(px(11.5))
-                        .line_height(px(15.0))
-                        .text_color(tone)
-                        .child(SharedString::from(row.second.clone())),
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(STATE_SIZE))
+                                .line_height(px(15.0))
+                                .text_color(tone)
+                                .child(SharedString::from(row.second.clone())),
+                        )
+                        .children(age.map(|age| {
+                            probe::named(
+                                div().flex_none().text_size(px(STATE_SIZE)).line_height(px(15.0)).text_color(theme.text_faint).child(SharedString::from(age)),
+                                move || format!("side-age-{ix}"),
+                            )
+                        })),
                 )
             })
-            // The second line of a row that does not say what its agent does. Where it does, what the tab knows of itself is in the card
+            // The second line of a row of a person who asked the list for facts. Where the list is the eye's, what the tab knows of itself is in the card
             // that opens when the row is rested on (`facts_card`).
             .when(with_facts && !two, |this| {
                 this.child(div().when_some(hang, |this, by| this.pl(px(by))).child(super::tab_facts::facts_line(facts_pieces, theme, 11.0)))
@@ -985,9 +1003,8 @@ impl Workspace {
             .map(|build| self.counted_card(build));
         let body = div()
             .id(("side-tab", id))
-            .group(group)
             .relative()
-            .mx(px(SIDE))
+            .w_full()
             .pl(px(controls::MD))
             .pr(px(controls::SM))
             .h(px(row_height(two, with_facts)))
@@ -997,7 +1014,8 @@ impl Workspace {
             .gap(px(10.0))
             .rounded(px(design::R_CONTROL))
             .cursor_pointer()
-            .when(picked || selected, |this| this.picked_pill(&theme));
+            // The row in front, and the rows chosen with it: one flat step of the ground.
+            .when(picked || selected, |this| this.bg(design::selected(&theme, Tone::Ground)));
         // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame (it comes before the children, which it is under).
         let body = controls::lit_on(body, ElementId::from(("side-tab", id)), picked || selected, design::R_CONTROL, Tone::Ground, &theme, window, cx);
         let body = body
@@ -1057,7 +1075,7 @@ impl Workspace {
             .when_some(card, |this, card| this.hoverable_tooltip(card))
             .child(side_mark(row, status, number.map(|number| tab_numbers::chip(ix, number, self.sidebar.numbers.press(), theme)), self.tab_lift(id), theme))
             .child(words)
-            .child(slot);
+            .children(close);
         let body = probe::named(body, move || format!("side-tab-{ix}"));
         // The row of the tab in front is the one stop of the Tab key that the list has, and the arrow keys are heard at it (`focus_areas.rs`).
         let body = if picked && !renaming {
@@ -1071,14 +1089,26 @@ impl Workspace {
             this.child(div().absolute().top_0().left_0().size_full().rounded(px(design::R_CONTROL)).shadow(design::focus_ring(&theme)))
         });
         let body = probe::named(body, move || format!("drop-tab-{ix}"));
-        if widgets::moves() && self.arrived == Some(id) {
-            body.with_animation(("side-arrives", id), Animation::new(widgets::FADE), |row, done| {
-                row.opacity(widgets::settle(done))
-            })
-            .into_any_element()
+        let body = if widgets::moves() && self.arrived == Some(id) {
+            body.with_animation(("side-arrives", id), Animation::new(widgets::FADE), |row, done| row.opacity(widgets::settle(done))).into_any_element()
         } else {
             body.into_any_element()
-        }
+        };
+        // The pointer is told by the box that holds the row, which is the row's own: `lit_on` has the only `on_hover` that the row itself may have.
+        div()
+            .id(("side-pointer", id))
+            .mx(px(SIDE))
+            .flex_none()
+            .on_hover(move |now, _, cx| {
+                pointed.update(cx, |pointed, cx| {
+                    if *pointed != *now {
+                        *pointed = *now;
+                        cx.notify();
+                    }
+                });
+            })
+            .child(body)
+            .into_any_element()
     }
 
     /// The name of a machine, with its icon: the one that is in front is a heading, and the others are what to click to

@@ -134,8 +134,11 @@ pub enum Row {
     File,
     /// A tab of the sidebar that has one line.
     Tab,
-    /// A row of two lines, whatever list it is in (a tab that says what its agent does).
+    /// A row of two lines whose second is a quiet line of facts (a tab of a list that was asked to say them, `tab_facts`).
     Two,
+    /// A tab of the list of what goes on (the eye): its name, under it how its agent stands at 11 points, and the age at the end of that
+    /// line. Rex's row of the same list is 46 (the one list, `build130_tab_list_one_list`).
+    Agent,
     /// A row of the palette.
     Palette,
     /// A setting in a page, and a line of a list that grows (the computers, the programs).
@@ -146,15 +149,22 @@ pub enum Row {
 /// What the compact density takes off a row of a list, in design points.
 const COMPACT_CUT: f32 = 4.0;
 
+/// How tall the row of the list of what goes on is (Rex's is 46 to 47 on the frames of its video), and what the compact density takes off it: six,
+/// so that the cut is the 13 per cent that a row of another height loses (four would be 9).
+const AGENT_ROW: f32 = 46.0;
+const AGENT_CUT: f32 = 6.0;
+
 /// The comfortable height of each row and its compact one, in design points. Every list has two heights and no more: a row of one line
-/// is `controls::ROW` (32, compact 28) and a row of two lines `controls::ROW_TWO` (36, compact 32). A page's own rows (`Setting`,
+/// is `controls::ROW` (32, compact 28) and a row of two lines `controls::ROW_TWO` (36, compact 32); the one exception is the row of the list of
+/// what goes on, which has room for a name and a state at 11 points and an age (`AGENT_ROW`, 46, compact 40). A page's own rows (`Setting`,
 /// `Listed`) are as tall as their words and the room round them make them, and these are the least they are.
-const ROWS: [(Row, f32, f32); 8] = [
+const ROWS: [(Row, f32, f32); 9] = [
     (Row::Session, crate::controls::ROW, crate::controls::ROW - COMPACT_CUT),
     (Row::Change, crate::controls::ROW, crate::controls::ROW - COMPACT_CUT),
     (Row::File, crate::controls::ROW, crate::controls::ROW - COMPACT_CUT),
     (Row::Tab, crate::controls::ROW, crate::controls::ROW - COMPACT_CUT),
     (Row::Two, crate::controls::ROW_TWO, crate::controls::ROW_TWO - COMPACT_CUT),
+    (Row::Agent, AGENT_ROW, AGENT_ROW - AGENT_CUT),
     (Row::Palette, crate::controls::ROW, crate::controls::ROW - COMPACT_CUT),
     (Row::Setting, 52.0, 44.0),
     (Row::Listed, 44.0, 37.0),
@@ -251,6 +261,8 @@ mod tests {
             assert_eq!((Density::Comfortable.row_height(row), Density::Compact.row_height(row)), (32.0, 28.0), "{row:?} has one line");
         }
         assert_eq!((Density::Comfortable.row_height(Row::Two), Density::Compact.row_height(Row::Two)), (36.0, 32.0), "two lines");
+        // The one list (build130_tab_list_one_list): the row of the list of what goes on is the one exception, a name and a state and an age (Rex's 46).
+        assert_eq!((Density::Comfortable.row_height(Row::Agent), Density::Compact.row_height(Row::Agent)), (46.0, 40.0), "the eye's row");
         // The one height is the library's pitch of a menu as well, so that no list or menu is paced by itself.
         assert_eq!(Density::Comfortable.row_height(Row::Palette), crate::controls::ROW);
         assert_eq!(crate::controls::ROW, crate::controls::MENU_PITCH);

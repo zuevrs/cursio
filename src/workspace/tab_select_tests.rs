@@ -76,6 +76,11 @@ fn tab_click(cx: &mut TestAppContext, handle: AnyWindowHandle, vertical: bool, i
 /// The x of the tab at `ix`.
 fn x_click(cx: &mut TestAppContext, handle: AnyWindowHandle, vertical: bool, ix: usize) {
     let (prefix, name) = if vertical { ("side-close-", format!("side-close-{ix}")) } else { ("tab-close-", format!("tab-close-{ix}")) };
+    // The x of a row of the list is built under the pointer (`build130_tab_list_one_list`): the pointer goes onto the row first.
+    if vertical {
+        let (x, y) = super::tab_list_rows_tests::middle_of(cx, handle, &format!("side-tab-{ix}"));
+        super::tab_list_rows_tests::point_at(cx, handle, x, y);
+    }
     click_with(cx, handle, prefix, &name, Modifiers::none());
 }
 
