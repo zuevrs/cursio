@@ -80,7 +80,7 @@ fn a_line_of_the_old_shape_or_the_new_among_lines_of_neither_is_known_and_the_re
 fn no_log_and_an_empty_log_are_said_plainly_and_neither_is_the_alarm() {
     let scratch = Scratch::new("doctor-own-log-none");
     let folder = made(&scratch);
-    let (state, said) = own_log_state(facts(), "opencode", &[folder.clone()]);
+    let (state, said) = own_log_state(facts(), "opencode", std::slice::from_ref(&folder));
     assert_eq!(state, serde_json::json!({"file": false, "lines": 0, "known": 0}));
     assert_eq!(said, "opencode: no log of its own was found, so a failure of its provider cannot be read from it");
     let (state, said) = own_log_state(facts(), "opencode", &[scratch_missing(&scratch)]);
@@ -103,7 +103,7 @@ fn only_the_newest_log_is_read_and_a_file_that_is_no_log_or_is_a_link_is_not() {
     put(&folder, "opencode.log", &[KEYED, BARE], 60);
     // Newer than both and not a log by its name: not looked at.
     put(&folder, "notes.txt", &[r#"{"notes": true}"#], 1);
-    let (state, _) = own_log_state(facts(), "opencode", &[folder.clone()]);
+    let (state, _) = own_log_state(facts(), "opencode", std::slice::from_ref(&folder));
     assert_eq!(state, serde_json::json!({"file": true, "lines": 2, "known": 2}), "the newest log, whatever its neighbours");
     // A link that is named like a log and points at a real one is left alone, as the engine leaves it.
     let other = Scratch::new("doctor-own-log-target");

@@ -235,6 +235,7 @@ impl VendorAcpQuirks for OpenCodeQuirks {
 ///  - 1.2.20, the HEAD of a line copied from the files of the mini (`INFO  2026-09-17T17:49:20 +240ms service=default ...`; none of those
 ///    files has an `ERROR` line): the rest, `ERROR 2026-11-03T14:17:05 +12ms service=llm session.id=ses_x stream error error.error=
 ///    AI_APICallError: <the words>`, is FROM MEMORY and was never seen in a real file.
+///
 /// The facts are read by `acp::engine::own_log`; what the reading may and may not do is said there.
 static OWN_LOG: OwnLog = OwnLog {
     folder: ".local/share/opencode/log",

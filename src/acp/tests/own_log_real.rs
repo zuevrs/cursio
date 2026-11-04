@@ -106,7 +106,7 @@ fn quoted_words_keep_a_quote_end_at_the_closing_quote_and_hide_the_keys_that_are
     assert_eq!(reads(r#"error.message="second" error.error="first""#).as_deref(), Some("first"));
     assert_eq!(reads(r#"error.message="only this""#).as_deref(), Some("only this"));
     // An agent that put its session in quotes, as logfmt does for a value with a space.
-    let quoted_session = format!("{}", head.replace("session.id=ses_a", "session.id=\"ses_a\""));
+    let quoted_session = head.replace("session.id=ses_a", "session.id=\"ses_a\"");
     assert_eq!(failure_in_line(facts(), &format!("{quoted_session} error.error=\"words\""), "ses_a", t0()).as_deref(), Some("words"));
 }
 
