@@ -456,6 +456,7 @@ mod tests {
             mcp_servers: Vec::new(),
             checkpoints: None,
             omp_rpc: false,
+            client_terminal: false,
         });
         let mut now = Duration::from_millis(50);
         let _ = engine.on(Ev::Start, now);

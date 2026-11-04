@@ -71,6 +71,9 @@ pub struct Options {
     /// has taken that; if it does not, or has no such value, the chat ends and says so. The session that the fork makes is not gone back to, so none of
     /// what was said in the Thread it was forked from is told again, and a fork that makes no session is no reason to begin another one.
     pub side: Option<(String, String)>,
+    /// Tell the agent that this program runs commands for it (`--client-terminal`: ACP `clientCapabilities.terminal`, which `engine::client_terminal`
+    /// answers). A spike of fix188 (t3): no card turns it on, so only a stand-in that is run with the flag is ever told.
+    pub client_terminal: bool,
 }
 
 thread_local! {
@@ -160,6 +163,8 @@ usage: cursio acp [options] -- AGENT [ARGS…]
                       resume (the method that goes back to it); then end the
                       agent. An empty array has its reason on the error output
   --omp-rpc           drive omp via its native JSON-lines `--mode rpc` protocol
+  --client-terminal   tell the agent that this program runs commands for it (`terminal/create` and the four that follow it), as a
+                      child of this program in the folder it works in: a spike, which no agent is given by itself
   --no-color
 
   cursio acp -- gemini --experimental-acp
@@ -207,6 +212,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
         checkpoints: None,
         omp_rpc: false,
         side: None,
+        client_terminal: false,
     };
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -280,6 +286,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
             "--list" => options.list = true,
             "--thoughts" => options.thoughts = true,
             "--omp-rpc" => options.omp_rpc = true,
+            "--client-terminal" => options.client_terminal = true,
             "--no-color" => options.color = false,
             "-h" | "--help" => return Err(String::new()),
             flag if flag.starts_with('-') => return Err(format!("no option {flag}")),

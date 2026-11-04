@@ -292,6 +292,7 @@ mod tests {
             resume: None,
             fork: None,
             side: None,
+            client_terminal: false,
             list: false,
             tools: crate::config::ChatTools::Panes,
             mcp_servers: Vec::new(),

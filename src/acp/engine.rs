@@ -17,6 +17,9 @@ mod own_log;
 mod plan_hold;
 mod failed;
 mod withdrawn;
+mod client_terminal;
+#[cfg(unix)]
+pub(super) use self::client_terminal::end_all_from_signal;
 
 #[cfg(test)]
 pub(crate) use self::session::learned_settings;
@@ -73,6 +76,9 @@ pub enum Ev {
     /// A snapshot of the project that a turn waits for (`keep.rs`) is made on its thread: the engine looks at it, and goes on with what waited.
     /// It is a wake and no more; a snapshot that is not made in time is let go of by the clock, at the next tick or event.
     Kept,
+    /// The command of a terminal that the agent asked for (`client_terminal.rs`) is over, and what it printed last is in: the calls of `wait_for_exit`
+    /// that were held for it are answered. It is a wake and no more: the next tick answers them too, where nobody listens for it.
+    TerminalExited,
 }
 
 /// What the engine would have done.
@@ -813,6 +819,8 @@ pub struct Engine {
     own_log: own_log::Own,
     /// What an adapter said in the agent's voice that is the adapter's own and not the agent's (`failed.rs`: pi-acp's retries).
     adapter: failed::Adapter,
+    /// The commands that the agent asked this program to run (`client_terminal.rs`): none unless the Thread told the agent that it runs them.
+    terminals: client_terminal::Terminals,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -937,6 +945,7 @@ impl Engine {
             missing_told: Vec::new(),
             own_log: own_log::Own::default(),
             adapter: failed::Adapter::default(),
+            terminals: client_terminal::Terminals::default(),
         }
     }
 
@@ -1001,6 +1010,7 @@ impl Engine {
                 // Before the rest of the tick, which may end the run: what is told of a change is told before that.
                 self.take_back_unanswered(&mut out);
                 self.expire_tool_asks(&mut out);
+                self.answer_terminal_waiters(&mut out);
                 self.tick(&mut out)
             }
             Ev::Resize(width) => self.width = width,
@@ -1012,6 +1022,7 @@ impl Engine {
             Ev::ToolAskHold(id) => self.tool_ask_hold(id),
             // `keep_poll` above is all that there is to do for it.
             Ev::Kept => {}
+            Ev::TerminalExited => self.answer_terminal_waiters(&mut out),
         }
         self.route_tool_replies(&mut out);
         // What goes to the agent while the prompt is held for a snapshot goes behind the prompt (`keep.rs`).

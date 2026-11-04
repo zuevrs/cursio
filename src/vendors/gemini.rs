@@ -111,6 +111,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     own_places: &[],
     rpc_ui: super::rpc_ui::NO_RPC_UI,
     refuses_programs: false,
+    client_terminal: false,
 };
 
 /// What the words of a Gemini CLI start line mean for its power (`power`). Gemini's default mode "Prompts for approval" (`chat_options.rs`

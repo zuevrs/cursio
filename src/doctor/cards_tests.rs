@@ -52,6 +52,7 @@ fn each_card_of_the_document_says_what_the_card_in_the_code_says() {
         assert_eq!(said("asked_sessions"), spec.asked_sessions.is_some(), "{}", spec.key);
         assert_eq!(said("lacks_question_tool"), spec.lacks_question_tool, "{}", spec.key);
         assert_eq!(said("refuses_programs"), spec.refuses_programs, "{}", spec.key);
+        assert_eq!(said("client_terminal"), spec.client_terminal, "{}", spec.key);
         assert_eq!(said("tools_door"), if spec.tools_door == ToolsDoor::Http { "http" } else { "stdio" }, "{}", spec.key);
         let way = match spec.wake {
             Wake::Load => "load",
