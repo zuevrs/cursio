@@ -106,7 +106,11 @@ fn named_hosts() -> BTreeMap<String, Vec<String>> {
 /// The hosts that the code names, each with why, and the files that do. The table of hosts in the report and in `SECURITY.md` is made from
 /// this list and from what is said in it; a host that is not here has no reason that anybody has read.
 const HOSTS: &[(&str, &str)] = &[
-    ("github.com", "Cursio's own newest-version check (`update_check.rs`: one HEAD of `releases/latest`, once in 24 hours, no version in it, `check_updates = false` turns it off), \
+    ("github.com", "Cursio's own newest-version check (`update_check.rs`: one HEAD of `releases/latest`, or on the `preview` channel one read of the first 192 KB of `releases.atom`, \
+        once in 24 hours and when a person presses Check for Updates (once a minute at the most), no version in it, `check_updates = false` turns it off), \
+        the download of a newer Cursio (`update_check/download.rs`, build135: the release's `Cursio-VERSION-arm64.dmg` and its `.sha256`, one HEAD and one GET for each by `curl`, https only, \
+        no `-L`: GitHub's answer names the file host `release-assets.githubusercontent.com` or `objects.githubusercontent.com`, and Cursio follows that ONE step itself, to those two hosts and no other, \
+        checks the SHA-256 before the file takes its name, never installs, opens or replaces anything; `download_updates = false` turns it off), \
         the Codex feed (the same request for `openai/codex`), the links of the Help page and of the release notes, `plugin install owner/repo` (`plugin_install.rs`, \
         when a person says it), and words in a sentence or a catalogue entry that name a page a person may open"),
     ("registry.npmjs.org", "the newest version of an installed agent that is an npm package (`vendors/update_feed.rs`: Pi, Gemini CLI, OpenCode, omp; the same switch)"),

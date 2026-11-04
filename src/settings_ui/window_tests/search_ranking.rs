@@ -54,10 +54,15 @@ fn a_page_that_is_called_what_was_typed_is_the_first_of_the_results(cx: &mut Tes
 #[gpui_kit::test]
 fn what_is_behind_a_computers_row_is_found_by_the_list_of_computers(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    for typed in ["fetch", "download", "fingerprint"] {
+    for typed in ["fetch", "fingerprint"] {
         let found = titles(cx, handle, &view, typed);
         assert_eq!(found.first(), Some(&(Page::Computers, "Your computers")), "{typed:?} found nothing of the computers: {found:?}");
     }
+    // `download` was a word of the computers alone until build135_updates_download gave About the row `Download updates`: a row whose title has the word
+    // typed comes before a row that only holds it, so the row of About is the first of the results and the computers come after it.
+    let found = titles(cx, handle, &view, "download");
+    assert_eq!(found.first(), Some(&(Page::About, "Download updates")), "the row that is called so is the first: {found:?}");
+    assert!(found.contains(&(Page::Computers, "Your computers")), "and the computers are still found by it: {found:?}");
     // Words that other pages have as well: the computers are among the results. `forward` is one since the history of places has a command of
     // that name (build99: `Forward` is a row of the Keyboard page, and a row whose title is the word typed comes before a row that only holds it).
     for typed in ["forward", "update", "send", "files", "key", "port", "forwards", "upload"] {

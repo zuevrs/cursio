@@ -238,6 +238,19 @@ pub(super) struct Notice {
     pub(super) covered: bool,
     /// The card that says Cursio was updated (`whats_new.rs`), while it is up: none when no card is due or it was put away.
     pub(super) whats_new: Option<super::whats_new::WhatsNew>,
+    /// The program that asks (`curl`), as `update_check_with` was given it: what `Check for Updates` runs (`update_now.rs`).
+    pub(super) program: Option<OsString>,
+    /// When the last look that a press of `Check for Updates` asked began (seconds since 1970): a second press within a minute asks nothing.
+    pub(super) pressed: Option<u64>,
+    /// The sentence that look came to, once it has an answer: a press within the minute says it again.
+    pub(super) said: Option<String>,
+    /// What the record and the folder say of the download of the newest version (`see_download`, made each time the window takes a record).
+    pub(super) standing: update_check::download::Standing,
+    /// The download this window has under way or waiting (`update_download.rs`), and the task that waits for the agents to rest and runs it.
+    pub(super) fetching: Option<super::update_download::Fetching>,
+    pub(super) fetch: Option<Task<()>>,
+    /// The program that makes sums, as `update_check_with` found it.
+    pub(super) shasum: OsString,
 }
 
 impl Default for Notice {
@@ -256,6 +269,13 @@ impl Default for Notice {
             waiting: false,
             covered: false,
             whats_new: None,
+            program: None,
+            pressed: None,
+            said: None,
+            standing: update_check::download::Standing::Nothing,
+            fetching: None,
+            fetch: None,
+            shasum: OsString::from("/usr/bin/shasum"),
         }
     }
 }
@@ -299,6 +319,7 @@ impl Notice {
         let waiting = self.waiting;
         self.card = self.rows.iter().filter(|row| kept.contains(row) || (!waiting && !shown_before(&record, row))).cloned().collect();
         self.record = record;
+        self.see_download();
     }
 
     /// The rows have had their card (or were answered by the list): kept in the file, so that a restart does not bring it again. A window
@@ -329,6 +350,9 @@ impl Notice {
         self.list = false;
         self.looked = None;
         self.record = Record::default();
+        self.fetching = None;
+        self.fetch = None;
+        self.standing = update_check::download::Standing::Nothing;
         if self.repo.is_some() {
             self.record.save(&self.path);
         }
@@ -359,13 +383,17 @@ impl Workspace {
         let Some(repo) = repo else { return };
         self.update.repo = Some(repo.clone());
         self.update.path = path.clone();
+        self.update.program = Some(program.clone());
+        self.update.shasum = crate::agents::on_path("shasum").into_os_string();
         if !self.config.check_updates() {
-            // Off at the start: asks nothing, and what an earlier start found is let go.
+            // Off at the start: asks nothing, and what an earlier start found and downloaded is let go.
+            let root = self.update.root();
             cx.background_executor()
                 .spawn(async move {
                     if Record::load(&path) != Record::default() {
                         Record::default().save(&path);
                     }
+                    update_check::download::clear(&root);
                 })
                 .detach();
             return;
@@ -376,9 +404,10 @@ impl Workspace {
             let kept = Record::load(&path);
             self.update_learn(kept.clone(), false, cx);
             self.whats_new_learn(cx);
-            let asked = update_check::check(&program, &repo, kept, update_check::now());
+            let asked = update_check::check_on(self.config.update_channel(), &program, &repo, kept, update_check::now());
             let asked = update_check::agents::check(&program, &agent_dirs, asked, update_check::now(), std::time::Duration::ZERO);
             self.update_learn(asked, true, cx);
+            self.update_download_start(cx);
             return;
         }
         self.update.task = Some(cx.spawn(async move |this, cx| {
@@ -423,7 +452,8 @@ impl Workspace {
                 if app_due {
                     let Ok(record) = this.update(cx, |this, _| this.update.record.clone()) else { return };
                     let (curl, repo) = (program.clone(), repo.clone());
-                    let asked = cx.background_executor().spawn(async move { update_check::check(&curl, &repo, record, update_check::now()) }).await;
+                    let Ok(channel) = this.update(cx, |this, _| this.config.update_channel()) else { return };
+                    let asked = cx.background_executor().spawn(async move { update_check::check_on(channel, &curl, &repo, record, update_check::now()) }).await;
                     let _ = this.update(cx, |this, cx| this.update_learn(asked, true, cx));
                 }
                 if agents_due {
@@ -471,6 +501,8 @@ impl Workspace {
                 }
             }
             let _ = this.update(cx, |this, cx| this.update_release(cx));
+            // What the pass found, or what an earlier one found and no file of it is whole yet: fetched now, out of the way of the card.
+            let _ = this.update(cx, |this, cx| this.update_download_start(cx));
         }));
     }
 
@@ -505,6 +537,7 @@ impl Workspace {
     /// next start, which is when the check is made.
     pub(super) fn update_switched(&mut self, on: bool, cx: &mut Context<Self>) {
         if !on {
+            self.update_download_forget(cx);
             self.update.forget();
             cx.notify();
         }
@@ -637,8 +670,37 @@ impl Workspace {
         } else {
             "mark only"
         };
-        let named: Vec<String> = rows.iter().map(|row| format!("{} {} -> {}", row.name, row.installed, row.newest)).collect();
+        let word = self.update_download_word();
+        let named: Vec<String> = rows
+            .iter()
+            .map(|row| match (row.action.agent(), word) {
+                (None, Some(word)) => format!("{} {} -> {} [{word}]", row.name, row.installed, row.newest),
+                _ => format!("{} {} -> {}", row.name, row.installed, row.newest),
+            })
+            .collect();
         Some(format!("update: {} ({shown})\n", named.join("; ")))
+    }
+
+    /// The second line of a row in the list: the versions, and on Cursio's own row the one word of its download (`downloaded`).
+    pub(super) fn update_versions_line(&self, row: &Newer) -> String {
+        match (row.action.agent(), self.update_download_word()) {
+            (None, Some(word)) => format!("{} \u{b7} {word}", row.versions()),
+            _ => row.versions(),
+        }
+    }
+
+    /// What the card says under its first line: what `detail_drawn` says, and where it is about Cursio alone, the one word of its download as a
+    /// sentence of its own (`Downloaded.`).
+    pub(super) fn update_card_detail(&self, card: &[Newer]) -> String {
+        let text = detail_drawn(card);
+        match (card, self.update_download_word()) {
+            ([one], Some(word)) if one.action.agent().is_none() => {
+                let mut letters = word.chars();
+                let first = letters.next().map(|letter| letter.to_uppercase().collect::<String>()).unwrap_or_default();
+                format!("{text} {first}{}.", letters.as_str())
+            }
+            _ => text,
+        }
     }
 
     /// Whether a sheet of the shell is over this window (the shell says so as it draws).
@@ -735,7 +797,7 @@ impl Workspace {
                                         .text_color(theme.text)
                                         .child(SharedString::from(row.name.clone())),
                                 )
-                                .child(anatomy::sub(theme.text_dim).truncate().child(SharedString::from(row.versions()))),
+                                .child(anatomy::sub(theme.text_dim).truncate().child(SharedString::from(self.update_versions_line(row)))),
                         )
                         .children(press),
                     move || format!("update-list-row-{key}"),
@@ -827,7 +889,7 @@ impl Workspace {
                     .gap(px(anatomy::GAP))
                     // A press on the card is not a press on the pane under it.
                     .occlude()
-                    .child(anatomy::head(&theme, headline(&card), [anatomy::sub(theme.text_dim).child(SharedString::from(detail_drawn(&card)))]))
+                    .child(anatomy::head(&theme, headline(&card), [anatomy::sub(theme.text_dim).child(SharedString::from(self.update_card_detail(&card)))]))
                     .child(anatomy::foot(buttons)),
                 || "update-card".to_string(),
             ),
@@ -836,7 +898,7 @@ impl Workspace {
     }
 
     /// Whether an agent is at work in a pane of this window: a Thread with a turn running, or a terminal whose agent says it works.
-    fn any_agent_working(&self, cx: &gpui_kit::App) -> bool {
+    pub(super) fn any_agent_working(&self, cx: &gpui_kit::App) -> bool {
         self.panes.values().any(|pane| {
             let terminal = pane.terminal.read(cx);
             terminal.exited.is_none()

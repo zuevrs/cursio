@@ -1,4 +1,5 @@
-//! The one thing Cursio asks the network for of its own accord: which version of Cursio is the newest.
+//! The one thing Cursio asks the network for of its own accord: which version of Cursio is the newest (and, when it is newer than the one that runs, the
+//! file of it: `download.rs`).
 //!
 //! The question is one request, made by `curl` (Cursio has no client of its own), for the head of
 //! `https://github.com/OWNER/NAME/releases/latest`, which GitHub answers with a redirect and no body. It is not followed: the address in
@@ -7,10 +8,12 @@
 //! network that is not there) says NOTHING: no note, no card, no mark, and the next start asks again, twice in a day at the most. The
 //! request has no version number of Cursio in it, no account and no cookie; it says `Cursio` as its user agent and no more.
 //!
-//! It is asked at most once in 24 hours, when the app starts and never at another time, and not while an agent is at work in the window
-//! (the window waits a minute and looks again, ten times at the most: `step`). `check_updates = false` in the config asks nothing and
-//! forgets what was found. The day of the last ANSWER, the version it named and the version whose card was shown are kept in `update.json`
-//! in Cursio's folder (`Record`), written the way every file of Cursio's own is.
+//! It is asked at most once in 24 hours, when the app starts, and again only when a person presses `Check for Updates` (`now.rs`: at once, at most once a
+//! minute, with a sentence for every answer), and not while an agent is at work in the window (the window waits a minute and looks again, ten times at the
+//! most: `step`). `update_channel = "preview"` asks the feed of the releases in place of the head of the latest one (`feed.rs`): one request either way, to
+//! the same place and in the same words. `check_updates = false` in the config asks nothing, on either channel, and forgets what was found. The day of
+//! the last ANSWER, the version it named and the version whose card was shown are kept in `update.json` in Cursio's folder (`Record`), written the way
+//! every file of Cursio's own is.
 //!
 //! WHICH repository is not in the code. `CURSIO_RELEASE_REPO` (`OWNER/NAME`) of the run, else what the build was given (`bundle.sh` passes
 //! it through when it is set, and the release workflow sets it to its own repository). With neither, which is every build a developer makes,
@@ -27,6 +30,9 @@
 //! `repo_from`) and has literal tests; what is run is `ask` and `run`, tested on a stand-in `curl` that is a script of the test's own.
 
 pub mod agents;
+pub mod download;
+pub mod feed;
+pub mod now;
 
 use crate::{atomic_file, update_version};
 use serde::{Deserialize, Serialize};
@@ -160,8 +166,17 @@ fn read_location(location: &str, repo: &str) -> Answer {
 /// Asks `program` (`curl`) for the head of the latest release of `repo` and reads what comes back. A program that cannot be started,
 /// that ends in an error, that writes more than a head is, or that writes what is not an answer, is `Nothing`.
 pub fn ask(program: &OsStr, repo: &str) -> Answer {
+    ask_why(program, repo).0
+}
+
+/// `ask`, and with it what to say when there was no answer (`now::curl_words`, `io_words::not_started`, `now::head_words`): the sentence of
+/// `Check for Updates` is `Could not reach GitHub: why`. The question and the command line are the daily check's own, word for word.
+pub fn ask_why(program: &OsStr, repo: &str) -> (Answer, Option<String>) {
     let spawned = Command::new(program).args(CURL_WORDS).arg(latest_url(repo)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
-    let Ok(mut child) = spawned else { return Answer::Nothing };
+    let mut child = match spawned {
+        Ok(child) => child,
+        Err(error) => return (Answer::Nothing, Some(crate::io_words::not_started("curl", &error))),
+    };
     let mut head = Vec::new();
     if let Some(out) = child.stdout.take() {
         let _ = out.take(MOST_HEAD_BYTES + 1).read_to_end(&mut head);
@@ -169,12 +184,17 @@ pub fn ask(program: &OsStr, repo: &str) -> Answer {
     if head.len() as u64 > MOST_HEAD_BYTES {
         let _ = child.kill();
         let _ = child.wait();
-        return Answer::Nothing;
+        return (Answer::Nothing, Some("GitHub sent more than a page head is".to_string()));
     }
-    if !child.wait().is_ok_and(|status| status.success()) {
-        return Answer::Nothing;
+    match child.wait() {
+        Ok(status) if status.success() => {}
+        Ok(status) => return (Answer::Nothing, Some(now::curl_words(status.code()))),
+        Err(error) => return (Answer::Nothing, Some(crate::io_words::why(&error))),
     }
-    read_head(&String::from_utf8_lossy(&head), repo)
+    let head = String::from_utf8_lossy(&head);
+    let answer = read_head(&head, repo);
+    let why = (answer == Answer::Nothing).then(|| now::head_words(&head));
+    (answer, why)
 }
 
 /// What is kept between starts, in `update.json`.
@@ -203,6 +223,14 @@ pub struct Record {
     /// The version of Cursio that ran last, as this file last heard it from the window: the first start of another version shows `What's new`
     /// once (`workspace/whats_new.rs`), and a start with none here (the first ever, or a file that could not be read) shows nothing and writes it.
     pub last_run_version: String,
+    /// The tag of the version whose file is whole in `updates/TAG/` of Cursio's folder (`download.rs`); empty when none is. No path is kept: the folder is
+    /// Cursio's own, and a file that is read back never names one of the person's.
+    pub downloaded: String,
+    /// The tag whose last download ended badly, when (seconds since 1970; 0 when none did) and in what words (`download::Failure::words`): no new try
+    /// of that tag before the next day.
+    pub download_failed: String,
+    pub download_failed_at: u64,
+    pub download_words: String,
 }
 
 impl Record {
@@ -223,6 +251,9 @@ impl Record {
         record.agents_failed.drain(..extra);
         record.agents.truncate(crate::vendors::VendorId::ALL.len());
         record.agents_shown.truncate(crate::vendors::VendorId::ALL.len());
+        // The words of a failed download are drawn on the About page: one line, cut by whole letters, with no control character in it.
+        record.download_words.retain(|letter| !letter.is_control());
+        record.download_words = crate::graphemes::head(&record.download_words, 200).to_string();
         record
     }
 
@@ -276,17 +307,40 @@ pub fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs())
 }
 
-/// The check on a record in hand, for the window: asks when it is `due`, and gives the record as it is after. An answer replaces the
+/// The check on the stable channel (the one that was here before `update_channel`), for the tests that run it as it was; the window calls `check_on`.
+#[cfg(test)]
+pub fn check(program: &OsStr, repo: &str, record: Record, now: u64) -> Record {
+    check_on(crate::config::UpdateChannel::Stable, program, repo, record, now)
+}
+
+/// The check on a record in hand, for the window, on the channel that the config names (`update_channel`): `stable` asks for the head of the latest
+/// release, `preview` for the feed of the releases. It asks when the record is `due`, and gives the record as it is after. An answer replaces the
 /// version that was found; an ask that failed is counted and leaves what was found before it as it was. Nothing is read or written here:
 /// the window is the one that keeps the record (it knows which card it showed), so there is one writer of the file and not two.
-pub fn check(program: &OsStr, repo: &str, mut record: Record, now: u64) -> Record {
+pub fn check_on(channel: crate::config::UpdateChannel, program: &OsStr, repo: &str, record: Record, now: u64) -> Record {
     if !due(&record, now) {
         return record;
     }
-    match ask(program, repo) {
+    learn(record, &ask_on(channel, program, repo).0, now, true)
+}
+
+/// `ask_why` on the channel that the config names: the head of the latest release (`stable`, the check as it always was) or the feed of the releases
+/// (`preview`, `feed.rs`). One request either way, to the same place, in the same words.
+pub fn ask_on(channel: crate::config::UpdateChannel, program: &OsStr, repo: &str) -> (Answer, Option<String>) {
+    match channel {
+        crate::config::UpdateChannel::Stable => ask_why(program, repo),
+        crate::config::UpdateChannel::Preview => feed::ask_why(program, repo),
+    }
+}
+
+/// What an answer does to the record. An answer that named a version or said there is none replaces what was found and forgets the failures;
+/// one that failed is counted for the day when `count_failed` (the daily check), and is not when it is a look that a person asked for
+/// (`now`): that one said so in a sentence, and the next start asks as it would have.
+pub fn learn(mut record: Record, answer: &Answer, now: u64, count_failed: bool) -> Record {
+    match answer {
         Answer::Newest(version) => {
             record.answered = now;
-            record.newest = version;
+            record.newest = version.clone();
             record.failed.clear();
         }
         Answer::NoRelease => {
@@ -294,10 +348,11 @@ pub fn check(program: &OsStr, repo: &str, mut record: Record, now: u64) -> Recor
             record.newest.clear();
             record.failed.clear();
         }
-        Answer::Nothing => {
+        Answer::Nothing if count_failed => {
             record.failed.retain(|at| now.checked_sub(*at).is_some_and(|age| age < DAY));
             record.failed.push(now);
         }
+        Answer::Nothing => {}
     }
     record
 }
@@ -321,3 +376,9 @@ mod agents_tests;
 mod page_tests;
 #[cfg(test)]
 mod feed_doors_tests;
+#[cfg(test)]
+mod now_tests;
+#[cfg(test)]
+mod download_tests;
+#[cfg(test)]
+mod feed_tests;

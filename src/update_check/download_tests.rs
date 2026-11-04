@@ -1,0 +1,588 @@
+//! The download of a newer Cursio (`download.rs`, `build135_updates_download` t2 and t6): each rule with a test. What runs is a stand-in for `curl` that
+//! stands for GitHub and its asset host (a script of the test's own, staged by `testkit::stage`, that writes down how it was asked in `calls`), and the
+//! machine's own `shasum`; no test starts the real `curl`, reaches a network or reads the environment. The file is the three bytes `abc`, whose SHA-256 is a
+//! number that everybody knows, so no sum in here is made by the code under test.
+
+use super::download::{self, Failure, MOST_BYTES, Outcome, Tools, allowed, dmg_name, fetch, file_url, read_sum, tag_for, updates_dir, whole_file};
+use super::*;
+use crate::testkit::{slack_for, stage};
+
+const REPO: &str = "cursio-dev/cursio";
+const VERSION: &str = "9.9.9";
+const TAG: &str = "v9.9.9";
+const NAME: &str = "Cursio-9.9.9-arm64.dmg";
+const BODY: &[u8] = b"abc";
+/// The SHA-256 of `abc`.
+const SUM: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+const SHASUM: &str = "/usr/bin/shasum";
+const NOW: u64 = 1_800_000_000;
+
+/// A `curl` that stands for GitHub: its first answer (`--head`) is a redirect to the asset host, or what a file `head-sum` or `head-dmg` of the test's own says;
+/// the file is `sum.bin` or `dmg.bin`, appended to a `.part` that is there when it is told to resume (`-C`), and what `exit-sum`, `exit-dmg` say it ends with
+/// and `sleep-dmg` says it waits first. Each start is written down: the arguments, a line for each, then `--end`.
+fn stand_in(dir: &Path) -> PathBuf {
+    let here = dir.display();
+    stage::executable(
+        &dir.join("curl"),
+        format!(
+            r#"#!/bin/sh
+here='{here}'
+printf '%s\n' "$@" >> "$here/calls"
+printf -- '--end\n' >> "$here/calls"
+head=no; out=; resume=no; url=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --head) head=yes ;;
+    -o) shift; out="$1" ;;
+    -C) shift; resume=yes ;;
+    --) shift; url="$1"; break ;;
+  esac
+  shift
+done
+case "$url" in
+  *.sha256*) kind=sum ;;
+  *) kind=dmg ;;
+esac
+if [ "$head" = yes ]; then
+  if [ -f "$here/head-$kind" ]; then cat "$here/head-$kind"; else
+    printf 'HTTP/2 302 \r\nlocation: https://release-assets.githubusercontent.com/asset/%s\r\n\r\n' "${{url##*/}}"
+  fi
+  exit 0
+fi
+if [ -f "$here/sleep-$kind" ]; then sleep "$(cat "$here/sleep-$kind")"; fi
+if [ -f "$here/exit-$kind" ]; then exit "$(cat "$here/exit-$kind")"; fi
+if [ "$resume" = yes ] && [ -f "$out" ]; then
+  have=$(wc -c < "$out" | tr -d ' ')
+  tail -c +$((have + 1)) "$here/$kind.bin" >> "$out" || exit 23
+else
+  cat "$here/$kind.bin" > "$out" || exit 23
+fi
+exit 0
+"#
+        ),
+    )
+}
+
+/// The world of one test: a folder with the stand-in and what it serves, and the folder of Cursio's data.
+struct Net {
+    dir: PathBuf,
+    root: PathBuf,
+    curl: PathBuf,
+}
+
+impl Net {
+    fn new(name: &str) -> Net {
+        let dir = crate::testkit::scratch::fresh(&format!("update-download-{name}"));
+        assert!(!dir.to_string_lossy().contains('\''), "the script quotes the folder in single quotes");
+        let root = dir.join("data");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(dir.join("dmg.bin"), BODY).unwrap();
+        std::fs::write(dir.join("sum.bin"), format!("{SUM}  {NAME}\n")).unwrap();
+        let curl = stand_in(&dir);
+        Net { dir, root, curl }
+    }
+
+    fn put(&self, file: &str, text: impl AsRef<[u8]>) {
+        std::fs::write(self.dir.join(file), text).unwrap();
+    }
+
+    fn fetch_with(&self, shasum: &str, most_bytes: u64) -> Outcome {
+        fetch(&Tools { curl: self.curl.as_os_str(), shasum: std::ffi::OsStr::new(shasum), most_bytes }, REPO, VERSION, &self.root)
+    }
+
+    fn fetch(&self) -> Outcome {
+        self.fetch_with(SHASUM, MOST_BYTES)
+    }
+
+    fn tag_dir(&self) -> PathBuf {
+        updates_dir(&self.root).join(TAG)
+    }
+
+    /// Each start of the stand-in, as the list of its arguments.
+    fn calls(&self) -> Vec<Vec<String>> {
+        let text = std::fs::read_to_string(self.dir.join("calls")).unwrap_or_default();
+        let mut runs = vec![Vec::new()];
+        for line in text.lines() {
+            if line == "--end" {
+                runs.push(Vec::new());
+            } else {
+                runs.last_mut().unwrap().push(line.to_string());
+            }
+        }
+        runs.pop();
+        runs
+    }
+
+    /// The starts that asked for a file (they have `-o`) and the ones that asked for a head.
+    fn gets(&self) -> Vec<Vec<String>> {
+        self.calls().into_iter().filter(|run| run.iter().any(|word| word == "-o")).collect()
+    }
+
+    fn heads(&self) -> Vec<Vec<String>> {
+        self.calls().into_iter().filter(|run| run.iter().any(|word| word == "--head")).collect()
+    }
+}
+
+fn names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir).map(|entries| entries.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+    names.sort();
+    names
+}
+
+fn last_word(run: &[String]) -> &str {
+    run.last().map(String::as_str).unwrap_or("")
+}
+
+// ---- what is decided with no program ----------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_version_has_a_tag_only_when_it_reads_back_as_exactly_itself() {
+    assert_eq!(tag_for("0.1.0-alpha.4").as_deref(), Some("v0.1.0-alpha.4"));
+    assert_eq!(tag_for("1.2.3").as_deref(), Some("v1.2.3"));
+    assert_eq!(tag_for("1.2.3+build.7").as_deref(), Some("v1.2.3+build.7"));
+    let long = format!("1.{}", "0".repeat(2000));
+    for hostile in ["", " ", "v1.2.3", "V1.2.3", "1.2.3/../../x", "../1.2.3", "1.2.3\n", "1.2.3\nx", "1.2.3 ", " 1.2.3", "1..2", "latest", "1.2.3/x", "1.2.3?x=1", "1.2.3#x", "1.2.3\\x", long.as_str()] {
+        assert_eq!(tag_for(hostile), None, "{hostile:?} is no version to put in an address and a folder");
+    }
+}
+
+#[test]
+fn the_names_of_the_file_and_its_places_are_the_releases_own() {
+    assert_eq!(dmg_name("0.1.0-alpha.4"), "Cursio-0.1.0-alpha.4-arm64.dmg", "release.yml names it Cursio-$VERSION-arm64.dmg");
+    assert_eq!(file_url(REPO, "v0.1.0-alpha.4", "Cursio-0.1.0-alpha.4-arm64.dmg"), "https://github.com/cursio-dev/cursio/releases/download/v0.1.0-alpha.4/Cursio-0.1.0-alpha.4-arm64.dmg");
+    assert_eq!(updates_dir(Path::new("/data")), Path::new("/data/updates"));
+}
+
+#[test]
+fn a_redirect_is_followed_only_to_the_hosts_of_github_and_never_to_a_user_a_port_or_another_name() {
+    let asset = "https://release-assets.githubusercontent.com/github-production-release-asset/1/2?sp=r&sig=abc%2F";
+    assert_eq!(allowed(asset).as_deref(), Some(asset));
+    assert_eq!(allowed("https://objects.githubusercontent.com/x/y").as_deref(), Some("https://objects.githubusercontent.com/x/y"));
+    assert_eq!(allowed("https://github.com/a/b/releases/download/v1/x").as_deref(), Some("https://github.com/a/b/releases/download/v1/x"));
+    assert_eq!(allowed("HTTPS://GitHub.com/a/b").as_deref(), Some("https://github.com/a/b"), "a host is read in lower case");
+    assert_eq!(allowed("/a/b/x").as_deref(), Some("https://github.com/a/b/x"), "a path alone is a path on github.com");
+    for foreign in [
+        "https://evil.example.org/x",
+        "https://github.com.evil.example.org/x",
+        "https://evilgithub.com/x",
+        "https://github.com@evil.example.org/x",
+        "https://evil.example.org/@github.com/x",
+        "https://evil.example.org\\@github.com/x",
+        "https://user:pass@github.com/x",
+        "https://github.com:8443/x",
+        "https://github.com",
+        "https://github.com?x=/y",
+        "http://github.com/x",
+        "ftp://github.com/x",
+        "//evil.example.org/x",
+        "//github.com/x",
+        "github.com/x",
+        "https://github.com/a b",
+        "https://github.com/a\nb",
+        "https://github.com/a\0b",
+        "",
+        "   ",
+    ] {
+        assert_eq!(allowed(foreign), None, "{foreign:?} is not a place to take a file from");
+    }
+    assert_eq!(allowed(&format!("https://github.com/{}", "a".repeat(3000))), None, "an address of thousands of characters is none");
+}
+
+#[test]
+fn the_sum_is_the_first_line_of_the_release_checksum_for_this_file_and_nothing_else() {
+    assert_eq!(read_sum(&format!("{SUM}  {NAME}\n"), NAME).as_deref(), Some(SUM));
+    assert_eq!(read_sum(&format!("{}  {NAME}\n", SUM.to_ascii_uppercase()), NAME).as_deref(), Some(SUM), "given in lower case");
+    assert_eq!(read_sum(&format!("{SUM} *{NAME}\n"), NAME).as_deref(), Some(SUM), "shasum's binary mode puts a star before the name");
+    assert_eq!(read_sum(&format!("{SUM}\n"), NAME).as_deref(), Some(SUM), "a line with a sum alone is the sum of the file asked for");
+    assert_eq!(read_sum(&format!("{SUM}  Other-arm64.dmg\n"), NAME), None, "the sum of another file is not this file's");
+    assert_eq!(read_sum(&format!("{SUM}  {NAME} and more\n"), NAME), None);
+    assert_eq!(read_sum(&format!("{}  {NAME}\n", &SUM[..63]), NAME), None, "63 digits");
+    assert_eq!(read_sum(&format!("{}0  {NAME}\n", SUM), NAME), None, "65 digits");
+    assert_eq!(read_sum(&format!("{}g  {NAME}\n", &SUM[..63]), NAME), None, "a letter that is no hex digit");
+    for none in ["", "\n", "   \n", "<html>404</html>", "Not Found"] {
+        assert_eq!(read_sum(none, NAME), None, "{none:?}");
+    }
+}
+
+#[test]
+fn each_failure_is_one_sentence_with_no_full_stop_and_the_checksum_one_says_it_was_removed() {
+    assert_eq!(Failure::Sum.words(), "The download did not match its checksum and was removed");
+    assert_eq!(Failure::Gone.words(), "This release has no download for this Mac");
+    assert_eq!(Failure::Net("the connection was lost".into()).words(), "The download did not finish: the connection was lost");
+    assert_eq!(Failure::Disk("the disk is full".into()).words(), "The download could not be saved: the disk is full");
+    for failure in [
+        Failure::Refused,
+        Failure::Gone,
+        Failure::Foreign,
+        Failure::BadSum,
+        Failure::Sum,
+        Failure::TooBig,
+        Failure::Short,
+        Failure::Net("it took too long".into()),
+        Failure::Disk("permission was denied".into()),
+        Failure::Unchecked("shasum was not found".into()),
+    ] {
+        let words = failure.words();
+        assert!(words.chars().next().is_some_and(char::is_uppercase), "{words:?} begins a sentence");
+        assert!(!words.ends_with('.') && !words.contains("os error") && !words.contains('\n'), "{words:?}");
+    }
+}
+
+#[test]
+fn a_version_is_due_when_it_is_newer_not_whole_and_not_tried_badly_today() {
+    let root = crate::testkit::scratch::fresh("update-download-due");
+    let record = Record { answered: NOW, newest: VERSION.into(), ..Record::default() };
+    assert_eq!(download::due(&record, "0.1.0-alpha.3", &root, NOW).as_deref(), Some(VERSION), "newer, nothing downloaded");
+    assert_eq!(download::due(&record, VERSION, &root, NOW), None, "the version that runs is not downloaded");
+    assert_eq!(download::due(&record, "10.0.0", &root, NOW), None, "an older one is not either");
+    assert_eq!(download::due(&Record::default(), "0.1.0-alpha.3", &root, NOW), None, "nothing is known");
+    // Whole: the record says so and the file is there.
+    let whole = Record { downloaded: TAG.into(), ..record.clone() };
+    assert_eq!(download::due(&whole, "0.1.0-alpha.3", &root, NOW).as_deref(), Some(VERSION), "the record says it is whole and the file is gone: it is due again");
+    let dir = updates_dir(&root).join(TAG);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(NAME), BODY).unwrap();
+    assert_eq!(download::due(&whole, "0.1.0-alpha.3", &root, NOW), None);
+    assert_eq!(whole_file(&root, VERSION), Some(dir.join(NAME)));
+    // A try that ended badly: not again before the next day, for that tag only.
+    let failed = |tag: &str, at: u64| Record { download_failed: tag.into(), download_failed_at: at, ..record.clone() };
+    assert_eq!(download::due(&failed(TAG, NOW - 100), "0.1.0-alpha.3", &crate::testkit::scratch::fresh("update-download-due2"), NOW), None, "tried badly a moment ago");
+    assert_eq!(download::due(&failed(TAG, NOW - DAY + 1), "0.1.0-alpha.3", &root, NOW), None, "a second short of the day");
+    assert_eq!(download::due(&failed(TAG, NOW - DAY), "0.1.0-alpha.3", &crate::testkit::scratch::fresh("update-download-due3"), NOW).as_deref(), Some(VERSION), "the next day asks again");
+    assert_eq!(download::due(&failed("v9.9.8", NOW - 100), "0.1.0-alpha.3", &crate::testkit::scratch::fresh("update-download-due4"), NOW).as_deref(), Some(VERSION), "another tag's failure is not this one's");
+    assert_eq!(download::due(&failed(TAG, NOW + 5000), "0.1.0-alpha.3", &crate::testkit::scratch::fresh("update-download-due5"), NOW).as_deref(), Some(VERSION), "a clock that was put back holds nothing");
+}
+
+#[test]
+fn what_a_download_leaves_in_the_record_is_the_tag_the_time_and_the_words_and_no_path() {
+    let record = Record { answered: NOW, newest: VERSION.into(), download_failed: TAG.into(), download_failed_at: NOW - 5, download_words: "x".into(), ..Record::default() };
+    let whole = download::learn(record.clone(), TAG, &Outcome::Whole(PathBuf::from("/Users/someone/Library/Application Support/Cursio/updates/v9.9.9/x.dmg")), NOW);
+    assert_eq!((whole.downloaded.as_str(), whole.download_failed.as_str(), whole.download_failed_at, whole.download_words.as_str()), (TAG, "", 0, ""));
+    let json = serde_json::to_string(&whole).unwrap();
+    assert!(!json.contains("someone") && !json.contains("/Users"), "no path of the person's is in the file: {json}");
+    let had = download::learn(record.clone(), TAG, &Outcome::Had(PathBuf::from("/p")), NOW);
+    assert_eq!(had.downloaded, TAG);
+    let bad = download::learn(Record::default(), TAG, &Outcome::Failed(Failure::Sum), NOW);
+    assert_eq!((bad.downloaded.as_str(), bad.download_failed.as_str(), bad.download_failed_at, bad.download_words.as_str()), ("", TAG, NOW, "The download did not match its checksum and was removed"));
+    assert_eq!(download::learn(record.clone(), TAG, &Outcome::Busy, NOW), record, "another window is at it: nothing changes");
+}
+
+#[test]
+fn the_words_of_a_failed_download_are_read_back_as_one_clean_line() {
+    let dir = crate::testkit::scratch::fresh("update-download-record");
+    let path = dir.join("update.json");
+    let dirty = format!("The download\n did \u{7} not{}", "x".repeat(500));
+    Record { download_words: dirty, ..Record::default() }.save(&path);
+    let back = Record::load(&path);
+    assert!(!back.download_words.chars().any(char::is_control), "no control character is drawn");
+    assert!(back.download_words.chars().count() <= 200, "and the line is cut: {}", back.download_words.chars().count());
+}
+
+// ---- what is run, on a stand-in for curl ------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_download_comes_whole_under_its_name_with_its_sum_and_the_folder_keeps_it_alone() {
+    let net = Net::new("happy");
+    // What an earlier download and a stray file left in the folder: the newest download is the only one kept.
+    let old = updates_dir(&net.root).join("v9.9.8");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join("Cursio-9.9.8-arm64.dmg"), b"old").unwrap();
+    std::fs::write(updates_dir(&net.root).join("stray.txt"), b"x").unwrap();
+    let outcome = net.fetch();
+    let dmg = net.tag_dir().join(NAME);
+    assert_eq!(outcome, Outcome::Whole(dmg.clone()));
+    assert_eq!(std::fs::read(&dmg).unwrap(), BODY);
+    assert_eq!(std::fs::read_to_string(net.tag_dir().join(format!("{NAME}.sha256"))).unwrap(), format!("{SUM}  {NAME}\n"), "its sum is kept beside it");
+    assert_eq!(names(&net.tag_dir()), [NAME.to_string(), format!("{NAME}.sha256")], "no `.part` is left");
+    assert_eq!(names(&updates_dir(&net.root)), [TAG.to_string()], "the older download, the stray file and the lock are gone");
+    assert_eq!(whole_file(&net.root, VERSION), Some(dmg));
+    // The sum, then the file: each is a head and then a get.
+    let calls = net.calls();
+    assert_eq!((calls.len(), net.heads().len(), net.gets().len()), (4, 2, 2), "two heads and two gets, and nothing else is started");
+    let urls: Vec<&str> = calls.iter().map(|run| last_word(run)).collect();
+    assert_eq!(
+        urls,
+        [
+            format!("https://github.com/cursio-dev/cursio/releases/download/{TAG}/{NAME}.sha256").as_str(),
+            format!("https://release-assets.githubusercontent.com/asset/{NAME}.sha256").as_str(),
+            format!("https://github.com/cursio-dev/cursio/releases/download/{TAG}/{NAME}").as_str(),
+            format!("https://release-assets.githubusercontent.com/asset/{NAME}").as_str(),
+        ]
+    );
+}
+
+#[test]
+fn curl_is_told_https_only_nothing_followed_the_size_capped_and_nothing_about_us() {
+    let net = Net::new("words");
+    assert!(matches!(net.fetch(), Outcome::Whole(_)));
+    let part = net.tag_dir().join(format!("{NAME}.part")).display().to_string();
+    let sum_part = net.tag_dir().join(format!("{NAME}.sha256.part")).display().to_string();
+    let head = |url: String| -> Vec<String> {
+        ["-q", "--silent", "--head", "--max-time", "10", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "0", "--user-agent", "Cursio", "--"].into_iter().map(String::from).chain([url]).collect()
+    };
+    let get = |seconds: &str, cap: &str, to: &str, url: String| -> Vec<String> {
+        let mut words: Vec<String> = ["-q", "--silent", "--fail", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "0", "--connect-timeout", "20", "--max-time", seconds, "--max-filesize", cap]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        words.extend(["--user-agent", "Cursio", "-o", to, "--"].into_iter().map(String::from));
+        words.push(url);
+        words
+    };
+    assert_eq!(
+        net.calls(),
+        [
+            head(format!("https://github.com/cursio-dev/cursio/releases/download/{TAG}/{NAME}.sha256")),
+            get("20", "4096", &sum_part, format!("https://release-assets.githubusercontent.com/asset/{NAME}.sha256")),
+            head(format!("https://github.com/cursio-dev/cursio/releases/download/{TAG}/{NAME}")),
+            get("1800", "400000000", &part, format!("https://release-assets.githubusercontent.com/asset/{NAME}")),
+        ],
+        "word for word; the cap is 400 MB and nothing is resumed when there is nothing to go on from"
+    );
+    let every_word: Vec<String> = net.calls().concat();
+    for run in net.calls() {
+        assert_eq!(run.first().map(String::as_str), Some("-q"), "the person's .curlrc is turned off by the first word");
+    }
+    for forbidden in ["-L", "--location", "-b", "--cookie", "-c", "--cookie-jar", "-H", "--header", "-u", "--user", "-e", "--referer", "-A", "--netrc", "-K", "--config"] {
+        assert!(!every_word.iter().any(|word| word == forbidden), "no {forbidden} is told to curl");
+    }
+    assert!(!every_word.concat().contains(env!("CARGO_PKG_VERSION")), "no version of this app is in a request");
+}
+
+#[test]
+fn a_file_whose_sum_is_not_the_checksums_is_removed_with_its_half_made_files_and_says_so() {
+    let net = Net::new("wrong-sum");
+    net.put("dmg.bin", b"abd");
+    assert_eq!(net.fetch(), Outcome::Failed(Failure::Sum));
+    assert_eq!(names(&net.tag_dir()), Vec::<String>::new(), "no file of the download is left, whole or half");
+    assert_eq!(whole_file(&net.root, VERSION), None);
+    // The next day asks again, and now the file is right.
+    net.put("dmg.bin", BODY);
+    assert!(matches!(net.fetch(), Outcome::Whole(_)));
+}
+
+#[test]
+fn a_file_that_came_to_nothing_or_is_short_ends_in_one_state_with_words() {
+    let net = Net::new("short");
+    net.put("dmg.bin", b"");
+    assert_eq!(net.fetch(), Outcome::Failed(Failure::Short), "nothing came");
+    assert_eq!(names(&net.tag_dir()), Vec::<String>::new());
+    net.put("dmg.bin", b"ab");
+    assert_eq!(net.fetch(), Outcome::Failed(Failure::Sum), "two bytes of three: its sum is not the checksum's");
+    assert_eq!(names(&net.tag_dir()), Vec::<String>::new());
+}
+
+#[test]
+fn a_file_over_the_cap_is_refused_by_curl_and_again_by_its_size() {
+    let net = Net::new("cap");
+    net.put("exit-dmg", "63");
+    assert_eq!(net.fetch(), Outcome::Failed(Failure::TooBig), "curl says the file is bigger than it was told");
+    assert_eq!(names(&net.tag_dir()), Vec::<String>::new());
+    std::fs::remove_file(net.dir.join("exit-dmg")).unwrap();
+    // curl that lets it through (a size it was not told): the three bytes against a cap of two.
+    assert_eq!(net.fetch_with(SHASUM, 2), Outcome::Failed(Failure::TooBig), "what came is looked at again");
+    assert!(net.gets().last().unwrap().windows(2).any(|pair| pair == ["--max-filesize", "2"]), "the cap is the one that was given");
+    assert_eq!(names(&net.tag_dir()), Vec::<String>::new());
+}
+
+#[test]
+fn a_release_with_no_file_is_gone_and_a_missing_checksum_asks_nothing_of_the_big_file() {
+    let net = Net::new("gone");
+    net.put("head-sum", "HTTP/2 404 \r\nserver: GitHub.com\r\n\r\n");
+    assert_eq!(net.fetch(), Outcome::Failed(Failure::Gone));
+    assert_eq!(net.calls().len(), 1, "one head, and nothing else: the dmg was not asked for");
+    std::fs::remove_file(net.dir.join("head-sum")).unwrap();
+    net.put("head-dmg", "HTTP/2 404 \r\n\r\n");
+    assert_eq!(net.fetch(), Outcome::Failed(Failure::Gone), "a checksum and no file");
+    assert_eq!(names(&net.tag_dir()), Vec::<String>::new(), "the checksum that came is not kept");
+}
+
+#[test]
+fn a_checksum_that_is_not_a_sum_of_this_file_stops_the_download_before_the_file() {
+    let net = Net::new("bad-sum");
+    let other = format!("{SUM}  Other-arm64.dmg\n");
+    let junk = format!("{}\n", "z".repeat(64));
+    for text in ["not a sum\n", "", other.as_str(), "<html>moved</html>", junk.as_str()] {
+        let _ = std::fs::remove_file(net.dir.join("calls"));
+        net.put("sum.bin", text);
+        assert_eq!(net.fetch(), Outcome::Failed(Failure::BadSum), "{text:?}");
+        assert_eq!(net.gets().len(), 1, "only the checksum was fetched");
+        assert_eq!(names(&net.tag_dir()), Vec::<String>::new());
+    }
+    let _ = std::fs::remove_file(net.dir.join("calls"));
+    net.put("sum.bin", "x".repeat(10_000));
+    assert_eq!(net.fetch(), Outcome::Failed(Failure::BadSum), "a checksum that is not the size of a line");
+}
+
+#[test]
+fn a_redirect_to_a_host_that_is_not_github_is_not_followed_and_the_host_is_never_asked() {
+    let net = Net::new("foreign");
+    let foreign = "HTTP/2 302 \r\nlocation: https://evil.example.org/asset/x\r\n\r\n";
+    net.put("head-sum", foreign);
+    assert_eq!(net.fetch(), Outcome::Failed(Failure::Foreign));
+    assert_eq!(net.calls().len(), 1, "the head of GitHub's page and nothing else");
+    assert!(!net.calls().concat().iter().any(|word| word.contains("evil")), "no request names the other host");
+    std::fs::remove_file(net.dir.join("head-sum")).unwrap();
+    let _ = std::fs::remove_file(net.dir.join("calls"));
+    net.put("head-dmg", "HTTP/2 302 \r\nlocation: https://github.com.evil.example.org/asset/x\r\n\r\n");
+    assert_eq!(net.fetch(), Outcome::Failed(Failure::Foreign), "the file's own redirect too");
+    assert!(!net.calls().concat().iter().any(|word| word.contains("evil")));
+    assert_eq!(names(&net.tag_dir()), Vec::<String>::new());
+}
+
+#[test]
+fn a_redirect_with_no_place_and_an_answer_that_is_neither_are_trouble_with_words() {
+    let net = Net::new("trouble");
+    net.put("head-sum", "HTTP/2 302 \r\n\r\n");
+    assert_eq!(net.fetch(), Outcome::Failed(Failure::Net("GitHub sent it on without saying where".into())));
+    net.put("head-sum", "HTTP/2 503 \r\n\r\n");
+    assert_eq!(net.fetch(), Outcome::Failed(Failure::Net("GitHub answered 503".into())));
+    net.put("head-sum", "");
+    assert_eq!(net.fetch(), Outcome::Failed(Failure::Net("GitHub did not answer".into())));
+    // A page that answers itself (no redirect) is taken from where it is.
+    net.put("head-sum", "HTTP/2 200 \r\n\r\n");
+    assert!(matches!(net.fetch(), Outcome::Whole(_)));
+}
+
+#[test]
+fn a_link_that_drops_and_a_program_that_is_not_there_end_in_words_and_leave_no_part() {
+    let net = Net::new("drops");
+    net.put("exit-dmg", "56");
+    assert_eq!(net.fetch(), Outcome::Failed(Failure::Net("the connection was lost".into())));
+    assert_eq!(names(&net.tag_dir()), Vec::<String>::new(), "the `.part` and the checksum are removed");
+    net.put("exit-dmg", "28");
+    assert_eq!(net.fetch(), Outcome::Failed(Failure::Net("it took too long".into())));
+    std::fs::remove_file(net.dir.join("exit-dmg")).unwrap();
+    // No curl at all.
+    let missing = fetch(&Tools::new(std::ffi::OsStr::new("/nonexistent/curl"), std::ffi::OsStr::new(SHASUM)), REPO, VERSION, &net.root);
+    assert_eq!(missing, Outcome::Failed(Failure::Net("curl was not found".into())));
+}
+
+#[test]
+fn a_version_that_is_no_safe_name_is_refused_and_nothing_is_started() {
+    let net = Net::new("refused");
+    let long = format!("1.{}", "0".repeat(1000));
+    for hostile in ["0.1.0/../../x", "0.1.0\nx", "0.1.0 x", "../x", "v0.1.0", "", long.as_str(), "1.2.3/x"] {
+        let outcome = fetch(&Tools::new(net.curl.as_os_str(), std::ffi::OsStr::new(SHASUM)), REPO, hostile, &net.root);
+        assert_eq!(outcome, Outcome::Failed(Failure::Refused), "{hostile:?}");
+    }
+    assert!(net.calls().is_empty(), "no program was started for any of them");
+    assert!(!updates_dir(&net.root).exists(), "and no folder was made");
+}
+
+#[test]
+fn a_disk_that_cannot_take_the_file_says_why_in_the_systems_words() {
+    let net = Net::new("disk");
+    // `updates` is a file: no folder can be made in it.
+    std::fs::write(updates_dir(&net.root), b"in the way").unwrap();
+    let Outcome::Failed(Failure::Disk(why)) = net.fetch() else { panic!("a folder in a file") };
+    assert!(!why.is_empty() && !why.contains("os error") && why.chars().next().is_some_and(char::is_lowercase), "{why:?}");
+    assert!(net.calls().is_empty(), "nothing was asked of the network when there was nowhere to put it");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_that_takes_no_file_ends_in_the_disk_sentence_and_no_half_file() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let net = Net::new("read-only");
+    std::fs::create_dir_all(net.tag_dir()).unwrap();
+    std::fs::set_permissions(net.tag_dir(), std::fs::Permissions::from_mode(0o500)).unwrap();
+    let outcome = net.fetch();
+    std::fs::set_permissions(net.tag_dir(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(outcome, Outcome::Failed(Failure::Disk("the file could not be written".into())));
+    assert_eq!(outcome_words(&outcome), "The download could not be saved: the file could not be written");
+    assert_eq!(names(&net.tag_dir()), Vec::<String>::new());
+}
+
+fn outcome_words(outcome: &Outcome) -> String {
+    match outcome {
+        Outcome::Failed(failure) => failure.words(),
+        other => format!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_missing_shasum_removes_the_file_it_could_not_check() {
+    let net = Net::new("no-shasum");
+    let outcome = net.fetch_with("/nonexistent/shasum", MOST_BYTES);
+    assert_eq!(outcome, Outcome::Failed(Failure::Unchecked("shasum was not found".into())));
+    assert_eq!(names(&net.tag_dir()), Vec::<String>::new(), "a file that was not checked is not kept");
+}
+
+#[test]
+fn a_part_that_a_killed_download_left_is_resumed_once_and_checked_as_a_whole_file_is() {
+    let net = Net::new("resume");
+    std::fs::create_dir_all(net.tag_dir()).unwrap();
+    std::fs::write(net.tag_dir().join(format!("{NAME}.part")), b"a").unwrap();
+    assert!(matches!(net.fetch(), Outcome::Whole(_)));
+    assert_eq!(std::fs::read(net.tag_dir().join(NAME)).unwrap(), BODY, "the rest was put after what was there, and the sum is the right one");
+    let gets = net.gets();
+    assert_eq!(gets.len(), 2, "the checksum and the file: no second try");
+    assert!(!gets[0].windows(2).any(|pair| pair == ["-C", "-"]), "the checksum is never resumed");
+    assert_eq!(gets[1].windows(2).filter(|pair| *pair == ["-C", "-"]).count(), 1, "the file goes on from where it stopped, once");
+}
+
+#[test]
+fn a_part_that_is_not_what_the_release_serves_is_never_trusted_and_is_not_resumed_again() {
+    let net = Net::new("garbage-part");
+    std::fs::create_dir_all(net.tag_dir()).unwrap();
+    std::fs::write(net.tag_dir().join(format!("{NAME}.part")), b"zzz").unwrap();
+    assert_eq!(net.fetch(), Outcome::Failed(Failure::Sum), "three bytes that are not the file's: the sum is wrong");
+    assert_eq!(names(&net.tag_dir()), Vec::<String>::new(), "the `.part` is removed");
+    let _ = std::fs::remove_file(net.dir.join("calls"));
+    assert!(matches!(net.fetch(), Outcome::Whole(_)), "the next try starts from nothing");
+    assert!(net.gets().iter().all(|run| !run.windows(2).any(|pair| pair == ["-C", "-"])), "and goes on from nothing: there was no `.part` to resume");
+}
+
+#[test]
+fn a_file_that_is_whole_already_asks_nothing_and_one_that_the_disk_changed_is_fetched_again() {
+    let net = Net::new("had");
+    assert!(matches!(net.fetch(), Outcome::Whole(_)));
+    let _ = std::fs::remove_file(net.dir.join("calls"));
+    let dmg = net.tag_dir().join(NAME);
+    assert_eq!(net.fetch(), Outcome::Had(dmg.clone()), "its sum is still right");
+    assert!(net.calls().is_empty(), "the network was not asked");
+    std::fs::write(&dmg, b"changed").unwrap();
+    assert_eq!(net.fetch(), Outcome::Whole(dmg.clone()), "the file is not the one that was checked: fetched again");
+    assert_eq!(std::fs::read(&dmg).unwrap(), BODY);
+    assert_eq!(net.gets().len(), 2);
+}
+
+#[test]
+fn two_windows_at_once_make_one_download_and_the_second_is_told_busy() {
+    let net = Net::new("two-windows");
+    net.put("sleep-dmg", "3");
+    let deadline = std::time::Instant::now() + slack_for(Duration::from_secs(30));
+    let net_ref = &net;
+    std::thread::scope(|scope| {
+        let first = scope.spawn(move || net_ref.fetch());
+        // The first has started the file (the stand-in writes its start down before it sleeps).
+        while net.gets().len() < 2 {
+            assert!(std::time::Instant::now() < deadline, "the first window never reached the file");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let before = net.calls().len();
+        assert_eq!(net.fetch(), Outcome::Busy, "the lock is held by this very process, which is alive");
+        assert_eq!(net.calls().len(), before, "the second window asked nothing");
+        assert!(matches!(first.join().unwrap(), Outcome::Whole(_)));
+    });
+    assert_eq!(net.gets().len(), 2, "one checksum and one file for both windows");
+    assert!(!updates_dir(&net.root).join(".lock").exists(), "the lock is let go");
+    // And when it is over the next one is not told busy.
+    assert!(matches!(net.fetch(), Outcome::Had(_)));
+}
+
+#[test]
+fn a_lock_that_a_dead_process_or_an_old_day_left_is_let_go_of_and_a_lock_of_a_live_one_is_not() {
+    let net = Net::new("lock");
+    let updates = updates_dir(&net.root);
+    std::fs::create_dir_all(&updates).unwrap();
+    // A number that no process has (the largest a pid can be on this system is far below it).
+    std::fs::write(updates.join(".lock"), "2147483000\n").unwrap();
+    assert!(matches!(net.fetch(), Outcome::Whole(_)), "the process that made it is gone: the lock is a leftover");
+    // A lock with no number that was just made is held; a lock that says nothing and is old is not (it is made old by the clock of the file).
+    std::fs::write(updates.join(".lock"), "").unwrap();
+    assert_eq!(net.fetch(), Outcome::Busy, "a window has just made it and not written it yet");
+    std::fs::write(updates.join(".lock"), format!("{}\n", std::process::id())).unwrap();
+    assert_eq!(net.fetch(), Outcome::Busy, "this process is alive and the file is new");
+}

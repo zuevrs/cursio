@@ -437,6 +437,14 @@ impl Workspace {
             // Off: the mark and what was found go at once. On: the next start asks.
             self.update_switched(new.check_updates(), cx);
         }
+        if new.update_channel() != old.update_channel() {
+            // The look found on the other channel is let go; the next look asks this one.
+            self.update_channel_switched(cx);
+        }
+        if new.downloads() != old.downloads() && new.check_updates() {
+            // On: what is wanted starts now. Off: a download that waits is let go of, one that is under way ends.
+            self.update_download_switched(new.downloads(), cx);
+        }
         if new.search_threads_mb() != old.search_threads_mb() {
             // Off: nothing of what was said in the Threads is kept, here or on the disk. On, or another size: the next search reads again.
             if new.search_threads() {

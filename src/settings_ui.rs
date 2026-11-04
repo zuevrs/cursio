@@ -130,6 +130,9 @@ pub enum SettingsEvent {
     /// The list of the buttons of the top bar, or of a pane's head, is asked for in the window, and the settings put away to let it be seen
     /// (the row `Buttons` of Appearance, `build127_calm_chrome_rex_model`).
     CustomizeButtons(crate::chrome_buttons::Place),
+    /// The About page's `Check now` was pressed: the window looks for a newer Cursio at once and answers in ONE sentence
+    /// (`SettingsView::update_checked`; `build135_updates_download`, t1).
+    CheckForUpdates,
 }
 
 impl EventEmitter<SettingsEvent> for SettingsView {}
@@ -1081,7 +1084,7 @@ impl SettingsView {
         if matches!(page, Page::About | Page::Agents) {
             // The check may have found a newer version since the window opened (of Cursio, which About tells, and of the agents, which
             // the Agents page tells under their rows).
-            self.about = about_page::About::read(&self.config);
+            self.about = self.about.read_again(&self.config);
         }
         if page == Page::Projects {
             self.root_note = None;

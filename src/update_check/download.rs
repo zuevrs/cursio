@@ -1,0 +1,565 @@
+//! The download of a newer Cursio: one file, fetched in the background, checked, and never installed (`build135_updates_download`, t2).
+//!
+//! When the check (the daily one, or a press of `Check for Updates`) has found a version that is newer than the one that runs, and `download_updates`
+//! is on, ONE file is fetched: the dmg that the release carries (`Cursio-VERSION-arm64.dmg`) and its `.sha256`, from the same repository's release page,
+//! into `updates/TAG/` of Cursio's own folder. The dmg comes in under a name that ends in `.part` and takes its real name only when its SHA-256 is the
+//! one in the `.sha256`; a file that is short, too big, damaged or from the wrong place is removed and says so in a sentence (`Failure::words`), and the
+//! next day asks again. Cursio never opens, mounts, installs or replaces anything: the end of the line is a file that a button shows in Finder.
+//!
+//! How curl is told (`HEAD_WORDS` and `get_words`, pinned by a literal test): `curl` is the only client, `-q` first so that the person's `.curlrc` is not
+//! read, https only, NO `-L`. GitHub answers a request for a release file with a redirect to its asset host (`release-assets.githubusercontent.com` or
+//! `objects.githubusercontent.com`); curl cannot be told to follow a redirect only to some hosts, so Cursio reads the head of the first answer, follows it
+//! ITSELF and only when the host is one of `HOSTS` exactly (an address with another host, a user in front of the host or a port is never asked at all),
+//! and the second request takes no redirect (`--max-redirs 0`). The requests name `Cursio` and no version of ours, carry no account and no cookie. A file
+//! bigger than `most_bytes` is refused by curl itself (`--max-filesize`) and again by the size of what came.
+//!
+//! Two windows at once make ONE download: `updates/.lock` is made with `create_new`, holds the number of the process that made it, and is let go when that
+//! process is gone or after `STALE`; the second window is told `Busy` and asks nothing. A file that a killed download left (`NAME.part`) is resumed ONCE
+//! with `-C -` and checked as a whole file is; when the check fails it is removed, never trusted and never resumed again, and so is the `.part` of every
+//! other failure. The sum is read from the `.sha256` of the same release (it guards against a file that is damaged or cut short; Cursio's first alphas
+//! are unsigned, so it cannot tell a release that was replaced).
+//!
+//! What is decided is pure (`tag_for`, `allowed`, `read_sum`, `due`, `Failure::words`) and has literal tests; what is run is `fetch`, tested on a stand-in
+//! `curl` that is a script of the test's own. No test reaches a network.
+
+use super::now::curl_words;
+use super::{DAY, Record, USER_AGENT};
+use crate::{io_words, os_process, update_version};
+use std::ffi::{OsStr, OsString};
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+/// The most a download may be, in bytes: curl is told it (`--max-filesize`), and the size of what came is looked at again.
+pub const MOST_BYTES: u64 = 400_000_000;
+
+/// The most a `.sha256` may be: it is a line.
+const MOST_SUM_BYTES: u64 = 4096;
+
+/// How long the dmg may take at the most, and a head or the `.sha256`: curl's own `--max-time`, in seconds.
+const FILE_SECONDS: &str = "1800";
+const QUICK_SECONDS: &str = "20";
+
+/// A lock that is older than this is a leftover, whoever the number in it names.
+const STALE: Duration = Duration::from_secs(40 * 60);
+
+/// How long a lock with no readable number in it (a window that has just made it) is respected.
+const JUST_MADE: Duration = Duration::from_secs(10);
+
+/// What is read of the head of an answer, and the most characters of an address that is followed.
+const MOST_HEAD_BYTES: u64 = 64 * 1024;
+const MOST_ADDRESS: usize = 2048;
+
+/// The only places a download is taken from: GitHub's page of a release, and the two hosts that GitHub sends its release files from.
+pub const HOSTS: [&str; 3] = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"];
+
+/// The words of the program's command line before the address, for the head of the first answer: `-q` first, a head only, https only, nothing followed.
+const HEAD_WORDS: [&str; 14] = [
+    "-q",
+    "--silent",
+    "--head",
+    "--max-time",
+    "10",
+    "--proto",
+    "=https",
+    "--proto-redir",
+    "=https",
+    "--max-redirs",
+    "0",
+    "--user-agent",
+    USER_AGENT,
+    "--",
+];
+
+/// The words for the file: `-q` first, a failing status is an error, https only, no redirect, the time and the size capped, the file put where it is told, the
+/// resume only where there is a `.part` to go on from.
+fn get_words(seconds: &str, cap: u64, resume: bool, to: &Path) -> Vec<OsString> {
+    let mut words: Vec<OsString> = ["-q", "--silent", "--fail", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "0", "--connect-timeout", QUICK_SECONDS]
+        .into_iter()
+        .map(OsString::from)
+        .collect();
+    words.extend(["--max-time", seconds, "--max-filesize"].into_iter().map(OsString::from));
+    words.push(cap.to_string().into());
+    if resume {
+        words.extend(["-C", "-"].into_iter().map(OsString::from));
+    }
+    words.extend(["--user-agent", USER_AGENT, "-o"].into_iter().map(OsString::from));
+    words.push(to.as_os_str().to_os_string());
+    words.push("--".into());
+    words
+}
+
+/// The programs a download runs and the size it may be: `curl`, `shasum`, and a cap that a test lowers.
+#[derive(Clone, Copy)]
+pub struct Tools<'a> {
+    pub curl: &'a OsStr,
+    pub shasum: &'a OsStr,
+    pub most_bytes: u64,
+}
+
+impl<'a> Tools<'a> {
+    pub fn new(curl: &'a OsStr, shasum: &'a OsStr) -> Tools<'a> {
+        Tools { curl, shasum, most_bytes: MOST_BYTES }
+    }
+}
+
+/// How a download ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    /// The file came, its sum is the one in the `.sha256`, and it stands at this path.
+    Whole(PathBuf),
+    /// It was there from an earlier try, and its sum is still right: nothing was asked of the network.
+    Had(PathBuf),
+    /// Another window is fetching it now: nothing was asked.
+    Busy,
+    /// It did not come, or not whole: one quiet state, with words.
+    Failed(Failure),
+}
+
+/// Why a download ended badly. Each has ONE sentence (`words`), which the About page shows where the version is told.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    /// The version has no name that is safe to put in an address and a folder.
+    Refused,
+    /// GitHub has no such file (the release has no dmg for this Mac, or no `.sha256`).
+    Gone,
+    /// GitHub sent the file to a host that is not one of `HOSTS`: it was not asked.
+    Foreign,
+    /// The `.sha256` is not a sum of this file.
+    BadSum,
+    /// The file is not the file of the sum.
+    Sum,
+    /// The file is bigger than Cursio takes.
+    TooBig,
+    /// The file came to nothing.
+    Short,
+    /// The network: curl's own words.
+    Net(String),
+    /// The disk could not take it: the system's own words.
+    Disk(String),
+    /// The sum could not be made: the system's own words.
+    Unchecked(String),
+}
+
+impl Failure {
+    /// The sentence: it says what happened and, where it matters, that the file was removed. No full stop, as the lines of the page have none.
+    pub fn words(&self) -> String {
+        match self {
+            Failure::Refused => "This version has no name that Cursio downloads".to_string(),
+            Failure::Gone => "This release has no download for this Mac".to_string(),
+            Failure::Foreign => "GitHub sent the download to another place, so Cursio did not take it".to_string(),
+            Failure::BadSum => "The checksum that came with it could not be read, so nothing was downloaded".to_string(),
+            Failure::Sum => "The download did not match its checksum and was removed".to_string(),
+            Failure::TooBig => "The download was bigger than Cursio takes and was removed".to_string(),
+            Failure::Short => "The download came to nothing and was removed".to_string(),
+            Failure::Net(why) => format!("The download did not finish: {why}"),
+            Failure::Disk(why) => format!("The download could not be saved: {why}"),
+            Failure::Unchecked(why) => format!("The download could not be checked, so it was removed: {why}"),
+        }
+    }
+}
+
+/// The tag that a version may be downloaded under: `v` and the version, and only when that tag reads back as exactly this version (a version that has a
+/// `/`, a `..`, a space, a new line, a prefix of its own or thousands of characters is none). It is never made of what the network said without this look.
+pub fn tag_for(version: &str) -> Option<String> {
+    let tag = update_version::tag_of(version);
+    let same = update_version::from_tag(&tag).is_some_and(|read| read == version);
+    let plain = tag.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'+'));
+    (same && plain && !version.contains("..")).then_some(tag)
+}
+
+/// The name of the dmg that a release of this version carries (`release.yml`: `Cursio-$VERSION-arm64.dmg`).
+pub fn dmg_name(version: &str) -> String {
+    format!("Cursio-{version}-arm64.dmg")
+}
+
+/// The address of a file of a release: the page that GitHub redirects to its asset host.
+pub fn file_url(repo: &str, tag: &str, file: &str) -> String {
+    format!("https://github.com/{repo}/releases/download/{tag}/{file}")
+}
+
+/// Where downloads are kept, in the folder `root` (Cursio's own: `config::data_dir`).
+pub fn updates_dir(root: &Path) -> PathBuf {
+    root.join("updates")
+}
+
+/// Where the dmg of this version stands when it is whole, and nowhere else: the file is there. (Its sum was checked when it was made whole.)
+pub fn whole_file(root: &Path, version: &str) -> Option<PathBuf> {
+    let tag = tag_for(version)?;
+    let path = updates_dir(root).join(tag).join(dmg_name(version));
+    std::fs::metadata(&path).is_ok_and(|meta| meta.is_file() && meta.len() > 0).then_some(path)
+}
+
+/// The address that a redirect names, when it is a place a download may be taken from: https, a host that is one of `HOSTS` exactly (no user in front of
+/// it, no port, no other name that only begins with it), and a path. An address that goes on from the page of a release by a path alone (`/...`) is a
+/// path on `github.com`. Anything else (another host, `http`, a space or a control character, thousands of characters) is none.
+pub fn allowed(location: &str) -> Option<String> {
+    let location = location.trim();
+    if location.is_empty() || location.len() > MOST_ADDRESS || location.bytes().any(|byte| byte.is_ascii_control() || byte == b' ') {
+        return None;
+    }
+    if location.starts_with('/') && !location.starts_with("//") {
+        return Some(format!("https://github.com{location}"));
+    }
+    let scheme = location.get(..8)?;
+    if !scheme.eq_ignore_ascii_case("https://") {
+        return None;
+    }
+    let (host, path) = location[8..].split_once('/')?;
+    HOSTS.contains(&host.to_ascii_lowercase().as_str()).then(|| format!("https://{}/{path}", host.to_ascii_lowercase()))
+}
+
+/// The sum in the `.sha256` of a release: its first line, `HEX  NAME` (`shasum -a 256`'s own, which `release.yml` writes), the sum 64 hex digits and the name,
+/// when there is one, this file's. Anything else is none. The sum is given in lower case.
+pub fn read_sum(text: &str, name: &str) -> Option<String> {
+    let mut words = text.lines().next()?.split_whitespace();
+    let sum = words.next()?;
+    if sum.len() != 64 || !sum.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    if let Some(file) = words.next() {
+        if file.trim_start_matches('*') != name || words.next().is_some() {
+            return None;
+        }
+    }
+    Some(sum.to_ascii_lowercase())
+}
+
+/// What the first answer of GitHub says: its status and, for a redirect, where it goes.
+fn status_and_location(head: &str) -> (u16, Option<&str>) {
+    let mut lines = head.lines();
+    let code = lines.next().and_then(|status| status.split_whitespace().nth(1)).and_then(|code| code.parse().ok()).unwrap_or(0);
+    let location = lines
+        .map_while(|line| (!line.trim().is_empty()).then_some(line))
+        .find_map(|line| line.split_once(':').filter(|(name, _)| name.trim().eq_ignore_ascii_case("location")).map(|(_, value)| value.trim()));
+    (code, location)
+}
+
+/// What the first request came to.
+enum Reached {
+    /// The address to take the file from.
+    Place(String),
+    /// GitHub has no such file.
+    Gone,
+    /// GitHub sent it to a place that is not one of `HOSTS`.
+    Foreign,
+    /// It could not be asked: in words.
+    Trouble(String),
+}
+
+/// Asks for the head of `url` and reads where the file is: the redirect that GitHub gives, when its host is a host that a download may be taken from.
+fn resolve(curl: &OsStr, url: &str) -> Reached {
+    let spawned = Command::new(curl).args(HEAD_WORDS).arg(url).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+    let mut child = match spawned {
+        Ok(child) => child,
+        Err(error) => return Reached::Trouble(io_words::not_started("curl", &error)),
+    };
+    let mut head = Vec::new();
+    if let Some(out) = child.stdout.take() {
+        let _ = out.take(MOST_HEAD_BYTES + 1).read_to_end(&mut head);
+    }
+    if head.len() as u64 > MOST_HEAD_BYTES {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Reached::Trouble("GitHub sent more than a page head is".to_string());
+    }
+    match child.wait() {
+        Ok(status) if status.success() => {}
+        Ok(status) => return Reached::Trouble(curl_words(status.code())),
+        Err(error) => return Reached::Trouble(io_words::why(&error)),
+    }
+    let head = String::from_utf8_lossy(&head);
+    match status_and_location(&head) {
+        (200, _) => Reached::Place(url.to_string()),
+        (300..=399, Some(location)) => allowed(location).map_or(Reached::Foreign, Reached::Place),
+        (300..=399, None) => Reached::Trouble("GitHub sent it on without saying where".to_string()),
+        (404 | 410, _) => Reached::Gone,
+        (0, _) => Reached::Trouble("GitHub did not answer".to_string()),
+        (code, _) => Reached::Trouble(format!("GitHub answered {code}")),
+    }
+}
+
+/// Fetches `url` into `to`: the place is found first (`resolve`), then ONE request that follows nothing. `resume` goes on from what `to` holds.
+fn get(curl: &OsStr, url: &str, to: &Path, seconds: &str, cap: u64, resume: bool) -> Result<(), Failure> {
+    let place = match resolve(curl, url) {
+        Reached::Place(place) => place,
+        Reached::Gone => return Err(Failure::Gone),
+        Reached::Foreign => return Err(Failure::Foreign),
+        Reached::Trouble(words) => return Err(Failure::Net(words)),
+    };
+    let status = Command::new(curl).args(get_words(seconds, cap, resume, to)).arg(place).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    match status {
+        Err(error) => Err(Failure::Net(io_words::not_started("curl", &error))),
+        Ok(status) => match status.code() {
+            Some(0) => Ok(()),
+            Some(63) => Err(Failure::TooBig),
+            Some(23) => Err(Failure::Disk(curl_words(Some(23)))),
+            code => Err(Failure::Net(curl_words(code))),
+        },
+    }
+}
+
+/// The lock that makes two windows one download: it is the file `updates/.lock`, made with `create_new` and let go when this value is dropped.
+struct Lock(PathBuf);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Whether the lock at `path` is held: its number is a process that is there and it is not older than `STALE`. A lock that has no number yet (a window
+/// has just made it and not written it) is held for `JUST_MADE`, and after that it is a leftover.
+fn held(path: &Path) -> bool {
+    let age = std::fs::metadata(path).and_then(|meta| meta.modified()).ok().and_then(|made| made.elapsed().ok()).unwrap_or(STALE);
+    match std::fs::read_to_string(path).ok().and_then(|text| text.trim().parse::<os_process::Pid>().ok()) {
+        Some(pid) => age < STALE && os_process::exists(pid),
+        None => age < JUST_MADE,
+    }
+}
+
+/// Takes the lock: none when another window holds it. A leftover (a process that is gone, a file that is too old) is let go of, once.
+fn take(updates: &Path) -> std::io::Result<Option<Lock>> {
+    use std::io::Write as _;
+    std::fs::create_dir_all(updates)?;
+    let path = updates.join(".lock");
+    for _ in 0..2 {
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut file) => {
+                let lock = Lock(path);
+                writeln!(file, "{}", std::process::id())?;
+                return Ok(Some(lock));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                if held(&path) {
+                    return Ok(None);
+                }
+                let _ = std::fs::remove_file(&path);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(None)
+}
+
+/// Takes away everything in `updates` that is not the download of `keep` (and not the lock): the folder keeps the newest download only. With `keep` none,
+/// everything goes. Only what is inside `updates` is touched, and a link is taken away, never followed.
+pub fn tidy(updates: &Path, keep: Option<&str>) {
+    let Ok(entries) = std::fs::read_dir(updates) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if name == ".lock" || keep.is_some_and(|keep| name == keep) {
+            continue;
+        }
+        let path = entry.path();
+        let _ = if entry.file_type().is_ok_and(|kind| kind.is_dir()) { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+    }
+}
+
+/// The SHA-256 of the file at `path`, as `shasum -a 256` says it, in lower case; in words when it cannot be made.
+fn sum_of(shasum: &OsStr, path: &Path) -> Result<String, String> {
+    let spawned = Command::new(shasum).args(["-a", "256", "--"]).arg(path).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+    let mut child = spawned.map_err(|error| io_words::not_started("shasum", &error))?;
+    let mut said = Vec::new();
+    if let Some(out) = child.stdout.take() {
+        let _ = out.take(MOST_SUM_BYTES).read_to_end(&mut said);
+    }
+    if !child.wait().is_ok_and(|status| status.success()) {
+        return Err("shasum did not end well".to_string());
+    }
+    let said = String::from_utf8_lossy(&said);
+    let sum = said.split_whitespace().next().unwrap_or("");
+    if sum.len() == 64 && sum.bytes().all(|byte| byte.is_ascii_hexdigit()) { Ok(sum.to_ascii_lowercase()) } else { Err("shasum gave no sum".to_string()) }
+}
+
+/// What the `.sha256` at `path` says of the file called `name`, when it is a file of the size of a line.
+fn sum_in(path: &Path, name: &str) -> Option<String> {
+    let mut text = Vec::new();
+    std::fs::File::open(path).ok()?.take(MOST_SUM_BYTES + 1).read_to_end(&mut text).ok()?;
+    if text.len() as u64 > MOST_SUM_BYTES {
+        return None;
+    }
+    read_sum(&String::from_utf8_lossy(&text), name)
+}
+
+/// Fetches the dmg of `version` of `repo` into `updates/TAG/` of the folder `root`, checked against its `.sha256`, and tells how it ended. It asks the network
+/// only when the file is not there whole already, and not at all when another window is fetching it. Nothing is opened, mounted or installed.
+pub fn fetch(tools: &Tools, repo: &str, version: &str, root: &Path) -> Outcome {
+    let Some(tag) = tag_for(version) else { return Outcome::Failed(Failure::Refused) };
+    let name = dmg_name(version);
+    let updates = updates_dir(root);
+    let lock = match take(&updates) {
+        Ok(Some(lock)) => lock,
+        Ok(None) => return Outcome::Busy,
+        Err(error) => return Outcome::Failed(Failure::Disk(io_words::why(&error))),
+    };
+    let dir = updates.join(&tag);
+    let (dmg, sum_file) = (dir.join(&name), dir.join(format!("{name}.sha256")));
+    let (part, sum_part) = (dir.join(format!("{name}.part")), dir.join(format!("{name}.sha256.part")));
+    // Whole already, by an earlier try: its sum is looked at again (the disk may have changed it), and nothing is asked of the network.
+    if dmg.is_file() {
+        let right = sum_in(&sum_file, &name).zip(sum_of(tools.shasum, &dmg).ok()).is_some_and(|(want, have)| want == have);
+        if right {
+            tidy(&updates, Some(&tag));
+            drop(lock);
+            return Outcome::Had(dmg);
+        }
+        let _ = std::fs::remove_file(&dmg);
+        let _ = std::fs::remove_file(&sum_file);
+    }
+    // Whatever ends badly takes the half-made files away: a `.part` is trusted only by the check that makes it whole.
+    let fail = |failure: Failure| {
+        let _ = std::fs::remove_file(&part);
+        let _ = std::fs::remove_file(&sum_part);
+        Outcome::Failed(failure)
+    };
+    if let Err(error) = std::fs::create_dir_all(&dir) {
+        return fail(Failure::Disk(io_words::why(&error)));
+    }
+    // The sum first: it is a line, and a release that has none is not worth the dmg. It is never resumed.
+    let _ = std::fs::remove_file(&sum_part);
+    if let Err(failure) = get(tools.curl, &file_url(repo, &tag, &format!("{name}.sha256")), &sum_part, QUICK_SECONDS, MOST_SUM_BYTES, false) {
+        return fail(failure);
+    }
+    let Some(want) = sum_in(&sum_part, &name) else { return fail(Failure::BadSum) };
+    // The file, from where a killed download stopped when it left a `.part` (once: this is the one try).
+    let resume = std::fs::metadata(&part).is_ok_and(|meta| meta.is_file() && meta.len() > 0);
+    if !resume {
+        let _ = std::fs::remove_file(&part);
+    }
+    if let Err(failure) = get(tools.curl, &file_url(repo, &tag, &name), &part, FILE_SECONDS, tools.most_bytes, resume) {
+        return fail(failure);
+    }
+    let size = match std::fs::metadata(&part) {
+        Ok(meta) => meta.len(),
+        Err(error) => return fail(Failure::Disk(io_words::why(&error))),
+    };
+    if size == 0 {
+        return fail(Failure::Short);
+    }
+    if size > tools.most_bytes {
+        return fail(Failure::TooBig);
+    }
+    match sum_of(tools.shasum, &part) {
+        Ok(have) if have == want => {}
+        Ok(_) => return fail(Failure::Sum),
+        Err(why) => return fail(Failure::Unchecked(why)),
+    }
+    // Whole: the sum takes its name first, then the file, so that a file with its real name always has the sum that it was checked against.
+    if let Err(error) = std::fs::rename(&sum_part, &sum_file).and_then(|()| std::fs::rename(&part, &dmg)) {
+        return fail(Failure::Disk(io_words::why(&error)));
+    }
+    tidy(&updates, Some(&tag));
+    drop(lock);
+    Outcome::Whole(dmg)
+}
+
+/// What a download that ended does to the record: a file that is whole is kept as the tag it is, and forgets an earlier failure; one that ended badly is kept
+/// as the tag, the time and the words (no path: the person's folder is not in a file that is read back); a window that was told `Busy` changes nothing.
+pub fn learn(mut record: Record, tag: &str, outcome: &Outcome, now: u64) -> Record {
+    match outcome {
+        Outcome::Whole(_) | Outcome::Had(_) => {
+            record.downloaded = tag.to_string();
+            record.download_failed.clear();
+            record.download_failed_at = 0;
+            record.download_words.clear();
+        }
+        Outcome::Failed(failure) => {
+            record.download_failed = tag.to_string();
+            record.download_failed_at = now;
+            record.download_words = failure.words();
+        }
+        Outcome::Busy => {}
+    }
+    record
+}
+
+/// The version to fetch now, when one is wanted: the newest that the record names and that is newer than the one that runs, not whole in `root` already, and not
+/// a version whose last try ended badly less than a day ago (the next day asks again).
+pub fn due(record: &Record, installed: &str, root: &Path, now: u64) -> Option<String> {
+    let newest = record.newer_than(installed)?;
+    let tag = tag_for(newest)?;
+    if record.downloaded == tag && whole_file(root, newest).is_some() {
+        return None;
+    }
+    let lately = now.checked_sub(record.download_failed_at).is_some_and(|age| age < DAY);
+    if record.download_failed == tag && record.download_failed_at != 0 && lately {
+        return None;
+    }
+    Some(newest.to_string())
+}
+
+/// What is said of the download of the newest version: one state at a time, in the words of the About page, the list and the card.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Standing {
+    /// Nothing is said: none is wanted (the switch is off, nothing is newer) or none was made.
+    #[default]
+    Nothing,
+    /// It is wanted and waits, because an agent of the window is at work.
+    Waiting,
+    /// `curl` is at it.
+    Going,
+    /// The file is whole and its sum is right: it stands at this path.
+    Whole(PathBuf),
+    /// It ended badly: the sentence (`Failure::words`).
+    Failed(String),
+}
+
+impl Standing {
+    /// The one word that the list and the card say on Cursio's row; none where nothing is to be said.
+    pub fn word(&self) -> Option<&'static str> {
+        match self {
+            Standing::Nothing => None,
+            Standing::Waiting => Some("waiting to download"),
+            Standing::Going => Some("downloading"),
+            Standing::Whole(_) => Some("downloaded"),
+            Standing::Failed(_) => Some("download failed"),
+        }
+    }
+
+    /// The line that the About row says under the versions; none where nothing is to be said. No full stop, as the lines of the page have none.
+    pub fn sentence(&self) -> Option<String> {
+        match self {
+            Standing::Nothing => None,
+            Standing::Waiting => Some("Waiting: an agent is at work".to_string()),
+            Standing::Going => Some("Downloading".to_string()),
+            Standing::Whole(_) => Some("Downloaded and checked".to_string()),
+            Standing::Failed(words) => Some(words.clone()),
+        }
+    }
+
+    /// The file, when it is whole.
+    pub fn file(&self) -> Option<&Path> {
+        match self {
+            Standing::Whole(path) => Some(path),
+            _ => None,
+        }
+    }
+}
+
+/// What the record and the folder `root` say of the newest version: whole when the record names its tag and the file is there, failed when the record names
+/// its tag and the words of the failure, otherwise nothing (a download that is going or waits is the window's own to say).
+pub fn standing(record: &Record, installed: &str, root: &Path) -> Standing {
+    let Some(newest) = record.newer_than(installed) else { return Standing::Nothing };
+    let Some(tag) = tag_for(newest) else { return Standing::Nothing };
+    if record.downloaded == tag
+        && let Some(path) = whole_file(root, newest)
+    {
+        return Standing::Whole(path);
+    }
+    if record.download_failed == tag && !record.download_words.is_empty() {
+        return Standing::Failed(record.download_words.clone());
+    }
+    Standing::Nothing
+}
+
+/// Takes away everything that the downloads left in `root`'s `updates`, unless a window is fetching now (the lock is held by a process that is there): the
+/// look was turned off, or the version that runs is the newest, so no file of it is of any use.
+pub fn clear(root: &Path) {
+    let updates = updates_dir(root);
+    if held(&updates.join(".lock")) {
+        return;
+    }
+    tidy(&updates, None);
+}

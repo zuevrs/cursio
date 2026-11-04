@@ -595,6 +595,13 @@ mod head_rhythm_tests;
 // The key of the head's switch between a Thread and the agent's own screen, pressed in a window (`build133`, t5).
 #[cfg(all(test, feature = "offscreen"))]
 mod switch_key_tests;
+// `Check for Updates`: the look that a person asks for, with its sentence (`build135_updates_download`, t1).
+mod update_now;
+mod update_download;
+#[cfg(all(test, feature = "offscreen"))]
+mod update_now_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod update_download_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1090,6 +1097,14 @@ pub enum WorkspaceEvent {
     /// Something happened to a pane that has a tone in the notification grid (`config::grid`), and the window is away: the shell plays it
     /// (`Notifier::tone`), with the banner or without it, each by its own cell.
     Tone(Note),
+    /// A window of a Computer was asked to `Check for Updates` (the palette): the app is on this Mac, so the shell hands the look to this Mac's
+    /// window (`update_now.rs`).
+    CheckForUpdates,
+    /// A look for a newer Cursio that a person asked for ended in ONE sentence (`update_check::now::said`): the shell tells the About page, which
+    /// shows it at its row. The same sentence went out as a `Tell` for the note.
+    UpdateChecked(String),
+    /// What the download of a newer Cursio stands at (`update_download.rs`), told to the About page whenever it changes.
+    UpdateStanding(crate::update_check::download::Standing),
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

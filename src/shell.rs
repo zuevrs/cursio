@@ -996,6 +996,22 @@ impl Shell {
                     self.notifier.tone(state, note);
                 }
             }
+            // A window of a Computer was asked for the look: the app is on this Mac, so this Mac's window makes it.
+            WorkspaceEvent::CheckForUpdates => self.check_for_updates(cx),
+            // The look ended in a sentence: the About page, when it is open, shows it where the press was.
+            WorkspaceEvent::UpdateChecked(sentence) => {
+                if let Some(settings) = &self.settings {
+                    let sentence = sentence.clone();
+                    settings.update(cx, |settings, cx| settings.update_checked(sentence, cx));
+                }
+            }
+            // The download of a newer Cursio went on, ended or failed: the row of the About page says where it stands.
+            WorkspaceEvent::UpdateStanding(standing) => {
+                if let Some(settings) = &self.settings {
+                    let standing = standing.clone();
+                    settings.update(cx, |settings, cx| settings.update_standing(standing, cx));
+                }
+            }
         }
     }
 
@@ -1210,9 +1226,9 @@ impl Shell {
         }
         self.close_welcome(window, cx);
         let local = self.local();
-        let (theme, choice) = {
+        let (theme, choice, standing) = {
             let workspace = local.read(cx);
-            (workspace.theme, workspace.theme_choice())
+            (workspace.theme, workspace.theme_choice(), workspace.update_standing())
         };
         let config = self.config.clone();
         let trouble = self.problems();
@@ -1232,6 +1248,10 @@ impl Shell {
             view.set_plugins(plugins, hosted, cx);
             view.set_plugin_progress(progress, cx);
             view.set_project(front, cx);
+            // A download that waits or goes is only the window's to say; what the folder says, the page reads itself.
+            if matches!(standing, crate::update_check::download::Standing::Waiting | crate::update_check::download::Standing::Going) {
+                view.update_standing(standing, cx);
+            }
             view
         });
         self._settings_events = Some(cx.subscribe_in(&settings, window, Self::on_settings));
@@ -1326,6 +1346,7 @@ impl Shell {
                 self.local().update(cx, |workspace, cx| workspace.open_tab_with(line, run, window, cx));
             }
             SettingsEvent::Import => self.open_import(None, window, cx),
+            SettingsEvent::CheckForUpdates => self.check_for_updates(cx),
             SettingsEvent::Plugin(what) => {
                 // The chat of a new plugin is in the window, so the settings are put away to let it be seen.
                 if *what == crate::settings_ui::plugins_page::PluginDo::New {
@@ -2266,6 +2287,12 @@ impl Shell {
     /// The Help menu's `Copy Version Info`: the line on the clipboard, by this Mac's window, which says that it was copied.
     pub fn copy_version_info(&mut self, cx: &mut Context<Self>) {
         self.local().update(cx, |workspace, cx| workspace.copy_version_info(cx));
+    }
+
+    /// The Cursio menu's `Check for Updates…`, the palette's command and the About page's `Check now`: the look for a newer Cursio, by this Mac's
+    /// window (the app is on this Mac, so is its notice). What it found is said in one sentence (`WorkspaceEvent::UpdateChecked`).
+    pub fn check_for_updates(&mut self, cx: &mut Context<Self>) {
+        self.local().update(cx, |workspace, cx| workspace.check_for_updates_now(cx));
     }
 
     /// The Cursio menu's `Secure Keyboard Entry`: the key is written as a switch of Settings writes it, and taken up at once (`apply_config`
@@ -4016,6 +4043,7 @@ impl Shell {
             .on_action(cx.listener(|this, _: &ToggleSecureKeyboardEntry, window, cx| this.toggle_secure_keyboard_entry(window, cx)))
             .on_action(cx.listener(|this, _: &ReleaseNotes, _, cx| this.release_notes(cx)))
             .on_action(cx.listener(|this, _: &CopyVersionInfo, _, cx| this.copy_version_info(cx)))
+            .on_action(cx.listener(|this, _: &CheckForUpdates, _, cx| this.check_for_updates(cx)))
             .on_action(cx.listener(|this, _: &OpenWelcome, window, cx| this.open_welcome(window, cx)))
             .child(bar)
             .child(
@@ -4084,6 +4112,7 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &ToggleSecureKeyboardEntry, window, cx| this.toggle_secure_keyboard_entry(window, cx)))
             .on_action(cx.listener(|this, _: &ReleaseNotes, _, cx| this.release_notes(cx)))
             .on_action(cx.listener(|this, _: &CopyVersionInfo, _, cx| this.copy_version_info(cx)))
+            .on_action(cx.listener(|this, _: &CheckForUpdates, _, cx| this.check_for_updates(cx)))
             .on_action(cx.listener(|this, _: &OpenWelcome, window, cx| this.open_welcome(window, cx)))
             .child(body)
             // Over everything else, with the keyboard.

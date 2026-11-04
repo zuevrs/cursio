@@ -5,12 +5,39 @@
 
 use super::*;
 use crate::catalogue::Entry;
+use crate::update_check::download::{self, Standing};
 use crate::update_check::{self, Record};
+use std::path::Path;
 use crate::welcome::stand::Stand;
 use gpui_kit::ClipboardItem;
 
-/// What the switch's row says under its title: what is asked, of whom and when. The Welcome says the same in a line of its own.
-pub(super) const LOOK_DETAIL: &str = "Once a day when Cursio starts, it asks GitHub, npm and your agents' download pages which versions are newest";
+/// What the switch's row says under its title: what is asked, of whom and when (once a day at the start, and when a person presses `Check now`). The
+/// Welcome says the same in a line of its own.
+pub(super) const LOOK_DETAIL: &str =
+    "Asks GitHub, npm and your agents' download pages which versions are newest: once a day when Cursio starts, and when you press Check now";
+
+/// The room that the buttons of the row of a newer version ask for in a narrow window, enough that they go under the words and not beside them
+/// (`ROW_WORDS_LEAST` and the gap between them and this come to more than the row has there).
+const NEWER_UNDER: f32 = 260.0;
+/// What the row `Download updates` says: what is downloaded and when, from where, that it is checked, where it is kept and that Cursio never installs it.
+pub(super) const DOWNLOAD_DETAIL: &str =
+    "When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Cursio never installs or replaces itself";
+/// The same, while `Look for updates` is off: the switch is dimmed and says so.
+pub(super) const DOWNLOAD_OFF_DETAIL: &str = "Off while Look for updates is off: nothing is asked and nothing is downloaded";
+pub(super) const DOWNLOAD_WORDS: &str =
+    "download updates newer version dmg background checksum sha256 file finder installer install automatic keep folder show in finder";
+
+/// What the row `Update channel` says. No preview exists today, and it says so.
+pub(super) const CHANNEL_DETAIL: &str = "Stable is the newest release. Preview also takes versions marked as pre-release; none exists today";
+pub(super) const CHANNEL_WORDS: &str = "update channel stable preview pre-release prerelease beta alpha release feed versions newest releases";
+
+/// What a search for the row `Look for updates` is matched against besides what it says; `Check now` is found by the same words.
+pub(super) const LOOK_WORDS: &str =
+    "update updates check look now github npm agents agent release version versions newest newer once a day start automatic network ask off on switch";
+
+/// The button of the row `Look for updates`, and what it says while its press is out.
+pub(super) const CHECK_LABEL: &str = "Check now";
+pub(super) const CHECKING_LABEL: &str = "Checking\u{2026}";
 
 /// What the row `Settings file` says under its title, and what a search for it is matched against (`build132_rex_small_parity` t2, b649).
 pub(super) const SETTINGS_FILE_DETAIL: &str = "The file these settings are kept in; copy where it is to open it in an editor";
@@ -51,6 +78,15 @@ pub(super) struct About {
     /// Whether the path of the settings file was copied by the page's button since the page was opened: the button says `Copied` then. `read`
     /// starts it again, and the page is read whenever it is opened, so a page that is opened again says `Copy path` again.
     pub(super) path_copied: bool,
+    /// The sentence that the last press of `Check now` came to (`update_check::now::said`), while the settings are open: it stands under the
+    /// words of the row `Look for updates`. A press that is still out is `checking`.
+    pub(super) checked: Option<String>,
+    pub(super) checking: bool,
+    /// What the record and the folder say of the download of the newer version (`download::standing`), read with the page.
+    pub(super) standing: Standing,
+    /// What the window last told the page of the download (`SettingsView::update_standing`): a download that waits or goes is the window's own to say.
+    /// It stands in place of `standing` while it is there, and the page keeps it when it is read again.
+    pub(super) told: Option<Standing>,
 }
 
 impl About {
@@ -59,14 +95,36 @@ impl About {
     pub(super) fn read(config: &Config) -> About {
         let installed = env!("CARGO_PKG_VERSION").to_string();
         let repo = if config.check_updates() { update_check::release_repo() } else { None };
-        let Some(repo) = repo else { return About { installed, newer: None, agents: Vec::new(), path_copied: false } };
+        let none = |installed: String| About {
+            installed,
+            newer: None,
+            agents: Vec::new(),
+            path_copied: false,
+            checked: None,
+            checking: false,
+            standing: Standing::Nothing,
+            told: None,
+        };
+        let Some(repo) = repo else { return none(installed) };
         let record = Record::load(&Record::path());
         let newer = record.newer_than(&installed).map(|newest| (newest.to_string(), update_check::latest_url(&repo)));
         let agents = update_check::agents::newer(&record)
             .into_iter()
             .map(|found| AgentNewer { vendor: found.vendor, installed: found.installed, newest: found.newest, line: found.vendor.spec().update_line })
             .collect();
-        About { installed, newer, agents, path_copied: false }
+        let standing = Record::path().parent().map_or(Standing::Nothing, |root| download::standing(&record, &installed, root));
+        About { installed, newer, agents, path_copied: false, checked: None, checking: false, standing, told: None }
+    }
+
+    /// `read` again, as a page that is opened again reads it: what the file says now, and what the page itself was told (the sentence of a
+    /// press of `Check now`, and a press that is still out) kept.
+    pub(super) fn read_again(&self, config: &Config) -> About {
+        About { checked: self.checked.clone(), checking: self.checking, told: self.told.clone(), ..About::read(config) }
+    }
+
+    /// What is said of the download: the window's own word when it told one, else what the record and the folder say.
+    pub(super) fn download(&self) -> &Standing {
+        self.told.as_ref().unwrap_or(&self.standing)
     }
 }
 
@@ -96,21 +154,66 @@ impl SettingsView {
         );
         let mut items = vec![self.row("Version", "", "about version build number cursio release which", version)];
         if let Some((newest, url)) = self.about_newer().cloned() {
+            // Where the file is whole the main button shows it in Finder and the page of the release is the quieter one beside it; until then the
+            // button is `Update`, which opens the page, as it always did.
+            let standing = self.about.download().clone();
+            let whole = standing.file().map(Path::to_path_buf);
             let update = named(
-                widgets::button("about-update", "Update", Kind::Secondary, theme)
+                widgets::button("about-update", "Update", if whole.is_some() { Kind::Quiet } else { Kind::Secondary }, theme)
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| crate::links::open(&url, cx))),
                 || "about-update".to_string(),
             );
-            let told = Some((SharedString::from(format!("{} \u{2192} {newest}", self.about.installed)), theme.text_dim));
-            items.push(self.row_told("A newer version is out", told, "update newer new version download release latest available upgrade", update));
+            let buttons = match whole {
+                Some(path) => {
+                    let show = named(
+                        widgets::button("about-update-show", "Show in Finder", Kind::Secondary, theme)
+                            .on_click(cx.listener(move |_, _: &ClickEvent, _, _| crate::files::open(&path, crate::files::Open::Show))),
+                        || "about-update-show".to_string(),
+                    );
+                    div().flex().flex_none().items_center().gap(px(controls::SM)).child(update).child(show)
+                }
+                None => div().flex().flex_none().items_center().gap(px(controls::SM)).child(update),
+            };
+            // In a narrow window the buttons of this row stand under its words in every state of the download (a second button that comes with the
+            // file would otherwise push them there only then, and the words beside them would change their lines and the row its height).
+            let control = buttons.when(self.rows_wrap.get() && self.config.downloads(), |buttons| buttons.min_w(px(NEWER_UNDER))).into_any_element();
+            let told = Some((SharedString::from(self.newer_detail(&newest, &standing)), theme.text_dim));
+            items.push(self.row_told("A newer version is out", told, "update newer new version download release latest available upgrade", control));
         }
         let look = self.switch("update-check", self.config.check_updates(), Pick::CheckUpdates, cx);
-        items.push(self.row(
-            "Look for updates",
-            LOOK_DETAIL,
-            "update updates check look github npm agents agent release version versions newest newer once a day start automatic network ask off on switch",
-            look,
-        ));
+        // The row of the switch is pressed anywhere to flip it; the button beside the switch does not take that away.
+        let flip = (&look as &dyn Any).downcast_ref::<Switched>().map(|switched| switched.flip.clone());
+        let check = named(
+            widgets::button("about-check-now", if self.about.checking { CHECKING_LABEL } else { CHECK_LABEL }, Kind::Secondary, theme)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.check_now(cx))),
+            || "about-check-now".to_string(),
+        );
+        let control = div().flex().flex_none().items_center().gap(px(controls::MD)).child(check).child(look);
+        let told = Some((SharedString::from(self.look_detail()), theme.text_dim));
+        items.push(match self.row_told("Look for updates", told, LOOK_WORDS, control) {
+            Item::Row(row) => Item::Row(Row { flip, ..row }),
+            other => other,
+        });
+        // The download is the look's own: where the look is off the switch is dimmed, says off, and takes no press (nothing is asked, so nothing is
+        // downloaded); the file's word is kept for when the look is back.
+        if self.config.check_updates() {
+            let download = self.switch("update-download-switch", self.config.download_updates(), Pick::DownloadUpdates, cx);
+            items.push(self.row("Download updates", DOWNLOAD_DETAIL, DOWNLOAD_WORDS, download));
+        } else {
+            let dim = named(
+                div().opacity(0.45).child(Switch::new("update-download-dimmed").checked(false)),
+                || "update-download-switch".to_string(),
+            );
+            items.push(self.row("Download updates", DOWNLOAD_OFF_DETAIL, DOWNLOAD_WORDS, dim));
+        }
+        let channel = self.segments(
+            "about-channel",
+            &[("Stable", crate::config::UpdateChannel::Stable), ("Preview", crate::config::UpdateChannel::Preview)],
+            self.config.update_channel(),
+            Pick::UpdateChannel,
+            cx,
+        );
+        items.push(self.row("Update channel", CHANNEL_DETAIL, CHANNEL_WORDS, channel));
         // The path is not written on the page: it is the person's own folder (and a throwaway one in a script), so a picture of the page would
         // change with the machine. The button puts it on the clipboard.
         let copy = named(
@@ -120,6 +223,45 @@ impl SettingsView {
         );
         items.push(self.row("Settings file", SETTINGS_FILE_DETAIL, SETTINGS_FILE_WORDS, copy));
         items
+    }
+
+    /// What the row `Look for updates` says under its title: what is asked, of whom and when, and under it the sentence of the last press of
+    /// `Check now` once there is one.
+    fn look_detail(&self) -> String {
+        match &self.about.checked {
+            Some(sentence) => format!("{LOOK_DETAIL}\n{sentence}"),
+            None => LOOK_DETAIL.to_string(),
+        }
+    }
+
+    /// `Check now` was pressed: the button says it is looking, and the window asks (`SettingsEvent::CheckForUpdates`). Its sentence comes back
+    /// through `update_checked`.
+    fn check_now(&mut self, cx: &mut Context<Self>) {
+        self.about.checking = true;
+        cx.emit(SettingsEvent::CheckForUpdates);
+        cx.notify();
+    }
+
+    /// The look that `Check now` (or the palette, or the menu) asked for ended in this sentence: the page shows it under the words of its row,
+    /// and tells what the file says now (a newer version that the look found has its row at once).
+    pub fn update_checked(&mut self, sentence: String, cx: &mut Context<Self>) {
+        self.about = About { checked: Some(sentence), checking: false, ..self.about.read_again(&self.config) };
+        cx.notify();
+    }
+
+    /// The window tells what the download stands at (waiting for an agent to rest, going, whole, failed): the row of a newer version says it.
+    pub fn update_standing(&mut self, standing: Standing, cx: &mut Context<Self>) {
+        self.about.told = Some(standing);
+        cx.notify();
+    }
+
+    /// What the row of a newer version says under its title: the versions, and under them what the download stands at, when it stands at anything.
+    pub(super) fn newer_detail(&self, newest: &str, standing: &Standing) -> String {
+        let versions = format!("{} \u{2192} {newest}", self.about.installed);
+        match standing.sentence() {
+            Some(line) => format!("{versions}\n{line}"),
+            None => versions,
+        }
     }
 
     /// The path of the settings file (`config::config_path`) is put on the clipboard, the same line that the palette's `Copy settings path` copies.
@@ -135,17 +277,15 @@ impl SettingsView {
         if let Some((newest, _)) = self.about_newer() {
             entries.push((
                 "A newer version is out",
-                format!("{} \u{2192} {newest}", self.about.installed),
+                self.newer_detail(newest, self.about.download()),
                 "update newer new version download release latest available upgrade",
                 None,
             ));
         }
-        entries.push((
-            "Look for updates",
-            LOOK_DETAIL.to_string(),
-            "update updates check look github npm agents agent release version versions newest newer once a day start automatic network ask off on switch",
-            None,
-        ));
+        entries.push(("Look for updates", self.look_detail(), LOOK_WORDS, None));
+        let download = if self.config.check_updates() { DOWNLOAD_DETAIL } else { DOWNLOAD_OFF_DETAIL };
+        entries.push(("Download updates", download.to_string(), DOWNLOAD_WORDS, None));
+        entries.push(("Update channel", CHANNEL_DETAIL.to_string(), CHANNEL_WORDS, None));
         entries.push(("Settings file", SETTINGS_FILE_DETAIL.to_string(), SETTINGS_FILE_WORDS, None));
         entries
     }
