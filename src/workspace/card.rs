@@ -1695,7 +1695,13 @@ impl Workspace {
         let theme = self.theme;
         let target_for_hint = target.clone();
         let field = cx.new(|cx| {
-            let hint = if matches!(target_for_hint, NameFor::Note(_)) { session_note_rows::ADD_NOTE } else { "Name it" };
+            // A name that is there shows what an empty one does once it is cleared; a note's hint is its own (an empty note takes the note away).
+            let hint = match (&target_for_hint, current.is_empty()) {
+                (NameFor::Note(_), _) => session_note_rows::ADD_NOTE,
+                (_, true) => "Name it",
+                (NameFor::Session(_), false) => crate::tabs::SESSION_NAME_CLEARED,
+                (_, false) => crate::tabs::TAB_NAME_CLEARED,
+            };
             let mut field = Field::new(hint, theme, 12.5, window, cx);
             field.preset(current, window, cx);
             field
