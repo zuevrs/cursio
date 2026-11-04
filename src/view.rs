@@ -3,7 +3,7 @@
 
 use crate::actions::{
     ClearScreen, CopyLastOutput, CopySelection, NextPrompt, PasteClipboard, PreviousPrompt, SelectAllText, SelectBlockOutput,
-    SelectLastOutput,
+    SelectLastOutput, SendKey,
 };
 use crate::cmdblocks::long_fold::{self, Screen, Shown};
 use crate::cmdblocks::{self, Action, Part, Status, Tick, command_lens, tree_lens};
@@ -2504,6 +2504,17 @@ impl TerminalView {
         cx.notify();
     }
 
+    /// A `[keys]` entry that types a key (`send-ctrl-u`, `keymap::send`, b648): the bytes of that key for the screen this pane has now, as
+    /// `keys::word_bytes` says them. An entry whose key is no key was left out when the keys were bound, so there is nothing to type for it.
+    fn send_key(&mut self, action: &SendKey, _window: &mut Window, cx: &mut Context<Self>) {
+        let mode = self.mode(cx);
+        if let Some(bytes) = keys::word_bytes(&action.0, mode) {
+            self.terminal.read(cx).input_typed(bytes);
+            cx.emit(TerminalViewEvent::Typed);
+            cx.stop_propagation();
+        }
+    }
+
     fn previous_prompt(&mut self, _: &PreviousPrompt, _window: &mut Window, cx: &mut Context<Self>) {
         self.step_to_prompt(true, cx);
     }
@@ -3546,6 +3557,7 @@ impl Render for TerminalView {
                 window.show_character_palette();
             })
             .on_action(cx.listener(Self::clear))
+            .on_action(cx.listener(Self::send_key))
             .on_action(cx.listener(Self::previous_prompt))
             .on_action(cx.listener(Self::next_prompt))
             .on_action(cx.listener(Self::select_last_output))

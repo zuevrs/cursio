@@ -58,5 +58,7 @@ pub fn bindings(keys: &KeysConfig) -> Vec<KeyBinding> {
             all.extend(bind(chord, Box::new(NoAction), context));
         }
     }
+    // The entries that type a key come last, so that a chord that a person gave one is not taken by a command's default of an older context.
+    all.extend(super::send::bindings(keys));
     all
 }
