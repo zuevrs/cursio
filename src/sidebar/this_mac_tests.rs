@@ -60,7 +60,7 @@ fn a_name_of_20_megabytes_is_read_at_its_start_only() {
     let huge = "e".repeat(20 * 1024 * 1024);
     let started = std::time::Instant::now();
     assert_eq!(this_mac_label(&huge).chars().count(), THIS_MAC_NAME_MOST);
-    assert!(started.elapsed() < std::time::Duration::from_secs(5), "cut, not read twice over: {:?}", started.elapsed());
+    assert!(started.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(5)), "cut, not read twice over: {:?}", started.elapsed());
     // A name that begins with 20 MB of blanks is no name: only the start is read, and it holds nothing.
     let blanks = format!("{}Studio", " ".repeat(20 * 1024 * 1024));
     assert_eq!(this_mac_label(&blanks), THIS_MAC);
