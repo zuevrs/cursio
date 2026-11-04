@@ -1286,7 +1286,8 @@ pub(super) fn error_button(button: Button, theme: Theme, cx: &App) -> Button {
 /// One line in the transcript for a turn that failed: a mark of the danger tone, what happened in plain words (`chat_states::plain_error`)
 /// and, on the last turn only, the one thing to do about it (`Try again`, `Switch model`, `Switch account` or `Sign in`, and `Copy request ID`
 /// where the service gave one). What the program said is behind `more`. An older error keeps its line and has no button: the newest owns it.
-/// Nothing is red but the mark.
+/// Nothing is red but the mark, and the mark of a limit is the amber of waiting: a limit ends by itself or another agent goes on with it
+/// (`workspace::limit_mark`, the dot and the ring of the pane say the same).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn turn_error_line(
     ix: usize,
@@ -1317,6 +1318,7 @@ pub(super) fn turn_error_line(
     let local = view.read_with(cx, |this, _| this.local).unwrap_or(true);
     let request_id = chat_states::extract_request_id(chat_states::clean_error_words(words));
     let (icon, danger) = ended(How::Failed, theme);
+    let danger = if crate::accounts::is_rate_limit_error(chat_states::clean_error_words(words)) { theme.waiting } else { danger };
     let more = (!plain.details.is_empty()).then(|| {
         let handle = view.read_with(cx, |this, cx| this.stop_handle(&format!("chat-error-more-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());
         let view = view.clone();

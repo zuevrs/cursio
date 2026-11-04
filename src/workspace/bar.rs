@@ -405,7 +405,7 @@ impl Workspace {
                 let mut badges = self.badges_told_by_program(&leaves, &agents, cx);
                 badges.sort_by_key(|badge| badge.pane != tab.focused);
                 // The tab has one mark for how it stands, the pane's that most wants a look, and it is on the tile in front.
-                let status = mark::Status::most_pressing(badges.iter().map(|badge| mark::Status::of(badge.look, badge.unseen)));
+                let status = mark::Status::most_pressing(badges.iter().map(|badge| badge.status()));
                 let group = SharedString::from(format!("tab-{}", tab.id));
                 let discs = !badges.is_empty();
                 // The icon of a tab behind whose agent just ended its turn or asked is up a little while it hops (`tab_bounce`).

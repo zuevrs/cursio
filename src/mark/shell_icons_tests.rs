@@ -18,7 +18,7 @@ impl Drop for Drawn {
 }
 
 fn badge(face: Face, tint: Tint, look: Look, unseen: bool) -> crate::workspace::Badge {
-    crate::workspace::Badge { pane: 1, face, tint, look, unseen, said: String::new() }
+    crate::workspace::Badge { pane: 1, face, tint, look, unseen, limit: false, said: String::new() }
 }
 
 fn picture_of(face: &Face) -> String {

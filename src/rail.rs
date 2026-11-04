@@ -59,6 +59,13 @@ impl Look {
     }
 }
 
+/// Whether the failure that an agent stands at is a limit of its plan (`accounts::is_rate_limit_error` of what it said): it will end by itself, or
+/// another agent gets round it, so it is no broken thing. It stays a failure for every count, order and notice (its look is still `Error`);
+/// only how it is DRAWN says wait (`mark::Status::Limit`, the amber dot and ring, and the head's `Limit`), not broken.
+pub fn stopped_at_limit(look: Look, message: Option<&str>) -> bool {
+    look == Look::Error && message.is_some_and(crate::accounts::is_rate_limit_error)
+}
+
 /// How an agent shows where the queue of asks (`waiting::Queue`) has a say: the dot of its tab. An ask in the queue is the "needs you"
 /// look, whatever word the agent has for itself (a chat's ask and omp's dialog are not the hook's word), and an ask that was answered a
 /// moment ago is not shown as one while the agent still says "waiting": it is at work. The rule of what needs the person is

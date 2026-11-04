@@ -1,0 +1,61 @@
+//! How a Thread that stopped at a limit says so in the marks of the window (`fix186` t1, b767; the grill's F6 and his answer A544a to its Q2): a failure
+//! that the agent worded as a limit of its plan (`accounts::is_rate_limit_error`) is told from a broken thing. It ends by itself, or another agent
+//! goes on with it (`Continue with Codex`), so its dot and its ring are the amber of waiting and not the red of a failure (`mark::Status::Limit`), and
+//! the words are `Limit · back in 2h` where the agent said when it resets (`limit_resume::reset_of`: only what is certain), else `Limit`.
+//!
+//! It stays a failure to everything that counts, orders and notifies: its look is still `Error`, and the limit line of the Thread, with its buttons,
+//! is what it was. Only how it is DRAWN differs. Time is never read here: the window hands in `now`, as `limit_resume` is handed it.
+
+use super::limit_resume;
+use crate::accounts;
+
+/// The head's one chip, the second line of a tab and a line of the list of what goes on, for a failure that is a limit: `Limit · back in 2h`, or
+/// `Limit` where nothing certain is said of when it resets. None for what the agent did not word as a limit.
+pub(crate) fn words(said: &str, now: i64) -> Option<String> {
+    if !accounts::is_rate_limit_error(said) {
+        return None;
+    }
+    Some(match limit_resume::reset_of(said, None, now) {
+        Some(at) => format!("Limit \u{b7} back in {}", crate::elapsed::span_fine(at - now)),
+        None => "Limit".to_string(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: i64 = 1_800_000_000;
+
+    #[test]
+    fn a_limit_that_says_when_it_resets_says_how_long_it_is_away() {
+        assert_eq!(words("Rate limit reached. Try again in 2h", NOW).as_deref(), Some("Limit \u{b7} back in 2h"));
+        assert_eq!(words("rate_limit_error: 5-hour limit reached \u{b7} resets in 2h", NOW).as_deref(), Some("Limit \u{b7} back in 2h"));
+        assert_eq!(words("Rate limit reached. Try again in 1 hour and 5 minutes", NOW).as_deref(), Some("Limit \u{b7} back in 1h 5m"));
+        assert_eq!(words("You hit your limit. Try again in 3 days 4 hours", NOW).as_deref(), Some("Limit \u{b7} back in 3d 4h"));
+    }
+
+    #[test]
+    fn a_stamp_that_the_agent_gave_is_told_from_the_time_that_the_window_handed_in() {
+        let at = NOW + 90 * 60;
+        let said = format!("Claude AI usage limit reached|{at}");
+        assert_eq!(words(&said, NOW).as_deref(), Some("Limit \u{b7} back in 1h 30m"));
+        // The same words a day later are over, and nothing is promised: `Limit` says only that a limit was met.
+        assert_eq!(words(&said, NOW + 86_400).as_deref(), Some("Limit"));
+    }
+
+    #[test]
+    fn a_limit_that_says_nothing_certain_of_its_reset_is_the_bare_word() {
+        assert_eq!(words("Rate limit reached", NOW).as_deref(), Some("Limit"));
+        // A clock time with no zone, an `about`: no reset is guessed (`limit_resume`).
+        assert_eq!(words("Rate limit reached. Try again at 3pm", NOW).as_deref(), Some("Limit"));
+        assert_eq!(words("Rate limit reached. Try again in about 2 hours", NOW).as_deref(), Some("Limit"));
+    }
+
+    #[test]
+    fn what_is_not_worded_as_a_limit_has_no_words_of_one() {
+        for said in ["Connection refused", "The service is busy", "Failed: cargo test: 2 failed", "", "It refused"] {
+            assert_eq!(words(said, NOW), None, "{said:?}");
+        }
+    }
+}

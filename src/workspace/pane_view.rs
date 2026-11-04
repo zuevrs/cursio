@@ -192,6 +192,9 @@ pub(super) enum Stand {
     /// It waits for the person.
     Needs,
     Failed,
+    /// It stopped at a limit of its plan, which ends by itself or which another agent gets round: said in the amber of waiting and not the red of
+    /// a failure (`limit_mark`).
+    Limit,
     /// It was stopped: said quietly.
     Stopped,
     /// The computer it runs on has not answered for a few seconds (`link_chip`).
@@ -204,8 +207,26 @@ fn state_of_word(word: &str) -> AgentState {
     match word {
         "working" => AgentState::Working,
         "waiting" => AgentState::Waiting,
-        "failed" => AgentState::Error,
+        "failed" | "limit" => AgentState::Error,
         _ => AgentState::Done,
+    }
+}
+
+/// The header's word for a failure that is a limit of the agent's plan: `limit` where what the agent said when it stopped is worded as one
+/// (`rail::stopped_at_limit`), and every other word as it was.
+pub(super) fn limit_word<'a>(said: Option<&'a str>, message: Option<&str>) -> Option<&'a str> {
+    match said {
+        Some("failed") if rail::stopped_at_limit(rail::Look::Error, message) => Some("limit"),
+        said => said,
+    }
+}
+
+/// What the chip says where the header's word is `limit`: `Limit · back in 2h`, or `Limit` where nothing certain is said of when (`limit_mark`).
+/// Every other word keeps the chip it has.
+pub(super) fn limit_chip(said: Option<&str>, message: Option<&str>, chip: String) -> String {
+    match said {
+        Some("limit") => message.and_then(|said| super::limit_mark::words(said, crate::limits::now())).unwrap_or(chip),
+        _ => chip,
     }
 }
 
@@ -258,6 +279,7 @@ pub(super) fn state_chip(said: Option<&str>, chip: &str, broken: bool) -> Option
     let (stand, text) = match said.filter(|_| !broken) {
         Some("waiting") => (Some(Stand::Needs), Some(chip.to_string())),
         Some("failed") => (Some(Stand::Failed), Some(chip.to_string())),
+        Some("limit") => (Some(Stand::Limit), Some(chip.to_string())),
         // A chat whose last turn was stopped says it in a word, as one that failed does: the feed has the rest.
         Some("stopped") => (Some(Stand::Stopped), Some("Stopped".to_string())),
         _ => (None, None),
@@ -685,7 +707,9 @@ impl Workspace {
         let ended = if shows_chat { pane.terminal.read(cx).chat().and_then(ended_badly) } else { None };
         let line_in_sight = pane.chat.as_ref().is_none_or(|chat| chat.read(cx).end_in_sight(cx));
         let (said, keeps_line) = ended_says(said, ended, line_in_sight);
+        let said = limit_word(said, status.as_ref().and_then(|status| status.message.as_deref()));
         let chip = self.pane_says(id, said.map(state_of_word), cx, |view| view.chip());
+        let chip = limit_chip(said, status.as_ref().and_then(|status| status.message.as_deref()), chip);
         let branch = pane.project.as_ref().and_then(|project| project.branch.clone()).filter(|_| exited.is_none() && !lost);
         let sentence = status
             .as_ref()
@@ -902,6 +926,7 @@ impl Workspace {
         let ink = match chip.stand {
             Some(Stand::Needs) => theme.warn,
             Some(Stand::Failed) => theme.danger,
+            Some(Stand::Limit) => theme.warn,
             // The road to the computer is what is wrong, as with the chip of the computer that is being reconnected (`theme.warn`).
             Some(Stand::Link) => theme.warn,
             Some(Stand::Stopped) | None => theme.text_dim,
@@ -1112,8 +1137,11 @@ impl Workspace {
         let ended = if shows_chat { pane.terminal.read(cx).chat().and_then(ended_badly) } else { None };
         let line_in_sight = pane.chat.as_ref().is_none_or(|chat| chat.read(cx).end_in_sight(cx));
         let (word, keeps_line) = ended_says(said.map(|(word, _)| word), ended, line_in_sight);
-        let said = match word {
+        let told_message = status.as_ref().and_then(|status| status.message.as_deref());
+        let said = match limit_word(word, told_message) {
             Some("stopped") => Some(("stopped", theme.text_dim)),
+            // A failure that is a limit is the amber of waiting and not the red of a failure (`limit_mark`).
+            Some("limit") => Some(("limit", theme.warn)),
             _ => said,
         };
         // What the agent said it ended with, in the words a person reads it with (a stop is `Stopped`, and no mark of Markdown shows).
@@ -1156,6 +1184,7 @@ impl Workspace {
         // The agent of a Thread was let go of while it was quiet: a quiet chip, and a press on it brings the agent back.
         let asleep = self.is_asleep(id, cx);
         let (chip, line) = self.pane_says(id, active_said.map(|(word, _)| state_of_word(word)), cx, |view| (view.chip(), view.line()));
+        let chip = limit_chip(active_said.map(|(word, _)| word), told_message, chip);
         let quiet_link = self.session.is_quiet() && !dead;
         let state = link_chip(quiet_link, dead).or_else(|| state_chip(active_said.map(|(word, _)| word), &chip, dead));
         let letters = |words: &Option<String>| words.as_deref().map_or(0, |words| words.chars().count());

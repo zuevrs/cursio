@@ -120,7 +120,7 @@ pub(in crate::workspace) enum CardState {
 impl CardState {
     pub(in crate::workspace) fn of(status: Option<Status>) -> CardState {
         match status {
-            Some(Status::Needs | Status::Failed) => CardState::NeedsYou,
+            Some(Status::Needs | Status::Failed | Status::Limit) => CardState::NeedsYou,
             Some(Status::Working) => CardState::Working,
             Some(Status::Unseen) | None => CardState::Idle,
         }

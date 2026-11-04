@@ -33,7 +33,7 @@ impl Workspace {
     /// The states that the panes `leaves` wear, as their tab would draw them (`Status::of` of the badge), before the grid's Mark column has said
     /// which dots are drawn: a person may keep the dot off a tab and still want the number on the Dock.
     fn held_by(&self, leaves: &[PaneId], agents: &[crate::rail::Agent]) -> Held {
-        self.badges(leaves, agents).into_iter().fold(Held::NONE, |held, badge| match crate::mark::Status::of(badge.look, badge.unseen) {
+        self.badges(leaves, agents).into_iter().fold(Held::NONE, |held, badge| match badge.status() {
             Some(status) => held.with(crate::notify::marks::state_of(status)),
             None => held,
         })

@@ -250,6 +250,10 @@ pub enum Status {
     Needs,
     /// It stopped with an error nobody has seen yet.
     Failed,
+    /// It stopped at a limit that ends by itself, or that another agent gets round (`rail::stopped_at_limit`): nothing is broken, and the
+    /// person may wait or go on with another agent. It is as pressing as a failure (a person is wanted) and it is not drawn as one: the
+    /// dot and the ring are the amber of waiting, never the red of what is broken (`build186`, his A544a answer to the grill's Q2).
+    Limit,
     /// It finished while the user was elsewhere and has not been looked at: a dot like the others, in the colour of done,
     /// which is the quiet one (nothing is asked of the user but to read what it did).
     Unseen,
@@ -258,6 +262,15 @@ pub enum Status {
 }
 
 impl Status {
+    /// `of`, for a pane whose failure is a limit (`limit`, what `rail::stopped_at_limit` says of it): the failure that nobody has seen is a
+    /// `Limit`, and every other look is what `of` says.
+    pub fn of_stop(look: crate::rail::Look, unseen: bool, limit: bool) -> Option<Status> {
+        match Status::of(look, unseen) {
+            Some(Status::Failed) if limit => Some(Status::Limit),
+            other => other,
+        }
+    }
+
     /// The mark of a pane that looks as `look` says, when its finish (or its bell) has not been seen yet if `unseen`.
     pub fn of(look: crate::rail::Look, unseen: bool) -> Option<Status> {
         use crate::activity::Stand;
@@ -281,7 +294,7 @@ impl Status {
     /// and take `word_colour`; `look_rules` refuses this one to `text_color`.
     pub fn colour(self, theme: crate::theme::Theme) -> gpui_kit::Hsla {
         match self {
-            Status::Needs => theme.waiting,
+            Status::Needs | Status::Limit => theme.waiting,
             Status::Failed => theme.danger,
             Status::Unseen => theme.done,
             Status::Working => theme.working(),
@@ -293,7 +306,7 @@ impl Status {
     /// colour for a dot and for words. Every kind is named, so that a new one has to say what its words are in.
     pub fn word_colour(self, theme: crate::theme::Theme) -> gpui_kit::Hsla {
         match self {
-            Status::Needs => theme.warn,
+            Status::Needs | Status::Limit => theme.warn,
             Status::Unseen => theme.ok,
             Status::Failed | Status::Working => self.colour(theme),
         }
@@ -527,14 +540,8 @@ pub fn head_tile(badge: Option<&crate::workspace::Badge>, process: Option<&str>)
     use crate::widgets::{Face, Tint};
     let plain = |face: &Face| matches!(face, Face::Glyph(path) if *path == crate::assets::PROMPT);
     match badge {
-        Some(badge) if !plain(&badge.face) => {
-            HeadTile { tint: badge.tint, face: badge.face.clone(), status: Status::of(badge.look, badge.unseen) }
-        }
-        Some(badge) => HeadTile {
-            tint: badge.tint,
-            face: Face::Glyph(shell_glyph(process).path()),
-            status: Status::of(badge.look, badge.unseen),
-        },
+        Some(badge) if !plain(&badge.face) => HeadTile { tint: badge.tint, face: badge.face.clone(), status: badge.status() },
+        Some(badge) => HeadTile { tint: badge.tint, face: Face::Glyph(shell_glyph(process).path()), status: badge.status() },
         None => HeadTile {
             tint: Tint { rgb: crate::workspace::SHELL_GREY, chosen: false },
             face: Face::Glyph(shell_glyph(process).path()),
@@ -832,7 +839,7 @@ mod tests {
     }
 
     fn badge(face: crate::widgets::Face, tint: crate::widgets::Tint, look: crate::rail::Look, unseen: bool) -> crate::workspace::Badge {
-        crate::workspace::Badge { pane: 1, face, tint, look, unseen, said: String::new() }
+        crate::workspace::Badge { pane: 1, face, tint, look, unseen, limit: false, said: String::new() }
     }
 
     fn picture_of(face: &crate::widgets::Face) -> String {
@@ -926,4 +933,6 @@ mod shell_icons_tests;
 mod tab_colour_tests;
 #[cfg(test)]
 mod word_tests;
+#[cfg(test)]
+mod limit_tests;
 pub(crate) mod programs;

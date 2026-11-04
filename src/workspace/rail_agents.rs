@@ -361,6 +361,7 @@ impl Workspace {
                                 look => look,
                             },
                             unseen: pane.attention,
+                            limit: rail::stopped_at_limit(queued, agent.message.as_deref()),
                             said: {
                                 // What it asks, or what failed, is what the tab has to say; an ask that only the queue knows is said in its own words.
                                 let told = if queued == rail::Look::Waiting && agent.look != rail::Look::Waiting { asked } else { agent.message.as_deref() };
@@ -381,6 +382,7 @@ impl Workspace {
                             tint: widgets::Tint { rgb: pane.mark.tint_rgb().unwrap_or(SHELL_GREY), chosen: !pane.mark.is_empty() },
                             look: if pane.attention || password { rail::Look::Waiting } else { rail::Look::Idle },
                             unseen: pane.attention,
+                            limit: false,
                             said: if password {
                                 format!("Shell \u{b7} {}", crate::reason::told(rail::Look::Waiting.word(), Some(crate::reason::Reason::Password), 80))
                             } else if pane.attention {

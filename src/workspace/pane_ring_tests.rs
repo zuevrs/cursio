@@ -23,17 +23,34 @@ fn length(points: &[(f32, f32)]) -> f32 {
 /// A pane that was looked at is one with no flag, and the mark of one that was not.
 #[test]
 fn a_pane_whose_agent_asked_failed_or_finished_without_being_looked_at_has_a_ring_in_the_mark_of_its_dot() {
-    assert_eq!(ring_status(Look::Waiting, true), Some(Status::Needs));
-    assert_eq!(ring_status(Look::Error, true), Some(Status::Failed));
-    assert_eq!(ring_status(Look::Done, true), Some(Status::Unseen));
+    assert_eq!(ring_status(Look::Waiting, true, false), Some(Status::Needs));
+    assert_eq!(ring_status(Look::Error, true, false), Some(Status::Failed));
+    assert_eq!(ring_status(Look::Done, true, false), Some(Status::Unseen));
+}
+
+/// A limit is a failure that ends by itself (`build186` t1, his answer to the grill's Q2): its ring is the amber of waiting and not the red of what is
+/// broken, and it is a ring only while it has not been looked at, as the others are.
+#[test]
+fn a_pane_that_stopped_at_a_limit_has_the_amber_ring_and_not_the_red_one() {
+    assert_eq!(ring_status(Look::Error, true, true), Some(Status::Limit));
+    assert_eq!(ring_status(Look::Error, false, true), None, "a limit that was looked at has no ring");
+    // A limit is said only of a failure: an agent that works or is done is what it was.
+    assert_eq!(ring_status(Look::Done, true, true), Some(Status::Unseen));
+    assert_eq!(ring_status(Look::Waiting, true, true), Some(Status::Needs));
+    for scheme in [Appearance::Dark, Appearance::Light] {
+        let theme = Theme::from_scheme(schemes::default_for(scheme));
+        assert_eq!(Status::Limit.colour(theme), theme.waiting, "the dot and the ring of a limit are the amber of waiting");
+        assert_ne!(Status::Limit.colour(theme), theme.danger);
+        assert_eq!(Status::Limit.word_colour(theme), theme.warn, "its words are read as the words of waiting are");
+    }
 }
 
 #[test]
 fn what_is_at_work_or_has_said_nothing_or_was_looked_at_has_none() {
-    assert_eq!(ring_status(Look::Working, true), None, "an agent at work has ended nothing");
-    assert_eq!(ring_status(Look::Idle, true), None, "one that has said nothing has ended nothing");
+    assert_eq!(ring_status(Look::Working, true, false), None, "an agent at work has ended nothing");
+    assert_eq!(ring_status(Look::Idle, true, false), None, "one that has said nothing has ended nothing");
     for look in [Look::Waiting, Look::Error, Look::Done, Look::Working, Look::Idle] {
-        assert_eq!(ring_status(look, false), None, "{look:?} that was looked at has no ring");
+        assert_eq!(ring_status(look, false, false), None, "{look:?} that was looked at has no ring");
     }
 }
 

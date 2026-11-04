@@ -33,11 +33,14 @@ const MEMORY: &str = "pane-ring-memory";
 
 /// What the ring of a pane says, if it has one: the mark of an agent whose turn ended and was not seen (it asks, it failed, it is done), and none
 /// for what is at work or has said nothing, or for what was seen.
-pub(super) fn ring_status(look: rail::Look, unseen: bool) -> Option<Status> {
+///
+/// A pane that stopped at a limit wears the amber ring of waiting and not the red of a failure (`limit`, `rail::stopped_at_limit`): the person is
+/// wanted to wait or to go on with another agent, and nothing is broken.
+pub(super) fn ring_status(look: rail::Look, unseen: bool, limit: bool) -> Option<Status> {
     if !unseen {
         return None;
     }
-    crate::notify::marks::status_of(look, true).filter(|status| *status != Status::Working)
+    crate::notify::marks::status_of_stop(look, true, limit).filter(|status| *status != Status::Working)
 }
 
 /// The corner of a rounded rectangle `w` by `h` with corners of radius `r`, as the points of a line that goes clockwise from the end of its top left
@@ -247,7 +250,7 @@ impl Workspace {
             .filter(|(id, pane)| pane.attention && agents.iter().any(|agent| agent.key == (self.machine.clone(), **id)))
             .filter_map(|(id, _)| {
                 let badge = self.badges(&[*id], &agents).into_iter().next()?;
-                ring_status(badge.look, badge.unseen).map(|status| (*id, status))
+                ring_status(badge.look, badge.unseen, badge.limit).map(|status| (*id, status))
             })
             .collect();
         wanted.sort_unstable_by_key(|(id, _)| *id);

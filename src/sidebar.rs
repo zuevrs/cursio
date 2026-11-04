@@ -127,6 +127,8 @@ pub struct Row {
     pub tint: crate::widgets::Tint,
     /// How the most pressing of its panes is.
     pub look: Look,
+    /// That pane's failure is a limit of its plan (`rail::stopped_at_limit`): the row's dot and words are the amber `Limit`, and not the red `Failed`.
+    pub limit: bool,
     /// How many of its panes run an agent.
     pub agents: usize,
     /// For how long the look has held, in seconds; nothing for a tab with no agent.
@@ -235,6 +237,11 @@ impl Idle {
 /// Whether the mark of a row is drawn as a pile: its tab has more than one program inside it (a tab with many tabs in it, the owner said).
 pub fn is_stacked(row: &Row) -> bool {
     row.programs >= 2
+}
+
+/// How the pane that speaks for a row stands, as the one mark of its tile: what `mark::Status::of` says, with a limit told from a failure.
+pub fn status_of(row: &Row) -> Option<crate::mark::Status> {
+    crate::mark::Status::of_stop(row.look, row.unread, row.limit)
 }
 
 /// What an agent says under its title: the words every place has for it (`activity::View::line`: what it does while it works, what it
@@ -476,6 +483,7 @@ mod tests {
             face: Face::Initials("X".to_string()),
             tint: 0x888888.into(),
             look,
+            limit: false,
             agents,
             held: None,
             unread: false,
