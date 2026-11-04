@@ -1,0 +1,302 @@
+//! Every computer's tabs in the one list (`build131_tab_list_computers_and_eye`, b754). With more than one Computer open the list draws a heading for
+//! each (`side_machine`) and the rows of each under it, as Rex's does. The window in front knows its own tabs; every other computer has a window of its
+//! own that the shell holds live, and that window tells the shared `Machines` what its rows are whenever they change (`Shell::publish_far_tabs`), so
+//! drawing them starts nothing and connects nothing: it only reads what is there. A press on one of those rows asks the shell to bring that computer to
+//! the front and go to the tab (`MachinesEvent::OpenTab`). A computer whose link dropped keeps its rows, veiled, and a press on one of them brings the
+//! computer to the front as its heading does and goes no further: nothing typed there is sent while the link is down. A computer with no row to
+//! list says so in one quiet line, and a heading folds (`Machines::toggle_fold`, in memory: each computer's window has a fold of its own for its
+//! projects, and a computer's fold that went with the window in front would change with it).
+
+use super::*;
+use crate::machines::Status;
+use std::sync::Arc;
+
+/// How tall the one quiet line of a computer with nothing to list is.
+pub(super) const QUIET: f32 = 28.0;
+
+/// What the list in front draws for one computer that is not in front: its rows as that computer's window last told them, in the order the list
+/// puts them, and how it stands.
+pub(super) struct Far {
+    rows: Arc<Vec<Row>>,
+    sections: Vec<model::Section>,
+    afters: Vec<Option<String>>,
+    /// Its heading is folded, and how many rows that put away.
+    folded: bool,
+    away: usize,
+    /// Its link dropped (being picked up again, or no waiting mends it): its rows are drawn veiled.
+    veiled: bool,
+    /// The window holds a session with it, so its tabs are known; one that is still being reached, or could not be, has none to list.
+    reached: bool,
+    /// The eye is on in the window that draws the list: it is what the agents do, two lines each.
+    activity: bool,
+}
+
+/// One thing the list draws for a computer that is not in front, top to bottom.
+pub(super) enum FarItem {
+    /// The name of one of its projects, quiet. The number counts its headings, for the names that scripts know them by.
+    Heading(usize, String),
+    /// The row at this place of `Far::rows`.
+    Row(usize),
+    /// The one quiet line of a computer with no row to list.
+    Quiet,
+}
+
+impl Far {
+    /// The things to draw, in order: the project headings (a computer with one project has none, and a folded computer has none), the rows, or the
+    /// one quiet line when there is no row. A fold that put every row away leaves the number at the heading and nothing under it.
+    pub(super) fn items(&self) -> Vec<FarItem> {
+        let groups: Vec<&model::Group> = self.sections.iter().flat_map(|section| &section.groups).collect();
+        if groups.is_empty() {
+            return if self.folded && self.away > 0 { Vec::new() } else { vec![FarItem::Quiet] };
+        }
+        let mut items = Vec::new();
+        let mut headings = 0;
+        for group in groups {
+            if group.headed && !self.folded {
+                items.push(FarItem::Heading(headings, group.name.clone()));
+                headings += 1;
+            }
+            items.extend(group.rows.iter().map(|at| FarItem::Row(*at)));
+        }
+        items
+    }
+
+    /// How tall one thing of `items` is. Rows are what the window in front would give them: a line, or two while the eye is on.
+    pub(super) fn height_of(&self, item: &FarItem) -> f32 {
+        match item {
+            FarItem::Heading(..) => HEADING,
+            FarItem::Row(_) => row_height(self.activity, false),
+            FarItem::Quiet => QUIET,
+        }
+    }
+
+    /// How tall everything under the computer's heading is: what the length of the list counts.
+    pub(super) fn height(&self) -> f32 {
+        self.items().iter().map(|item| self.height_of(item)).sum()
+    }
+
+    pub(super) fn away(&self) -> usize {
+        self.away
+    }
+
+    pub(super) fn folded(&self) -> bool {
+        self.folded
+    }
+
+    pub(super) fn veiled(&self) -> bool {
+        self.veiled
+    }
+
+    /// What a script reads of what stands under the heading: the headings and rows as the front computer's are written, and the quiet line.
+    pub(super) fn describe(&self) -> String {
+        let mut out = String::new();
+        for item in self.items() {
+            match item {
+                FarItem::Heading(_, name) => out.push_str(&format!("    heading {name}\n")),
+                FarItem::Quiet => out.push_str(&format!("    quiet: {}\n", model::quiet_line(self.reached, self.activity))),
+                FarItem::Row(at) => {
+                    let row = &self.rows[at];
+                    let after = self.afters[at].as_deref().map(|place| format!(" | after: {place}")).unwrap_or_default();
+                    out.push_str(&format!(
+                        "      row {} tab {}: {} | {} | {}{}{}\n",
+                        row.place,
+                        row.tab,
+                        row.title,
+                        row.second,
+                        row.look.word(),
+                        if row.unread { " | unread" } else { "" },
+                        after,
+                    ));
+                }
+            }
+        }
+        out
+    }
+}
+
+impl Workspace {
+    /// The rows of this window's tabs as the list of another window draws them under this computer's heading (`model::as_far`). The eye here is this
+    /// window's own and the one that draws the list has its own, which is not known: the rows are asked as the eye would see them (a program that
+    /// ended, the lines of busy panes), and the list in front leaves out what its own eye leaves out. Nothing is started or asked for: this reads
+    /// what the window already knows of its tabs.
+    pub fn far_tabs(&mut self, cx: &gpui_kit::App) -> Vec<Row> {
+        let eye = std::mem::replace(&mut self.sidebar.activity, true);
+        let rows = self.sidebar_rows(cx);
+        self.sidebar.activity = eye;
+        rows.into_iter().map(model::as_far).collect()
+    }
+
+    /// The tab with this number comes to the front, as a press on its row does. Nothing when the window has no such tab: it was closed since the list that
+    /// the person pressed in was drawn.
+    pub fn go_to_tab(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(ix) = self.tabs.iter().position(|tab| tab.id == id) else {
+            return false;
+        };
+        self.idle_seen_tab(ix, cx);
+        self.select_tab_at(ix, window, cx);
+        true
+    }
+
+    /// Whether the heading of this window's own computer is folded: only with more than one computer open is there a heading to fold.
+    pub(super) fn computer_folded(&self, cx: &gpui_kit::App) -> bool {
+        let machines = self.machines.read(cx);
+        if machines.chips.len() < 2 {
+            return false;
+        }
+        let own = match self.machine.as_deref() {
+            Some(name) => Some(name),
+            None => machines.chips.first().map(|chip| chip.name.as_ref()),
+        };
+        own.is_some_and(|name| machines.is_folded(name))
+    }
+
+    /// What the list draws for the computer at `ix`, which is not the one in front.
+    pub(super) fn far_of(&self, ix: usize, cx: &gpui_kit::App) -> Far {
+        let machines = self.machines.read(cx);
+        let activity = self.sidebar.activity;
+        let chip = &machines.chips[ix];
+        let rows = machines.tabs_of(chip.name.as_ref());
+        let folded = machines.is_folded(chip.name.as_ref());
+        let veiled = matches!(chip.status, Status::Reconnecting(_) | Status::Stuck(_));
+        let reached = matches!(chip.status, Status::Ready | Status::Reconnecting(_) | Status::Stuck(_));
+        let sections = model::sections(&rows, activity, &[]);
+        let sections = if activity && self.config.eye_group == crate::config::EyeGroup::NeedsYou { model::by_need(&rows, sections) } else { sections };
+        let (sections, away) = if folded { model::put_away(&rows, sections) } else { (sections, 0) };
+        Far { afters: Self::sidebar_after_words(&rows), rows, sections, folded, away, veiled, reached, activity }
+    }
+
+    /// The heading of the computer at `ix` was pressed: a computer that is not in front is gone to, as it always was, and the one in front folds.
+    pub(super) fn machine_heading_pressed(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let front = self.machines.read(cx).active == ix;
+        self.machines.update(cx, |machines, cx| if front { machines.toggle_fold(ix, cx) } else { machines.select(ix, cx) });
+    }
+
+    /// The chevron of the heading of the computer at `ix` was pressed: its rows are put away but what waits, or, pressed again, are all listed.
+    pub(super) fn toggle_computer_fold(&mut self, ix: usize, cx: &mut Context<Self>) {
+        self.machines.update(cx, |machines, cx| machines.toggle_fold(ix, cx));
+    }
+
+    /// A row of the computer at `ix` was pressed: that computer comes to the front and the tab is gone to. While its link is down the press goes no
+    /// further than the computer, as the press on its heading does.
+    pub(super) fn far_row_pressed(&mut self, ix: usize, tab: u64, cx: &mut Context<Self>) {
+        let veiled = self.machines.read(cx).chips.get(ix).is_some_and(|chip| matches!(chip.status, Status::Reconnecting(_) | Status::Stuck(_)));
+        self.machines.update(cx, |machines, cx| if veiled { machines.select(ix, cx) } else { machines.open_tab(ix, tab, cx) });
+    }
+
+    /// One thing under the heading of the computer at `ix`.
+    pub(super) fn side_far_item(&self, ix: usize, far: &Far, item: &FarItem, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        match item {
+            FarItem::Heading(n, name) => self.side_far_heading(ix, *n, name, far),
+            FarItem::Row(at) => self.side_far_row(ix, far, *at, window, cx),
+            FarItem::Quiet => self.side_far_quiet(ix, far),
+        }
+    }
+
+    /// The name of one of the projects of a computer that is not in front, small and quiet as the headings of the list are. It folds nothing and is
+    /// carried nowhere: the folds of the projects and their moves are the window's own, on its own computer.
+    fn side_far_heading(&self, ix: usize, n: usize, name: &str, far: &Far) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let id = (ix * 1000 + n) as u64;
+        probe::named(
+            div()
+                .id(("side-far-heading", id))
+                .mx(px(SIDE))
+                .px(px(controls::MD))
+                .h(px(HEADING))
+                .pt(px(8.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .text_size(px(11.0))
+                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .text_color(theme.text_faint)
+                .when(far.veiled, |this| this.opacity(controls::DISABLED))
+                .child(div().min_w_0().truncate().child(SharedString::from(name.to_string()))),
+            move || format!("side-far-heading-{ix}-{n}"),
+        )
+        .into_any_element()
+    }
+
+    /// The one quiet line under the heading of a computer with no row to list: why there is none, in its own words (`model::quiet_line`).
+    fn side_far_quiet(&self, ix: usize, far: &Far) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        probe::named(
+            div()
+                .mx(px(SIDE))
+                .px(px(controls::MD))
+                .h(px(QUIET))
+                .flex_none()
+                .flex()
+                .items_center()
+                .text_size(px(STATE_SIZE))
+                .text_color(theme.text_faint)
+                .child(SharedString::from(model::quiet_line(far.reached, far.activity))),
+            move || format!("side-machine-empty-{ix}"),
+        )
+        .into_any_element()
+    }
+
+    /// One tab of a computer that is not in front, as a row of the list: its tile, its name at 13 points and, while the eye is on, how its agent
+    /// stands under it, as the rows of the window in front are. It has nothing at the right, takes no close, no drag and no menu (those are the
+    /// window's own, of its own tabs), and is lit when pointed at. A press goes through the shell (`far_row_pressed`); a veiled row is drawn faint
+    /// and says so to a script by a mark of no size (`side-far-veiled-IX-PLACE`).
+    fn side_far_row(&self, ix: usize, far: &Far, at: usize, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let row = &far.rows[at];
+        let (tab, place) = (row.tab, row.place);
+        // A tab number is the window's own: the machine and the tab together are what no other row of the list has.
+        let unique = ((ix as u64) << 32) | (tab & 0xffff_ffff);
+        let status = mark::Status::of(row.look, row.unread).or_else(|| row.idle.status().filter(|_| far.activity));
+        let tone = second_line_ink(status, theme);
+        let title = name_and_rest::name_and_rest(
+            13.0,
+            controls::SM,
+            (SharedString::from(row.title.clone()), title_ink(row, false, theme), gpui_kit::FontWeight::NORMAL),
+            far.afters[at].clone().map(|place| (SharedString::from(place), theme.text_faint)),
+            ("side-far-title", ix * 1000 + place),
+        );
+        let words = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .child(div().flex().items_center().child(div().flex_1().min_w_0().child(title)))
+            .when(far.activity, |this| {
+                this.child(
+                    div().flex().items_center().child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(STATE_SIZE))
+                            .line_height(px(15.0))
+                            .text_color(tone)
+                            .child(SharedString::from(row.second.clone())),
+                    ),
+                )
+            });
+        let body = div()
+            .id(("side-far-tab", unique))
+            .relative()
+            .w_full()
+            .pl(px(controls::MD))
+            .pr(px(controls::SM))
+            .h(px(row_height(far.activity, false)))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .rounded(px(design::R_CONTROL))
+            .cursor_pointer();
+        let body = controls::lit_on(body, ElementId::from(("side-far-tab", unique)), false, design::R_CONTROL, Tone::Ground, &theme, window, cx);
+        let body = body
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.far_row_pressed(ix, tab, cx)))
+            .when(far.veiled, |this| {
+                this.opacity(controls::DISABLED).child(probe::named(div().absolute().size(px(0.0)), move || format!("side-far-veiled-{ix}-{place}")))
+            })
+            .child(side_mark(&Row { tab: unique, ..row.clone() }, status, None, 0.0, theme))
+            .child(words);
+        div().mx(px(SIDE)).flex_none().child(probe::named(body, move || format!("side-far-tab-{ix}-{place}"))).into_any_element()
+    }
+}

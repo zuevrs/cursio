@@ -111,8 +111,9 @@ pub fn is_listed(row: &Row, activity: bool) -> bool {
     !activity || is_active(row)
 }
 
-/// One tab, as a row of the sidebar.
-#[derive(Clone)]
+/// One tab, as a row of the sidebar. Rows are compared: a window that is not in front tells the list in front its rows only when they changed
+/// (`Machines::set_tabs`, `build131_tab_list_computers_and_eye`).
+#[derive(Clone, PartialEq)]
 pub struct Row {
     /// What a click picks and a drag carries.
     pub tab: u64,
@@ -426,6 +427,48 @@ pub fn folded(rows: &[Row], mut sections: Vec<Section>, is_folded: impl Fn(&std:
     sections
 }
 
+/// A row of a tab of another computer (one that is not in front), as the list in front keeps it and draws it under that computer's heading
+/// (`build131_tab_list_computers_and_eye`, b754). The tab in front of that computer is not the one in front of the window, so the row is not
+/// picked; what the row would say of how long or of what the tab knows of itself would be stale a moment after it was told, and is left out so
+/// that a row that is told again is equal to the one before it (`Machines::set_tabs` tells nothing that did not change); and the lines of its
+/// busy panes are the one computer's window's own, so the row stands as one.
+pub fn as_far(mut row: Row) -> Row {
+    row.front = false;
+    row.held = None;
+    row.facts = Default::default();
+    row.each = Vec::new();
+    row
+}
+
+/// The sections with what a fold of the whole computer puts away taken out, and how many rows that was: the computer's heading was pressed (the
+/// computer is folded as a project is, `folded`), so what is quiet goes, and what `waits` stays (the tab in front of the window, and what asks
+/// for the person or ended while the person was away). Unlike a project's fold there are no project headings left under a folded computer, so a
+/// group with no row left is dropped too.
+pub fn put_away(rows: &[Row], mut sections: Vec<Section>) -> (Vec<Section>, usize) {
+    let mut away = 0;
+    for section in &mut sections {
+        for group in &mut section.groups {
+            let before = group.rows.len();
+            group.rows.retain(|at| waits(&rows[*at]));
+            away += before - group.rows.len();
+        }
+        section.groups.retain(|group| !group.rows.is_empty());
+    }
+    sections.retain(|section| !section.groups.is_empty());
+    (sections, away)
+}
+
+/// What the one quiet line under a computer's heading says when the list has no row for it: `reached` is whether the window holds a session with
+/// that computer (its tabs are known), `activity` whether the eye is on (the list is only what the agents do). A computer that was never reached
+/// is not asked: the heading says why in its own sign.
+pub fn quiet_line(reached: bool, activity: bool) -> &'static str {
+    match (reached, activity) {
+        (false, _) => "Not connected",
+        (true, true) => "No agent is running here",
+        (true, false) => "No tabs open",
+    }
+}
+
 /// How pressing a row is, from the one order of agents (`activity::rank`, the one `Look::urgency` reads for a look): what its leading pane says, and a
 /// program that ended in a tab with no agent and has not been looked at is a finish that nobody has looked at (`Idle::Ended`, the quiet dot that an
 /// agent's own end has too).
@@ -463,6 +506,9 @@ mod need_tests;
 // A project's heading folds (`build130_tab_list_one_list`, group 5): what the fold leaves.
 #[cfg(test)]
 mod fold_tests;
+// The rows of a computer that is not in front, and the fold of a whole computer (`build131_tab_list_computers_and_eye`, b754).
+#[cfg(test)]
+mod far_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

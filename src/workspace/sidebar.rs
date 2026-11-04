@@ -538,17 +538,25 @@ impl Workspace {
             return None;
         }
         let rows = self.sidebar_rows(cx);
-        Some(model::top_to_bottom(&rows, &self.sidebar_sections(&rows)))
+        Some(model::top_to_bottom(&rows, &self.sidebar_sections(&rows, cx)))
     }
 
     /// The sections of the list as it is drawn, for the rows `rows`: the tabs by project as `model::sections` makes them, and, while the eye is on
     /// and `eye_group` says `needs_you`, what needs the person first (`model::by_need`, `build129` t4). What is drawn, what the keys step along and
     /// what a script reads of the list are this one; moving a tab or a project works on the order of the tabs and asks `model::sections`.
-    pub(super) fn sidebar_sections(&self, rows: &[Row]) -> Vec<model::Section> {
+    pub(super) fn sidebar_sections(&self, rows: &[Row], cx: &gpui_kit::App) -> Vec<model::Section> {
+        self.sidebar_sections_counted(rows, cx).0
+    }
+
+    /// The same, and how many rows the fold of this computer's heading put away (`computers.rs`): none unless more than one computer is open and
+    /// this one's heading is folded.
+    pub(super) fn sidebar_sections_counted(&self, rows: &[Row], cx: &gpui_kit::App) -> (Vec<model::Section>, usize) {
         let sections = model::sections(rows, self.sidebar.activity, &[]);
         let sections = if self.sidebar.activity && self.config.eye_group == crate::config::EyeGroup::NeedsYou { model::by_need(rows, sections) } else { sections };
         // A project whose heading was pressed (`Workspace.folded`, the strip's own memory of it) keeps in the list only the tab in front and what waits.
-        if self.folded.is_empty() { sections } else { model::folded(rows, sections, |root| self.folded.contains(root)) }
+        let sections = if self.folded.is_empty() { sections } else { model::folded(rows, sections, |root| self.folded.contains(root)) };
+        // The heading of this computer, pressed: what is quiet goes from under it too, the project headings with it.
+        if self.computer_folded(cx) { model::put_away(rows, sections) } else { (sections, 0) }
     }
 
     /// A press on a project's heading: its tabs are put away but the one in front and the ones that wait (`model::folded`), or, pressed again, are all
@@ -1096,16 +1104,22 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The name of a machine, with its icon: the one that is in front is a heading, and the others are what to click to
-    /// go there. A computer that cannot be reached has the alert sign where its icon stands (`machines::lead_of`), and then no
-    /// dot at the far end, which would say it twice.
-    fn side_machine(&self, ix: usize, first: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// The name of a computer, with its icon: the heading over its rows (`computers.rs`: the rows of every computer stand under its own heading).
+    /// A press goes to the computer when it is not in front, as it always did, and folds the heading when it is; the chevron at the end, drawn for as
+    /// long as the pointer is on the heading and not before, folds it for any computer, and a folded one says how many of its rows it put away
+    /// (`away`). A computer that cannot be reached has the alert sign where its icon stands (`machines::lead_of`), and then no dot at the far end,
+    /// which would say it twice.
+    fn side_machine(&self, ix: usize, first: bool, away: usize, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         use crate::machines::{Lead, Status};
         let theme = self.theme;
-        let (chip, front) = {
+        let (chip, front, folded) = {
             let machines = self.machines.read(cx);
-            (machines.chips[ix].clone(), machines.active == ix)
+            let chip = machines.chips[ix].clone();
+            let folded = machines.is_folded(chip.name.as_ref());
+            (chip, machines.active == ix, folded)
         };
+        let pointed = window.use_keyed_state(("side-machine-pointed", ix), cx, |_, _| false);
+        let under_pointer = *pointed.read(cx);
         let name = if chip.is_remote() { chip.name.to_string() } else { model::machine_name(None) };
         let lead = crate::machines::lead_of(chip.status, chip.is_remote());
         let marker = match (lead, chip.status, chip.attention > 0 && !front) {
@@ -1124,7 +1138,7 @@ impl Workspace {
                 glyph(if chip.is_remote() { assets::SERVER } else { assets::LAPTOP }, controls::ICON, theme.text_dim).into_any_element()
             }
         };
-        let machines = self.machines.clone();
+        let chevron = if folded { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN };
         probe::named(
             div()
                 .id(("side-machine", ix))
@@ -1137,11 +1151,17 @@ impl Workspace {
                 .items_center()
                 .gap(px(9.0))
                 .rounded(px(design::R_CONTROL))
-                .when(!front, |this| {
-                    this.cursor_pointer()
-                        .hover_tone(&theme, Tone::Ground)
-                        .pressed_tone(&theme, Tone::Ground)
-                        .on_click(move |_: &ClickEvent, _, cx| machines.update(cx, |machines, cx| machines.select(ix, cx)))
+                .cursor_pointer()
+                .hover_tone(&theme, Tone::Ground)
+                .pressed_tone(&theme, Tone::Ground)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.machine_heading_pressed(ix, cx)))
+                .on_hover(move |now, _, cx| {
+                    pointed.update(cx, |pointed, cx| {
+                        if *pointed != *now {
+                            *pointed = *now;
+                            cx.notify();
+                        }
+                    });
                 })
                 .child(lead)
                 .child(
@@ -1154,6 +1174,26 @@ impl Workspace {
                         .text_color(if front { theme.text } else { theme.text_dim })
                         .child(SharedString::from(name)),
                 )
+                // What a fold says, at the end of the line as a project's does: how many rows it put away, and, under the pointer, the chevron.
+                .when(folded && away > 0, |this| {
+                    this.child(probe::named(
+                        div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(away.to_string())),
+                        move || format!("side-machine-away-{ix}"),
+                    ))
+                })
+                .when(under_pointer, |this| {
+                    this.child(probe::named(
+                        div()
+                            .id(("side-machine-fold", ix))
+                            .flex_none()
+                            .child(glyph(chevron, controls::ICON_SMALL, theme.text_faint))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                cx.stop_propagation();
+                                this.toggle_computer_fold(ix, cx);
+                            })),
+                        move || format!("side-machine-chevron-{ix}"),
+                    ))
+                })
                 .children(marker.map(|colour| probe::named(widgets::dot(colour, 7.0), move || format!("side-machine-dot-{ix}")))),
             move || format!("side-machine-{ix}"),
         )
@@ -1369,7 +1409,9 @@ impl Workspace {
                 let machines = self.machines.read(cx);
                 (machines.chips.len(), machines.active)
             };
-            let sections = self.sidebar_sections(&rows);
+            let (sections, front_away) = self.sidebar_sections_counted(&rows, cx);
+            // What the list draws for each computer that is not in front: its own rows under its heading (`computers.rs`).
+            let fars: Vec<Option<computers::Far>> = (0..count).map(|ix| (count > 1 && ix != front).then(|| self.far_of(ix, cx))).collect();
             // While Cmd is held the rows that a key goes to wear its number: the keys count down the list as it stands (`listed_tabs`).
             let numbers = self.tab_numbers_for(|| model::top_to_bottom(&rows, &sections), window);
             // A hop that is in the air asks for the next frame (`tab_bounce`).
@@ -1387,9 +1429,11 @@ impl Workspace {
                     want += MACHINE + if machine == 0 { 2.0 } else { 14.0 };
                 }
                 if machine != front {
+                    // The rows of a computer that is not in front stand under its heading too, and the list is as long as all of them.
+                    want += fars[machine].as_ref().map_or(0.0, computers::Far::height);
                     continue;
                 }
-                if sections.is_empty() {
+                if sections.is_empty() && front_away == 0 {
                     want += NO_ROWS;
                 }
                 for section in &sections {
@@ -1460,13 +1504,26 @@ impl Workspace {
                 // The computers are told apart only when there is more than one: with this Mac alone its name would say nothing.
                 if count > 1 {
                     flush_spacer(&mut list, &mut spacer);
-                    list.push(self.side_machine(machine, machine == 0, cx));
+                    let away = if machine == front { front_away } else { fars[machine].as_ref().map_or(0, computers::Far::away) };
+                    list.push(self.side_machine(machine, machine == 0, away, window, cx));
                     y += MACHINE + if machine == 0 { 2.0 } else { 14.0 };
                 }
                 if machine != front {
+                    if let Some(far) = &fars[machine] {
+                        for item in far.items() {
+                            let h = far.height_of(&item);
+                            if row_in_view(y, h, view_top, view_height) {
+                                flush_spacer(&mut list, &mut spacer);
+                                list.push(self.side_far_item(machine, far, &item, window, cx));
+                            } else {
+                                spacer += h;
+                            }
+                            y += h;
+                        }
+                    }
                     continue;
                 }
-                if sections.is_empty() {
+                if sections.is_empty() && front_away == 0 {
                     flush_spacer(&mut list, &mut spacer);
                     list.push(
                         div()
@@ -2146,14 +2203,30 @@ impl Workspace {
         out.push_str(&self.describe_earlier(cx));
         let afters = Self::sidebar_after_words(&rows);
         let machines = self.machines.read(cx);
+        let (sections, front_away) = self.sidebar_sections_counted(&rows, cx);
         for (ix, chip) in machines.chips.iter().enumerate() {
             let front = ix == machines.active;
             let name = if chip.is_remote() { chip.name.to_string() } else { model::machine_name(None) };
-            out.push_str(&format!("  machine {name}{}\n", if front { " (front)" } else { "" }));
+            // A heading that is folded says how many rows it put away, and a computer whose link dropped says its rows are veiled; with one computer
+            // there is no heading to fold and neither is ever said.
+            let far = (!front).then(|| self.far_of(ix, cx));
+            let folded = match &far {
+                Some(far) => far.folded().then(|| far.away()),
+                None => (machines.chips.len() > 1 && machines.is_folded(chip.name.as_ref())).then_some(front_away),
+            };
+            out.push_str(&format!(
+                "  machine {name}{}{}{}\n",
+                if front { " (front)" } else { "" },
+                folded.map(|away| if away > 0 { format!(" [folded, {away} away]") } else { " [folded]".to_string() }).unwrap_or_default(),
+                if far.as_ref().is_some_and(|far| far.veiled()) { " [veiled]" } else { "" },
+            ));
+            if let Some(far) = &far {
+                out.push_str(&far.describe());
+            }
             if !front {
                 continue;
             }
-            for section in self.sidebar_sections(&rows) {
+            for section in &sections {
                 for group in &section.groups {
                     if group.headed {
                         let locked = group.project.as_deref().is_some_and(|root| self.is_project_locked(root));
@@ -2281,6 +2354,14 @@ mod tests {
         }
     }
 }
+
+// Every computer's tabs under its own heading (`build131_tab_list_computers_and_eye`, b754).
+#[path = "sidebar_computers.rs"]
+mod computers;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "sidebar_computers_tests.rs"]
+mod computers_tests;
 
 #[cfg(test)]
 #[path = "sidebar_ink_tests.rs"]

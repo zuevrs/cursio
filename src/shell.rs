@@ -78,6 +78,10 @@ mod last_tab_tests;
 // A muted tab: what its Thread asks is told by no banner and no sound and is left out of the number on the Dock (`build129`, t3).
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_mute_tests;
+// The tabs of the computers that are not in front, told to the list of the one that is (`build131_tab_list_computers_and_eye`, b754).
+mod far_tabs;
+#[cfg(all(test, feature = "offscreen"))]
+mod far_tabs_tests;
 use point_words::{picture_added_to, picture_on_the_line};
 use watching::{FarJob, Watching};
 
@@ -378,9 +382,10 @@ impl Shell {
         let subscriptions = vec![
             cx.subscribe_in(&rail.state, window, Self::on_rail),
             // Whatever the agents do shows in the rail.
-            cx.observe_in(&local, window, |this, _, window, cx| {
+            cx.observe_in(&local, window, |this, source, window, cx| {
                 this.refresh_rail(window, cx);
                 this.follow_secure_input(window, cx);
+                this.far_tabs_changed(&source, cx);
                 // A number that counts what works, what failed or what finished is counted again as a tab says something new.
                 if this.dock_follows_the_tabs() {
                     this.refresh_attention(window, cx);
@@ -628,9 +633,10 @@ impl Shell {
                 // back for a computer that is gone.
                 let events = vec![
                     cx.subscribe_in(&workspace, window, Self::on_workspace),
-                    cx.observe_in(&workspace, window, |this, _, window, cx| {
+                    cx.observe_in(&workspace, window, |this, source, window, cx| {
                         this.refresh_rail(window, cx);
                         this.follow_secure_input(window, cx);
+                        this.far_tabs_changed(&source, cx);
                     }),
                 ];
                 let in_front = self.active == ix;
@@ -641,6 +647,8 @@ impl Shell {
                 };
                 self.machines
                     .update(cx, |machines, cx| machines.set_status(name, Status::Ready, cx));
+                // Its tabs are known now: the list of the window in front has them under the computer's heading.
+                self.publish_far_tabs(Some(ix), cx);
                 // A pane that was asked for while the computer was being reached (a click on its agent on the rail).
                 if let Some(pane) = self.far.take_reveal(name) {
                     self.select(ix, window, cx);
@@ -771,6 +779,8 @@ impl Shell {
             _ => window.focus(&self.focus, cx),
         }
         self.publish_extras(cx);
+        // The window that was in front is a far one now and the one that is in front is not: the list of tabs is told the rows of each again.
+        self.publish_far_tabs(None, cx);
         cx.notify();
     }
 
@@ -834,6 +844,7 @@ impl Shell {
                     workspace.update(cx, |workspace, cx| workspace.reconnect_now(cx));
                 }
             }
+            MachinesEvent::OpenTab { machine, tab } => self.open_tab_of(*machine, *tab, window, cx),
         }
     }
 

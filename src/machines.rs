@@ -8,10 +8,13 @@ use crate::theme::Theme;
 use crate::widgets;
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
+use crate::sidebar::Row;
 use gpui_kit::{
     App, ClickEvent, Context, Entity, EventEmitter, Hsla, InteractiveElement, IntoElement, ParentElement,
     SharedString, StatefulInteractiveElement, Styled, div, svg,
 };
+use std::collections::HashMap;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -115,6 +118,9 @@ pub enum MachinesEvent {
     Browse,
     /// The computer at this position is to be tried again now, whatever the pause.
     Reconnect(usize),
+    /// A row of the computer at this position was pressed in the list of tabs: that computer comes to the front and the tab with this
+    /// number is gone to (`build131_tab_list_computers_and_eye`: the list has the rows of every computer under its heading).
+    OpenTab { machine: usize, tab: u64 },
 }
 
 impl EventEmitter<MachinesEvent> for Machines {}
@@ -127,6 +133,14 @@ pub struct Machines {
     /// The computers that are up and have not answered for a few seconds (`session::News::Quiet`): their chip says so and offers
     /// `Retry now`. It is no `Status`: a quiet link is a link that is up, and what asks for `Status::Ready` still finds it so.
     pub quiet: Vec<SharedString>,
+    /// The tabs of each computer that is not in front, as its own window last told them (`Shell::publish_far_tabs`), for the list of tabs to
+    /// draw them under that computer's heading (`build131_tab_list_computers_and_eye`, b754). The window that is in front is the one that draws
+    /// the list, and it knows its own tabs; every other window is held live by the shell, so what it tells here is as new as what it knows.
+    /// Nothing is asked of a computer to fill it. A computer with no window (still being reached, or it could not be) has none.
+    tabs: HashMap<String, Arc<Vec<Row>>>,
+    /// The computers whose heading is folded in the list of tabs: their rows are put away but what waits. In memory, for this run: each
+    /// computer's window keeps a fold of its own, and a computer's fold that went with the window in front would change with it.
+    folded: Vec<SharedString>,
 }
 
 /// What the chip of a computer that does not answer says, and what its button is called.
@@ -145,6 +159,54 @@ impl Machines {
             active: 0,
             known,
             quiet: Vec::new(),
+            tabs: HashMap::new(),
+            folded: Vec::new(),
+        }
+    }
+
+    /// The rows of the tabs of the computer called `name` as its window last told them: none for the computer in front (its window draws its own) and
+    /// for one with no window.
+    pub fn tabs_of(&self, name: &str) -> Arc<Vec<Row>> {
+        self.tabs.get(name).cloned().unwrap_or_default()
+    }
+
+    /// The window of the computer called `name` tells its rows. The list is drawn again only when they are not what was told before.
+    pub fn set_tabs(&mut self, name: &str, rows: Vec<Row>, cx: &mut Context<Self>) {
+        let same = match self.tabs.get(name) {
+            Some(held) => **held == rows,
+            None => rows.is_empty(),
+        };
+        if same {
+            return;
+        }
+        if rows.is_empty() {
+            self.tabs.remove(name);
+        } else {
+            self.tabs.insert(name.to_string(), Arc::new(rows));
+        }
+        cx.notify();
+    }
+
+    /// Whether the heading of the computer called `name` is folded in the list of tabs.
+    pub fn is_folded(&self, name: &str) -> bool {
+        self.folded.iter().any(|folded| folded.as_ref() == name)
+    }
+
+    /// A press on the fold of the heading of the computer at `ix`: its rows are put away but what waits, or, pressed again, are all listed.
+    pub fn toggle_fold(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(name) = self.chips.get(ix).map(|chip| chip.name.clone()) else { return };
+        if self.is_folded(name.as_ref()) {
+            self.folded.retain(|folded| *folded != name);
+        } else {
+            self.folded.push(name);
+        }
+        cx.notify();
+    }
+
+    /// A row of the computer at `ix` was pressed: the shell brings that computer to the front and goes to the tab with this number.
+    pub fn open_tab(&mut self, ix: usize, tab: u64, cx: &mut Context<Self>) {
+        if ix < self.chips.len() {
+            cx.emit(MachinesEvent::OpenTab { machine: ix, tab });
         }
     }
 
@@ -238,6 +300,8 @@ impl Machines {
         }
         let removed = self.chips.remove(ix);
         crate::forward::stop_machine(removed.name.as_ref());
+        self.tabs.remove(removed.name.as_ref());
+        self.folded.retain(|folded| *folded != removed.name);
         if self.active > ix {
             self.active -= 1;
         } else if self.active == ix {
