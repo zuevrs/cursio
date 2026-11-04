@@ -583,6 +583,9 @@ mod strip_mark_tests;
 // The pile of the vertical list: one or two cards behind the tile, told from the picked row's fill (`build133`, t1).
 #[cfg(test)]
 mod side_stack_tests;
+// The pin of a pinned tab: a button in the compact chip that is drawn under the pointer only (`build133`, t2).
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_pin_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
