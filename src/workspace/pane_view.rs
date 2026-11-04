@@ -443,8 +443,9 @@ enum Piece {
 /// takes nothing from what the head showed without it (a head of 252 points showed the crown alone, and with the word after the crown
 /// it lost both, the crown first and then the word that was too wide to stay: the crown would have fitted).
 /// The folder is behind the buttons, not before them: at 360 points the head keeps the folder, the switch, the `...` and the close
-/// button, and the buttons hold 102 points at rest that no one sees. The close button is never given up (the buttons that go are the
-/// others), so the folder and the switch, which come after the buttons, give way 26 points sooner than they would if the head kept the
+/// button, and the buttons hold 108 points at rest that no one sees (102 while the buttons stood 2 apart: `build133` t4). The close button is
+/// never given up (the buttons that go are the others), so the folder and the switch, which come after the buttons, give way 28 points sooner
+/// than they would if the head kept the
 /// `...` alone. The crown outlasts the folder: where the head is too narrow for both, the person is told that the pane is a manager and
 /// not where it is (the top bar and the Sessions panel say where); the words of a pane that needs a person and the switch outlast the
 /// crown. The switch is one icon of 24 points, so it is the last thing the head folds into the `...`, below any width at which a person
@@ -547,8 +548,8 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
         let head = crate::design::pane_head();
         head.pad() + TILE + (3 + chips_here) as f32 * head.gap
     };
-    // 24 points for each button and 2 between them: the `...` and the close button, or all six (four when the pane is alone in its tab: no zoom
-    // and no picture in picture), less the ones that the person hid.
+    // 24 points for each button and the table's gap between them (`design::rhythm::BETWEEN_BUTTONS`, 4 since build133 t4; it was 2): the `...` and the
+    // close button, or all six (four when the pane is alone in its tab: no zoom and no picture in picture), less the ones that the person hid.
     let buttons_w = |fit: &HeaderFit| {
         let count = match fit.buttons {
             Buttons::Folded => 2,
@@ -559,7 +560,7 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
                 2 + own + company
             }
         };
-        count as f32 * 24.0 + (count - 1) as f32 * 2.0
+        count as f32 * controls::ICON_BUTTON + (count - 1) as f32 * crate::design::rhythm::BETWEEN_BUTTONS
     };
     let line_w = |fit: &HeaderFit| -> f32 {
         let letters = |on: ChipFit, count: usize, extra: usize| if on == ChipFit::Hidden { 0.0 } else { (count + extra) as f32 * LETTER };
@@ -628,8 +629,8 @@ const PAD: f32 = crate::design::PANE_HEAD_COMFORTABLE.left + crate::design::PANE
 const GAP: f32 = crate::design::PANE_HEAD_COMFORTABLE.gap;
 /// The tile in front of the name.
 const TILE: f32 = 20.0;
-/// What a button that a plugin puts in the head takes: the button (24) and the gap before it (2).
-const PLUGIN_BUTTON: f32 = 26.0;
+/// What a button that a plugin puts in the head takes: the button (24) and the gap before it (the table's, `design::rhythm::BETWEEN_BUTTONS`).
+const PLUGIN_BUTTON: f32 = controls::ICON_BUTTON + crate::design::rhythm::BETWEEN_BUTTONS;
 /// One letter of the quiet line (12.5 points).
 const LETTER: f32 = 5.8;
 /// The most letters of a folder that are counted: a longer one is cut by the line.
@@ -1297,7 +1298,7 @@ impl Workspace {
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(2.0))
+            .gap(px(crate::design::rhythm::BETWEEN_BUTTONS))
             .children(find_sign)
             .children(plugin_icons)
             .when_some(zoom.filter(|_| zoom_on), |this, zoomed| {
@@ -2475,17 +2476,19 @@ mod tests {
 
     /// What a head cannot do without, whatever its width: the padding, the tile, the gaps before the name, the line and the buttons, and the
     /// two buttons that stay, the `...` and the close button. The name takes what is left of the pane after these.
-    const LEAST: f32 = PAD + TILE + 3.0 * GAP + 24.0 + 2.0 + 24.0;
+    const LEAST: f32 = PAD + TILE + 3.0 * GAP + 24.0 + crate::design::rhythm::BETWEEN_BUTTONS + 24.0;
 
     #[test]
     fn a_head_that_has_folded_its_buttons_keeps_the_dots_and_the_close_button_and_cuts_the_name_to_leave_them_room() {
         // A tile and a name of three letters, nothing else: what the buttons take is all that is left to tell.
         let bare = HeaderChips { heading_chars: 3, ..Default::default() };
-        assert_eq!(header_fit(200.0, bare).buttons, Buttons::Full, "all the buttons while they fit");
+        // Mended to the new fact by `build133` t4 (rule 8): the buttons stand 4 apart (`design::rhythm::BETWEEN_BUTTONS`) and not 2, so the four of
+        // this head take 108 and not 102, and it keeps them all from 204 (it was 198) and the name has 2 points less when they are folded.
+        assert_eq!(header_fit(206.0, bare).buttons, Buttons::Full, "all the buttons while they fit");
         let folded = header_fit(190.0, bare);
         assert_eq!(folded.buttons, Buttons::Folded);
-        // 190 - 22 of padding - 20 of tile - 3 gaps of 8 - 50 (the dots, 2, the close button) is what the name may take.
-        assert_eq!(folded.heading_max, 74.0);
+        // 190 - 22 of padding - 20 of tile - 3 gaps of 8 - 52 (the dots, 4, the close button) is what the name may take.
+        assert_eq!(folded.heading_max, 72.0);
     }
 
     #[test]
@@ -2718,11 +2721,14 @@ mod tests {
             // (head, the widest pane with no sign, the same with three buttons of plugins)
             // A head of a pane that has company has one button more since `build81` (the picture in picture, 24 and its gap of 2), so the
             // two that say `zoomable` need 26 points more than they did (1420 and 440); the three of a pane alone in its tab do not.
-            ("every chip a head has", 1446, 1524),
-            ("omp in a repository", 579, 657),
-            ("a thread that waits for a person", 466, 544),
-            ("claude code in a repository", 635, 713),
-            ("a name and nothing else", 245, 323),
+            // Mended to the new fact (`build133` t4, rule 8): the buttons stand 4 apart, not 2 (`design::rhythm::BETWEEN_BUTTONS`), so a head with
+            // company (six buttons, five gaps) needs 10 points more and one alone in its tab (four buttons, three gaps) 6, and a button of a plugin
+            // takes 28 where it took 26.
+            ("every chip a head has", 1456, 1540),
+            ("omp in a repository", 585, 669),
+            ("a thread that waits for a person", 476, 560),
+            ("claude code in a repository", 641, 725),
+            ("a name and nothing else", 251, 335),
         ];
         for ((name, head), (words, plain, plugged)) in heads_with_the_sign().into_iter().zip(wanted) {
             assert_eq!(name, words);
@@ -2734,9 +2740,9 @@ mod tests {
             assert_eq!(header_fit(plain as f32 + 1.0, head).find, ChipFit::Full, "{name}");
             assert_eq!(header_fit(plain as f32, head), header_fit(plain as f32, HeaderChips { find: false, ..head }), "{name}");
         }
-        // The agent's sentence is what puts the sign out of a pane of 600: the same head without a sentence has it from 468.
+        // The agent's sentence is what puts the sign out of a pane of 600: the same head without a sentence has it from 474 (468 while the buttons stood 2 apart).
         let quiet = HeaderChips { sentence_chars: 0, ..a_thread_head() };
-        assert_eq!((widest_without(quiet, 0), widest_without(a_thread_head(), 0)), (467, 635));
+        assert_eq!((widest_without(quiet, 0), widest_without(a_thread_head(), 0)), (473, 641));
     }
 
     #[test]

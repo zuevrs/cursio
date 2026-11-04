@@ -56,6 +56,29 @@ pub const R_PANEL: f32 = 14.0;
 /// The corners of a pill: more than half of any height there is. A pill says a state or a count; it holds no choice and no label that is a control.
 pub const R_FULL: f32 = 999.0;
 
+// ---- the rhythm of the frame -------------------------------------------------------------------------------------------
+
+/// How tall everything that is pressed in the window's top bar stands, and the gaps between those things (`build133`, t3; the owner's «не ровно» of 2026-11-04:
+/// a tab chip was 32 high beside icon buttons and chips of 24, and each part of the bar kept a gap of its own). Every number is a rung of the scale above or the
+/// height that a control of a form has already (`controls::CONTROL`), and each says why; the bar (`workspace/bar.rs`) and the head of a pane (`pane_view.rs`)
+/// read this table and no number of their own, and `workspace/bar_rhythm_tests.rs` and `workspace/head_rhythm_tests.rs` read the boxes that they drew.
+pub mod rhythm {
+    use super::{MD, SM, XS};
+
+    /// The height of a tab chip, an icon button, the plus, the list of all tabs, the project's chip and the update mark: 28. It is a tile of 20 with `XS` of air round it,
+    /// the least that keeps a tile from touching its chip; it is where the ladder of corners goes from 6 to 10 (`R_CONTROL`), the height that a control of a form has,
+    /// and 64 per cent of the bar's 44 where Rex, Tern and MonoCode keep 65 (`beside.md`, row 12). The bar stays 44, so every one of them has 8 above and 8 below.
+    pub const CONTROL: f32 = 28.0;
+    /// Between two tab chips: the strip's own gap.
+    pub const BETWEEN_TABS: f32 = XS;
+    /// Between two buttons that belong to one group: the search and the new task, the files and the menu; in the head of a pane, one button and the next.
+    pub const BETWEEN_BUTTONS: f32 = XS;
+    /// Between two things at the left of the bar that are not tabs: a toggle, Sessions, the layout button, the list of all tabs, the plus.
+    pub const BETWEEN_THINGS: f32 = SM;
+    /// Between the two groups of the bar's right side: what is done at once, and then the panel and the menu.
+    pub const BETWEEN_GROUPS: f32 = MD;
+}
+
 // ---- the tones --------------------------------------------------------------------------------------------------------
 
 /// What a surface is. The four of them make the whole ladder: Sunken, Ground, Raised and Floating, darkest to lightest on
@@ -1112,7 +1135,8 @@ pub const PANE_HEAD_COMFORTABLE: PaneHead = PaneHead { height: 36.0, left: 14.0,
 
 /// One step lower, as the rows of the lists go one step lower (`scale::ROWS`: 36 to 32): 32 high, so that a button of 24 keeps 4 above and below it
 /// (`XS`, the least room a control keeps); 10 before the tile (a step less, as the height) and 6 after the last button and between the pieces (half a
-/// step less: the buttons stand 2 apart, so 6 still keeps the pieces of the head three times as far from each other).
+/// step less: the buttons stand 4 apart since build133 t4 (`rhythm::BETWEEN_BUTTONS`; they stood 2 apart), so 6 still keeps the pieces of the head
+/// further from each other than the buttons are).
 pub const PANE_HEAD_COMPACT: PaneHead = PaneHead { height: 32.0, left: 10.0, right: 6.0, gap: 6.0 };
 
 #[cfg(not(test))]

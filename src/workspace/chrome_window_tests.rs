@@ -27,7 +27,7 @@ fn strings(list: &[&str]) -> Vec<String> {
 
 /// A window `width` points wide with one tab of `ids` side by side (stand-ins), the keys bound as the app binds them, and the two lists of
 /// hidden buttons as the file would say them (`None` is a file that says nothing: nothing hidden in a test).
-fn scene(cx: &mut TestAppContext, width: f32, ids: &[PaneId], bar: Option<&[&str]>, pane: Option<&[&str]>) -> Scene {
+pub(super) fn scene(cx: &mut TestAppContext, width: f32, ids: &[PaneId], bar: Option<&[&str]>, pane: Option<&[&str]>) -> Scene {
     let ids = ids.to_vec();
     let (bar, pane) = (bar.map(strings), pane.map(strings));
     let (guard, handle, workspace) = window(cx, move |window, cx| {
@@ -53,7 +53,7 @@ fn scene(cx: &mut TestAppContext, width: f32, ids: &[PaneId], bar: Option<&[&str
 }
 
 /// What the agent says of a session that is ready: a first question and its answer, so that the Thread has a list.
-fn a_thread(pane: PaneId, said: &str) -> Vec<crate::chat::Event> {
+pub(super) fn a_thread(pane: PaneId, said: &str) -> Vec<crate::chat::Event> {
     vec![
         crate::chat::Event::Reset,
         crate::chat::Event::Hello { who: "Claude".into(), cwd: format!("/w/{pane}"), ready: true, session: Some(format!("calm-{pane}")) },
@@ -72,7 +72,7 @@ fn an_empty_thread(pane: PaneId) -> Vec<crate::chat::Event> {
 }
 
 /// The pane `pane` hears `events`, and the window is drawn again.
-fn hear(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, pane: PaneId, events: &[crate::chat::Event]) {
+pub(super) fn hear(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, pane: PaneId, events: &[crate::chat::Event]) {
     cx.update(|cx| {
         let terminal = workspace.read(cx).panes[&pane].terminal.clone();
         terminal.update(cx, |terminal, cx| terminal.hears(events, cx));
@@ -97,7 +97,7 @@ fn head_menu_keys(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: 
     })
 }
 
-fn near(a: f32, b: f32) -> bool {
+pub(super) fn near(a: f32, b: f32) -> bool {
     (a - b).abs() <= 0.5
 }
 
@@ -125,7 +125,7 @@ fn the_switch_stands_two_buttons_before_the_end_whatever_else_the_head_has(cx: &
         let (_guard, handle, workspace) = scene(cx, width, ids, None, hidden);
         hear(cx, handle, &workspace, 91, &events);
         let (head, more, switch, close) = head_of(cx, handle, 91, "pane-term");
-        let step = controls::ICON_BUTTON + 2.0;
+        let step = controls::ICON_BUTTON + crate::design::rhythm::BETWEEN_BUTTONS;
         assert!(near(close[0] - more[0], step), "{what}: the `...` is right before the close button: {more:?} {close:?}");
         assert!(near(more[0] - switch[0], step), "{what}: the switch is right before the `...`: {switch:?} {more:?}");
         offsets.push((what, head[0] + head[2] - (switch[0] + switch[2])));
@@ -147,7 +147,7 @@ fn the_switch_of_an_agents_own_screen_is_in_the_same_place(cx: &mut TestAppConte
             screen.update(cx, |terminal, _| terminal.process = Some("claude".to_string()));
         });
         let (head, more, switch, close) = head_of(cx, handle, 91, "pane-chat");
-        let step = controls::ICON_BUTTON + 2.0;
+        let step = controls::ICON_BUTTON + crate::design::rhythm::BETWEEN_BUTTONS;
         assert!(near(close[0] - more[0], step) && near(more[0] - switch[0], step), "at {width}: {switch:?} {more:?} {close:?}");
         offsets.push(head[0] + head[2] - (switch[0] + switch[2]));
     }
@@ -165,7 +165,7 @@ fn the_right_group_of_a_roomy_head_is_one_run_of_buttons_that_ends_with_the_swit
     let at: Vec<[f32; 4]> =
         names.iter().map(|name| *boxes.get(*name).unwrap_or_else(|| panic!("no {name}; what is drawn: {:?}", boxes.keys().collect::<Vec<_>>()))).collect();
     for (pair, words) in at.windows(2).zip(names.windows(2)) {
-        assert!(near(pair[1][0] - pair[0][0], controls::ICON_BUTTON + 2.0), "{} then {}: {:?} {:?}", words[0], words[1], pair[0], pair[1]);
+        assert!(near(pair[1][0] - pair[0][0], controls::ICON_BUTTON + crate::design::rhythm::BETWEEN_BUTTONS), "{} then {}: {:?} {:?}", words[0], words[1], pair[0], pair[1]);
         assert!(near(pair[1][1], pair[0][1]), "{} and {} are on one line: {:?} {:?}", words[0], words[1], pair[0], pair[1]);
     }
 }
@@ -304,8 +304,8 @@ fn with_nothing_hidden_the_bar_draws_what_it_always_drew_at_every_room() {
     }
 }
 
-/// The calm bar has no new task and no board, and they are lines of the one menu; its project gives way 72 points of room later, because a
-/// new task and the board are not in front of it.
+/// The calm bar has no new task and no board, and they are lines of the one menu; its project gives way 80 points of room later (72 before the
+/// buttons were 28 points, `build133` t3), because a new task and the board are not in front of it.
 #[test]
 fn the_calm_bar_leaves_the_new_task_and_the_board_to_the_menu_and_gives_up_the_project_then_the_files() {
     let (nothing, calm) = (Hidden::saved(&[]), Hidden::calm(Place::Bar));
@@ -317,8 +317,8 @@ fn the_calm_bar_leaves_the_new_task_and_the_board_to_the_menu_and_gives_up_the_p
         assert!(!now.project || now.files, "the project goes before the files at {room}: {now:?}");
     }
     let first_with_project = |hidden: &Hidden| (0..900).map(|room| room as f32).find(|room| bar_draws(*room, hidden, false, true).project).expect("a room that holds it");
-    // A new task and the board take 72 points (two buttons, their gaps and the room of the number).
-    assert_eq!(first_with_project(&nothing) - first_with_project(&calm), 72.0);
+    // A new task and the board take 80 points (two buttons of 28, their gaps and the room of the number).
+    assert_eq!(first_with_project(&nothing) - first_with_project(&calm), 80.0);
     let first_with_files = |hidden: &Hidden| (0..900).map(|room| room as f32).find(|room| bar_draws(*room, hidden, false, true).files).expect("a room that holds it");
     assert_eq!(first_with_files(&nothing), first_with_files(&calm), "the files' button goes at the room it went at");
 }
@@ -335,7 +335,8 @@ fn the_board_comes_back_while_something_waits_and_goes_again() {
 }
 
 /// The buttons of the bar, by their names: none of them may lie over another, or outside the window, at any width, with nothing hidden or with
-/// the calm set; and each width draws what the old rule drew (the new task and the board down to a window of 380, the files down to 340).
+/// the calm set; and each width draws what the old rule drew (the new task and the board down to a window of 408, the files down to 328; they were 380 and 308 while the
+/// buttons were 24 points, `build133` t3).
 #[gpui_kit::test]
 fn the_buttons_of_the_bar_never_overlap_at_any_width(cx: &mut TestAppContext) {
     const NAMES: [&str; 10] = ["sessions", "tabs-layout", "tabs-all", "new-tab", "projects-chip", "palette", "files", "bar-new-task", "bar-board", "bar-more"];
@@ -348,7 +349,7 @@ fn the_buttons_of_the_bar_never_overlap_at_any_width(cx: &mut TestAppContext) {
             let there: Vec<(&str, [f32; 4])> = NAMES.iter().filter_map(|name| boxes.get(*name).map(|at| (*name, *at))).collect();
             let has = |name: &str| there.iter().any(|(there, _)| *there == name);
             assert!(has("palette") && has("bar-more"), "{set} at {width}: the search and the one menu are never taken away: {there:?}");
-            assert_eq!(has("bar-new-task"), set == "nothing hidden" && width >= 380.0, "{set} at {width}: {there:?}");
+            assert_eq!(has("bar-new-task"), set == "nothing hidden" && width >= 408.0, "{set} at {width}: {there:?}");
             assert_eq!(has("bar-board"), has("bar-new-task"), "{set} at {width}: the board goes and comes with the new task: {there:?}");
             for (n, (name, at)) in there.iter().enumerate() {
                 assert!(at[0] >= -0.5 && at[0] + at[2] <= width + 0.5, "{set} at {width}: {name} {at:?} is outside the window");

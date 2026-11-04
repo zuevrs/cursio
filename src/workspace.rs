@@ -586,6 +586,12 @@ mod side_stack_tests;
 // The pin of a pinned tab: a button in the compact chip that is drawn under the pointer only (`build133`, t2).
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_pin_tests;
+// The bar's one height, one centre line and one table of gaps, read from the boxes it draws (`build133`, t3).
+#[cfg(all(test, feature = "offscreen"))]
+mod bar_rhythm_tests;
+// The head's one centre line and one gap between its buttons, read from the boxes it draws (`build133`, t4).
+#[cfg(all(test, feature = "offscreen"))]
+mod head_rhythm_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -637,8 +643,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Height of the bar with the tabs: a tab is 32 high (`tabs::HEIGHT`) and has 6 points of bar above and below it. The
-/// traffic lights sit in its left end (`traffic_light_position` in `app.rs` is worked out from it).
+/// Height of the bar with the tabs: everything pressed in it, a tab chip too, is 28 high (`design::rhythm::CONTROL`, `tabs::HEIGHT`) and has 8 points of bar
+/// above and below it. The traffic lights sit in its left end (`traffic_light_position` in `app.rs` is worked out from it).
 pub(crate) const BAR_HEIGHT: f32 = 44.0;
 /// Space between the window edge and the panes.
 const INSET: f32 = 12.0;

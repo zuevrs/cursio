@@ -182,8 +182,9 @@ fn the_strip_has_the_button_right_after_the_sessions_toggle_and_before_the_tabs(
     let (_guard, handle, _workspace) = open(cx, 1000.0, TabsLayout::Horizontal, 3);
     let all = boxes(cx, handle);
     let (sessions, layout, first) = (all["sessions"], all["tabs-layout"], all["tab-0"]);
-    // The same box as its neighbour (24 by 24, on the same line), one gap from it, and the tabs begin after it.
-    assert!(near(layout[2], controls::ICON_BUTTON) && near(layout[3], controls::ICON_BUTTON), "{layout:?}");
+    // The same box as its neighbour (28 by 28, the bar's one height: `design::rhythm::CONTROL`, it was 24 by 24 until `build133` t3), on the same
+    // line, one gap from it, and the tabs begin after it.
+    assert!(near(layout[2], controls::CONTROL) && near(layout[3], controls::CONTROL), "{layout:?}");
     assert!(near(layout[1], sessions[1]), "one line: {layout:?} {sessions:?}");
     assert!(near(layout[0], sessions[0] + sessions[2] + controls::SM), "one gap after the Sessions button: {layout:?} {sessions:?}");
     assert!(first[0] >= layout[0] + layout[2], "the first tab is after the button: {first:?} {layout:?}");
@@ -253,12 +254,13 @@ fn a_window_that_is_made_too_narrow_does_not_leave_the_button_in_the_scripts_lis
 }
 
 #[gpui_kit::test]
-fn the_bar_keeps_the_project_from_522_points_with_the_strip_and_not_under(cx: &mut TestAppContext) {
-    // The strip has 32 points less for the button, so the right side keeps the project's chip from 522 (it kept it from 490 without the
+fn the_bar_keeps_the_project_from_548_points_with_the_strip_and_not_under(cx: &mut TestAppContext) {
+    // The strip has 36 points less for the button, so the right side keeps the project's chip from 548 (it kept it from 512 without the
     // button): `bar_narrow_tests` writes the arithmetic out and this is the bar that lays it. The two buttons to split that stood before the
     // search from `t1` (it was 578 then) are out of the bar (`fix99_bar_split_buttons_out`), and the 56 points are the strip's again.
+    // Mended to the new fact by `build133` t3 (rule 8): the buttons of the bar are 28 points, so it was 522 (and 490) before.
     let (_guard, handle, workspace) = open(cx, 700.0, TabsLayout::Horizontal, 3);
-    for (width, project) in [(700.0, true), (560.0, true), (523.0, true), (522.0, true), (521.0, false), (520.0, false), (490.0, false), (480.0, false), (479.0, false)] {
+    for (width, project) in [(700.0, true), (560.0, true), (549.0, true), (548.0, true), (547.0, false), (520.0, false), (490.0, false), (480.0, false), (479.0, false)] {
         resize_to(cx, handle, width);
         // The one list (build130_tab_list_one_list): the bar draws the chip only for a pane that is in a project (the room it keeps is this test's
         // subject). The window puts a stand-in pane back out of its project whenever the executor runs, so the project is given AFTER `settle`
