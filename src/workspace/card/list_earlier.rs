@@ -19,6 +19,13 @@ use model::EarlierRow;
 /// How long what was read of the sessions is believed while no panel is open: the group lists five, so a minute is soon enough.
 const LIST_EARLIER_FOR: Duration = Duration::from_secs(60);
 
+/// How long ago a session was, in the short words of a tab's age (`<1m`, `5m`, `2h`, `3d`), read against `now`: the caller gives it
+/// `sessions::wall_now()`, the clock the Sessions panel's own rows read, which a scripted run freezes. The real clock would put another
+/// age into the picture of a session pointed at every week, and the golden check would fail on a picture nobody had changed.
+fn earlier_age(item: &Item, now: SystemTime) -> String {
+    item.at.map(|at| model::age(now.duration_since(at).map_or(0, |gone| gone.as_secs()))).unwrap_or_default()
+}
+
 /// What the group `Earlier` is in a frame: whether it is open, how many sessions the project has to list, and the ones it lists.
 pub(in crate::workspace) struct EarlierList {
     open: bool,
@@ -157,10 +164,9 @@ impl Workspace {
             list.rows().len(),
             self.areas.earlier().map(|place| format!(" | picked {place}")).unwrap_or_default()
         );
-        let now = SystemTime::now();
+        let now = sessions::wall_now();
         for (place, (item, _)) in list.shown.iter().enumerate() {
-            let when = item.at.map(|at| model::age(now.duration_since(at).map_or(0, |gone| gone.as_secs()))).unwrap_or_default();
-            out.push_str(&format!("      earlier {place}: {} | {} | {when}\n", item.agent, item.title));
+            out.push_str(&format!("      earlier {place}: {} | {} | {}\n", item.agent, item.title, earlier_age(item, now)));
         }
         out
     }
@@ -170,7 +176,7 @@ impl Workspace {
     pub(in crate::workspace) fn side_earlier(&self, list: &EarlierList, width: f32, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let keyed = window.last_input_was_keyboard() && self.rail_has_keys(window, cx);
         let ringed = |place: usize| keyed && self.areas.earlier() == Some(place);
-        let now = SystemTime::now();
+        let now = sessions::wall_now();
         let mut rows: Vec<gpui_kit::AnyElement> = Vec::new();
         for (place, row) in list.rows().into_iter().enumerate() {
             rows.push(match row {
@@ -260,7 +266,7 @@ impl Workspace {
         };
         let given = self.session_given(&item.key);
         let title = tabs::first_non_empty([given.as_deref(), Some(item.title.as_str())], &item.agent);
-        let age = item.at.map(|at| model::age(now.duration_since(at).map_or(0, |gone| gone.as_secs()))).unwrap_or_default();
+        let age = earlier_age(item, now);
         // A name that does not fit is told whole when the row is rested on (never while a menu is open: the menu and the tip are never up together).
         let menu_open = self.files.card.has_menu() || self.pane_menu.is_some();
         let room = width - 2.0 * SIDE - controls::MD - controls::SM - crate::tabs::DISC - 10.0;
