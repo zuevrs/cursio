@@ -6281,6 +6281,11 @@ mod power_cap_tests;
 #[path = "server_power_flags_tests.rs"]
 mod power_cap_flags_tests;
 
+/// The mode that omp's own protocol is started in (`--mode rpc` or `--mode rpc-ui`, fix187 t4) is no power: the same rule, the same answers.
+#[cfg(test)]
+#[path = "server_power_rpc_ui_tests.rs"]
+mod power_cap_rpc_ui_tests;
+
 /// A shell that is started anew in the place of the pane that held it (`build81`, f6, `Request::Restart`): the folder, the name, the parent and the
 /// helpers of the old pane go to the new one, and what the old one showed stays above a quiet mark.
 #[path = "server_restart.rs"]

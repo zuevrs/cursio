@@ -183,17 +183,24 @@ fn program_lists(program: &str, fact: &RpcUi) -> bool {
     lists_once(&SEEN, &path, fact, || help_of(&path))
 }
 
+/// Whether `command` is a start of a side: the line has every word that the card adds to the line of a side (omp's `--no-tools --no-extensions`).
+fn is_side(card: &VendorSpec, command: &[String]) -> bool {
+    card.side.is_some_and(|way| !way.flags.is_empty() && way.flags.iter().all(|flag| command.iter().any(|word| word == flag)))
+}
+
 /// The line that a Thread starts omp with, from the line that it was given (already `--mode rpc`, as `resolve_omp_rpc_command` makes it): in the
 /// mode with the questions of omp's tools where the program lists that mode in its own help, and as it was where it does not. The card says what the
 /// mode is (`VendorSpec::rpc_ui`); `lists` says whether this program has it.
 ///
-/// Left as it is: a line of a program that is not the card's (a stand-in, a wrapper of the person's own) and a line that already names the other
-/// mode (the person chose it).
+/// Left as it is: a line of a program that is not the card's (a stand-in, a wrapper of the person's own), a line that already names the other mode
+/// (the person chose it), and the line of a SIDE (fix187 t4), which only reads: it is started with no tools and no extensions, so omp has no `ask`
+/// tool in it and the mode that carries the questions of the tools has nothing to carry, and the plain mode is the one it was proven in (fix174,
+/// `omp_side_real.py`). The card says which line is a side, never a name.
 pub fn choose(card: &VendorSpec, command: &[String], lists: &dyn Fn(&str, &RpcUi) -> bool) -> Vec<String> {
     let Some(fact) = card.rpc_ui else { return command.to_vec() };
     let Some(found) = named(command).filter(|found| found.mode.word() == fact.plain) else { return command.to_vec() };
     let program = command.first().map(String::as_str).unwrap_or_default();
-    if crate::vendors::by_binary(program) != Some(card.id) || !lists(program, &fact) {
+    if crate::vendors::by_binary(program) != Some(card.id) || is_side(card, command) || !lists(program, &fact) {
         return command.to_vec();
     }
     with_words(command, found, &[fact.flag, fact.word])
