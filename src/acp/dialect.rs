@@ -292,7 +292,9 @@ impl FileSpan {
     }
 }
 
-/// Extracts the dialect tool name from `_meta` (`claudeCode`, `cursor`, `codex`, `opencode`, `pi`) or top-level tool fields.
+/// Extracts the dialect tool name from `_meta` (`claudeCode`, `cursor`, `codex`, `opencode`, `pi`) or top-level tool fields, and, last of all, from
+/// the input of the call: Cursor Agent names the tool only there (`rawInput._toolName`, `task` for a call that hands work to a helper, b821), with
+/// no `_meta` at all. It is the last place so that every name that was read before is read as it was.
 pub(super) fn tool_name_of(update: &Value) -> Option<String> {
     let meta = update.get("_meta");
     let from_meta = meta.and_then(|meta| {
@@ -311,6 +313,7 @@ pub(super) fn tool_name_of(update: &Value) -> Option<String> {
         .or_else(|| some(text(update, "toolName")))
         .or_else(|| some(text(update, "name")))
         .or_else(|| update.get("rawOutput").and_then(|raw| raw.get("metadata")).and_then(|meta| some(text(meta, "tool"))))
+        .or_else(|| update.get("rawInput").and_then(|input| some(text(input, "_toolName"))))
         .map(str::to_string)
 }
 
