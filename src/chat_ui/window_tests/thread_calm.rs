@@ -42,7 +42,7 @@ fn what_the_window_shows(cx: &mut TestAppContext, off: bool) -> Shown {
             let boxes = drawn_boxes(window, cx);
             let log = terminal.read(cx).chat().expect("a conversation");
             let notes = boxes.keys().filter(|name| name.starts_with("chat-note-")).cloned().collect();
-            (log.items.len(), notes, boxes.get("chat-footer-undo").copied(), log.describe())
+            (log.items.len(), notes, boxes.get("chat-foot-chip-undo").copied(), log.describe())
         })
         .unwrap()
 }
@@ -62,9 +62,10 @@ fn a_thread_that_cannot_keep_copies_of_the_files_has_no_note_row_and_says_undo_o
     assert!(!on_lines.iter().any(|line| line.starts_with("quiet ")), "{on_lines:?}");
 }
 
-/// The word is the footer's: a chip like the Tools chip beside it, as high as the others of the strip and in the same small ink.
+/// The word is the last chip of the row over the field (fix186 t4, b770: mended to the new fact; it was a chip of the strip under the field, beside the
+/// Tools chip): as high as the other chips of the row, and the strip under the field has the Tools chip and no word of undo.
 #[gpui_kit::test]
-fn the_word_of_what_is_off_is_as_high_as_the_chips_beside_it(cx: &mut TestAppContext) {
+fn the_word_of_what_is_off_is_a_chip_of_the_row_over_the_field_and_not_of_the_strip_under_it(cx: &mut TestAppContext) {
     let mut said = a_turn();
     said.insert(0, Event::Quiet { key: QuietKey::Undo, quiet: Some(undo_off()) });
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
@@ -75,15 +76,17 @@ fn the_word_of_what_is_off_is_as_high_as_the_chips_beside_it(cx: &mut TestAppCon
                 cx.notify();
             });
             let boxes = drawn_boxes(window, cx);
-            let (word, tools, bar) = (boxes["chat-footer-undo"], boxes["chat-footer-tools"], boxes["chat-footer-bar"]);
-            assert!((word.3 - tools.3).abs() <= 1.0, "the same height as the Tools chip: {word:?} {tools:?}");
-            assert!(word.0 > tools.0 + tools.2 - 1.0, "after the chips of what is on: {word:?} {tools:?}");
-            assert!(word.1 >= bar.1 - 1.0 && word.1 + word.3 <= bar.1 + bar.3 + 1.0, "inside the strip: {word:?} {bar:?}");
+            let (word, tools, bar, row) = (boxes["chat-foot-chip-undo"], boxes["chat-footer-tools"], boxes["chat-footer-bar"], boxes["chat-foot-row"]);
+            assert!((word.3 - PILL).abs() <= 1.0, "as high as the other chips of the row: {word:?}");
+            assert!(word.1 >= row.1 - 1.0 && word.1 + word.3 <= row.1 + row.3 + 1.0, "inside the row: {word:?} {row:?}");
+            assert!(word.1 + word.3 <= bar.1 + 0.5, "over the strip, which is under the field: {word:?} {bar:?}");
+            assert!(tools.1 >= bar.1 - 1.0 && !boxes.contains_key("chat-footer-undo"), "the strip has the Tools chip and no word of undo: {:?}", boxes.keys().collect::<Vec<_>>());
         })
         .unwrap();
 }
 
-/// A press on the word opens a small card: why, what to do, and what the program said under a line that says `Details`.
+/// A press on the word opens a small card: why, what to do, and what the program said under a line that says `Details`. (Mended to the new fact, fix186 t4: the
+/// chip is `chat-foot-chip-undo`, the card stands over the row, its parts are `chat-foot-card-undo-*`, and its column is up to 420 points.)
 #[gpui_kit::test]
 fn a_press_on_undo_off_opens_a_card_that_says_why_and_what_to_do_and_keeps_the_programs_words_under_details(cx: &mut TestAppContext) {
     let mut said = a_turn();
@@ -92,13 +95,13 @@ fn a_press_on_undo_off_opens_a_card_that_says_why_and_what_to_do_and_keeps_the_p
     handle
         .update(cx, |_, window, cx| {
             let boxes = drawn_boxes(window, cx);
-            assert!(boxes.contains_key("chat-footer-undo"));
-            assert!(!boxes.keys().any(|name| name.starts_with("chat-footer-undo-")), "the card is shut: {:?}", boxes.keys().collect::<Vec<_>>());
-            click_on(window, cx, "chat-footer-undo");
+            assert!(boxes.contains_key("chat-foot-chip-undo"));
+            assert!(!boxes.keys().any(|name| name.starts_with("chat-foot-card-undo-")), "the card is shut: {:?}", boxes.keys().collect::<Vec<_>>());
+            click_on(window, cx, "chat-foot-chip-undo");
             let boxes = drawn_boxes(window, cx);
-            let (reason, todo, details) = (boxes["chat-footer-undo-reason"], boxes["chat-footer-undo-todo"], boxes["chat-footer-undo-details"]);
+            let (reason, todo, details) = (boxes["chat-foot-card-undo-reason"], boxes["chat-foot-card-undo-todo"], boxes["chat-foot-card-undo-details"]);
             assert!(reason.1 < todo.1 && todo.1 < details.1, "why, then what to do, then the details: {reason:?} {todo:?} {details:?}");
-            assert!(reason.2 <= 300.0 && todo.2 <= 300.0, "a column that reads: {reason:?} {todo:?}");
+            assert!(reason.2 <= 421.0 && todo.2 <= 421.0, "a column that reads: {reason:?} {todo:?}");
         })
         .unwrap();
 }
@@ -212,7 +215,9 @@ fn each_kind_of_note_is_a_word_of_the_footer_or_one_short_line_with_the_rest_beh
                 assert!(rows.is_empty() && drawn.is_empty(), "{kind}: a word of the footer has no row: {rows:?} {drawn:?}");
                 let slug = format!("{key:?}").to_lowercase();
                 assert!(lines.iter().any(|line| *line == format!("quiet {slug}: {word}")), "{kind}: the word is `{word}`: {lines:?}");
-                let chip = boxes.get(&super::super::view_strips::quiet_name(key)).unwrap_or_else(|| panic!("{kind}: the footer draws the word: {:?}", boxes.keys().collect::<Vec<_>>()));
+                // The word of undo is the last chip of the row over the field (fix186 t4); the others are chips of the strip under it.
+                let name = if key == QuietKey::Undo { "chat-foot-chip-undo".to_string() } else { super::super::view_strips::quiet_name(key) };
+                let chip = boxes.get(&name).unwrap_or_else(|| panic!("{kind}: the footer draws the word: {:?}", boxes.keys().collect::<Vec<_>>()));
                 assert!(chip.1 > 0.0 && chip.0 + chip.2 <= 360.0 + 0.5, "{kind}: the word is inside the pane: {chip:?}");
             }
             Place::Row(line, more, bad) => {

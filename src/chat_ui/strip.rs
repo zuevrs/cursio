@@ -61,7 +61,8 @@ pub(super) enum StripItem {
     Computer { name: String, link: LinkState },
     Tools,
     Allowing(usize),
-    /// A word of what the thread has off (`Undo off`), after the chips of what it has: the last place of the strip.
+    /// A word of what the thread has off (`No tools`), after the chips of what it has: the last place of the strip. The word of undo is not one of them: it
+    /// is a chip of the row over the field.
     Quiet(QuietKey),
 }
 
@@ -93,7 +94,8 @@ pub(super) fn strip_items(facts: &StripFacts) -> Vec<StripItem> {
     if facts.allowed > 0 {
         items.push(StripItem::Allowing(facts.allowed));
     }
-    items.extend(facts.quiet.iter().copied().map(StripItem::Quiet));
+    // `Undo off` is the last chip of the row over the field (`foot_row::Kind::Undo`, b770): it is said once, and nothing stands under the field for it.
+    items.extend(facts.quiet.iter().copied().filter(|key| *key != QuietKey::Undo).map(StripItem::Quiet));
     items
 }
 
@@ -622,11 +624,14 @@ mod tests {
         assert_eq!(steering("Steer: use tabs", "explore", "a-1"), send("Steer: use tabs"));
     }
 
+    // Mended to the new fact (fix186 t4, b770): `Undo off` is the last chip of the row over the field, so the strip under it never has the word, alone or with others.
     #[test]
-    fn a_thread_with_nothing_off_says_no_word_and_one_with_something_off_says_it_last() {
+    fn a_thread_with_nothing_off_says_no_word_and_one_with_something_off_says_it_last_but_undo_which_the_row_over_the_field_says() {
         assert_eq!(strip_items(&local_facts()), Vec::new(), "a plain thread has an empty strip");
         let off = StripFacts { quiet: vec![QuietKey::Undo], ..local_facts() };
-        assert_eq!(strip_items(&off), vec![StripItem::Quiet(QuietKey::Undo)], "the word alone is a strip");
+        assert_eq!(strip_items(&off), Vec::new(), "the word of undo is not under the field: it is said once, in the row over it");
+        let tools_off = StripFacts { quiet: vec![QuietKey::Tools], ..local_facts() };
+        assert_eq!(strip_items(&tools_off), vec![StripItem::Quiet(QuietKey::Tools)], "the other words are a strip");
         let all = StripFacts {
             local: false,
             machine: Some("prod".into()),
@@ -636,7 +641,7 @@ mod tests {
             ..local_facts()
         };
         let items = strip_items(&all);
-        assert_eq!(items.len(), 5, "{items:?}");
-        assert_eq!(items[3..], [StripItem::Quiet(QuietKey::Undo), StripItem::Quiet(QuietKey::Tools)], "the words of what is off come after the chips of what is on");
+        assert_eq!(items.len(), 4, "{items:?}");
+        assert_eq!(items[3..], [StripItem::Quiet(QuietKey::Tools)], "the words of what is off come after the chips of what is on, and undo's is not one of them");
     }
 }

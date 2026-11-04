@@ -10,8 +10,8 @@
 //! `foot_chips.rs`.
 
 /// What can stand in the row, in the ONE order that the row has them: what the agent is doing (its plan, its helpers, what waits for it), what is offered
-/// to the message, and then the state of the folder (its changes, its branch, the server that the session started). A kind that has nothing to say has
-/// no chip, and the order of the others does not move.
+/// to the message, and then the state of the folder (its changes, its branch, the server that the session started), and last what the Thread has off (`Undo off`,
+/// said here once, b770). A kind that has nothing to say has no chip, and the order of the others does not move.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(super) enum Kind {
     Plan,
@@ -21,12 +21,13 @@ pub(super) enum Kind {
     Changes,
     Branch,
     Ports,
+    Undo,
 }
 
 impl Kind {
     /// All of them, in the order of the row.
     #[cfg(test)]
-    pub(super) const ALL: [Kind; 7] = [Kind::Plan, Kind::Agents, Kind::Queue, Kind::Files, Kind::Changes, Kind::Branch, Kind::Ports];
+    pub(super) const ALL: [Kind; 8] = [Kind::Plan, Kind::Agents, Kind::Queue, Kind::Files, Kind::Changes, Kind::Branch, Kind::Ports, Kind::Undo];
 
     /// The name of its chip, which a script presses (`ctl chat-foot-chip-plan`).
     pub(super) fn probe(self) -> &'static str {
@@ -38,6 +39,7 @@ impl Kind {
             Kind::Changes => "chat-foot-chip-changes",
             Kind::Branch => "chat-foot-chip-branch",
             Kind::Ports => "chat-foot-chip-ports",
+            Kind::Undo => "chat-foot-chip-undo",
         }
     }
 }
@@ -103,8 +105,11 @@ pub(super) struct Facts {
     pub changes: Option<String>,
     /// What the chip of the branch says, and its dot, where the window has something to say.
     pub branch: Option<(String, Option<Dot>)>,
-    /// What the chip of the server says (`127.0.0.1:3000`), where the session started one.
+    /// What the server's chip says (`127.0.0.1:3000`), where the session started one.
     pub ports: Option<String>,
+    /// The word of what the Thread has off (`Undo off`), where the engine told the footer that undo is off here (`chat::QuietKey::Undo`). A fact that is the same for
+    /// the whole Thread is said once, in the row of the facts, and not again under the field (b770). It is no call on the person, so it has no dot.
+    pub undo: Option<String>,
     /// Whether the Thread asks the person something in a card of its own (a question, a permission, a plan to approve): that card is the one thing over
     /// the field then, and the row is not drawn. It is what the person has to answer, and nothing stands over it.
     pub asking: bool,
@@ -231,6 +236,9 @@ pub(super) fn chips(facts: &Facts) -> Vec<Chip> {
     if let Some(text) = &facts.ports {
         put(Kind::Ports, text.clone(), None, true);
     }
+    if let Some(word) = &facts.undo {
+        put(Kind::Undo, word.clone(), None, false);
+    }
     chips
 }
 
@@ -353,6 +361,7 @@ mod tests {
             changes: Some("Commit".into()),
             branch: Some(("#13 \u{b7} 2 checks running".into(), Some(Dot::Waiting))),
             ports: Some("127.0.0.1:3000".into()),
+            undo: None,
             asking: false,
         }
     }
@@ -368,6 +377,7 @@ mod tests {
             changes: has(Kind::Changes).then(|| "Commit".to_string()),
             branch: has(Kind::Branch).then(|| ("main".to_string(), None)),
             ports: has(Kind::Ports).then(|| "127.0.0.1:3000".to_string()),
+            undo: has(Kind::Undo).then(|| "Undo off".to_string()),
             ..Facts::default()
         }
     }
@@ -388,9 +398,49 @@ mod tests {
             let facts = facts_with(bits);
             let got = kinds(&chips(&facts));
             let want: Vec<Kind> = Kind::ALL.iter().enumerate().filter(|(n, _)| bits & (1 << n) != 0).map(|(_, kind)| *kind).collect();
-            assert_eq!(got, want, "the chips of {bits:07b}");
+            assert_eq!(got, want, "the chips of {bits:08b}");
             assert!(got.windows(2).all(|pair| pair[0] < pair[1]), "in the order of the row: {got:?}");
         }
+    }
+
+    #[test]
+    fn undo_off_is_the_last_chip_the_first_to_be_folded_and_no_call_on_the_person() {
+        let off = Facts { undo: Some("Undo off".into()), ..Facts::default() };
+        assert_eq!(chips(&off), vec![Chip { kind: Kind::Undo, text: "Undo off".into(), dot: None, lead: false }], "alone it is a row of one chip, with no dot");
+        let all = Facts { undo: Some("Undo off".into()), ..all_facts() };
+        let got = chips(&all);
+        assert_eq!(got.len(), 8);
+        assert_eq!(got.last().map(|chip| chip.kind), Some(Kind::Undo), "last, after the server's");
+        // A room that holds the other seven and `+1` and no more: the word is what goes behind the count.
+        let seven = got[..7].iter().map(Chip::width).sum::<f32>() + GAP * 6.0;
+        let room = seven + GAP + More { count: 1, dot: None }.width() + 0.5;
+        let row = plan(&all, room, None);
+        assert_eq!(kinds(&row.folded), [Kind::Undo], "{row:?}");
+        assert_eq!(row.more, Some(More { count: 1, dot: None }), "the word is no call: the count has no dot for it");
+        assert!(!row.is_empty() && plan(&off, 700.0, None).chips.len() == 1);
+        // What the Thread asks in a card of its own is the one thing over the field.
+        assert!(chips(&Facts { asking: true, ..all }).is_empty());
+    }
+
+    #[test]
+    fn every_kind_has_a_probe_name_of_its_own_under_the_one_prefix_that_a_frame_forgets() {
+        let names: Vec<&str> = Kind::ALL.iter().map(|kind| kind.probe()).collect();
+        let mut once = names.clone();
+        once.sort_unstable();
+        once.dedup();
+        assert_eq!(once.len(), Kind::ALL.len(), "{names:?}");
+        assert!(names.iter().all(|name| name.starts_with("chat-foot-chip-")), "a chip that is not drawn is forgotten by its prefix: {names:?}");
+        assert_eq!(Kind::Undo.probe(), "chat-foot-chip-undo");
+    }
+
+    #[test]
+    fn the_card_of_the_word_is_shut_with_it_when_the_engine_takes_the_word_away() {
+        let mut hold = Hold::default();
+        let with = plan(&Facts { undo: Some("Undo off".into()), ..Facts::default() }, 700.0, None);
+        hold.toggle(Slot::Chip(Kind::Undo));
+        assert!(hold.is_open(Kind::Undo) && !hold.keep(&with), "its chip is there");
+        assert!(hold.keep(&plan(&Facts::default(), 700.0, None)), "undo works again: the card goes with the word");
+        assert_eq!(hold.open(), None);
     }
 
     #[test]

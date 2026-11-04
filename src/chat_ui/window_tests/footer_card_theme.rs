@@ -140,12 +140,13 @@ fn the_card_that_is_open_when_the_look_changes_stays_open_with_its_words_and_the
     let light = Theme::new(Appearance::Light);
     handle
         .update(cx, |_, window, cx| {
-            click_on(window, cx, "chat-footer-undo");
+            // The card of `Undo off` is the card of the last chip of the row over the field now (fix186 t4, b770).
+            click_on(window, cx, "chat-foot-chip-undo");
             let boxes = drawn_boxes(window, cx);
-            assert!(boxes.contains_key("chat-footer-undo-reason"), "the card is open: {:?}", boxes.keys().collect::<Vec<_>>());
+            assert!(boxes.contains_key("chat-foot-card-undo-reason"), "the card is open: {:?}", boxes.keys().collect::<Vec<_>>());
             view.update(cx, |view, cx| view.set_theme(light, cx));
             let after = drawn_boxes(window, cx);
-            for part in ["chat-footer-undo-reason", "chat-footer-undo-todo", "chat-footer-undo-details"] {
+            for part in ["chat-foot-card-undo-reason", "chat-foot-card-undo-todo", "chat-foot-card-undo-details"] {
                 assert!(after.contains_key(part), "{part} is still drawn after the look changed: {:?}", after.keys().collect::<Vec<_>>());
             }
             assert_eq!(view.read(cx).card_theme.get(), light, "the look the card reads on each frame is the new one");

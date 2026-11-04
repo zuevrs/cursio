@@ -304,6 +304,7 @@ mod instruction_note;
 mod refused_open_note;
 mod thought_line;
 mod calls_grouped;
+mod foot_undo;
 mod rows_whole;
 mod follow_calm;
 mod foot_height;
