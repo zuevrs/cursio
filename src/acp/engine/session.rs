@@ -235,6 +235,7 @@ impl Engine {
         // How it takes tool servers, which with its card says how Cursio's tools are given (`door`).
         let card = self.vendor();
         self.doorway.learn(can, card);
+        self.say_no_address(card);
         // A window that is told that it can makes a button of it; it is told once per connection, and again to a window that comes later.
         self.window(out, chat::Event::Forkable { can: self.can_fork });
         // And whether it takes a message into the turn that is at work, which is what its Send now does where its card has the request for it.
@@ -606,7 +607,7 @@ impl Engine {
         if let Some((key, quiet)) = self.tools_quiet() {
             self.set_quiet(out, key, Some(quiet));
         }
-        if self.doorway_is_open() {
+        if self.door_is_news() {
             let shown = self.look.dim(&self.door_words());
             self.note(out, &shown);
         }

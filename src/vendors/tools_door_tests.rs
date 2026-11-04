@@ -1,5 +1,6 @@
-//! The two facts of a card about its tools (build88 h3 and h4): how the agent is given Cursio's tools (`tools_door`), and whether it has a
-//! question tool of its own (`lacks_question_tool`). Every card but dsh's says what it always did: a program, and a question tool of its own.
+//! The three facts of a card about its tools (build88 h3 and h4, fix188 t2): how the agent is given Cursio's tools (`tools_door`), whether it has a
+//! question tool of its own (`lacks_question_tool`), and whether it refuses a tool server that is a program (`refuses_programs`). Every card but
+//! dsh's says what it always did: a program, a question tool of its own, and programs that it starts.
 //! A new fact about one agent goes into its card; a card that changes one of these says so here, over the line, and moves only itself.
 
 use super::*;
@@ -21,5 +22,17 @@ fn the_card_that_lacks_a_question_tool_takes_its_tools_at_an_address() {
     for vendor in VendorId::ALL {
         let card = vendor.spec();
         assert!(!card.lacks_question_tool || card.tools_door == ToolsDoor::Http, "{}", card.key);
+    }
+}
+
+#[test]
+fn only_dsh_refuses_a_program_and_a_card_that_refuses_one_takes_its_tools_at_an_address() {
+    // `refuses_programs` is what keeps the person's other tool servers out of a Thread that is given its tools at an address: the card of an agent
+    // that starts programs says false, and such an agent is given them beside Cursio's own address. A card that refuses programs and is given
+    // one all the same would end its session in an error, so it must say `Http`.
+    for vendor in VendorId::ALL {
+        let card = vendor.spec();
+        assert_eq!(card.refuses_programs, vendor == VendorId::Dsh, "{}: whether the person's tool servers are left out of its Thread", card.key);
+        assert!(!card.refuses_programs || card.tools_door == ToolsDoor::Http, "{}", card.key);
     }
 }

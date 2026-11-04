@@ -129,6 +129,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     launch_folder: super::launch_folder::LaunchFolder::STAYS,
     own_places: &[],
     rpc_ui: super::rpc_ui::NO_RPC_UI,
+    refuses_programs: false,
 };
 
 /// What the words of a Claude Code start line mean for its power (`power`). In its default mode Claude asks before it changes anything

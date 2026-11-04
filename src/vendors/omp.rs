@@ -130,6 +130,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     launch_folder: super::launch_folder::LaunchFolder { leaves_home: true, flag: Some("--cwd") },
     own_places: &[],
     rpc_ui: Some(super::rpc_ui::RpcUi { flag: "--mode", plain: "rpc", word: "rpc-ui", source: "omp --help: --mode=<value> Output mode: text (default), json, rpc, or rpc-ui" }),
+    refuses_programs: false,
 };
 
 /// What the words of an omp start line mean for its power (`power`). It is at least `Safe`: `--approval-mode always-ask` is one of the three

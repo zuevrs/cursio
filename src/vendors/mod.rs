@@ -327,6 +327,11 @@ pub struct VendorSpec {
     /// The second mode of the agent's own protocol that carries the questions of its tools over the same pipe (`rpc_ui::RpcUi`; fix187: omp's `--mode rpc-ui`).
     /// The card says what the mode is; whether the installed program lists it is read from its own `--help` (`acp::omp_mode`). None where there is no such mode.
     pub rpc_ui: Option<rpc_ui::RpcUi>,
+    /// Whether the agent refuses a tool server that is a program: dsh's ACP profile takes tool servers at an address only, and a program in
+    /// `mcpServers` ends in an error that names them. Such an agent is given Cursio's own tools at an address and nothing else, and the Thread
+    /// says what it left out. False for every other card: an agent that is given Cursio's own tools at an address (`tools_door`) and starts
+    /// programs all the same is still given the person's other tool servers as programs, as it ever was.
+    pub refuses_programs: bool,
 }
 
 /// How an agent takes the tool servers of a session.
