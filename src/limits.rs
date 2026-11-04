@@ -519,6 +519,14 @@ impl Shown {
     }
 }
 
+/// Whether the agent of this name can tell how much of its plan is used at all: Claude Code and Codex are the two whose limits are read here (`Shown`),
+/// the others have no numbers to show, and the list of agents says so (`fix186` t6, b766). It says what the code can read, not whether the agent has told yet.
+/// The name is looked up as every name of an agent is (`vendors::by_name`): what an agent says it is in `initialize` (`Claude Agent 0.99.0`) is Claude Code's card,
+/// and `Product::named` knows only the names of the catalogue.
+pub fn tells_plan_usage(name: &str) -> bool {
+    matches!(crate::vendors::by_name(name), Some(crate::vendors::VendorId::Claude | crate::vendors::VendorId::Codex))
+}
+
 /// Reads what both of them have told, now. Slow (it reads files): not for a thread that draws.
 pub fn read(now: i64) -> Shown {
     let claude = read_claude(&usage_dir(), now);
