@@ -269,10 +269,11 @@ const SETUP_PLACE_MOST: usize = 32;
 
 /// What a failed Set up or Take out says first, over the lines that say why (`build134_rex_small_words`, row 8 of Rex's 40 small things): what could
 /// not be done, and for which agent, and on which computer when it is not this one. The lines under it start with the agent's name too
-/// (`library_skills`, `install`), so a line that is copied out of the page alone still says whose it is.
+/// (`library_skills`, `install`), so a line that is copied out of the page alone still says whose it is. The sentence has its subject first
+/// (`Cursio could not be set up for Codex`): an error that opens with `Could not` fails `words_test` (r182 mended the first wording to this).
 pub(super) fn setup_failed(agent: welcome::Agent, remove: bool, on: Option<&str>) -> String {
     let title = agent.title();
-    let mut said = if remove { format!("Could not take Cursio out of {title}") } else { format!("Could not set up Cursio for {title}") };
+    let mut said = if remove { format!("Cursio could not be taken out of {title}") } else { format!("Cursio could not be set up for {title}") };
     if let Some(computer) = on.map(str::trim).filter(|computer| !computer.is_empty()) {
         let shown = crate::graphemes::head(computer, SETUP_PLACE_MOST);
         said.push_str(&format!(" on {}{}", shown.trim_end(), if shown.len() < computer.len() { "\u{2026}" } else { "" }));
