@@ -52,8 +52,10 @@ fn check_now_asks_the_window_and_the_sentence_that_comes_back_stands_under_the_w
     });
     assert!(drawn(cx, handle).has("about-check-now"), "the button is beside the switch of the row");
     assert_eq!(detail(cx, &view, "Look for updates"), about_page::LOOK_DETAIL, "no sentence before a press");
+    let (picked, _listening) = listen(cx, &view);
     click(cx, handle, "about-check-now");
     assert_eq!(*asked.borrow(), 1, "one press, one ask of the window");
+    assert!(picked.borrow().is_empty(), "the button is not a press of the row: the look stays as it was and no key is written ({:?})", picked.borrow());
     assert!(cx.update(|cx| view.read(cx).about.checking), "the button says it is looking until the sentence comes back");
     cx.update(|cx| view.update(cx, |view, cx| view.update_checked("Cursio is up to date (0.1.0-alpha.3)".to_string(), cx)));
     assert!(!cx.update(|cx| view.read(cx).about.checking));

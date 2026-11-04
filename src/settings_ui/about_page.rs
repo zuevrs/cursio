@@ -181,11 +181,15 @@ impl SettingsView {
             items.push(self.row_told("A newer version is out", told, "update newer new version download release latest available upgrade", control));
         }
         let look = self.switch("update-check", self.config.check_updates(), Pick::CheckUpdates, cx);
-        // The row of the switch is pressed anywhere to flip it; the button beside the switch does not take that away.
+        // The row of the switch is pressed anywhere to flip it; the button beside the switch does not take that away, and its own press must not reach the
+        // row (a press that did turned the look off at the moment it asked, `golden_update_check_now`).
         let flip = (&look as &dyn Any).downcast_ref::<Switched>().map(|switched| switched.flip.clone());
         let check = named(
             widgets::button("about-check-now", if self.about.checking { CHECKING_LABEL } else { CHECK_LABEL }, Kind::Secondary, theme)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.check_now(cx))),
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.check_now(cx);
+                })),
             || "about-check-now".to_string(),
         );
         let control = div().flex().flex_none().items_center().gap(px(controls::MD)).child(check).child(look);
