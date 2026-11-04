@@ -4,7 +4,11 @@
 //! what the code does not do is worse than none.
 
 use super::*;
+use agents_page::Places;
 use catalogue_page::rows;
+
+/// A family of emoji: seven `char`s joined, one cluster.
+const FAMILY: &str = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}";
 
 #[test]
 fn the_note_and_set_up_say_that_a_change_reaches_new_sessions_and_the_caps_do_not() {
@@ -64,4 +68,45 @@ fn the_border_animation_row_says_what_reduce_motion_does_to_it_and_the_search_fi
     assert!(search.contains("reduce motion"), "{search}");
     // The sentence belongs to the row of the movement only: the row of the line's strength beside it says nothing of motion.
     assert!(!pane_rows::BORDER_STRENGTH.0.contains("Reduce motion"));
+}
+
+#[test]
+fn a_failed_set_up_says_what_could_not_be_done_and_for_which_agent() {
+    use welcome::Agent as A;
+    assert_eq!(agents_page::setup_failed(A::Claude, false, None), format!("Could not set up Cursio for {}", A::Claude.title()));
+    assert_eq!(agents_page::setup_failed(A::Codex, true, None), format!("Could not take Cursio out of {}", A::Codex.title()));
+    // On another computer the sentence says which one.
+    let title = agents_page::setup_failed(A::Claude, false, None);
+    assert_eq!(agents_page::setup_failed(A::Claude, false, Some("devbox")), format!("{title} on devbox"));
+    // The computer's name is the person's own: nothing, spaces, a trailing space, 5,000 characters, emoji.
+    for computer in ["", "   ", "\t"] {
+        assert_eq!(agents_page::setup_failed(A::Claude, false, Some(computer)), title, "{computer:?}");
+    }
+    let said = |computer: &str| agents_page::setup_failed(A::Claude, false, Some(computer));
+    assert_eq!(said("devbox "), format!("{title} on devbox"));
+    assert_eq!(said(&"d".repeat(32)), format!("{title} on {}", "d".repeat(32)));
+    assert_eq!(said(&"d".repeat(33)), format!("{title} on {}\u{2026}", "d".repeat(32)));
+    assert_eq!(said(&"h".repeat(5_000)), format!("{title} on {}\u{2026}", "h".repeat(32)));
+    // Seven `char`s to a family: four whole ones are 28, and a fifth would be 35.
+    assert_eq!(said(&FAMILY.repeat(10)), format!("{title} on {}\u{2026}", FAMILY.repeat(4)));
+}
+
+#[test]
+fn what_a_failed_change_leaves_under_the_row_starts_with_the_title_and_the_lines_name_the_agent() {
+    use welcome::Agent as A;
+    let home = crate::testkit::scratch::fresh("rex-words-setup");
+    let places = Places::under(&home);
+    places.library.ensure_builtin_skill("cursio").expect("the built-in skill");
+    // A folder of the person's own where the link would go: Set up leaves it alone and says so.
+    let skills = places.folders.skills_dir(crate::library::Agent::Claude).unwrap();
+    std::fs::create_dir_all(skills.join("cursio")).unwrap();
+    std::fs::write(skills.join("cursio/SKILL.md"), "mine").unwrap();
+    let lines = agents_page::failed_lines(A::Claude, false, agents_page::change(&places, A::Claude, false));
+    assert_eq!(lines.first().map(String::as_str), Some("Could not set up Cursio for Claude Code"), "{lines:?}");
+    let named = format!("{}: ", A::Claude.title());
+    assert!(lines.iter().skip(1).any(|line| line.starts_with(&named) && line.contains("folder of its own")), "{lines:?}");
+    assert_eq!(std::fs::read_to_string(skills.join("cursio/SKILL.md")).unwrap(), "mine", "the person's folder is left as it is");
+    // Nothing failed, nothing is said: there is no title over no lines.
+    assert!(agents_page::failed_lines(A::Claude, false, Vec::new()).is_empty());
+    let _ = std::fs::remove_dir_all(&home);
 }

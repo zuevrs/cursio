@@ -1943,6 +1943,11 @@ impl SettingsView {
                     }
                     Err(why) => (vec![why.to_string()], true),
                 };
+                // What could not be done comes first, over the lines that say why, as on this Mac's own page (`agents_page::setup_failed`).
+                let mut lines = lines;
+                if bad {
+                    lines.insert(0, agents_page::setup_failed(agent, take_out, Some(name.as_str())));
+                }
                 this.there_busy = None;
                 this.there_said.insert(name.clone(), (agent, lines, bad));
                 // How they stand now is what the computer says, not what was hoped.

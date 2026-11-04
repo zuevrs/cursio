@@ -264,6 +264,32 @@ pub(crate) fn change(places: &Places, agent: welcome::Agent, remove: bool) -> Ve
     trouble
 }
 
+/// How much of a computer's name `setup_failed` shows: the line is one sentence in a column that wraps, and a name is the person's own.
+const SETUP_PLACE_MOST: usize = 32;
+
+/// What a failed Set up or Take out says first, over the lines that say why (`build134_rex_small_words`, row 8 of Rex's 40 small things): what could
+/// not be done, and for which agent, and on which computer when it is not this one. The lines under it start with the agent's name too
+/// (`library_skills`, `install`), so a line that is copied out of the page alone still says whose it is.
+pub(super) fn setup_failed(agent: welcome::Agent, remove: bool, on: Option<&str>) -> String {
+    let title = agent.title();
+    let mut said = if remove { format!("Could not take Cursio out of {title}") } else { format!("Could not set up Cursio for {title}") };
+    if let Some(computer) = on.map(str::trim).filter(|computer| !computer.is_empty()) {
+        let shown = crate::graphemes::head(computer, SETUP_PLACE_MOST);
+        said.push_str(&format!(" on {}{}", shown.trim_end(), if shown.len() < computer.len() { "\u{2026}" } else { "" }));
+    }
+    said
+}
+
+/// What a failed change leaves under the row: the title first and then the lines that say why (`change`), and nothing when nothing failed.
+pub(super) fn failed_lines(agent: welcome::Agent, remove: bool, trouble: Vec<String>) -> Vec<String> {
+    if trouble.is_empty() {
+        return trouble;
+    }
+    let mut said = vec![setup_failed(agent, remove, None)];
+    said.extend(trouble);
+    said
+}
+
 /// What the steps of the list remember between frames.
 #[derive(Default)]
 pub(super) struct SetUp {
@@ -388,8 +414,9 @@ impl SettingsView {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if !trouble.is_empty() {
-                    this.setup.said.insert(agent, trouble);
+                let said = failed_lines(agent, !on, trouble);
+                if !said.is_empty() {
+                    this.setup.said.insert(agent, said);
                 }
                 this.setup.busy = None;
                 this.setup.task = None;

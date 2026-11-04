@@ -36,6 +36,12 @@ impl EventEmitter<ImportEvent> for ImportView {}
 
 const WIDTH: f32 = 600.0;
 
+/// What the import reads, said under a file that it could not read (`build134_rex_small_words`, row 27 of Rex's 40 small things): only the
+/// formats `import::load` really reads. Ghostty, WezTerm and Alacritty keep text that is read as UTF-8 (Alacritty's is TOML, or YAML when the
+/// file ends in `.yml` or `.yaml`), and iTerm2 and Terminal.app keep a property list, XML or binary (a binary one is turned into XML by
+/// macOS's `plutil`). `import_ui/reads_words_tests.rs` pins that it names every terminal of `Source::ALL`.
+pub(crate) const READS: &str = "Cursio reads the UTF-8 config files of Ghostty, WezTerm (Lua) and Alacritty (TOML or YAML), and the XML or binary property lists of iTerm2 and Terminal.app.";
+
 /// What was read of one terminal.
 struct Read {
     source: Source,
@@ -204,7 +210,7 @@ impl ImportView {
         if let Some(read) = &self.read {
             out.push_str(&format!("  read: {} ({})\n", read.source.word(), crate::install::shown(&read.path)));
             match &read.result {
-                Err(problem) => out.push_str(&format!("    problem: {problem}\n")),
+                Err(problem) => out.push_str(&format!("    problem: {problem}\n    reads: {READS}\n")),
                 Ok(imported) => {
                     for (label, value) in imported.comes() {
                         out.push_str(&format!("    comes: {label}: {value}\n"));
@@ -388,7 +394,8 @@ impl ImportView {
         let mut column = div().flex_none().flex().flex_col();
         column = column.child(self.section(format!("From {}", read.source.title())));
         match &read.result {
-            Err(problem) => column.child(self.note(problem.clone(), theme.danger)),
+            // What could not be read, and then what can be: a person who pointed it at the wrong file knows what to point it at.
+            Err(problem) => column.child(self.note(problem.clone(), theme.danger)).child(self.note(READS, theme.text_dim)),
             Ok(imported) => {
                 let comes = imported.comes();
                 if comes.is_empty() {
@@ -612,3 +619,6 @@ mod swatches_tests;
 mod keys_part;
 #[cfg(all(test, feature = "offscreen"))]
 mod keys_part_tests;
+// What the import says it reads, under a file that it could not read (`build134_rex_small_words`).
+#[cfg(all(test, feature = "offscreen"))]
+mod reads_words_tests;
