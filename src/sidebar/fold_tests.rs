@@ -25,7 +25,7 @@ fn after(rows: &[Row], activity: bool, folded: &[&str]) -> Vec<Section> {
 }
 
 fn listed(sections: &[Section]) -> Vec<usize> {
-    sections.iter().flat_map(|section| &section.groups).flat_map(|group| &group.rows).map(|at| *at).collect()
+    sections.iter().flat_map(|section| &section.groups).flat_map(|group| &group.rows).copied().collect()
 }
 
 #[test]

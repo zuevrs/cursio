@@ -72,8 +72,8 @@ fn put_in_project(cx: &mut TestAppContext, workspace: &Entity<Workspace>, root: 
 }
 
 /// Whether the bar's one menu has a line for the button of this name: a button that is not drawn has its line there.
-fn menu_has_a_line_for(cx: &mut TestAppContext, workspace: &Entity<Workspace>, button: &str) -> bool {
-    cx.update(|cx| workspace.read(cx).bar_away.borrow().iter().any(|id| *id == button))
+fn menu_has_a_line_for(cx: &mut TestAppContext, workspace: &Entity<Workspace>, button: &'static str) -> bool {
+    cx.update(|cx| workspace.read(cx).bar_away.borrow().contains(&button))
 }
 
 /// What the bar does with the chip as the pane in front goes into a project and out of it again, with the tabs in `layout`.
