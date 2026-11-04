@@ -22,6 +22,8 @@ const FIELD_LINES: usize = 4;
 pub(super) const USES: &str = "Uses this Thread's context. Nothing is added to it.";
 /// What the card says to a question that begins with a slash: the side takes words, not the Thread's commands or the agent's.
 pub(super) const NO_COMMANDS: &str = "Commands are not run on the side. Ask in words.";
+/// What the card says while a question that was asked before the side was open waits for it (`SideCard::ask`, `send_held`).
+pub(super) const WAITS: &str = "Your question goes as soon as the side is open.";
 
 /// The card asks to be taken away: the person closed it, or the Thread it is beside ended.
 pub(in crate::chat_ui) struct Closed;
@@ -51,6 +53,9 @@ pub(in crate::chat_ui) struct SideCard {
     refused: HashSet<u64>,
     /// What the card says of what was typed, when it was not sent.
     said: Option<&'static str>,
+    /// Whether Return was pressed on a question while the side was still opening: the field keeps it, and it goes by itself when the side is up
+    /// (`send_held`). Cleared when it goes, when the side fails and when the card is gone.
+    waiting: bool,
     /// The pane's size as the last frame measured it, shared with the Thread that holds the card.
     room: Rc<Cell<(f32, f32)>>,
     /// What the paint saw of the list's height, which the card's own height follows once there are rows (`fit`).
@@ -72,8 +77,18 @@ impl SideCard {
         let field = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, FIELD_LINES).submit_on_enter(true).placeholder("Ask on the side"));
         let field_focus = gpui_kit::Focusable::focus_handle(&field, cx);
         let listening = vec![
-            // What the side's program tells: the phase moves, a question of the agent's is answered with no, and the rows are drawn again.
-            cx.observe(&terminal, |this, _, cx| this.heard(cx)),
+            // What the side's program tells: the phase moves, a question of the agent's is answered with no, and the rows are drawn again. A
+            // question that was asked while the side opened goes when it is up, which needs the window to empty the field.
+            cx.observe_in(&terminal, window, |this, _, window, cx| {
+                this.heard(cx);
+                this.send_held(window, cx);
+            }),
+            // What is typed into the field: the line that says a question waits is there only while there is a question in the field.
+            cx.observe(&field, |this, _, cx| {
+                if this.waiting {
+                    cx.notify();
+                }
+            }),
             // The Thread that the card is beside ends, or its pane goes to the agent's own screen: the side ends with it.
             cx.observe(&parent, |_, parent, cx| {
                 let parent = parent.read(cx);
@@ -120,6 +135,7 @@ impl SideCard {
             began: Instant::now(),
             refused: HashSet::new(),
             said: None,
+            waiting: false,
             room,
             fit,
             mark,
@@ -175,16 +191,20 @@ impl SideCard {
         }
         // A side that has failed is not touched again: its pane goes, and the card says why.
         if matches!(self.phase, Phase::Failed(_)) && !matches!(before, Phase::Failed(_)) {
+            // What was asked while it opened is not sent to a side that failed, and the text stays in the field.
+            self.waiting = false;
             self.end_pane(cx);
         }
         cx.notify();
     }
 
-    /// Return in the field: the question goes to the side's agent, and the field is empty again. Not before the side is up, and not a line
-    /// that begins with a slash.
+    /// Return in the field: the question goes to the side's agent, and the field is empty again. A line that begins with a slash is no question, in
+    /// whatever phase the side is in. Before the side is up the question is not sent and not lost: it stays in the field, the card says that it
+    /// goes as soon as the side is open, and `send_held` sends it then, once (a second Return while it waits does not queue another). A side that
+    /// failed is asked nothing.
     pub(super) fn ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.field.read(cx).value().trim().to_string();
-        if text.is_empty() || !self.phase.takes_questions() {
+        if text.is_empty() {
             return;
         }
         if text.starts_with('/') {
@@ -192,6 +212,17 @@ impl SideCard {
             cx.notify();
             return;
         }
+        match self.phase {
+            Phase::Failed(_) => return,
+            Phase::Starting => {
+                self.said = None;
+                self.waiting = true;
+                cx.notify();
+                return;
+            }
+            Phase::Ready | Phase::Asking => {}
+        }
+        self.waiting = false;
         self.said = None;
         let sent = self.view.update(cx, |view, cx| view.tell(&chat::Input::Say { text, files: Vec::new() }, cx));
         if sent {
@@ -199,6 +230,16 @@ impl SideCard {
             self.view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_end(cx)));
         }
         cx.notify();
+    }
+
+    /// The question that was asked while the side opened goes now that the side is up. What is in the field is what goes: a field that was emptied
+    /// meanwhile has nothing to send, and a text that was changed is the one that is seen. Once: the hold is over whether or not it was sent.
+    fn send_held(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.waiting || !self.phase.takes_questions() {
+            return;
+        }
+        self.waiting = false;
+        self.ask(window, cx);
     }
 
     /// The card asks the Thread to take it away.
@@ -378,7 +419,10 @@ impl Render for SideCard {
             }
             _ => None,
         };
-        let note = self.said.map(|words| padded(words, theme.text_dim, "chat-side-note"));
+        // A question that waits for the side says so, for as long as there is a question in the field; otherwise it is what was said of a line that
+        // was not sent.
+        let holding = self.waiting && matches!(self.phase, Phase::Starting) && !self.field.read(cx).value().trim().is_empty();
+        let note = if holding { Some(WAITS) } else { self.said }.map(|words| padded(words, theme.text_dim, "chat-side-note"));
         let field = (!matches!(self.phase, Phase::Failed(_))).then(|| {
             named(
                 div().flex_none().px(px(anatomy::PAD)).pb(px(anatomy::PAD)).child(
