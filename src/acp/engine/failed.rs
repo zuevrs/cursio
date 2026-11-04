@@ -113,11 +113,60 @@ impl Engine {
     }
 
     /// What the agent said of a failure, with the lead of its cause in front of it where the cause has one: the words that the window reads
-    /// its state from, and the words that stay behind `more` in the line of the failure.
+    /// its state from, and the words that stay behind `more` in the line of the failure. Words that begin with a lead already are not led again
+    /// (b823): a failure that a card said as an answer was worded once by `failure_said_as_answer`, and the end of the turn reads a cause from
+    /// its letters again, so that `unexpected status 401 Unauthorized` is a sign-in by its own word, and a second lead would stand in front of
+    /// the first (and one of another cause in front of the right one, where the body of a limit says `unauthorized` too).
     pub(super) fn cause_words(&self, cause: Option<FailureCause>, said: &str) -> String {
         match cause.and_then(|cause| cause.lead(&self.who)) {
+            Some(_) if is_led(&self.who, said) => said.to_string(),
             Some(lead) => format!("{lead}: {said}"),
             None => said.to_string(),
         }
+    }
+}
+
+/// Whether `said` begins with the lead of some cause of the agent `who` and the colon after it: `cause_words` has worded it already.
+fn is_led(who: &str, said: &str) -> bool {
+    use FailureCause::*;
+    // Every cause is named here, the one with no lead too, so that a cause that is added has to be looked at.
+    [SignedOut, RateLimit, PlanLimit, ModelGone, ServiceBusy, ConnectionLost, BadRequest]
+        .into_iter()
+        .filter_map(|cause| cause.lead(who))
+        .any(|lead| said.strip_prefix(lead.as_str()).is_some_and(|rest| rest.starts_with(": ")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn words_that_begin_with_the_lead_of_any_cause_and_its_colon_are_led_and_no_other_words_are() {
+        for led in [
+            "Codex is not signed in: unexpected status 401",
+            "Codex hit a rate limit: later",
+            "Codex hit its plan limit: later",
+            "Codex says the model is not available: x",
+            "Codex's service is overloaded: x",
+            "Codex's connection failed: x",
+        ] {
+            assert!(is_led("Codex", led), "{led}");
+        }
+        for plain in [
+            "unexpected status 401 Unauthorized",
+            "Codex hit a rate limited road",
+            "Codex hit a rate limit",
+            "Codex hit a rate limit, then stopped",
+            "codex hit a rate limit: later",
+            "Cursor hit a rate limit: later",
+            " Codex hit a rate limit: later",
+            "",
+        ] {
+            assert!(!is_led("Codex", plain), "{plain:?}");
+        }
+        // An agent with no name is `The agent`, as the lead says it.
+        assert!(is_led("", "The agent hit its plan limit: x"));
+        assert!(is_led("  ", "The agent hit its plan limit: x"));
+        assert!(!is_led("", "Codex hit its plan limit: x"));
     }
 }

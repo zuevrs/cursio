@@ -702,10 +702,11 @@ pub trait VendorAcpQuirks: Send + Sync {
     }
 
     /// A failure that the agent says AS ITS ANSWER and then ends the turn well with (`end_turn`), given the whole of what it said since its
-    /// last step. `None` where the card knows no such sentence, which is every agent but one, and for every answer that is not one of the
+    /// last step. `None` where the card knows no such sentence, which is every agent but two, and for every answer that is not one of the
     /// sentences whole: an answer that holds the sentence among others is an answer. Cursor Agent's prompt has a `catch` that sends
     /// `Please sign in to continue`, `Upgrade your plan to continue`, `Add a payment method to continue`, `Check your settings to continue`
-    /// or `Error: ...` as an agent message and returns `end_turn`, so a turn that failed would end green and Done (b738).
+    /// or `Error: ...` as an agent message and returns `end_turn`, so a turn that failed would end green and Done (b738). Codex's own client words
+    /// a refusal of its provider as the one line `unexpected status 403 Forbidden: ..., url: ...` that its adapter sends the same way (b823).
     /// The engine keeps what was said whole and words the failure with the cause's lead (`FailureCause::lead`).
     fn failure_in_answer(&self, _answer: &str) -> Option<SaidFailure> {
         None
