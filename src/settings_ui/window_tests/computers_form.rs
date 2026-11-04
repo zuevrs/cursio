@@ -37,7 +37,8 @@ fn a_wrong_address_is_told_under_the_address_and_not_under_the_name(cx: &mut Tes
 
 #[gpui_kit::test]
 fn a_name_that_is_taken_is_told_under_the_name(cx: &mut TestAppContext) {
-    let config = Config { machines: vec![machine("studio", "me@studio")], ..Config::default() };
+    // Another address that makes the same name: the one address typed twice is the address's refusal now (`computers_words.rs`).
+    let config = Config { machines: vec![machine("studio", "me@studio.lan")], ..Config::default() };
     let (_guard, handle, view) = settings_window(cx, Page::Computers, &config);
     connect(cx, handle, &view, "me@studio", "");
     let page = drawn(cx, handle);

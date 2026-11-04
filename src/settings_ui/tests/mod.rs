@@ -29,3 +29,5 @@ mod selection_picks;
 mod glass_unsupported;
 // The small words of Rex that Cursio now says at the place of a control (`build134_rex_small_words`).
 mod rex_words;
+// What the form that adds a computer says when it refuses an address (`build134_rex_small_words`).
+mod rex_computers_words;
