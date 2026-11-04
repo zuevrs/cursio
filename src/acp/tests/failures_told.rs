@@ -671,3 +671,124 @@ fn the_bridge_of_omp_passes_the_status_that_the_provider_answered_with() {
     assert_eq!(error_of(&to_engine).data, None);
 }
 
+// ---- t5 (b745): a notice has its level, and the startup lines are a note
+
+/// What pi-acp 0.0.34 says of the startup, in its answer to `session/new` and as ONE plain chunk a moment later (`buildStartupInfo`).
+const STARTUP: &str = "pi v0.0.34\n---\n\n## Context\n- /work/AGENTS.md\n\n## Skills\n- /home/me/.pi/agent/skills/review.md\n";
+
+/// The chunk that an extension's notice is, as pi-acp says it: `_meta.piAcp.notify` is an OBJECT with the level.
+fn pi_notice(text: &str, level: &str) -> Value {
+    json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}, "_meta": {"piAcp": {"notify": {"level": level}}}})
+}
+
+/// pi, up and ready, whose `session/new` told these startup lines.
+fn pi_with_startup(startup: &str) -> Talk {
+    let mut talk = Talk::new(Options { command: PI.iter().map(|word| word.to_string()).collect(), ..chatty() });
+    talk.engine.tries_again_by(|| false, None);
+    talk.up_saying(json!({"_meta": {"piAcp": {"startupInfo": startup}}}));
+    talk.heard();
+    talk
+}
+
+#[test]
+fn pis_startup_lines_are_one_quiet_note_and_not_the_first_thing_pi_said() {
+    let mut talk = pi_with_startup(STARTUP);
+    talk.update(said(STARTUP));
+    let told = talk.heard();
+    assert_eq!(notes_told(&told), [(STARTUP.trim().to_string(), false)], "{told:?}");
+    assert_eq!(answer_told(&told), "", "{told:?}");
+    // The same words again are no startup lines: they were taken once.
+    talk.update(said(STARTUP));
+    let told = talk.heard();
+    assert!(notes_told(&told).is_empty(), "{told:?}");
+    assert_eq!(answer_told(&told), STARTUP, "{told:?}");
+}
+
+#[test]
+fn a_chunk_before_the_first_turn_that_is_not_the_startup_lines_is_what_pi_said() {
+    let mut talk = pi_with_startup(STARTUP);
+    talk.update(said("pi v0.0.34 is here"));
+    let told = talk.heard();
+    assert_eq!(answer_told(&told), "pi v0.0.34 is here", "{told:?}");
+    assert!(notes_told(&told).is_empty(), "{told:?}");
+    // And where pi told no startup lines, every chunk is what it said.
+    let mut talk = agent(&PI);
+    talk.update(said(STARTUP));
+    let told = talk.heard();
+    assert_eq!(answer_told(&told), STARTUP, "{told:?}");
+}
+
+#[test]
+fn another_agents_chunk_that_is_pis_startup_lines_is_its_answer() {
+    let mut talk = Talk::new(Options { command: CLAUDE.iter().map(|word| word.to_string()).collect(), ..chatty() });
+    talk.up_saying(json!({"_meta": {"piAcp": {"startupInfo": STARTUP}}}));
+    talk.heard();
+    talk.update(said(STARTUP));
+    let told = talk.heard();
+    assert_eq!(answer_told(&told), STARTUP, "{told:?}");
+    assert!(notes_told(&told).is_empty(), "{told:?}");
+}
+
+#[test]
+fn an_extensions_notice_has_its_level_as_pi_says_it_before_a_turn_and_in_one() {
+    for in_turn in [false, true] {
+        for (level, red) in [("error", true), ("fatal", true), ("warning", false), ("info", false)] {
+            let mut talk = agent(&PI);
+            if in_turn {
+                say(&mut talk, "fix the build");
+            }
+            talk.heard();
+            talk.update(pi_notice("pi-git: could not reach the remote", level));
+            let told = talk.heard();
+            assert_eq!(notes_told(&told), [("pi-git: could not reach the remote".to_string(), red)], "{level} in a turn {in_turn}: {told:?}");
+            assert_eq!(answer_told(&told), "", "{level} in a turn {in_turn}: {told:?}");
+        }
+    }
+}
+
+#[test]
+fn the_old_form_of_the_notice_that_is_a_string_is_read_as_before() {
+    let mut talk = agent(&PI);
+    talk.update(json!({
+        "sessionUpdate": "agent_message_chunk",
+        "content": {"type": "text", "text": "Extension failed"},
+        "_meta": {"piAcp": {"notify": "error"}}
+    }));
+    let told = talk.heard();
+    assert_eq!(notes_told(&told), [("Extension failed".to_string(), true)], "{told:?}");
+}
+
+#[test]
+fn omps_notice_goes_on_as_a_notice_with_its_level_and_not_as_a_thought() {
+    use crate::acp::omp_rpc::{RpcStdoutFrame, parse_stdout_frame, translate_event_to_acp};
+    use crate::acp::wire::Message;
+    for (kind, level, red) in [("error", "error", true), ("warning", "warning", false), ("info", "info", false)] {
+        let frame = format!(r#"{{"type":"extension_ui_request","id":"n1","method":"notify","message":"Plugin x failed","notifyType":"{kind}"}}"#);
+        let Some(RpcStdoutFrame::Event(event)) = parse_stdout_frame(&frame) else { panic!("{frame}") };
+        let sent = translate_event_to_acp("s1", &event, 1);
+        let [Message::Notice { method, params }] = sent.as_slice() else { panic!("one update: {sent:?}") };
+        assert_eq!(method, "session/update");
+        assert_eq!(params["update"]["sessionUpdate"], "notice", "{kind}");
+        assert_eq!(params["update"]["level"], level, "{kind}");
+        assert_eq!(params["update"]["message"], "Plugin x failed", "{kind}");
+        // The engine tells a window one note, and it is red for an error alone.
+        let mut talk = agent(&OMP);
+        say(&mut talk, "go");
+        talk.heard();
+        talk.update(params["update"].clone());
+        let told = talk.heard();
+        assert_eq!(notes_told(&told), [("Plugin x failed".to_string(), red)], "{kind}: {told:?}");
+    }
+    // A notice with no type is the plain kind, and what is only a status stays a thought of the line.
+    let frame = r#"{"type":"extension_ui_request","id":"n2","method":"notify","message":"Saved"}"#;
+    let Some(RpcStdoutFrame::Event(event)) = parse_stdout_frame(frame) else { panic!("{frame}") };
+    let sent = translate_event_to_acp("s1", &event, 1);
+    let [Message::Notice { params, .. }] = sent.as_slice() else { panic!("{sent:?}") };
+    assert_eq!((params["update"]["sessionUpdate"].as_str(), params["update"]["level"].as_str()), (Some("notice"), Some("info")));
+    let frame = r#"{"type":"extension_ui_request","id":"n3","method":"setStatus","statusKey":"lsp","statusText":"ready"}"#;
+    let Some(RpcStdoutFrame::Event(event)) = parse_stdout_frame(frame) else { panic!("{frame}") };
+    let sent = translate_event_to_acp("s1", &event, 1);
+    let [Message::Notice { params, .. }] = sent.as_slice() else { panic!("{sent:?}") };
+    assert_eq!(params["update"]["sessionUpdate"], "agent_thought_chunk");
+}
+

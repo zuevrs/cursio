@@ -1878,6 +1878,16 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
                 json!({"sessionUpdate": "set_editor_text", "text": text}),
             )],
             ExtensionUiRequest::Cancel { .. } => Vec::new(),
+            // What an extension tells goes on as a notice WITH its level (`info` where it gave none), and not as a thought of the line: the
+            // Thread reds an error alone, as it does for a notice of any other agent (b745).
+            ExtensionUiRequest::Notify { message, notify_type, .. } => vec![session_update_notice(
+                session_id,
+                json!({
+                    "sessionUpdate": "notice",
+                    "level": notify_type.as_deref().filter(|kind| !kind.is_empty()).unwrap_or("info"),
+                    "message": message,
+                }),
+            )],
             _ if req.is_dialog() => extension_ui_to_elicitation(session_id, Value::from(elicit_id), req).into_iter().collect(),
             _ => translate_event_to_chat(event, elicit_id)
                 .into_iter()

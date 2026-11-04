@@ -15,6 +15,9 @@ pub(super) struct Adapter {
     /// ends well now is a turn whose answer never came. Whatever the agent does after the line clears it (`note_what_agent_did`), and so does
     /// the end of every turn.
     pub(super) tries_over: bool,
+    /// The lines that the adapter told of its start in its answer to `session/new` (`VendorAcpQuirks::startup_info`), until the chunk that says
+    /// them again has come: that one chunk is a note, whole, and the same words said later are the agent's. Anything in a turn lets it go.
+    pub(super) startup: Option<String>,
 }
 
 impl Engine {
@@ -59,16 +62,23 @@ impl Engine {
         Err(Failure { code: INTERNAL_ERROR, message: format!("The answer did not come after {who} tried again"), data: None })
     }
 
-    /// A chunk of the answer that is the adapter's own line about its work (`VendorAcpQuirks::adapter_line`) is a note of the Thread and no part
-    /// of the answer; the line that ends its tries is kept for the end of the turn (`tries_ran_out`). True where the chunk was taken. Only a turn
-    /// has such lines, and only the card of the agent that is here is asked: another agent's words that are the same are its answer.
+    /// A chunk of the answer that is the adapter's own words about its work is a note of the Thread and no part of the answer: its start, said
+    /// once more as a chunk before the first turn (`startup_info`), and its lines in a turn (`VendorAcpQuirks::adapter_line`), of which the one
+    /// that ends its tries is kept for the end of the turn (`tries_ran_out`). True where the chunk was taken. Only the card of the agent that is
+    /// here is asked: another agent's words that are the same are its answer.
     pub(super) fn adapter_chunk(&mut self, update: &Value, out: &mut Vec<Out>) -> bool {
-        if !matches!(self.phase, Phase::Turn(_)) {
-            return false;
-        }
         let Some(words) = update.get("content").and_then(|content| text(content, "text")) else {
             return false;
         };
+        if !matches!(self.phase, Phase::Turn(_)) {
+            if self.adapter.startup.as_deref().is_some_and(|kept| kept == words.trim()) {
+                let lines = self.adapter.startup.take().unwrap_or_default();
+                self.adapter_note(lines, false, out);
+                return true;
+            }
+            return false;
+        }
+        self.adapter.startup = None;
         let Some(line) = self.vendor().and_then(|card| card.acp_quirks.adapter_line(words)) else {
             return false;
         };

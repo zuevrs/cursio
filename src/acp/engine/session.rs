@@ -581,6 +581,8 @@ impl Engine {
         let loaded = std::mem::replace(&mut self.replaying, false);
         self.session = Some(session);
         self.learn_settings(&result, out);
+        // What the adapter tells of its start is said again as a chunk a moment after this answer: that chunk is a note (`failed.rs`, b745).
+        self.adapter.startup = self.vendor().and_then(|card| card.acp_quirks.startup_info(&result));
         if !self.apply_initial_model(out) {
             return;
         }

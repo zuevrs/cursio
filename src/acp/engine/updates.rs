@@ -488,17 +488,15 @@ impl Engine {
                 return;
             }
             Some("agent_message_chunk") if !self.is_replaying() => {
-                // What an adapter says in the agent's voice about its own work (pi-acp's retries) is a note and no part of the answer.
+                // What an adapter says in the agent's voice about its own work (pi-acp's start and its retries) is a note and no part of the answer.
                 if self.adapter_chunk(update, out) {
                     return;
                 }
-                if !matches!(self.phase, Phase::Turn(_))
-                    && let Some(notify) = crate::vendors::pre_turn_notify(update)
-                {
+                // An extension's notice, with its level (pi-acp's `_meta.piAcp.notify`), is a note before a turn and in one (b745): in a turn it was
+                // the answer's own text, and an error was no longer red.
+                if let Some(notify) = crate::vendors::pre_turn_notify(update) {
                     if let Some((note_text, bad)) = notify {
-                        let shown = self.look.dim(&format!("  \u{b7} {}", cut(&note_text, self.room())));
-                        self.note(out, &shown);
-                        self.agent_note(note_text, bad, out);
+                        self.adapter_note(note_text, bad, out);
                     }
                     return;
                 }
