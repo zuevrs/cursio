@@ -839,6 +839,9 @@ use crate::testkit::mutate::thread_cpu_time;
                         }
                     }
                     finished.hash(&mut hasher);
+                    // Mended to a NEW fact (fix193 t5, b820): the one line of a turn that the agent ended with nothing said is part of the row that ends
+                    // the turn, so `signature_at` hashes its words and this way does too (a turn that said something has no line, and hashes none).
+                    crate::chat_ui::turn::empty_turn_words(log, at).hash(&mut hasher);
                 }
                 (again == Some(at)).hash(&mut hasher);
                 if matches!(item, Item::Plan(_)) {

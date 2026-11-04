@@ -213,6 +213,34 @@ pub(super) fn last_command_failed(items: &[Item], first: usize, end: usize, chil
     }
 }
 
+/// Whether the turn that the footer at `footer` ends said nothing at all (`fix193`, b820): a message of the person's began it, and from that message to
+/// the footer there is no words of the agent, no thought, no call, no plan, no question and no note. A real omp on a model that answered a picture with
+/// empty text ended the turn `done`, and the Thread drew the message and nothing under it, so that a person could not tell a lost answer from none. Words
+/// or a thought that are only blanks are nothing, as nothing is drawn of them. A thought alone, a plan alone and a call with no words are NOT empty: they are
+/// rows. The turn is the one that `chat::run_of` says (what lies between two footers, with a message that the person sent into it taken in; a replayed
+/// session has none), so a turn that the agent went on with by itself, with no message of the person's at all, is no empty turn: nobody was answered.
+pub(super) fn said_nothing(items: &[Item], history: usize, footer: usize) -> bool {
+    if !matches!(items.get(footer), Some(Item::Footer { .. })) {
+        return false;
+    }
+    let Some(run) = chat::run_of(items, history, footer) else { return false };
+    let turn = &items[run.start..footer];
+    turn.iter().any(|item| matches!(item, Item::User { queued: false, .. }))
+        && turn.iter().all(|item| match item {
+            // A message that waits for its turn is no row of this one, and the checkpoint and the undo of the turn before stand under its footer.
+            Item::User { .. } | Item::Checkpoint { .. } | Item::Undone { .. } => true,
+            Item::Said(text) | Item::Thought(text) => text.trim().is_empty(),
+            Item::Tool(_) | Item::Plan(_) | Item::Ask(_) | Item::Note { .. } | Item::Footer { .. } => false,
+        })
+}
+
+/// The words of the quiet line under the footer at `footer` when its turn said nothing (`said_nothing`), and none when it did. The agent that ended the
+/// turn is named as its card names it (`ChatLog::author_of`: `omp`, `Codex`), never by the model that it ran, which is the agent's own choice and says
+/// nothing to a person of who did not answer.
+pub(super) fn empty_turn_words(log: &chat::ChatLog, footer: usize) -> Option<String> {
+    said_nothing(&log.items, log.history, footer).then(|| chat_states::words::ended_empty(log.author_of(footer)))
+}
+
 /// Whether a row opens to anything that its line does not say already (a row that does not has no chevron and no press). What a tool
 /// printed is not on its line at rest, whether it went well or not (Cursor's way: a failed call says nothing under its row), so any word
 /// of it is more: one that printed a line and failed has that line one press away. Empty lines are not words.

@@ -117,6 +117,14 @@ pub(crate) mod words {
         }
     }
 
+    /// The one quiet line under the message of a person whose turn the agent ended with nothing said: no words, no thought, no call, no plan
+    /// (`fix193`, b820). The name is the agent's, as its card names it (`ChatLog::author_of`), and never the model's; a turn of no known
+    /// agent says `The agent`.
+    pub fn ended_empty(who: &str) -> String {
+        let who = who.trim();
+        format!("{} ended the turn without saying anything.", if who.is_empty() { "The agent" } else { who })
+    }
+
     /// The one line that stands for the tries that failed before the one that goes on under it (see `chat::Fold`): the newest error is
     /// not in it, it has its own line below.
     pub fn failed_times(times: usize) -> String {
