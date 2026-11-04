@@ -535,7 +535,7 @@ fn command(look: &Look, cx: &App) -> AnyElement {
     let (kept, left) = counted(tool, lines);
     let all = Some((opens_to_more(lines, &tool.whole, MOST_DETAIL), all_words(kept, left)));
     let (details, whole) = (plain(lines), plain(&tool.whole));
-    let parts = Parts { verb, object, chips: Vec::new(), usual: turn::opens(&tool.details).then_some(false), line: None };
+    let parts = Parts { verb, object, chips: Vec::new(), usual: turn::opens(&tool.details).then_some(false), line: tail_under(look) };
     let ix = look.ix;
     frame(
         look,
@@ -547,6 +547,24 @@ fn command(look: &Look, cx: &App) -> AnyElement {
         all,
         cx,
     )
+}
+
+/// The last lines of what a command that is at work has printed, which its row shows under its line while it is shut (`fix186` t3, b765; Cursor's row shows
+/// five lines or two thousand characters): a long build is seen to move without a press. What the engine tells while the call is at work is kept where what it
+/// printed is kept (`Event::Output`, `Tool::whole`) and goes with the call's end, when the row is one line again, as every row of a call that is over is. A call
+/// that has printed nothing yet has none, and a call that is over has none: a command that is at work has nothing to open, so the row is shut.
+fn tail_under(look: &Look) -> Option<AnyElement> {
+    let tool = look.tool;
+    if tool.state != ToolState::Running {
+        return None;
+    }
+    let lines = chat::tail_of(&plain(&tool.whole));
+    if lines.is_empty() {
+        return None;
+    }
+    let ix = look.ix;
+    // Named `chat-tail-…` and not `chat-tool-…`: what counts the boxes of that prefix counts the rows.
+    Some(named(div().w_full().pt(px(S1)).child(details_lit(&lines, lines.len(), look.theme, look.mono, None)), move || format!("chat-tail-{ix}")).into_any_element())
 }
 
 /// What a well holds, in a box that is as tall as its lines and no taller than `SHELL_MOST` at rest: what is more is scrolled until

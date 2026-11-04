@@ -58,6 +58,8 @@ mod tools_door;
 mod tool_ask;
 mod tool_lists;
 mod unknown_tool_notes;
+mod command_tail;
+mod command_tail_bounds;
 mod unread_asks;
 mod tool_hold;
 mod tool_cancel;
