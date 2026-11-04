@@ -32,6 +32,10 @@ const SOURCES: [(&str, &str); 11] = [
 /// starts what. The calls that the tests make are not here.
 const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/acp/cli.rs", 2, "find", "`start_agent_in` starts the agent's own command line and `run_login_within` its sign-in line: the first word of each goes through `agents::on_path`"),
+    // fix188 t3 (a new row, the table is mended to the new fact): the client's terminal runs the command that the AGENT names in `terminal/create`, as a
+    // child of the engine in the Thread's folder. It is a spike that no card turns on (`client_terminal` is false in all ten cards): only a stand-in
+    // begun with `--client-terminal` is ever answered, and an agent that was not told is refused as before.
+    ("src/acp/engine/client_terminal.rs", 1, "named", "`terminal_create` runs the program that the agent named in `terminal/create` (its own arguments, the Thread's folder or the absolute one it gave), and only for a Thread that told its agent that it runs commands (`--client-terminal`)"),
     // fix138: the card that held a folder's own programs until a person allowed them is gone, so the session's list holds Cursio's own server and the
     // Library's only (this row said "the folder's, once it was allowed, and the Library's"); the count and the kind of the row did not change.
     ("src/acp/omp_rpc.rs", 1, "named+find", "`StdioMcpClient::spawn` starts a tool server by the `command` of its own entry in the session's list (Cursio's own and the Library's; the files of a folder are the agent's to read): a bare name is found by `agents::way_to` in `agents::search_dirs` and a server that no place has is left out; a way with a slash is run as the entry says"),
