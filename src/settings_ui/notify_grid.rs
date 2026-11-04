@@ -43,14 +43,28 @@ const DOT: f32 = 7.0;
 /// How much of its ink a column keeps while the old switch that is its master is off.
 const IDLE: f32 = 0.5;
 
+/// What a second quiet line under the grid says while a column of it is faded: which switch of the page brings the column back, and that it
+/// stands above the grid (`Banners` and `Dock badge`, the masters of the two columns, are the rows over it; Mark and Sound have no master).
+/// None while no column is faded, so that the page is as quiet as it was. Rex says the same of its own grid: "Turn on Show system notifications
+/// under Program Activity to get notifications."
+pub(super) fn faded_columns_words(banner_faded: bool, badge_faded: bool) -> Option<&'static str> {
+    match (banner_faded, badge_faded) {
+        (false, false) => None,
+        (true, false) => Some("Turn on Banners above to use the Banner column"),
+        (false, true) => Some("Turn on Dock badge above to use the Badge column"),
+        (true, true) => Some("Turn on Banners and Dock badge above to use the Banner and Badge columns"),
+    }
+}
+
 impl SettingsView {
     /// The heading, the line under it and the card of the grid, for the Notifications page.
     pub(super) fn notify_grid_items(&self, told: &config::NotificationConfig, cx: &mut Context<Self>) -> Vec<Item> {
-        vec![
-            Item::Heading(GRID_TITLE),
-            Item::About(GRID_ABOUT),
-            Item::Card { label: GRID_TITLE, words: GRID_WORDS, body: self.notify_grid(told, cx).into_any_element() },
-        ]
+        let mut items = vec![Item::Heading(GRID_TITLE), Item::About(GRID_ABOUT)];
+        if let Some(words) = faded_columns_words(self.grid_idle(Way::Banner, told), self.grid_idle(Way::Badge, told)) {
+            items.push(Item::About(words));
+        }
+        items.push(Item::Card { label: GRID_TITLE, words: GRID_WORDS, body: self.notify_grid(told, cx).into_any_element() });
+        items
     }
 
     /// What the grid says, for tests and scripts: a state, and the words of the ways whose switch is on in its row.
