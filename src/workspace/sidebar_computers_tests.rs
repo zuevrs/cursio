@@ -40,6 +40,7 @@ fn told(machine: &str, tab: u64, title: &str, look: Look, project: Option<&str>)
         agents: usize::from(look != Look::Idle),
         held: None,
         unread: false,
+        limit: false,
         machine: Some(machine.to_string()),
         project: project.map(PathBuf::from),
         front: false,
