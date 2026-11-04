@@ -50,6 +50,9 @@ pub(crate) struct AgentRow {
     /// What the tip says under the command, where there is something: that the agent is the default, how much of its plan it has told it has left, why its
     /// check failed. Empty where there is nothing.
     pub note: String,
+    /// What the agent lacks of what the window offers for the others, in a few words (`lacks_line`): one quiet line under its name, the full words in its tip
+    /// (`fix186` t6, b766). Empty for an agent that lacks nothing its card knows of, for an agent that no card knows and for one that is not here.
+    pub lacks: String,
     /// The Thread is with it now.
     pub in_use: bool,
     /// The line that installs it where it is not here: text to copy, never run. None for an agent that is here, and for one that is not here and has
@@ -58,6 +61,11 @@ pub(crate) struct AgentRow {
 }
 
 impl AgentRow {
+    /// How tall the row is: one line, or two where the agent lacks something and the row says so under its name.
+    fn height(&self) -> f32 {
+        if self.lacks.is_empty() { ROW } else { ROW_MORE }
+    }
+
     /// The second line of a row of an agent that is not here: that it is not, and what installs it where Cursio knows a line.
     pub(crate) fn not_here_line(&self) -> String {
         match &self.install {
@@ -94,6 +102,47 @@ pub(crate) type PickAgent = Rc<dyn Fn(&str, bool, &mut Window, &mut App)>;
 /// is a Manager's).
 pub(crate) type AgentsSource = Rc<dyn Fn(&App) -> Option<AgentList>>;
 
+/// What an agent does not have of what the window offers for the others (`fix186` t6, b766, research29 F5: the owner found `Ask on the side` by pressing it
+/// and being refused, and `Send now` by seeing the turn he had running end). Three facts, each read from the agent's card and never from its name; the words
+/// are short, so that they stand in one line of 11.5 pt under the name, and what is not known (an agent with no card) is not said.
+const NO_SIDE_QUESTIONS: &str = "no side questions";
+/// `Send now` ends the turn that runs and sends the message as a turn of its own (`vendors::SendNow::StopsAndSends`).
+const STOPS_TO_SEND: &str = "stops to send";
+/// The agent tells no numbers of its plan that the window could show (`limits::tells_plan_usage`).
+const NO_USAGE_NUMBERS: &str = "no usage numbers";
+/// The size of the line of what an agent lacks: the size of the other quiet lines of the Thread's menus.
+const LACKS_SIZE: f32 = 11.5;
+
+/// What the card `spec` says its agent lacks, in the order of the line: side questions, the way `Send now` goes, the numbers of the plan. `tells_usage` is
+/// whether the agent tells how much of its plan is used (the card has no slice for it: `limits.rs` reads two agents' files).
+pub(crate) fn lacks_in(spec: &crate::vendors::VendorSpec, tells_usage: bool) -> Vec<&'static str> {
+    let mut lacks = Vec::new();
+    if spec.side.is_none() {
+        lacks.push(NO_SIDE_QUESTIONS);
+    }
+    if spec.send_now() == crate::vendors::SendNow::StopsAndSends {
+        lacks.push(STOPS_TO_SEND);
+    }
+    if !tells_usage {
+        lacks.push(NO_USAGE_NUMBERS);
+    }
+    lacks
+}
+
+/// What the agent named `name` lacks, by its card (`vendors::by_name`, the one lookup for a name an agent or a person wrote). An agent that no card knows
+/// lacks nothing that is said: nothing is known of it.
+pub(crate) fn lacks_of(name: &str) -> Vec<&'static str> {
+    match crate::vendors::by_name(name) {
+        Some(vendor) => lacks_in(vendor.spec(), crate::limits::tells_plan_usage(name)),
+        None => Vec::new(),
+    }
+}
+
+/// The line of a row: the words of `lacks_of` with a dot between them, empty where the agent lacks nothing.
+pub(crate) fn lacks_line(name: &str) -> String {
+    lacks_of(name).join(" \u{b7} ")
+}
+
 /// A quiet heading of a part of the list: a few words in the faintest ink.
 fn heading(words: &'static str, theme: Theme) -> Div {
     div().w_full().h(px(24.0)).flex().items_center().text_size(px(11.0)).text_color(theme.text_faint).child(words)
@@ -114,19 +163,40 @@ fn agent_row(ix: usize, row: &AgentRow, theme: Theme) -> AnyElement {
     let word = (!row.word.is_empty()).then(|| div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(row.word.clone())));
     let tip = (!row.command.is_empty()).then(|| {
         let note = (!row.note.is_empty()).then(|| SharedString::from(row.note.clone()));
-        widgets::tip_rows_of(vec![(SharedString::from(row.command.clone()), None)], note, theme)
+        // The command first, then the whole of what the agent lacks (the row's line is cut where the row is narrow), then what else is known.
+        let mut rows = vec![(SharedString::from(row.command.clone()), None)];
+        if !row.lacks.is_empty() {
+            rows.push((SharedString::from(row.lacks.clone()), None));
+        }
+        widgets::tip_rows_of(rows, note, theme)
     });
+    // The name alone where the agent lacks nothing; the name over one quiet line where it lacks something.
+    let words = if row.lacks.is_empty() {
+        div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(row.name.clone()))
+    } else {
+        let line = named(
+            div().truncate().text_size(px(LACKS_SIZE)).text_color(theme.text_faint).child(SharedString::from(row.lacks.clone())),
+            { let slug = slug.clone(); move || format!("agent-list-{slug}-lacks") },
+        );
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .child(div().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(row.name.clone())))
+            .child(line)
+    };
     named(
         div()
             .id(("agent-list-row", ix))
             // As wide as what is in a row may be and no wider: a name that is longer ends in an ellipsis, and does not make the row wider than its card.
             .w(px(INNER))
-            .h(px(ROW))
+            .h(px(row.height()))
             .flex()
             .items_center()
             .gap(px(design::SM))
             .child(crate::mark::tile(20.0, crate::mark::auto_rgb(&row.name), face_of(&row.name), None, theme, ("agent-list-mark", ix)))
-            .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(row.name.clone())))
+            .child(words)
             .children(word)
             .when_some(tip, |this, tip| this.tooltip(tip)),
         move || format!("agent-list-{slug}"),
@@ -312,7 +382,11 @@ pub(crate) fn fill_menu(menu: PopupMenu, list: &AgentList, pick: PickAgent, this
 /// `; ` (a line has commas of its own).
 pub(crate) fn describe(list: &AgentList) -> String {
     let shell = list.terminal.then(|| format!("Terminal [{TERMINAL_NOTE}]"));
-    let here = list.rows.iter().map(|row| format!("{}{} [{}]", row.name, if row.in_use { " (in use)" } else { "" }, row.word));
+    // What an agent lacks stands after its brackets, so that a script that looks for `Name [Word]` still finds it.
+    let here = list.rows.iter().map(|row| {
+        let lacks = if row.lacks.is_empty() { String::new() } else { format!(" (lacks: {})", row.lacks) };
+        format!("{}{} [{}]{lacks}", row.name, if row.in_use { " (in use)" } else { "" }, row.word)
+    });
     let rows: Vec<String> = shell.into_iter().chain(here).collect();
     let not_here: Vec<String> = list.more.iter().map(|row| format!("{} [{}]", row.name, row.not_here_line())).collect();
     let more = if not_here.is_empty() { String::new() } else { format!("; More agents ({}): {}", not_here.len(), not_here.join("; ")) };

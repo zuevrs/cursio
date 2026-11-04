@@ -57,3 +57,7 @@ fn the_list_of_agents_is_no_taller_than_the_window_and_no_row_stands_out_of_its_
 // the list of the modules is `workspace.rs`'s, which a pack that is not its owner does not edit.
 #[path = "agent_fold_tests.rs"]
 mod agent_fold_tests;
+
+// What the rows say an agent lacks (`fix186` t6): a file of its own, nested here for the same reason.
+#[path = "agent_lacks_tests.rs"]
+mod agent_lacks_tests;

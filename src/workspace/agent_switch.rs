@@ -150,7 +150,7 @@ pub(super) fn agent_rows(
         in_use_found |= in_use;
         let install = entry.how_to_install.first().map(|hint| hint.command.clone());
         if !state.can_start() && !in_use {
-            more.push(AgentRow { id: entry.id.clone(), name: entry.name.clone(), word: String::new(), command: String::new(), note: String::new(), in_use, install });
+            more.push(AgentRow { id: entry.id.clone(), name: entry.name.clone(), word: String::new(), command: String::new(), note: String::new(), lacks: String::new(), in_use, install });
             continue;
         }
         // What the row's tip says under the command: that it is the default, how much of its plan it has told it has left, why its check failed.
@@ -163,11 +163,13 @@ pub(super) fn agent_rows(
             notes.push(why.clone());
         }
         let command = if state.can_start() { catalogue::shown_line(&entry.command) } else { String::new() };
-        rows.push(AgentRow { id: entry.id.clone(), name: entry.name.clone(), word: state_word(&state).to_string(), command, note: notes.join(" \u{b7} "), in_use, install: if state.can_start() { None } else { install } });
+        // What it lacks is a fact of its card (`agent_list::lacks_line`): nothing is said of an agent that no card knows.
+        let lacks = agent_list::lacks_line(&entry.name);
+        rows.push(AgentRow { id: entry.id.clone(), name: entry.name.clone(), word: state_word(&state).to_string(), command, note: notes.join(" \u{b7} "), lacks, in_use, install: if state.can_start() { None } else { install } });
     }
     let who = who.trim();
     if !in_use_found && !who.is_empty() {
-        rows.insert(0, AgentRow { id: String::new(), name: who.to_string(), word: String::new(), command: String::new(), note: String::new(), in_use: true, install: None });
+        rows.insert(0, AgentRow { id: String::new(), name: who.to_string(), word: String::new(), command: String::new(), note: String::new(), lacks: agent_list::lacks_line(who), in_use: true, install: None });
     }
     let current = rows.iter().find(|row| row.in_use).map(|row| row.name.clone()).unwrap_or_default();
     AgentList { rows, more, current, carries: false, level: HandoffMode::Full, terminal: false }
