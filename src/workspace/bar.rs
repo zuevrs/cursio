@@ -955,7 +955,7 @@ impl Workspace {
                 let chip_width = self.chip_width.clone();
                 this.child(probe::named(
                     controls::chip("tabs-all", count.to_string(), theme)
-                        .boxed(design::rhythm::CONTROL, design::R_CONTROL)
+                        .boxed(design::rhythm::CONTROL)
                         .on(Tone::Ground)
                         .chevron()
                         .tooltip(widgets::tip("All tabs", None, None, theme))
@@ -1421,7 +1421,7 @@ impl Workspace {
         };
         probe::named(
             controls::chip("projects-chip", name, theme)
-                .boxed(design::rhythm::CONTROL, design::R_CONTROL)
+                .boxed(design::rhythm::CONTROL)
                 .icon(assets::FOLDER)
                 .bright(known)
                 .max_w(px(240.0))
