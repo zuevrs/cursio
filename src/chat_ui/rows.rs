@@ -1447,6 +1447,8 @@ pub(super) fn fold_words_of_run(
 pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motion::Moving>, worked: Option<u64>, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
     // `note`: the last command of the turn failed and the turn is over. It is not part of the words, so that a narrow pane cuts the words and keeps it.
+    // Its probe is `chat-last-failed-N` and not `chat-fold-note-N`: the layout lint of the scripts takes every `chat-fold-` box that ends in a number for a
+    // row of the list, and this one stands inside its row (it said `overlap` in `chat_layout_gui.sh`, fix186 t2).
     let (words, note) = view
         .read_with(cx, |this, cx| {
             this.terminal
@@ -1485,7 +1487,7 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
         .text_color(dim)
         .child(div().min_w_0().truncate().child(words))
         .when(note, |this| {
-            this.child(named(div().flex_none().child(SharedString::from(format!("\u{b7} {}", activity::LAST_COMMAND_FAILED))), move || format!("chat-fold-note-{ix}")))
+            this.child(named(div().flex_none().child(SharedString::from(format!("\u{b7} {}", activity::LAST_COMMAND_FAILED))), move || format!("chat-last-failed-{ix}")))
         })
         .child(rich::chevron(open, moving, ("fold-chevron", ix), theme))
         .on_click(move |_: &ClickEvent, _, cx| {
