@@ -1691,6 +1691,20 @@ impl ChatLog {
         self.put(Item::Note { text: text.to_string(), bad: false });
     }
 
+    /// Puts `text` in the place of the red note at `at`, as a plain note that the window made and that stays (`fix198` t2: the line that says a session could not be
+    /// opened here is replaced by the one that says where the window opened it). A place that is no red note is left as it is, and nothing else moves. It says whether
+    /// it did.
+    pub fn replace_red_note(&mut self, at: usize, text: &str) -> bool {
+        if !matches!(self.items.get(at), Some(Item::Note { bad: true, .. })) {
+            return false;
+        }
+        self.touch(at);
+        self.items[at] = Item::Note { text: text.to_string(), bad: false };
+        self.put_notes.push(text.to_string());
+        self.told += 1;
+        true
+    }
+
     /// Takes in what happened.
     pub fn apply(&mut self, event: Event) {
         if event == Event::Beat {

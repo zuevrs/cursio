@@ -1305,6 +1305,15 @@ impl Terminal {
         }
     }
 
+    /// The red note at `at` is replaced by a plain one that says what the window did about it (`ChatLog::replace_red_note`). It says whether it did.
+    pub fn replace_red_note(&mut self, at: usize, text: &str, cx: &mut Context<Self>) -> bool {
+        let done = self.chat.as_mut().is_some_and(|chat| chat.replace_red_note(at, text));
+        if done {
+            cx.notify();
+        }
+        done
+    }
+
     /// Output inside a synchronized update waits for its end; this makes sure
     /// that an end that never comes does not freeze the screen.
     fn hold_until(&mut self, until: Instant, cx: &mut Context<Self>) {
