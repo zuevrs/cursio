@@ -253,7 +253,15 @@ pub(super) fn lines(level: Level, facts: &Facts) -> Vec<Line> {
                     lines.push(Line::new(format!("customize-button-{id}"), words.clone(), Do::Toggle(place, id.clone())).ticked(!hidden.has(id)));
                 }
             }
-            lines.push(Line { rule: true, ..Line::new(format!("customize-reset-{}", place_word(place)), "Reset", Do::Reset(place)) });
+            // A list with nothing hidden is a choice too (`pane_buttons_hidden = []` is what a person who turned everything on has in the file, and the
+            // calm set is what a file with no key means): the line says it beside Reset, in the faint words that the first list uses for `2 hidden`.
+            let nothing_hidden = chrome_buttons::buttons(place).filter(|button| button.hideable).all(|button| !hidden.has(button.id))
+                && (place == Place::Bar || facts.plugins.iter().all(|(id, _)| !hidden.has(id)));
+            lines.push(Line {
+                rule: true,
+                note: nothing_hidden.then(|| "Everything shown".to_string()),
+                ..Line::new(format!("customize-reset-{}", place_word(place)), "Reset", Do::Reset(place))
+            });
             lines.push(Line::said(
                 format!("customize-stays-{}", place_word(place)),
                 if place == Place::Bar {
@@ -720,5 +728,52 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_switch_has_a_line_with_its_key_and_the_calm_head_leaves_it_unticked() {
+        let pane = lines(Level::PaneButtons, &facts());
+        let line = pane.iter().find(|line| line.key == "customize-button-pane-switch").expect("the switch has a line in the head's list");
+        assert_eq!((line.label.as_str(), line.tick), ("Switch Thread and Terminal", Some(false)), "the calm head hides it");
+        assert_eq!(line.what, Do::Toggle(Place::Pane, "pane-switch".to_string()));
+        assert!(line.keys.is_some(), "the line says the key of the switch, as the zoom's line says its own");
+        let shown = Facts { pane: Hidden::default(), ..facts() };
+        let again = lines(Level::PaneButtons, &shown);
+        assert_eq!(again.iter().find(|line| line.key == "customize-button-pane-switch").unwrap().tick, Some(true), "with nothing hidden it is drawn");
+        // It stands among the head's buttons in the table's order, after the picture in picture and not alone at the end.
+        let order: Vec<&str> = again.iter().filter(|line| matches!(line.what, Do::Toggle(..))).map(|line| line.key.as_str()).collect();
+        assert_eq!(
+            order,
+            [
+                "customize-button-chat-find-open",
+                "customize-button-pane-zoom",
+                "customize-button-pane-split-right",
+                "customize-button-pane-split-down",
+                "customize-button-pane-float",
+                "customize-button-pane-switch"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_list_with_nothing_hidden_says_everything_shown_beside_reset_and_no_other_list_does() {
+        let note = |level: Level, facts: &Facts| {
+            let list = lines(level, facts);
+            list.into_iter().find(|line| line.key.starts_with("customize-reset-")).expect("a list of buttons ends with Reset").note
+        };
+        let none = Facts { bar: Hidden::default(), pane: Hidden::default(), ..facts() };
+        for level in [Level::TabButtons, Level::PaneButtons] {
+            assert_eq!(note(level, &none).as_deref(), Some("Everything shown"), "{level:?}: a saved empty list is a choice, and the list says so");
+            assert_eq!(note(level, &facts()), None, "{level:?}: the calm set is what a file with no key means, and is no such choice");
+        }
+        let one = Facts { pane: Hidden::saved(&["pane-zoom".to_string()]), ..facts() };
+        assert_eq!(note(Level::PaneButtons, &one), None, "one hidden button is not everything shown");
+        // A button that a plugin put in the head and the person hid counts too: the table's own buttons are all shown and the list is still not everything.
+        let plugin = Facts {
+            plugins: vec![("pane-plugin-notes-open".to_string(), "Open notes \u{b7} Notes".to_string())],
+            pane: Hidden::saved(&["pane-plugin-notes-open".to_string()]),
+            ..facts()
+        };
+        assert_eq!(note(Level::PaneButtons, &plugin), None, "a hidden plugin button is a hidden button");
     }
 }
