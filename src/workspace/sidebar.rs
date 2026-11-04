@@ -78,7 +78,8 @@ fn side_mark(row: &Row, status: Option<mark::Status>, number: Option<gpui_kit::A
     let tile = tab_pulse::tile(tabs::DISC, row.tint, row.face.clone(), status, theme, ("side-mark", row.tab), row.place, row.colour)
         .when_some(number, |tile, number| tile.child(number));
     // While the icon hops (`tab_bounce`) the whole mark is up by `lift` points.
-    let cards = model::cards_behind(row.programs);
+    // A pile is a row of two programs or more (`is_stacked`, the tab's sign); how many cards stand behind it is told from its programs (`cards_behind`).
+    let cards = if model::is_stacked(row) { model::cards_behind(row.programs) } else { 0 };
     if cards == 0 {
         return tile.when(lift > 0.0, |tile| tile.top(px(-lift))).into_any_element();
     }

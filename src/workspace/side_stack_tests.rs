@@ -46,12 +46,12 @@ fn the_cards_stand_inside_the_room_a_row_has_above_its_tile() {
     const ROW: f32 = 32.0;
     let above = (ROW - tabs::DISC) / 2.0;
     assert!(STACK_RISE[1] < above, "the farthest card goes out of the row: {} of {above}", STACK_RISE[1]);
-    assert!(STACK_RISE[0] < STACK_RISE[1] && STACK_INSET[0] < STACK_INSET[1]);
+    const { assert!(STACK_RISE[0] < STACK_RISE[1] && STACK_INSET[0] < STACK_INSET[1]) };
     // A card is never a speck: what is left of the tile's width after its two insets is at least 8 points, a little over the radius of its corners.
-    for card in 0..2 {
-        let width = tabs::DISC - 2.0 * STACK_INSET[card];
-        assert!(width >= 8.0 && width < tabs::DISC, "card {card} is {width} points wide");
+    for (card, inset) in STACK_INSET.iter().enumerate() {
+        let width = tabs::DISC - 2.0 * inset;
+        assert!((8.0..tabs::DISC).contains(&width), "card {card} is {width} points wide");
     }
     // The steps are told apart: 2.5 points between two bands is what a 1x screen can show as two.
-    assert!(STACK_RISE[1] - STACK_RISE[0] >= 2.0);
+    const { assert!(STACK_RISE[1] - STACK_RISE[0] >= 2.0) };
 }
