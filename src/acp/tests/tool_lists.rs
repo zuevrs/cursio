@@ -1,6 +1,6 @@
-//! What each agent's card is given of Cursio's tools, card by card (build88 h7): every agent but dsh is given what it always was, byte for byte (the
-//! program, its name and its words), and the tools it lists are the ones that `cursio mcp` lists at the level the person set. Cursio's own question tool
-//! is in dsh's list and in no other's.
+//! What each agent's card is given of Cursio's tools, card by card (build88 h7): every agent but dsh and Codex is given what it always was, byte for byte
+//! (the program, its name and its words), and the tools it lists are the ones that `cursio mcp` lists at the level the person set. Cursio's own question
+//! tool is in the list of dsh and of Codex (fix188 t2: Codex's card was flipped) and in no other's.
 
 use super::tools_door::{dsh, key_of, knock, servers_of, takes_an_address, url_of};
 use super::*;
@@ -31,26 +31,26 @@ pub(super) fn listed_for(key: &str) -> (Vec<String>, Value) {
 }
 
 #[test]
-fn the_question_tool_is_in_the_list_of_dsh_and_in_no_other_and_the_rest_of_each_list_is_the_same() {
+fn the_question_tool_is_in_the_list_of_dsh_and_codex_and_in_no_other_and_the_rest_of_each_list_is_the_same() {
     let mut base: Option<Vec<String>> = None;
     for vendor in VendorId::ALL {
         let card = vendor.spec();
         let (names, _) = listed_for(card.key);
         assert!(names.iter().any(|name| name == "pane_list"), "{}: the tools of the level `panes`: {names:?}", card.key);
-        assert_eq!(names.iter().any(|name| name == "ask_user_question"), vendor == VendorId::Dsh, "{}: {names:?}", card.key);
+        assert_eq!(names.iter().any(|name| name == "ask_user_question"), matches!(vendor, VendorId::Dsh | VendorId::Codex), "{}: {names:?}", card.key);
         let without: Vec<String> = names.into_iter().filter(|name| name != "ask_user_question").collect();
         assert_eq!(*base.get_or_insert_with(|| without.clone()), without, "{}: a card's list is the same tools as every other's", card.key);
     }
 }
 
 #[test]
-fn every_card_but_dsh_is_given_the_program_byte_for_byte_as_it_always_was() {
+fn every_card_but_dsh_and_codex_is_given_the_program_byte_for_byte_as_it_always_was() {
     let always = cursio_server(&["mcp"]).to_json();
     for vendor in VendorId::ALL {
         let card = vendor.spec();
         let (_, server) = listed_for(card.key);
-        if vendor == VendorId::Dsh {
-            assert_eq!(server["type"], "http", "dsh takes an address");
+        if matches!(vendor, VendorId::Dsh | VendorId::Codex) {
+            assert_eq!(server["type"], "http", "{} takes an address", card.key);
         } else {
             assert_eq!(server.to_string(), always.to_string(), "{}: the entry is the program's, to the byte", card.key);
         }
