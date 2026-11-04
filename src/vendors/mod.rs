@@ -406,8 +406,9 @@ pub struct StoppedTurn<'a> {
 }
 
 /// What a failed turn was, where an agent says it in a field or in a sentence of its own, so that the words of its message are not what is
-/// guessed at (`fix184`, `VendorAcpQuirks::failure_in_answer`). Only the four that the Thread tells apart by what it offers a person to do;
-/// every other failure has no cause here and is told in the agent's own words.
+/// guessed at (`fix184`, `VendorAcpQuirks::failure_in_answer` and `failure_cause`). The ones that the Thread tells apart by what it offers a
+/// person to do, and the three that decide whether a turn is sent again; every other failure has no cause here and is told in the agent's own
+/// words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FailureCause {
     /// Nothing is signed in, or the login is no longer taken: the Thread offers to sign in.
@@ -418,20 +419,31 @@ pub enum FailureCause {
     PlanLimit,
     /// The model that was asked for is not to be had.
     ModelGone,
+    /// The service said it cannot take the request now (overloaded, or a server error of its own): a turn that failed so is sent again by itself.
+    ServiceBusy,
+    /// The connection to the service dropped, or never came: sent again as well.
+    ConnectionLost,
+    /// The agent did not take the request (invalid, or too long): the same request is the same answer, so it is never sent again. It has no
+    /// lead of its own, and is told in the agent's words.
+    BadRequest,
 }
 
 impl FailureCause {
     /// How a failure of this cause begins in the words that go to the window (`chat_states::plain_error` reads the state of a Thread from
     /// them and says its own line over the agent's): each lead is a phrase that the window already knows by its meaning, and
-    /// `acp::tests::failures_told` pins the pair so that a lead cannot be reworded into a failure that reads as any other.
-    pub fn lead(self, who: &str) -> String {
+    /// `acp::tests::failures_told` pins the pair so that a lead cannot be reworded into a failure that reads as any other. A cause that the
+    /// window has no state for has none.
+    pub fn lead(self, who: &str) -> Option<String> {
         let who = if who.trim().is_empty() { "The agent" } else { who.trim() };
-        match self {
+        Some(match self {
             FailureCause::SignedOut => format!("{who} is not signed in"),
             FailureCause::RateLimit => format!("{who} hit a rate limit"),
             FailureCause::PlanLimit => format!("{who} hit its plan limit"),
             FailureCause::ModelGone => format!("{who} says the model is not available"),
-        }
+            FailureCause::ServiceBusy => format!("{who}'s service is overloaded"),
+            FailureCause::ConnectionLost => format!("{who}'s connection failed"),
+            FailureCause::BadRequest => return None,
+        })
     }
 }
 
@@ -672,6 +684,15 @@ pub trait VendorAcpQuirks: Send + Sync {
     /// only begins like one is an answer (pi-acp says its retries as plain `agent_message_chunk`s, so that the answer of a turn that the
     /// model failed twice began with `Retrying...`, b739).
     fn adapter_line(&self, _chunk: &str) -> Option<AdapterLine> {
+        None
+    }
+
+    /// What a failed prompt was, given the `code` and the `data` of the JSON-RPC error that the agent answered it with, where the agent says
+    /// it in a field of its own (Claude Code's adapter `data.errorKind`, Codex's `data.codexErrorInfo`, omp's `data.httpStatus`, which Cursio's
+    /// own bridge passes). `None` where the card knows no such field and for every kind that it has no cause for: the failure is then read by
+    /// its words, as it always was, and a reworded message changes the state only there (b746). ACP's own `Authentication required` is read
+    /// before this, for every agent.
+    fn failure_cause(&self, _code: i64, _data: &serde_json::Value) -> Option<FailureCause> {
         None
     }
 }

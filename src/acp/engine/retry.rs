@@ -5,12 +5,14 @@
 //!
 //! The rule is the narrow one. A turn is sent again only when the SERVICE failed (it was overloaded, answered with a server error of its
 //! own, or the connection dropped) AND the agent had said and done nothing in the turn yet, so that the same message once more cannot do
-//! a thing twice. What this table does not know is not retried (`Why::Unknown`): a word is a row only where a test in the tree shows an
+//! a thing twice. Where the agent says what failed in a field of its own (Claude Code's `errorKind`, Codex's `codexErrorInfo`, omp's
+//! `httpStatus`: `Facts::cause`, b746), that is read first and the words of its message are not looked at. What this table does not know
+//! is not retried (`Why::Unknown`): a word is a row only where a test in the tree shows an
 //! agent saying it (`Row::seen`, and `every_row_is_said_where_it_says_it` reads that file), and a failure that is a limit, a sign-in, a
 //! lost session, a model that is gone, a refusal or a bad request is NEVER retried, also where a row would match it.
 
 use super::*;
-use crate::vendors::VendorId;
+use crate::vendors::{FailureCause, VendorId};
 
 /// How many times one message is sent again after its first send failed. Whatever the failure, the message goes out at most this
 /// many times more, and then today's error card stays.
@@ -25,6 +27,9 @@ pub(super) struct Facts<'a> {
     /// Which agent it is, where the engine knows (its card), for the words that one agent alone says.
     pub agent: Option<VendorId>,
     pub failure: &'a Failure,
+    /// What the failure's own fields say it was, where its card knows how its agent says it (`Engine::cause_of`): the agent's own word for what
+    /// happened, which is read before the words of its message are (b746).
+    pub cause: Option<FailureCause>,
     /// The agent said or did anything since this send: a word, a thought, a call of a tool, a plan, a question for the person.
     pub did_something: bool,
     /// The person asked to stop the turn.
@@ -243,6 +248,13 @@ pub(super) fn decide(facts: &Facts) -> Verdict {
     if facts.tried >= TRIES {
         return Verdict::Never(Why::TriesUsed);
     }
+    // A kind that the agent said is the answer, and its words are not looked at: a reworded message is no other failure.
+    if let Some(cause) = facts.cause {
+        return match refused_by(cause) {
+            Some(why) => Verdict::Never(why),
+            None => Verdict::Retry(WAITS[facts.tried as usize]),
+        };
+    }
     let text = words_of(facts.failure);
     if let Some(why) = never(facts.failure, &text) {
         return Verdict::Never(why);
@@ -251,6 +263,17 @@ pub(super) fn decide(facts: &Facts) -> Verdict {
         return Verdict::Retry(WAITS[facts.tried as usize]);
     }
     Verdict::Never(Why::Unknown)
+}
+
+/// Why a failure of this cause is never asked again; the two causes that are the service's own may be (`None`).
+fn refused_by(cause: FailureCause) -> Option<Why> {
+    match cause {
+        FailureCause::SignedOut => Some(Why::SignedOut),
+        FailureCause::RateLimit | FailureCause::PlanLimit => Some(Why::Limit),
+        FailureCause::ModelGone => Some(Why::ModelGone),
+        FailureCause::BadRequest => Some(Why::BadRequest),
+        FailureCause::ServiceBusy | FailureCause::ConnectionLost => None,
+    }
 }
 
 /// What the service did, by the first row of the table that is in what the failure says: for the line that tells the person why it waits.
@@ -543,6 +566,7 @@ impl Engine {
         let facts = Facts {
             agent: self.vendor().map(|vendor| vendor.id),
             failure: &failure,
+            cause: self.cause_of(&failure),
             did_something: self.again.did,
             stopped: self.cancelling.is_some(),
             tried: self.again.tried,
@@ -551,8 +575,8 @@ impl Engine {
             self.again.finish();
             return Some(Err(failure));
         };
-        let why = match kind_of(facts.agent, &failure) {
-            Some(Kind::Connection) => "the connection failed",
+        let why = match (facts.cause, kind_of(facts.agent, &failure)) {
+            (Some(FailureCause::ConnectionLost), _) | (None, Some(Kind::Connection)) => "the connection failed",
             _ => "the service failed",
         };
         let attempt = self.again.tried + 1;
@@ -658,7 +682,7 @@ mod tests {
     }
 
     fn facts(failure: &Failure) -> Facts<'_> {
-        Facts { agent: None, failure, did_something: false, stopped: false, tried: 0 }
+        Facts { agent: None, failure, cause: None, did_something: false, stopped: false, tried: 0 }
     }
 
     fn verdict(message: &str) -> Verdict {
@@ -666,6 +690,37 @@ mod tests {
     }
 
     const EIGHT: Verdict = Verdict::Retry(Duration::from_secs(8));
+
+    #[test]
+    fn a_kind_that_the_agent_said_is_read_before_the_words() {
+        let timed_out = failure(INTERNAL_ERROR, "Request timed out", None);
+        for (cause, want) in [
+            (FailureCause::ServiceBusy, EIGHT),
+            (FailureCause::ConnectionLost, EIGHT),
+            (FailureCause::SignedOut, Verdict::Never(Why::SignedOut)),
+            (FailureCause::RateLimit, Verdict::Never(Why::Limit)),
+            (FailureCause::PlanLimit, Verdict::Never(Why::Limit)),
+            (FailureCause::ModelGone, Verdict::Never(Why::ModelGone)),
+            (FailureCause::BadRequest, Verdict::Never(Why::BadRequest)),
+        ] {
+            assert_eq!(decide(&Facts { cause: Some(cause), ..facts(&timed_out) }), want, "{cause:?}");
+        }
+        // Where the words say the opposite, the kind is what counts.
+        let overloaded = failure(INTERNAL_ERROR, "529 overloaded_error: Overloaded", None);
+        assert_eq!(decide(&Facts { cause: Some(FailureCause::RateLimit), ..facts(&overloaded) }), Verdict::Never(Why::Limit));
+        let limit = failure(INTERNAL_ERROR, "429 rate limit reached", None);
+        assert_eq!(decide(&Facts { cause: Some(FailureCause::ServiceBusy), ..facts(&limit) }), EIGHT);
+    }
+
+    #[test]
+    fn a_kind_does_not_undo_what_comes_before_it() {
+        let said = failure(INTERNAL_ERROR, "anything", None);
+        let overloaded = Facts { cause: Some(FailureCause::ServiceBusy), ..facts(&said) };
+        assert_eq!(decide(&Facts { stopped: true, ..overloaded }), Verdict::Never(Why::Stopped));
+        assert_eq!(decide(&Facts { did_something: true, ..overloaded }), Verdict::Never(Why::Did));
+        assert_eq!(decide(&Facts { tried: TRIES, ..overloaded }), Verdict::Never(Why::TriesUsed));
+        assert_eq!(decide(&Facts { tried: 2, ..overloaded }), Verdict::Retry(WAITS[2]));
+    }
 
     #[test]
     fn every_row_retries_the_sample_it_was_made_from() {
