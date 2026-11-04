@@ -276,6 +276,8 @@ pub(super) fn signature_at(
     if matches!(item, Item::Footer { .. }) {
         turn_counts(&log.items, at, &super::govern::folder_of(&log.cwd)).hash(&mut hasher);
         cursor::finished_children(&log.items, at).hash(&mut hasher);
+        // The one line of a turn that said nothing (`empty_turn_line`) is part of the row too.
+        turn::empty_turn_words(log, at).hash(&mut hasher);
     }
     (again == Some(at)).hash(&mut hasher);
     // The plan of the turn that goes on is open while it has steps to take, and the ones before it, and this one when its turn ends, are shut.
@@ -767,10 +769,16 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
         view.read_with(cx, |this, cx| this.strays_of(ix, cx)).ok().flatten().and_then(|strays| govern::drift_banner(ix, &strays, theme, mono, view))
     };
     if (how == How::Fine && !again) || fold == chat::Fold::Earlier {
-        let row = if card.is_none() && tasks.is_none() && drift.is_none() {
+        // A turn that ended well and said nothing at all has the one quiet line that says so, the only thing under the person's message that tells it
+        // ended (b820): without it a turn that the agent left empty and a turn that was lost look alike.
+        let nothing = (how == How::Fine && fold != chat::Fold::Earlier)
+            .then(|| view.read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| turn::empty_turn_words(log, ix))).ok().flatten())
+            .flatten()
+            .map(|words| empty_turn_line(ix, words, theme));
+        let row = if card.is_none() && tasks.is_none() && drift.is_none() && nothing.is_none() {
             div().w_full().h(px(0.0))
         } else {
-            div().w_full().flex().flex_col().gap(px(S2)).children(drift).children(card).children(tasks)
+            div().w_full().flex().flex_col().gap(px(S2)).children(drift).children(card).children(tasks).children(nothing)
         };
         return named(row, move || format!("chat-footer-{ix}")).into_any_element();
     }
@@ -851,6 +859,18 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
     };
     named(div().w_full().flex().flex_col().gap(px(S2)).children(drift).children(card).children(tasks).child(line), move || format!("chat-footer-{ix}")).into_any_element()
 }
+
+/// The one quiet line of a turn that the agent ended with nothing said (`turn::said_nothing`): the agent's name and what did not happen, in the small
+/// grey words of the other lines that end a turn. It is a line of the footer's row, and so no row of the list that Find and the selection read, as the
+/// other lines of a footer are not. A script knows it as `chat-empty-turn-N`.
+fn empty_turn_line(ix: usize, words: String, theme: Theme) -> AnyElement {
+    named(
+        div().w_full().min_h(px(24.0)).flex().items_center().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(words)),
+        move || format!("chat-empty-turn-{ix}"),
+    )
+    .into_any_element()
+}
+
 /// How long the agent worked, as the line of its work says it: `Worked for 6m 34s`.
 pub(super) fn worked_words(secs: u64) -> String {
     format!("Worked for {}", crate::elapsed::took_secs(secs.max(1)))
