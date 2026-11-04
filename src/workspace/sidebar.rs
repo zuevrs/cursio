@@ -1460,13 +1460,13 @@ impl Workspace {
             // The same for the row that an arrow key picked (`focus_areas.rs`).
             let mut pick_at: Option<(f32, f32)> = None;
             let picked_tab = self.areas.pick();
-            for machine in 0..count {
+            for (machine, far) in fars.iter().enumerate() {
                 if count > 1 {
                     want += MACHINE + if machine == 0 { 2.0 } else { 14.0 };
                 }
                 if machine != front {
                     // The rows of a computer that is not in front stand under its heading too, and the list is as long as all of them.
-                    want += fars[machine].as_ref().map_or(0.0, computers::Far::height);
+                    want += far.as_ref().map_or(0.0, computers::Far::height);
                     continue;
                 }
                 if sections.is_empty() && front_away == 0 {
@@ -1536,16 +1536,16 @@ impl Workspace {
                     list.push(div().w_full().h(px(std::mem::take(spacer))).flex_none().into_any_element());
                 }
             };
-            for machine in 0..count {
+            for (machine, far) in fars.iter().enumerate() {
                 // The computers are told apart only when there is more than one: with this Mac alone its name would say nothing.
                 if count > 1 {
                     flush_spacer(&mut list, &mut spacer);
-                    let away = if machine == front { front_away } else { fars[machine].as_ref().map_or(0, computers::Far::away) };
+                    let away = if machine == front { front_away } else { far.as_ref().map_or(0, computers::Far::away) };
                     list.push(self.side_machine(machine, machine == 0, away, window, cx));
                     y += MACHINE + if machine == 0 { 2.0 } else { 14.0 };
                 }
                 if machine != front {
-                    if let Some(far) = &fars[machine] {
+                    if let Some(far) = far {
                         for item in far.items() {
                             let h = far.height_of(&item);
                             if row_in_view(y, h, view_top, view_height) {
