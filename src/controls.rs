@@ -464,7 +464,7 @@ pub fn small_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) 
 /// A button of the window's frame (the top bar, the head of the list at the side): the icon button at the bar's one height, with the corners of a control,
 /// on the ground, drawn in the frame's ink (`design::rhythm::CONTROL`, `build133` t3). What it does and says is for the caller to add.
 pub fn bar_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -> IconButton {
-    icon_button(id, icon, theme).on(Tone::Ground).chrome().boxed(design::rhythm::CONTROL, design::R_CONTROL)
+    icon_button(id, icon, theme).on(Tone::Ground).chrome().boxed(design::rhythm::CONTROL)
 }
 
 impl IconButton {
@@ -507,11 +507,12 @@ impl IconButton {
         self
     }
 
-    /// It is `side` points square, with the corners of `radius`, in place of the icon button's 24 and 6: the frame's buttons are the bar's one height
-    /// (`bar_button`, `design::rhythm::CONTROL`).
-    pub fn boxed(mut self, side: f32, radius: f32) -> Self {
-        self.el = self.el.size(px(side)).rounded(px(radius));
-        self.radius = radius;
+    /// It is `side` points square, with the corners of a control (`design::R_CONTROL`, the ladder's rung from 28 points), in place of the icon button's 24
+    /// and 6: the frame's buttons are the bar's one height (`bar_button`, `design::rhythm::CONTROL`). The corner is named here and not handed in, so that
+    /// the lint of the corners reads it.
+    pub fn boxed(mut self, side: f32) -> Self {
+        self.el = self.el.size(px(side)).rounded(px(design::R_CONTROL));
+        self.radius = design::R_CONTROL;
         self
     }
 
@@ -804,10 +805,11 @@ impl Chip {
         self
     }
 
-    /// It is `height` points tall, with the corners of `radius`, in place of the 24 and 6 of a chip: a chip of the bar stands at the bar's one height.
-    pub fn boxed(mut self, height: f32, radius: f32) -> Self {
-        self.el = self.el.h(px(height)).rounded(px(radius));
-        self.radius = radius;
+    /// It is `height` points tall, with the corners of a control (`design::R_CONTROL`), in place of the 24 and 6 of a chip: a chip of the bar stands at the
+    /// bar's one height. The corner is named here and not handed in, so that the lint of the corners reads it.
+    pub fn boxed(mut self, height: f32) -> Self {
+        self.el = self.el.h(px(height)).rounded(px(design::R_CONTROL));
+        self.radius = design::R_CONTROL;
         self
     }
 }
