@@ -20,8 +20,8 @@ pub(super) fn eased_dock_box(side: files_panel::Side, rect: Rect, done: f32) -> 
 
 /// What the panels beside the panes call the place that the pane in front is in, and which of two words they speak of it with. A place is
 /// a project where a repository is, and then it has the project's name; anywhere else it is the folder that the pane's files are shown
-/// for. So one folder has one name and one word in the head of the sessions, in the section under the tabs, in the line of the funnel's
-/// menu and in the words of its empty line, and in the files: not "No project" in one, "beta" in another, and "This project" in a third.
+/// for. So one folder has one name and one word in the head of the sessions, in the line of the funnel's menu and in the words of its
+/// empty line, and in the files: not "No project" in one, "beta" in another, and "This project" in a third.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Place {
     pub(super) name: String,
@@ -77,8 +77,8 @@ impl Workspace {
 
     /// What the head of the sessions calls the project: the project of the pane in front (not the folder its files are at, which can
     /// be a folder inside it), the folder where there is no repository (the name that the files give it), the computer where that is
-    /// not known (`project_name`), and `nothing` where there is no folder to show. The panel at the left and the section under the tabs
-    /// both say it, so it is made here once.
+    /// not known (`project_name`), and `nothing` where there is no folder to show. The panel at the left and the window's description of
+    /// it both say it, so it is made here once.
     pub(super) fn sessions_project_name(&self, nothing: &str) -> String {
         match (&self.machine, self.files.tree.as_ref()) {
             (None, Some(_)) => self.place().map_or_else(|| projects::NO_PROJECT.to_string(), |place| place.name),
