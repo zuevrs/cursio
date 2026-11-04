@@ -255,6 +255,10 @@ pub(super) struct RealFar {
     pub valve: Arc<AtomicBool>,
     pub connect: Connector,
     pub connects: Arc<AtomicUsize>,
+    /// How many bytes the line has carried to the window, over every connection: counted where the filter hands them to the window's end, so a byte
+    /// that is held back (`valve`) or that a hostile filter cuts is not in it. A test that asks how much of what a server said got through reads
+    /// this, and not the clock of a line that a loaded machine slows (b722).
+    pub carried: Arc<AtomicUsize>,
     ends: Arc<Mutex<Vec<UnixStream>>>,
 }
 
@@ -264,9 +268,10 @@ impl RealFar {
         let next: Arc<Mutex<Option<Filter>>> = Arc::default();
         let valve = Arc::new(AtomicBool::new(false));
         let connects = Arc::new(AtomicUsize::new(0));
+        let carried = Arc::new(AtomicUsize::new(0));
         let ends: Arc<Mutex<Vec<UnixStream>>> = Arc::default();
         let connect: Connector = {
-            let (server, next, valve, connects, ends) = (server.clone(), next.clone(), valve.clone(), connects.clone(), ends.clone());
+            let (server, next, valve, connects, ends, carried) = (server.clone(), next.clone(), valve.clone(), connects.clone(), ends.clone(), carried.clone());
             Arc::new(move || {
                 let (window, line_window) = UnixStream::pair()?;
                 let (line_server, serving) = UnixStream::pair()?;
@@ -280,8 +285,8 @@ impl RealFar {
                 std::thread::Builder::new().name("a real server serves".into()).spawn(move || served.serve(serving))?;
                 let (down_from, down_to) = (line_server.try_clone()?, line_window.try_clone()?);
                 let filter = lock(&next).take().unwrap_or_else(|| filter.clone());
-                let valve = valve.clone();
-                std::thread::Builder::new().name("the line, down".into()).spawn(move || pass_down(down_from, down_to, filter, valve))?;
+                let (valve, carried) = (valve.clone(), carried.clone());
+                std::thread::Builder::new().name("the line, down".into()).spawn(move || pass_down(down_from, down_to, filter, valve, carried))?;
                 std::thread::Builder::new().name("the line, up".into()).spawn(move || {
                     let (mut from, mut to) = (line_window, line_server);
                     let _ = std::io::copy(&mut from, &mut to);
@@ -290,7 +295,7 @@ impl RealFar {
                 Ok(window)
             })
         };
-        RealFar { server, next, valve, connect, connects, ends }
+        RealFar { server, next, valve, connect, connects, carried, ends }
     }
 
     /// The next connection alone is filtered like this; the ones after it as they were.
@@ -339,7 +344,7 @@ impl Drop for RealFar {
 
 /// What the line does to what the server says, until either end is gone. What the server says is read as it comes and written when the
 /// filter lets it: a moment of looking in between, so that a valve that is let go is noticed whether or not the server says more.
-fn pass_down(mut from: UnixStream, mut to: UnixStream, filter: Filter, valve: Arc<AtomicBool>) {
+fn pass_down(mut from: UnixStream, mut to: UnixStream, filter: Filter, valve: Arc<AtomicBool>, carried: Arc<AtomicUsize>) {
     let mut buffer = [0_u8; 4096];
     let mut passed = 0_usize;
     let mut queue: Vec<u8> = Vec::new();
@@ -359,16 +364,24 @@ fn pass_down(mut from: UnixStream, mut to: UnixStream, filter: Filter, valve: Ar
         if queue.is_empty() || valve.load(Ordering::SeqCst) {
             continue;
         }
+        // What the window's end took is counted (`RealFar::carried`) once it has taken it.
+        let mut hand = |bytes: &[u8]| {
+            let result = to.write_all(bytes);
+            if result.is_ok() {
+                carried.fetch_add(bytes.len(), Ordering::SeqCst);
+            }
+            result
+        };
         let written = match &filter {
-            Filter::Straight => to.write_all(&std::mem::take(&mut queue)),
+            Filter::Straight => hand(&std::mem::take(&mut queue)),
             Filter::OneByte => std::mem::take(&mut queue).iter().try_for_each(|byte| {
                 std::thread::sleep(Duration::from_micros(40));
-                to.write_all(&[*byte])
+                hand(&[*byte])
             }),
             Filter::Glued => {
                 if idle || queue.len() > 64 * 1024 || since.is_some_and(|at| at.elapsed() >= Duration::from_millis(20)) {
                     since = None;
-                    to.write_all(&std::mem::take(&mut queue))
+                    hand(&std::mem::take(&mut queue))
                 } else {
                     Ok(())
                 }
@@ -378,7 +391,7 @@ fn pass_down(mut from: UnixStream, mut to: UnixStream, filter: Filter, valve: Ar
                 let room = most.saturating_sub(passed);
                 let now = &piece[..piece.len().min(room)];
                 passed += now.len();
-                let result = to.write_all(now);
+                let result = hand(now);
                 if passed >= *most {
                     let _ = to.shutdown(std::net::Shutdown::Both);
                     let _ = from.shutdown(std::net::Shutdown::Both);
@@ -391,7 +404,7 @@ fn pass_down(mut from: UnixStream, mut to: UnixStream, filter: Filter, valve: Ar
                 let mut result = Ok(());
                 while !queue.is_empty() && !valve.load(Ordering::SeqCst) {
                     let piece: Vec<u8> = queue.drain(..queue.len().min(slice)).collect();
-                    result = to.write_all(&piece);
+                    result = hand(&piece);
                     if result.is_err() {
                         break;
                     }
