@@ -1853,9 +1853,14 @@ fn format_reset_wait(secs: i64) -> String {
 
 /// Formats the single quiet line shown when a turn was stopped by the person (`How::Stopped`):
 /// always `"Stopped"` (never silence, even when `words` is empty or `"cancelled"`), or
-/// `"Stopped · <reason>"` when the agent gave a specific stop reason.
+/// `"Stopped · <reason>"` when the agent gave a specific stop reason. The words of a Stop that left a command running
+/// (`chat::STOPPED_MAY_RUN`, `Stopped, may still be running`) are kept whole: the agent's card said them, and a person must not read `Stopped` of
+/// a command that goes on.
 pub fn stopped_line_words(raw_words: &str) -> String {
     let trimmed = raw_words.trim();
+    if trimmed == crate::chat::STOPPED_MAY_RUN {
+        return trimmed.to_string();
+    }
     if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("cancelled") || trimmed.eq_ignore_ascii_case("stopped") {
         return "Stopped".to_string();
     }
@@ -2453,6 +2458,9 @@ mod tests {
         assert_eq!(stopped_line_words("cancelled"), "Stopped");
         assert_eq!(stopped_line_words("stopped"), "Stopped");
         assert_eq!(stopped_line_words("stopped: out of output tokens"), "Stopped \u{b7} out of output tokens");
+        // The words of a Stop that left a command running are kept whole (`fix192` t4): they are the one thing here that is not `Stopped` alone.
+        assert_eq!(stopped_line_words(crate::chat::STOPPED_MAY_RUN), "Stopped, may still be running");
+        assert_eq!(stopped_line_words("  Stopped, may still be running \n"), "Stopped, may still be running");
     }
 
     #[test]

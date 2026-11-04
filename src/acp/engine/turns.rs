@@ -124,6 +124,7 @@ impl Engine {
         self.instructions_look(out);
         self.window(out, chat::Event::Started);
         self.cancelling = None;
+        self.stop_left_command = false;
         self.cancel_said = false;
         self.hurry = Hurry::default();
         self.thought_of = false;
@@ -294,6 +295,13 @@ impl Engine {
                 AgentState::Done,
                 "Stopped to send your message".to_string(),
             ),
+            // A Stop that met a command which the agent's Stop does not end: the turn is stopped, and the command may still be running (`fix192` t4).
+            (_, "cancelled") if self.stop_left_command => (
+                self.look.yellow("\u{25a0}"),
+                chat::STOPPED_MAY_RUN.to_string(),
+                AgentState::Done,
+                "Cancelled".to_string(),
+            ),
             (_, "cancelled") => (
                 self.look.yellow("\u{25a0}"),
                 "cancelled".to_string(),
@@ -349,6 +357,7 @@ impl Engine {
         self.tell(Told { state: Some(state), message: Some(said), ..Told::default() }, out);
         self.doing = None;
         self.cancelling = None;
+        self.stop_left_command = false;
         self.hurry = Hurry::default();
         self.agent_turn_id = None;
         if self.opts.once {
@@ -451,6 +460,8 @@ impl Engine {
             let turn = crate::vendors::StoppedTurn { command_ran: self.transcript.command_runs(), command_results: self.transcript.command_results() };
             vendor.acp_quirks.stop_leaves_commands_note(&turn)
         });
+        // Asked before the calls are ended, as the note is: a card whose agent leaves a running command running has the line that ends this turn say so.
+        self.stop_left_command = self.transcript.command_runs() && self.vendor().is_some_and(|vendor| vendor.acp_quirks.stop_leaves_commands());
         for draw in self.transcript.cancel_all() {
             self.window_draws(&draw, true, out);
         }

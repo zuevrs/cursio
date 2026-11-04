@@ -432,6 +432,10 @@ impl VendorAcpQuirks for CodexQuirks {
     fn wants_plan_document(&self) -> bool {
         true
     }
+
+    fn stop_leaves_commands(&self) -> bool {
+        true
+    }
 }
 
 impl VendorHooks for CodexHooks {

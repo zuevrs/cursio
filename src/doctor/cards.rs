@@ -30,7 +30,7 @@ const QUIRKS: [(VendorId, &[&str]); 9] = [
         VendorId::Claude,
         &["steer_into_turn_request", "one_off_session_meta", "stop_leaves_commands_note", "native_program", "says_subagents", "allowance_of", "failure_cause", "wants_plan_document"],
     ),
-    (VendorId::Codex, &["steer_turn_request", "stop_leaves_commands_note", "native_program", "waits_for_person", "failure_cause", "wants_plan_document"]),
+    (VendorId::Codex, &["steer_turn_request", "stop_leaves_commands_note", "native_program", "waits_for_person", "failure_cause", "wants_plan_document", "stop_leaves_commands"]),
     (
         VendorId::Omp,
         &[
@@ -59,7 +59,7 @@ const QUIRKS: [(VendorId, &[&str]); 9] = [
     (VendorId::OpenCode, &["extract_task_subagent", "silent_start_note", "own_log"]),
     (VendorId::Gemini, &[]),
     (VendorId::Grok, &[]),
-    (VendorId::Dsh, &["local_history"]),
+    (VendorId::Dsh, &["local_history", "stop_leaves_commands"]),
 ];
 
 /// The quirks that this agent's card turns on, by the name of the method.

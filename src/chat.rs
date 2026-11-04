@@ -666,6 +666,11 @@ pub enum QuietKey {
 /// says so, whichever window or key asked.
 pub const CANCELLING: &str = "cancelling\u{2026}";
 
+/// The words of the line that ends a turn which a Stop cut short while a shell command ran, for an agent whose Stop leaves the command running
+/// (`VendorAcpQuirks::stop_leaves_commands`, `fix192` t4, b816). The engine says them as the turn's `Done` words and the window shows them whole
+/// (`chat_states::stopped_line_words`), where any other stop shows `Stopped`.
+pub const STOPPED_MAY_RUN: &str = "Stopped, may still be running";
+
 /// The words of one quiet state: the footer shows `word`, its tooltip is `reason` and the card that a press opens has `reason`, then
 /// `what_to_do`, then `details` under a line of their own. Plain words, no code: a person reads them.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
