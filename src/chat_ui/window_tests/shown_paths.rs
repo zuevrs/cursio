@@ -72,6 +72,36 @@ fn a_path_under_the_threads_folder_is_said_from_the_folder_in_either_text_that_n
         assert!((read.0 - read.1).abs() < 0.5, "a read under the real text of the folder reads `src/lib.rs` as well: {read:?}");
         let alike = width(&boxes, 4);
         assert!(alike > reference + 20.0, "a folder that only shares the letters of the Thread's is not under it: its path stays whole ({alike} against {reference})");
+        // The folder is said again as `/` (a Thread that was started where the server is): nothing is under it, so every path is whole, and the rows
+        // that were `src/lib.rs` a moment ago are as long as the agent said them.
+        tell(window, cx, &terminal, &view, vec![hello("/")]);
+        let boxes = at_rest(window, cx);
+        let (first, relative) = (width(&boxes, 1), width(&boxes, 3));
+        assert!(first > relative + 20.0, "a Thread in `/` has the whole path, as no folder is cut from it: {first} against {relative}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_folder_with_no_link_in_it_is_cut_by_its_own_words_and_by_the_home_the_engine_writes_as_a_tilde(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    // `chat_window` says the Thread's folder is `/w`.
+    let mut said = vec![message("go")];
+    said.extend(call(1, "edit", "Edit", "/w/src/lib.rs"));
+    said.extend(call(2, "edit", "Edit", "src/lib.rs"));
+    said.extend(call(3, "edit", "Edit", "/wx/src/lib.rs"));
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = at_rest(window, cx);
+        assert!((width(&boxes, 1) - width(&boxes, 2)).abs() < 0.5, "a path under `/w` reads `src/lib.rs`");
+        assert!(width(&boxes, 3) > width(&boxes, 2) + 10.0, "`/wx` is not under `/w`: {:?}", (width(&boxes, 3), width(&boxes, 2)));
+        // omp says the home folder as `~` and writes the paths under it so.
+        let mut again = vec![hello("~/proj")];
+        again.extend(call(4, "read", "Read", "~/proj/src/lib.rs"));
+        again.extend(call(5, "read", "Read", "src/lib.rs"));
+        tell(window, cx, &terminal, &view, again);
+        let boxes = at_rest(window, cx);
+        assert!((width(&boxes, 4) - width(&boxes, 5)).abs() < 0.5, "a path under `~/proj` reads `src/lib.rs` where the Thread's folder is `~/proj`");
     })
     .unwrap();
 }
