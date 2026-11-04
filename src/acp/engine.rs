@@ -34,6 +34,7 @@ pub(super) use self::keep::{END_WITHIN, gate};
 pub(super) use self::instructions::{Watch, instruction_words};
 #[cfg(test)]
 pub(super) use self::own_log::{failure_in_line, failure_in_text, failure_since, folders_of};
+pub(crate) use self::own_log::{folders_here, lines_seen};
 
 use super::*;
 

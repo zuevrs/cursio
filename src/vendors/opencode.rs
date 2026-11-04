@@ -1,7 +1,7 @@
 //! Vendor specification for OpenCode.
 
 use super::{McpConfigShape, TerminalStop, VendorAcpQuirks, VendorAskedStore, VendorHooks, VendorId, VendorSpec};
-use super::own_log::OwnLog;
+use super::own_log::{OwnLog, Shape};
 use super::settings_sheet::{FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file, word};
 use super::SettingsSheet;
 use crate::acp::plan;
@@ -224,19 +224,29 @@ impl VendorAcpQuirks for OpenCodeQuirks {
     }
 }
 
-/// OpenCode's log, as the 1.2 files on a Mac show it (one `<timestamp>.log` for each run, in the data folder `XDG_DATA_HOME` moves): a line is
-/// `LEVEL 2026-11-03T14:17:05 +12ms key=value ... words`, and the failure of a request to the provider is an `ERROR` line that says
-/// `stream error`, names the session as `session.id=ses_x` (older files `sessionID=`) and ends in `error.error=AI_APICallError: <the provider's
-/// words>`. The facts are read by `acp::engine::own_log`; what the reading may and may not do is said there.
+/// OpenCode's log, in the two shapes that its versions write (one `<timestamp>.log` for each run in 1.2, one rolling `opencode.log` in
+/// 1.19, in the data folder `XDG_DATA_HOME` moves). The failure of a request to the provider is an `ERROR` line that says `stream error`,
+/// names the session (`session.id=ses_x`; older files `sessionID=`) and has the provider's words in `error.error`:
+///  - 1.19.0, copied from the file `opencode.log` of the owner's Mac on 2026-11-04 (`fix192`, b813; the lines are in
+///    `src/acp/tests/own_log.rs`): `timestamp=2026-11-04T05:13:43.396Z level=ERROR run=031ae05a message="stream error" providerID=opencode
+///    modelID=big-pickle session.id=ses_x small=false agent=build mode=primary error.error="AI_APICallError: <the provider's words>"`. The
+///    agent asks the small model for a title in the same turn and logs ITS failure the same way, with `small=true agent=title` and the AI
+///    SDK's `AI_RetryError: Failed after 3 attempts.` in front of the same words: it is no failure of the person's request (`not_this`).
+///  - 1.2.20, the HEAD of a line copied from the files of the mini (`INFO  2026-09-17T17:49:20 +240ms service=default ...`; none of those
+///    files has an `ERROR` line): the rest, `ERROR 2026-11-03T14:17:05 +12ms service=llm session.id=ses_x stream error error.error=
+///    AI_APICallError: <the words>`, is FROM MEMORY and was never seen in a real file.
+/// The facts are read by `acp::engine::own_log`; what the reading may and may not do is said there.
 static OWN_LOG: OwnLog = OwnLog {
     folder: ".local/share/opencode/log",
     moved_by: Some(("XDG_DATA_HOME", "opencode/log")),
     ends: ".log",
+    shapes: &[Shape::Keyed { level: "level", time: "timestamp" }, Shape::Bare { time_word: 1 }],
+    read_from: "OpenCode 1.19.0 and 1.2.20",
     level: "ERROR",
     says: &["stream error"],
+    not_this: &["small=true"],
     session_keys: &["session.id", "sessionID", "sessionId"],
     words_keys: &["error.error=", "error.message=", "error="],
-    time_word: 1,
 };
 
 /// OpenCode `task` tool calls carry a single subagent in `rawInput` (`subagent_type`, `description`, `prompt`)

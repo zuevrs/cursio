@@ -11,6 +11,7 @@
 
 use crate::sessions::{Product, tail};
 use crate::vendors::effort_look::{Handle, Show};
+use crate::vendors::own_log::OwnLog;
 use crate::vendors::power::Level;
 use crate::vendors::side::Held;
 use crate::vendors::wake::Wake;
@@ -271,6 +272,43 @@ pub fn preview_counts(product: Product, rows: &[crate::chat::PreviewRow]) -> Val
     })
 }
 
+/// What the end of an agent's own log looks like to Cursio, for an agent whose card reads one (`OwnLog`, so far OpenCode's): counts as data and one
+/// plain line, never a word of the log. The engine ends a Thread's turn from a failure line of that log, and an agent that is updated may write
+/// the log another way: nothing then says the card has rotted, a refused provider only looks like a turn that does not end (OpenCode 1.19.0 wrote
+/// its lines in a new shape and no Thread ended for it, `fix192`, b813). A newest log that has lines and none of a shape the card knows is how
+/// that is seen from outside, so the line says it first. `folders` is where the log is looked for (`folders_here`, a test gives its own).
+pub fn own_log_state(facts: &OwnLog, key: &str, folders: &[PathBuf]) -> (Value, String) {
+    let Some(seen) = crate::acp::lines_seen(facts, folders) else {
+        let said = format!("{key}: no log of its own was found, so a failure of its provider cannot be read from it");
+        return (json!({"file": false, "lines": 0, "known": 0}), said);
+    };
+    let counts = json!({"file": true, "lines": seen.total, "known": seen.known});
+    let said = if seen.total == 0 {
+        format!("{key}: its newest log has no lines yet")
+    } else if seen.known == 0 {
+        format!(
+            "{key}: its newest log has {} lines and none is of a shape the card knows ({}). It may write its log another way now, so a failure of its provider is not told",
+            seen.total, facts.read_from
+        )
+    } else {
+        format!("{key}: its newest log is read, {} of its {} lines are of a shape the card knows", seen.known, seen.total)
+    };
+    (counts, said)
+}
+
+/// The counts of `preview_counts` and, for an agent whose card reads a log of its own, the key `own_log` with the state of that log and the plain
+/// line that tells it; no line for any other agent. `folders` says where the card's log is (`folders_here` for the person's own computer).
+pub(super) fn session_counts(product: Product, rows: &[crate::chat::PreviewRow], folders: impl Fn(&OwnLog) -> Vec<PathBuf>) -> (Value, Option<String>) {
+    let mut counts = preview_counts(product, rows);
+    let spec = product.spec();
+    let Some(facts) = spec.acp_quirks.own_log() else {
+        return (counts, None);
+    };
+    let (state, said) = own_log_state(facts, spec.key, &folders(facts));
+    counts["own_log"] = state;
+    (counts, Some(said))
+}
+
 const SESSION_USAGE: &str = "usage: cursio doctor --session AGENT ID [--cwd DIR] [--json]\n       cursio doctor --session AGENT --file FILE [--json]\n";
 
 fn refuse(words: &str) -> i32 {
@@ -280,7 +318,8 @@ fn refuse(words: &str) -> i32 {
 
 /// `cursio doctor --session AGENT ID [--cwd DIR]` reads the session `ID` the way the window does when a Thread goes back to it (the place of
 /// the agent's files, then the last exchanges of the file), and `--file FILE` reads one file. Either prints how many rows there are and who
-/// said them, never the words, so that a replay that the agent itself tells can be counted against what Cursio reads from the same file.
+/// said them, never the words, so that a replay that the agent itself tells can be counted against what Cursio reads from the same file. An
+/// agent whose card reads a log of its own gets a second line and a key `own_log` (`own_log_state`): how many lines of its newest log the card knows.
 pub fn session(args: &[String]) -> i32 {
     let (mut json, mut cwd, mut file) = (false, None::<PathBuf>, None::<PathBuf>);
     let mut words: Vec<&String> = Vec::new();
@@ -311,7 +350,7 @@ pub fn session(args: &[String]) -> i32 {
         }
         _ => return refuse("give the id of a session, or --file with the file of one, and not both"),
     };
-    let counts = preview_counts(product, &rows);
+    let (counts, log) = session_counts(product, &rows, crate::acp::folders_here);
     if json {
         println!("{counts}");
     } else if counts["reader"] == false {
@@ -327,6 +366,9 @@ pub fn session(args: &[String]) -> i32 {
             counts["runs"]["agent"],
             tail::EXCHANGES
         );
+    }
+    if let (false, Some(said)) = (json, &log) {
+        println!("{said}");
     }
     0
 }
