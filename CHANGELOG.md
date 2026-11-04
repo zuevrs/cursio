@@ -123,6 +123,9 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 ### The first run and the update
 
 - The welcome page lists a folder that two agents spell as `/tmp` and `/private/tmp` once, and the app and the install page say why Cursio uses the local network: it wakes a Computer and connects to one.
+- `Check for Updates…` in the Cursio menu and in the palette, and the `Check now` button of the row `Look for updates` in Settings, About, ask GitHub at once and answer in one sentence that stays on the row and in one line of notice (`Cursio is up to date (VERSION)`, `VERSION is out`, `Could not reach GitHub: why`, `Updates are off`). A press is never silent, asks at most once a minute, and while an agent of the window is at work says so and does not ask.
+- When a newer Cursio is out, it is downloaded in the background (`Download updates` in Settings, About, on unless you turn it off, and only while `Look for updates` is on, never while an agent of the window is at work). The dmg of the release and its checksum come from GitHub through `curl`, the file is checked against the checksum before it has its name, and it is kept in Cursio's own data folder, one version at a time. The row of the newer version says `Downloading`, `Downloaded and checked` (with `Show in Finder`) or, in one sentence, why it failed, and the list of updates and the card say the same in one word. Cursio never opens, installs or replaces itself with it.
+- `update_channel` (`stable` or `preview`, a row of Settings, About): `preview` reads the list of the releases and also takes a version that is marked as a pre-release. No preview release exists today. Where `check_updates` is off, nothing is asked on either channel.
 
 ### The command line
 
