@@ -129,7 +129,7 @@ fn the_group_is_the_last_thing_in_the_list_and_the_section_that_was_under_the_ta
     let (_guard, handle, _view) = column(cx, 240.0, true, sessions_of("last", 3));
     settle(cx, handle);
     let at = spots(cx, handle, "side-");
-    let last_tab = (0..3).map(|n| at[&format!("side-tab-{n}")]).last().unwrap();
+    let last_tab = (0..3).map(|n| at[&format!("side-tab-{n}")]).next_back().unwrap();
     assert!(at["side-earlier-head"][1] >= last_tab[1] + last_tab[3] - 0.5, "the word is under the last tab: {last_tab:?} {:?}", at["side-earlier-head"]);
     for gone in ["side-sessions-head", "side-sessions-fold", "side-sessions-split", "session-filter"] {
         assert!(!at.contains_key(gone), "{gone} is not in the column any more: {:?}", at.keys().collect::<Vec<_>>());
