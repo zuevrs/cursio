@@ -962,6 +962,11 @@ fn run(mut options: Options) -> i32 {
         options.command = resolved_cmd;
         options.omp_rpc = true;
     }
+    if options.omp_rpc {
+        // omp's mode with the questions of its tools on the pipe (`--mode rpc-ui`) where THIS omp lists it in its own `--help` (the card says that the mode
+        // exists, `VendorSpec::rpc_ui`); an omp that does not is started as it was. Made here, before the engine and the wake read the line (fix187).
+        options.command = super::omp_mode::started_with(&options.command);
+    }
     let mut omp_rpc = options.omp_rpc;
     // In a pane that was started to run a chat, which has a key of its own and shows the conversation in its own way
     // (see `chat::Token`). A pane that has none, as one where a person typed this by hand, is no chat: its screen is the

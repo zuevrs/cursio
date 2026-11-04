@@ -126,6 +126,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     hook_words: super::hook_words::HookWords { runs_hook_command: true, session_start: &["TenthStart"], wants_object: true, ..super::hook_words::HookWords::NONE },
     launch_folder: super::launch_folder::LaunchFolder::STAYS,
     own_places: &[],
+    rpc_ui: super::rpc_ui::NO_RPC_UI,
 };
 
 impl VendorHooks for TenthHooks {

@@ -122,6 +122,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     hook_words: super::hook_words::HookWords { runs_hook_command: true, session_start: &["sessionStart", "SessionStart"], ..super::hook_words::HookWords::NONE },
     launch_folder: super::launch_folder::LaunchFolder::STAYS,
     own_places: &[],
+    rpc_ui: super::rpc_ui::NO_RPC_UI,
 };
 
 /// What the words of a Cursor Agent start line mean for its power (`power`). It is at least `Safe`: its Plan and Ask modes are read only

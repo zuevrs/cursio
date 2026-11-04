@@ -26,6 +26,7 @@ pub mod hook_words;
 pub mod own_log;
 pub mod launch_folder;
 pub mod own_files;
+pub mod rpc_ui;
 #[cfg(test)]
 mod effort_look_tests;
 #[cfg(test)]
@@ -69,7 +70,6 @@ mod own_files_tests;
 pub(crate) mod tenth;
 #[cfg(test)]
 mod one_card_tests;
-
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -321,6 +321,9 @@ pub struct VendorSpec {
     /// note, a session): OpenCode's DATA folder holds its sessions and its sign-in and is not the folder of its settings. Empty where the agent
     /// keeps all it has in its home folder.
     pub own_places: &'static [&'static str],
+    /// The second mode of the agent's own protocol that carries the questions of its tools over the same pipe (`rpc_ui::RpcUi`; fix187: omp's `--mode rpc-ui`).
+    /// The card says what the mode is; whether the installed program lists it is read from its own `--help` (`acp::omp_mode`). None where there is no such mode.
+    pub rpc_ui: Option<rpc_ui::RpcUi>,
 }
 
 /// How an agent takes the tool servers of a session.

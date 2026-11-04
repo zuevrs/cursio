@@ -322,6 +322,12 @@ pub fn version_of_binary_within(program: &Path, args: &[&str], within: Duration)
 }
 
 fn output_of_binary_within(program: &Path, args: &[&str], within: Duration) -> Option<(bool, String, String)> {
+    output_of_binary_within_up_to(program, args, within, 4096)
+}
+
+/// `output_of_binary_within` with the most that is read of each of the two outputs given: a program whose help is long (omp's is some 17 KB, and the
+/// first 4 KB of it do not reach its `--mode` line) is read to the end of what it prints, up to `most` bytes (fix187, `acp::omp_mode`).
+pub fn output_of_binary_within_up_to(program: &Path, args: &[&str], within: Duration, most: u64) -> Option<(bool, String, String)> {
     let deadline = Instant::now() + within;
     let mut command = Command::new(program);
     command
@@ -344,13 +350,13 @@ fn output_of_binary_within(program: &Path, args: &[&str], within: Duration) -> O
     let (out_tx, out_rx) = mpsc::channel::<String>();
     std::thread::spawn(move || {
         let mut text = String::new();
-        let _ = stdout.take(4096).read_to_string(&mut text);
+        let _ = stdout.take(most).read_to_string(&mut text);
         let _ = out_tx.send(text);
     });
     let (err_tx, err_rx) = mpsc::channel::<String>();
     std::thread::spawn(move || {
         let mut text = String::new();
-        let _ = stderr.take(4096).read_to_string(&mut text);
+        let _ = stderr.take(most).read_to_string(&mut text);
         let _ = err_tx.send(text);
     });
     let exited = loop {

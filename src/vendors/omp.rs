@@ -129,6 +129,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // probe of b714: HOME with `--cwd=<home>` files under the slot `-` with the home in the header). `acp/cli.rs::command_to_start` puts the flag in.
     launch_folder: super::launch_folder::LaunchFolder { leaves_home: true, flag: Some("--cwd") },
     own_places: &[],
+    rpc_ui: Some(super::rpc_ui::RpcUi { flag: "--mode", plain: "rpc", word: "rpc-ui", source: "omp --help: --mode=<value> Output mode: text (default), json, rpc, or rpc-ui" }),
 };
 
 /// What the words of an omp start line mean for its power (`power`). It is at least `Safe`: `--approval-mode always-ask` is one of the three
