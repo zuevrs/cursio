@@ -760,3 +760,5 @@ mod own_log_real;
 mod context_reads;
 mod change_held;
 mod stop_may_run;
+mod silent_start_note;
+mod empty_turn;
