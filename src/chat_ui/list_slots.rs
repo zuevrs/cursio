@@ -301,6 +301,26 @@ impl Over {
     }
 }
 
+/// The seconds that a turn's footer is read as. The engine measures a turn on the wall clock, so in a picture of a scripted run the number was how long the
+/// run's own steps took on that machine: `Worked for 5s` on one draw and `9s` on a draw that waited four seconds more (b730). A golden run reads one told
+/// time, as its tools do (`Took::how_long`: every tool took as long as `Dur::SLOW`) and its wall clock does (`sessions::wall_now`: it stands at 16:00).
+pub(super) fn footer_secs(told: u64) -> u64 {
+    #[cfg(feature = "offscreen")]
+    {
+        footer_secs_by(told, widgets::deterministic_clock())
+    }
+    #[cfg(not(feature = "offscreen"))]
+    {
+        told
+    }
+}
+
+/// `footer_secs` with the kind of run given, so that a test says what a golden run reads without being one.
+#[cfg(any(feature = "offscreen", test))]
+pub(super) fn footer_secs_by(told: u64, golden: bool) -> u64 {
+    if golden { told.max(1) } else { told }
+}
+
 /// What follows a place in the same turn, for each place of `items` (and the end of them), found from the end back in one pass (a look
 /// ahead from each run would read the rest of a long turn once for every run in it): whether the agent said something, which is what a
 /// turn is for, and whether the turn is over. The first `history` items were told again from a session's history: its turns are over with
@@ -316,13 +336,7 @@ fn what_follows(items: &[Item], history: usize) -> Vec<(bool, Over)> {
     for (at, item) in items.iter().enumerate().rev() {
         let ends_a_told_turn = history > 0 && at <= history && (at == history || matches!(item, Item::User { queued: false, .. }));
         after[at] = match item {
-            Item::Footer { secs, .. } => {
-                #[cfg(feature = "offscreen")]
-                let secs = if widgets::deterministic_clock() { (*secs).max(1) } else { *secs };
-                #[cfg(not(feature = "offscreen"))]
-                let secs = *secs;
-                (false, Over::After(secs))
-            }
+            Item::Footer { secs, .. } => (false, Over::After(footer_secs(*secs))),
             _ if ends_a_told_turn => (false, Over::Told),
             Item::Said(_) => (true, after[at + 1].1),
             Item::User { queued: false, .. } => (false, Over::No),
