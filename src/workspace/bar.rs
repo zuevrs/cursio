@@ -45,6 +45,13 @@ pub(super) fn close_at_rest(front: bool) -> bool {
     front
 }
 
+/// Whether the pin of a pinned tab is drawn while the pointer is not on its chip (`build133`, t2): never. A pinned tab is the compact chip, its mark and
+/// nothing else, and its pin (the way to unpin it, where the close of another tab stands) comes with the pointer, as the close of a tab that is not in front
+/// does. A pin drawn all the time stood between the tabs as a bare sign (his picture 01 of 2026-11-04).
+pub(super) fn pin_at_rest() -> bool {
+    false
+}
+
 /// Whether the strip has the layout button (`Workspace::layout_toggle`) in a window this wide: only where the list that it leads to could
 /// be drawn (`sidebar::WINDOW_LEAST`). A narrower window has the strip whatever `tabs` says, so the button would be pressed and nothing
 /// would change that the person could see. The list's first row is drawn only that wide already, so it asks nothing.
@@ -504,12 +511,14 @@ impl Workspace {
                     .when_some(cell.filter(|_| !renaming && !tab.pinned), |this, cell| {
                         this.w(px(cell)).min_w(px(cell)).max_w(px(cell)).flex_none()
                     })
+                    // The compact chip is SM before the tile, XS after it, the pin's place of 16 and XS after that (`tabs::PINNED_WIDTH`): the middle of the chip,
+                    // where a script or a hand presses it, is on the tile, and the pin's box (24 found, 16 drawn) begins where the tile ends.
                     .when(compact, |this| {
-                        this.w(px(tabs::PINNED_WIDTH)).min_w(px(tabs::PINNED_WIDTH)).max_w(px(tabs::PINNED_WIDTH)).flex_none().justify_center().px(px(0.0))
+                        this.w(px(tabs::PINNED_WIDTH)).min_w(px(tabs::PINNED_WIDTH)).max_w(px(tabs::PINNED_WIDTH)).flex_none().pl(px(controls::SM)).pr(px(controls::XS))
                     })
                     .flex()
                     .items_center()
-                    .gap(px(controls::SM))
+                    .gap(px(if compact { controls::XS } else { controls::SM }))
                     .rounded(px(design::R_CONTROL))
                     .cursor_pointer()
                     .when(active || selected, |this| this.picked_pill(&theme));
@@ -571,10 +580,18 @@ impl Workspace {
                         )
                     })
                     .when_some(stack, |this, stack| this.child(stack))
-                    // A pinned tab says so after its tile.
-                    .when(tab.pinned, |this| {
+                    // A pinned tab says so with its pin, after its tile where the close of another tab stands, while the pointer is on the chip: a press on it
+                    // unpins the tab (`pin_at_rest`).
+                    .when(compact, |this| {
+                        let id = tab.id;
+                        let on = if active || selected { Tone::Floating } else { Tone::Ground };
+                        let pin = controls::small_button(("tab-unpin", tab.id), assets::PIN, theme).on(on).lifted();
+                        let pin = if pin_at_rest() { pin } else { pin.shown_with(group.clone()) };
                         this.child(probe::named(
-                            div().flex_none().flex().items_center().child(glyph(assets::PIN, controls::ICON_SMALL, theme.text_faint)),
+                            pin.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                cx.stop_propagation();
+                                this.set_pinned(id, false, cx);
+                            })),
                             move || format!("tab-pin-{ix}"),
                         ))
                     })

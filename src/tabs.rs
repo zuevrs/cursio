@@ -573,8 +573,11 @@ pub fn scroll_to_show(row_top: f32, row_height: f32, viewport_top: f32, viewport
 
 // ---- pinned tabs ------------------------------------------------------------------------------------------
 
-/// How wide a pinned tab is in the strip: the disc of its agent and a pin, and no name (the name is in its tooltip).
-pub const PINNED_WIDTH: f32 = 44.0;
+/// How wide a pinned tab is in the strip: the tile of its agent and the place of its pin, and no name (the name is in its tooltip). 8 before the tile
+/// (20), 4 after it, the pin's face (16) and 4 after that (all of the ladder in `design.rs`): 52, so that the middle of the chip is on the tile and the
+/// pin's box, which is found in 24 points, begins where the tile ends and ends at the chip's edge. The pin itself is drawn under the pointer only
+/// (`bar::pin_at_rest`), so at rest the chip is the tile (`build133`, t2; it was 44, with the pin always drawn and a fan that did not fit).
+pub const PINNED_WIDTH: f32 = 52.0;
 
 /// How many tabs at the start of the row are pinned. The pinned tabs stand first, so they are counted up to the
 /// first that is not.
