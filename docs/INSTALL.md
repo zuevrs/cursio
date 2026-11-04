@@ -28,7 +28,7 @@ This version is not signed with an Apple developer account yet. Apple has not lo
 2. Open **System Settings**, then **Privacy & Security**. Scroll down to **Security**. Cursio is named there: click **Open Anyway**. macOS asks for your password or Touch ID.
 3. Open Cursio again. If macOS asks once more, click **Open**.
 
-Open Anyway says that you trust this download, so do the check in step 1 first. Apple describes the same steps on its page "Safely open apps on your Mac".
+Open Anyway says that you trust this download, so do the check in section 1 first. Apple describes the same steps on its page "Safely open apps on your Mac".
 
 If you work in Terminal and you trust the file, this does the same as the three steps:
 
@@ -38,11 +38,25 @@ xattr -dr com.apple.quarantine /Applications/Cursio.app
 
 ## 4. The first screen
 
-The first time, Cursio shows **Welcome to Cursio**. It shows a mark for each coding agent it found on your Mac, and one switch: **Let Cursio watch and teach my agents**. The switch is on.
+The first time, Cursio shows **Welcome to Cursio**. It shows a mark for each of the nine coding agents it knows (Claude Code, Codex, Gemini CLI, Cursor Agent, OpenCode, omp, pi, Grok and dsh). A dot on each mark says whether that agent is ready (green), has to sign in first (amber) or is not installed on your Mac (grey). An agent that is installed and has not said it is signed out counts as ready. There is one switch: **Let Cursio watch and teach my agents**. The switch is on.
 
-When you click **Continue**, Cursio changes only the agents' own settings folders (for Claude Code that is `~/.claude`, for Codex `~/.codex`). It puts in hooks, which tell Cursio when an agent works, waits or asks you, and a short skill, which tells the agent how to use Cursio. **What exactly?** lists each file. Switch it off to leave your agents alone.
+When you click **Continue**, Cursio changes only the settings folders of the agents that are ready (for Claude Code that is `~/.claude`, for Codex `~/.codex`). An agent that is not installed, or that has to sign in first, gets nothing: Cursio never writes to it. Each ready agent gets what its own program can take:
+
+- Hooks, which tell Cursio when the agent works, waits or asks you. Every agent has them except omp, which tells Cursio by itself.
+- A short skill, which tells the agent how to use Cursio. Every agent has it except Gemini CLI, Grok and dsh, which Cursio watches and does not teach.
+- A short note at the start of each session, which tells an agent that runs in a Cursio pane where it is and what it can do. Claude Code, Codex and Cursor Agent get it. Continue turns the note on; in Settings, on the Agents page, More has a switch for each of its lines.
+
+**What exactly?** lists each file. Turn the switch off to leave your agents alone. Esc and the cross close the screen and set nothing up. Continue also starts putting the adapters of Claude Code, Codex and pi on your Mac, in the background (section 6).
+
+If the history of your agents on this Mac names folders that are still there, a second page, **Pick a folder to start in**, lists up to six of them, the newest first. Choose one and click **Start** to open it as a tab, or click **Skip**.
+
+If Cursio finds no agent, the first screen has **Show how to install**. It shows the line that installs each agent, and **Install in a terminal** beside a line types it into a new tab and leaves the Return to you. Cursio never installs an agent itself.
 
 You can set up an agent later, or take Cursio out of it again, in Settings, on the Agents page: open the agent's row and use **Take Cursio out of it**. The palette (⇧⌘P) has **Set up agents** to show the first screen again.
+
+### The cursio command
+
+The app is also a command line (`cursio ps`, `cursio git`, `cursio .` to open a folder). A shell that Cursio starts in a pane finds it: Cursio keeps a link named `cursio` in `~/.cursio/bin`, which stands first on the PATH of its panes. The first time Cursio runs from Applications (`/Applications` or `~/Applications`) it also puts a link named `cursio` where your own terminal finds it, in the first of `~/.local/bin`, `~/bin`, `/usr/local/bin` and `/opt/homebrew/bin` that your shell searches and that Cursio can write to without a password. It does this once, with no question, and never replaces a `cursio` that is not its own link. Settings, on the Terminal page, has a row **Command line** with **Install the cursio command**, **Repair** and **Remove**; after **Remove**, Cursio does not make the link again by itself. Section 8 says how to take it away.
 
 ## 5. What it asks for, and when
 
@@ -85,7 +99,7 @@ There is no updater: Cursio never downloads or installs a new version of itself.
 
 The same list tells you when a coding agent that is installed has a newer version out. **Update** on an agent's row types that agent's own update line (for example `claude update`) into a new Terminal tab and stops there: nothing runs until you press Return, and Cursio never runs an updater itself. An agent that has no update line that Cursio knows is told and has no button. Settings, Agents says the same under the row of an agent that has a newer version (`2.1.9 is out, you have 2.1.2`), with the same **Update**.
 
-While versions are not signed, each one is a new app to macOS. Open it with Open Anyway again (step 3), and macOS asks again for the things in section 5.
+While versions are not signed, each one is a new app to macOS. Open it with Open Anyway again (section 3), and macOS asks again for the things in section 5.
 
 ## 8. Remove
 
@@ -95,9 +109,13 @@ First, if you let Cursio set up your agents, take it out of them: Settings, Agen
 /Applications/Cursio.app/Contents/MacOS/cursio hooks uninstall
 ```
 
-What is left in an agent without Cursio does nothing. Then quit Cursio and drag it from Applications to the Trash.
+What is left in an agent without Cursio does nothing.
 
-Cursio keeps your settings and plugins in `~/.config/cursio`, and its state and logs in `~/Library/Application Support/Cursio`. Delete them too if you want it gone entirely.
+Second, if Cursio put the `cursio` command where your terminal finds it (section 4 says when), take that link away: Settings, on the Terminal page, the row **Command line**, **Remove**. It removes only a link that Cursio made.
+
+Then quit Cursio with **Quit and End All Panes** (⌥⌘Q) and drag it from Applications to the Trash. **Quit Cursio** (⌘Q) alone leaves the session server and the programs in your panes running; if that happened, run `/Applications/Cursio.app/Contents/MacOS/cursio --kill-server` before you drag the app to the Trash, and it ends them.
+
+Cursio keeps your settings and plugins in `~/.config/cursio`, and its state and logs in `~/Library/Application Support/Cursio` (the adapters of section 6 are in its folder `adapters`). The link that its own panes use for the `cursio` command is in `~/.cursio/bin`. Delete them too if you want it gone entirely.
 
 ## Licences
 
