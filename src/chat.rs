@@ -1170,14 +1170,31 @@ pub fn count_lines(details: &[Detail]) -> (usize, usize) {
 pub const TAIL_LINES: usize = 5;
 pub const TAIL_CHARS: usize = 2000;
 
+/// The address of the picture that a line of what a tool printed is, when that is all the line is: `![image](file:///...)`, which is how a picture that a tool
+/// sent comes into its card (`acp::transcript::picture_text` writes it, the path percent-encoded). Words round it, any other kind of address, a title, and an
+/// address that has a space or a bracket in it are not a picture: the card draws those lines as the words they are. This is the ONE rule of which line of a tool
+/// is a picture, for the card that draws it (`chat_ui::pictures::picture_line`) and for the tail that leaves it out (`tail_of`) (`fix197`, b825).
+pub fn picture_address(line: &str) -> Option<&str> {
+    let (alt, rest) = line.trim().strip_prefix("![")?.split_once("](")?;
+    let url = rest.strip_suffix(')')?;
+    let whole = !alt.contains(['[', ']']) && !url.contains(|c: char| c.is_whitespace() || c == '(' || c == ')');
+    let is_file = url.get(.."file:".len()).is_some_and(|head| head.eq_ignore_ascii_case("file:"));
+    (whole && is_file).then_some(url)
+}
+
 /// The last lines of what was printed, as `TAIL_LINES` and `TAIL_CHARS` bound them: the end is kept, and a line that does not fit is left out whole where
 /// others are kept (a line that stands alone is kept: the card cuts it). What is not a line of the print (a gap, a file's name, a code) is not among
-/// them. The engine tells these while a command is at work (`Event::Output` of a call that is not over) and the shut row of the command shows them.
+/// them, and neither is a line that is only a picture (`picture_address`): the card of the call draws it above, and in the tail it was the link as text, a
+/// line of the five and its letters taken from the words (`golden_ask_pictures_perm`). The engine tells these while a command is at work (`Event::Output` of a
+/// call that is not over) and the shut row of the command shows them.
 pub fn tail_of(printed: &[Detail]) -> Vec<Detail> {
     let mut kept: Vec<Detail> = Vec::new();
     let mut letters = 0;
     for detail in printed.iter().rev() {
         let Detail::Output(line) = detail else { continue };
+        if picture_address(line).is_some() {
+            continue;
+        }
         let width = line.chars().count();
         if kept.len() == TAIL_LINES || (!kept.is_empty() && letters + width > TAIL_CHARS) {
             break;

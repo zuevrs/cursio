@@ -496,12 +496,10 @@ const TOOL_SHAPE: (f32, f32) = (0.25, 8.0);
 
 /// The address of the picture that a line of a tool's card is, when that is all the line is: how a picture that a tool sent comes into
 /// its card (`![image](file:///...)`, written by `acp::transcript::picture_text`). Words round it, any other kind of address and a line
-/// that only looks like one are words, and stay lines of the card.
+/// that only looks like one are words, and stay lines of the card. The rule is `chat::picture_address`, which the tail of a running
+/// command asks too, so that a line that the card draws as a picture is not also told as text under it (fix197, b825).
 pub(super) fn picture_line(line: &str) -> Option<&str> {
-    let (alt, rest) = line.trim().strip_prefix("![")?.split_once("](")?;
-    let url = rest.strip_suffix(')')?;
-    let whole = !alt.contains(['[', ']']) && !url.contains(|c: char| c.is_whitespace() || c == '(' || c == ')');
-    (whole && is_scheme(url, "file:")).then_some(url)
+    crate::chat::picture_address(line)
 }
 
 /// The lines of a tool's card, as its pictures (their addresses) and its words, each in the order they came. Only a line of what the tool
