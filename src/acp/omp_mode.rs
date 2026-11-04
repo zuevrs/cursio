@@ -4,6 +4,16 @@
 //! line is: whether it names either mode, where, and what the line is with the other one. Every place that read the words `--mode rpc` to know that a
 //! line is omp's own protocol (the bridge's start, the fallback to `omp acp`, the going back to a session, the list of sessions, the flags carried
 //! over to omp's screen) asks it, so a line in `rpc-ui` is no longer taken for another agent's flag.
+//!
+//! It also says which of the two a Thread starts omp in (`started_with`): the card says that omp HAS the second mode (`VendorSpec::rpc_ui`), the
+//! program's own `--help` says whether THIS omp lists it, and an omp that does not is started as it always was.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, SystemTime};
+
+use crate::vendors::{VendorSpec, rpc_ui::RpcUi};
 
 /// The flag that names the mode in omp's start line.
 pub const FLAG: &str = "--mode";
@@ -100,4 +110,99 @@ pub fn with_words(command: &[String], found: Named, words: &[&str]) -> Vec<Strin
     out.extend(words.iter().map(|word| word.to_string()));
     out.extend_from_slice(&command[found.end()..]);
     out
+}
+
+// ---- which mode a Thread starts omp in (fix187 t2) ----
+
+/// How long `omp --help` may take. It prints a text and ends; this is for a program that hangs.
+const HELP_WITHIN: Duration = Duration::from_secs(3);
+/// The most of its output that is read: omp's help is some 17 KB.
+const HELP_AT_MOST: u64 = 128 * 1024;
+
+/// Whether the text of a program's `--help` lists the mode of `fact`: the line of the flag (and the indented lines that go on from it) has the
+/// mode's word among its words. A line of ANOTHER flag that names the mode in its own description (`--no-ui`: "With --mode rpc or rpc-ui: ...") is not
+/// that, and neither is a line of a section that is not a flag's (an example).
+pub fn help_lists(help: &str, fact: &RpcUi) -> bool {
+    let words_have_it = |text: &str| text.split(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_')).any(|word| word == fact.word);
+    let mut in_flag = false;
+    for line in help.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.is_empty() {
+            in_flag = false;
+        } else if trimmed.starts_with('-') {
+            // The flags that begin the line (`-p, --print`, `--mode=<value>`): the line is the flag's when one of them is the one.
+            in_flag = trimmed
+                .split_whitespace()
+                .take_while(|token| token.starts_with('-'))
+                .any(|token| token.trim_end_matches(',').split('=').next() == Some(fact.flag));
+        } else if line.starts_with(char::is_whitespace) {
+            // Words that go on from the line above keep what it was.
+        } else {
+            in_flag = false;
+        }
+        if in_flag && words_have_it(trimmed) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The facts that were read from a program's `--help`, by the program's file as it is now (its path, size and time of change): the answer is
+/// kept for that file, and a program that is replaced (an update) is asked again.
+type Seen = Mutex<HashMap<(PathBuf, u64, Option<SystemTime>), bool>>;
+
+static SEEN: LazyLock<Seen> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Whether the program at `path` lists the mode of `fact`, asking `help` for its text only when this file was not read before. A text that could not
+/// be read (the program does not run, or hangs) is no answer and is not kept: it says no, and the next start asks again.
+pub fn lists_once(seen: &Seen, path: &Path, fact: &RpcUi, help: impl FnOnce() -> Option<String>) -> bool {
+    let key = std::fs::metadata(path).ok().map(|meta| (path.to_path_buf(), meta.len(), meta.modified().ok()));
+    if let Some(key) = &key
+        && let Some(&known) = seen.lock().unwrap_or_else(|e| e.into_inner()).get(key)
+    {
+        return known;
+    }
+    let Some(text) = help() else { return false };
+    let lists = help_lists(&text, fact);
+    if let Some(key) = key {
+        seen.lock().unwrap_or_else(|e| e.into_inner()).insert(key, lists);
+    }
+    lists
+}
+
+/// What `<program> --help` says, from the program itself (no model, no network: the help of omp is printed before anything else starts).
+fn help_of(program: &Path) -> Option<String> {
+    let (_, said, errors) = crate::catalogue::output_of_binary_within_up_to(program, &["--help"], HELP_WITHIN, HELP_AT_MOST)?;
+    Some(format!("{said}\n{errors}"))
+}
+
+/// Whether the program that `program` names lists the mode of `fact` in its own help.
+fn program_lists(program: &str, fact: &RpcUi) -> bool {
+    let path = crate::agents::on_path(program);
+    lists_once(&SEEN, &path, fact, || help_of(&path))
+}
+
+/// The line that a Thread starts omp with, from the line that it was given (already `--mode rpc`, as `resolve_omp_rpc_command` makes it): in the
+/// mode with the questions of omp's tools where the program lists that mode in its own help, and as it was where it does not. The card says what the
+/// mode is (`VendorSpec::rpc_ui`); `lists` says whether this program has it.
+///
+/// Left as it is: a line of a program that is not the card's (a stand-in, a wrapper of the person's own) and a line that already names the other
+/// mode (the person chose it).
+pub fn choose(card: &VendorSpec, command: &[String], lists: &dyn Fn(&str, &RpcUi) -> bool) -> Vec<String> {
+    let Some(fact) = card.rpc_ui else { return command.to_vec() };
+    let Some(found) = named(command).filter(|found| found.mode.word() == fact.plain) else { return command.to_vec() };
+    let program = command.first().map(String::as_str).unwrap_or_default();
+    if crate::vendors::by_binary(program) != Some(card.id) || !lists(program, &fact) {
+        return command.to_vec();
+    }
+    with_words(command, found, &[fact.flag, fact.word])
+}
+
+/// The line that a Thread of omp's own protocol starts with: `choose` over the card of the program and the help of the program itself.
+pub fn started_with(command: &[String]) -> Vec<String> {
+    let program = command.first().map(String::as_str).unwrap_or_default();
+    match crate::vendors::by_binary(program) {
+        Some(id) => choose(id.spec(), command, &program_lists),
+        None => command.to_vec(),
+    }
 }
