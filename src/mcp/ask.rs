@@ -5,7 +5,8 @@
 //! Thread opens for such an agent (`mcp_http`), the one way in that leads back to the Thread. `cursio mcp` runs on its own, away from the
 //! Thread, and has no one to ask, so it never lists this tool. The question reaches the person as the card that the questions of other agents
 //! are, and the call waits for the person for as long as the turn runs. An agent may have a question tool of its own in one mode and none in
-//! another (Codex's `request_user_input` is its Plan mode's), so the words that a model reads for the tool say to use its own first (`listed`).
+//! another (Codex's `request_user_input` is its Plan mode's), so the words that a model reads for the tool say which tool is whose: where the
+//! card names the tool and its mode they say so (`listed_for`, fix193 t1), and where it does not they say to use its own first (`listed`).
 //!
 //! A client gives up a call that waits too long (dsh does at 60 s: its call is cut and its model is told an error), so the door gives a call a
 //! HOLD (`mcp_http::HOLD`). A question that is still unanswered when the hold ends is not given up: the call ends with a RESULT that asks the agent
@@ -75,8 +76,27 @@ pub enum Said {
     Pending,
 }
 
+/// A question tool that an agent has of its own in ONE of its modes only, as its card says it (`VendorAcpQuirks::question_tool_in_one_mode`,
+/// fix193 t1, b817): Codex has `request_user_input` in its Plan mode and none in its Default mode. A model in the Default mode that is told
+/// `use your question tool` takes the words for the tool that is not there and writes its question in a paragraph (a real Codex did, three runs
+/// of three on 2026-11-04), so the words of this tool say which tool is whose, in which mode (`listed_for`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OneModeTool {
+    /// What the agent's model calls its own tool.
+    pub tool: &'static str,
+    /// The one mode that has it, in the agent's own word (`Plan`): the words say `the Plan mode`.
+    pub mode: &'static str,
+}
+
 /// Who a question is put to. The Thread's engine is one: it shows the card, and gives back what the person gave.
 pub trait Asker: Send + Sync + std::fmt::Debug {
+    /// The question tool that the agent of this Thread has of its own in one mode only, where its card says so: what the words of this tool say of
+    /// which tool is whose. None where the card says nothing of the kind (dsh), and for an asker that is not a Thread's: the words are the
+    /// ones that were always there.
+    fn own_question_tool(&self) -> Option<OneModeTool> {
+        None
+    }
+
     /// Puts the questions to the person and waits for them. `cancel` is raised when the call is taken back (the client hung up, or said that
     /// it cancels it): an asker that sees it takes the call away from the question, which the person goes on seeing for a while (a call that is
     /// given the same questions again takes it up), and answers with the words of why this call has no answer.
@@ -86,17 +106,44 @@ pub trait Asker: Send + Sync + std::fmt::Debug {
     fn ask(&self, questions: &[Question], cancel: &Cancel, hold: Option<Duration>) -> Result<Said, String>;
 }
 
-/// The tool, as `tools/list` shows it.
+/// The tool, as `tools/list` shows it where the agent's card says nothing of a question tool of one mode: the words that were always there. The
+/// Thread's address asks `listed_for` (it has the card's word), so only the tests that pin the old words ask for this one.
+#[cfg(test)]
 pub fn listed() -> Value {
+    listed_for(None)
+}
+
+/// The words that say which question tool is whose. An agent that has one of its own in every mode is never given this tool, so the words are
+/// for one that has none, or one in one mode only: where the card says which tool and which mode (`one_mode`) the words name both, send a model
+/// that is in that mode to its own tool and every other mode to this one, and say that this is the answer to `use your question tool` (the
+/// model of a real Codex took that for the tool that was not there). Where the card says nothing, the words are the old ones, and they send a
+/// model to a tool of its own first, wherever it has one.
+fn whose_tool(one_mode: Option<&OneModeTool>) -> String {
+    match one_mode {
+        None => "If you have a question tool of your own that asks the person (for example AskUserQuestion or request_user_input), use that one: \
+            this tool is only for when you have none. "
+            .to_string(),
+        Some(OneModeTool { tool, mode }) => format!(
+            "{tool} is your own question tool in the {mode} mode only: there, use that one. In every other mode you have no question tool of \
+            your own, and this is the question tool: use it when the person tells you to use a question tool, and whenever you want to put them \
+            a question, instead of writing the question in your answer. "
+        ),
+    }
+}
+
+/// The tool, as `tools/list` shows it for an agent whose card says `one_mode` of its own question tool.
+pub fn listed_for(one_mode: Option<&OneModeTool>) -> Value {
     json!({
         "name": NAME,
         "title": "Ask the person",
-        "description": "Ask the person you are working with one or more questions and wait for their answers. If you have a question tool of your \
-            own that asks the person (for example AskUserQuestion or request_user_input), use that one: this tool is only for when you have none. \
+        "description": format!(
+            "Ask the person you are working with one or more questions and wait for their answers. {}\
             Use it when a decision or a fact is theirs to give and you cannot find it out yourself: which of several ways to take, what they \
             prefer, what a name or a value should be. Give each question a short id, the question as a full sentence, and 2 to 4 answers to \
             choose from, each with a short label and a line on what it means. The person may also write an answer of their own. The call returns \
             after they have answered; do not call it for what you can read in the project.",
+            whose_tool(one_mode)
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {

@@ -3052,8 +3052,8 @@ impl Server {
                     let names: Vec<String> = plugin_tools.iter().map(|(t, _)| t.mcp_name.clone()).collect();
                     *locked(&self.last_plugin_tools) = Some(names);
                     list.extend(plugin_tools.iter().map(|(t, name)| Self::listed_plugin_tool(t, name)));
-                    if self.asker.is_some() {
-                        list.push(ask::listed());
+                    if let Some(asker) = &self.asker {
+                        list.push(ask::listed_for(asker.own_question_tool().as_ref()));
                     }
                     reply(id, json!({ "tools": list }))
                 }

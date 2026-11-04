@@ -80,9 +80,15 @@ pub(super) struct Kept {
 pub(super) struct ThreadAsker {
     events: Sender<Ev>,
     next: AtomicU64,
+    /// What the card of the agent says of its own question tool of one mode (`own_question_tool`), read once when the door is opened.
+    one_mode: Option<ask::OneModeTool>,
 }
 
 impl ask::Asker for ThreadAsker {
+    fn own_question_tool(&self) -> Option<ask::OneModeTool> {
+        self.one_mode
+    }
+
     fn ask(&self, questions: &[Question], cancel: &crate::mcp::Cancel, hold: Option<Duration>) -> Result<Said, String> {
         let id = self.next.fetch_add(1, Ordering::SeqCst) + 1;
         let (reply, answer) = mpsc::channel();
@@ -166,8 +172,8 @@ impl Engine {
     /// None for every other agent (it has its own tool, and is given none), and for a Thread that is not listened to.
     pub(super) fn thread_asker(&self) -> Option<Arc<dyn ask::Asker>> {
         let events = self.events.clone()?;
-        self.vendor().filter(|card| card.lacks_question_tool)?;
-        Some(Arc::new(ThreadAsker { events, next: AtomicU64::new(0) }))
+        let card = self.vendor().filter(|card| card.lacks_question_tool)?;
+        Some(Arc::new(ThreadAsker { events, next: AtomicU64::new(0), one_mode: card.acp_quirks.question_tool_in_one_mode() }))
     }
 
     /// A call of the tool came: its questions are shown as one card, or the call is answered with the words of why they are not. A call that

@@ -115,6 +115,9 @@ fn the_question_tool_is_listed_exactly_where_a_cards_flags_say_so_and_never_by_a
     assert!(where_it_is.contains(&"dsh"), "{where_it_is:?}");
 }
 
+// fix193 t1 (b817): these are the words of a card that says NOTHING of a question tool of one mode (dsh), and they stay as they were, whole: Codex's
+// card now says that `request_user_input` is its Plan mode's, so its words are the next test's and no longer these (a real Codex in its Default mode
+// took these for a tool that is not there). The pin is NOT loosened: it still holds for dsh word for word, and `OLD_WORDS` below holds the whole text.
 #[test]
 fn the_words_a_model_reads_for_the_tool_send_it_to_its_own_question_tool_first_and_to_ours_only_where_it_has_none() {
     let thread = thread();
@@ -138,6 +141,73 @@ fn the_words_a_model_reads_for_the_tool_send_it_to_its_own_question_tool_first_a
     // Plain words and short enough to be read: no door, no HTTP, no code of the person's reading in it.
     assert!(words.len() < 1_200, "{} letters", words.len());
     assert!(!words.to_lowercase().contains("http"), "{words}");
+}
+
+/// What the door of a Thread lists as the description of the question tool, whole (fix193 t1).
+fn question_words_at(url: &str, key: &str) -> String {
+    let (status, body) = knock(url, Some(key), &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}));
+    assert_eq!(status, 200, "{body}");
+    let said: Value = serde_json::from_str(&body).expect("JSON");
+    let tools = said["result"]["tools"].as_array().expect("tools");
+    tools.iter().find(|tool| tool["name"] == crate::mcp::ask::NAME).expect("the tool is listed")["description"].as_str().expect("a description").to_string()
+}
+
+/// The words that the tool had before the card said anything of an agent's question tool of one mode (fix193 t1, b817), copied whole from the code
+/// of that day: an agent whose card says nothing of the kind (dsh, and a test's own asker) is told these and no others, byte for byte.
+const OLD_WORDS: &str = "Ask the person you are working with one or more questions and wait for their answers. If you have a question tool of your own \
+    that asks the person (for example AskUserQuestion or request_user_input), use that one: this tool is only for when you have none. \
+    Use it when a decision or a fact is theirs to give and you cannot find it out yourself: which of several ways to take, what they \
+    prefer, what a name or a value should be. Give each question a short id, the question as a full sentence, and 2 to 4 answers to \
+    choose from, each with a short label and a line on what it means. The person may also write an answer of their own. The call returns \
+    after they have answered; do not call it for what you can read in the project.";
+
+#[test]
+fn dshs_door_says_what_it_always_said_byte_for_byte_and_codexs_says_where_its_own_tool_is_and_where_this_one_is() {
+    // dsh: its card names no question tool of one mode, and the words are the words of the day before the fact.
+    let dsh = thread();
+    assert_eq!(question_words_at(&dsh.url, &dsh.key), OLD_WORDS);
+    assert_eq!(crate::mcp::ask::listed()["description"], OLD_WORDS, "an asker with no card is told the same words");
+
+    // Codex: `request_user_input` is its Plan mode's; in every other mode it has no question tool of its own and this is the one.
+    // A real Codex in its Default mode took `use your question tool` for the tool that was not there and wrote its question in a paragraph
+    // (three runs of three, 2026-11-04), because these words sent it to a tool of its own: `use that one: this tool is only for when you have none`.
+    let codex = codex_thread();
+    let words = question_words_at(&codex.url, &codex.key);
+    let own = "request_user_input is your own question tool in the Plan mode only: there, use that one.";
+    let other = "In every other mode you have no question tool of your own, and this is the question tool";
+    assert!(words.contains(own), "{words}");
+    assert!(words.contains(other), "{words}");
+    // The Plan mode's own tool is named first and the other modes' after it, and both come before the words that say when to use THIS tool.
+    assert!(words.find(own) < words.find(other) && words.find(other) < words.find("Use it when"), "{words}");
+    // What it must not do: send a model that has no such tool to it, or tell a model in the Plan mode to leave its own tool alone.
+    for sends_away in ["only for when you have none", "If you have a question tool of your own", "AskUserQuestion", "instead of request_user_input", "not request_user_input"] {
+        assert!(!words.contains(sends_away), "{sends_away:?} in {words}");
+    }
+    // It says that it is the answer to `use your question tool`, and that a question is put through it and not written in the answer.
+    assert!(words.contains("tells you to use a question tool") && words.contains("instead of writing the question in your answer"), "{words}");
+    // The rest of the words are the old ones, whole, and the whole is still short, plain and free of the code's own words.
+    let rest = OLD_WORDS.split("Use it when").nth(1).expect("the words that say when to use it");
+    assert!(words.ends_with(&format!("Use it when{rest}")), "{words}");
+    assert!(words.len() < 1_200, "{} letters", words.len());
+    assert!(!words.to_lowercase().contains("http") && !words.to_lowercase().contains("door"), "{words}");
+    // What the door lists is what the tool says of itself for this card, whole: no second copy of the words.
+    let one_mode = crate::vendors::VendorId::Codex.spec().acp_quirks.question_tool_in_one_mode();
+    assert_eq!(one_mode, Some(crate::mcp::ask::OneModeTool { tool: "request_user_input", mode: "Plan" }));
+    assert_eq!(crate::mcp::ask::listed_for(one_mode.as_ref())["description"], words);
+}
+
+#[test]
+fn only_codexs_card_says_it_has_a_question_tool_in_one_mode_and_only_where_the_agent_is_given_ours() {
+    let mut said_so = Vec::new();
+    for vendor in VendorId::ALL {
+        let card = vendor.spec();
+        if card.acp_quirks.question_tool_in_one_mode().is_some() {
+            said_so.push(card.key);
+            // A card that has a question tool of its own in every mode is never given ours, so the fact is for an agent that lacks one somewhere.
+            assert!(card.lacks_question_tool, "{}: a fact about a question tool of one mode is for an agent that is given ours", card.key);
+        }
+    }
+    assert_eq!(said_so, ["codex"]);
 }
 
 // ---- Codex (fix188 t2): the card says an address and no question tool of its own, and the adapter says it takes an address.
