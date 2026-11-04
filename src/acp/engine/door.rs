@@ -504,7 +504,7 @@ mod tests {
     #[test]
     fn nobody_is_told_of_a_missing_address_where_it_costs_nothing_or_was_not_wanted() {
         let starts = card_that_starts_programs();
-        let mut said = |card: Option<&VendorSpec>, capabilities: Value, servers: Vec<McpServerSpec>| {
+        let said = |card: Option<&VendorSpec>, capabilities: Value, servers: Vec<McpServerSpec>| {
             let mut engine = engine();
             engine.opts.mcp_servers = servers;
             engine.doorway.learn(&capabilities, card);
