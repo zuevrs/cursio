@@ -4429,12 +4429,14 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # the download). false asks nothing and shows nothing; Settings, About has the same switch.
 # check_updates = true
 
-# When a newer Cursio is out (the look above found it), Cursio downloads it in the background: ONE file, the
-# dmg of that release and its checksum, from the same place, with the same request (no version number of
-# yours, no account), only while the look is on and never while an agent of the window is at work. It is
-# checked against the checksum before it takes its name, kept in Cursio's own data folder (updates/), and
-# shown to you in Finder when you ask: Cursio never opens, installs or replaces anything by itself. false
-# downloads nothing and leaves the look as it is; the look turned off turns this off too.
+# When a newer Cursio is out (the look above found it), Cursio downloads it in the background: the dmg of
+# that release and its checksum, two files from the same place on github.com. For each it runs curl twice,
+# as the look does (no version number of yours, no account): first for the head of the page, to read where
+# GitHub keeps the file, then for the file itself, from a host of GitHub's and no other. This happens only
+# while the look is on and never while an agent of the window is at work. The dmg is checked against the
+# checksum before it takes its name, kept in Cursio's own data folder (updates/), and shown to you in
+# Finder when you ask: Cursio never opens, installs or replaces anything by itself. false downloads
+# nothing and leaves the look as it is; the look turned off turns this off too.
 # download_updates = true
 
 # Which releases the look reads. "stable" is the newest release that GitHub calls the latest; it never

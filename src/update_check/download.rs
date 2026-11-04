@@ -47,9 +47,10 @@ const STALE: Duration = Duration::from_secs(40 * 60);
 /// How long a lock with no readable number in it (a window that has just made it) is respected.
 const JUST_MADE: Duration = Duration::from_secs(10);
 
-/// What is read of the head of an answer, and the most characters of an address that is followed.
+/// What is read of the head of an answer, and the most characters of an address that is followed. The signed address that GitHub's file host gives is
+/// about 1,500 characters today, so this is a good deal more than it needs, and still no text that a hostile page could fill.
 const MOST_HEAD_BYTES: u64 = 64 * 1024;
-const MOST_ADDRESS: usize = 2048;
+const MOST_ADDRESS: usize = 4096;
 
 /// The only places a download is taken from: GitHub's page of a release, and the two hosts that GitHub sends its release files from.
 pub const HOSTS: [&str; 3] = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"];

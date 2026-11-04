@@ -185,7 +185,10 @@ fn a_redirect_is_followed_only_to_the_hosts_of_github_and_never_to_a_user_a_port
     ] {
         assert_eq!(allowed(foreign), None, "{foreign:?} is not a place to take a file from");
     }
-    assert_eq!(allowed(&format!("https://github.com/{}", "a".repeat(3000))), None, "an address of thousands of characters is none");
+    assert_eq!(allowed(&format!("https://github.com/{}", "a".repeat(5000))), None, "an address of thousands of characters is none");
+    // The signed address of GitHub's file host is a thousand and some hundred characters (a token and a signature in its query): it is a place.
+    let signed = format!("https://release-assets.githubusercontent.com/github-production-release-asset/1/2?sp=r&jwt={}", "e".repeat(1800));
+    assert_eq!(allowed(&signed).as_deref(), Some(signed.as_str()), "a real address of the file host is long, and is taken as it is");
 }
 
 #[test]
