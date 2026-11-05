@@ -115,6 +115,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     client_terminal: false,
     outer_session_env: &[],
     draft_frame: None,
+    // The word of its preset in `catalogue::PRESETS` (Gemini CLI, `version_args`), which the check has always asked.
+    version_args: Some(&["--version"]),
 };
 
 /// What the words of a Gemini CLI start line mean for its power (`power`). Gemini's default mode "Prompts for approval" (`chat_options.rs`

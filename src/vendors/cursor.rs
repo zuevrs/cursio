@@ -128,6 +128,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     client_terminal: false,
     outer_session_env: &[],
     draft_frame: None,
+    // Named by Cursor Agent's own `--help` (`-v, --version`; `.par/ref/agent_help/cursor-agent.help.txt`). It has no feed, so no row asks for it yet.
+    version_args: Some(&["--version"]),
 };
 
 /// What the words of a Cursor Agent start line mean for its power (`power`). It is at least `Safe`: its Plan and Ask modes are read only

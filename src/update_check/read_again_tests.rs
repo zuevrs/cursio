@@ -1,0 +1,137 @@
+//! The version of an agent read AGAIN, after an update that the window followed (`agents::read_again`, build139). The programs are stand-ins that the
+//! test stages itself under the names of the cards (`testkit::stage`): one that says the version that a file of the test's own holds, so that the test can
+//! change what the agent says between two reads, as an update does. No real agent runs, nothing is asked of a network, and the places that agents are
+//! searched in are given.
+
+use super::agents::*;
+use crate::testkit::stage;
+use crate::vendors::VendorId;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// A folder of this test's own: `bin` is where its agents are.
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("cursio-read-again-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    assert!(!dir.to_string_lossy().contains('\''), "the scripts below quote the folder in single quotes");
+    dir
+}
+
+/// An agent in `bin` that writes down what it was asked (`asked`, a line for each start that has words) and then runs `body`. The first run of a
+/// program is held back by the system's look at it, which is more than the patience of a read: it is made here, with no words, and a start with no
+/// words notes nothing and ends at once (`body` is for the starts that have some).
+fn agent(dir: &Path, name: &str, body: &str) {
+    let here = dir.display();
+    let program = stage::executable(
+        &dir.join("bin").join(name),
+        format!("#!/bin/sh\n[ -n \"$*\" ] || exit 0\nprintf '%s\\n' \"$*\" >> '{here}/asked'\n{body}\n"),
+    );
+    stage::first_run(&program);
+}
+
+/// An agent that says what the file `version` of the folder holds when it is asked for `--version`: the file is what an update changes.
+fn updatable(dir: &Path, name: &str, now: &str) {
+    std::fs::write(dir.join("version"), now).unwrap();
+    agent(dir, name, &format!("if [ \"$1\" = \"--version\" ]; then cat '{}/version'; fi", dir.display()));
+}
+
+fn places(dir: &Path) -> Vec<PathBuf> {
+    vec![dir.join("bin")]
+}
+
+fn asked(dir: &Path) -> Vec<String> {
+    std::fs::read_to_string(dir.join("asked")).map_or_else(|_| Vec::new(), |text| text.lines().map(str::to_string).collect())
+}
+
+#[test]
+fn the_version_that_the_program_says_now_is_read_and_a_change_between_two_reads_is_seen() {
+    let dir = folder("changes");
+    updatable(&dir, "claude", "2.1.2 (Claude Code)\n");
+    assert_eq!(read_again(VendorId::Claude, &places(&dir)), Ok("2.1.2".to_string()));
+    // An update changed what the program says.
+    std::fs::write(dir.join("version"), "2.1.9 (Claude Code)\n").unwrap();
+    assert_eq!(read_again(VendorId::Claude, &places(&dir)), Ok("2.1.9".to_string()));
+    // Asked what the card says and nothing else, once each time.
+    assert_eq!(asked(&dir), ["--version", "--version"]);
+}
+
+#[test]
+fn it_reads_the_line_of_each_agent_as_the_first_look_does() {
+    let dir = folder("lines");
+    for (vendor, name, line, version) in [
+        (VendorId::Codex, "codex", "codex-cli 0.164.0", "0.164.0"),
+        (VendorId::Omp, "omp", "omp 1.4.2", "1.4.2"),
+        (VendorId::Pi, "pi", "v1.2.3", "1.2.3"),
+        (VendorId::OpenCode, "opencode", "1.2.3", "1.2.3"),
+        (VendorId::Gemini, "gemini", "0.63.1", "0.63.1"),
+    ] {
+        updatable(&dir, name, &format!("{line}\n"));
+        assert_eq!(read_again(vendor, &places(&dir)), Ok(version.to_string()), "{name}: {line}");
+    }
+}
+
+#[test]
+fn a_program_that_is_not_there_says_so_in_the_systems_words() {
+    let dir = folder("absent");
+    assert_eq!(read_again(VendorId::Claude, &places(&dir)), Err("it is not there".to_string()));
+    // A folder that has the program under another name, and one that is not a place at all.
+    updatable(&dir, "codex", "0.1.0\n");
+    assert_eq!(read_again(VendorId::Claude, &places(&dir)), Err("it is not there".to_string()));
+    assert_eq!(read_again(VendorId::Claude, &[]), Err("it is not there".to_string()));
+    assert_eq!(read_again(VendorId::Claude, &[PathBuf::from("relative/bin")]), Err("it is not there".to_string()), "a relative place is no place");
+}
+
+#[test]
+fn a_program_that_ends_with_an_error_or_says_no_version_has_its_own_words() {
+    let dir = folder("fails");
+    agent(&dir, "claude", "exit 3");
+    assert_eq!(read_again(VendorId::Claude, &places(&dir)), Err(FAILED.to_string()));
+    for (said, why) in [("", NO_VERSION), ("hello", NO_VERSION), ("build 9", NO_VERSION), ("\u{1b}[31m\u{1b}[0m", NO_VERSION)] {
+        agent(&dir, "claude", &format!("printf '%s\\n' '{said}'"));
+        assert_eq!(read_again(VendorId::Claude, &places(&dir)), Err(why.to_string()), "it said {said:?}");
+    }
+}
+
+#[test]
+fn a_program_that_does_not_answer_in_time_is_ended_and_says_so() {
+    let dir = folder("hangs");
+    agent(&dir, "claude", "sleep 30");
+    let began = std::time::Instant::now();
+    assert_eq!(read_within(VendorId::Claude, &places(&dir), Duration::from_millis(300)), Err(NO_ANSWER.to_string()));
+    assert!(began.elapsed() < Duration::from_secs(20), "the program was let go of at the time it was given, not waited for");
+}
+
+#[test]
+fn a_version_that_the_program_says_on_its_other_output_is_read_too() {
+    let dir = folder("stderr");
+    agent(&dir, "claude", "echo '2.1.9 (Claude Code)' >&2");
+    assert_eq!(read_again(VendorId::Claude, &places(&dir)), Ok("2.1.9".to_string()));
+}
+
+#[test]
+fn a_card_with_no_way_to_ask_starts_nothing() {
+    let dir = folder("no-way");
+    updatable(&dir, "grok", "0.1.0\n");
+    assert_eq!(VendorId::Grok.spec().version_args, None, "this test is about the card that says none");
+    assert_eq!(read_again(VendorId::Grok, &places(&dir)), Err(NO_WAY.to_string()));
+    assert!(asked(&dir).is_empty(), "a program of an agent whose way is not known is not started");
+}
+
+#[test]
+fn the_words_that_say_why_are_plain_and_go_after_a_colon() {
+    for why in [NO_WAY, NO_ANSWER, FAILED, NO_VERSION] {
+        assert!(why.chars().next().is_some_and(char::is_lowercase) && !why.ends_with('.') && !why.contains('!'), "{why}");
+    }
+}
+
+#[test]
+fn the_first_look_reads_from_the_card_too_and_an_agent_whose_card_says_none_is_not_a_candidate() {
+    let dir = folder("candidates");
+    for (name, version) in [("claude", "2.1.2"), ("codex", "0.162.0"), ("grok", "0.1.0")] {
+        updatable(&dir, name, &format!("{version}\n"));
+    }
+    let found: Vec<VendorId> = candidates(&places(&dir)).iter().map(|candidate| candidate.vendor).collect();
+    assert_eq!(found, [VendorId::Claude, VendorId::Codex], "Grok has no feed and no way to ask: it is not looked at");
+    assert!(asked(&dir).is_empty(), "choosing candidates starts nothing");
+}

@@ -140,6 +140,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     client_terminal: false,
     outer_session_env: &[],
     draft_frame: Some(&DRAFT_FRAME),
+    // Named by Codex's own `--help` (`-V, --version`; `.par/ref/agent_help/codex.help.txt`).
+    version_args: Some(&["--version"]),
 };
 
 /// How Codex's own screen draws what is typed and not sent (`draft_frame`, `build140` t1): no rule, a `›` before the first row (the older builds drew

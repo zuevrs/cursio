@@ -133,22 +133,61 @@ fn in_page_order() -> impl Iterator<Item = VendorId> {
     crate::welcome::Agent::all().iter().copied().map(VendorId::from)
 }
 
-/// The agents that the pass looks at, in the order of the Agents page: each one that has a feed and whose program is in `dirs`.
+/// The agents that the pass looks at, in the order of the Agents page: each one that has a feed, whose card says how its program is asked for its
+/// version (`version_args`), and whose program is in `dirs`.
 pub fn candidates(dirs: &[PathBuf]) -> Vec<Candidate> {
     in_page_order()
-        .filter(|vendor| vendor.spec().update_feed.is_told())
+        .filter(|vendor| vendor.spec().update_feed.is_told() && vendor.spec().version_args.is_some())
         .filter_map(|vendor| crate::agents::find(vendor.spec().tui_binary, dirs).map(|program| Candidate { vendor, program }))
         .collect()
 }
 
 /// The look at one candidate: its version first, and its feed only when that is read.
 pub fn look(curl: &OsStr, candidate: &Candidate) -> Look {
-    let said = catalogue::version_of_binary_within(&candidate.program, &["--version"], VERSION_WITHIN);
+    let Some(words) = candidate.vendor.spec().version_args else { return Look::Unread };
+    let said = catalogue::version_of_binary_within(&candidate.program, words, VERSION_WITHIN);
     let Some(installed) = said.as_deref().and_then(installed_in) else { return Look::Unread };
     match ask_feed(curl, candidate.vendor.spec().update_feed) {
         Some(newest) => Look::Told { installed, newest },
         None => Look::Silent { installed },
     }
+}
+
+/// Why a version could not be read, in words that go after a colon (`io_words`: lower case, no full stop): the card has no way to ask for it,
+/// the program did not start or did not answer in time, it ended with an error, or it said something that has no version in it.
+pub const NO_WAY: &str = "this agent has no known way to say it";
+pub const NO_ANSWER: &str = "it did not answer";
+pub const FAILED: &str = "it ended with an error";
+pub const NO_VERSION: &str = "it printed no version";
+
+/// The version of `vendor`'s program read AGAIN, as the first look read it (`look`): the program is found in `dirs`, started with the words of
+/// the card (`version_args`) and given `VERSION_WITHIN`, and the version is read out of its first line (`installed_in`). Used after an update
+/// that Cursio followed (`workspace/agent_update.rs`) to say which version the agent is now. It asks no feed and starts nothing else; the
+/// answer is the version, or why there is none (`Err`: one of the words above, or what the system says of a program that is not there).
+/// It waits for the program, so the window runs it out of its own way.
+pub fn read_again(vendor: VendorId, dirs: &[PathBuf]) -> Result<String, String> {
+    read_within(vendor, dirs, VERSION_WITHIN)
+}
+
+/// `read_again` with the time the program is given, which a test makes short.
+pub(super) fn read_within(vendor: VendorId, dirs: &[PathBuf], within: Duration) -> Result<String, String> {
+    let spec = vendor.spec();
+    let Some(words) = spec.version_args else { return Err(NO_WAY.to_string()) };
+    let Some(program) = crate::agents::find(spec.tui_binary, dirs) else {
+        return Err(crate::io_words::why(&std::io::Error::from(std::io::ErrorKind::NotFound)));
+    };
+    let Some((ok, said, complained)) = catalogue::output_of_binary_within_up_to(&program, words, within, 4096) else {
+        return Err(NO_ANSWER.to_string());
+    };
+    if !ok {
+        return Err(FAILED.to_string());
+    }
+    // The first line that says anything, as `version_of_binary_within` takes it for the first look (no control character in it): what the program
+    // printed, or what it said on its other output when it printed nothing (some say it so).
+    let first = |text: &str| {
+        text.lines().map(|line| line.chars().filter(|sign| !sign.is_control()).collect::<String>().trim().to_string()).find(|line| !line.is_empty())
+    };
+    first(&said).or_else(|| first(&complained)).as_deref().and_then(installed_in).ok_or_else(|| NO_VERSION.to_string())
 }
 
 /// Whether the agents' places may be asked at `now`: the same rule as the app's own ask (not in a day after an answer, not the third

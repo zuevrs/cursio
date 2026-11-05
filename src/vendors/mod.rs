@@ -44,6 +44,8 @@ mod power_new_flags_tests;
 #[cfg(test)]
 mod update_feed_tests;
 #[cfg(test)]
+mod version_args_tests;
+#[cfg(test)]
 mod power_mode_tests;
 #[cfg(test)]
 mod power_now_tests;
@@ -360,6 +362,11 @@ pub struct VendorSpec {
     /// the words out of the screen with it, and only where the whole frame is there. None where nobody has written the frame: nothing is read from
     /// that agent's screen. Claude Code and Codex have one.
     pub draft_frame: Option<&'static draft_frame::DraftFrame>,
+    /// The words that the agent's own program is started with to say which version of it is installed, as its own `--help` words them
+    /// (`-v, --version`; the program's first line is the answer, `update_check::agents::installed_in` reads the version out of it). The check
+    /// reads it, and so does the row of an update that the window follows once the agent's `update_line` has ended (`update_check::agents::
+    /// read_again`). `None` where no such way was looked at: the version of that agent is not read and a newer one is not told of.
+    pub version_args: Option<&'static [&'static str]>,
 }
 
 /// How an agent takes the tool servers of a session.

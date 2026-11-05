@@ -145,6 +145,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     client_terminal: false,
     outer_session_env: &[],
     draft_frame: None,
+    // omp's `--help` does not list it, and its program answers `--version` all the same (`omp 1.4.2`, the line in the doc of `installed_in`): the check has read it so since build34.
+    version_args: Some(&["--version"]),
 };
 
 /// What the words of an omp start line mean for its power (`power`). It is at least `Safe`: `--approval-mode always-ask` is one of the three
