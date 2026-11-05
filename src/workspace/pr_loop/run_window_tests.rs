@@ -619,3 +619,7 @@ mod seat;
 // How the loop reads an agent in a Terminal pane (build143 t3).
 #[path = "terminal_window_tests.rs"]
 mod terminal;
+
+// What the loop types into a Terminal pane, and when it does not (build143 t4).
+#[path = "terminal_send_window_tests.rs"]
+mod terminal_send;

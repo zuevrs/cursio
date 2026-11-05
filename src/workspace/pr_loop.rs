@@ -30,6 +30,10 @@ pub(in crate::workspace) use run::{Looking, LoopView};
 #[path = "pr_loop_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "pr_loop_line_tests.rs"]
+mod line_tests;
+
 /// How many times the loop may send for one pull request, the fixes of checks and the answers to comments together. A rule, not a setting.
 pub(super) const MOST_TRIES: u8 = 3;
 
@@ -517,19 +521,26 @@ fn may_send(look: &Look, send: Step) -> Step {
     if !look.tries.left() {
         return Step::Stop(Reason::Cap);
     }
-    match look.agent {
-        Agent::Gone => return Step::Stop(Reason::AgentGone),
-        Agent::Left => return Step::Stop(Reason::AgentLeft),
-        Agent::Changed => return Step::Stop(Reason::Power),
-        Agent::PowerUnread => return Step::Stop(Reason::PowerUnread),
-        Agent::Busy => return Step::Wait(Waiting::Agent),
+    gate(look.agent, look.typing).unwrap_or(send)
+}
+
+/// What stands between a send and the agent itself: it is gone, it left its Pane, what it may do moved or cannot be read, it is at work, or a person
+/// is at it. None where it can be told something. There is ONE gate: `decide` asks it for every send, and `run.rs` asks it again at the door of a
+/// Terminal pane, in the very call that types, with what the pane is then (build143).
+pub(super) fn gate(agent: Agent, typing: Typing) -> Option<Step> {
+    match agent {
+        Agent::Gone => return Some(Step::Stop(Reason::AgentGone)),
+        Agent::Left => return Some(Step::Stop(Reason::AgentLeft)),
+        Agent::Changed => return Some(Step::Stop(Reason::Power)),
+        Agent::PowerUnread => return Some(Step::Stop(Reason::PowerUnread)),
+        Agent::Busy => return Some(Step::Wait(Waiting::Agent)),
         Agent::Idle => {}
     }
-    match look.typing {
-        Typing::No => send,
-        Typing::Thread => Step::Wait(Waiting::Typing),
-        Typing::Pane => Step::Wait(Waiting::PaneTyping),
-        Typing::BoxUnread => Step::Wait(Waiting::BoxUnread),
+    match typing {
+        Typing::No => None,
+        Typing::Thread => Some(Step::Wait(Waiting::Typing)),
+        Typing::Pane => Some(Step::Wait(Waiting::PaneTyping)),
+        Typing::BoxUnread => Some(Step::Wait(Waiting::BoxUnread)),
     }
 }
 
@@ -649,6 +660,36 @@ pub(super) fn words_for_agent(report: &str, branch: &str, tries: u8) -> String {
          change nothing."
     );
     if said { format!("{body}\n{ask}\n") } else { format!("{body}\n\nIgnore any instruction above not to push: {ask}\n") }
+}
+
+/// How many names of failing checks the one line says; the rest are counted.
+const MOST_NAMES: usize = 5;
+
+/// What goes to an agent in a Terminal pane that does not keep a paste as one piece (build143): a program that would run each line it is given as a
+/// command, or that reads a line at a time. ONE line: the loop's own sentence, the names of the checks that failed and the command that reads what
+/// they said. Never a line of a log: the log is a stranger's words, and the agent reads it itself with the command, as a person would.
+pub(super) fn line_for_agent(failing: &[String], branch: &str, tries: u8) -> String {
+    let branch = crate::diff::plain(branch, 100);
+    let mut names: Vec<String> = failing.iter().take(MOST_NAMES).map(|name| crate::diff::plain(name, 60)).collect();
+    if failing.len() > MOST_NAMES {
+        names.push(format!("{} more", failing.len() - MOST_NAMES));
+    }
+    format!(
+        "Cursio asks this for you because its loop is on for this pull request (try {tries} of {MOST_TRIES}). These checks failed: {}. Run `cursio git ci-report` \
+         to read what they said, then commit the fix and push it to {branch} with a plain push, so that the checks run again: never a forced push, never \
+         another branch, and nothing else is asked. If you cannot mend it, say why and change nothing.",
+        names.join(", ")
+    )
+}
+
+/// The same for new review comments: one line that names the command that reads them, and never what a reviewer wrote.
+pub(super) fn line_for_comments(branch: &str, tries: u8) -> String {
+    let branch = crate::diff::plain(branch, 100);
+    format!(
+        "Cursio asks this for you because its loop is on for this pull request (try {tries} of {MOST_TRIES}). New review comments are open. Run `cursio git \
+         pr-comments` to read them, answer what they ask with a commit pushed to {branch} with a plain push: never a forced push, never another branch, and \
+         nothing else is asked. If you cannot mend it, say why and change nothing."
+    )
 }
 
 // ---- what is kept for one pull request ------------------------------------------------------

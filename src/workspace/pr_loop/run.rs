@@ -11,8 +11,8 @@
 use super::store;
 use super::terminal_agent::Seated;
 use super::{
-    Agent, Asked, Line, Look, MERGED_NOTE, Power, Reason, Record, Sent, Step, Switches, Typing, UNREAD, Waiting, Which, comment_hash, decide, line, log_hash, note,
-    words_for_agent,
+    Agent, Asked, Line, Look, MERGED_NOTE, Power, Reason, Record, Sent, Step, Switches, Typing, UNREAD, Waiting, Which, comment_hash, decide, gate, line, line_for_agent,
+    line_for_comments, log_hash, note, words_for_agent,
 };
 use crate::gitops::{self, CheckState, Pr, PrState};
 use crate::workspace::ship::{Do, ask, field, place_of};
@@ -550,11 +550,35 @@ impl Workspace {
 
     // ---- doing -----------------------------------------------------------------------------------
 
-    /// Says words to the Thread's agent, in the one way there is, and tells the Thread so. Why it was not sent comes back.
+    /// Says words to the agent of a pane, in the one way there is (`say_to_agent`), and tells the Thread so where the pane is one. Why it was not sent
+    /// comes back. An agent in its own screen is told by what is typed there, and the Branch view's line and the tries say it: a Terminal pane has no
+    /// history to leave a note in.
     fn loop_say(&mut self, pane: PaneId, words: &str, note_words: String, cx: &mut Context<Self>) -> Result<(), String> {
         self.say_to_agent(pane, words, &crate::quick_entry::Carry::default(), cx)?;
-        self.loop_note(pane, note_words, cx);
+        if self.panes.get(&pane).is_some_and(|pane| pane.chat.is_some()) {
+            self.loop_note(pane, note_words, cx);
+        }
         Ok(())
+    }
+
+    /// Whether what goes to this pane is ONE line: it is a Terminal pane (no Thread) whose program does not keep a paste as one piece, so a text of
+    /// several lines would run as commands there (`keeps_pastes`, the question that `say_to_agent` asks as well).
+    fn loop_takes_one_line(&self, pane: PaneId, cx: &gpui_kit::App) -> bool {
+        self.panes.get(&pane).is_some_and(|pane| pane.chat.is_none()) && !self.keeps_pastes(pane, cx)
+    }
+
+    /// What stands at the door of a Terminal pane at the moment of the send: the pane asked once more, in this very call, with what it is now and
+    /// not what the look saw: the program in front must still be an agent (a shell that took the pane would run what is typed), nothing is asked on
+    /// the screen, no key was just pressed and no words are in the box. The same gate as `decide`'s (`gate`). None for a Thread, whose door is
+    /// `say_to_agent`, and where the pane may be told something.
+    fn loop_door(&self, root: &Path, pane: PaneId, cx: &gpui_kit::App) -> Option<Step> {
+        if self.panes.get(&pane).is_none_or(|pane| pane.chat.is_some()) {
+            return None;
+        }
+        let looking = self.files.card.ship.folders.get(root).map(|folder| &folder.looking)?;
+        let own = looking.sent_at.map(|at| at.elapsed());
+        let (agent, typing) = self.loop_terminal_state(pane, looking.record.power.as_ref(), own, cx);
+        gate(agent, typing)
     }
 
     /// Leaves a line in the Thread's history: nothing the loop does is hidden.
@@ -568,7 +592,7 @@ impl Workspace {
         let Some(looking) = self.files.card.ship.folders.get(root).map(|folder| &folder.looking) else { return };
         let (Some(pane), Some(ci)) = (looking.pane, looking.ci.clone()) else { return };
         let tries = looking.record.tries.sent.saturating_add(1);
-        let words = words_for_agent(&ci.text, &pr.head, tries);
+        let words = if self.loop_takes_one_line(pane, cx) { line_for_agent(&checks, &pr.head, tries) } else { words_for_agent(&ci.text, &pr.head, tries) };
         let red: Vec<Sent> = checks
             .iter()
             .map(|name| Sent {
@@ -589,7 +613,7 @@ impl Workspace {
         let Some(text) = comments.text.clone() else { return };
         let tries = looking.record.tries.sent.saturating_add(1);
         let branch = self.loop_pr(root).map(|pr| pr.head).unwrap_or_default();
-        let words = words_for_agent(&text, &branch, tries);
+        let words = if self.loop_takes_one_line(pane, cx) { line_for_comments(&branch, tries) } else { words_for_agent(&text, &branch, tries) };
         let mut after = looking.record.tries.clone();
         after.asked_comments(&comments.hashes);
         let said = note(Asked::Comments, &after);
@@ -599,11 +623,19 @@ impl Workspace {
     /// The message goes: when it is taken the tries are what they are after it, the Thread keeps a note, and the pull request is looked at
     /// again soon (the push of the agent shows in its checks); when it is refused the loop stops, and says why.
     fn loop_sent(&mut self, root: &Path, pane: PaneId, words: &str, said: String, after: super::Tries, cx: &mut Context<Self>) {
+        // A pane of its own screen is asked once more before the first byte: nothing is typed into what it is not now (a shell, a question, a person).
+        match self.loop_door(root, pane, cx) {
+            Some(Step::Stop(reason)) => return self.loop_stop(root, reason, cx),
+            Some(step) => return self.loop_stand(root, step, cx),
+            None => {}
+        }
+        // The time of the send is taken BEFORE the words go: the keys that the window writes for them (the paste, then the Return) come after it,
+        // and they are the loop's own, not a person's (`terminal_agent::is_person`).
+        let was = self.loop_mut(root).and_then(|looking| looking.sent_at.replace(Instant::now()));
         match self.loop_say(pane, words, said, cx) {
             Ok(()) => {
                 if let Some(looking) = self.loop_mut(root) {
                     looking.record.tries = after;
-                    looking.sent_at = Some(Instant::now());
                     looking.idle_since = None;
                     // What was read has been told: the agent is about to change what is red, so the next red is read again, whatever its link.
                     looking.ci = None;
@@ -613,7 +645,12 @@ impl Workspace {
                 self.loop_stand(root, Step::Wait(Waiting::Agent), cx);
                 self.loop_nudge(root, cx);
             }
-            Err(why) => self.loop_stop(root, Reason::SendRefused(why), cx),
+            Err(why) => {
+                if let Some(looking) = self.loop_mut(root) {
+                    looking.sent_at = was;
+                }
+                self.loop_stop(root, Reason::SendRefused(why), cx)
+            }
         }
     }
 
