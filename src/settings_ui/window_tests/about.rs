@@ -99,8 +99,13 @@ fn a_search_for_update_finds_the_page_and_the_words_of_the_switch_are_those_of_t
     let rows = cx.update(|cx| view.read(cx).searchable_of(Page::About));
     let titles: Vec<&str> = rows.iter().map(|(title, ..)| *title).collect();
     // The page has one row more at its end since `build132_rex_small_parity` (b649): `Settings file`, whose button copies the path of the file. Since
-    // `build135_updates_download` it has two more, `Download updates` and `Update channel`, between the look and the file (`about_updates.rs`).
-    assert_eq!(titles, ["Version", "Look for updates", "Download updates", "Update channel", "Settings file"], "no row of a newer version while none is known");
+    // `build135_updates_download` it has two more, `Download updates` and `Update channel`, between the look and the file (`about_updates.rs`), and since
+    // `build139_agent_update_follows` one more, the switch `Press Return for me when I update an agent`, after the channel.
+    assert_eq!(
+        titles,
+        ["Version", "Look for updates", "Download updates", "Update channel", "Press Return for me when I update an agent", "Settings file"],
+        "no row of a newer version while none is known"
+    );
     let look = rows.iter().find(|(title, ..)| *title == "Look for updates").unwrap();
     // Mended to the new fact (`build135_updates_download` t4): the look is also made when a person presses `Check now`, so the row says so.
     assert_eq!(look.1, "Asks GitHub, npm and your agents' download pages which versions are newest: once a day when Cursio starts, and when you press Check now");
@@ -108,7 +113,15 @@ fn a_search_for_update_finds_the_page_and_the_words_of_the_switch_are_those_of_t
     let rows = cx.update(|cx| view.read(cx).searchable_of(Page::About));
     assert_eq!(
         rows.iter().map(|(title, ..)| *title).collect::<Vec<_>>(),
-        ["Version", "A newer version is out", "Look for updates", "Download updates", "Update channel", "Settings file"],
+        [
+            "Version",
+            "A newer version is out",
+            "Look for updates",
+            "Download updates",
+            "Update channel",
+            "Press Return for me when I update an agent",
+            "Settings file"
+        ],
         "the row of a newer version comes second, and the row of the file stays the last"
     );
 }

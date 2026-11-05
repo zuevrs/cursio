@@ -36,7 +36,7 @@ pub(super) const AGENT_RETURN_TITLE: &str = "Press Return for me when I update a
 pub(super) const AGENT_RETURN_DETAIL: &str =
     "Update types an agent's own update line in a new tab; on, Cursio also presses Return there, in that tab only, so that the line runs while you watch";
 pub(super) const AGENT_RETURN_WORDS: &str =
-    "update agent agents return enter press run line tab terminal automatic automatically newer version type typed claude codex omp pi opencode switch";
+    "update agent agents return enter press run line tab terminal automatic automatically newer version type typed switch";
 
 /// What a search for the row `Look for updates` is matched against besides what it says; `Check now` is found by the same words.
 pub(super) const LOOK_WORDS: &str =
