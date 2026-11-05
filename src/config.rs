@@ -3037,6 +3037,11 @@ pub struct Config {
     /// and the window says so with a note that has a Go button. A flat key because `agents` is the list `[[agents]]` of the person's
     /// own agents, which a table `[agents]` cannot also be.
     pub agents_may_focus: bool,
+    /// Whether a Thread that stopped at its agent's limit says `continue` to itself when the limit resets (`build137`, t3): only where the
+    /// reset is certain (the agent's own words, `limit_resume.rs`), and only for an agent that asks before it acts or may only change files.
+    /// Off unless the person turns it on: it is a message that nobody typed. A flat key, as `agents_may_focus` is, because the page that holds
+    /// its switch tells of limits (`[notifications] limit_reset`) and this does not need banners.
+    pub limit_go_on: bool,
     /// The master switch of remote control (`build105`, t6): whether a program in a pane may reach into the window at all. On (the default) each
     /// cap stands as the person set it. Off shuts the three together, whatever the file says of them: no agent may bring a tab to the front
     /// (`agents_may_focus`), none may start agents (`[orchestration] enabled`), and the agent of a Thread is given none of Cursio's tools
@@ -3318,6 +3323,7 @@ impl Default for Config {
             prompts: PromptsConfig::default(),
             legacy_rig_tables: 0,
             agents_may_focus: false,
+            limit_go_on: false,
             remote_control: true,
             check_updates: None,
             download_updates: None,
@@ -3964,6 +3970,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # can open a tab, and you get a note with a Go button; it never moves you. (A key of its own: [agents] cannot be a table,
 # it is the list [[agents]] of your own agents.)
 # agents_may_focus = false
+
+# Whether a Thread that stopped at its agent's limit goes on by itself when the limit resets: it says `continue` and a line in the
+# Thread says that it did and when. Only where the agent said exactly when the limit resets, and not for an agent that does
+# everything without asking. Your own message, Stop, another account or closing the window cancels it. Off: you are told (Settings,
+# Notifications) and you press Continue.
+# limit_go_on = false
 
 # The master switch of remote control: whether a program in a pane may reach into the window at all. On leaves each of the
 # settings it covers as you set it. Off shuts all of them together, whatever they say: no agent may bring a tab to the front
@@ -7625,3 +7637,6 @@ mod list_rows_tests;
 
 #[cfg(test)]
 mod model_stars_tests;
+
+#[cfg(test)]
+mod limit_go_on_tests;

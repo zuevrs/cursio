@@ -96,6 +96,26 @@ fn is_news(took: Duration, told_after: Option<Duration>, asked: bool) -> bool {
 
 impl EventEmitter<TerminalEvent> for Terminal {}
 
+#[cfg(all(test, feature = "offscreen"))]
+thread_local! {
+    /// Whether a window test counts the link to the session server as up for what a Thread says (`send_chat`). No server is there, so a word that a
+    /// Thread says is not sent, and the tests that are about that say so; one that is about what happens once the word went out says otherwise.
+    static LINK_PRETENDED_UP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Makes `Terminal::send_chat` say that what a Thread says went out, until the guard is dropped (a window test; the flag is that thread's own).
+#[cfg(all(test, feature = "offscreen"))]
+pub(crate) fn pretend_link_up() -> impl Drop {
+    struct Down;
+    impl Drop for Down {
+        fn drop(&mut self) {
+            LINK_PRETENDED_UP.with(|up| up.set(false));
+        }
+    }
+    LINK_PRETENDED_UP.with(|up| up.set(true));
+    Down
+}
+
 /// How many lines of its history a terminal keeps while it is in a tab that
 /// nobody is looking at. The server keeps all of it either way, and sends it
 /// again when the tab is come back to.
@@ -1253,7 +1273,10 @@ impl Terminal {
         if self.signing_in() {
             return false;
         }
-        self.write(chat::input_command(input).into_bytes())
+        let sent = self.write(chat::input_command(input).into_bytes());
+        #[cfg(all(test, feature = "offscreen"))]
+        let sent = sent || LINK_PRETENDED_UP.with(std::cell::Cell::get);
+        sent
     }
 
     /// The conversation as a program in the pane would tell it, for the tests of the chat window (they run in the offscreen shape).

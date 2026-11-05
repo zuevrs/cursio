@@ -340,3 +340,4 @@ mod small_job_model;
 mod model_rows_row;
 // The chips of the form of an Automation in the window, and the line under the field of the agent (build140, t2).
 mod schedule_agents;
+mod limit_go_on_row;

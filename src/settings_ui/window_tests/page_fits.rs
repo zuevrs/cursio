@@ -9,6 +9,12 @@ fn can_go(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> f32 {
     cx.update(|cx| f32::from(view.read(cx).scroll.max_offset().y))
 }
 
+/// What a row of a title and a sentence of two lines takes in the settings list: the room above and below it, the title's line, the 2 points
+/// between the title and the sentence, and two lines of the sentence's 17.
+fn two_line_row() -> f32 {
+    2.0 * crate::scale::row_pad(crate::scale::Row::Setting) + super::super::TITLE_LINE + 2.0 + 2.0 * 17.0
+}
+
 #[gpui_kit::test]
 fn a_page_whose_rows_all_fit_has_nothing_to_scroll_at_640_900_and_1000_points(cx: &mut TestAppContext) {
     // Notifications is not in this list since it has nine rows (the two of the banners' buttons, `Buttons on banners` and `Tell me when a
@@ -37,6 +43,9 @@ fn the_notifications_page_goes_down_by_its_grid_and_the_one_row_of_the_counts_an
     // is mended to that new fact and not loosened: it goes down by the grid and the one row (a row is under 64) and no more (the card, and a heading
     // and a line that are not 100 points between them), and its first row stands as far under the head as it did where the page fitted, so a stray
     // offset such as P3-5 was would still show.
+    // Mended again to the NEW fact of build137 (t3): the row `Go on when a limit resets` stands last among the rows of the banners and its sentence
+    // takes two lines at 900 (a row of 76 points: the red run said 426 points down at 900 against the old bound of 350, which is that row and nothing
+    // else), so the bound is the old one with a row of two lines added, `two_line_row` below, and not a looser number.
     let card = super::super::notify_grid::card_height();
     let mut head_gap = Vec::new();
     let mut by_the_grid = 0.0;
@@ -45,9 +54,10 @@ fn the_notifications_page_goes_down_by_its_grid_and_the_one_row_of_the_counts_an
         let boxes = narrow(cx, handle, width, 900.0);
         let over = can_go(cx, &view);
         assert!(
-            over > card && over <= card + 100.0 + 64.0,
-            "the Notifications page of a body of {:?} at {width} goes {over} points down, and the grid's card is {card} tall",
-            boxes.at("settings-body")
+            over > card && over <= card + 100.0 + 64.0 + two_line_row() + 0.5,
+            "the Notifications page of a body of {:?} at {width} goes {over} points down, the grid's card is {card} tall and a row of two lines is {}",
+            boxes.at("settings-body"),
+            two_line_row()
         );
         head_gap.push(boxes.at("settings-row-banners").y - boxes.at("settings-body").y);
         by_the_grid = over;
@@ -60,7 +70,10 @@ fn the_notifications_page_goes_down_by_its_grid_and_the_one_row_of_the_counts_an
     let boxes = narrow(cx, handle, 640.0, 900.0);
     let (body, first) = (boxes.at("settings-body"), boxes.at("settings-row-banners"));
     let over = can_go(cx, &view);
-    assert!(over > by_the_grid && over <= by_the_grid + 116.0 + 44.0, "the page of {body:?} goes {over} points down, and {by_the_grid} at 1000");
+    assert!(
+        over > by_the_grid && over <= by_the_grid + 116.0 + 44.0,
+        "the page of {body:?} goes {over} points down, and {by_the_grid} at 1000"
+    );
     assert!(same(first.y - body.y, head_gap[0]), "the first row {first:?} is {} under the head of {body:?}, and {} at 900", first.y - body.y, head_gap[0]);
 }
 

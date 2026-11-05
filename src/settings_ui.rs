@@ -3489,6 +3489,9 @@ impl SettingsView {
                 self.row("Tell me when a limit resets", page_words::LIMIT_RESET_ABOUT, page_words::LIMIT_RESET_WORDS, told_limit),
             ]);
         }
+        // Going on by itself needs no banner, so the row is not one of those that hang under them.
+        let go_on = self.switch("settings-limit-go-on", self.config.limit_go_on, Pick::LimitGoOn, cx);
+        items.push(self.row("Go on when a limit resets", page_words::LIMIT_GO_ON_ABOUT, page_words::LIMIT_GO_ON_WORDS, go_on));
         items
     }
 
@@ -3610,6 +3613,7 @@ impl SettingsView {
                         ("Tell me when a limit resets", page_words::LIMIT_RESET_ABOUT.to_string(), page_words::LIMIT_RESET_WORDS, None),
                     ]);
                 }
+                entries.push(("Go on when a limit resets", page_words::LIMIT_GO_ON_ABOUT.to_string(), page_words::LIMIT_GO_ON_WORDS, None));
                 entries
             }
             Page::Shortcuts => {

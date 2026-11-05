@@ -487,6 +487,9 @@ pub enum Pick {
     /// The model that writes the small jobs of ONE agent (the agent's key, and the model's value): none takes the key out of `[small_job_model]`, which
     /// is the way it was, the model that the Thread started with.
     SmallJobModel(&'static str, Option<String>),
+    /// Whether a Thread that stopped at its agent's limit says `continue` to itself when the limit resets (`limit_go_on`, build137 t3: off unless the
+    /// file says on; the row `Go on when a limit resets` of the Notifications page).
+    LimitGoOn(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -827,6 +830,7 @@ impl Pick {
             Pick::ModelStars(agent, values) => one("model_stars", agent, Setting::List(values.clone())),
             Pick::SmallJobModel(agent, Some(model)) if !model.trim().is_empty() => one("small_job_model", agent, Setting::Text(model.trim().to_string())),
             Pick::SmallJobModel(agent, _) => vec![Change::Unset { table: "small_job_model", key: agent }],
+            Pick::LimitGoOn(on) => one("", "limit_go_on", Setting::Bool(*on)),
         }
     }
 

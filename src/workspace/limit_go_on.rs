@@ -1,0 +1,409 @@
+//! A Thread that goes on by itself when its agent's limit resets, for the person who turned that on (`limit_go_on`; build137, t3, I03).
+//!
+//! `limit_resume.rs` says WHEN: a Thread whose last turn failed with the words of a limit, and whose reset is certain, is waited for until it
+//! resets. This says WHAT happens then when the person asked for it: the word `continue` goes to the agent as the person's own Send says it
+//! (the way `Continue` on the banner does), and a plain line in the Thread says that the window did it, and when.
+//!
+//! It is a message that nobody typed, so anything that says the person is in charge holds it back:
+//! - a Stop in that Thread (`ChatView::stops_pressed`), a message of their own, or any turn after the stop: the Thread is not where the
+//!   limit left it any more;
+//! - a draft left in the field of the Thread;
+//! - another account of the same agent, since the limit was the other one's;
+//! - an agent that may do everything without asking, or whose power cannot be read (`vendors::power`, by the mode it is in now and else by
+//!   the words it was started with): only `Safe` and `Edits` go on alone;
+//! - the window being closed: the plan is kept in memory only, and a wait that the layout file gave back has no row of this run, so it never
+//!   gets one;
+//! - the switch being turned off before the reset.
+//!
+//! A Thread goes on at most `MOST_A_DAY` times in a day, so an agent that fails again at once with a reset a second away is not kept going
+//! all night, and each reset is used once (`Waits::due` lets go of it, and the plan with it). What is held falls back to what there was
+//! before: the banner, where the person asked for it. Time is never read here: every question takes it as an argument.
+
+use super::limit_resume;
+use super::*;
+use crate::chat::ChatLog;
+use crate::config::LimitWait;
+use crate::vendors::power::{self, Level};
+use std::path::PathBuf;
+use std::time::{Duration, UNIX_EPOCH};
+
+/// How many times one Thread goes on by itself in a day. A window of five hours resets five times a day at the most, so six is room for a
+/// busy day and no more.
+pub(crate) const MOST_A_DAY: usize = 6;
+
+/// A day, in seconds: how far back the goings of a Thread are counted.
+const DAY: i64 = 86_400;
+
+/// The longest id of a mode that is read: a real one is a word or two (`PaneInner::hear_mode` keeps the same bound at the server).
+const MODE_ID: usize = 64;
+
+// ---- what a Thread was like when its stop was read ---------------------------------------------------------------------------------
+
+/// What a Thread was like when its stop was first seen with the switch on: what "nothing has happened since" is measured against.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Plan {
+    /// The row of the stop's footer: a plan is for ONE stop, and a Thread that stops again has a new plan.
+    pub row: usize,
+    /// How many Stops had been asked in the Thread (`ChatView::stops_pressed`).
+    pub stops: u32,
+    /// The folder of the account that the agent used, none where it has none (`accounts::active_env`).
+    pub account: Option<PathBuf>,
+}
+
+/// The plans of the Threads that are waited for, and when each went on, kept by the table of waits.
+#[derive(Default)]
+pub(crate) struct Goings {
+    plans: HashMap<String, Plan>,
+    /// For each Thread, the moments it went on in the last day.
+    sent: HashMap<String, Vec<i64>>,
+}
+
+impl Goings {
+    /// Whether the Thread has the plan of this very stop.
+    fn planned(&self, thread: &str, row: usize) -> bool {
+        self.plans.get(thread).is_some_and(|plan| plan.row == row)
+    }
+
+    fn plan(&mut self, thread: &str, plan: Plan) {
+        self.plans.insert(thread.to_string(), plan);
+    }
+
+    /// The plan of a Thread, which is used up by taking it: a reset is gone on at once or never.
+    fn take(&mut self, thread: &str) -> Option<Plan> {
+        self.plans.remove(thread)
+    }
+
+    /// Lets go of every plan: the switch is off, so what was planned under it is not carried over to the time it is turned on again.
+    pub(super) fn clear_plans(&mut self) {
+        self.plans.clear();
+    }
+
+    /// Keeps only the plans of Threads that are still waited for.
+    fn keep_only(&mut self, waited_for: &HashSet<String>) {
+        self.plans.retain(|thread, _| waited_for.contains(thread));
+    }
+
+    /// How many times the Thread went on in the day before `now`; the older goings are forgotten.
+    fn goings_in_a_day(&mut self, thread: &str, now: i64) -> usize {
+        let Some(times) = self.sent.get_mut(thread) else { return 0 };
+        times.retain(|at| *at > now - DAY);
+        let count = times.len();
+        if count == 0 {
+            self.sent.remove(thread);
+        }
+        count
+    }
+
+    fn record(&mut self, thread: &str, now: i64) {
+        self.sent.entry(thread.to_string()).or_default().push(now);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn plans_kept(&self) -> usize {
+        self.plans.len()
+    }
+}
+
+// ---- the verdict ----------------------------------------------------------------------------------------------------------------
+
+/// What stands in the way of going on by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Held {
+    /// The switch is off.
+    Off,
+    /// No plan was made for this stop: the wait came from a window that was closed since, or it was noted before the Thread could be read.
+    NoPlan,
+    /// The Thread is not where its limit left it: a message was said after it, a turn ended after it, or the conversation is another.
+    Moved,
+    /// A Stop was asked in the Thread after the plan was made.
+    Stopped,
+    /// Something is written in the field of the Thread.
+    Drafting,
+    /// The agent is using another account than the one that ran into the limit.
+    Account,
+    /// The agent may do everything without asking, or what it may do cannot be read.
+    Power,
+    /// It went on `MOST_A_DAY` times in the last day already.
+    TooOften,
+}
+
+/// The facts that decide, read from the window by `Workspace::go_on_facts`, so that the rule is one function of them and a test can give each.
+#[derive(Clone, Debug)]
+pub(crate) struct Facts {
+    pub on: bool,
+    pub plan: Option<Plan>,
+    /// The Thread still stands at the very stop that was waited for.
+    pub standing: bool,
+    pub stops_now: u32,
+    pub account_now: Option<PathBuf>,
+    pub drafting: bool,
+    pub level: Level,
+    pub goings_today: usize,
+}
+
+/// Whether the Thread goes on by itself, and if not, the first thing that holds it. The order is the order of what the person would be told:
+/// that the switch is off, that it has moved, that they pressed Stop, and so on.
+pub(crate) fn verdict(facts: &Facts) -> Result<(), Held> {
+    if !facts.on {
+        return Err(Held::Off);
+    }
+    let Some(plan) = &facts.plan else { return Err(Held::NoPlan) };
+    if !facts.standing {
+        return Err(Held::Moved);
+    }
+    if facts.stops_now != plan.stops {
+        return Err(Held::Stopped);
+    }
+    if facts.drafting {
+        return Err(Held::Drafting);
+    }
+    if facts.account_now != plan.account {
+        return Err(Held::Account);
+    }
+    // Only a Thread that asks before it acts, or may change files and asks before commands, goes on alone. `Unknown` is not a low level.
+    if !matches!(facts.level, Level::Safe | Level::Edits) {
+        return Err(Held::Power);
+    }
+    if facts.goings_today >= MOST_A_DAY {
+        return Err(Held::TooOften);
+    }
+    Ok(())
+}
+
+// ---- what is read of a Thread ------------------------------------------------------------------------------------------------------
+
+/// The id of the mode that the Thread says it is in: the first setting that is the mode, by its id or its category, as the server reads it for
+/// the cap on a helper's power (`PaneInner::hear_mode`). None where it says none.
+fn mode_of(log: &ChatLog) -> Option<&str> {
+    log.settings.iter().find(|item| item.id == "mode" || item.category == "mode").map(|item| item.current.as_str()).filter(|id| !id.is_empty() && id.len() <= MODE_ID)
+}
+
+/// The folder of the account that the agent of a Thread runs under now, none where the agent is none that has accounts or has not been given one.
+fn account_of(who: &str) -> Option<PathBuf> {
+    let product = crate::accounts::product_for_command(&[], who)?;
+    crate::accounts::active_env(product).map(|(_, dir)| dir)
+}
+
+/// The time of day on this computer's clock at a moment, `22:05`. A picture and a script that run with a clock of their own say the same time
+/// on every machine (`widgets::deterministic_clock`: no zone), as the limits do.
+fn clock_at(at: i64) -> String {
+    #[cfg(feature = "offscreen")]
+    let offset = if crate::widgets::deterministic_clock() { 0 } else { zone_offset(at) };
+    #[cfg(not(feature = "offscreen"))]
+    let offset = zone_offset(at);
+    let day = (at + offset).rem_euclid(DAY);
+    format!("{:02}:{:02}", day / 3600, day % 3600 / 60)
+}
+
+/// How many seconds this computer's clock is ahead of UTC at a moment.
+fn zone_offset(at: i64) -> i64 {
+    crate::sessions::utc_offset(UNIX_EPOCH + Duration::from_secs(at.max(0) as u64))
+}
+
+/// What the Thread says of itself when it has gone on: that the window did it, and when.
+pub(crate) fn went_on_words(now: i64) -> String {
+    format!("Went on by itself at {}, when the limit reset", clock_at(now))
+}
+
+// ---- the window ---------------------------------------------------------------------------------------------------------------------
+
+impl Workspace {
+    /// Makes the plan of each wait that was noted in this run and has none for its stop yet: what its Thread is like now, which is what
+    /// the reset is held against. A wait that the layout file gave back has no row (`Waits::load`) and so no plan, which is how closing the
+    /// window cancels. Plans of Threads that are not waited for any more are let go.
+    pub(super) fn plan_go_ons(&mut self, cx: &mut Context<Self>) {
+        let waiting: Vec<(String, Option<usize>)> = self.limit_waits.waiting().iter().map(|wait| (wait.thread.clone(), wait.row)).collect();
+        let waited_for: HashSet<String> = waiting.iter().map(|(thread, _)| thread.clone()).collect();
+        self.limit_waits.go_on.keep_only(&waited_for);
+        for (thread, row) in waiting {
+            let Some(row) = row else { continue };
+            if self.limit_waits.go_on.planned(&thread, row) {
+                continue;
+            }
+            if let Some(plan) = self.go_on_baseline(&thread, row, cx) {
+                self.limit_waits.go_on.plan(&thread, plan);
+            }
+        }
+    }
+
+    /// What the Thread that holds `thread` is like, when it stands at the stop in `row`.
+    fn go_on_baseline(&self, thread: &str, row: usize, cx: &gpui_kit::App) -> Option<Plan> {
+        let id = self.pane_of_thread(thread, cx)?;
+        let pane = self.panes.get(&id)?;
+        let chat = pane.chat.as_ref()?;
+        let log = pane.terminal.read(cx).chat()?;
+        if !limit_resume::stands_at(log, Some(row)) {
+            return None;
+        }
+        Some(Plan { row, stops: chat.read(cx).stops_pressed(), account: account_of(&log.who) })
+    }
+
+    /// The limit of a Thread has reset and the person asked it to go on by itself: whether it did. It says `continue` as the person's own
+    /// Send does and puts the line that says so into the Thread, when `verdict` lets it and the word went; nothing else is touched. False
+    /// leaves the Thread to the banner.
+    pub(super) fn go_on_by_itself(&mut self, wait: &LimitWait, now: i64, cx: &mut Context<Self>) -> bool {
+        let plan = self.limit_waits.go_on.take(&wait.thread);
+        let Some(id) = self.pane_of_thread(&wait.thread, cx) else { return false };
+        let goings_today = self.limit_waits.go_on.goings_in_a_day(&wait.thread, now);
+        let Some(pane) = self.panes.get(&id) else { return false };
+        let (Some(chat), terminal) = (pane.chat.clone(), pane.terminal.clone()) else { return false };
+        let facts = {
+            let terminal = terminal.read(cx);
+            let log = terminal.chat();
+            Facts {
+                on: self.config.limit_go_on,
+                plan,
+                standing: log.is_some_and(|log| limit_resume::stands_at(log, wait.row)),
+                stops_now: chat.read(cx).stops_pressed(),
+                account_now: log.and_then(|log| account_of(&log.who)),
+                drafting: !chat.read(cx).draft(cx).trim().is_empty(),
+                level: match (terminal.chat_command(), log) {
+                    (Some(line), Some(log)) => power::level_now_by(line, mode_of(log)),
+                    _ => Level::Unknown,
+                },
+                goings_today,
+            }
+        };
+        if verdict(&facts).is_err() {
+            return false;
+        }
+        if chat.update(cx, |chat, cx| chat.continue_from_banner(&wait.thread, cx)).is_err() {
+            return false;
+        }
+        self.limit_waits.go_on.record(&wait.thread, now);
+        let words = went_on_words(now);
+        terminal.update(cx, |terminal, cx| terminal.note_plainly(&words, cx));
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The facts of a Thread that nothing holds back: the switch is on, its stop was planned, it stands there, no Stop, no draft, the same account,
+    /// an agent that asks before it acts and has not gone on today.
+    fn clear() -> Facts {
+        Facts {
+            on: true,
+            plan: Some(Plan { row: 4, stops: 0, account: Some(PathBuf::from("/accounts/claude/alpha")) }),
+            standing: true,
+            stops_now: 0,
+            account_now: Some(PathBuf::from("/accounts/claude/alpha")),
+            drafting: false,
+            level: Level::Safe,
+            goings_today: 0,
+        }
+    }
+
+    #[test]
+    fn a_thread_that_nothing_holds_back_goes_on_and_one_that_may_change_files_does_too() {
+        assert_eq!(verdict(&clear()), Ok(()));
+        assert_eq!(verdict(&Facts { level: Level::Edits, ..clear() }), Ok(()), "files change without asking, commands still ask: it goes on");
+        // An agent that has no account (or that is not given one) is the same one before and after.
+        let none = Facts { plan: Some(Plan { row: 4, stops: 0, account: None }), account_now: None, ..clear() };
+        assert_eq!(verdict(&none), Ok(()));
+    }
+
+    #[test]
+    fn each_thing_that_says_the_person_is_in_charge_holds_it_back_by_itself() {
+        let held: [(&str, Facts, Held); 8] = [
+            ("the switch is off", Facts { on: false, ..clear() }, Held::Off),
+            ("no plan for this stop (the window was closed and opened since)", Facts { plan: None, ..clear() }, Held::NoPlan),
+            ("a message of their own, or any turn after the stop", Facts { standing: false, ..clear() }, Held::Moved),
+            ("a Stop was asked in the Thread after the plan", Facts { stops_now: 1, ..clear() }, Held::Stopped),
+            ("a draft waits in the field", Facts { drafting: true, ..clear() }, Held::Drafting),
+            ("another account of the agent", Facts { account_now: Some(PathBuf::from("/accounts/claude/beta")), ..clear() }, Held::Account),
+            ("the agent may do everything without asking", Facts { level: Level::Full, ..clear() }, Held::Power),
+            ("it went on six times in the last day", Facts { goings_today: MOST_A_DAY, ..clear() }, Held::TooOften),
+        ];
+        for (why, facts, expected) in held {
+            assert_eq!(verdict(&facts), Err(expected), "{why}");
+        }
+    }
+
+    #[test]
+    fn a_power_that_is_not_read_is_not_a_low_power_and_the_account_that_was_none_and_is_one_now_is_another() {
+        assert_eq!(verdict(&Facts { level: Level::Unknown, ..clear() }), Err(Held::Power), "only Safe and Edits go on alone");
+        // The agent had no account when the stop was read and has one now (the person added it): not the account that ran into the limit.
+        let moved = Facts { plan: Some(Plan { row: 4, stops: 0, account: None }), ..clear() };
+        assert_eq!(verdict(&moved), Err(Held::Account));
+        let back = Facts { account_now: None, ..clear() };
+        assert_eq!(verdict(&back), Err(Held::Account), "and the other way round");
+    }
+
+    #[test]
+    fn the_first_thing_that_holds_it_is_the_one_that_is_told() {
+        let everything = Facts {
+            on: true,
+            plan: Some(Plan { row: 4, stops: 0, account: None }),
+            standing: false,
+            stops_now: 3,
+            account_now: Some(PathBuf::from("/a")),
+            drafting: true,
+            level: Level::Full,
+            goings_today: 9,
+        };
+        assert_eq!(verdict(&everything), Err(Held::Moved), "that the Thread moved is said before anything about it");
+        assert_eq!(verdict(&Facts { standing: true, ..everything.clone() }), Err(Held::Stopped));
+        assert_eq!(verdict(&Facts { standing: true, stops_now: 0, ..everything.clone() }), Err(Held::Drafting));
+        assert_eq!(verdict(&Facts { standing: true, stops_now: 0, drafting: false, ..everything.clone() }), Err(Held::Account));
+        assert_eq!(
+            verdict(&Facts { standing: true, stops_now: 0, drafting: false, account_now: None, ..everything.clone() }),
+            Err(Held::Power)
+        );
+        assert_eq!(verdict(&Facts { on: false, ..everything }), Err(Held::Off), "the switch is first of all");
+    }
+
+    #[test]
+    fn a_thread_goes_on_six_times_in_a_day_and_the_seventh_is_held_and_the_day_is_a_day_back_from_now() {
+        let mut goings = Goings::default();
+        let now = 1_790_000_000;
+        assert_eq!(goings.goings_in_a_day("t", now), 0);
+        for n in 0..MOST_A_DAY as i64 {
+            goings.record("t", now + n * 3600);
+        }
+        let at = now + (MOST_A_DAY as i64 - 1) * 3600;
+        assert_eq!(goings.goings_in_a_day("t", at), MOST_A_DAY, "all of them are within the day before the last");
+        assert_eq!(verdict(&Facts { goings_today: goings.goings_in_a_day("t", at), ..clear() }), Err(Held::TooOften));
+        // A day after the first, it is forgotten; the others are still counted.
+        assert_eq!(goings.goings_in_a_day("t", now + DAY + 1), MOST_A_DAY - 1);
+        assert_eq!(goings.goings_in_a_day("t", now + DAY + 6 * 3600), 0, "a day after the last, none is counted and the Thread has no row any more");
+        // Another Thread is counted on its own.
+        goings.record("other", now);
+        assert_eq!(goings.goings_in_a_day("other", now), 1);
+    }
+
+    #[test]
+    fn a_plan_is_for_one_stop_it_is_used_up_by_being_taken_and_lets_go_of_a_thread_that_is_not_waited_for() {
+        let mut goings = Goings::default();
+        let plan = |row| Plan { row, stops: 2, account: None };
+        goings.plan("a", plan(4));
+        assert!(goings.planned("a", 4) && !goings.planned("a", 9), "a Thread that stopped again has not been planned for that stop");
+        goings.plan("a", plan(9));
+        assert!(goings.planned("a", 9) && !goings.planned("a", 4), "the new stop's plan takes the place of the old one");
+        goings.plan("b", plan(1));
+        goings.keep_only(&HashSet::from(["a".to_string()]));
+        assert_eq!(goings.plans_kept(), 1);
+        assert_eq!(goings.take("a"), Some(plan(9)));
+        assert_eq!(goings.take("a"), None, "a reset is gone on at once or never");
+        goings.plan("c", plan(2));
+        goings.clear_plans();
+        assert_eq!(goings.plans_kept(), 0);
+    }
+
+    #[test]
+    fn the_line_in_the_thread_says_that_the_window_did_it_and_when() {
+        let words = went_on_words(1_790_000_000);
+        let (head, rest) = words.split_at("Went on by itself at ".len());
+        assert_eq!(head, "Went on by itself at ");
+        let (clock, tail) = rest.split_at(5);
+        let digits: Vec<char> = clock.chars().collect();
+        assert!(digits[..2].iter().all(char::is_ascii_digit) && digits[2] == ':' && digits[3..].iter().all(char::is_ascii_digit), "{words}");
+        assert_eq!(tail, ", when the limit reset");
+        let hour: u32 = clock[..2].parse().unwrap();
+        let minute: u32 = clock[3..].parse().unwrap();
+        assert!(hour < 24 && minute < 60, "{words}");
+        assert!(!words.contains('!') && words.is_ascii(), "plain words: {words}");
+    }
+}

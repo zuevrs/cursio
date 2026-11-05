@@ -612,6 +612,10 @@ mod model_stars;
 mod model_rows;
 #[cfg(all(test, feature = "offscreen"))]
 mod model_rows_tests;
+// A Thread that goes on by itself when its agent's limit resets, for the person who turned that on (`limit_go_on`, build137 t3, I03).
+mod limit_go_on;
+#[cfg(all(test, feature = "offscreen"))]
+mod limit_go_on_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
