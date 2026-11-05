@@ -334,12 +334,39 @@ const PER_LINE: usize = 64;
 /// is waiting, as in the other direction (`Backlog`), so a prompt with a picture in it is not held up by it.
 #[derive(Clone)]
 pub(super) struct Outbox {
-    lines: mpsc::Sender<String>,
+    /// What holds the agent's input open: the writer thread ends, and the input with it, when the last holder of this is gone. The agent's own
+    /// readers do not hold it (they say through `Replies`), so that the engine letting go of the agent is what ends its input.
+    lines: Arc<mpsc::Sender<String>>,
     waiting: Arc<AtomicUsize>,
     most: usize,
 }
 
+/// What the agent's own readers say back to it (a reply to what it asked of the host, a tool of the host that has run): the same writer and the
+/// same bound as `Outbox`, but it does not keep the agent's input open. A reader that held a whole `Outbox` held the input open until the agent's
+/// output ended, so an agent that waited for its input to end (the way a program that reads it is told it is over) never heard it.
+#[derive(Clone)]
+struct Replies {
+    lines: std::sync::Weak<mpsc::Sender<String>>,
+    waiting: Arc<AtomicUsize>,
+    most: usize,
+}
+
+impl Replies {
+    /// As `Outbox::send`; the line comes back when the engine has let go of the agent, its input being closed then.
+    fn send(&self, line: String) -> Result<(), String> {
+        match self.lines.upgrade() {
+            Some(lines) => Outbox { lines, waiting: self.waiting.clone(), most: self.most }.send(line),
+            None => Err(line),
+        }
+    }
+}
+
 impl Outbox {
+    /// What the agent's own readers say through: the same line to the agent, and no hold on its input.
+    fn replies(&self) -> Replies {
+        Replies { lines: Arc::downgrade(&self.lines), waiting: self.waiting.clone(), most: self.most }
+    }
+
     /// Hands a line to the thread that writes it, without waiting for it to be written. The line comes back when it was not
     /// handed over: the agent does not read (too much waits already), or there is nobody to write it (its input is closed).
     pub(super) fn send(&self, line: String) -> Result<(), String> {
@@ -529,7 +556,7 @@ pub(super) fn start_agent_in(start: &Start, tx: &mpsc::Sender<Ev>, backlog: &Arc
 
     let (lines, written) = mpsc::channel::<String>();
     let waiting = Arc::new(AtomicUsize::new(0));
-    let to = Outbox { lines, waiting: waiting.clone(), most: MOST_WAITING };
+    let to = Outbox { lines: Arc::new(lines), waiting: waiting.clone(), most: MOST_WAITING };
     let (write_tx, write_retired, write_backlog, write_bridge, write_steer) = (
         tx.clone(),
         retired.clone(),
@@ -581,7 +608,7 @@ pub(super) fn start_agent_in(start: &Start, tx: &mpsc::Sender<Ev>, backlog: &Arc
     let log = std::thread::spawn(move || {
         each_line(errors, MOST_TALK, |line, _| log_retired.load(Ordering::Acquire) || log_backlog.send(&log_tx, Ev::Log(line), &log_retired));
     });
-    let (says_tx, says_retired, says_backlog, says_bridge, says_to) = (tx.clone(), retired.clone(), backlog.clone(), bridge, to.clone());
+    let (says_tx, says_retired, says_backlog, says_bridge, says_to) = (tx.clone(), retired.clone(), backlog.clone(), bridge, to.replies());
     let (mute_tx, mute_retired) = (tx.clone(), retired.clone());
     let says = std::thread::spawn(move || {
         // Once it is let go of, what it says is emptied and not heard (an agent whose pipe is full is stuck, not gone).
@@ -707,15 +734,66 @@ pub(super) fn restart_agent(
     }
 }
 
-/// Ends what the agent started: it is asked to end, a second is given for it to say it is gone, and what is left of its group after
-/// that is killed. The agent's own end is not its group's: a child of it that ignores the request stays when the agent is gone.
+/// What an agent that is let go of is given to end, one step after the other (`end_group`). The most an end takes is the three together.
+#[derive(Clone, Copy)]
+pub(super) struct EndTimes {
+    /// With its input closed and nothing asked of it: a program that reads its input is told by the end of it that it is over, and saves what it holds.
+    pub(super) alone: Duration,
+    /// After the agent alone is asked to end: it may take the programs it started with it, or wait for them to save.
+    pub(super) leader: Duration,
+    /// After what is left of its group is asked: the last time before it is killed.
+    pub(super) group: Duration,
+}
+
+impl EndTimes {
+    #[cfg(test)]
+    pub(super) const fn total(self) -> Duration {
+        self.alone.saturating_add(self.leader).saturating_add(self.group)
+    }
+}
+
+/// What every agent is given: 1.5 s alone, 2 s when it alone is asked, 1 s when its group is (4.5 s at the most, where a second was before).
+pub(super) const END_TIMES: EndTimes =
+    EndTimes { alone: Duration::from_millis(1500), leader: Duration::from_secs(2), group: Duration::from_secs(1) };
+
+/// Ends what the agent started, gently first, and the whole of it at the end. The caller has let go of the agent's input, which closes it, and
+/// the agent is given `END_TIMES.alone` to end by that: it saves its login and what it holds, which a signal to its whole group at once cut
+/// short (MonoCode found a Claude Code signed out that way). If it is still there, the agent alone is asked to end, and given `END_TIMES.leader`
+/// (it may be waiting for what it started, and take it along). What is left of its group after that is asked to end, given `END_TIMES.group`, and
+/// killed. The agent's own end is not its group's: a child of it that ignores the request stays when the agent is gone, and is asked then.
 pub(super) fn end_group(pid: i32, rx: &mpsc::Receiver<Ev>) {
-    // The agent's group is ours to end.
+    end_group_within(pid, rx, END_TIMES);
+}
+
+/// `end_group` with the times it gives; a test gives short ones.
+pub(super) fn end_group_within(pid: i32, rx: &mpsc::Receiver<Ev>, times: EndTimes) {
+    // The agent and what it started are all of the group: it is over when none of it is left, and the agent's end alone is not that, for what it
+    // started may be saving what it holds as the agent goes.
+    if waited_for(rx, times.alone, || !os_process::is_group_alive(pid)) {
+        return;
+    }
+    // The agent alone is asked next. Its end ends the wait, and what it left behind is asked at once.
+    if os_process::is_alive(pid) && os_process::terminate(pid).is_ok() {
+        waited_for(rx, times.leader, || !os_process::is_alive(pid));
+    }
+    // What is left of the group is ours to end: asked, and killed when it ignored the request. Asking after the group only asks whether anyone of
+    // it is left (its number is not given out again while one is).
+    if !os_process::is_group_alive(pid) {
+        return;
+    }
     let _ = os_process::terminate_group(pid);
-    let until = Instant::now() + Duration::from_secs(1);
+    if !waited_for(rx, times.group, || !os_process::is_group_alive(pid)) {
+        let _ = os_process::kill_hard_group(pid);
+    }
+}
+
+/// Waits until `over` says yes or `within` has gone by, and says whether it was over. What the agent's readers say meanwhile is taken off the line
+/// and let go of, as nobody asks for it any more, so that none of them waits for room.
+fn waited_for(rx: &mpsc::Receiver<Ev>, within: Duration, over: impl Fn() -> bool) -> bool {
+    let until = Instant::now() + within;
     while let Some(wait) = until.checked_duration_since(Instant::now()) {
-        if !os_process::is_group_alive(pid) {
-            return;
+        if over() {
+            return true;
         }
         match rx.recv_timeout(wait.min(Duration::from_millis(20))) {
             Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -724,10 +802,7 @@ pub(super) fn end_group(pid: i32, rx: &mpsc::Receiver<Ev>) {
             }
         }
     }
-    // As above; asking after the group only asks whether anyone of it is left.
-    if os_process::is_group_alive(pid) {
-        let _ = os_process::kill_hard_group(pid);
-    }
+    over()
 }
 
 /// Runs the agent's own program at this terminal, with what a way of signing in adds to it, for the person to go through,
@@ -1676,7 +1751,7 @@ mod tests {
     /// What is said to an agent, with no thread that writes it, and a bound of its own: whatever is said waits.
     fn unwritten(most: usize) -> (Outbox, mpsc::Receiver<String>) {
         let (lines, written) = mpsc::channel();
-        (Outbox { lines, waiting: Arc::new(AtomicUsize::new(0)), most }, written)
+        (Outbox { lines: Arc::new(lines), waiting: Arc::new(AtomicUsize::new(0)), most }, written)
     }
 
     #[test]
@@ -1697,6 +1772,19 @@ mod tests {
         let (to, _written) = unwritten(1000);
         assert_eq!(to.send("y".repeat(5000)), Ok(()));
         assert_eq!(to.send("next".to_string()), Err("next".to_string()));
+    }
+
+    #[test]
+    fn what_the_readers_say_back_is_written_while_the_engine_holds_the_agent_and_does_not_keep_its_input_open_after() {
+        let (to, written) = unwritten(1000);
+        let replies = to.replies();
+        let again = replies.clone();
+        assert_eq!(replies.send("one".to_string()), Ok(()));
+        assert_eq!(written.try_recv().as_deref(), Ok("one"));
+        // The engine lets go of the agent: its input ends, though two readers still hold what they say through.
+        drop(to);
+        assert!(matches!(written.try_recv(), Err(mpsc::TryRecvError::Disconnected)), "what says back holds the input open");
+        assert_eq!(again.send("late".to_string()), Err("late".to_string()));
     }
 
     #[test]
