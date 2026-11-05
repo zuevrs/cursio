@@ -1,0 +1,117 @@
+//! The stack of cards that stands for the panes of a tab (`build147`, t3: ONE component for the strip, the pinned chip, the vertical list and the corner of
+//! an overview card, as Rex Beta and MonoCode draw it). The tab's front card is the pane that has the keyboard; the cards behind it are the other panes, each
+//! one `peek` further to the right and `SHRINK` smaller on each axis, whole and opaque, with a rim of their own and a ground a shade deeper (`tile_look::DEEPER`).
+//! A tab of more than three panes draws three cards and a quiet `+N` for the rest (`more_words`).
+//!
+//! This file is the GEOMETRY of a stack and the box that holds it. What a card is made of is `widgets::tile_look`; how one card is drawn is
+//! `widgets::tile_card`; what a press on a card does is the caller's (the strip's front card and its slivers, `workspace/bar.rs`; the list and the overview
+//! only show the pile). A place that stands for ONE pane (a pane's head, a Park card, the process card) is no stack and draws a card by `widgets::brand_tile_in`.
+
+use crate::scale::px;
+use crate::widgets::{self, Place};
+use gpui_kit::{Div, Styled, div};
+
+/// How many cards are drawn for a tab: Rex and MonoCode both draw three, and a fourth would be a card that nobody can tell from the third.
+pub const MOST: usize = 3;
+
+/// How much smaller each card behind is, on each axis: Rex's heights fall about 2 and then 1, MonoCode's by 2 each; the card shrinks about its middle.
+pub const SHRINK: f32 = 2.0;
+
+/// How a stack is shaped in one place: the front card's width and height, and how far each card behind peeks out to the right of the one before it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shape {
+    pub w: f32,
+    pub h: f32,
+    pub peek: f32,
+}
+
+/// The strip, the pinned chip, the list of all tabs and the overview's corner mark: a card a touch wider than tall (24 x 20, MonoCode's own; Rex's is 1.3), and
+/// a peek of 5 (Rex's right edges stand 5 and 6 apart; MonoCode's is 4). Three cards are 34 wide.
+pub const STRIP: Shape = Shape { w: 24.0, h: 20.0, peek: 5.0 };
+
+/// The vertical list: the row's mark column is 20 wide and the title stands at 42 whatever the mark is (`sidebar::MARK_COLUMN`), so the front card is 20 x 20
+/// and the pile peeks 4: 12 + 20 + 2 x 4 = 40, two points before the title, and no row grows or moves its text for a stack.
+pub const LIST: Shape = Shape { w: 20.0, h: 20.0, peek: 4.0 };
+
+/// How many cards are drawn for a tab of `panes` panes.
+pub fn shown(panes: usize) -> usize {
+    panes.min(MOST)
+}
+
+/// How many cards stand behind the front one.
+pub fn behind(panes: usize) -> usize {
+    shown(panes).saturating_sub(1)
+}
+
+/// How many panes the cards do not stand for: what the quiet `+N` says.
+pub fn more(panes: usize) -> usize {
+    panes.saturating_sub(MOST)
+}
+
+/// What a tab says after its stack when it has more panes than cards: `+N` for N panes more than three, nothing otherwise (`tabs::more_words` is the
+/// same words for the looks that draw ONE tile).
+pub fn more_words(panes: usize) -> Option<String> {
+    (more(panes) > 0).then(|| format!("+{}", more(panes)))
+}
+
+/// How wide the box of a stack of `panes` panes is: the front card and the peek of each card behind. A tab of no panes has no box.
+pub fn width(shape: Shape, panes: usize) -> f32 {
+    if panes == 0 { 0.0 } else { shape.w + shape.peek * behind(panes) as f32 }
+}
+
+/// One card of a stack: how many cards are in front of it (`depth`, 0 is the front), where its box stands in the stack's box, and the `Place` that
+/// `widgets::tile_card` draws it in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Slot {
+    pub depth: usize,
+    pub x: f32,
+    pub y: f32,
+    pub place: Place,
+}
+
+impl Slot {
+    /// The part of a card behind that is not covered by the card in front of it, as (left, top, width, height) in the stack's box: the strip of `peek`
+    /// that a person can press to bring that pane to the front. The front card has no such part, it is seen whole.
+    pub fn sliver(self, shape: Shape) -> Option<(f32, f32, f32, f32)> {
+        (self.depth > 0).then_some((shape.w + shape.peek * (self.depth as f32 - 1.0), self.y, shape.peek, self.place.h))
+    }
+}
+
+/// The cards of a stack of `panes` panes in the order they are painted: the one farthest behind first, the front one last (so that it lies over the rest).
+pub fn slots(shape: Shape, panes: usize) -> Vec<Slot> {
+    let radius = widgets::tile_corner(shape.h);
+    (0..shown(panes))
+        .rev()
+        .map(|depth| {
+            let k = depth as f32;
+            let (w, h) = (shape.w - SHRINK * k, shape.h - SHRINK * k);
+            // The right edge of a card is `peek` past the one in front of it, so its left edge is that less its own width; its middle is the stack's.
+            let x = shape.w + shape.peek * k - w;
+            let y = (shape.h - h) / 2.0;
+            Slot { depth, x, y, place: Place { w, h, radius: radius.min(h / 3.0), depth, lifted: depth == 0 } }
+        })
+        .collect()
+}
+
+/// The place of the card in front of a stack of any size: the one a lone pane's mark has where the strip has a stack (the head of the vertical list, the
+/// picture of a tab that is going).
+pub fn front(shape: Shape) -> Place {
+    Place { w: shape.w, h: shape.h, radius: widgets::tile_corner(shape.h), depth: 0, lifted: true }
+}
+
+/// A card behind where nothing is known of its pane but that it is there (the vertical list counts programs and keeps no faces): a neutral card with no
+/// picture, the shade for its depth, as the bands that stood behind the list's tile were quiet plates.
+pub fn blank(place: Place, theme: crate::theme::Theme) -> Div {
+    widgets::tile_card(place, widgets::tile_look::neutral(theme, theme.text_dim, place.depth), widgets::Face::Initials(String::new()), None)
+}
+
+/// The box that holds a stack: `width` by the front card's height, its cards laid in it where `slots` says. A card is made by `card` from its slot.
+pub fn stack(shape: Shape, panes: usize, mut card: impl FnMut(Slot) -> gpui_kit::AnyElement) -> Div {
+    use gpui_kit::ParentElement;
+    div()
+        .relative()
+        .flex_none()
+        .w(px(width(shape, panes)))
+        .h(px(shape.h))
+        .children(slots(shape, panes).into_iter().map(|slot| div().absolute().left(px(slot.x)).top(px(slot.y)).child(card(slot))))
+}

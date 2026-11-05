@@ -1626,7 +1626,19 @@ impl Workspace {
         // The tile has no ring: where the agent stands is said by the place of the card and by the words at its foot.
         // The first is the pane in front of the tab, and its colour shows as the rule of `tab_icon_colour` says for it.
         let colour = self.tab_in_colour(ix, true);
-        let disc = badges.into_iter().next().map(|badge| widgets::brand_tile_in(20.0, design::R_SMALL, badge.tint, badge.face, None, colour, theme));
+        let disc = if mark::stacked() {
+            // The raised tile (`build147`, t3): the mark of a tab of several panes is the strip's stack of cards, and the colour of each card follows the rule
+            // for its own pane (the one in front is the keyboard's).
+            let behind = self.tab_in_colour(ix, false);
+            (!badges.is_empty()).then(|| {
+                mark::stack::stack(mark::stack::STRIP, badges.len(), |slot| match badges.get(slot.depth) {
+                    Some(badge) => widgets::brand_card_in(slot.place, badge.tint, badge.face.clone(), None, if slot.depth == 0 { colour } else { behind }, theme).into_any_element(),
+                    None => div().into_any_element(),
+                })
+            })
+        } else {
+            badges.into_iter().next().map(|badge| widgets::brand_tile_in(20.0, design::R_SMALL, badge.tint, badge.face, None, colour, theme))
+        };
         Stand { disc, chip, look, pane: stands.map(|(_, pane)| pane), asks: look == Some(rail::Look::Waiting), ended: false }
     }
 

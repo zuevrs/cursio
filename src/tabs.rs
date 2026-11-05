@@ -152,7 +152,8 @@ pub const HEIGHT: f32 = crate::design::rhythm::CONTROL;
 pub const DISC: f32 = 20.0;
 
 /// What a tab says after its one tile when it holds more panes than that tile stands for: how many more, as `+2`; nothing for a tab of one pane
-/// (`build133`, t1: the strip used to fan up to three tiles and count the rest, and the narrow chip of a pinned tab cut the fan).
+/// (`build133`, t1: the strip used to fan up to three tiles and count the rest, and the narrow chip of a pinned tab cut the fan). The looks that draw ONE
+/// tile say it so; the tile look draws a stack of up to three cards and says `+N` for the panes more than three (`mark::stack::more_words`, `build147`).
 pub fn more_words(panes: usize) -> Option<String> {
     (panes > 1).then(|| format!("+{}", panes - 1))
 }
@@ -594,6 +595,13 @@ pub fn scroll_to_show(row_top: f32, row_height: f32, viewport_top: f32, viewport
 /// pin's box, which is found in 24 points, begins where the tile ends and ends at the chip's edge. The pin itself is drawn under the pointer only
 /// (`bar::pin_at_rest`), so at rest the chip is the tile (`build133`, t2; it was 44, with the pin always drawn and a fan that did not fit).
 pub const PINNED_WIDTH: f32 = 52.0;
+
+/// How wide the compact chip of a pinned tab is when its marks are `marks` wide (`build147`, t2): what `PINNED_WIDTH` is round a tile of `DISC`, 32 points (8
+/// before the marks, 4 after them, the pin's face of 16 and 4 after that), and the marks. One tile is 20 and the chip 52 as it was; the raised tile is 24 wide
+/// and a stack of three cards 34, so the chip grows to 56, 61 or 66 and never cuts a card, and the middle of a chip of one card is still on the card.
+pub fn pinned_width(marks: f32) -> f32 {
+    PINNED_WIDTH - DISC + marks
+}
 
 /// How many tabs at the start of the row are pinned. The pinned tabs stand first, so they are counted up to the
 /// first that is not.

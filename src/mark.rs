@@ -959,3 +959,7 @@ mod word_tests;
 #[cfg(test)]
 mod limit_tests;
 pub(crate) mod programs;
+// The stack of cards for the panes of a tab, one geometry for the strip, the pinned chip, the list and the overview's corner (`build147`).
+pub(crate) mod stack;
+#[cfg(test)]
+mod stack_tests;

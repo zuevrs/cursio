@@ -918,7 +918,8 @@ impl Workspace {
         // The chips of the pinned tabs are not in the strip that is moved, so a tab is the one it is among the others.
         let pinned_chips = self.tabs.iter().take_while(|tab| tab.pinned).count();
         let width = if tab.pinned {
-            tabs::PINNED_WIDTH
+            // The chip of a pinned tab is as wide as its marks (`tabs::pinned_width`): a stack of cards is wider than one tile.
+            self.pinned_chip_width(tab)
         } else {
             tabs::slot_of(&self.strip_items(), ix)
                 .and_then(|slot| slot.checked_sub(pinned_chips))

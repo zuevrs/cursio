@@ -414,60 +414,81 @@ impl Workspace {
                 let status = mark::Status::most_pressing(badges.iter().map(|badge| badge.status()));
                 let group = SharedString::from(format!("tab-{}", tab.id));
                 let discs = !badges.is_empty();
-                // A compact chip (a pinned tab) is the mark and nothing else: the card says the rest.
-                let more = tabs::more_words(badges.len()).filter(|_| !compact);
+                // A compact chip (a pinned tab) is the mark and nothing else: the card says the rest. The tile look draws up to three cards for the panes
+                // (`tab_stack.rs`) and says `+N` for the panes more than three; the other looks draw one tile and count the rest.
+                let stacked = mark::stacked();
+                let panes_in_tab = badges.len();
+                let more = if stacked { mark::stack::more_words(panes_in_tab) } else { tabs::more_words(panes_in_tab) }.filter(|_| !compact);
+                // The width that a pinned tab's chip needs for its marks.
+                let pinned_width = if stacked { tabs::pinned_width(mark::stack::width(mark::stack::STRIP, panes_in_tab)) } else { tabs::PINNED_WIDTH };
                 // The icon of a tab behind whose agent just ended its turn or asked is up a little while it hops (`tab_bounce`).
                 let lift = self.tab_lift(tab.id);
-                let stack = badges.into_iter().next().map(|badge| {
-                    const DISC: f32 = tabs::DISC;
-                    let pane = badge.pane;
-                    let said = badge.said.clone();
-                    let tile = tab_pulse::tile(DISC, badge.tint, badge.face, status, theme, ("tab-mark", tab.id), ix, self.tab_in_colour(ix, true))
-                        .when_some(numbers.get(&ix).copied(), |tile, number| tile.child(tab_numbers::chip(ix, number, press, theme)));
-                    let menu_open = self.sidebar.menu.is_some() || self.mark_menu.is_some();
-                    div()
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .gap(px(controls::XS))
-                        .child(probe::named(
-                            div()
-                                .id(("tab-disc", tab.id * 4))
-                                .relative()
-                                .flex_none()
-                                .flex()
-                                .size(px(DISC))
-                                .when(lift > 0.0, |tile| tile.top(px(-lift)))
-                                .cursor_pointer()
-                                .when(!menu_open, |this| this.tip_beside(widgets::tip_of(said, Some("Right click marks it"), theme)))
-                                // A click on the tile is a click on the pane in front.
-                                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                    cx.stop_propagation();
-                                    this.select_tab_at(ix, window, cx);
-                                    this.focus_pane(pane, window, cx);
-                                }))
-                                .on_mouse_down(
-                                    MouseButton::Right,
-                                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                                        cx.stop_propagation();
-                                        this.open_mark_menu(pane, crate::scale::design(f32::from(event.position.x)), window, cx);
-                                    }),
-                                )
-                                .child(tile),
-                            move || format!("tab-disc-{ix}-0"),
-                        ))
-                        .when_some(more, |this, more| {
-                            this.child(probe::named(
+                let number = numbers.get(&ix).copied();
+                // The `+N` after the marks: quiet, and a probe of its own.
+                let more_label = move |more: String| {
+                    probe::named(
+                        div()
+                            .flex_none()
+                            .text_size(px(10.5))
+                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                            .text_color(theme.text_faint)
+                            .child(SharedString::from(more)),
+                        move || format!("tab-more-{ix}"),
+                    )
+                };
+                let menu_open = self.sidebar.menu.is_some() || self.mark_menu.is_some();
+                let stack = if stacked {
+                    // The tile look: a stack of cards, the pane in front first (`tab_stack.rs`).
+                    (!badges.is_empty()).then(|| {
+                        div()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(controls::XS))
+                            .child(self.strip_stack(ix, tab.id, &badges, status, lift, number, press, menu_open, cx))
+                            .when_some(more, |this, more| this.child(more_label(more)))
+                    })
+                } else {
+                    badges.into_iter().next().map(|badge| {
+                        const DISC: f32 = tabs::DISC;
+                        let pane = badge.pane;
+                        let said = badge.said.clone();
+                        let tile = tab_pulse::tile(DISC, badge.tint, badge.face, status, theme, ("tab-mark", tab.id), ix, self.tab_in_colour(ix, true))
+                            .when_some(number, |tile, number| tile.child(tab_numbers::chip(ix, number, press, theme)));
+                        div()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(controls::XS))
+                            .child(probe::named(
                                 div()
+                                    .id(("tab-disc", tab.id * 4))
+                                    .relative()
                                     .flex_none()
-                                    .text_size(px(10.5))
-                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                    .text_color(theme.text_faint)
-                                    .child(SharedString::from(more)),
-                                move || format!("tab-more-{ix}"),
+                                    .flex()
+                                    .size(px(DISC))
+                                    .when(lift > 0.0, |tile| tile.top(px(-lift)))
+                                    .cursor_pointer()
+                                    .when(!menu_open, |this| this.tip_beside(widgets::tip_of(said, Some("Right click marks it"), theme)))
+                                    // A click on the tile is a click on the pane in front.
+                                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                        cx.stop_propagation();
+                                        this.select_tab_at(ix, window, cx);
+                                        this.focus_pane(pane, window, cx);
+                                    }))
+                                    .on_mouse_down(
+                                        MouseButton::Right,
+                                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                            cx.stop_propagation();
+                                            this.open_mark_menu(pane, crate::scale::design(f32::from(event.position.x)), window, cx);
+                                        }),
+                                    )
+                                    .child(tile),
+                                move || format!("tab-disc-{ix}-0"),
                             ))
-                        })
-                });
+                            .when_some(more, |this, more| this.child(more_label(more)))
+                    })
+                };
                 // A tab that was chosen with others wears the fill of the one in front (`tab_select.rs`).
                 let selected = self.is_chosen(tab.id);
                 // A tab that is muted wears a crossed bell after its tile (`tab_mute.rs`).
@@ -511,7 +532,7 @@ impl Workspace {
                     // The compact chip is SM before the tile, XS after it, the pin's place of 16 and XS after that (`tabs::PINNED_WIDTH`): the middle of the chip,
                     // where a script or a hand presses it, is on the tile, and the pin's box (24 found, 16 drawn) begins where the tile ends.
                     .when(compact, |this| {
-                        this.w(px(tabs::PINNED_WIDTH)).min_w(px(tabs::PINNED_WIDTH)).max_w(px(tabs::PINNED_WIDTH)).flex_none().pl(px(controls::SM)).pr(px(controls::XS))
+                        this.w(px(pinned_width)).min_w(px(pinned_width)).max_w(px(pinned_width)).flex_none().pl(px(controls::SM)).pr(px(controls::XS))
                     })
                     .flex()
                     .items_center()
@@ -521,7 +542,6 @@ impl Workspace {
                     .when(active || selected, |this| this.picked_pill(&theme));
                 // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame.
                 let chip = controls::lit_on(chip, ElementId::from(("tab", tab.id)), active || selected, design::R_CONTROL, Tone::Ground, &theme, window, cx);
-                let menu_open = self.sidebar.menu.is_some() || self.mark_menu.is_some();
                 // What the tab says of itself is on a card that comes when the chip is rested on, and stays for a link to be clicked (never
                 // while a menu of the tabs is open: the menu and the card are never up together).
                 let card = (!renaming && !menu_open).then(|| self.facts_card(ix, label.clone(), folder.clone(), cx)).flatten();
