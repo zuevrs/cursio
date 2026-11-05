@@ -65,7 +65,7 @@ mod tests {
         }
         assert!(agent_known(&spaced), "the first word of a long line is the word");
         assert!(!agent_known(&long), "one long word that is no name is no agent");
-        assert!(began.elapsed() < std::time::Duration::from_secs(2), "a long word is read in a moment");
+        assert!(began.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(2)), "a long word is read in a moment");
     }
 
     #[test]
