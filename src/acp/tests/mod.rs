@@ -123,6 +123,8 @@ pub(super) struct Talk {
     /// How many times the agent's program was asked to be let go of (the Thread slept), and the sessions it was run again for (the wakes).
     pub(super) sleeps: usize,
     pub(super) wakes: Vec<String>,
+    /// The programs that the agent left running that it asked to have signalled (`Out::Stop`): the test says if it could (`Ev::StopFailed`).
+    pub(super) stops: Vec<crate::running::Do>,
     /// Whether the snapshot of the project that the engine waits for is waited for after each event, and its wake heard (`Ev::Kept`), as the
     /// loop of the program does: a test of a snapshot that is slow turns it off, and lets the snapshot go and hears it itself (`settle`).
     pub(super) settles: bool,
@@ -142,6 +144,7 @@ impl Talk {
             restarts: 0,
             sleeps: 0,
             wakes: Vec::new(),
+            stops: Vec::new(),
             settles: true,
         }
     }
@@ -165,6 +168,7 @@ impl Talk {
                 Out::Restart => self.restarts += 1,
                 Out::Sleep => self.sleeps += 1,
                 Out::Wake { session } => self.wakes.push(session),
+                Out::Stop(stop) => self.stops.push(stop),
             }
         }
     }

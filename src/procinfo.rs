@@ -478,6 +478,170 @@ pub fn foreground(master_fd: i32, last: &mut Looked) -> Option<(String, Option<P
     None
 }
 
+// ---- what runs under a program, for the list of what an agent left running (`running`) -------------------------------------
+
+/// What the system says of the process `pid` that the lists of `running` need: the process that started it, and when it began.
+#[cfg(target_os = "macos")]
+fn bsd_info(pid: Pid) -> Option<libc::proc_bsdinfo> {
+    if pid <= 0 {
+        return None;
+    }
+    // SAFETY: a zero-initialised `proc_bsdinfo` passed with its exact size to `libproc`; a process that is gone makes the call fail.
+    unsafe {
+        let mut info: libc::proc_bsdinfo = std::mem::zeroed();
+        let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+        let got = libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size);
+        (got == size).then_some(info)
+    }
+}
+
+/// The process that started `pid`, as the system says it now: none for a process that is gone or is not ours to ask after.
+#[cfg(target_os = "macos")]
+pub fn parent_of(pid: Pid) -> Option<Pid> {
+    bsd_info(pid).map(|info| info.pbi_ppid as Pid)
+}
+
+/// When the process `pid` began, in whole seconds since 1970: none for a process that is gone. With its number it names a process, since a number
+/// is given to another program when one ends.
+#[cfg(target_os = "macos")]
+pub fn started_secs(pid: Pid) -> Option<u64> {
+    bsd_info(pid).map(|info| info.pbi_start_tvsec)
+}
+
+/// The fields of `/proc/<pid>/stat` after the name of the program: its state, its parent, its group, its session ... The name sits in brackets
+/// and may hold spaces and brackets itself, so what follows the last bracket is what is read.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn stat_fields(pid: Pid) -> Option<Vec<String>> {
+    if pid <= 0 {
+        return None;
+    }
+    let text = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    Some(text.rsplit_once(')')?.1.split_whitespace().map(str::to_string).collect())
+}
+
+/// The process that started `pid` (`/proc/<pid>/stat`, the fourth field): none for a process that is gone.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn parent_of(pid: Pid) -> Option<Pid> {
+    stat_fields(pid)?.get(1)?.parse().ok()
+}
+
+/// When the process `pid` began, in whole seconds since 1970: the system started at `btime` of `/proc/stat` and the process began `starttime`
+/// ticks after that (the twenty-second field of its `stat`).
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn started_secs(pid: Pid) -> Option<u64> {
+    let ticks: u64 = stat_fields(pid)?.get(19)?.parse().ok()?;
+    let boot: u64 = std::fs::read_to_string("/proc/stat").ok()?.lines().find_map(|line| line.strip_prefix("btime ")?.trim().parse().ok())?;
+    // SAFETY: `sysconf` only reads a constant of the system.
+    let per_second = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) }).ok().filter(|per| *per > 0)?;
+    Some(boot + ticks / per_second)
+}
+
+/// A Windows console has no process to ask after here (M4): none.
+#[cfg(windows)]
+pub fn parent_of(pid: Pid) -> Option<Pid> {
+    let _ = pid;
+    None
+}
+
+/// A Windows console has no process to ask after here (M4): none.
+#[cfg(windows)]
+pub fn started_secs(pid: Pid) -> Option<u64> {
+    let _ = pid;
+    None
+}
+
+/// The processes that are in the process group `group`, the leader's own number among them while it is there. A job whose parent ended is
+/// not under anything that `child_tree` can walk, and stays in the group that it began in.
+#[cfg(target_os = "macos")]
+pub fn group_members(group: Pid) -> Vec<Pid> {
+    if group <= 0 {
+        return Vec::new();
+    }
+    let mut found = [0 as Pid; 256];
+    // SAFETY: the buffer is as large as the size says; the call writes no more than that, and answers with how many processes it wrote
+    // (the number of pids, as `proc_listchildpids` does). A group that has no process has none.
+    let count = unsafe { libc::proc_listpgrppids(group, found.as_mut_ptr().cast(), std::mem::size_of_val(&found) as libc::c_int) };
+    if count <= 0 {
+        return Vec::new();
+    }
+    found[..(count as usize).min(found.len())].iter().copied().filter(|member| *member > 0).collect()
+}
+
+/// The processes that are in the process group `group` (the fifth field of each `/proc/<pid>/stat`).
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn group_members(group: Pid) -> Vec<Pid> {
+    if group <= 0 {
+        return Vec::new();
+    }
+    let Ok(listing) = std::fs::read_dir("/proc") else { return Vec::new() };
+    listing
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().to_str()?.parse::<Pid>().ok())
+        .filter(|pid| stat_fields(*pid).and_then(|fields| fields.get(2)?.parse::<Pid>().ok()) == Some(group))
+        .take(TREE_MOST)
+        .collect()
+}
+
+/// A Windows console has no process group to ask after here (M4): none.
+#[cfg(windows)]
+pub fn group_members(group: Pid) -> Vec<Pid> {
+    let _ = group;
+    Vec::new()
+}
+
+/// The file that the process `pid` prints to (its standard output), when that is a file: `npm run dev > dev.log`. A pipe, a socket and a
+/// terminal are not, and a program that prints to the agent through a pipe has none.
+#[cfg(target_os = "macos")]
+pub fn output_file(pid: Pid) -> Option<PathBuf> {
+    if pid <= 0 {
+        return None;
+    }
+    // `struct proc_fileinfo` of `sys/proc_info.h`, which `libc` does not have, and the `vnode_fdinfowithpath` that holds it and the path.
+    #[repr(C)]
+    struct FileInfo {
+        open_flags: u32,
+        status: u32,
+        offset: i64,
+        kind: i32,
+        guard_flags: u32,
+    }
+    #[repr(C)]
+    struct FdVnodePath {
+        file: FileInfo,
+        vnode: libc::vnode_info_path,
+    }
+    const PROC_PIDFDVNODEPATHINFO: libc::c_int = 2;
+    // SAFETY: a zero-initialised record passed with its exact size to `libproc`; a process that is gone, or a descriptor that is not a file,
+    // makes the call fail.
+    unsafe {
+        let mut info: FdVnodePath = std::mem::zeroed();
+        let size = std::mem::size_of::<FdVnodePath>() as i32;
+        let got = libc::proc_pidfdinfo(pid, 1, PROC_PIDFDVNODEPATHINFO, (&raw mut info).cast(), size);
+        if got != size {
+            return None;
+        }
+        let bytes: Vec<u8> = info.vnode.vip_path.iter().flatten().map(|&c| c as u8).take_while(|&c| c != 0).collect();
+        let path = PathBuf::from(String::from_utf8_lossy(&bytes).into_owned());
+        path.is_file().then_some(path)
+    }
+}
+
+/// The file that the process `pid` prints to (`/proc/<pid>/fd/1`), when that is a file.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn output_file(pid: Pid) -> Option<PathBuf> {
+    if pid <= 0 {
+        return None;
+    }
+    std::fs::read_link(format!("/proc/{pid}/fd/1")).ok().filter(|path| path.is_absolute() && path.is_file())
+}
+
+/// A Windows console has no descriptors to ask after here (M4): none.
+#[cfg(windows)]
+pub fn output_file(pid: Pid) -> Option<PathBuf> {
+    let _ = pid;
+    None
+}
+
 // ---- the ports of a pane -----------------------------------------------------------------------------------------------
 
 /// How many processes of one pane's tree are looked through: a shell, its jobs, and what they started.

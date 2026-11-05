@@ -430,6 +430,32 @@ impl Agent {
 }
 
 /// Runs the agent, and says what it says as events: its messages, what it writes on its error output, and its end.
+/// How often the processes under the agent are looked at: a look is a few system calls for each process, and a Thread that has nothing running
+/// has the agent's own helpers and no more.
+const LEFTOVERS_EVERY: Duration = Duration::from_millis(1500);
+
+/// Reads what runs under the agent and gives it to the engine, now and then, for as long as the engine is there. Nothing is sent while the agent
+/// has nothing under it, after the one look that said that it has not (the engine takes what was listed away then).
+fn look_for_leftovers(tx: &mpsc::Sender<Ev>) {
+    let mut empty = true;
+    loop {
+        std::thread::sleep(LEFTOVERS_EVERY);
+        let agent = AGENT.load(Ordering::Relaxed);
+        if agent <= 0 {
+            continue;
+        }
+        let seen = crate::running::scan(agent);
+        if seen.is_empty() && empty {
+            continue;
+        }
+        empty = seen.is_empty();
+        let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs());
+        if tx.send(Ev::Procs { unix, seen }).is_err() {
+            return;
+        }
+    }
+}
+
 pub(super) fn start_agent(command: &[String], cwd: &Path, tx: &mpsc::Sender<Ev>, backlog: &Arc<Backlog>) -> std::io::Result<Agent> {
     start_agent_mode(command, cwd, tx, backlog, false)
 }
@@ -1167,6 +1193,11 @@ fn run(mut options: Options) -> i32 {
         let _ = stdout.write_all(ttyio::PASTE_ON.as_bytes());
     }
     let started = Instant::now();
+    // What the agent left running is looked for from a thread of its own, for a Thread that a window shows (`running`, `engine/tray.rs`).
+    if options.chat {
+        let tx = tx.clone();
+        std::thread::spawn(move || look_for_leftovers(&tx));
+    }
     let mut engine = Engine::new(options);
     // The door of a Thread that has one puts the questions of Cursio's own question tool to the person through the engine's event channel.
     engine.listen_for_tools(tx.clone());
@@ -1239,6 +1270,13 @@ fn run(mut options: Options) -> i32 {
                             let _ = tx.send(Ev::Noise(format!("cannot run {}: {}", woken[0], crate::io_words::why(&error))));
                             let _ = tx.send(Ev::Gone(None));
                         }
+                    }
+                }
+                // The person pressed Stop on a program that the agent left running: the program of the pane signals it, and the engine is told if it
+                // could not (the card says why).
+                Out::Stop(stop) => {
+                    if let Err(why) = crate::running::end(&stop) {
+                        let _ = tx.send(Ev::StopFailed { pid: stop.pid, why });
                     }
                 }
                 Out::Told(told) => {

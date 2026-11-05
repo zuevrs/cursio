@@ -100,6 +100,7 @@ mod remote;
 mod report;
 mod remote_update;
 mod transfer;
+mod running;
 mod runs;
 mod schedule;
 mod schedule_agent_word;

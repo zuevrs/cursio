@@ -48,6 +48,8 @@ impl Engine {
             || self.retry_at.is_some()
             || self.at_work()
             || self.transcript.command_runs()
+            // A program that a command of the agent left running is in the agent's group, and letting the agent go ends it.
+            || self.tray.any()
             || self
                 .chat
                 .roster
