@@ -192,6 +192,11 @@ pub struct Shape {
     /// window that does not know the field draws as before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<String>,
+    /// What is asked is a secret (a token, a password, a code to sign in with: the agent's own flag, or the words of the question, `elicit::says_secret`).
+    /// The card hides what is typed and says that it goes to the agent and is kept nowhere else, and the answer is told as `KEPT_PRIVATE`, never as
+    /// the words (`build151`, t2). A window that does not know the field draws the card as before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret: bool,
 }
 
 fn is_zero(count: &usize) -> bool {
@@ -1211,6 +1216,10 @@ pub fn tail_of(printed: &[Detail]) -> Vec<Detail> {
 /// What an answer says when the user let go of the ask on purpose (`Skip`, Escape, a message sent instead): an ask that nobody answered
 /// (the turn ended, it was stopped, the agent went) has no words at all.
 pub const SKIPPED: &str = "Skipped";
+
+/// What the line of an ask says when the answer was a secret: that it was given, and nothing of it. It is the label of `Event::Answered`, so a
+/// row, a saved Thread, a hand-off and a picture all carry these words and never the value (`Shape::secret`).
+pub const KEPT_PRIVATE: &str = "Answered (kept private)";
 
 /// How a question was answered.
 #[derive(Clone, Debug, PartialEq)]
@@ -3663,6 +3672,7 @@ mod tests {
                     call: None,
                     path: Some("/w/src/a.rs".into()),
                     plan: Some("# Plan\n\n1. Look\n2. Change".into()),
+                    secret: true,
                 },
             },
             Event::Over,

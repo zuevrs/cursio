@@ -46,6 +46,9 @@ pub struct Field {
     /// The value of the row that the agent added for the answer that is none of the others, taken out of the options because the row for words of
     /// their own (`other`) stands for it: it is what is sent for the choice when words are typed in its place (Codex's `None of the above`).
     pub spare: Option<String>,
+    /// The line of text asks for a secret: the agent's own flag says so (`flagged_secret`), or the words of what it asks do (`says_secret`). What is
+    /// typed goes to the agent and to nothing else (`chat::Shape::secret`, `chat::KEPT_PRIVATE`).
+    pub secret: bool,
 }
 
 /// A form: what it says, and what it asks.
@@ -143,7 +146,40 @@ fn field_of(key: &str, schema: &Value) -> Field {
             None => Kind::Text { default: text(schema, "default").map(str::to_string) },
         },
     };
-    Field { key: key.to_string(), title, note, notes, kind, other: None, pictures: Vec::new(), spare: None }
+    let secret = matches!(kind, Kind::Text { .. }) && (flagged_secret(schema) || says_secret(&title) || note.as_deref().is_some_and(says_secret));
+    Field { key: key.to_string(), title, note, notes, kind, other: None, pictures: Vec::new(), spare: None, secret }
+}
+
+/// Whether the agent's own schema of a field says that it is a secret: JSON Schema's `writeOnly`, the `password` format, or a flag of its own.
+fn flagged_secret(schema: &Value) -> bool {
+    let on = |key: &str| schema.get(key).and_then(Value::as_bool) == Some(true);
+    on("writeOnly") || on("secret") || on("sensitive") || on("isSecret") || on("x-secret") || text(schema, "format").is_some_and(|format| format.eq_ignore_ascii_case("password"))
+}
+
+/// Whether the words of a question ask for a secret: a token, a password, a key of an account, a code to sign in with. Where it is not sure it
+/// says yes, because a field that hides what is typed costs a person nothing, and one that shows a password shows it to whoever looks at the
+/// screen. A word of the list is a secret wherever it stands; `key` only after a word that makes it one of an account (`api key`), and `code`
+/// only beside a word of signing in (`login code`) or as the whole question (`Enter the code`), so that `Paste the code you want reviewed` is
+/// an ordinary line.
+pub fn says_secret(words: &str) -> bool {
+    const ALONE: &[&str] = &["token", "tokens", "password", "passwords", "passphrase", "passcode", "secret", "secrets", "otp", "2fa", "mfa", "credential", "credentials"];
+    const OF_AN_ACCOUNT: &[&str] = &["api", "secret", "private", "access", "ssh", "license", "licence"];
+    // What a code is beside when somebody types it from somewhere else: where it comes from, and what it is for.
+    const SIGNING_IN: &[&str] = &[
+        "login", "signin", "sign", "verification", "verify", "auth", "authorization", "authentication", "authenticator", "one", "time", "device", "security", "sms",
+        "confirmation", "digit", "digits", "sent", "shown", "received", "email", "phone", "pairing", "activation", "invite", "invitation", "approval",
+    ];
+    const FILLER: &[&str] = &["the", "your", "a", "enter", "type", "input", "give", "send", "please", "here"];
+    let lower = words.to_lowercase();
+    let list: Vec<&str> = lower.split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty()).collect();
+    if list.iter().any(|word| ALONE.contains(word) || *word == "apikey") {
+        return true;
+    }
+    if list.windows(2).any(|pair| pair[1] == "key" && OF_AN_ACCOUNT.contains(&pair[0])) {
+        return true;
+    }
+    let has_code = list.iter().any(|word| matches!(*word, "code" | "codes"));
+    has_code && (list.iter().any(|word| SIGNING_IN.contains(word)) || list.iter().all(|word| matches!(*word, "code" | "codes") || FILLER.contains(word)))
 }
 
 /// The suffixes under which agents add a free-text companion property beside a choice property:
@@ -229,6 +265,14 @@ pub fn form_of(params: &Value) -> Option<Form> {
         return None;
     }
     let message = text(params, "message").unwrap_or_default().to_string();
+    // A form of one field that has no words of its own for it is asked by what the form says (`asking`): the secret is in those words.
+    if let [only] = fields.as_mut_slice()
+        && only.title == only.key
+        && matches!(only.kind, Kind::Text { .. })
+        && says_secret(&message)
+    {
+        only.secret = true;
+    }
     Some(Form { message, fields, pictures: Vec::new() })
 }
 
@@ -397,6 +441,8 @@ pub const NO: &str = "No";
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod secret_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
