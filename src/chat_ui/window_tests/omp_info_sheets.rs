@@ -209,10 +209,37 @@ fn typed_hotkeys_says_that_omps_keys_are_omps_own_and_where_they_are_and_only_cl
     assert!(said.starts_with("picker omp-hotkeys: Keys of omp | ready"), "{said}");
     assert!(said.contains("buttons [Close]"), "nothing to ask omp: {said}");
     assert!(said.contains("note \"omp's keys are the keys of omp's own composer, and this Thread does not use them"), "{said}");
+    // Mended to the NEW fact of build137 (t4), and said here on purpose: this Thread was not told how the window names the way to omp's own screen, so
+    // it names the button, as every Thread did; where the window says the button is hidden (the calm head), the same line names the key or the palette's
+    // line instead (`the_three_windows_say_where_omps_screen_is_by_the_way_the_window_names_it_now`, below).
     assert!(said.contains("To see them: omp's own screen: the Terminal icon at the top of the pane, then /hotkeys"), "{said}");
     assert!(said_so().is_empty(), "{:?}", said_so());
     press(cx, handle, "escape");
     assert!(is_shut(cx, handle, &view), "Escape closes it");
+}
+
+#[gpui_kit::test]
+fn the_three_windows_say_where_omps_screen_is_by_the_way_the_window_names_it_now(cx: &mut TestAppContext) {
+    // `Thread` -> `Terminal` is the Terminal icon at the head while the head draws it; the calm head hides it, and then the key of the switch is the
+    // way, and the palette's line where the key is unbound too. A sentence that names an icon that is not there sends a person to look for it.
+    for (way, here) in [
+        (crate::chat_offer::ScreenWay::Button, "the Terminal icon at the top of the pane"),
+        (crate::chat_offer::ScreenWay::Key("\u{2303}\u{2318}T"), "\u{2303}\u{2318}T"),
+        (crate::chat_offer::ScreenWay::Palette, "Switch omp to Terminal, in the palette"),
+    ] {
+        let (_guard, handle, _terminal, view) = omp_thread(cx, "omp", &[]);
+        cx.update(|cx| view.update(cx, |view, _| view.set_screen_way_source(std::rc::Rc::new(move |_| way))));
+        let home = omp_home("way");
+        for command in ["/hotkeys", "/usage", "/jobs"] {
+            typed(cx, handle, &view, &home, command);
+            let said = report(cx, handle, &view);
+            let told = if command == "/hotkeys" { format!("omp's own screen: {here}, then {command}") } else { format!("omp's own screen ({here}, then {command})") };
+            assert!(said.contains(&told), "{way:?} {command}: {said}");
+            assert!(way == crate::chat_offer::ScreenWay::Button || !said.contains("icon"), "{way:?} {command}: no icon is named where it is hidden: {said}");
+            press(cx, handle, "escape");
+            assert!(is_shut(cx, handle, &view), "{command} is shut by Escape");
+        }
+    }
 }
 
 #[gpui_kit::test]

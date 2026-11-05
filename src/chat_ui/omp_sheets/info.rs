@@ -7,6 +7,7 @@ use super::picker::{Action, Do, Group, Item, Layout, Props, Size};
 use crate::acp::plan::{AgentStatus, Subagent};
 use crate::assets;
 use crate::chat::{Cost, Usage};
+use crate::chat_offer::ScreenWay;
 use crate::elapsed;
 use std::path::Path;
 use std::time::SystemTime;
@@ -74,8 +75,16 @@ pub(in crate::chat_ui) enum FileFact {
     },
 }
 
-/// Where omp's own screen is, in the lines that say where to look.
-const ITS_SCREEN: &str = "the Terminal icon at the top of the pane";
+/// Where omp's own screen is, in the lines that say where to look, the way the window names it now (`ScreenWay`, told by `ChatView::screen_way`): the
+/// Terminal icon at the top of the pane while the head draws it, the key of the switch where the person hid the icon (the calm head does), and the
+/// palette's line where the key is unbound as well. A line that names an icon that is not there sends a person to look for it (build137, t4).
+fn its_screen(way: ScreenWay) -> String {
+    match way {
+        ScreenWay::Button => "the Terminal icon at the top of the pane".to_string(),
+        ScreenWay::Key(key) => key.to_string(),
+        ScreenWay::Palette => "Switch omp to Terminal, in the palette".to_string(),
+    }
+}
 
 /// What is said when a table has nothing to list, and the line under the head of each window.
 pub(super) const NO_USAGE: &str = "omp has not said yet how full its context is";
@@ -84,9 +93,23 @@ pub(super) const NO_ID: &str = "not said yet";
 pub(super) const SESSION_LOOKING: &str = "Looking for the file of this session\u{2026}";
 pub(super) const SESSION_MISSING: &str = "The file of this session was not found on this computer. omp writes it with the first message.";
 pub(super) const SESSION_ELSEWHERE: &str = "This session is on another computer: its file is there.";
-pub(super) const USAGE_NOTE: &str = "The limits of the providers and when they reset are not read here. Ask omp for them with the last button, or look in omp's own screen (the Terminal icon at the top of the pane, then /usage).";
-pub(super) const JOBS_NOTE: &str = "Only what omp has told this Thread about is listed. Ask omp for its own list with the last button, or look in omp's own screen (the Terminal icon at the top of the pane, then /jobs).";
 pub(super) const HOTKEYS_NOTE: &str = "omp's keys are the keys of omp's own composer, and this Thread does not use them, so it does not list them.";
+
+/// The line under the head of `/usage`: what the table cannot give and where omp says it.
+pub(super) fn usage_note(way: ScreenWay) -> String {
+    format!(
+        "The limits of the providers and when they reset are not read here. Ask omp for them with the last button, or look in omp's own screen ({}, then /usage).",
+        its_screen(way)
+    )
+}
+
+/// The line under the head of `/jobs`.
+pub(super) fn jobs_note(way: ScreenWay) -> String {
+    format!(
+        "Only what omp has told this Thread about is listed. Ask omp for its own list with the last button, or look in omp's own screen ({}, then /jobs).",
+        its_screen(way)
+    )
+}
 
 /// One line of a table: its name, and what it is. `mono` where it is a path or an id.
 fn line(name: &str, value: &str, mono: bool) -> Item {
@@ -188,7 +211,7 @@ pub(super) fn session_props(facts: &SessionFacts, now: SystemTime) -> Props {
 }
 
 /// `/usage`: how full the context is and what the session cost, as far as omp has said; and where the rest is.
-pub(super) fn usage_props(usage: Option<&Usage>) -> Props {
+pub(super) fn usage_props(usage: Option<&Usage>, way: ScreenWay) -> Props {
     let mut rows = Vec::new();
     if let Some(usage) = usage {
         let tokens = format!("{} tokens", crate::diff::thousands(usage.used as usize));
@@ -208,7 +231,7 @@ pub(super) fn usage_props(usage: Option<&Usage>) -> Props {
             rows.push(line("Cost so far", &cost, false));
         }
     }
-    base("Usage", "What this session has used", assets::ZAP, rows, NO_USAGE, USAGE_NOTE, vec![ask(), close()])
+    base("Usage", "What this session has used", assets::ZAP, rows, NO_USAGE, &usage_note(way), vec![ask(), close()])
 }
 
 /// How a job is doing, in words.
@@ -229,7 +252,7 @@ fn job_name(job: &Subagent) -> String {
 }
 
 /// `/jobs`: what omp runs besides the conversation, as it has told this Thread: each with how it is doing and what kind it is.
-pub(super) fn jobs_props(jobs: &[Subagent]) -> Props {
+pub(super) fn jobs_props(jobs: &[Subagent], way: ScreenWay) -> Props {
     let rows = jobs
         .iter()
         .take(super::picker::MOST_ROWS)
@@ -241,15 +264,15 @@ pub(super) fn jobs_props(jobs: &[Subagent]) -> Props {
             row
         })
         .collect();
-    base("Jobs", "What omp runs besides this Thread", assets::LIST, rows, NO_JOBS, JOBS_NOTE, vec![ask(), close()])
+    base("Jobs", "What omp runs besides this Thread", assets::LIST, rows, NO_JOBS, &jobs_note(way), vec![ask(), close()])
 }
 
 /// `/hotkeys`: omp's keys are the keys of omp's own composer and the Thread does not use them, so the window says where they are, and tells the two keys
 /// that this Thread has for omp.
-pub(super) fn hotkeys_props() -> Props {
+pub(super) fn hotkeys_props(way: ScreenWay) -> Props {
     let rows = vec![
         line("omp's keys", "belong to omp's own screen", false),
-        line("To see them", &format!("omp's own screen: {ITS_SCREEN}, then /hotkeys"), false),
+        line("To see them", &format!("omp's own screen: {}, then /hotkeys", its_screen(way)), false),
         line("In this Thread", "ctrl+r is the History, and Escape twice on an empty field is the Rewind", false),
     ];
     base("Keys of omp", "Where they are", assets::COMMAND, rows, "", HOTKEYS_NOTE, vec![close()])
@@ -363,28 +386,28 @@ mod tests {
     #[test]
     fn the_usage_says_the_context_and_the_cost_and_where_the_limits_are() {
         let usage = Usage { used: 42_000, size: 200_000, cost: Some(Cost { amount: 0.31, currency: "USD".into() }) };
-        let props = usage_props(Some(&usage));
+        let props = usage_props(Some(&usage), ScreenWay::Button);
         assert_eq!(
             said(&props),
             ["Context: 21% of 200k", "In the context: 42,000 tokens", "Window: 200,000 tokens", "Left: 158,000 tokens (79%)", "Cost so far: $0.31"]
         );
-        assert_eq!(props.note, USAGE_NOTE);
+        assert_eq!(props.note, usage_note(ScreenWay::Button));
         assert!(props.note.contains("/usage") && props.note.contains("Terminal icon"));
         assert_eq!(props.actions.iter().map(|action| action.what).collect::<Vec<_>>(), [Do::Ask, Do::Close]);
     }
 
     #[test]
     fn a_context_with_no_window_and_a_full_one_are_said_without_a_wrong_figure() {
-        let no_window = usage_props(Some(&Usage { used: 5_000, size: 0, cost: None }));
+        let no_window = usage_props(Some(&Usage { used: 5_000, size: 0, cost: None }), ScreenWay::Button);
         assert_eq!(said(&no_window), ["In the context: 5,000 tokens"], "no window is no percent, and no figure for what is left");
-        let over = usage_props(Some(&Usage { used: 210_000, size: 200_000, cost: Some(Cost { amount: 0.0, currency: "USD".into() }) }));
+        let over = usage_props(Some(&Usage { used: 210_000, size: 200_000, cost: Some(Cost { amount: 0.0, currency: "USD".into() }) }), ScreenWay::Button);
         assert!(said(&over).contains(&"Left: 0 tokens (0%)".to_string()), "{:?}", said(&over));
         assert!(!said(&over).iter().any(|line| line.starts_with("Cost")), "a cost of nothing is not a line");
     }
 
     #[test]
     fn a_usage_that_omp_has_not_told_is_a_table_with_the_reason_and_not_an_empty_window() {
-        let props = usage_props(None);
+        let props = usage_props(None, ScreenWay::Button);
         assert!(props.items.is_empty());
         assert_eq!(props.empty, NO_USAGE);
         assert!(!props.note.is_empty());
@@ -400,7 +423,7 @@ mod tests {
             job("j1", "explore", "find the callers", AgentStatus::Running, true),
             job("j2", "task", "", AgentStatus::Completed, false),
             Subagent { id: "j3".into(), status: AgentStatus::Failed, description: "check the   docs\nonce more".into(), ..Subagent::default() },
-        ]);
+        ], ScreenWay::Button);
         assert_eq!(
             said(&props),
             [
@@ -410,12 +433,12 @@ mod tests {
             ]
         );
         assert_eq!(props.items.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(), ["j1", "j2", "j3"]);
-        assert_eq!(props.note, JOBS_NOTE);
+        assert_eq!(props.note, jobs_note(ScreenWay::Button));
     }
 
     #[test]
     fn no_jobs_is_a_table_that_says_so_and_says_where_omps_own_list_is() {
-        let props = jobs_props(&[]);
+        let props = jobs_props(&[], ScreenWay::Button);
         assert!(props.items.is_empty());
         assert_eq!(props.empty, NO_JOBS);
         assert!(props.note.contains("/jobs") && props.note.contains("Terminal icon"));
@@ -425,15 +448,15 @@ mod tests {
     fn a_job_with_a_long_name_is_cut_whole_and_a_great_many_are_not_all_listed() {
         let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
         let long = format!("{}{family}", "w".repeat(59));
-        let props = jobs_props(&[job("j1", "task", &long, AgentStatus::Pending, false)]);
+        let props = jobs_props(&[job("j1", "task", &long, AgentStatus::Pending, false)], ScreenWay::Button);
         assert_eq!(props.items[0].label, "w".repeat(59), "the family of emoji does not fit in the 60 letters whole, so none of it is kept");
         let many: Vec<Subagent> = (0..500).map(|n| job(&format!("j{n}"), "task", "t", AgentStatus::Running, true)).collect();
-        assert_eq!(jobs_props(&many).items.len(), super::super::picker::MOST_ROWS);
+        assert_eq!(jobs_props(&many, ScreenWay::Button).items.len(), super::super::picker::MOST_ROWS);
     }
 
     #[test]
     fn the_keys_window_says_that_omps_keys_are_omps_own_and_where_to_see_them_and_has_only_close() {
-        let props = hotkeys_props();
+        let props = hotkeys_props(ScreenWay::Button);
         assert_eq!(props.title, "Keys of omp");
         assert!(said(&props)[1].contains("Terminal icon") && said(&props)[1].contains("/hotkeys"));
         assert!(said(&props)[2].contains("ctrl+r") && said(&props)[2].contains("Escape twice"));
@@ -447,9 +470,9 @@ mod tests {
         let found = FileFact::Found { path: "/p".into(), bytes: 1, written: None };
         let tables = [
             session_props(&facts(Some("a"), &found), now()),
-            usage_props(Some(&Usage { used: 1, size: 10, cost: None })),
-            jobs_props(&[job("j1", "task", "t", AgentStatus::Running, true), job("j2", "task", "u", AgentStatus::Failed, false)]),
-            hotkeys_props(),
+            usage_props(Some(&Usage { used: 1, size: 10, cost: None }), ScreenWay::Button),
+            jobs_props(&[job("j1", "task", "t", AgentStatus::Running, true), job("j2", "task", "u", AgentStatus::Failed, false)], ScreenWay::Button),
+            hotkeys_props(ScreenWay::Button),
         ];
         for props in tables {
             let listed = super::super::picker::shown(&props, "");
@@ -466,5 +489,25 @@ mod tests {
         }
         assert_eq!(Kind::of("omp-tree"), None);
         assert_eq!(Kind::of(""), None);
+    }
+
+    #[test]
+    fn the_three_windows_name_the_way_to_omps_own_screen_as_the_window_names_it_now_and_never_an_icon_that_is_hidden() {
+        let (ways, key) = ([ScreenWay::Button, ScreenWay::Key("\u{2303}\u{2318}T"), ScreenWay::Palette], "\u{2303}\u{2318}T");
+        for way in ways {
+            let (usage, jobs, keys) = (usage_props(None, way), jobs_props(&[], way), hotkeys_props(way));
+            let told = [usage.note.clone(), jobs.note.clone(), said(&keys)[1].clone()];
+            for (words, command) in told.iter().zip(["/usage", "/jobs", "/hotkeys"]) {
+                assert!(words.contains(command), "{way:?}: {words}");
+                match way {
+                    ScreenWay::Button => assert!(words.contains("the Terminal icon at the top of the pane"), "{words}"),
+                    ScreenWay::Key(_) => assert!(words.contains(key) && !words.contains("icon"), "the key says it where the icon is hidden: {words}"),
+                    ScreenWay::Palette => assert!(words.contains("Switch omp to Terminal, in the palette") && !words.contains("icon"), "{words}"),
+                }
+            }
+        }
+        // The line of a way that is not the icon is a whole sentence, as the icon's is.
+        assert!(jobs_props(&[], ScreenWay::Key("\u{2303}\u{2318}T")).note.ends_with("look in omp's own screen (\u{2303}\u{2318}T, then /jobs)."));
+        assert!(usage_props(None, ScreenWay::Palette).note.ends_with("(Switch omp to Terminal, in the palette, then /usage)."));
     }
 }
