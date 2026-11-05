@@ -33,8 +33,8 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               run a command in a pane of its own, wait for it to end, and print what it wrote (what the pane showed of
                               it, the last 64 KB; a line on standard error says when the start is left out). It ends with the command's
                               own code, or with 124 when --timeout ran out, and then the command is ended and its pane closed. --json
-                              prints one line with the keys `exit`, `output`, `truncated` and `timed_out`. The start is judged as
-                              `spawn --run` is: a command that asks for more power than its Manager has is refused whole (exit 5)
+                              prints one line with the keys `exit`, `output`, `truncated` and `timed_out`. A command that asks for more
+                              power than its Manager has is refused whole (exit 5), as `spawn` refuses it
        cursio read PANE [-n|--lines LINES]
                               what a pane shows (with -n: its last lines)
        cursio send PANE [--no-enter] [--when idle|now] [--force] [--] TEXT...
