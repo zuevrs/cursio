@@ -69,12 +69,14 @@ pub(super) fn line_of(pr: &gitops::Pr) -> Option<String> {
 }
 
 /// What a card says under its facts of its pull request: what the pull request itself says is the matter (`PrView::trouble`: checks
-/// that fail, changes that were asked for), and on the card of a task that is done what Merge waits for, or that it was merged. Only on
-/// that card: the words of every other card are what they were.
-pub(super) fn trouble_of(column: Column, task: bool, pr: Option<&PrView>) -> Option<&str> {
+/// that fail, changes that were asked for), and on the card of a task that is done what Merge waits for, or that it was merged. The same
+/// on a task in Review whose folder has nothing left to commit (`clean`): its pull request is what puts it there (`placing.rs`), and the
+/// words that were under it while it lay in Done are the ones it needs. A card in Review for files that are left says what it did.
+pub(super) fn trouble_of(column: Column, task: bool, clean: bool, pr: Option<&PrView>) -> Option<&str> {
     let pr = pr?;
     let own = pr.trouble.as_deref();
-    if column == Column::IdleDone && task { own.or(pr.merge_line.as_deref()) } else { own }
+    let says_merge = task && (column == Column::IdleDone || (column == Column::ReviewReady && clean));
+    if says_merge { own.or(pr.merge_line.as_deref()) } else { own }
 }
 
 /// What was read of a pull request, unless the Board knows more: a poll that was out while the merge was made comes back saying that the
