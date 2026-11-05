@@ -206,6 +206,8 @@ pub enum Tap {
     },
     /// `APC G a=q ...`: a program asks whether the terminal draws pictures, and how it may send one (the payload after the `G`).
     GraphicsQuestion(Vec<u8>),
+    /// `OSC 7501 ; ? ST`: a program asks whether the terminal takes the Program Status Protocol (`program_status.rs`).
+    StatusProbe,
 }
 
 /// How far what the shell said of the command at the last marked prompt has been written into that prompt's mark. Writing
@@ -271,12 +273,21 @@ pub struct Taps {
     /// What time it is, for a test.
     #[cfg(test)]
     pub now: Option<u64>,
+    /// How many probes of the Program Status Protocol are answered: four at once and four a second after, so that a program that asks in a loop
+    /// is not given a reply for each (`program_status::Asked`).
+    asked: crate::program_status::Asked,
+    /// What time it is for that pace, for a test.
+    #[cfg(test)]
+    pub clock: Option<std::time::Instant>,
 }
 
 /// How much of an operating system or application command is kept: a completion list, TSP event or folder is the longest of what is of use.
 const KEPT: usize = 65536;
 /// How many finished commands are kept for whoever asks.
 const FINISHED_KEPT: usize = 16;
+/// How much of an `OSC 7501` command is kept: the probe `7501;?` and no more. A report is read by the scanner of what agents say (`Scanner`), so a
+/// report that is thousands of bytes is let by here without being copied.
+const PROBE_KEPT: usize = 16;
 /// How many Tern Surface events are kept for whoever asks. A window takes them after each read and the server never does, so a program
 /// that printed them for ever would fill the server's memory; a read of the server's is 128 KiB, which holds fewer than this, so the
 /// window that takes them each time loses none.
@@ -320,6 +331,7 @@ impl Taps {
                                 && !self.command.starts_with(b"133;")
                                 && !self.command.starts_with(b"7770;")
                                 && !self.command.starts_with(b"7771;")
+                                && !(self.command.starts_with(b"7501;") && self.command.len() <= PROBE_KEPT)
                             {
                                 self.long = true;
                                 self.command.clear();
@@ -423,6 +435,13 @@ impl Taps {
             }
             return;
         }
+        if let Some(rest) = command.strip_prefix(b"7501;") {
+            // Only the probe is a tap: what a program says of its state is read by the scanner of what agents say, in the server.
+            if crate::program_status::is_probe(rest) {
+                found.push((end, Tap::StatusProbe));
+            }
+            return;
+        }
         let Some(rest) = command.strip_prefix(b"133;") else {
             return;
         };
@@ -481,6 +500,15 @@ impl Taps {
         {
             found.push((end, Tap::GraphicsQuestion(question.to_vec())));
         }
+    }
+
+    /// What time it is for the pace of the probe's replies.
+    fn instant(&self) -> std::time::Instant {
+        #[cfg(test)]
+        if let Some(at) = self.clock {
+            return at;
+        }
+        std::time::Instant::now()
     }
 
     /// The time, as marks are stamped with it: milliseconds since the epoch, and each one later than the one before it. The start of a
@@ -643,6 +671,15 @@ pub fn advance<L: EventListener>(
                     replies.send_event(PtyEvent::PtyWrite(reply));
                 }
             }
+            // The server answers, as it does the version, and the window that hears it says nothing. A pane is given four answers at once and
+            // four a second after: the reply is written into the program's own input, which a program that asks in a loop would fill.
+            Tap::StatusProbe => {
+                if let Some(replies) = replies
+                    && taps.asked.allow(taps.instant())
+                {
+                    replies.send_event(PtyEvent::PtyWrite(crate::program_status::PROBE_REPLY.to_string()));
+                }
+            }
             Tap::Completions { line, candidates } => {
                 crate::complete::record_in_band(
                     taps.cwd.as_deref().map(std::path::Path::new),
@@ -745,6 +782,9 @@ pub enum Heard {
     Chat(String),
     /// How far a program says it has got (`ESC ] 9 ; 4 ; state ; percent`): a bar for its pane and a percent in the rows, and no message.
     Progress(crate::progress::Progress),
+    /// What a program says of its state in the Program Status Protocol (`OSC 7501`), and what ends what it said: a prompt or the end of a command
+    /// of the shell, a full reset of the terminal (`program_status::Event`).
+    ProgramStatus(crate::program_status::Event),
 }
 
 #[derive(Clone, Copy, Default)]
@@ -795,7 +835,7 @@ impl Scanner {
             .into_iter()
             .filter_map(|heard| match heard {
                 Heard::Notice(notice) => Some(notice),
-                Heard::Report(_) | Heard::Chat(_) | Heard::Progress(_) => None,
+                Heard::Report(_) | Heard::Chat(_) | Heard::Progress(_) | Heard::ProgramStatus(_) => None,
             })
             .collect()
     }
@@ -858,10 +898,11 @@ impl Scanner {
 
             (State::Escape, b']') => self.begin(),
             (State::Escape, b'_') => self.begin_apc(),
+            (State::Escape, b'c') => self.reset(found),
             (State::Escape, ESC) => State::Escape,
             (State::Escape, _) => State::Ground,
 
-            (State::Command, BEL) => self.finish(found),
+            (State::Command, BEL) => self.finish(found, 1),
             (State::Command, ESC) => State::CommandEscape,
             (State::Command, CAN | SUB) => State::Ground,
             (State::Command, _) => {
@@ -874,13 +915,14 @@ impl Scanner {
                 }
             }
 
-            (State::CommandEscape, b'\\') => self.finish(found),
+            (State::CommandEscape, b'\\') => self.finish(found, 2),
             (State::CommandEscape, b']') => self.begin(),
             (State::CommandEscape, b'_') => self.begin_apc(),
+            (State::CommandEscape, b'c') => self.reset(found),
             (State::CommandEscape, ESC) => State::Escape,
             (State::CommandEscape, _) => State::Ground,
 
-            (State::Apc, BEL) => self.finish(found),
+            (State::Apc, BEL) => self.finish(found, 1),
             (State::Apc, ESC) => State::ApcEscape,
             (State::Apc, CAN | SUB) => State::Ground,
             (State::Apc, _) => {
@@ -896,9 +938,10 @@ impl Scanner {
                 }
             }
 
-            (State::ApcEscape, b'\\') => self.finish(found),
+            (State::ApcEscape, b'\\') => self.finish(found, 2),
             (State::ApcEscape, b']') => self.begin(),
             (State::ApcEscape, b'_') => self.begin_apc(),
+            (State::ApcEscape, b'c') => self.reset(found),
             (State::ApcEscape, ESC) => State::Escape,
             (State::ApcEscape, _) => State::Ground,
 
@@ -909,6 +952,7 @@ impl Scanner {
             (State::SkipEscape, b'\\') => State::Ground,
             (State::SkipEscape, b']') => self.begin(),
             (State::SkipEscape, b'_') => self.begin_apc(),
+            (State::SkipEscape, b'c') => self.reset(found),
             (State::SkipEscape, ESC) => State::Escape,
             (State::SkipEscape, _) => State::Ground,
         };
@@ -924,7 +968,25 @@ impl Scanner {
         State::Apc
     }
 
-    fn finish(&mut self, found: &mut Vec<Heard>) -> State {
+    /// A full reset of the terminal (`ESC c`): every word a program said of its state is taken back (`program_status`). It ends what it came into,
+    /// as the terminal does, so a command that never ended is cleared.
+    fn reset(&mut self, found: &mut Vec<Heard>) -> State {
+        self.command.clear();
+        found.push(Heard::ProgramStatus(crate::program_status::Event::Reset));
+        State::Ground
+    }
+
+    /// The command ended, with an end of `terminator` bytes (a bell is one, `ESC \` is two): what it said is heard.
+    fn finish(&mut self, found: &mut Vec<Heard>, terminator: usize) -> State {
+        // The Program Status Protocol counts its sequence in bytes and takes the bytes of an alphabet of its own, so it is read from the bytes as
+        // they came, and not from a text in which a stray byte has become three.
+        if let Some(body) = self.command.strip_prefix(b"7501;") {
+            if let crate::program_status::Parsed::Report(report) = crate::program_status::parse(body, terminator) {
+                found.push(Heard::ProgramStatus(crate::program_status::Event::Report(report)));
+            }
+            self.command.clear();
+            return State::Ground;
+        }
         let text = String::from_utf8_lossy(&self.command).into_owned();
         self.command.clear();
         if let Some(heard) = self.parse(&text) {
@@ -945,6 +1007,12 @@ impl Scanner {
                 None => rxvt(rest).map(Heard::Notice),
             },
             "99" => self.kitty(rest).map(Heard::Notice),
+            // A prompt, or the end of a command: the program that was running is gone, and what it said it was doing is no longer true.
+            "133" => match rest.as_bytes() {
+                [b'A'] | [b'A', b';', ..] => Some(Heard::ProgramStatus(crate::program_status::Event::Prompt)),
+                [b'D'] | [b'D', b';', ..] => Some(Heard::ProgramStatus(crate::program_status::Event::Exit)),
+                _ => None,
+            },
             "cursio" => crate::tsp::parse_apc_cursio(command.as_bytes()).map(|_| Heard::Report(rest.trim().to_string())),
             crate::chat::EVENT_CODE => Some(Heard::Chat(rest.to_string())),
             _ => None,
@@ -1064,6 +1132,7 @@ mod keyboard_flags_tests;
 mod graphics_query_tests;
 #[cfg(test)]
 mod this_mac_tests;
+mod program_status_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

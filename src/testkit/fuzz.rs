@@ -37,6 +37,14 @@ const OSC_FRAMES: &[(&str, usize)] = &[
     ("\x1b]9;4;3;50\x07", 1),
     ("\x1b]9;4;1;40\x1b\\", 1),
     ("\x1b]9;4;0\x07", 1),
+    // The Program Status Protocol: a report is heard, the probe is not (the scanner that answers takes it), and the end of a program (a prompt or the
+    // end of a command of the shell) and a full reset are heard where they are said.
+    ("\x1b]7501;state=working:msg=SGk=\x07", 1),
+    ("\x1b]7501;state=blocked:kind=permission:id=build/test\x1b\\", 1),
+    ("\x1b]7501;?\x07", 0),
+    ("\x1b]133;A\x07", 1),
+    ("\x1b]133;D;0\x1b\\", 1),
+    ("\x1bc", 1),
     ("text \x1b[31mred\x1b[0m \x1b]8;;https://example.com\x07link\x1b]8;;\x07\r\n", 0),
 ];
 
@@ -81,6 +89,13 @@ fn the_scanner_of_output_is_given_what_a_stranger_might_print() {
                     // A command that is not UTF-8 is read as text with a replacement for each byte, which is three bytes.
                     Heard::Report(text) | Heard::Chat(text) => assert!(text.len() <= 3 * limit, "{} bytes", text.len()),
                     Heard::Progress(progress) => assert!(progress.percent.is_none_or(|percent| percent <= 100), "{progress:?}"),
+                    // A report holds no more than its own limits allow, whatever was cut and joined to make it.
+                    Heard::ProgramStatus(crate::program_status::Event::Report(report)) => {
+                        assert!(report.msg.as_ref().is_none_or(|msg| msg.len() <= crate::program_status::MAX_MSG), "{report:?}");
+                        assert!(report.title.as_ref().is_none_or(|title| title.len() <= crate::program_status::MAX_TITLE), "{report:?}");
+                        assert!(report.progress.is_none_or(|percent| percent <= 100), "{report:?}");
+                    }
+                    Heard::ProgramStatus(_) => {}
                 }
             }
         }

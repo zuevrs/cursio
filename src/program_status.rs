@@ -335,6 +335,8 @@ pub fn shown(text: &str, most: usize) -> String {
     cut
 }
 
+mod pace;
+pub use pace::Asked;
 mod records;
 pub use records::{Event, Look, Records};
 
@@ -344,3 +346,5 @@ mod tests;
 mod hostile_tests;
 #[cfg(test)]
 mod records_tests;
+#[cfg(test)]
+mod pace_tests;

@@ -415,8 +415,9 @@ impl Sink {
                         Heard::Notice(notice) => self.proxy.send(Incoming::Notice(notice)),
                         Heard::Progress(progress) => self.proxy.send(Incoming::Progress(progress)),
                         Heard::Chat(frame) => self.hear_chat(&frame),
-                        // What an agent reports is the server's to hear.
-                        Heard::Report(_) => {}
+                        // What an agent reports is the server's to hear, and so are the words a program says of its state: the server keeps
+                        // them and answers the program, and a window's own copy says nothing of them.
+                        Heard::Report(_) | Heard::ProgramStatus(_) => {}
                     }
                 }
                 held

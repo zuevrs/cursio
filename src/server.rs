@@ -2999,6 +2999,7 @@ impl Server {
                 Heard::Notice(_) => {}
                 // A window hears it in the output it is sent, which is these bytes.
                 Heard::Progress(_) => {}
+                Heard::ProgramStatus(_) => {}
             }
         }
     }
