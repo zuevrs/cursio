@@ -175,6 +175,42 @@ impl Workspace {
         }
     }
 
+    /// The first half of `attend`: a pane that nobody watches is marked for a look, and a tab behind whose agent ended its turn or asked hops once,
+    /// if the person asked for that (`tab_bounce`). Whether the pane is watched is given back.
+    fn mark_for_a_look(&mut self, id: PaneId, kind: Kind, window: &Window, cx: &mut Context<Self>) -> bool {
+        let watched = self.watched(id, window);
+        if !watched {
+            if let Some(pane) = self.panes.get_mut(&id) {
+                pane.attention = true;
+            }
+            self.report_attention(cx);
+        }
+        self.bounce_tab(id, kind, window, cx);
+        watched
+    }
+
+    /// Whether another pane of the family that `id` is of asks or has failed now. The Board counts such a family as one call and lets a pane that only
+    /// ended travel with it (`overview::lay_out`), so the end of that pane is marked and is not told to the system: the ask or the failure is, once.
+    /// A family is the panes under one head, found all the way up as the Board finds it; a family that goes round has no head and is alone.
+    fn family_speaks(&self, id: PaneId, cx: &Context<Self>) -> bool {
+        let top_of = |from: PaneId| {
+            let mut at = from;
+            for _ in 0..=self.panes.len() {
+                match self.session.parent_pane(at).filter(|parent| *parent != at && self.panes.contains_key(parent)) {
+                    Some(parent) => at = parent,
+                    None => return at,
+                }
+            }
+            from
+        };
+        let top = top_of(id);
+        self.panes.iter().any(|(&other, pane)| {
+            other != id
+                && top_of(other) == top
+                && matches!(pane.terminal.read(cx).status.as_ref().map(|status| status.state), Some(AgentState::Waiting | AgentState::Error))
+        })
+    }
+
     /// Something happened in a pane that wants a look. If nobody is watching
     /// it, it is marked; if the window is away, the system is told as well.
     pub(super) fn attend(
@@ -186,15 +222,7 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        let watched = self.watched(id, window);
-        if !watched {
-            if let Some(pane) = self.panes.get_mut(&id) {
-                pane.attention = true;
-            }
-            self.report_attention(cx);
-        }
-        // A tab behind whose agent ended its turn or asked hops once, if the person asked for that (`tab_bounce`).
-        self.bounce_tab(id, kind, window, cx);
+        let watched = self.mark_for_a_look(id, kind, window, cx);
         // What is said of a pane is what its folder says: a project may keep its panes quiet, or have them speak up.
         let settings = self.settings_of_pane(id, cx).notifications;
         let (wanted, toned) = self.told_by_grid(kind, &settings);
@@ -301,8 +329,13 @@ impl Workspace {
                 self.attend(id, Kind::Waiting, None, Some(text), window, cx);
             }
             Some(Kind::Finished) => {
-                let text = self.pane_says(id, Some(AgentState::Done), cx, |view| view.card().text());
-                self.attend(id, Kind::Finished, None, Some(text), window, cx);
+                // A family that has a pane that asks or failed is told once, by that pane (`family_speaks`): this end is marked and goes with it.
+                if self.family_speaks(id, cx) {
+                    self.mark_for_a_look(id, Kind::Finished, window, cx);
+                } else {
+                    let text = self.pane_says(id, Some(AgentState::Done), cx, |view| view.card().text());
+                    self.attend(id, Kind::Finished, None, Some(text), window, cx);
+                }
             }
             Some(Kind::Failed) => {
                 let text = self.pane_says(id, Some(AgentState::Error), cx, |view| view.sentence());
