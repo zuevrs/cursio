@@ -711,7 +711,9 @@ fn text_of_file(path: &std::path::Path) -> Option<String> {
 /// tests use their own, and then `CURSIO_SSH_KNOWN_HOSTS` is the only known_hosts there is), and then the ones that
 /// `~/.ssh/known_hosts` has and the config does not. Nothing in `~/.ssh` is ever written.
 pub fn ssh_hosts() -> Vec<SshHost> {
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    // The home is `procinfo::home`: the process's own, and in a test the one that the test pinned (a window test pins an empty one, b644).
+    // Read from `HOME` itself, the names on the Mac that ran the gate came into the Computers page of every settings window test (b839).
+    let home = crate::procinfo::home();
     let overridden = std::env::var_os("CURSIO_SSH_CONFIG").map(std::path::PathBuf::from);
     let config = overridden.clone().or_else(|| home.as_ref().map(|home| home.join(".ssh").join("config")));
     let known = match (&overridden, std::env::var_os("CURSIO_SSH_KNOWN_HOSTS")) {
@@ -766,6 +768,15 @@ pub fn ssh_hosts_kept() -> Vec<SshHost> {
 pub fn read_ssh_hosts() -> Vec<SshHost> {
     KEPT_HOSTS.refresh_with(ssh_hosts);
     KEPT_HOSTS.get()
+}
+
+/// Lets go of what was kept, as in a process that has read nothing. What is kept is ONE list for the whole process, so a test that read the
+/// names of its own home left them for the window test that came after it (b839): `probe::lock_window` calls this before a window test begins.
+#[cfg(all(test, feature = "offscreen"))]
+pub fn forget_kept_hosts() {
+    if let Ok(mut hosts) = KEPT_HOSTS.hosts.lock() {
+        hosts.clear();
+    }
 }
 
 /// `ssh_hosts` for the files it is given and the way it reads them, which a test counts. At most `MOST_READS` of `Include`s
@@ -1007,6 +1018,9 @@ pub fn chips_in(machines: &Entity<Machines>, theme: Theme, words: bool, cx: &App
     }
     strip
 }
+
+#[cfg(test)]
+mod home_tests;
 
 #[cfg(test)]
 mod tests {
