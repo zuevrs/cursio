@@ -633,6 +633,8 @@ mod own_services_window_tests;
 // A picture pasted into a Terminal pane whose agent no card knows is said once and not dropped in silence (`fix204` t5, b907).
 #[cfg(all(test, feature = "offscreen"))]
 mod paste_picture_note_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod agent_update_quiet_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

@@ -9,9 +9,13 @@
 //! `The version could not be read: ...`; and one sentence if the tab is closed or ten minutes pass with the line not over. The window never reads a
 //! clock of its own: the ten minutes are a task that GPUI's own timer ends, and the second reading of the version runs off the window's thread.
 //!
-//! The tab is heard through the one listening that every pane already has (`panes.rs`), with no listening of its own and no polling, and a
-//! tab that is closed tells the window itself (`drop_pane`). Only this Mac's window has rows of agents (`update_rows` is empty in a window of
-//! a Computer, whose agents are not looked at), so a follow has no computer to keep: the pane is a pane of this window.
+//! The tab is heard through the one listening that every pane already has (`panes.rs`), with no listening of its own, and a tab that is
+//! closed tells the window itself (`drop_pane`). Only this Mac's window has rows of agents (`update_rows` is empty in a window of a Computer,
+//! whose agents are not looked at), so a follow has no computer to keep: the pane is a pane of this window.
+//!
+//! One thing is not heard (b917): a shell that says nothing of its commands (no `OSC 133`) and ran the line in less than the server's look at the
+//! front says nothing at all. While the line is only typed, the tab's own silence is looked at once a second (`agent_update_watch`, a cheap
+//! reading), and when the tab has printed and been quiet for `follow::QUIET` its screen is read once for the shell's prompt under the line.
 
 use super::*;
 use crate::layout::PaneId;
@@ -24,6 +28,8 @@ use crate::update_check::follow::{self, Ending, Front, Seen, Stage};
 pub(super) struct Follow {
     pub(super) key: &'static str,
     pub(super) pane: PaneId,
+    /// The line that was typed into the tab: the quiet watch looks for it on the screen (`follow::prompt_is_back`).
+    line: &'static str,
     /// The version that ran when `Update` was pressed, as the row showed it; none where the record did not know it.
     pub(super) before: Option<String>,
     pub(super) stage: Stage,
@@ -33,6 +39,10 @@ pub(super) struct Follow {
     wait: Option<Task<()>>,
     /// The second reading of the agent's version (`Reading`).
     read: Option<Task<()>>,
+    /// The watch of the tab's silence while the line is only typed (`Typed`), for a line that ends before any look at the front or any mark can see it.
+    watch: Option<Task<()>>,
+    /// Whether the screen was read for the quiet that the tab is in now (`follow::is_to_be_read`).
+    looked: bool,
 }
 
 impl Workspace {
@@ -56,7 +66,8 @@ impl Workspace {
         let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
         self.update.follows.retain(|follow| follow.key != key);
         let wait = self.agent_update_wait(pane, cx);
-        self.update.follows.push(Follow { key, pane, before, stage: Stage::Typed, seen: false, wait: Some(wait), read: None });
+        let watch = self.agent_update_watch(pane, cx);
+        self.update.follows.push(Follow { key, pane, line, before, stage: Stage::Typed, seen: false, wait: Some(wait), read: None, watch: Some(watch), looked: false });
     }
 
     /// The Agents page of Settings asks for the same Update as the notice's, by the card's key: the line is the card's (an agent whose card has none
@@ -74,6 +85,44 @@ impl Workspace {
             cx.background_executor().timer(follow::BOUND).await;
             let _ = this.update(cx, |this, cx| this.agent_update_bound(pane, cx));
         })
+    }
+
+    /// The watch of a line that is only typed (`Typed`): each `follow::WATCH_EVERY` the tab's silence is looked at (`agent_update_look`), until the
+    /// stage is another, the follow is gone, or the window is. The one listening of the pane hears nothing of a shell that says nothing of its
+    /// commands and ran a line in less than the server's look at the front, so for that case alone the pane's own quiet is looked at.
+    fn agent_update_watch(&self, pane: PaneId, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(follow::WATCH_EVERY).await;
+                let Ok(more) = this.update(cx, |this, cx| this.agent_update_look(pane, follow::QUIET, cx)) else { break };
+                if !more {
+                    break;
+                }
+            }
+        })
+    }
+
+    /// One look of the watch, which says whether there is more to watch. The tab has printed nothing for `quiet` (`follow::QUIET`; a test gives
+    /// less) and its screen was not read for this quiet: it is read once, and when the shell's prompt is on it again under the line that was typed
+    /// the line ran and ended unseen (`Seen::PromptBack`), and the version is read again as after any end.
+    pub(super) fn agent_update_look(&mut self, pane: PaneId, quiet: Duration, cx: &mut Context<Self>) -> bool {
+        let Some(at) = self.update.follows.iter().position(|follow| follow.pane == pane) else { return false };
+        if self.update.follows[at].stage != Stage::Typed {
+            return false;
+        }
+        let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.clone()) else { return false };
+        let silent = terminal.read(cx).silent_for();
+        if !follow::is_to_be_read(silent, quiet, &mut self.update.follows[at].looked) {
+            return true;
+        }
+        let tail = terminal.read(cx).tail_text(follow::READ_ROWS);
+        if !follow::prompt_is_back(&tail, self.update.follows[at].line) {
+            return true;
+        }
+        let stage = Stage::Typed.after(Seen::PromptBack);
+        self.agent_update_to(at, stage, cx);
+        cx.notify();
+        false
     }
 
     /// Ten minutes went by in a stage. A line that was never run (nobody pressed Return) leaves the row as it was; a line that runs says that
@@ -138,6 +187,8 @@ impl Workspace {
         follow.stage = stage;
         follow.wait = wait;
         follow.read = read;
+        // The watch of the quiet is for a line that is only typed: any other stage has its own sights.
+        follow.watch = None;
     }
 
     /// The agent's version is read again where the first check read it, off the window's thread; what it came to is told to the follow.
@@ -188,6 +239,7 @@ impl Workspace {
         }
         follow.stage = Stage::Over(Ending::Closed);
         follow.wait = None;
+        follow.watch = None;
         follow.seen = false;
     }
 

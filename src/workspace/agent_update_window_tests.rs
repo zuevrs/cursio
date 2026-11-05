@@ -19,7 +19,7 @@ use std::time::Duration;
 const REPO: &str = "cursio-dev/cursio";
 const INSTALLED: &str = "0.1.0-alpha.1";
 
-type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, PathBuf);
+pub(super) type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, PathBuf);
 
 /// The row of a newer Claude Code: it runs 2.1.2 and 2.1.9 is out.
 fn record() -> Record {
@@ -58,12 +58,12 @@ fn open_with(cx: &mut TestAppContext, name: &str, press: bool) -> Scene {
     (guard, handle, workspace, dir)
 }
 
-fn open(cx: &mut TestAppContext, name: &str) -> Scene {
+pub(super) fn open(cx: &mut TestAppContext, name: &str) -> Scene {
     open_with(cx, name, false)
 }
 
 /// `Update` on the row at `at`, as the list's button does it.
-fn press(cx: &mut TestAppContext, scene: &Scene, at: usize) {
+pub(super) fn press(cx: &mut TestAppContext, scene: &Scene, at: usize) {
     let (handle, workspace) = (scene.1, &scene.2);
     handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.update_press(at, window, cx))).expect("the window is open");
     cx.run_until_parked();
@@ -75,21 +75,21 @@ fn follows(cx: &mut TestAppContext, scene: &Scene) -> Vec<(&'static str, crate::
 }
 
 /// The stage of the one follow there is.
-fn stage_of(cx: &mut TestAppContext, scene: &Scene) -> Stage {
+pub(super) fn stage_of(cx: &mut TestAppContext, scene: &Scene) -> Stage {
     let all = follows(cx, scene);
     assert_eq!(all.len(), 1, "{all:?}");
     all[0].2.clone()
 }
 
 /// The tab that `Update` opened: its pane and its terminal.
-fn the_tab(cx: &mut TestAppContext, scene: &Scene) -> (crate::layout::PaneId, Entity<Terminal>) {
+pub(super) fn the_tab(cx: &mut TestAppContext, scene: &Scene) -> (crate::layout::PaneId, Entity<Terminal>) {
     let pane = scene.2.read_with(cx, |ws, _| ws.active_pane_of_test()).expect("a tab is open");
     let terminal = scene.2.read_with(cx, |ws, _| ws.terminal_of(pane)).expect("it has its terminal");
     (pane, terminal)
 }
 
 /// What the server tells of a pane: `process` is what is in front of it now. A name that is not a shell is a program.
-fn in_front(cx: &mut TestAppContext, terminal: &Entity<Terminal>, process: &str) {
+pub(super) fn in_front(cx: &mut TestAppContext, terminal: &Entity<Terminal>, process: &str) {
     terminal.update(cx, |terminal, cx| {
         terminal.process = Some(process.to_string());
         cx.emit(TerminalEvent::Title);
@@ -111,7 +111,7 @@ fn pass(cx: &mut TestAppContext, time: Duration) {
 }
 
 /// The version was read again: waits for it, and gives the stage that came of it.
-fn settled(cx: &mut TestAppContext, scene: &Scene) -> Stage {
+pub(super) fn settled(cx: &mut TestAppContext, scene: &Scene) -> Stage {
     // A deadline that only ends a hang, stretched on a machine that is busy (testkit/slack.rs), not a count of turns.
     let by = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(3));
     while std::time::Instant::now() < by {

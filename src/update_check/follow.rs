@@ -5,8 +5,10 @@
 //! `agent_update_return` on, runs it). Nothing here runs anything. A tab says three plain facts, and every one is read as it is said and
 //! never guessed from a clock: which program is in front of its shell, that its shell told a command is over (`OSC 133`, `marks.rs`: a
 //! shell that does not say it has the first only), and that the pane's own program ended. A tab that is closed is a fourth, which the window
-//! knows by itself. When the line is over the agent's version is read again, the way the first check read it (`agents::read_again`), and
-//! `ending` says in one word what that came to.
+//! knows by itself. A shell that does not say its commands are over cannot tell a line that ended before the server's look at the front (700 ms)
+//! from a line that waits for Return, and for that case alone the tab says a fifth thing, read from what it printed and not from a mark: it printed,
+//! went quiet for `QUIET`, and shows the shell's prompt again under the line (`PromptBack`, `prompt_is_back`; b917). When the line is over the
+//! agent's version is read again, the way the first check read it (`agents::read_again`), and `ending` says in one word what that came to.
 
 use std::time::Duration;
 
@@ -14,6 +16,19 @@ use std::time::Duration;
 /// of it was seen running. Past it the row stops saying that the update goes on, and sends the person to the tab (a line that waits for an
 /// answer, or a program that hangs, must not leave a row that says `Updating` for ever).
 pub const BOUND: Duration = Duration::from_secs(10 * 60);
+
+/// How long a tab that printed must then print nothing before its screen is read for the shell's prompt (`prompt_is_back`): the five seconds that
+/// the server waits before it calls a typed line over (`START_GRACE` in `server.rs`), far past its look at the front every 700 ms. A program that
+/// runs long enough to be seen in front has been seen by then and the stage is no more `Typed`, so what is quiet with its prompt back is a line that
+/// ended between two looks (b917).
+pub const QUIET: Duration = Duration::from_secs(5);
+
+/// How often the tab of a line that was typed is looked at for its silence: one cheap reading of how long it printed nothing, and the screen only
+/// when it has been quiet for `QUIET` (`is_to_be_read`).
+pub const WATCH_EVERY: Duration = Duration::from_secs(1);
+
+/// How many rows of the end of the tab are read for the prompt: the line that was typed, and what the shell said under it.
+pub const READ_ROWS: usize = 40;
 
 /// What is in front in the tab: its shell at the prompt, or a program that the shell started.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +53,10 @@ pub enum Seen {
     Command,
     /// The pane's own program, its shell, ended.
     Ended,
+    /// The tab printed, then printed nothing for `QUIET`, and its screen shows the shell's prompt again under the line that was typed
+    /// (`prompt_is_back`): the line ran and ended too fast for a look at the front to see it, in a shell that says nothing of its commands
+    /// (b917). It is the sight of the tab that has no mark to give, and it is never made of a program that is in front.
+    PromptBack,
 }
 
 /// How an update that was followed ended, when it did not go on.
@@ -71,13 +90,17 @@ pub enum Stage {
 impl Stage {
     /// What a sight of the tab makes of the stage. A shell at its prompt is not an end until a program has been seen (the shell of a new tab is
     /// still starting); after that the shell coming back is one, and so is the shell's own report that its command is over, which is the only
-    /// word of a line that failed at once. A tab whose own program ended while a program of it was seen ends the line as well. A line that
-    /// ended is read, and a stage that is read or over stays.
+    /// word of a line that failed at once. A shell that says nothing of its commands has neither, and a line of it that ends before the look at
+    /// the front is told only by the quiet of the tab with its prompt back (`PromptBack`), and only while the line was never seen in front: a
+    /// program that is in front and prints nothing is still running. A tab whose own program ended while a program of it was seen ends the line
+    /// as well. A line that ended is read, and a stage that is read or over stays.
     pub fn after(self, seen: Seen) -> Stage {
         match (self, seen) {
             (Stage::Typed, Seen::Front(Front::Program)) => Stage::Running,
             (Stage::Typed, Seen::Ended) => Stage::Over(Ending::Closed),
-            (Stage::Typed | Stage::Running, Seen::Command) | (Stage::Running, Seen::Ended | Seen::Front(Front::Shell)) => Stage::Reading,
+            (Stage::Typed | Stage::Running, Seen::Command) | (Stage::Typed, Seen::PromptBack) | (Stage::Running, Seen::Ended | Seen::Front(Front::Shell)) => {
+                Stage::Reading
+            }
             (stage, _) => stage,
         }
     }
@@ -121,6 +144,27 @@ pub fn ending(before: Option<&str>, read: Result<String, String>) -> Ending {
         Ok(now) if before == Some(now.as_str()) => Ending::DidNotTake { still: now },
         Ok(now) => Ending::Took { now },
     }
+}
+
+/// Whether the screen of the tab is to be read now: it printed nothing for `quiet` (`QUIET`, or less in a test), and it was not read for this quiet
+/// yet. `read` remembers that, and is put back when the tab prints again, so the screen is read once for each quiet and never many times a second.
+pub fn is_to_be_read(silent: Duration, quiet: Duration, read: &mut bool) -> bool {
+    if silent < quiet {
+        *read = false;
+        return false;
+    }
+    !std::mem::replace(read, true)
+}
+
+/// Whether the shell's prompt is on the screen again under the line that was typed, from the end of the tab as text (`Terminal::tail_text`: the rows
+/// that have something in them, the last at the bottom). The line is looked for on the last row that holds it, and the prompt is back when a row
+/// with something in it stands under that row: Return moved the shell to a new row, the line ran, and what it printed and its next prompt came
+/// after. A line that waits for Return has nothing under it, whatever else was typed on its row; a line that is not on the screen (the shell is
+/// still starting, an edit changed it, a narrow pane split it) is no sight, and neither are rows with nothing in them.
+pub fn prompt_is_back(tail: &str, line: &str) -> bool {
+    let rows: Vec<&str> = tail.lines().collect();
+    let Some(at) = rows.iter().rposition(|row| row.contains(line)) else { return false };
+    rows[at + 1..].iter().any(|row| !row.trim().is_empty())
 }
 
 /// The row while the line runs. The real ellipsis, as the other words of the window that say something goes on.
