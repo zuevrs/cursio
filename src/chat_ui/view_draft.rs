@@ -846,6 +846,12 @@ impl ChatView {
     /// Sends what is written to the agent. A question that waits is let go of first (`Skipped`) and the words go on as a steer: the card
     /// has its own field for an answer in words (see `ask_dock`).
     pub(super) fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.send_with(send_ways::SendKey::Plain, window, cx)
+    }
+
+    /// `send`, as the key that asked does it. Command and Return, while a turn is at work and the agent takes a message into it, sends the
+    /// message in at once as `Send now` on a message that waits does; in every other state it is what Return is (`send_ways`).
+    pub(super) fn send_with(&mut self, key: send_ways::SendKey, window: &mut Window, cx: &mut Context<Self>) {
         let (ready, over) = self.terminal.read(cx).chat().map_or((false, true), |log| (log.ready, log.over));
         // The agent is on its way: what is said waits for it in the window and goes when it is up (`held`). A person is never refused for the
         // time that an agent takes to start.
@@ -918,6 +924,10 @@ impl ChatView {
                 .chat()
                 .is_some_and(|log| log.working.is_some() || waiting_at_end(log) > 0);
         let items_before = self.terminal.read(cx).chat().map_or(0, |log| log.items.len());
+        // Command and Return into a turn that is at work, with an agent that takes a message into it: the message is told as one that waits and
+        // then pressed `Send now`, at the place that it takes in the strip (`Engine::send_now` finds it there by its words).
+        let steer_at = (ready && send_ways::ways(self.send_facts(cx)).of_key(key) == send_ways::SendAs::Steer)
+            .then(|| self.terminal.read(cx).chat().map_or(0, waiting_at_end));
         let sent = {
             let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
             let said_files = files.clone();
@@ -936,7 +946,12 @@ impl ChatView {
                     true
                 }
             } else {
-                self.tell(&chat::Input::Say { text: outbound, files }, cx)
+                let steered = steer_at.map(|at| (at, outbound.clone()));
+                let said = self.tell(&chat::Input::Say { text: outbound, files }, cx);
+                if said && let Some((at, text)) = steered {
+                    self.tell(&chat::Input::SendNow { at, text }, cx);
+                }
+                said
             };
             if sent {
                 self.files.clear();
