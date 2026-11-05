@@ -324,6 +324,11 @@ fn check(rest: &[String]) -> Result<i32, String> {
         Some(name) => Zone::named(name)?,
         None => Zone::local(),
     };
+    // What only the clock knows: a moment (`at 2026-11-06 09:00`) that has gone by, or is more than ten years ahead.
+    if let Err(error) = Spec::parse_as_of(&text, unix_now(), &zone) {
+        eprintln!("cursio: that is not a schedule:\n{}", error.pointed(&text));
+        return Ok(1);
+    }
     if spec.is_event() {
         println!("{text}: runs when it happens, and not at a time");
         return Ok(0);

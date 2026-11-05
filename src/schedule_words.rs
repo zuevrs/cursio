@@ -3,9 +3,9 @@
 
 use crate::config::ScheduleConfig;
 use crate::runs::{Run, Status};
-use crate::schedule::Spec;
+use crate::schedule::{Spec, month_name};
 use crate::elapsed::{ago, span_fine, took_secs};
-use crate::zone::Zone;
+use crate::zone::{DAY, Zone, civil_from_days};
 
 /// Seconds since 1970, now.
 pub fn unix_now() -> i64 {
@@ -49,15 +49,35 @@ fn day_names(days: &str) -> String {
     }
 }
 
+/// A moment as a list says it: `6 Nov 09:00`, and with its year (`6 Nov 2027 09:00`) when that is not `year_now`.
+pub fn moment_words(wall: i64, year_now: i64) -> String {
+    let (year, month, day) = civil_from_days(wall.div_euclid(DAY));
+    let of_day = wall.rem_euclid(DAY);
+    let year = if year == year_now { String::new() } else { format!(" {year}") };
+    let name = month_name(month);
+    format!("{day} {}{year} {:02}:{:02}", name.get(..3).unwrap_or(&name), of_day / 3600, of_day % 3600 / 60)
+}
+
+/// The year it is on this computer's clock, which a moment is told without when it is that year's.
+fn this_year() -> i64 {
+    civil_from_days(Zone::local().local_of(unix_now()).div_euclid(DAY)).0
+}
+
 /// When a schedule comes, in words: `every 30m` is "Every 30 minutes", `weekly mon,fri 10:00` is "Every Monday and Friday
-/// at 10:00", `on file_changed "src/**"` is "When files that match src/** change". A cron line is shown as it was written,
-/// and what is not a schedule at all is given back as it was typed.
+/// at 10:00", `on file_changed "src/**"` is "When files that match src/** change", `at 2026-11-06 09:00` is "Once, 6 Nov 09:00". A cron line
+/// is shown as it was written, and what is not a schedule at all is given back as it was typed.
 pub fn when_words(when: &str) -> String {
+    when_words_in(when, this_year())
+}
+
+/// `when_words` for a clock whose year is `year_now`: the only thing in it that depends on the clock.
+pub fn when_words_in(when: &str, year_now: i64) -> String {
     let parsed = match Spec::parse(when) {
         Ok(spec) => spec,
         Err(_) => return when.trim().to_string(),
     };
     match parsed {
+        Spec::Once { wall } => format!("Once, {}", moment_words(wall, year_now)),
         Spec::Every(seconds) => format!("Every {}", long_span(seconds)),
         Spec::FileChanged { glob, debounce } => format!("When files that match {glob} change and are quiet for {}", long_span(debounce)),
         Spec::AgentDone { rig, seat } => format!("When {seat} of {rig} is done"),

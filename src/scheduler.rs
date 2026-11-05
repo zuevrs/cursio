@@ -39,7 +39,7 @@ const JUMP_BACK: i64 = 60;
 /// What the seat is called in a schedule's run.
 const SEAT: &str = "run";
 
-fn unix_now() -> Unix {
+pub(crate) fn unix_now() -> Unix {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs() as i64)
 }
 

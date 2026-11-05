@@ -21,6 +21,7 @@ fn a_spec_in_any_script_is_a_spec_or_an_error_that_points_into_it() {
         "daily 09:00,17:30",
         "weekdays 18:30",
         "weekly mon,thu 10:00",
+        "at 2026-11-06 09:00",
         "*/15 9-17 * * mon-fri",
         "@daily",
         "on file_changed \"src/**/*.rs\" debounce 30s",
