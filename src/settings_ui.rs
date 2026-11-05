@@ -890,7 +890,7 @@ impl SettingsView {
             standing: HashMap::new(),
             builds: HashMap::new(),
             connecting: None,
-            ssh_hosts: crate::machines::ssh_hosts_kept(),
+            ssh_hosts: computers::ssh_names_now(),
             agents_there: None,
             there: HashMap::new(),
             there_said: HashMap::new(),
@@ -968,6 +968,16 @@ impl SettingsView {
     /// ssh's own names are read out of the way of the window (their files are in the home, which may be on a volume that does not
     /// answer), and are shown when they have been read: until then, what was read last.
     fn look_at_ssh_hosts(&mut self, cx: &mut Context<Self>) {
+        // A test that gave its own names (`computers::set_test_ssh_hosts`) has nothing to read: the files of this Mac are not looked at, and no
+        // read of them can land in the middle of a measure.
+        #[cfg(test)]
+        if let Some(hosts) = computers::test_ssh_hosts() {
+            if self.ssh_hosts != hosts {
+                self.ssh_hosts = hosts;
+                cx.notify();
+            }
+            return;
+        }
         cx.spawn(async move |this, cx| {
             let found = cx.background_executor().spawn(async { crate::machines::read_ssh_hosts() }).await;
             let _ = this.update(cx, |this, cx| {
