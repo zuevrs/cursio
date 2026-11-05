@@ -91,6 +91,7 @@ impl Workspace {
             Command::ToggleEachProcess => self.toggle_each_process(cx),
             Command::ToggleListModel => self.toggle_list_model(cx),
             Command::ToggleFileIcons => self.toggle_file_icons(cx),
+            Command::ToggleActivity => self.toggle_activity(cx),
             Command::ChangeInterfaceStyle => self.open_styles(window, cx),
             Command::Bigger => self.apply_font_size(self.font_size + FONT_STEP, cx),
             Command::Smaller => self.apply_font_size(self.font_size - FONT_STEP, cx),

@@ -428,6 +428,10 @@ pub enum Command {
     /// The icons of the files in the Files tree and in the Changes list are tinted by their type, or go back to the quiet grey: the choice `File icons` of
     /// Settings, Appearance, saved the same way (`file_icons`, `build148`). It has no key of its own.
     ToggleFileIcons,
+    /// The list of the vertical tabs shows only the tabs where an agent is at work, or every tab again: what the eye at the top of the list does. The calm
+    /// top of the list has no eye (`build149_one_row_chrome`, his A570: the owner did not see what the icon is for), and this is its door in the palette beside
+    /// the one `...` menu's line and Customize View. Listed while the tabs are vertical. It has no key of its own.
+    ToggleActivity,
 }
 
 impl Command {
@@ -601,6 +605,7 @@ impl Command {
         Command::CheckForUpdates,
         Command::ToggleListModel,
         Command::ToggleFileIcons,
+        Command::ToggleActivity,
     ];
 
     pub fn title(self) -> &'static str {
@@ -774,6 +779,7 @@ impl Command {
             Command::CheckForUpdates => "Check for updates",
             Command::ToggleListModel => "Show model under Threads",
             Command::ToggleFileIcons => "Use colour file icons",
+            Command::ToggleActivity => "Show only what the agents do in the tab list",
         }
     }
 
@@ -790,6 +796,7 @@ impl Command {
             Command::ToggleEachProcess => "Disable each process in tabs",
             Command::ToggleListModel => "Hide model under Threads",
             Command::ToggleFileIcons => "Use calm file icons",
+            Command::ToggleActivity => "Show every tab in the tab list",
             Command::TogglePromptBar => "Disable prompt bar",
             Command::ToggleSecureKeyboardEntry => "Disable secure keyboard entry",
             _ => return None,
@@ -988,6 +995,7 @@ impl Command {
             | Command::ToggleEachProcess
             | Command::ToggleListModel
             | Command::ToggleFileIcons
+            | Command::ToggleActivity
             | Command::RestartShell => return None,
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
             Command::PopOutPane | Command::ReturnPaneToSplit => "pop-out-pane",
@@ -1215,6 +1223,7 @@ impl Command {
             Command::CheckForUpdates => "check for updates update updates newer new version look now latest release github download available upgrade cursio",
             Command::ToggleListModel => "toggle show hide model under threads thread rows list rows vertical tabs list sessions panel second line agent name claude codex sonnet opus switch",
             Command::ToggleFileIcons => "toggle use colour color calm file icons files tree changes list tint type language extension glyph quiet grey gray settings appearance",
+            Command::ToggleActivity => "toggle activity eye only what the agents do every tab all tabs vertical tabs list filter agents working busy running show hide sidebar side",
         }
     }
 }
