@@ -348,8 +348,9 @@ impl Engine {
             chat::How::Stopped
         };
         // What the agent's own log said of its provider is no account of ours to rotate: the sentence is the agent's, and the card says it.
+        let mut account_moved = false;
         if state == AgentState::Error && crate::accounts::is_rate_limit_error(&said) && crate::vendors::own_log::words_of(&said).is_none() {
-            self.note_rate_limit(&said, out);
+            account_moved = self.note_rate_limit(&said, out);
         }
         // The plan that was held back while the agent worked is its last, and the turn's row of the plan is what it was left as (`plan_hold`).
         if let Some(steps) = self.plan_hold.ends() {
@@ -372,30 +373,55 @@ impl Engine {
             return;
         }
         self.flush_held_wakes(out);
+        // A limit that the rotation mended is the one failure whose follow-ups are meant to go on: they begin the agent again on the account
+        // that was chosen (`account_restart`).
+        if state == AgentState::Error && !account_moved {
+            self.hold_queue_after_failure(out);
+        }
         self.next(out);
+    }
+
+    /// A turn that failed leaves the messages said behind it waiting (b854). They used to go one after the other into the session that had just
+    /// failed, and to fail there too, a card and the words of each spent. They wait now as a queue that came back from the disk waits
+    /// (`restore_queue`), and the Thread says so once. The ways out are the ones a queue has: Send now (`send_now` sets it going), Take it back, and a
+    /// new message, which sets the whole queue going again in the order it was said (`said`). Only a Thread has anyone to tell, and not where omp keeps
+    /// the follow-ups in a queue of its own; the messages that Cursio itself wakes the agent with are not the person's and go on as they did.
+    fn hold_queue_after_failure(&mut self, out: &mut Vec<Out>) {
+        let waiting = self.queue.iter().filter(|queued| !queued.wake).count();
+        if waiting == 0 || self.queue_paused || !self.chat.on || !self.opts.interactive || self.opts.omp_rpc {
+            return;
+        }
+        self.queue_paused = true;
+        let text = if waiting == 1 {
+            "1 message is waiting. Send it now or take it back.".to_string()
+        } else {
+            format!("{waiting} messages are waiting. Send them now or take them back.")
+        };
+        self.window(out, chat::Event::Note { text, bad: false });
     }
 
     /// When a turn fails with a rate-limit or quota-exhaustion error, records the exhaustion against the
     /// active account profile, rotates the active profile when `auto_rotate` is enabled, and emits an
     /// actionable note naming the exhausted profile and the next ready profile.
-    fn note_rate_limit(&mut self, error_text: &str, out: &mut Vec<Out>) {
+    fn note_rate_limit(&mut self, error_text: &str, out: &mut Vec<Out>) -> bool {
         // The profiles that the engine looks at when a turn begins are the ones that a rotation switches: one folder, which a test names.
         let base = self.accounts_base();
-        self.note_rate_limit_in(&base, error_text, out);
+        self.note_rate_limit_in(&base, error_text, out)
     }
 
-    pub(super) fn note_rate_limit_in(&mut self, base: &Path, error_text: &str, out: &mut Vec<Out>) {
+    /// Notes the limit and rotates the account where that is asked. True when the account in use was switched to another.
+    pub(super) fn note_rate_limit_in(&mut self, base: &Path, error_text: &str, out: &mut Vec<Out>) -> bool {
         let now = crate::limits::now();
-        let note = crate::accounts::product_for_command(&self.opts.command, &self.who)
-            .and_then(|product| crate::accounts::on_rate_limit_in(base, product, error_text, now))
-            .map(|outcome| outcome.note())
-            .unwrap_or_else(|| {
-                "Rate limit reached on profile default; next ready profile: none (add one with `cursio account add`)"
-                    .to_string()
-            });
+        let outcome = crate::accounts::product_for_command(&self.opts.command, &self.who)
+            .and_then(|product| crate::accounts::on_rate_limit_in(base, product, error_text, now));
+        let rotated = outcome.as_ref().is_some_and(|outcome| outcome.auto_rotated);
+        let note = outcome.map(|outcome| outcome.note()).unwrap_or_else(|| {
+            "Rate limit reached on profile default; next ready profile: none (add one with `cursio account add`)".to_string()
+        });
         // The window shows the rate limit in `turn_error_line` (no second copy of the error as a Note row).
         let shown = self.look.yellow(&format!("  {note}"));
         self.note(out, &shown);
+        rotated
     }
 
     /// Ctrl-C: stop what is being done. A second time, leave.
