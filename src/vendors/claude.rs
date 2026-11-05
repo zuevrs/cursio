@@ -168,6 +168,7 @@ pub const DRAFT_FRAME: DraftFrame = DraftFrame {
     marks: &[">", "\u{276f}"],
     indent: 2,
     foot: &[],
+    status_row: false,
     foot_rows: 3,
     placeholders: &[Placeholder::Wraps("Try \"", "\"")],
     stands_for: &["[Pasted text", "[Image #", "[...Truncated text"],
