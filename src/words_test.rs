@@ -84,6 +84,8 @@ const UI: &[&str] = &[
     "src/config_edit.rs",
     "src/acp/engine/keep.rs",
     "src/acp/engine/session.rs",
+    // The sentences that the row of an agent's update says while the update is followed (build139_agent_update_follows).
+    "src/update_check/follow.rs",
 ];
 
 /// Files that are tests of the window or fixtures: what they say is what they check, not what a person reads.
