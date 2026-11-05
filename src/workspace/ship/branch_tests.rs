@@ -139,3 +139,21 @@ fn the_words_of_the_two_new_asks_are_the_cli_words_and_a_base_that_begins_with_a
     assert_eq!(Do::Probe { base: "main".into() }.words(), ["probe", "--base", "main"]);
     assert_eq!(Do::Probe { base: "-x".into() }.words(), ["probe", "--base=-x"]);
 }
+
+#[test]
+fn a_folder_made_after_the_panels_poll_takes_what_that_poll_heard_and_is_still_asked_for_its_graph_at_once() {
+    let t0 = Instant::now();
+    let heard: Result<Option<Pr>, gitops::Error> = Ok(Some(pr(&[CheckState::Failed])));
+    let mut folder = Folder::new(Some("feature".into()));
+    // Before the mend the pull request of a folder that no Thread wants arrived at the panel's next look, up to two minutes after the Branch
+    // scope was chosen, and the view of a Task with no Thread stood empty until then.
+    assert!(folder.seed(&heard, t0));
+    assert_eq!(folder.pr, Some(heard.clone()));
+    // Only the pull request is taken: the folder was never asked, so the graph and the probe are asked now.
+    assert_eq!(folder.step(true, t0), Step::Ask);
+    // What a folder heard for itself is newer than the poll's last word and is never replaced by it.
+    let newer: Result<Option<Pr>, gitops::Error> = Ok(Some(pr(&[CheckState::Passed])));
+    folder.pr = Some(newer.clone());
+    assert!(!folder.seed(&heard, t0));
+    assert_eq!(folder.pr, Some(newer));
+}
