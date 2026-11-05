@@ -620,6 +620,9 @@ mod limit_go_on_window_tests;
 mod agent_update;
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_update_window_tests;
+// The commands a person keeps for a Project in the pane's Services card (`[[service]]`, build145 t5 and t6, R17).
+#[cfg(all(test, feature = "offscreen"))]
+mod own_services_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
