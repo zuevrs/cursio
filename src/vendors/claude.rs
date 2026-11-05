@@ -3,6 +3,7 @@
 use super::{FailureCause, McpCliSetup, McpConfigShape, SessionFold, StoppedTurn, VendorAcpQuirks, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
 use super::settings_sheet::{Counted, FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file, word};
 use super::SettingsSheet;
+use super::draft_frame::{DraftFrame, Edge, Placeholder};
 use crate::hooks::{Told, Verdict, run_for, step, text, wants};
 use crate::install::{
     Hooked, agent_folder, hooks_add, hooks_has, hooks_remove, json_command, read_for_status, shown, status_json,
@@ -149,6 +150,34 @@ pub const SPEC: VendorSpec = VendorSpec {
         "CLAUDE_EFFORT",
         "CLAUDE_PID",
         "CLAUDE_AGENT_SDK_VERSION",
+    draft_frame: Some(&DRAFT_FRAME),
+};
+
+/// How Claude Code's own screen draws what is typed and not sent (`draft_frame`, `build140` t1): between two rules as wide as the screen, a `>` (the
+/// builds of 2.0) or a `❯` before the first row and two columns of indent before the rest, and its hint line under the lower rule (`? for shortcuts`,
+/// the mode, how much context is left; a few rows at most). The older builds drew the same with a bar at each side and the corners of a box, which is
+/// read as well. Its empty box shows `Try "..."` with a different example at each start. A text that was pasted stands in the box as
+/// `[Pasted text #1 +20 lines]`, and a picture as `[Image #1]`: the words are then not whole, and none are taken. Written from the screens kept in
+/// `fixtures/draft_claude_*.txt`, which were written by hand as the program draws them; the first look at a real one is the orchestrator's
+/// (`.par/ref/real_checks_owed.md`).
+pub const DRAFT_FRAME: DraftFrame = DraftFrame {
+    edge: Edge::Rules,
+    marks: &[">", "\u{276f}"],
+    indent: 2,
+    foot: &[],
+    foot_rows: 3,
+    placeholders: &[Placeholder::Wraps("Try \"", "\"")],
+    stands_for: &["[Pasted text", "[Image #", "[...Truncated text"],
+    elsewhere: &[
+        "esc to interrupt",
+        "to navigate",
+        "enter to select",
+        "enter to confirm",
+        "esc to cancel",
+        "(esc)",
+        "do you want to",
+        "detailed transcript",
+        "press enter to continue",
     ],
 };
 

@@ -420,7 +420,13 @@ impl Workspace {
         // The note of a switch of agent is not in the agent's session, so the pane that takes this one's place is given it, and gives it on when
         // the agent goes back to its Thread (`carry_on::seam_of_terminal`).
         let seam = self.panes.get(&id).and_then(|pane| super::carry_on::seam_of_terminal(pane.terminal.read(cx)));
-        let new = self.replace_for_switch(id, format!("{command}\r"), switch.cwd, session, window, cx);
+        // The words half typed in the box of the agent's own screen are read from it before the pane is let go of, and go into the field of the Thread
+        // that takes its place (`vendors::draft_frame`): nothing is typed into the agent, and a screen that is not known whole gives none.
+        let screen_words = if switch.from == Form::Terminal { self.words_in_agents_box(id, switch.product, cx) } else { None };
+        let new = self.replace_for_switch(id, format!("{command}\r"), switch.cwd, session.clone(), window, cx);
+        if let (Some(new), Some(words)) = (new, screen_words) {
+            ChatView::carry_screen_words(self.machine.as_deref().unwrap_or(""), new, session.as_deref(), &words);
+        }
         if let Some(new) = new {
             // The clock of the start (`switch_timeline`): the press, the line chosen, the old pane let go.
             let way = if switch.from == Form::Chat { Way::ToTerminal } else { Way::ToThread };
@@ -631,6 +637,16 @@ impl Workspace {
             let cwd = self.current_directory(cx);
             self.replace_pane(id, format!("{command}\r"), cwd, None, window, cx);
         }
+    }
+
+    /// What a person had half typed in the box of the agent's own screen in pane `id`, when the card of the agent knows that box
+    /// (`VendorSpec::draft_frame`: Claude Code and Codex) and the screen is at it whole (`vendors::draft_frame::read`). None for any other agent, a
+    /// screen that shows a menu, a card or a turn, a pane that is scrolled back, and a box with no words of the person's in it.
+    fn words_in_agents_box(&self, id: PaneId, product: sessions::Product, cx: &gpui_kit::App) -> Option<String> {
+        let frame = product.spec().draft_frame?;
+        let terminal = self.panes.get(&id)?.terminal.read(cx);
+        let screen = terminal.screen_at_rest()?;
+        crate::vendors::draft_frame::read(frame, &screen, usize::from(terminal.dimensions().0))
     }
 
     /// `replace_pane` for a pane that is switched to the other form of its agent (and back from it): what is in the field of its Thread goes on
@@ -1036,6 +1052,10 @@ mod switch_draft_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_matrix_tests.rs"]
 mod switch_matrix_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_words_tests.rs"]
+mod switch_words_tests;
 
 #[cfg(test)]
 mod tests {

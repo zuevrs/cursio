@@ -1,0 +1,14 @@
+› read src/parser.rs and say why the second test fails
+
+• The tokenizer returns an error for an empty input; the test expects an
+  empty list.
+
+  Would you like to run the following command?
+
+  $ rm -rf build
+
+› 1. Yes, proceed (y)
+  2. Yes, and don't ask again for this command (a)
+  3. No, and tell Codex what to do differently (esc)
+
+  Press enter to confirm or esc to cancel

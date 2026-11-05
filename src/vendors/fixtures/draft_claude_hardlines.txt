@@ -1,0 +1,10 @@
+● I read src/parser.rs. The second test fails on empty input because the
+  tokenizer returns an error where the test expects an empty list.
+
+────────────────────────────────────────────────────────────────────────────
+> first, list the failing tests
+  then fix the first one
+
+  and stop before the second
+────────────────────────────────────────────────────────────────────────────
+  ? for shortcuts

@@ -2489,6 +2489,14 @@ impl Terminal {
         out
     }
 
+    /// The visible screen as plain text when the pane shows the live end of the program: nothing scrolled back and no block folded away. What
+    /// the person sees then is what the program drew, row for row, which a reader of an agent's box needs (`vendors::draft_frame`). None where
+    /// the person has scrolled back or folded a block: the rows on the pane are not the program's screen.
+    pub fn screen_at_rest(&self) -> Option<String> {
+        let scrolled = self.term.lock().grid().display_offset() != 0;
+        (!scrolled && self.folds.is_empty()).then(|| self.screen_text())
+    }
+
     /// The last `lines` lines of what the terminal showed, with what scrolled off above the screen: what `@terminal` in a chat beside
     /// it takes.
     pub fn tail_text(&self, lines: usize) -> String {

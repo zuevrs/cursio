@@ -386,6 +386,29 @@ impl ChatView {
         }
     }
 
+    /// The words that were half typed in the box of the agent's own screen (`vendors::draft_frame::read`) go into the draft of the pane `to`,
+    /// which takes the place of that screen as a Thread: after what the draft already holds, on a new line (what `carry_draft` brought from the
+    /// Thread that went to the screen stays, and so do its files). The draft is written under the keys that the Thread reads it by, the session's
+    /// as well where the session is known, so that an older draft of that session does not stand in front of the words. Nothing is typed into the
+    /// agent: the words are copied from its screen into our field, once, and the Thread's view finds them where it finds any draft.
+    pub(crate) fn carry_screen_words(machine: &str, to: u32, session: Option<&str>, words: &str) {
+        let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
+            return;
+        };
+        let mut keys: Vec<String> = Vec::new();
+        if let Some(session) = session.filter(|session| !session.is_empty()) {
+            keys.push(format!("chat-session:{machine}:{session}"));
+        }
+        keys.push(pane_draft_key(machine, to));
+        let mut draft = crate::scrollsave::read_chat_draft_in(&state_dir, &keys).unwrap_or_default();
+        let text = crate::vendors::draft_frame::joined(&draft.text, words);
+        if text == draft.text {
+            return;
+        }
+        draft.text = text;
+        let _ = crate::scrollsave::write_chat_draft_in(&state_dir, &keys, &draft);
+    }
+
     pub(super) fn draft_touch(&mut self, cx: &mut Context<Self>) {
         if self.draft_task.is_some() {
             return;
