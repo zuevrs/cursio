@@ -51,6 +51,20 @@ impl Folder {
         }
     }
 
+    /// Takes what the panel's own poll heard of this branch's pull request, for a folder that was made AFTER that poll came back: the Branch scope
+    /// was chosen when the card was already open, and a folder with no Thread in it is wanted only while that scope shows, so the poll's result had
+    /// no folder to be handed to (`branch_fed`) and the next look was up to two minutes away. The Branch view of a Task whose agent runs in its
+    /// own screen was empty until then, and the loop's switches stand in it (`build143`). Only the pull request is taken: the folder is still
+    /// asked for its graph at once, and what it heard for itself is never replaced. Says whether it took it.
+    pub(in crate::workspace) fn seed(&mut self, heard: &Result<Option<Pr>, gitops::Error>, now: Instant) -> bool {
+        if self.pr.is_some() {
+            return false;
+        }
+        self.pr = Some(heard.clone());
+        self.at = Some(now);
+        true
+    }
+
     /// What to do about this folder now, for a window that can (or cannot) be seen: ask, or wait this long, or nothing.
     pub(in crate::workspace) fn step(&mut self, visible: bool, now: Instant) -> Step {
         self.watcher.set_visible(visible);
@@ -192,12 +206,17 @@ impl Workspace {
         }
         let Ok(place) = place_of(&self.config, self.machine.as_deref()) else { return };
         let visible = self.files.card.ship.visible;
+        let mut seeded = Vec::new();
         for (root, branch) in self.branch_wanted() {
             let covered = self.branch_covered(&root);
             let ship = &mut self.files.card.ship;
             let folder = ship.folders.entry(root.clone()).or_insert_with(|| Folder::new(branch.clone()));
             if folder.branch != branch {
                 *folder = Folder::new(branch.clone());
+            }
+            // The panel's poll asks for this folder (`covered`) and has heard already: hand it down now, not at its next look (`Folder::seed`).
+            if covered && let Some(heard) = ship.prs.last.as_ref() && folder.seed(heard, Instant::now()) {
+                seeded.push(root.clone());
             }
             match folder.step(visible, Instant::now()) {
                 Step::Ask => self.branch_ask(&root, branch, place.clone(), covered, cx),
@@ -206,6 +225,11 @@ impl Workspace {
             }
             // The room that the folder takes, if it is a Task's, once (`tasks/clear_build.rs`): measured away from the window.
             self.build_look(&root, cx);
+        }
+        // What `branch_fed` does after it hands a pull request down: the loop reads it (its line and its switches), and the card is drawn again.
+        for root in seeded {
+            self.loop_look(&root, cx);
+            cx.notify();
         }
     }
 
