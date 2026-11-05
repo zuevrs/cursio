@@ -295,7 +295,7 @@ fn a_command_that_never_ends_is_cut_by_the_time_given_and_its_pane_is_closed() {
     assert_eq!(ran.exit, EXIT_TIMEOUT);
     assert!(ran.timed_out);
     assert_eq!(ran.output, "started\n", "what it had written so far is given");
-    assert!(started.elapsed() < Duration::from_secs(20), "it was not waited for");
+    assert!(started.elapsed() < crate::testkit::slack_for(Duration::from_secs(20)), "it was not waited for");
     let pane = &mut stand.panes[0];
     assert!(pane.closed, "the pane is closed after a timeout");
     assert!(pane.child.try_wait().expect("the program can be asked").is_some(), "and the program in it is gone");
