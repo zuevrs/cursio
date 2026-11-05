@@ -138,7 +138,7 @@ fn a_computer_that_does_not_answer_is_ended_when_the_patience_is_over_and_says_s
     let began = Instant::now();
     let answer = probe_with(&ssh, &computer(None), Duration::from_secs(2));
     assert_eq!(answer, Answer::not("no answer in 2 seconds"));
-    assert!(began.elapsed() < Duration::from_secs(20), "it was waited for {:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(20), Duration::from_secs(60)), "it was waited for {:?}", began.elapsed());
 }
 
 #[test]

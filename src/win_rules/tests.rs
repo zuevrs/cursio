@@ -77,6 +77,7 @@ const COMMAND: Table = Table {
         ("src/codex_bridge.rs", 3, "`proxy_command`, `adapter_command` and `local_server_command` start Codex and its adapter"),
         ("src/complete.rs", 3, "`ask`, `ask_fish` and `ask_for_aliases` run the person's shell to complete a line"),
         ("src/config.rs", 1, "`open_settings` runs the opener of the system: `/usr/bin/open` on a Mac"),
+        ("src/control/machine_list.rs", 1, "`probe_with` runs ssh to ask one Computer whether it answers and has Cursio (`cursio --build` there), as `remote` runs it"),
         ("src/disk.rs", 1, "`ask_git` runs git for everything that asks it"),
         ("src/editor.rs", 1, "`spawn` starts the person's editor"),
         ("src/files.rs", 1, "`open` runs `/usr/bin/open` to open a file or show it in the Finder"),
