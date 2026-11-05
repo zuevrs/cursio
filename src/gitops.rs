@@ -33,6 +33,8 @@ mod branches_tests;
 mod base_ref;
 #[cfg(test)]
 mod base_tag_tests;
+#[cfg(test)]
+mod base_tip_tests;
 mod cli;
 /// The unchanged lines around the changes of a file (`Show 20 more lines`): the stretches between the pieces of a diff and what is opened.
 pub mod context;
@@ -1622,6 +1624,21 @@ pub fn author(root: &Path) -> Result<String, Error> {
 /// The commit that HEAD is at.
 pub fn head_oid(root: &Path) -> Result<Oid, Error> {
     git_ok(root, &["rev-parse", "--verify", "HEAD"], QUICK, true, None).map(|ran| ran.out().trim().to_string())
+}
+
+/// The commit that the base of a pull request stands at in this folder, as of the last time the folder fetched: the remote's branch of that name (a
+/// pull request goes into the remote's) before the project's own. None where there is neither, or the name is not a branch's, or git said nothing.
+/// The loop of a pull request tells a conflict with its base by this commit and the pull request's own head: a base that moved is a conflict that is
+/// new to the agent, and one that did not is the one it was told of (build143).
+pub fn base_tip(root: &Path, base: &str) -> Option<Oid> {
+    if !branch_name(base) {
+        return None;
+    }
+    // Each is given whole, so that a tag of the same name is never read for the branch (`base_ref`).
+    [format!("refs/remotes/origin/{base}"), format!("refs/heads/{base}")].into_iter().find_map(|full| {
+        let ran = git(root, &["rev-parse", "--verify", "--quiet", &format!("{full}^{{commit}}")], QUICK, true, None).ok().filter(Ran::ok)?;
+        Some(ran.out().trim().to_string()).filter(|oid| graph::is_oid(oid))
+    })
 }
 
 /// What the last commit said, to be written again when it is amended.

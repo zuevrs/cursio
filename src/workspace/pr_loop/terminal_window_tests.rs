@@ -58,7 +58,8 @@ fn power_now(cx: &mut TestAppContext, scene: &Scene) -> Option<Power> {
 
 /// What the loop reads of the pane now, with the power it kept and when it last sent (none: never).
 fn stands(cx: &mut TestAppContext, scene: &Scene, kept: Option<&Power>, own: Option<Duration>) -> (Agent, Typing) {
-    cx.update(|cx| scene.workspace.read(cx).loop_agent_of(Some(PANE), kept, own, cx))
+    let sent = own.and_then(|ago| Instant::now().checked_sub(ago));
+    cx.update(|cx| scene.workspace.read(cx).loop_agent_of(Some(PANE), kept, sent, cx))
 }
 
 pub(super) fn typed(cx: &mut TestAppContext, scene: &Scene) -> Vec<Vec<u8>> {

@@ -12,9 +12,9 @@ use super::store;
 use super::terminal_agent::Seated;
 use super::{
     Agent, Asked, Line, Look, MERGED_NOTE, Power, Reason, Record, Sent, Step, Switches, Typing, UNREAD, Waiting, Which, comment_hash, decide, gate, line, line_for_agent,
-    line_for_comments, log_hash, note, words_for_agent,
+    line_for_comments, line_for_conflict, log_hash, note, words_for_agent,
 };
-use crate::gitops::{self, CheckState, Pr, PrState};
+use crate::gitops::{self, CheckState, Mergeable, Pr, PrState};
 use crate::workspace::ship::{Do, ask, field, place_of};
 use crate::workspace::*;
 use serde_json::Value;
@@ -300,12 +300,12 @@ impl Workspace {
 
     /// How the agent of a pane stands, and whether the person may be writing to it. A Thread's agent that is not up yet, is at work or waits for an
     /// answer is `Busy`; one whose power is not what it was when the switch was turned on is `Changed`. An agent in a Terminal pane is read by what
-    /// the window knows of it (`terminal_agent`), and `own` is how long ago the loop last sent to the pane.
-    fn loop_agent_of(&self, pane: Option<PaneId>, power: Option<&Power>, own: Option<Duration>, cx: &gpui_kit::App) -> (Agent, Typing) {
+    /// the window knows of it (`terminal_agent`), and `sent` is when the loop last sent to the pane.
+    fn loop_agent_of(&self, pane: Option<PaneId>, power: Option<&Power>, sent: Option<Instant>, cx: &gpui_kit::App) -> (Agent, Typing) {
         let Some((id, pane)) = pane.and_then(|id| self.panes.get(&id).map(|pane| (id, pane))) else { return (Agent::Gone, Typing::No) };
         let terminal = pane.terminal.read(cx);
         let Some(log) = terminal.chat() else {
-            return if pane.chat.is_none() { self.loop_terminal_state(id, power, own, cx) } else { (Agent::Gone, Typing::No) };
+            return if pane.chat.is_none() { self.loop_terminal_state(id, power, sent, cx) } else { (Agent::Gone, Typing::No) };
         };
         if log.over {
             return (Agent::Gone, Typing::No);
@@ -380,9 +380,14 @@ impl Workspace {
             return;
         }
         let power = looking.record.power.clone();
-        let own = looking.sent_at.map(|at| at.elapsed());
+        let sent = looking.sent_at;
+        // A conflict with the base is told by the head of the pull request and the commit that the base stands at (`Tries::told_conflict`). The base
+        // is read only where the pull request conflicts and the loop is to mend it: a look that has no conflict to tell asks git nothing.
+        let conflict: Option<(String, String)> = (looking.record.effective().fix && pr.mergeable == Mergeable::Conflicting)
+            .then(|| (pr.head_sha.clone(), gitops::base_tip(root, &pr.base).unwrap_or_default()));
+        let conflict_new = conflict.as_ref().is_some_and(|(head, base)| !looking.record.tries.told_conflict(head, base));
         let pane = self.loop_pane(root, branch.as_deref(), cx);
-        let (mut agent, typing) = self.loop_agent_of(pane, power.as_ref(), own, cx);
+        let (mut agent, typing) = self.loop_agent_of(pane, power.as_ref(), sent, cx);
         // The pane of an agent that was in its own screen is gone: it left its Pane, which is not a Thread that is gone.
         if pane.is_none() && self.files.card.ship.folders.get(root).and_then(|folder| folder.looking.seated) == Some(Seated::Terminal) {
             agent = Agent::Left;
@@ -419,7 +424,7 @@ impl Workspace {
         }
         let new_comments = looking.comments.as_ref().map_or(0, |comments| looking.record.tries.new_of(&comments.hashes));
         let logs = logs_of(looking.ci.as_ref(), &red_runs(&pr));
-        let look = Look { pr: &pr, logs: &logs, new_comments, switches, tries: &looking.record.tries, agent, typing, sending: busy, quiet };
+        let look = Look { pr: &pr, logs: &logs, new_comments, switches, tries: &looking.record.tries, agent, typing, sending: busy, quiet, conflict_new };
         let step = decide(&look);
         let unread = look.unread();
         let ci_tried = looking.ci_tried;
@@ -436,6 +441,7 @@ impl Workspace {
             }
             Step::SendFix { checks } => self.loop_send_fix(root, &pr, checks, cx),
             Step::SendComments => self.loop_send_comments(root, cx),
+            Step::SendConflict => self.loop_send_conflict(root, &pr, conflict.unwrap_or_default(), cx),
             Step::Merge => self.loop_merge(root, pr.number, &pr.head_sha, cx),
             Step::Stop(reason) => self.loop_stop(root, reason, cx),
             step @ Step::Wait(_) => self.loop_stand(root, step, cx),
@@ -576,8 +582,7 @@ impl Workspace {
             return None;
         }
         let looking = self.files.card.ship.folders.get(root).map(|folder| &folder.looking)?;
-        let own = looking.sent_at.map(|at| at.elapsed());
-        let (agent, typing) = self.loop_terminal_state(pane, looking.record.power.as_ref(), own, cx);
+        let (agent, typing) = self.loop_terminal_state(pane, looking.record.power.as_ref(), looking.sent_at, cx);
         gate(agent, typing)
     }
 
@@ -617,6 +622,19 @@ impl Workspace {
         let mut after = looking.record.tries.clone();
         after.asked_comments(&comments.hashes);
         let said = note(Asked::Comments, &after);
+        self.loop_sent(root, pane, &words, said, after, cx);
+    }
+
+    /// The pull request conflicts with its base and this head and this base were not told: one line that names them. The same words go to a Thread and
+    /// to a pane that runs lines as commands, for they carry nothing of anybody's but the two names. The pair is kept with the try.
+    fn loop_send_conflict(&mut self, root: &Path, pr: &Pr, pair: (String, String), cx: &mut Context<Self>) {
+        let Some(looking) = self.files.card.ship.folders.get(root).map(|folder| &folder.looking) else { return };
+        let Some(pane) = looking.pane else { return };
+        let tries = looking.record.tries.sent.saturating_add(1);
+        let words = line_for_conflict(&pr.base, &pr.head, tries);
+        let mut after = looking.record.tries.clone();
+        after.asked_conflict(&pair.0, &pair.1);
+        let said = note(Asked::Conflict, &after);
         self.loop_sent(root, pane, &words, said, after, cx);
     }
 

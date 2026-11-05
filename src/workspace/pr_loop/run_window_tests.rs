@@ -623,3 +623,7 @@ mod terminal;
 // What the loop types into a Terminal pane, and when it does not (build143 t4).
 #[path = "terminal_send_window_tests.rs"]
 mod terminal_send;
+
+// A conflict with the base, told once for each head and base (build143 t5).
+#[path = "conflict_window_tests.rs"]
+mod conflict;

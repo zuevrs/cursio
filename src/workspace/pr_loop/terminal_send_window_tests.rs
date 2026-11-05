@@ -8,12 +8,12 @@ use crate::wire::AgentState;
 use crate::workspace::pr_loop::{Tries, store};
 
 /// Everything that was typed into the pane, as text.
-fn text_of(chunks: &[Vec<u8>]) -> String {
+pub(super) fn text_of(chunks: &[Vec<u8>]) -> String {
     chunks.iter().map(|chunk| String::from_utf8_lossy(chunk).into_owned()).collect()
 }
 
 /// How many times the loop's own sentence was typed into the pane.
-fn asks_in(chunks: &[Vec<u8>]) -> usize {
+pub(super) fn asks_in(chunks: &[Vec<u8>]) -> usize {
     text_of(chunks).matches("Cursio asks this for you because its loop is on").count()
 }
 
