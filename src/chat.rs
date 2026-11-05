@@ -1930,7 +1930,7 @@ impl ChatLog {
                     Some((pointer, words)) => {
                         let (pointer, words) = (pointer.to_string(), words.to_string());
                         self.put_seam_above(&pointer);
-                        if !matches!(self.items.last(), Some(Item::User { text: last, queued: false, .. }) if *last == pointer) {
+                        if !self.card_stands(&pointer) {
                             self.add(Item::User { text: pointer, queued: false, files: Vec::new() });
                         }
                         self.add(Item::User { text: words, queued: false, files });
@@ -2398,6 +2398,19 @@ impl ChatLog {
             }
         }
         self.add(item);
+    }
+
+    /// Whether the card of `pointer` stands already: it is the last message of the person's side in the Thread, whatever stands after it. A quiet
+    /// switch puts the card when it is made, and what an agent says once it is up (a note of the engine: it takes no tools at an address, a tool server
+    /// was left out) comes AFTER it and before the person's first words, so the card is looked for among the messages and not as the last row of the
+    /// log (the last row was the test until `fix202_carry_shown_twice`, and a hop with a note in it had its card twice, and the second card went on into
+    /// the next hop with the rows that are kept). The pointer of a hop names its own brief, so another hop's card is another pointer.
+    fn card_stands(&self, pointer: &str) -> bool {
+        let last_message = self.items.iter().rev().find_map(|item| match item {
+            Item::User { text, queued: false, .. } => Some(text.as_str()),
+            _ => None,
+        });
+        last_message == Some(pointer)
     }
 
     /// The note of the switch, above `text` when that is the pointer that began this session (`handoff::carried_from`) and the session is told
@@ -3042,6 +3055,8 @@ mod retrying_tests;
 
 #[cfg(test)]
 mod seam_tests;
+#[cfg(test)]
+mod card_stands_tests;
 #[cfg(test)]
 mod preview_tests;
 
