@@ -288,6 +288,10 @@ const FINISHED_KEPT: usize = 16;
 /// How much of an `OSC 7501` command is kept: the probe `7501;?` and no more. A report is read by the scanner of what agents say (`Scanner`), so a
 /// report that is thousands of bytes is let by here without being copied.
 const PROBE_KEPT: usize = 16;
+/// Whether `command` can still be the probe `7501;?` of the Program Status Protocol: it begins with that number and is no longer than the probe is kept.
+fn is_the_probe_so_far(command: &[u8]) -> bool {
+    command.starts_with(b"7501;") && command.len() <= PROBE_KEPT
+}
 /// How many Tern Surface events are kept for whoever asks. A window takes them after each read and the server never does, so a program
 /// that printed them for ever would fill the server's memory; a read of the server's is 128 KiB, which holds fewer than this, so the
 /// window that takes them each time loses none.
@@ -331,7 +335,7 @@ impl Taps {
                                 && !self.command.starts_with(b"133;")
                                 && !self.command.starts_with(b"7770;")
                                 && !self.command.starts_with(b"7771;")
-                                && !(self.command.starts_with(b"7501;") && self.command.len() <= PROBE_KEPT)
+                                && !is_the_probe_so_far(&self.command)
                             {
                                 self.long = true;
                                 self.command.clear();

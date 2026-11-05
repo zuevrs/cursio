@@ -115,11 +115,14 @@ impl Id {
         String::from_utf8(text.to_vec()).ok().map(Id)
     }
 
+    #[cfg(test)]
     pub fn as_str(&self) -> &str {
         &self.0
     }
 
-    /// The ids above this one, the nearest first: `a/b/c` stands under `a/b` and then `a`. The root is above all of them and has no id.
+    /// The ids above this one, the nearest first: `a/b/c` stands under `a/b` and then `a`. The root is above all of them and has no id. Nothing shows
+    /// an app yet, which is what asks for the ids above, so only the tests do.
+    #[cfg(test)]
     pub fn ancestors(&self) -> impl Iterator<Item = &str> {
         let text = self.0.as_str();
         text.rmatch_indices('/').map(move |(at, _)| &text[..at])
