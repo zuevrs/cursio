@@ -23,6 +23,7 @@ fn pr(number: u64, checks: Vec<Check>) -> Pr {
         head: "cursio/rename".into(),
         base: "main".into(),
         checks: Checks::of(checks),
+        head_sha: String::new(),
     }
 }
 

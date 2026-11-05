@@ -26,6 +26,7 @@ fn pull(state: PrState, mergeable: Mergeable, items: &[(&str, CheckState)]) -> g
         head: "cursio/rename-api".into(),
         base: "main".into(),
         checks: Checks::of(items),
+        head_sha: String::new(),
     }
 }
 

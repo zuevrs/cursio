@@ -176,6 +176,9 @@ impl Workspace {
         let Some(Ok(MergeFacts { pr: Some(pr), .. })) = &ask.facts else { return };
         // The Board keeps what it reads of a pull request by the branch of the folder, which is the worktree's own.
         let (number, branch) = (pr.number, ask.here.branch.clone().unwrap_or_else(|| pr.head.clone()));
+        // The commit that the sheet's lines are about: GitHub is asked to merge that one, and a push that came after it is not merged (the sheet
+        // says so and looks again).
+        let seen = Some(pr.head_sha.clone()).filter(|sha| !sha.is_empty());
         let root = ask.here.root.clone();
         ask.working = true;
         ask.problem = None;
@@ -184,7 +187,7 @@ impl Workspace {
             let done = cx
                 .background_executor()
                 .spawn(async move {
-                    gitops::pr_merge(&from, number)?;
+                    gitops::pr_merge(&from, number, seen.as_deref())?;
                     // The card follows what GitHub says now, and not a timer or a guess: it is asked again once the merge is made.
                     Ok::<_, gitops::Error>(gitops::pr_for_branch(&from).ok().flatten())
                 })
@@ -223,9 +226,15 @@ impl Workspace {
                 cx.emit(WorkspaceEvent::Tell(merged_told(number, after.as_ref())));
             }
             Err(error) => {
+                if matches!(error, gitops::Error::HeadMoved) {
+                    // The cards that drew the old commit read the pull request again too, so that `look again` shows the new one wherever the
+                    // person looks (the watcher never lets two asks be less than 15 seconds apart).
+                    self.branch_nudge(root, cx);
+                    self.ship_pr_changed(cx);
+                }
                 // What changed since the sheet looked (a check that failed, a push that made a conflict) is not merged over: the sheet looks again,
                 // so that its lines and its button say how the pull request stands now.
-                let changed = matches!(error, gitops::Error::NotReady { .. } | gitops::Error::NotItsOwn { .. } | gitops::Error::NoSuchItem { .. });
+                let changed = matches!(error, gitops::Error::NotReady { .. } | gitops::Error::NotItsOwn { .. } | gitops::Error::NoSuchItem { .. } | gitops::Error::HeadMoved);
                 let again = changed.then(|| self.merge_look(root.to_path_buf(), cx));
                 if let Some(Dialog::Merge(ask)) = &mut self.task {
                     ask.working = false;

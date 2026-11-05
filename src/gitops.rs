@@ -211,6 +211,8 @@ pub enum Error {
     /// A switch of branch that a hook of the person's stopped halfway: the folder holds the files of `new` and the branch is still `old` (b381, see
     /// `halfway`). Nothing was put back.
     Halfway { old: String, new: String },
+    /// A merge was asked of the commit that a person was shown, and the pull request has a newer one now (b857): nothing was merged.
+    HeadMoved,
 }
 
 impl Error {
@@ -305,6 +307,7 @@ impl std::fmt::Display for Error {
             Error::NotReady { why } => write!(f, "it is not ready to merge: {why}"),
             Error::NothingToRestore => write!(f, "there is no deleted branch to bring back: it was brought back already, or it was deleted more than 7 days ago"),
             Error::Halfway { old, new } => f.write_str(&halfway::words(old, new)),
+            Error::HeadMoved => write!(f, "A new commit landed after you looked. Look again, then merge."),
         }
     }
 }

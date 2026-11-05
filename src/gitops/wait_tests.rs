@@ -438,6 +438,7 @@ fn pr_with(state: PrState, checks: &[(&str, CheckState)]) -> Pr {
         head: "feature".to_string(),
         base: "main".to_string(),
         checks: Checks::of(items),
+        head_sha: String::new(),
     }
 }
 

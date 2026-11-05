@@ -18,7 +18,7 @@ pub(super) const VIEW: Duration = Duration::from_secs(30);
 const CREATE: Duration = Duration::from_secs(60);
 
 /// What is asked of `gh pr view`.
-const FIELDS: &str = "number,state,url,title,isDraft,mergeable,reviewDecision,statusCheckRollup,headRefName,baseRefName";
+const FIELDS: &str = "number,state,url,title,isDraft,mergeable,reviewDecision,statusCheckRollup,headRefName,headRefOid,baseRefName";
 
 // ---- finding gh --------------------------------------------------------------------
 
@@ -249,6 +249,11 @@ pub struct Pr {
     /// The branch it is from, and the one it goes into.
     pub head: String,
     pub base: String,
+    /// The commit that the branch stood at on GitHub when this was read (`headRefOid`; empty where `gh` did not say, and in a reading that an
+    /// older Cursio kept). A merge is asked of the commit that a person was shown (`pr_merge`'s `seen_head`), so that a push that came after
+    /// is not merged under what they looked at.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub head_sha: String,
     pub checks: Checks,
 }
 
@@ -370,6 +375,8 @@ struct RawPr {
     #[serde(default)]
     head_ref_name: Option<String>,
     #[serde(default)]
+    head_ref_oid: Option<String>,
+    #[serde(default)]
     base_ref_name: Option<String>,
     #[serde(default)]
     status_check_rollup: Option<Vec<RawCheck>>,
@@ -482,6 +489,7 @@ pub fn parse_pr(printed: &str) -> Result<Pr, Error> {
         review,
         head: text(&raw.head_ref_name),
         base: text(&raw.base_ref_name),
+        head_sha: text(&raw.head_ref_oid),
         checks: checks_of(raw.status_check_rollup.as_deref().unwrap_or(&[])),
     })
 }
@@ -548,7 +556,13 @@ pub fn pr_create(root: &Path, title: &str, body: &str, base: Option<&str>, draft
 /// this folder's branch, a pull request that is not open, a draft, checks that fail or still run, a conflict and a review that is waited
 /// for are refused here, before `gh` is run to merge. The person's yes is the caller's: a window asks in a sheet, and `cursio git pr
 /// merge` is refused without `--yes`.
-pub fn pr_merge(root: &Path, number: u64) -> Result<(), Error> {
+///
+/// `seen_head` is the commit of the pull request that the person was shown (`Pr::head_sha` of what the sheet or the loop read): the merge is
+/// made of that commit only. A pull request that has a newer one by now is refused with `Error::HeadMoved` before `gh` is run, and `gh` is
+/// given `--match-head-commit` so that a push in the moment between our look and its merge is refused by GitHub too. With none (a reading
+/// that has no commit in it) it is as it was: whatever the pull request is at is merged. Only the start of a commit's name need be given
+/// (7 to 64 hex digits): `gh` is handed the whole of it, as GitHub says it.
+pub fn pr_merge(root: &Path, number: u64, seen_head: Option<&str>) -> Result<(), Error> {
     // A test that merges names its own `gh` (`Place::fake_gh`, `use_gh_in_tests`): whatever is first on the path of whoever runs the
     // tests could be the real one, signed in, and is never asked to merge.
     #[cfg(test)]
@@ -559,12 +573,38 @@ pub fn pr_merge(root: &Path, number: u64) -> Result<(), Error> {
     if own.number != number {
         return Err(Error::NotItsOwn { number });
     }
+    // Before the holds: a pull request that has a new commit is also pending again, and "a new commit landed" is what a person needs to hear.
+    let matching = match seen_head {
+        None => None,
+        // What is no commit's name matches none, and is never given to `gh` as a word of its own.
+        Some(seen) if !is_commit_id(seen) => return Err(Error::HeadMoved),
+        // A reading that has no commit (an older `gh`): GitHub is the one that matches it.
+        Some(seen) if own.head_sha.is_empty() => Some(seen.to_string()),
+        Some(seen) if own.head_sha.to_lowercase().starts_with(&seen.to_lowercase()) => Some(own.head_sha.clone()),
+        Some(_) => return Err(Error::HeadMoved),
+    };
     if let Some(hold) = own.holds().first() {
         return Err(Error::NotReady { why: hold.says(&own.base) });
     }
     let number = number.to_string();
-    let ran = gh(root, &["pr", "merge", &number, "--squash"], None, CREATE)?;
-    if ran.ok() { Ok(()) } else { Err(failure(&ran)) }
+    let mut args = vec!["pr", "merge", number.as_str(), "--squash"];
+    if let Some(head) = matching.as_deref() {
+        args.extend(["--match-head-commit", head]);
+    }
+    let ran = gh(root, &args, None, CREATE)?;
+    if ran.ok() {
+        return Ok(());
+    }
+    // GitHub's own refusal of a head that moved after our look says it in its words: it is the same thing, and is told the same way.
+    if matching.is_some() && ran.said().to_lowercase().contains("head branch was modified") {
+        return Err(Error::HeadMoved);
+    }
+    Err(failure(&ran))
+}
+
+/// Whether `text` can be the name of a commit, or the start of one: 7 to 64 hex digits and nothing else.
+pub(super) fn is_commit_id(text: &str) -> bool {
+    (7..=64).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 // ---- an issue or a pull request that someone else wrote ------------------------------

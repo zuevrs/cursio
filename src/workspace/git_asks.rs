@@ -884,6 +884,7 @@ mod tests {
             head: "feature/x".into(),
             base: base.into(),
             checks: gitops::Checks::unknown(),
+            head_sha: String::new(),
         }
     }
 

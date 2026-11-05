@@ -177,6 +177,7 @@ pub(super) fn pr_of(number: u64) -> Pr {
         head: "cursio/fix-parser".to_string(),
         base: "main".to_string(),
         checks: Checks::of(checks.to_vec()),
+        head_sha: String::new(),
     }
 }
 
@@ -658,4 +659,85 @@ fn after_the_sheet_merged_it_the_question_of_archiving_that_task_knows_and_is_ca
     assert!(asked.contains("Merged into main as #12. 3 commits of cursio/fix-parser are only here, and it keeps them."), "{asked}");
     assert!(asked.contains("button: Archive and remove Worktree\n") && !asked.contains("something would be lost"), "the plain button, not the red one: {asked}");
     let _ = fs::remove_dir_all(&base);
+}
+
+// ---- the commit the sheet showed (b857) -----------------------------------------------------------------------------------------------
+
+/// The commit that the sheet looked at, and the name of one that a push made after it.
+const SHOWN: &str = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d";
+const PUSHED: &str = "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c";
+
+/// What `ready_view` prints, with the commit that the branch is at (`headRefOid`) in it.
+fn ready_view_at(number: u64, oid: &str) -> String {
+    ready_view(number).replacen("\"headRefName\"", &format!("\"headRefOid\":\"{oid}\",\"headRefName\""), 1)
+}
+
+#[gpui_kit::test]
+fn a_push_after_the_sheet_looked_is_not_merged_under_the_lines_it_showed_and_the_sheet_looks_again_and_merges_the_commit_it_shows_then(cx: &mut TestAppContext) {
+    let (gh, (base, _project, task)) = (StandIn::new("head_moved"), project_with_task("head_moved"));
+    gh.view(&ready_view_at(12, SHOWN));
+    gh.after_the_merge(&merged_view(12));
+    let roots = base.join("no-such-folder").display().to_string();
+    let window = opened_with(cx, move |ws| {
+        ws.config.project_roots = vec![roots];
+        ws.projects.recents = projects::Recents::new(&[]);
+    });
+    window
+        .handle
+        .update(cx, |_, window_, cx| {
+            window.workspace.update(cx, |ws, cx| {
+                ws.open_tab(Some(task.clone()), None, window_, cx);
+                ws.board_do(Act::Merge, 0, window_, cx);
+            })
+        })
+        .expect("the window is open");
+    cx.run_until_parked();
+    assert!(report(cx, &window).contains("task merge: task, ready"), "{}", report(cx, &window));
+    assert!(gh.merges().is_empty(), "the press alone merges nothing: {:?}", gh.calls());
+
+    // A commit was pushed while the sheet stood open, and its checks passed too: GitHub now has a pull request that the person did not see.
+    gh.view(&ready_view_at(12, PUSHED));
+    key(cx, &window, "enter");
+
+    assert!(gh.merges().is_empty(), "what was shown is not what GitHub has: nothing is merged: {:?}", gh.calls());
+    assert!(is_open(cx, &window), "the sheet stays");
+    let shown = report(cx, &window);
+    assert!(shown.contains("problem: A new commit landed after you looked. Look again, then merge."), "{shown}");
+    assert!(shown.contains("task merge: task, ready") && shown.contains("button: Merge into main"), "it looked again, and the button is back: {shown}");
+    assert!(gh.calls().iter().filter(|call| call.starts_with("pr view")).count() >= 3, "it was asked again after the refusal: {:?}", gh.calls());
+
+    // Now the sheet shows the newer commit, and the next press merges THAT one, and asks GitHub to match it.
+    key(cx, &window, "enter");
+    assert_eq!(gh.merges(), [format!("pr merge 12 --squash --match-head-commit {PUSHED}")], "{:?}", gh.calls());
+    assert!(!is_open(cx, &window), "the sheet goes when GitHub took the merge");
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[gpui_kit::test]
+fn a_pull_request_that_github_has_not_given_a_commit_for_is_merged_as_before_with_no_word_about_a_commit(cx: &mut TestAppContext) {
+    let (gh, root) = (StandIn::new("head_none"), folder("head_none"));
+    // `ready_view` carries no `headRefOid` (an older `gh`, a stand-in): the merge is the one of the first days.
+    gh.view(&ready_view(12));
+    gh.after_the_merge(&merged_view(12));
+    let sheet = open_sheet(cx, &root, looked(Some(pr_of(12))));
+    confirm(cx, &sheet);
+    assert_eq!(gh.merges(), ["pr merge 12 --squash"], "{:?}", gh.calls());
+    assert!(!is_open(cx, &sheet));
+}
+
+#[gpui_kit::test]
+fn a_push_after_the_sheet_looked_asks_the_poll_of_the_changes_panel_to_read_the_pull_request_again(cx: &mut TestAppContext) {
+    let (gh, root) = (StandIn::new("head_poll"), folder("head_poll"));
+    gh.view(&ready_view_at(12, PUSHED));
+    let shown = Pr { head_sha: SHOWN.to_string(), ..pr_of(12) };
+    let sheet = open_sheet(cx, &root, looked(Some(shown.clone())));
+    the_panel_has_read(cx, &sheet, shown);
+    let before = next_look_of_the_panel(cx, &sheet);
+    assert!(before > gitops::watcher::BUSY, "its next look is the quiet one, two minutes after its last: {before:?}");
+
+    confirm(cx, &sheet);
+
+    assert!(gh.merges().is_empty(), "{:?}", gh.calls());
+    let after = next_look_of_the_panel(cx, &sheet);
+    assert!(after <= gitops::watcher::BUSY, "the panel drew the old commit, and is asked to read the pull request again: {after:?}");
 }

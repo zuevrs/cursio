@@ -32,6 +32,7 @@ fn open(mergeable: Mergeable, states: &[CheckState]) -> Pr {
         head: "cursio/rename-api".into(),
         base: "main".into(),
         checks: Checks::of(items),
+        head_sha: String::new(),
     }
 }
 

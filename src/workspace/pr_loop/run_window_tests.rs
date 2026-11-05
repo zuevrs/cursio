@@ -209,6 +209,7 @@ fn pr(number: u64, checks: Vec<Check>) -> Pr {
         head: "feature".into(),
         base: "main".into(),
         checks: Checks::of(checks),
+        head_sha: String::new(),
     }
 }
 
@@ -439,5 +440,65 @@ fn a_check_that_fails_again_in_a_new_run_is_read_again_and_not_judged_by_the_log
     let line = said(&view_of_loop(cx, &scene, &root));
     assert!(line.starts_with("Looking after it: try 1 of 3, reading"), "{line}");
     assert!(gh.merges().is_empty(), "fixing is not merging");
+    let _ = fs::remove_dir_all(&repo);
+}
+
+// ---- the commit whose checks were read (b857) ------------------------------------------------------------------------------------------
+
+/// The commit that the checks the loop read were of, and the name of one that a push made after it.
+const SEEN: &str = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d";
+const PUSHED: &str = "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c";
+
+/// What `view_of` prints, with the commit that the branch is at (`headRefOid`) in it.
+fn view_at(number: u64, head: &str, checks: &[String], oid: &str) -> String {
+    view_of(number, head, checks).replacen("\"headRefName\"", &format!("\"headRefOid\":\"{oid}\",\"headRefName\""), 1)
+}
+
+/// The loop with `Merge` on for a green pull request that was read at the commit `SEEN`, as the window knows it: it merges at its next look.
+fn merge_on_at_the_seen_commit(cx: &mut TestAppContext, scene: &Scene, number: u64) -> PathBuf {
+    let mut green = pr(number, vec![check("build", CheckState::Passed), check("test", CheckState::Passed)]);
+    green.head_sha = SEEN.to_string();
+    let root = tell(cx, scene, green.clone());
+    // What reviewers wrote was read a moment ago and there is nothing open.
+    cx.update(|cx| {
+        scene.workspace.update(cx, |ws, _| {
+            ws.loop_load(&root, &green);
+            let looking = ws.loop_mut(&root).expect("the folder is followed");
+            looking.record.tries.looked = true;
+            looking.comments = Some(Comments { at: Instant::now(), hashes: Vec::new(), text: None });
+        })
+    });
+    turn(cx, scene, &root, Which::Merge, true);
+    for _ in 0..3 {
+        frame(cx, scene);
+    }
+    root
+}
+
+#[gpui_kit::test]
+fn the_loop_asks_github_to_merge_the_commit_whose_checks_it_read_and_no_other(cx: &mut TestAppContext) {
+    let (gh, repo) = (StandIn::new("merge_head"), project("merge_head"));
+    let number = number_of(7);
+    gh.view(&view_at(number, "feature", &passed(), SEEN));
+    let scene = scene(cx, &repo, true);
+    let root = merge_on_at_the_seen_commit(cx, &scene, number);
+    assert_eq!(gh.merges(), vec![format!("pr merge {number} --squash --match-head-commit {SEEN}")], "{:?}", gh.calls());
+    assert_eq!(said(&view_of_loop(cx, &scene, &root)), "Merged");
+    let _ = fs::remove_dir_all(&repo);
+}
+
+#[gpui_kit::test]
+fn a_push_after_the_loop_read_the_checks_is_not_merged_and_is_no_refusal_of_github(cx: &mut TestAppContext) {
+    let (gh, repo) = (StandIn::new("merge_moved"), project("merge_moved"));
+    let number = number_of(8);
+    // GitHub is at a newer commit than the one whose checks were read (and the checks of the new one may well be green too).
+    gh.view(&view_at(number, "feature", &passed(), PUSHED));
+    let scene = scene(cx, &repo, true);
+    let root = merge_on_at_the_seen_commit(cx, &scene, number);
+    assert!(gh.merges().is_empty(), "the commit that was read is not the one GitHub has: {:?}", gh.calls());
+    let record = record_of(cx, &scene, &root);
+    assert_eq!(record.merge_stop, None, "a push is not GitHub's rules refusing: nothing is stopped, the next look decides again");
+    let line = said(&view_of_loop(cx, &scene, &root));
+    assert!(!line.starts_with("Stopped"), "{line}");
     let _ = fs::remove_dir_all(&repo);
 }

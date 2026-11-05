@@ -24,6 +24,7 @@ fn ready() -> Pr {
         head: "cursio/fix-parser".to_string(),
         base: "main".to_string(),
         checks: Checks::of(checks.to_vec()),
+        head_sha: String::new(),
     }
 }
 
