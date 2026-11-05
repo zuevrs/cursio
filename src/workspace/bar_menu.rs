@@ -50,8 +50,12 @@ pub(super) struct MoreLine {
     pub icon: &'static str,
     pub enabled: bool,
     pub detail: Option<String>,
-    pub keys: Option<String>,
+    /// The keys that do the same, as the keymap says them now (a line of a pane's menu takes the same words, `one_row.rs`).
+    pub keys: Option<&'static str>,
 }
+
+/// Why a new task is greyed in a window that is on another computer: said beside the line here, and as the tip of the line when a pane's menu has it.
+pub(super) const TASKS_ON_THIS_MAC: &str = "Tasks are made on this Mac";
 
 /// The picture of a bar button in the line that stands for it: the button's own.
 fn away_icon(id: &str, vertical: bool) -> &'static str {
@@ -73,7 +77,7 @@ fn away_icon(id: &str, vertical: bool) -> &'static str {
 /// The lines of the menu, in the order they are shown: the buttons that are not on the bar, then what the bar has no button for, then
 /// Customize View and the settings.
 pub(super) fn more_lines(facts: &MoreFacts) -> Vec<MoreLine> {
-    let line = |label, key, what, icon, enabled: bool, detail: Option<String>, keys: Option<String>| MoreLine {
+    let line = |label, key, what, icon, enabled: bool, detail: Option<String>, keys: Option<&'static str>| MoreLine {
         rule: false,
         label,
         key,
@@ -93,8 +97,8 @@ pub(super) fn more_lines(facts: &MoreFacts) -> Vec<MoreLine> {
             _ => button.words,
         };
         let blocked = id == "bar-new-task" && facts.remote;
-        let keys = if button.key.is_empty() { None } else { crate::keymap::live::hint(button.key).map(str::to_string) };
-        let detail = blocked.then(|| "Tasks are made on this Mac".to_string());
+        let keys = if button.key.is_empty() { None } else { crate::keymap::live::hint(button.key) };
+        let detail = blocked.then(|| TASKS_ON_THIS_MAC.to_string());
         lines.push(line(label, id, MoreDo::Button(id), away_icon(id, facts.vertical), !blocked, detail, keys));
     }
     let mut rest = vec![
@@ -107,7 +111,7 @@ pub(super) fn more_lines(facts: &MoreFacts) -> Vec<MoreLine> {
     // Where the bar is dressed, and where the window's settings are.
     let mut own = vec![
         line("Customize view\u{2026}", "bar-customize", MoreDo::Customize, assets::EYE, true, None, None),
-        line("Settings", "settings", MoreDo::Settings, assets::SETTINGS, true, None, crate::keymap::live::hint("open-settings").map(str::to_string)),
+        line("Settings", "settings", MoreDo::Settings, assets::SETTINGS, true, None, crate::keymap::live::hint("open-settings")),
     ];
     rest[0].rule = !lines.is_empty();
     own[0].rule = true;
@@ -117,17 +121,22 @@ pub(super) fn more_lines(facts: &MoreFacts) -> Vec<MoreLine> {
 }
 
 impl Workspace {
-    /// Opens the menu under the bar's button for it.
-    pub(super) fn open_more_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let facts = MoreFacts {
+    /// What the lines of the menu are made from, as the window stands now and as the last frame left the buttons that are not drawn (`bar_away`). The head of
+    /// the first pane of a window in one row makes the same lines for its `...` (`one_row.rs`).
+    pub(super) fn more_facts(&self, cx: &gpui_kit::App) -> MoreFacts {
+        MoreFacts {
             schedules: schedules_view::bar_words(self.config.schedules.list.len(), self.run_news()),
             computers: self.machines.read(cx).unopened().next().is_some(),
             away: self.bar_away.borrow().clone(),
             remote: self.machine.is_some(),
             vertical: self.vertical() && !self.sidebar.away,
             activity: self.sidebar.activity,
-        };
-        let lines = more_lines(&facts);
+        }
+    }
+
+    /// Opens the menu under the bar's button for it.
+    pub(super) fn open_more_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let lines = more_lines(&self.more_facts(cx));
         let (theme, this) = (self.theme, cx.entity().downgrade());
         // Under the bar, at the button.
         let at = gpui_kit::point(at.x, crate::scale::px(BAR_HEIGHT - 6.0));
@@ -141,7 +150,7 @@ impl Workspace {
                 }
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
-                        let look = controls::MenuLook { icon: Some(line.icon), keys: line.keys.clone().map(Into::into), ..Default::default() };
+                        let look = controls::MenuLook { icon: Some(line.icon), keys: line.keys.map(Into::into), ..Default::default() };
                         let row = controls::menu_line(line.label, look, enabled, theme).children(line.detail.clone().map(|detail| {
                             div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(detail))
                         }));
@@ -174,8 +183,9 @@ impl Workspace {
         }
     }
 
-    /// Does what was picked in the bar's menu, and closes it (Customize View opens in its place, where the menu was).
-    fn more_do(&mut self, what: MoreDo, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    /// Does what was picked in the bar's menu, and closes it (Customize View opens in its place, where the menu was). A line of the first head's `...` in a window
+    /// in one row does the same (`LineDo::Bar`).
+    pub(super) fn more_do(&mut self, what: MoreDo, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         self.sidebar.menu = None;
         self.focus_current(window, cx);
         match what {
@@ -239,7 +249,7 @@ mod tests {
     #[test]
     fn the_screen_and_settings_lines_have_their_keys() {
         let on = more_lines(&facts());
-        assert_eq!(on.last().unwrap().keys.as_deref(), Some("\u{2318},"));
+        assert_eq!(on.last().unwrap().keys, Some("\u{2318},"));
     }
 
     #[test]
@@ -257,7 +267,7 @@ mod tests {
         assert_eq!(icons.len(), all, "no two lines share a picture, the buttons' own included");
         let files = lines.iter().find(|line| line.key == "files").unwrap();
         assert_eq!((files.label, files.what), ("Files and changes", MoreDo::Button("files")));
-        assert!(files.keys.as_deref().is_some_and(|keys| keys.contains('B')), "the line says the key of the button: {:?}", files.keys);
+        assert!(files.keys.is_some_and(|keys| keys.contains('B')), "the line says the key of the button: {:?}", files.keys);
         // With nothing away the menu has no hairline above its first line.
         assert!(!more_lines(&facts())[0].rule);
         // A name that is none of the bar's buttons is no line.

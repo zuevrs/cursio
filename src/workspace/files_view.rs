@@ -146,14 +146,20 @@ impl Workspace {
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_palette(window, cx))),
             || "session-new".to_string(),
         );
+        // In a window in one row (`one_row.rs`) this panel is the first card of the row when it is open at the left: its head wears the room of the window's
+        // buttons and the way back for the list and Sessions, as the head of the first pane does when the panel is shut.
+        let corner = self.corner_of_sessions();
         let header = div()
             .h(px(HEADER_HEIGHT))
             .flex_none()
-            .pl(px(design::SM))
+            .relative()
+            .pl(px(corner.map_or(design::SM, |corner| corner.pad)))
             .pr(px(design::SM))
             .flex()
             .items_center()
             .gap(px(design::XS))
+            .children(corner.and_then(|corner| self.corner_drag(corner)))
+            .children(corner.map(|_| self.corner_buttons(cx)).into_iter().flatten())
             .child(project_stop)
             .child(div().flex_1())
             // The way to a new session: it is the one fill of the panel.

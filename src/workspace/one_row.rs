@@ -1,0 +1,231 @@
+//! One row at the top while the list of the tabs is put away (`build149_one_row_chrome`, the owner's A570: «в рексе если табы вертикальные - есть кнопка скрыть
+//! и тогда шапки вообще нет»). With the tabs in a list at the side and the list put away the window had two rows over the panes: the bar (44 points that held
+//! almost nothing) and the heads of the panes. Now the bar is not drawn: the heads are the one row, the panes rise by the bar's height, and the head of the pane
+//! at the top left wears what the bar had first: the room of the window's buttons, the way back for the list (`side-show`) and Sessions. What else the bar held
+//! stays reachable: the search, a new tab and the files have their keys and lines in the menus, the folder and the branch are in the head's words, and the lines of
+//! the bar's one menu (the browser, the automations, the computers, Customize View, the settings, and the buttons that the calm set or the person hid) are lines of
+//! the `...` of that first head. A list that is shown, tabs along the top, a window under 480 points (which has no list to put away) and the browser's window keep
+//! the bar as it was.
+
+use super::bar_menu::{MoreLine, more_lines};
+use super::menus::{LineDo, MenuLine};
+use super::*;
+use crate::{chrome_buttons, design};
+
+/// What one frame decided about a window in one row (`Workspace::note_one_row`): written when the window is laid out, read by what draws the heads and by the menu of
+/// the first one. None while the bar is drawn.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct OneRow {
+    /// The pane whose head is first in the row, the one at the top left: its `...` carries the lines of the bar's one menu.
+    pub first: Option<PaneId>,
+    /// The panel of the sessions is open at the left, so that it is the first card of the row and wears the corner, and the first head does not.
+    pub sessions: bool,
+    /// The panes whose heads stand in the top row: the free part of their line takes the window by, as the free part of the bar did.
+    pub top: Vec<PaneId>,
+    /// How far from the left edge of the first head the first control of the corner stands: clear of the window's buttons, or the head's own padding where there are none.
+    pub pad: f32,
+    /// The same for the head of the panel of the sessions, which has no border of its own and a padding of its own.
+    pub sessions_pad: f32,
+    /// The window's buttons stand at the left of the row (not in full screen), so that the room they take is a place to take the window by.
+    pub lights: bool,
+}
+
+/// What the corner of the row is made of, for the card that wears it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Corner {
+    pub pad: f32,
+    pub lights: bool,
+}
+
+/// What the window keeps of the one row between frames.
+pub(super) struct OneRowState {
+    pub(super) frame: std::cell::RefCell<Option<OneRow>>,
+    /// The height of the row that the window's buttons were last centred in: the bar's, until the first time they are moved.
+    lights: Cell<f32>,
+}
+
+impl Default for OneRowState {
+    fn default() -> Self {
+        OneRowState { frame: Default::default(), lights: Cell::new(BAR_HEIGHT) }
+    }
+}
+
+/// The pane's own border (`border_1`, one real point): the head stands inside it, so the first control of the corner is one point further from the window's edge
+/// than the card's margin says. The panel of the sessions has none.
+pub(super) const PANE_EDGE: f32 = 1.0;
+
+/// How far from the left edge of its head the first control of the corner stands: clear of the window's buttons, so that it is where the bar's first control stood
+/// (the bar's own room, less the margin that the card has and the border `edge` that the head stands inside), or the head's own padding `own` in full screen, where
+/// there are none.
+pub(super) fn corner_padding(fullscreen: bool, scale: f32, own: f32, edge: f32) -> f32 {
+    if fullscreen { own } else { (left_room(false, scale) - INSET - edge / scale).max(own) }
+}
+
+/// What the corner takes from a head's room for its own words: the room of the window's buttons beyond the head's padding, and each button with the gap after it.
+pub(super) fn corner_room(pad: f32, head_left: f32, buttons: usize, gap: f32) -> f32 {
+    (pad - head_left).max(0.0) + buttons as f32 * (design::rhythm::CONTROL + gap)
+}
+
+/// The line of the bar's one menu as a line of a pane's menu: the same words, picture and keys, and the reason for a line that cannot be used now.
+fn window_line(line: MoreLine) -> MenuLine {
+    MenuLine {
+        enabled: line.enabled,
+        why_not: (!line.enabled).then_some(super::bar_menu::TASKS_ON_THIS_MAC),
+        ..MenuLine::new(line.label, line.key, line.keys.unwrap_or(""), LineDo::Bar(line.what)).with_icon(line.icon)
+    }
+}
+
+impl Workspace {
+    /// Whether the window is drawn in one row now: the tabs are in a list at the side and the list is put away (`list_put_away`: a window under 480 points and a list
+    /// that hides itself have their own ways), and the browser's window, which has all the room of the panes and a head of its own, is not open.
+    pub(super) fn one_row(&self, window_width: f32) -> bool {
+        self.list_put_away(window_width) && !self.browser.window_open
+    }
+
+    /// Where the cards (the panes and the panels beside them) begin from the top: under the bar, or at the window's edge in one row.
+    pub(super) fn cards_top(&self, window_width: f32) -> f32 {
+        if self.one_row(window_width) { 0.0 } else { self.bar_height() }
+    }
+
+    /// What the head of this pane wears when it is the one at the top left of a window in one row.
+    pub(super) fn corner_of_pane(&self, id: PaneId) -> Option<Corner> {
+        let frame = self.sidebar.one_row.frame.borrow();
+        let row = frame.as_ref()?;
+        (row.first == Some(id) && !row.sessions).then_some(Corner { pad: row.pad, lights: row.lights })
+    }
+
+    /// What the panel of the sessions wears when it is open at the left of a window in one row: it is the first card, and the panes begin after it.
+    pub(super) fn corner_of_sessions(&self) -> Option<Corner> {
+        let frame = self.sidebar.one_row.frame.borrow();
+        let row = frame.as_ref().filter(|row| row.sessions)?;
+        Some(Corner { pad: row.sessions_pad, lights: row.lights })
+    }
+
+    /// Whether the head of this pane stands in the top row of a window in one row, where its free part takes the window by.
+    pub(super) fn heads_the_window(&self, id: PaneId) -> bool {
+        self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| row.top.contains(&id))
+    }
+
+    /// How many buttons the corner draws: the way back for the list, and Sessions unless the person hid it.
+    pub(super) fn corner_button_count(&self) -> usize {
+        1 + usize::from(!self.config.bar_buttons().has("sessions"))
+    }
+
+    /// The buttons at the left of the corner, as the bar had them first.
+    pub(super) fn corner_buttons(&self, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        let mut buttons = vec![self.show_toggle(cx).into_any_element()];
+        if !self.config.bar_buttons().has("sessions") {
+            buttons.push(self.sessions_toggle(cx).into_any_element());
+        }
+        buttons
+    }
+
+    /// The room of the window's buttons is a place to take the window by, as it was in the bar: nothing else is pressed there.
+    pub(super) fn corner_drag(&self, corner: Corner) -> Option<gpui_kit::AnyElement> {
+        corner.lights.then(|| {
+            probe::named(
+                div().absolute().top_0().left_0().w(px((corner.pad - 8.0).max(0.0))).h_full().on_mouse_down(MouseButton::Left, drag_window),
+                || "one-row-drag".to_string(),
+            )
+            .into_any_element()
+        })
+    }
+
+    /// What the bar's one menu would list for the buttons that are not drawn: the ones that the calm set or the person hid, but not the layout button and the eye,
+    /// which belong to a list that is not there while the row is one.
+    fn one_row_away(&self) -> Vec<&'static str> {
+        let hidden = self.config.bar_buttons();
+        chrome_buttons::buttons(chrome_buttons::Place::Bar)
+            .map(|button| button.id)
+            .filter(|id| hidden.has(id) && !matches!(*id, "tabs-layout" | "side-eye"))
+            .collect()
+    }
+
+    /// Written once in each frame, after the panes are laid out: what the window decided about its one row. The bar's names are not where they were (it is not drawn),
+    /// the lines of its one menu are made, and the window's buttons are put where the row's middle is.
+    pub(super) fn note_one_row(&self, one_row: bool, sessions_at_left: bool, panes: &[(PaneId, Rect)], top: f32, window: &Window) {
+        if !one_row {
+            self.sidebar.one_row.frame.replace(None);
+            self.put_the_lights(BAR_HEIGHT, window);
+            return;
+        }
+        // The bar's controls are not drawn: a script that looks for one by its name finds nothing (the corner draws its own `sessions` after this).
+        for name in ["sessions", "palette", "new-tab", "files", "bar-new-task", "bar-more", "bar-board", "bar-board-badge", "tab-strip", "strip-free"] {
+            probe::forget_exact(name);
+        }
+        let in_top_row: Vec<(PaneId, f32)> = panes.iter().filter(|(_, rect)| rect.y <= top + 0.5).map(|(id, rect)| (*id, rect.x)).collect();
+        let first = in_top_row.iter().min_by(|a, b| a.1.total_cmp(&b.1)).map(|(id, _)| *id);
+        let head = design::pane_head();
+        let fullscreen = window.is_fullscreen();
+        let frame = OneRow {
+            first,
+            sessions: sessions_at_left,
+            top: in_top_row.into_iter().map(|(id, _)| id).collect(),
+            pad: corner_padding(fullscreen, crate::scale::factor(), head.left, PANE_EDGE),
+            sessions_pad: corner_padding(fullscreen, crate::scale::factor(), design::SM, 0.0),
+            lights: !fullscreen,
+        };
+        self.sidebar.one_row.frame.replace(Some(frame));
+        self.bar_away.replace(self.one_row_away());
+        self.put_the_lights(if sessions_at_left { HEADER_HEIGHT } else { head.height }, window);
+    }
+
+    /// The window's buttons are put in the middle of the row they stand in: the bar's height when there is a bar, the head's when the head is the row. Only when that
+    /// changes (the platform moves the native buttons), so a window that never goes to one row never asks.
+    fn put_the_lights(&self, row: f32, window: &Window) {
+        if (self.sidebar.one_row.lights.get() - row).abs() < 0.01 {
+            return;
+        }
+        self.sidebar.one_row.lights.set(row);
+        // The same rule as the window's first placing (`app.rs`: their top is five points above the row's middle), in the real points the row has now.
+        window.set_traffic_light_position(gpui_kit::point(crate::scale::raw(18.0), crate::scale::raw(crate::scale::lens(row) / 2.0 - 5.0)));
+    }
+
+    /// The lines of the bar's one menu that the head of this pane carries in its `...`: only the first head of a window in one row, since it has no bar to have them.
+    pub(super) fn window_lines_of(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<MenuLine> {
+        if self.sidebar.one_row.frame.borrow().as_ref().is_none_or(|row| row.first != Some(id)) {
+            return Vec::new();
+        }
+        more_lines(&self.more_facts(cx)).into_iter().map(window_line).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_corner_stands_clear_of_the_windows_buttons_and_in_full_screen_it_keeps_the_heads_own_padding() {
+        // The bar's first control stood at 88 from the window's edge; the card has 12 of margin already and a pane has a border of one point that its head stands inside.
+        assert_eq!(corner_padding(false, 1.0, 14.0, PANE_EDGE), BAR_LEFT - INSET - 1.0);
+        assert_eq!(corner_padding(false, 1.0, 8.0, 0.0), BAR_LEFT - INSET, "the panel of the sessions has no border");
+        // At 80 percent the buttons still need 78 real points: the room is worked out in design points (`left_room`), the border is one real point.
+        assert!((corner_padding(false, 0.8, 14.0, PANE_EDGE) + INSET) * 0.8 + 1.0 >= 78.0 - 0.01);
+        // Full screen has no buttons: the padding is the head's.
+        assert_eq!(corner_padding(true, 1.0, 14.0, PANE_EDGE), 14.0);
+        assert_eq!(corner_padding(true, 1.0, 10.0, PANE_EDGE), 10.0);
+        assert_eq!(corner_padding(true, 1.0, 8.0, 0.0), 8.0);
+    }
+
+    #[test]
+    fn a_line_of_the_bars_menu_is_a_line_of_a_pane_menu_with_the_reason_when_it_cannot_be_used() {
+        use crate::workspace::bar_menu::{MoreFacts, TASKS_ON_THIS_MAC};
+        // A window on another computer: a new task is made on this Mac, and the line says so where a pane's menu has a tip for it.
+        let facts = MoreFacts { away: vec!["bar-new-task", "files"], remote: true, ..Default::default() };
+        let lines: Vec<MenuLine> = more_lines(&facts).into_iter().map(window_line).collect();
+        let keys: Vec<&str> = lines.iter().map(|line| line.key.as_str()).collect();
+        assert_eq!(keys[..2], ["bar-new-task", "files"], "the buttons that are not drawn come first, as they do in the bar's own menu");
+        assert!(!lines[0].enabled && lines[0].why_not == Some(TASKS_ON_THIS_MAC), "{:?}", lines[0].why_not);
+        assert!(lines[1].enabled && lines[1].why_not.is_none(), "the Files line has no reason to give");
+        assert_eq!(keys.last().copied(), Some("settings"), "Settings stays the last of the bar's lines");
+    }
+
+    #[test]
+    fn the_corner_takes_what_it_wears_from_the_heads_room() {
+        // 62 beyond the padding, and two buttons of 28 with a gap of 8 after each.
+        assert_eq!(corner_room(76.0, 14.0, 2, 8.0), 62.0 + 72.0);
+        assert_eq!(corner_room(76.0, 14.0, 1, 8.0), 62.0 + 36.0);
+        // Where there are no buttons of the window (full screen) only the two of the corner count.
+        assert_eq!(corner_room(14.0, 14.0, 2, 8.0), 72.0);
+    }
+}

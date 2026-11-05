@@ -198,6 +198,8 @@ pub(super) struct SidebarState {
     /// What the window keeps of the drawer while the list hides itself (`tabs_hide = "auto"`, `sidebar_hide.rs`): the one rule that says whether
     /// it is up, the clock that ends it, and the cards of tabs that hold it.
     pub(super) hiding: super::sidebar_hide::Hiding,
+    /// What the last frame decided about the one row that a list put away leaves (`one_row.rs`): in memory, never saved.
+    pub(super) one_row: super::one_row::OneRowState,
 }
 
 /// A sidebar that came or went: the width it had and has now (none is 0), and which time it was.
@@ -254,6 +256,7 @@ impl SidebarState {
             numbers: Default::default(),
             bounces: Default::default(),
             hiding: super::sidebar_hide::Hiding::new(),
+            one_row: Default::default(),
         }
     }
 

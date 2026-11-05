@@ -1,0 +1,282 @@
+//! A list that is put away leaves one row (`build149_one_row_chrome`, t2, his A570 «в рексе если табы вертикальные - есть кнопка скрыть и тогда шапки вообще нет»): the
+//! bar is not drawn, the heads of the panes are the one row at the top, the panes rise by the bar's height, and the head of the pane at the top left wears the room of the
+//! window's buttons, the way back for the list and Sessions. The lines of the bar's one menu are lines of the `...` of that head. A list that is shown, tabs along the
+//! top, a window under 480 points and the browser's window keep the bar. The windows are GPUI's test platform.
+
+use super::bar_menu::MoreDo;
+use super::door_tests::{quiet_workspace, tab_of};
+use super::menus::{LineDo, PaneMenuKind, pane_menu_lines};
+use super::one_row::PANE_EDGE;
+use super::popover_kit::spots;
+use super::*;
+use crate::config::TabsLayout;
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AnyWindowHandle, InputEvent as _, TestAppContext};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+use std::time::Duration;
+
+type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+
+/// A window `width` points wide whose front tab holds the panes `panes` side by side, and another tab, the tabs laid out as `layout` says, `hidden` as the saved
+/// list of the bar's hidden buttons, and `tweak` for whatever else a test wants said before the first frame.
+fn open(cx: &mut TestAppContext, width: f32, layout: TabsLayout, hidden: Option<Vec<String>>, panes: &[PaneId], tweak: impl FnOnce(&mut Workspace) + 'static) -> Scene {
+    let guard = crate::probe::lock_window();
+    let options = gpui_kit::WindowOptions {
+        window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
+            gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)),
+            gpui_kit::size(gpui_kit::px(width), gpui_kit::px(700.0)),
+        ))),
+        ..Default::default()
+    };
+    let panes = panes.to_vec();
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| {
+                let mut ws = quiet_workspace(window, cx);
+                ws.config.tabs = layout;
+                ws.config.bar_buttons_hidden = hidden;
+                tab_of(&mut ws, &panes, "front", window, cx);
+                tab_of(&mut ws, &[500], "other", window, cx);
+                ws.active = 0;
+                tweak(&mut ws);
+                ws
+            })
+        })
+        .expect("a window")
+    });
+    settle(cx);
+    (guard, handle, view)
+}
+
+/// Time passes for what eases in, and what was asked away from the window comes back.
+fn settle(cx: &mut TestAppContext) {
+    let time = Duration::from_millis(600);
+    cx.executor().advance_clock(time);
+    crate::widgets::advance_clock(time);
+    cx.run_until_parked();
+}
+
+/// Every control that the last frame drew, by name: its left and top edge, its width and its height.
+fn boxes(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<String, [f32; 4]> {
+    settle(cx);
+    spots(cx, handle, "")
+}
+
+fn run(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, command: Command) {
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| ws.run_command(command, window, cx));
+    })
+    .expect("the window is open");
+    settle(cx);
+}
+
+/// A press on the control of this name, as the mouse makes it: a double press, since a plain one on a place that drags the window is a press that the test window cannot
+/// take (`drag_window`: `start_window_move`), and the button takes either as a click.
+fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
+    spots(cx, handle, "");
+    let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is drawn"));
+    let position = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_event(
+            gpui_kit::MouseDownEvent { button: gpui_kit::MouseButton::Left, position, modifiers: Default::default(), click_count: 2, first_mouse: false }.to_platform_input(),
+            cx,
+        );
+        window.dispatch_event(gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: Default::default(), click_count: 2 }.to_platform_input(), cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    settle(cx);
+}
+
+/// Where the panes of the front tab were laid out in the last frame.
+fn laid(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Vec<(PaneId, Rect)> {
+    cx.update(|cx| workspace.read(cx).layout.panes.clone())
+}
+
+fn names(seen: &BTreeMap<String, [f32; 4]>) -> Vec<&str> {
+    seen.keys().map(String::as_str).collect()
+}
+
+/// The controls that only the bar has.
+const THE_BAR: [&str; 6] = ["palette", "files", "bar-more", "new-tab", "tab-strip", "strip-free"];
+
+#[gpui_kit::test]
+fn a_list_that_is_put_away_leaves_one_row_and_the_panes_rise_by_the_bars_height(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |_| {});
+    let listed = boxes(cx, handle);
+    let before = laid(cx, &workspace)[0].1;
+    assert_eq!(before.y, BAR_HEIGHT, "the list stands: the panes are under the bar");
+    assert!(THE_BAR.iter().any(|name| listed.contains_key(*name)), "and the bar is drawn: {:?}", names(&listed));
+    run(cx, handle, &workspace, Command::HideTabList);
+    let gone = boxes(cx, handle);
+    let after = laid(cx, &workspace)[0].1;
+    assert_eq!(after.y, 0.0, "the first head is at the window's top edge");
+    assert_eq!(after.h - before.h, BAR_HEIGHT, "the panes rose by exactly the bar's height and took it as room: {before:?} {after:?}");
+    assert_eq!(gone["pane-head-100"][1], PANE_EDGE, "the head is the row, inside the pane's border of one point: {:?}", gone["pane-head-100"]);
+    for name in THE_BAR {
+        assert!(!gone.contains_key(name), "{name} is the bar's and the bar is not drawn: {:?}", names(&gone));
+    }
+    // What the bar named is the head's: the tab in front is the pane's name, and the list that brings the other tabs is a button away.
+    assert!(gone.contains_key("side-show") && gone.contains_key("sessions"), "{:?}", names(&gone));
+    // The Files panel at the right rises with the panes: it is a card of the row too, so its head is in the row and not 44 points down.
+    cx.update(|cx| workspace.update(cx, |ws, _| ws.files.open = true));
+    let with_files = boxes(cx, handle);
+    let close = with_files.get("files-close").unwrap_or_else(|| panic!("the Files panel is drawn: {:?}", names(&with_files)));
+    assert!(close[1] + close[3] <= crate::design::pane_head().height + 1.0, "its head is in the one row: {close:?}");
+}
+
+#[gpui_kit::test]
+fn the_first_head_wears_the_room_of_the_windows_buttons_and_the_two_buttons_before_its_own_mark_and_no_other_head_does(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100, 101], |_| {});
+    run(cx, handle, &workspace, Command::HideTabList);
+    let seen = boxes(cx, handle);
+    let (first, second) = (seen["pane-head-100"], seen["pane-head-101"]);
+    assert_eq!((first[1], second[1]), (PANE_EDGE, PANE_EDGE), "both heads are in the one row, at the window's top edge inside the panes' borders");
+    let (show, sessions, tile, other_tile) = (seen["side-show"], seen["sessions"], seen["pane-head-tile-100"], seen["pane-head-tile-101"]);
+    assert_eq!(show[0], BAR_LEFT, "the first control stands clear of the window's buttons where the bar's first stood: {show:?}");
+    assert!(show[0] + show[2] <= sessions[0] && sessions[0] + sessions[2] <= tile[0], "the way back, then Sessions, then the pane's own mark: {show:?} {sessions:?} {tile:?}");
+    assert!(sessions[0] + sessions[2] <= first[0] + first[2], "both are inside the first head: {sessions:?} {first:?}");
+    for button in [show, sessions] {
+        assert!((button[1] + button[3] / 2.0 - (first[1] + first[3] / 2.0)).abs() < 1.0, "the buttons are centred in the row: {button:?} {first:?}");
+    }
+    assert_eq!(other_tile[0] - second[0], crate::design::pane_head().left, "the other head is as it was: its mark stands at its own padding");
+    assert!(seen.contains_key("one-row-drag") && seen["one-row-drag"][0] == first[0] && seen["one-row-drag"][2] < show[0] - first[0], "the room of the window's buttons takes the window by");
+}
+
+#[gpui_kit::test]
+fn the_way_back_brings_the_list_and_the_bar_and_the_panes_go_down_again(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |_| {});
+    let before = laid(cx, &workspace)[0].1;
+    run(cx, handle, &workspace, Command::HideTabList);
+    boxes(cx, handle);
+    assert_eq!(laid(cx, &workspace)[0].1.y, 0.0);
+    press(cx, handle, "side-show");
+    let back = boxes(cx, handle);
+    assert!(!cx.update(|cx| workspace.read(cx).sidebar.away), "the button brings the list back");
+    assert_eq!(laid(cx, &workspace)[0].1.y, BAR_HEIGHT, "and the bar with it: the panes are under it again");
+    assert!(THE_BAR.iter().any(|name| back.contains_key(*name)) && back.contains_key("side-hide") && !back.contains_key("side-show") && !back.contains_key("one-row-drag"), "{:?}", names(&back));
+    assert_eq!(laid(cx, &workspace)[0].1.h, before.h, "the panes are as tall as they were");
+    // The palette's command and a swipe bring it back as well: the one thing they do is `bring_back_the_list`.
+    run(cx, handle, &workspace, Command::HideTabList);
+    run(cx, handle, &workspace, Command::ShowTabList);
+    assert_eq!(laid(cx, &workspace)[0].1.y, BAR_HEIGHT);
+    run(cx, handle, &workspace, Command::HideTabList);
+    boxes(cx, handle);
+    cx.update(|cx| workspace.update(cx, |ws, cx| assert!(ws.bring_back_the_list(cx))));
+    boxes(cx, handle);
+    assert_eq!(laid(cx, &workspace)[0].1.y, BAR_HEIGHT, "what a swipe does brings the bar back too");
+}
+
+#[gpui_kit::test]
+fn the_bar_stays_for_a_shown_list_tabs_along_the_top_a_narrow_window_and_the_browsers_window(cx: &mut TestAppContext) {
+    // A list that is shown: the bar.
+    let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |_| {});
+    boxes(cx, handle);
+    assert_eq!(laid(cx, &workspace)[0].1.y, BAR_HEIGHT);
+    drop(_guard);
+    // Tabs along the top have no list to put away, whatever the window's memory says.
+    let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Horizontal, None, &[100], |ws| ws.sidebar.away = true);
+    let seen = boxes(cx, handle);
+    assert_eq!(laid(cx, &workspace)[0].1.y, BAR_HEIGHT, "{:?}", names(&seen));
+    assert!(seen.contains_key("tab-strip") && !seen.contains_key("one-row-drag"));
+    drop(_guard);
+    // A window under 480 points has the strip and the bar, put away or not.
+    let (_guard, handle, workspace) = open(cx, 479.0, TabsLayout::Vertical, None, &[100], |ws| ws.sidebar.away = true);
+    let seen = boxes(cx, handle);
+    assert_eq!(laid(cx, &workspace)[0].1.y, BAR_HEIGHT, "{:?}", names(&seen));
+    assert!(seen.contains_key("tab-strip") && !seen.contains_key("side-show"));
+    drop(_guard);
+    // The browser's window has the room of the panes and a head of its own: the bar stays while it is open.
+    let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |ws| ws.sidebar.away = true);
+    boxes(cx, handle);
+    assert_eq!(laid(cx, &workspace)[0].1.y, 0.0, "the list is away: one row");
+    cx.update(|cx| workspace.update(cx, |ws, cx| {
+        ws.browser.window_open = true;
+        cx.notify();
+    }));
+    let seen = boxes(cx, handle);
+    assert_eq!(laid(cx, &workspace)[0].1.y, BAR_HEIGHT, "the browser's window is open: the bar is back, {:?}", names(&seen));
+}
+
+#[gpui_kit::test]
+fn the_bars_lines_are_lines_of_the_first_heads_menu_and_of_no_other(cx: &mut TestAppContext) {
+    let hidden = Some(vec!["bar-new-task".to_string(), "bar-board".to_string()]);
+    let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, hidden, &[100, 101], |_| {});
+    let keys_of = |cx: &mut TestAppContext, id: PaneId| -> Vec<Vec<String>> {
+        cx.update(|cx| {
+            let ws = workspace.read(cx);
+            pane_menu_lines(PaneMenuKind::Head, ws.pane_facts(id, PaneMenuKind::Head, cx)).keys().into_iter().map(|group| group.into_iter().map(str::to_string).collect()).collect()
+        })
+    };
+    let ours = ["bar-new-task", "bar-board", "bar-browser", "bar-schedules", "bar-customize", "settings"];
+    // The list stands, and the bar has its own menu: no head carries its lines.
+    boxes(cx, handle);
+    for id in [100, 101] {
+        let all: Vec<String> = keys_of(cx, id).into_iter().flatten().collect();
+        assert!(ours.iter().all(|key| !all.iter().any(|line| line == key)), "{id}: {all:?}");
+    }
+    run(cx, handle, &workspace, Command::HideTabList);
+    boxes(cx, handle);
+    let first = keys_of(cx, 100);
+    let all: Vec<String> = first.iter().flatten().cloned().collect();
+    for key in ours {
+        assert!(all.iter().any(|line| line == key), "the first head's `...` has {key}: {first:?}");
+    }
+    let (last, before) = (first.last().unwrap(), &first[first.len() - 2]);
+    assert_eq!(last, &["close".to_string()], "Close pane stays the last line");
+    assert_eq!(before.iter().map(String::as_str).collect::<Vec<_>>()[..2], ["bar-new-task", "bar-board"], "the bar's lines are a group of their own, the hidden buttons first: {before:?}");
+    let second: Vec<String> = keys_of(cx, 101).into_iter().flatten().collect();
+    assert!(ours.iter().all(|key| !second.iter().any(|line| line == key)), "no other head has them: {second:?}");
+    // A line does what the bar's line did: the settings are asked for, and the menu is closed.
+    let asked: Rc<RefCell<u32>> = Rc::default();
+    let log = asked.clone();
+    cx.update(|cx| {
+        cx.subscribe(&workspace, move |_, event: &WorkspaceEvent, _| {
+            if matches!(event, WorkspaceEvent::Settings) {
+                *log.borrow_mut() += 1;
+            }
+        })
+        .detach();
+    });
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| ws.line_do(LineDo::Bar(MoreDo::Settings), 100, gpui_kit::point(gpui_kit::px(300.0), gpui_kit::px(30.0)), window, cx));
+    })
+    .expect("the window is open");
+    settle(cx);
+    assert_eq!(*asked.borrow(), 1, "the settings line asked for the settings");
+    assert!(cx.update(|cx| workspace.read(cx).pane_menu.is_none()), "and the menu is closed");
+}
+
+#[gpui_kit::test]
+fn the_sessions_panel_wears_the_corner_when_it_is_open_at_the_left_and_the_first_head_gives_it_up(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |ws| ws.files.sessions.open = true);
+    run(cx, handle, &workspace, Command::HideTabList);
+    let seen = boxes(cx, handle);
+    let (show, sessions, project, head, tile) = (seen["side-show"], seen["sessions"], seen["sessions-project"], seen["pane-head-100"], seen["pane-head-tile-100"]);
+    assert_eq!(show[0], BAR_LEFT, "the corner is the panel's head: {show:?}");
+    assert!(show[1] >= 0.0 && show[1] + show[3] <= crate::design::pane_head().height + 1.0, "in the one row: {show:?}");
+    assert!(show[0] + show[2] <= sessions[0] && sessions[0] + sessions[2] <= project[0], "the way back, Sessions, then the project of the panel: {show:?} {sessions:?} {project:?}");
+    assert!(head[0] > show[0] + show[2] && tile[0] - head[0] == crate::design::pane_head().left, "the pane's head is beside the panel and has only its own padding: {head:?} {tile:?}");
+    assert_eq!(laid(cx, &workspace)[0].1.y, 0.0);
+}
+
+#[gpui_kit::test]
+fn a_window_with_no_tab_has_no_row_and_the_windows_buttons_are_the_bars_again(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |ws| ws.sidebar.away = true);
+    boxes(cx, handle);
+    assert!(cx.update(|cx| workspace.read(cx).sidebar.one_row.frame.borrow().is_some()), "the list is away: the last frame was a row");
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.close_tab_at(0, window, cx);
+            ws.close_tab_at(0, window, cx);
+            ws.rest_empty(window, cx);
+        })
+    })
+    .expect("the window is open");
+    let seen = boxes(cx, handle);
+    assert!(cx.update(|cx| workspace.read(cx).is_empty_window()), "no tab is left");
+    assert!(cx.update(|cx| workspace.read(cx).sidebar.one_row.frame.borrow().is_none()), "the empty window is not a row, it draws its own bar: {:?}", names(&seen));
+}

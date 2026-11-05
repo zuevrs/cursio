@@ -360,6 +360,10 @@ mod tab_list_chip_tests;
 // The head of the list for a person who never opened Customize View: the layout button and the eye are in the calm set and keep a door each (`build149`, t1).
 #[cfg(all(test, feature = "offscreen"))]
 mod calm_list_head_tests;
+// A list that is put away leaves one row: the bar is not drawn, and the head at the top left wears the corner (`build149`, t2).
+mod one_row;
+#[cfg(all(test, feature = "offscreen"))]
+mod one_row_tests;
 // Choosing several tabs at once and closing them together (`build96`, t3).
 mod tab_select;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1884,6 +1888,8 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The last tab closed leaves the window as it is, with nothing to start from but one button (`empty_window.rs`).
         if self.is_empty_window() {
+            // It has no panes to make a row of: the window's buttons go back to the middle of its bar (`one_row.rs`).
+            self.note_one_row(false, false, &[], 0.0, window);
             return self.render_empty(window, cx);
         }
         // The strip of tabs is laid out by the room the last frame found for it, and
@@ -2051,11 +2057,15 @@ impl Render for Workspace {
             if files_width > 0.0 { files_width + GAP } else { 0.0 },
         );
         let bar_h = self.bar_height();
+        // A list that is put away leaves one row: the bar is not drawn and the cards (the panes and the panels beside them) begin at the window's top edge, so the
+        // heads of the panes are the row (`one_row.rs`).
+        let one_row = self.one_row(f32::from(viewport.width));
+        let top = if one_row { 0.0 } else { bar_h };
         let area = Rect::new(
             left + INSET + beside_left,
-            bar_h,
+            top,
             (f32::from(viewport.width) - left - 2.0 * INSET - beside_left - beside_right).max(0.0),
-            (f32::from(viewport.height) - bar_h - INSET).max(0.0),
+            (f32::from(viewport.height) - top - INSET).max(0.0),
         );
         self.know_panes_for_autobalance();
         if self.sync_focus(window, cx) {
@@ -2079,6 +2089,8 @@ impl Render for Workspace {
             slot.1 = beside.thread;
         }
         self.files.beside_seen.set(beside);
+        // What the row is, told to the heads and the panel that are drawn below: which card wears the window's corner, and which heads take the window by.
+        self.note_one_row(one_row, sessions_width > 0.0, &self.layout.panes, top, window);
         // A tab that went by a way that does not know of the choice (parked, moved into another tab) is let go of.
         self.forget_gone_chosen();
         // A header that was carried is let go of when the drag is over, whichever way it ended.
@@ -2218,8 +2230,8 @@ impl Render for Workspace {
                     this.let_go_of_float(cx);
                 }),
             )
-            // Over glass the bar has a fill of its own, under what is drawn in it: its colour is the cards'.
-            .when(self.theme.glass, |root| {
+            // Over glass the bar has a fill of its own, under what is drawn in it: its colour is the cards'. A row with no bar has none.
+            .when(self.theme.glass && !one_row, |root| {
                 root.child(div().absolute().top_0().left(px(left)).right_0().h(px(bar_h)).bg(self.theme.bar))
             })
             // The ear of the swipe that puts the list of the tabs away (`sidebar_swipe.rs`): a layer that paints nothing, and none while the gesture is off.
@@ -2228,15 +2240,15 @@ impl Render for Workspace {
             .children(self.hide_ears(cx));
         // The bar, the panels and the panes are one layer: it slides when the sidebar comes or goes.
         self.follow_sidebar(left, cx);
-        let mut layer: Vec<gpui_kit::AnyElement> = vec![self.render_bar(left, window, cx).into_any_element()];
-        let tall = (f32::from(viewport.height) - bar_h - INSET).max(0.0);
+        let mut layer: Vec<gpui_kit::AnyElement> = if one_row { Vec::new() } else { vec![self.render_bar(left, window, cx).into_any_element()] };
+        let tall = (f32::from(viewport.height) - top - INSET).max(0.0);
         if sessions_width > 0.0 {
-            let rect = Rect::new(left + INSET, bar_h, sessions_width, tall);
+            let rect = Rect::new(left + INSET, top, sessions_width, tall);
             layer.push(self.render_sessions(rect, window, cx).into_any_element());
             layer.push(self.render_dock_edge(files_panel::Side::Left, rect, cx).into_any_element());
         }
         if files_width > 0.0 {
-            let rect = Rect::new(f32::from(viewport.width) - INSET - files_width, bar_h, files_width, tall);
+            let rect = Rect::new(f32::from(viewport.width) - INSET - files_width, top, files_width, tall);
             // The panel is painted before the panes, and Tab goes by what was painted first: its stops would come between the tab strip and
             // the head of the pane (from the far right back to the middle). A group of its own, one step later than the rest, puts them
             // where the panel is on the screen, after the panes, and paints nothing differently.

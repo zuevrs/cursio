@@ -36,6 +36,8 @@ pub(super) enum LineDo {
     Tabs,
     /// A question beside the Thread, in a fork of it that only reads: its card opens over the pane (`chat_ui/side`).
     Side,
+    /// A line of the bar's one menu, carried by the `...` of the first head of a window in one row, which has no bar to have it (`one_row.rs`).
+    Bar(super::bar_menu::MoreDo),
 }
 
 /// A line of the menu of a pane.
@@ -227,8 +229,12 @@ pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuL
         let shown: Vec<String> = groups.iter().flatten().map(|line| line.key.clone()).collect();
         let mut pane_group: Vec<MenuLine> = break_out.into_iter().collect();
         let mut session_group: Vec<MenuLine> = Vec::new();
+        // The lines of the bar's one menu that the first head of a window in one row carries stand apart, over Close.
+        let mut window_group: Vec<MenuLine> = Vec::new();
         for line in head.into_iter().filter(|line| !shown.contains(&line.key)).map(pictured) {
-            if matches!(line.what, LineDo::Head(HeaderMenuDo::CopySessionId(_) | HeaderMenuDo::OmpSettings)) {
+            if matches!(line.what, LineDo::Bar(_)) {
+                window_group.push(line);
+            } else if matches!(line.what, LineDo::Head(HeaderMenuDo::CopySessionId(_) | HeaderMenuDo::OmpSettings)) {
                 session_group.push(line);
             } else {
                 pane_group.push(line);
@@ -238,6 +244,7 @@ pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuL
         session_group.extend(managers.into_iter().map(pictured));
         groups.push(pane_group);
         groups.push(session_group);
+        groups.push(window_group);
     }
     groups.push(close.into_iter().collect());
     PaneMenuLines { groups: groups.into_iter().filter(|group| !group.is_empty()).collect() }
@@ -330,7 +337,8 @@ impl Workspace {
             tabs: moves.tabs,
             break_out: moves.break_out,
             head: if kind == PaneMenuKind::Head {
-                self.header_menu_rows(id, cx)
+                let mut head: Vec<MenuLine> = self
+                    .header_menu_rows(id, cx)
                     .into_iter()
                     .map(|(label, key, what, enabled)| {
                         // The key beside a line that has one: the sign of Find that had no room in the head is Command-F, and the switch that the head
@@ -342,7 +350,10 @@ impl Workspace {
                         };
                         MenuLine { enabled, ..MenuLine::new(label, key, keys, LineDo::Head(what)) }
                     })
-                    .collect()
+                    .collect();
+                // The first head of a window in one row has the lines of the bar's one menu too: the window has no bar to have them (`one_row.rs`).
+                head.extend(self.window_lines_of(id, cx));
+                head
             } else {
                 Vec::new()
             },
@@ -495,7 +506,7 @@ impl Workspace {
     }
 
     /// Does what a line of the menu of a pane says. The line that opens the list of tabs keeps the menu's place; every other closes it.
-    fn line_do(&mut self, what: LineDo, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn line_do(&mut self, what: LineDo, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         match what {
             LineDo::Pane(what) => self.pane_menu_do(what, id, window, cx),
             LineDo::Head(what) => self.header_menu_do(what, id, window, cx),
@@ -505,6 +516,11 @@ impl Workspace {
             LineDo::Side => {
                 self.close_pane_menu(window, cx);
                 self.ask_on_the_side_in(id, window, cx);
+            }
+            // What the bar's line did, in the place the menu was (Customize View opens where it was pressed).
+            LineDo::Bar(what) => {
+                self.close_pane_menu(window, cx);
+                self.more_do(what, at, window, cx);
             }
         }
     }

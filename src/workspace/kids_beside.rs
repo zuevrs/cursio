@@ -43,7 +43,8 @@ pub(super) fn beside(root: &Node, parent: PaneId, kid: PaneId, began: impl Fn(Pa
 
 impl Workspace {
     /// The rectangle the panes of a tab are laid out in, as `render` makes it for the tab in front: the window less the sidebar, the
-    /// panels that have room beside the panes, and the bar. Asked here for the tab that a pane is to join, which may be a tab behind.
+    /// panels that have room beside the panes, and the bar (none in a window in one row, `one_row.rs`). Asked here for the tab that a pane is to join,
+    /// which may be a tab behind.
     pub(super) fn panes_area(&self, window: &Window) -> Rect {
         let viewport = crate::scale::viewport(window);
         let (width, height) = (f32::from(viewport.width), f32::from(viewport.height));
@@ -51,8 +52,8 @@ impl Workspace {
         let (sessions, files) = self.docks(width - left);
         let beside_left = if sessions > 0.0 { sessions + GAP } else { 0.0 };
         let beside_right = if files > 0.0 { files + GAP } else { 0.0 };
-        let bar = self.bar_height();
-        Rect::new(left + INSET + beside_left, bar, (width - left - 2.0 * INSET - beside_left - beside_right).max(0.0), (height - bar - INSET).max(0.0))
+        let top = self.cards_top(width);
+        Rect::new(left + INSET + beside_left, top, (width - left - 2.0 * INSET - beside_left - beside_right).max(0.0), (height - top - INSET).max(0.0))
     }
 
     /// What a pane is called by the name it was started with (`cursio agent start --name`) when it stands in a tab that other panes share:
