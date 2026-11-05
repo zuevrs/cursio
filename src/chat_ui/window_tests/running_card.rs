@@ -44,7 +44,8 @@ fn what_the_agent_left_running_is_a_chip_of_the_row_over_the_field_after_the_tur
                 let boxes = drawn_at(window, cx, width);
                 let (row, chip, field) = (boxes["chat-foot-row"], boxes["chat-foot-chip-running"], boxes["chat-field"]);
                 assert!(within(chip, row), "at {width}: the chip is in the row: {chip:?} {row:?}");
-                assert!(row.1 + row.3 <= field.1 + 0.5, "at {width}: the row is over the field: {row:?} {field:?}");
+                // Pinned to the new fact (fix206, which landed with this test in r190): the row is ONE line on the field's top edge, half over it, not a row of its own over the field.
+                assert!((row.1 + row.3 / 2.0 - field.1).abs() <= 0.5, "at {width}: the row is centred on the field's top edge: {row:?} {field:?}");
                 assert!((chip.3 - 24.0).abs() <= 0.5, "at {width}: as high as the other chips of the row: {chip:?}");
                 assert!(chip.0 + chip.2 <= width + 0.5, "at {width}: inside the pane: {chip:?}");
                 assert_eq!(names_with(&boxes, "chat-foot-chip-running").len(), 1, "at {width}: it is said once");
