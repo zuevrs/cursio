@@ -84,7 +84,7 @@ fn a_row_of_the_table_is_listed_when_its_program_is_found_and_not_when_it_is_not
 }
 
 #[test]
-fn no_agent_is_listed_twice_and_a_card_is_not_listed_again_under_another_name_or_flags() {
+fn no_agent_is_listed_twice_and_a_card_is_not_listed_again_under_its_own_name_with_flags() {
     let (root, bin, home) = place("twice");
     let marker = root.join("ran");
     for program in ["claude", "claude-agent-acp", "zq-helper"] {
@@ -94,7 +94,8 @@ fn no_agent_is_listed_twice_and_a_card_is_not_listed_again_under_another_name_or
         agents: vec![
             // The name of a card, with flags of the person's own: it is the card's row, which already is the first.
             own("Claude Code", "claude --my-flags"),
-            // Another name for a program that a card names.
+            // Another name for a program that a card names: MENDED for b884 (`fix204` t2). This line said the entry was the card's and left it out; an entry with a
+            // name of its own is its own agent, listed under that name as the window lists it (`catalogue_roster_own_names_tests` has the table).
             own("My Claude", "claude-agent-acp"),
             // Two names that are one id.
             own("Zq Helper", "zq-helper"),
@@ -105,8 +106,8 @@ fn no_agent_is_listed_twice_and_a_card_is_not_listed_again_under_another_name_or
     let roster = agent_roster_in(&config, std::slice::from_ref(&bin), Some(&home), STAND_IN_WITHIN);
     let ids = ids_of(&roster);
     assert_eq!(&ids[..9], THE_NINE, "{ids:?}");
-    assert_eq!(roster.len(), 10, "only Zq Helper is new, once: {ids:?}");
-    assert_eq!(roster[9].id.to_string(), "zq-helper");
+    assert_eq!(roster.len(), 11, "My Claude and Zq Helper are new, once each (this said 10 before b884): {ids:?}");
+    assert_eq!((roster[9].id.to_string(), roster[10].id.to_string()), ("my-claude".to_string(), "zq-helper".to_string()));
     let mut sorted = ids.clone();
     sorted.sort();
     sorted.dedup();

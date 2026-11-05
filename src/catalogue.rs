@@ -1698,12 +1698,15 @@ pub(crate) fn agent_roster_with(
 /// named, which are listed only where the program is found (the window's own list, `agents::available`). A row has the shape of a card's, with
 /// what Cursio does not know left as it says nothing: the program of an agent that is no card is NEVER run to ask for its version (it may be
 /// anything the person wrote, and `--version` is a question only a known program answers), so the version is not known, and neither are its
-/// sign-in and its models. A candidate that is a card (its name is a card's, or its program is one of a card's) is the card's row already, and an id
-/// that is listed is not listed twice.
+/// sign-in and its models. A candidate that is a card is the card's row already: its name is a card's (`Claude Code`, `codex`), or it is no entry of the person's own
+/// but a row of the table or a program found on the folders, and its program is one of a card's. An entry of the person's own that has a name of its own and runs
+/// a card's program (a wrapper, a profile with flags of its own) is NOT the card: it is listed under its own name with the line that starts it, which names the
+/// card's program, as the window lists it (b884, `fix204` t2); it was dropped here, so `agent list` and the tool `agent_list` never said its name. An id that is
+/// listed is not listed twice.
 fn rows_after_the_nine(candidates: &[Agent], found: &HashSet<String>, nine: &[RosterEntry]) -> Vec<RosterEntry> {
     let is_a_card = |agent: &Agent| {
         crate::vendors::by_key(&agent.name).is_some()
-            || agent.binaries().into_iter().chain(agent.programs()).any(|program| crate::vendors::by_binary(program).is_some())
+            || (!agent.listed && agent.binaries().into_iter().chain(agent.programs()).any(|program| crate::vendors::by_binary(program).is_some()))
     };
     let mut listed = agents::available(candidates, found, true);
     // A stable sort: the person's own agents come first, each group in the order it already had.
@@ -1723,7 +1726,8 @@ fn rows_after_the_nine(candidates: &[Agent], found: &HashSet<String>, nine: &[Ro
             id,
             name: agents::plain(&agent.name).to_string(),
             command: agent.command.clone(),
-            installed: agent.needs().is_some_and(|program| found.contains(program)),
+            // A program that the entry names by a path is not looked for on the folders (`agents::installed` leaves a name with a slash out): it is there when the file is.
+            installed: agent.needs().is_some_and(|program| found.contains(program) || (program.contains('/') && agents::is_executable(Path::new(program)))),
             version: None,
             opens: if agents::form_of(&agent.command) == Form::Chat { "Thread" } else { "Terminal" },
             signed_in: "unknown",
@@ -1772,6 +1776,10 @@ mod known_bad_tests;
 #[cfg(test)]
 #[path = "catalogue_roster_others_tests.rs"]
 mod roster_others_tests;
+
+#[cfg(test)]
+#[path = "catalogue_roster_own_names_tests.rs"]
+mod roster_own_names_tests;
 
 #[cfg(test)]
 mod hostile_tests;
