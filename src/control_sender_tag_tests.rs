@@ -114,3 +114,59 @@ fn the_echo_of_a_marked_prompt_is_news_like_any_other_and_is_told_before_the_ans
     assert!(told[0].starts_with("> [cursio: from pane 1 (lead)] word") && told[0].chars().count() <= 201, "{:?}", told[0]);
     assert_eq!(told[1], "Wrote the schema.");
 }
+
+// ---- the mark read back (b852, fix202 t6): the Thread of a helper says who sent a prompt -----------------------------------------------------------
+
+#[test]
+fn a_marked_prompt_is_read_back_into_its_pane_its_name_and_its_words() {
+    for (text, pane, name) in [("Write the schema", 2, Some("manager")), ("x", 12, None), ("one\ntwo\n", 3, Some("lead")), ("   spaced", 4, Some("Ревизор")), ("\u{1f468}\u{200d}\u{1f469} go", 5, Some("Бригада \u{1f468}\u{200d}\u{1f469}"))] {
+        let said = tagged(text, Some(pane), name);
+        let sender = untagged(&said).unwrap_or_else(|| panic!("a marked prompt has a sender: {said:?}"));
+        assert_eq!((sender.pane, sender.name, sender.words), (pane, name, text), "{said:?}");
+    }
+}
+
+#[test]
+fn text_that_a_person_wrote_is_no_marked_prompt_whatever_it_looks_like() {
+    for text in [
+        "",
+        "lead said do it",
+        "[cursio: from pane] x",
+        "[cursio: from pane x] y",
+        "[cursio: from pane 2]x",
+        "[cursio: from pane 2 (lead)]x",
+        "[cursio: from pane 2 (lead)] ",
+        "[cursio: from pane 2] ",
+        "[cursio: from pane 99999999999 (lead)] x",
+        "[cursio: from pane -2] x",
+        " [cursio: from pane 2] x",
+        "[Cursio: from pane 2] x",
+        "[cursio: from pane 2 (never closed] x",
+    ] {
+        assert_eq!(untagged(text), None, "{text:?}");
+    }
+}
+
+#[test]
+fn a_name_that_holds_the_end_of_the_mark_ends_where_it_stands_and_no_word_is_lost() {
+    let said = tagged("do the work", Some(2), Some("a)] b"));
+    let sender = untagged(&said).expect("it is still a marked prompt");
+    assert_eq!(sender.name, Some("a"));
+    assert!(sender.words.ends_with("do the work") && sender.words.starts_with("b)] "), "the rest of the name is among the words: {sender:?}");
+}
+
+#[test]
+fn no_hostile_name_or_words_make_a_marked_prompt_that_panics_or_loses_its_words() {
+    for (kind, text) in crate::testkit::hostile::texts() {
+        for name in [Some(text.as_str()), None] {
+            let said = tagged(&text, Some(5), name);
+            match untagged(&said) {
+                None => assert!(text.trim().is_empty(), "{kind}: a prompt with words has a sender: {said:?}"),
+                Some(sender) => {
+                    assert_eq!((sender.pane, sender.words), (5, text.as_str()), "{kind}: {said:?}");
+                    assert!(sender.name.is_none_or(|name| !name.contains('\n') && !name.is_empty()), "{kind}: {sender:?}");
+                }
+            }
+        }
+    }
+}

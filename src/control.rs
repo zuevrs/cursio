@@ -3767,6 +3767,36 @@ pub(crate) fn tagged(text: &str, caller: Option<u32>, name: Option<&str>) -> Str
     format!("[cursio: from pane {from}{who}] {text}")
 }
 
+/// A prompt that an agent in another pane sent, read back from its mark (`tagged`): the pane it came from, the name it gave, and the words that
+/// follow the mark. The Thread of the agent that was sent it draws a head over those words (`chat_ui::rows::sender_head`) and not the mark, so that a
+/// person can tell another agent's prompt from his own (b852).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Sender<'a> {
+    pub pane: u32,
+    /// The name that the sender's pane has, when it has one.
+    pub name: Option<&'a str>,
+    /// What the sender asked, without the mark.
+    pub words: &'a str,
+}
+
+/// The sender of `text` where it begins with the mark that `tagged` makes, and none where it does not: a person's own words are never read as one
+/// (the mark is Cursio's, and a person has no pane to come from), and a mark with nothing behind it is no prompt (`tagged` never makes one). A name
+/// that holds `)] ` ends there: the rest of it is among the words, which are never lost.
+pub(crate) fn untagged(text: &str) -> Option<Sender<'_>> {
+    let rest = text.strip_prefix("[cursio: from pane ")?;
+    let digits = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+    let pane: u32 = rest[..digits].parse().ok()?;
+    let rest = &rest[digits..];
+    let (name, words) = match rest.strip_prefix(" (") {
+        Some(named) => {
+            let end = named.find(")] ")?;
+            (Some(named[..end].trim()).filter(|name| !name.is_empty()), &named[end + ")] ".len()..])
+        }
+        None => (None, rest.strip_prefix("] ")?),
+    };
+    (!words.trim().is_empty()).then_some(Sender { pane, name, words })
+}
+
 pub(crate) fn prompt_agent_from(
     line: &mut Line,
     caller: Option<u32>,
