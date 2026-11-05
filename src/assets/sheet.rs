@@ -9,6 +9,7 @@
 
 use super::{ICONS, weight};
 use crate::design::{self, LG, Surface as _, Tone, XL};
+use crate::probe;
 use crate::scale::px;
 use crate::theme::Theme;
 use gpui_kit::{
@@ -103,15 +104,35 @@ fn row(theme: &Theme, path: &'static str) -> Div {
         .items_center()
         .h(px(ROW))
         .child(div().w(px(LABEL)).flex_none().text_size(px(10.0)).text_color(theme.text_faint).child(SharedString::from(name)))
-        .children(SIZES.iter().map(|size| cell(theme, path, *size)).collect::<Vec<_>>())
+        .children(SIZES.iter().map(|size| cell(theme, name, path, *size)).collect::<Vec<_>>())
 }
 
-/// One picture at one size, in the colour of the text.
-fn cell(theme: &Theme, path: &'static str, size: f32) -> Div {
-    div()
-        .w(px(CELL))
-        .flex_none()
-        .flex()
-        .justify_center()
-        .child(gpui_kit::svg().path(path).size(px(size)).flex_none().text_color(theme.text))
+/// One picture at one size, in the colour of the text. A script knows it as `icons-NAME-SIZE` (`icons-eye-12`), so that a picture can be cut out
+/// of the sheet where it stands and looked at for ink (`icons_sheet_gui.sh`: a file that is missing or drawn in nothing leaves its box blank).
+fn cell(theme: &Theme, name: &'static str, path: &'static str, size: f32) -> Div {
+    probe::named(
+        div().w(px(CELL)).flex_none().flex().justify_center().child(gpui_kit::svg().path(path).size(px(size)).flex_none().text_color(theme.text)),
+        || format!("icons-{name}-{size}"),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The sheet is every file once: the grid and the five that come apart are the whole of the tables, none twice and none left out, and the
+    /// plain sheet has none of the five.
+    #[test]
+    fn the_sheet_has_every_picture_once() {
+        let (grid, apart) = pictures(true);
+        let mut all: Vec<&str> = grid.iter().chain(apart.iter()).copied().collect();
+        let drawn = all.len();
+        all.sort_unstable();
+        all.dedup();
+        assert_eq!(all.len(), drawn, "a picture is on the sheet twice");
+        let wanted = ICONS.len() + crate::mark::programs::ICONS.len();
+        assert_eq!(drawn, wanted, "the sheet has {drawn} pictures and the tables {wanted}");
+        assert_eq!(apart.len(), APART.len(), "one of the five that come apart is not in the tables");
+        assert!(pictures(false).1.is_empty(), "the plain sheet draws none of the five");
+    }
 }
