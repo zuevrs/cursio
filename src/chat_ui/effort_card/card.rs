@@ -28,6 +28,7 @@ use super::name::{self, Ink};
 use super::paint::{self, CARD_PAD, CARD_W, GAP, PAD, ShowFrame, TRACK_H, Track};
 use super::rhythm::{self, Pace};
 use super::stops::Stops;
+use crate::chat::setting_notes::{Called, WHAT_THINKING};
 use crate::chat_ui::*;
 use crate::theme::Appearance;
 use crate::vendors::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -255,9 +256,12 @@ impl EffortCard {
             return;
         }
         let (id, value) = (stops.id.clone(), stop.value.clone());
+        // The Thread says the level in the words of `/thinking`: a slider moved over five stops leaves one line, with the last (`ChatLog::note_setting`).
+        let called = Called { what: WHAT_THINKING, title: stop.label.clone() };
         let Some(chat) = self.view.upgrade() else { return };
-        let after = chat.read(cx).terminal.read(cx).chat().map_or(0, |log| log.items.len());
-        chat.update(cx, |chat, cx| chat.set(id.clone(), value.clone(), cx));
+        // From where the agent's words will stand: its refusal takes the note of the level out of the Thread and stands in its place (`ChatLog::change_from`).
+        let after = chat.read(cx).terminal.read(cx).chat().map_or(0, |log| log.change_from(&id, WHAT_THINKING));
+        chat.update(cx, |chat, cx| chat.set(id.clone(), value.clone(), Some(called), cx));
         self.sent = Some(Sent { index, id, value, after, confirmed: false, at: rhythm::clock(cx) });
     }
 

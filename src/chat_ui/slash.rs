@@ -248,10 +248,10 @@ impl ChatView {
     /// A value was chosen, by its words or in the list: the setting is changed as the menu of its chip does, and the thread says so. Where
     /// it could not be told to the agent the field keeps what it had (`tell` has said why).
     fn choose(&mut self, pick: &Pick, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.tell(&chat::Input::Set { id: pick.id.clone(), value: pick.value.clone() }, cx) {
+        let called = chat::setting_notes::Called { what: pick.what, title: pick.title.clone() };
+        if !self.change(&pick.id, &pick.value, Some(&called), true, cx) {
             return;
         }
-        self.quiet(&format!("{} set to {}.", pick.what, pick.title), cx);
         self.spent(text, window, cx);
     }
 

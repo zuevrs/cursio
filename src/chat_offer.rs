@@ -4,7 +4,7 @@
 //! web (`@url:`), a function or a type of the source (`@symbol:`). Which word is being completed, which offers go with it, and what a
 //! choice puts in its place. There is no window in it, so tests read it.
 
-use crate::chat::{ChatLog, Command, Item, Setting};
+use crate::chat::{ChatLog, Command, Item, Setting, setting_notes};
 use crate::chat_options::{self, Footer, OtherKind};
 use crate::library::{NativeItem, NativeKind, NativeSource};
 use crate::sessions::Product;
@@ -931,7 +931,7 @@ pub fn picks(talk: &Talk, which: Builtin, typed: &str) -> Vec<Pick> {
         title: row.label.clone(),
         note,
         current: row.current,
-        what: "Thinking",
+        what: setting_notes::WHAT_THINKING,
     };
     match which {
         Builtin::Model => {
@@ -942,7 +942,7 @@ pub fn picks(talk: &Talk, which: Builtin, typed: &str) -> Vec<Pick> {
                     title: row.title.clone(),
                     note: row.tip.clone().unwrap_or_default(),
                     current: row.current,
-                    what: "Model",
+                    what: setting_notes::WHAT_MODEL,
                 }));
                 if let (true, Some(id)) = (typed.trim().is_empty(), &model.levels_id) {
                     rows.extend(model.levels.iter().map(|row| level(id, row, model.levels_title.clone())));
@@ -962,7 +962,7 @@ pub fn picks(talk: &Talk, which: Builtin, typed: &str) -> Vec<Pick> {
                     title: row.title.clone(),
                     note: row.note.clone(),
                     current: row.current,
-                    what: "Mode",
+                    what: setting_notes::WHAT_MODE,
                 }));
             }
         }

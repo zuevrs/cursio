@@ -1458,6 +1458,10 @@ pub struct ChatLog {
     /// It is no part of the rows, so a preview that stands (`Preview`) does not hold it back: the ids are the same behind it. It is gone when the
     /// conversation is told again from its beginning, and it keeps at most `MOST_ASSIGNED` calls.
     pub assigned: std::collections::HashMap<String, String>,
+    /// The run of changes of one setting that the quiet note at the end of the Thread says, while that note is the end (`setting_notes`): a change of the same
+    /// setting says its words in place of it. It is gone when the conversation is told again from its beginning, as the note itself is.
+    /// Only `setting_notes` reads it; it is `pub(crate)` and not private because `terminal` and `terminal::across` build a log with `..ChatLog::default()`.
+    pub(crate) setting_run: Option<setting_notes::Run>,
 }
 
 /// How many calls of child agents keep what they were sent to do (`ChatLog::assigned`): a Thread that started more keeps the first of them.
@@ -2117,7 +2121,13 @@ impl ChatLog {
             // The same notice, as `translate_event_to_chat` words it (a note with no brackets), reads the same.
             Event::Note { text, bad } => match crate::acp::omp_rpc::retry_words(&text).filter(|_| !bad) {
                 Some(notice) => self.retry = Some(notice),
-                None => self.add(Item::Note { text, bad }),
+                None => {
+                    // The agent refused a change that the quiet note at the end says was set: the red note stands in its place.
+                    if bad {
+                        self.take_back_refused(&text);
+                    }
+                    self.add(Item::Note { text, bad })
+                }
             },
             Event::Checkpoint { turn, scope, root, files } => self.add(Item::Checkpoint { turn, scope, root, files }),
             Event::Over => {
@@ -3084,6 +3094,11 @@ mod new_tab_note_tests;
 
 /// The texts that name a Thread's folder, and a path said from it (the rows of the calls, b777).
 pub mod folder_forms;
+
+/// The quiet note that a change of a setting leaves in the Thread, and the rule that keeps a run of changes of one setting as one line (`build142` t4, t5).
+pub mod setting_notes;
+#[cfg(test)]
+mod setting_notes_tests;
 
 #[cfg(test)]
 mod tests {

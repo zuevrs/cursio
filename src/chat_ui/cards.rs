@@ -887,7 +887,8 @@ pub(super) fn switch_item(view: &WeakEntity<ChatView>, control: &chat_options::O
         })
     })
     .on_click(move |_, _, cx| {
-        view.update(cx, |this, cx| this.set(id.clone(), next.clone(), cx)).ok();
+        // A switch (Fast mode and the like) is said by its own row and by `/fast`; the Thread keeps no note of it from here.
+        view.update(cx, |this, cx| this.set(id.clone(), next.clone(), None, cx)).ok();
     })
 }
 
@@ -943,11 +944,12 @@ pub(super) fn mode_item(view: &WeakEntity<ChatView>, id: &str, row: &chat_option
     let (view, id) = (view.clone(), id.to_string());
     let current = row.current;
     let value = row.value.clone();
+    let called = chat::setting_notes::Called { what: chat::setting_notes::WHAT_MODE, title: row.title.clone() };
     let elem = mode_row_element(&id, row, live);
     PopupMenuItem::element(elem)
         .checked(current)
         .on_click(move |_, _, cx| {
-            view.update(cx, |this, cx| this.set(id.clone(), value.clone(), cx)).ok();
+            view.update(cx, |this, cx| this.set(id.clone(), value.clone(), Some(called.clone()), cx)).ok();
         })
 }
 
@@ -1019,7 +1021,8 @@ pub(super) fn value_item(view: &WeakEntity<ChatView>, id: &str, value: &str, tit
     })
     .checked(current)
     .on_click(move |_, _, cx| {
-        view.update(cx, |this, cx| this.set(id.clone(), value.clone(), cx)).ok();
+        // The values of the other settings (the sandbox, the approval ...) leave no note in the Thread: only the model, how much it thinks, its window and the mode do.
+        view.update(cx, |this, cx| this.set(id.clone(), value.clone(), None, cx)).ok();
     })
 }
 
