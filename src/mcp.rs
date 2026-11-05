@@ -752,6 +752,12 @@ const PANE: &str = "The number pane_list shows, or the name of the pane.";
 const COMING_UP: u64 = crate::control::COMING_UP.as_secs() + OVER_THE_HOLD;
 const OVER_THE_HOLD: u64 = 5;
 const WAITS: u64 = 30;
+/// How long the tool `run` waits for a command when it was not said, and what its limit is over that (the pane's start, and the reading of it).
+const RUN_WAITS: u64 = 120;
+const RUN_OVER: u64 = 20;
+/// The most of the answer of `run` that an agent is given: the 64 KB that `cursio run` gives back, each byte of it as a six-letter escape of JSON
+/// where it must be, and the keys. A cut in the middle of the JSON would be an answer no program can read.
+const MOST_RUN: usize = 6 * 64 * 1024 + 1024;
 /// How long `checks` with `wait` waits when it was not said, the most it takes, and what its limit is over the wait (the ask of `gh` that
 /// is out where the time ends): the command's own numbers, so that the tool and `cursio git checks --wait` do not say two.
 const CHECKS_WAIT: u64 = crate::gitops::wait::USUAL.as_secs();
@@ -1263,6 +1269,40 @@ pub fn pane_tools() -> Vec<Tool> {
             Effect::Reads,
             vec![],
             |_params| Ok(Argv::of(&["agent", "list", "--json"]).done(30)),
+        ),
+        Tool::new(
+            "run",
+            "Run a command",
+            "Runs a command in a pane of its own, waits for it to end, and gives JSON: `exit` (the code it ended with), `output` (what the pane showed of what \
+             it wrote: the last 64 KB, no colours, rows as wide as the pane), `truncated` (the start of it is left out) and `timed_out` (`timeout` ran out: \
+             the command was ended, its pane closed, and `exit` is 124). A command that fails is an answer and not a fault of this tool. For a program that \
+             keeps running use `pane_spawn`, for a coding agent `agent_start`. A command that asks for more power than its Manager has is refused.",
+            Group::Panes,
+            // The command is any program, so it is code that runs: `Does`, as `pane_spawn`'s `run` is.
+            Effect::Does,
+            vec![
+                text("command", "The program to run, by name or path; with no `args` it may be a whole command line (`cd src && make`).").must(),
+                list("args", "What the program is given, one item each: every item reaches it as it is, with a space, a quote or a dash in it."),
+                number("timeout", "Seconds to wait at most (120 when left out, 3600 the most)."),
+                text("cwd", "The folder to run it in."),
+                machine(),
+            ],
+            |params| {
+                let command = params.some("command").ok_or("command is needed: the program to run")?;
+                let waits = seconds(params, RUN_WAITS, 3600.0);
+                // The code of a command is data: every code but 5, the refusal that `cursio run` shares with the rest, is an answer.
+                let answers: Vec<i32> = (0..=255).filter(|code| *code != 5).collect();
+                Ok(Argv::of(&["run", "--json"])
+                    .machine(params)
+                    .option("--timeout", Some(waits.to_string()))
+                    .option("--cwd", params.some("cwd"))
+                    .word("--")
+                    .word(command)
+                    .words(params.list("args"))
+                    .done(waits + RUN_OVER)
+                    .reading(MOST_RUN)
+                    .answering(&answers))
+            },
         ),
     ]
 }
@@ -3551,6 +3591,7 @@ mod tests {
     mod long_names;
     mod project_words;
     mod list_budget;
+    mod run_tool;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
@@ -3716,7 +3757,9 @@ mod tests {
                 tool.name
             );
             let prefix = match tool.group {
-                Group::Panes => ["pane_", "agent_", "tab_"].iter().any(|prefix| tool.name.starts_with(prefix)),
+                // `run` is mended in (build137, t2) to the new fact: the one call that runs a command and gives its code is named for what an agent does
+                // with it, and it is the one name of the group that has no prefix.
+                Group::Panes => tool.name == "run" || ["pane_", "agent_", "tab_"].iter().any(|prefix| tool.name.starts_with(prefix)),
                 Group::Browser => tool.name.starts_with("browser_"),
                 Group::Screen => tool.name.starts_with("screen_"),
                 // `thread_` is mended in (build58_at_past_thread): `thread_read` reads an earlier Thread of the project and is a tool of that group.
@@ -3792,7 +3835,8 @@ mod tests {
         assert!(!usual.iter().any(|name| name.starts_with("screen_")), "the screen is asked for");
 
         let panes = names(&Options::parse(&words(&["--panes"])).unwrap());
-        assert!(panes.iter().all(|name| name.starts_with("pane_") || name.starts_with("agent_") || name.starts_with("tab_")));
+        // Mended in build137 (t2) to the new fact: `run` is a tool of the panes that no prefix names.
+        assert!(panes.iter().all(|name| *name == "run" || name.starts_with("pane_") || name.starts_with("agent_") || name.starts_with("tab_")));
         let browser = names(&Options::parse(&words(&["--browser"])).unwrap());
         assert!(browser.iter().all(|name| name.starts_with("browser_")) && !browser.is_empty());
 

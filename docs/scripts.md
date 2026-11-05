@@ -147,3 +147,20 @@ wait_for dump 20000 TEXT   wait until TEXT is in what `dump` writes (or `describ
 `describe FILE` writes the tabs and panes and, when they are open, the settings, the welcome and the import dialog as lines of
 text, which is what the scripts of the test suite check. `render FILE [backdrop]` draws a frame to a PNG without showing the
 window. A script that checks a colour reads the PNG; one that checks behaviour reads `describe`.
+
+## Running a command and reading what it wrote
+
+A shell script, or an agent's tool, that wants one command run and what came of it, can ask the session server with `cursio run`. It starts
+the command in a pane of its own, waits for it to end, prints what it wrote and ends with the command's own exit code, so `if` and `&&` work
+on it as on the command:
+
+```sh
+cursio run --timeout 120 -- npm test                      # what the tests wrote, then npm's code
+cursio run --json -- sh -c 'echo built; exit 3'           # {"exit":3,"output":"built\n","truncated":false,"timed_out":false}
+```
+
+What comes back is what the pane showed: no colours, a line longer than the pane is wide (110 columns for a pane that no window has looked at)
+broken at it, no spaces at the end of a row, and the last 64 KB of it when there is more (`truncated` says so, and so does a line on standard error
+without `--json`). When `--timeout` runs out the command is ended with its pane and the code is 124. The start is judged as `cursio spawn --run` is:
+a command that asks for more power than the Manager that ran this has is refused with exit 5, and `--machine NAME` runs it on another computer.
+The MCP tool `run` is the same for an agent.
