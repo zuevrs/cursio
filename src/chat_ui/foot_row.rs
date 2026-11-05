@@ -22,12 +22,13 @@ pub(super) enum Kind {
     Branch,
     Ports,
     Undo,
+    Running,
 }
 
 impl Kind {
     /// All of them, in the order of the row.
     #[cfg(test)]
-    pub(super) const ALL: [Kind; 8] = [Kind::Plan, Kind::Agents, Kind::Queue, Kind::Files, Kind::Changes, Kind::Branch, Kind::Ports, Kind::Undo];
+    pub(super) const ALL: [Kind; 9] = [Kind::Plan, Kind::Agents, Kind::Queue, Kind::Files, Kind::Changes, Kind::Branch, Kind::Ports, Kind::Undo, Kind::Running];
 
     /// The name of its chip, which a script presses (`ctl chat-foot-chip-plan`).
     pub(super) fn probe(self) -> &'static str {
@@ -40,6 +41,7 @@ impl Kind {
             Kind::Branch => "chat-foot-chip-branch",
             Kind::Ports => "chat-foot-chip-ports",
             Kind::Undo => "chat-foot-chip-undo",
+            Kind::Running => "chat-foot-chip-running",
         }
     }
 }
@@ -110,6 +112,9 @@ pub(super) struct Facts {
     /// The word of what the Thread has off (`Undo off`), where the engine told the footer that undo is off here (`chat::QuietKey::Undo`). A fact that is the same for
     /// the whole Thread is said once, in the row of the facts, and not again under the field (b770). It is no call on the person, so it has no dot.
     pub undo: Option<String>,
+    /// How many programs the agent left running (`chat::ChatLog::running`, b869): the chip `Running 2` is the last of the row and the first to be folded, and
+    /// it is there only while there are some, as the plan's is only while it has steps. It is no call on the person, so it has no dot.
+    pub running: usize,
     /// Whether the Thread asks the person something in a card of its own (a question, a permission, a plan to approve): that card is the one thing over
     /// the field then, and the row is not drawn. It is what the person has to answer, and nothing stands over it.
     pub asking: bool,
@@ -239,6 +244,9 @@ pub(super) fn chips(facts: &Facts) -> Vec<Chip> {
     if let Some(word) = &facts.undo {
         put(Kind::Undo, word.clone(), None, false);
     }
+    if facts.running > 0 {
+        put(Kind::Running, format!("Running {}", facts.running), None, false);
+    }
     chips
 }
 
@@ -362,6 +370,7 @@ mod tests {
             branch: Some(("#13 \u{b7} 2 checks running".into(), Some(Dot::Waiting))),
             ports: Some("127.0.0.1:3000".into()),
             undo: None,
+            running: 0,
             asking: false,
         }
     }
@@ -378,6 +387,7 @@ mod tests {
             branch: has(Kind::Branch).then(|| ("main".to_string(), None)),
             ports: has(Kind::Ports).then(|| "127.0.0.1:3000".to_string()),
             undo: has(Kind::Undo).then(|| "Undo off".to_string()),
+            running: usize::from(has(Kind::Running)),
             ..Facts::default()
         }
     }
@@ -431,6 +441,25 @@ mod tests {
         assert_eq!(once.len(), Kind::ALL.len(), "{names:?}");
         assert!(names.iter().all(|name| name.starts_with("chat-foot-chip-")), "a chip that is not drawn is forgotten by its prefix: {names:?}");
         assert_eq!(Kind::Undo.probe(), "chat-foot-chip-undo");
+        assert_eq!(Kind::Running.probe(), "chat-foot-chip-running");
+    }
+
+    #[test]
+    fn what_the_agent_left_running_is_the_last_chip_only_while_something_runs_and_the_first_to_be_folded() {
+        let two = Facts { running: 2, ..Facts::default() };
+        assert_eq!(chips(&two), vec![Chip { kind: Kind::Running, text: "Running 2".into(), dot: None, lead: false }], "alone it is a row of one chip, with no dot");
+        assert!(chips(&Facts { running: 0, ..Facts::default() }).is_empty(), "nothing left running, no chip");
+        let all = Facts { undo: Some("Undo off".into()), running: 3, ..all_facts() };
+        let got = chips(&all);
+        assert_eq!(got.len(), 9);
+        assert_eq!(got.last().map(|chip| (chip.kind, chip.text.as_str())), Some((Kind::Running, "Running 3")), "after the word of what is off, the very last");
+        // A room that holds the other eight and `+1` and no more: what runs is what goes behind the count.
+        let eight = got[..8].iter().map(Chip::width).sum::<f32>() + GAP * 7.0;
+        let room = eight + GAP + More { count: 1, dot: None }.width() + 0.5;
+        let row = plan(&all, room, None);
+        assert_eq!(kinds(&row.folded), [Kind::Running], "{row:?}");
+        assert_eq!(row.more, Some(More { count: 1, dot: None }), "what runs is no call on the person: the count has no dot for it");
+        assert!(chips(&Facts { asking: true, ..all }).is_empty(), "what the Thread asks in a card of its own is the one thing over the field");
     }
 
     #[test]
@@ -440,6 +469,16 @@ mod tests {
         hold.toggle(Slot::Chip(Kind::Undo));
         assert!(hold.is_open(Kind::Undo) && !hold.keep(&with), "its chip is there");
         assert!(hold.keep(&plan(&Facts::default(), 700.0, None)), "undo works again: the card goes with the word");
+        assert_eq!(hold.open(), None);
+    }
+
+    #[test]
+    fn the_card_of_what_runs_is_shut_with_the_last_program() {
+        let mut hold = Hold::default();
+        let with = plan(&Facts { running: 1, ..Facts::default() }, 700.0, None);
+        hold.toggle(Slot::Chip(Kind::Running));
+        assert!(hold.is_open(Kind::Running) && !hold.keep(&with), "its chip is there");
+        assert!(hold.keep(&plan(&Facts::default(), 700.0, None)), "the program ended: the card goes with the chip");
         assert_eq!(hold.open(), None);
     }
 

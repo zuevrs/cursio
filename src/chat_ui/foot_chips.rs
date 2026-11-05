@@ -155,6 +155,7 @@ impl ChatView {
             branch: acts.branch.as_ref().map(|(words, dot, _)| (words.clone(), *dot)),
             ports: acts.ports.as_ref().map(|(words, _)| words.clone()),
             undo: undo.as_ref().map(|quiet| quiet.word.clone()),
+            running: self.running_count(cx),
             asking,
         };
         // The room is the line's: the card's width (the pane without the sides of the composer, and no wider than the column) less the 12 points that the line
@@ -190,6 +191,9 @@ impl ChatView {
         if open != Some(Slot::Chip(Kind::Files)) {
             forget_named("chat-suggest-");
         }
+        if open != Some(Slot::Chip(Kind::Running)) {
+            forget_named("chat-running-");
+        }
         // A hidden box is measured all the same, so the probe is told that it is drawn at nothing: that is how a test and a script see that it is not
         // there to be pressed.
         let opacity = if held_back { 0.0 } else { 1.0 };
@@ -216,6 +220,8 @@ impl ChatView {
                 let words = super::view_strips::quiet_body(&quiet, "chat-foot-card-undo", self.theme, None);
                 vec![self.chrome(div().w_full().p(px(S3)).child(words).into_any_element())]
             }),
+            // What the agent left running lists its programs, each with its Stop (`running_card.rs`).
+            Some(Slot::Chip(Kind::Running)) => Some(vec![self.running_card(cx)]),
             // The three that say how the folder stands have no card of their own: their press is what their pill did.
             Some(Slot::Chip(_)) | None => None,
         };
@@ -244,7 +250,7 @@ impl ChatView {
         let piece = |taken: Option<AnyElement>| div().flex_none().children(taken);
         let kind = chip.kind;
         match kind {
-            Kind::Plan | Kind::Agents | Kind::Queue | Kind::Files | Kind::Undo => self.count_chip(chip, open, cx),
+            Kind::Plan | Kind::Agents | Kind::Queue | Kind::Files | Kind::Undo | Kind::Running => self.count_chip(chip, open, cx),
             Kind::Changes => named(piece(acts.changes.take().map(|(_, element)| element)), move || kind.probe().to_string()).into_any_element(),
             Kind::Branch => named(piece(acts.branch.take().map(|(_, _, element)| element)), move || kind.probe().to_string()).into_any_element(),
             Kind::Ports => named(piece(acts.ports.take().map(|(_, element)| element)), move || kind.probe().to_string()).into_any_element(),
@@ -330,7 +336,7 @@ impl ChatView {
     }
 
     /// What a body that has no card of its own is given: the ground of the field, the corner of a panel and its edge.
-    fn chrome(&self, body: AnyElement) -> AnyElement {
+    pub(super) fn chrome(&self, body: AnyElement) -> AnyElement {
         let theme = self.theme;
         div()
             .w_full()

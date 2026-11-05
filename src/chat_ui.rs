@@ -155,6 +155,7 @@ mod view_hunks;
 mod view_strips;
 mod foot_row;
 mod foot_chips;
+mod running_card;
 mod view_swap;
 mod view_thoughts;
 mod view_calls;
