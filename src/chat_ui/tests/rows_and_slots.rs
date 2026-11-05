@@ -212,7 +212,8 @@ use crate::testkit::mutate::thread_cpu_time;
         assert_eq!(path_words(&paths), "/Users/me/notes.txt \"/Users/me/My Folder\"", "a path with a space is in quotes");
         assert_eq!(paths_on(&ClipboardItem::new_string("words".to_string())), None, "words are pasted as words");
         assert_eq!(paths_on(&ClipboardItem { entries: vec![ClipboardEntry::ExternalPaths(ExternalPaths::default())] }), None);
-        // A picture copied in the Finder is a file there: its path is what is pasted, as for any other.
+        // A picture copied in the Finder is a file there and has no bytes on the clipboard, so `picture_on` finds none. It was pasted as its path, as any file is; since
+        // fix205 the field attaches it as a dropped one is (`paste_files::sort`, `window_tests/paste_picture_file.rs`), and only a file that is no picture is its path.
         assert_eq!(picture_on(&copied), None);
     }
 
