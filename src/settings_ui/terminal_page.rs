@@ -188,7 +188,13 @@ impl SettingsView {
         let interface_style = self.style_cards(cx);
         let agent_icons = self.segments(
             "agent-icons",
-            &[("Plain", config::AgentIcons::Plain), ("Brand", config::AgentIcons::Brand), ("Colour", config::AgentIcons::Colour)],
+            &[
+                ("Plain", config::AgentIcons::Plain),
+                ("Brand", config::AgentIcons::Brand),
+                ("Colour", config::AgentIcons::Colour),
+                // build147: the raised card, the look that stands when the file says nothing; a tab of several panes is a stack of them.
+                ("Tile", config::AgentIcons::Tile),
+            ],
             config.agent_icons,
             Pick::AgentIcons,
             cx,
@@ -327,8 +333,8 @@ impl SettingsView {
             Item::Heading("Tabs and menu bar"),
             self.row(
                 "Agent icons",
-                "",
-                "agent icons logo marks plain brand colour color disc tile multicolour quiet calm a colour or picture chosen for a tab",
+                "Tile is a raised card for each pane, and a stack of them for a tab of several panes",
+                "agent icons logo marks plain brand colour color disc tile raised card stack several panes multicolour quiet calm a colour or picture chosen for a tab",
                 agent_icons,
             ),
             self.row(super::rail_page::COLOUR_ROW.0, super::rail_page::COLOUR_ROW.1, super::rail_page::COLOUR_ROW.2, tab_icon_colour),

@@ -112,9 +112,10 @@ impl Mark {
 
 /// How a mark is drawn, given what the config asks of the agent icons and whether a person chose something for the pane (a colour
 /// or a picture): what was chosen is a filled disc whichever way they are set, as it was chosen to be seen; what was not is drawn
-/// as the config says.
+/// as the config says. In the `tile` look (`build147`) what was chosen is a card of its colour and not a disc, so that a stack of cards is cards all
+/// through: `widgets::tile_look::painted` makes it from the one colour that it is handed.
 pub fn drawn(icons: AgentIcons, chosen: bool) -> AgentIcons {
-    if chosen { AgentIcons::Colour } else { icons }
+    if chosen && icons != AgentIcons::Tile { AgentIcons::Colour } else { icons }
 }
 
 /// The colour a kind of agent has when the user chose none, as a number. An agent that has a card (`vendors`) has what its card says
@@ -352,10 +353,23 @@ pub fn tile_in(
     colour: bool,
     working: impl FnOnce() -> gpui_kit::AnyElement,
 ) -> gpui_kit::Div {
+    tile_at(crate::widgets::Place::square(size, crate::widgets::tile_corner(size)), tint, face, status, theme, colour, working)
+}
+
+/// `tile_in` for a card that is not a square, or is one of a stack (`widgets::Place`, `mark::stack`): the same paint from the same rule, how the tab
+/// stands at its corner as before. The card in front is the one that says how the tab stands, so a card behind is made with `status` None.
+pub fn tile_at(
+    place: crate::widgets::Place,
+    tint: impl Into<crate::widgets::Tint>,
+    face: crate::widgets::Face,
+    status: Option<Status>,
+    theme: crate::theme::Theme,
+    colour: bool,
+    working: impl FnOnce() -> gpui_kit::AnyElement,
+) -> gpui_kit::Div {
     use gpui_kit::{ParentElement, Styled, div};
-    let radius = crate::widgets::tile_corner(size);
     let dot = status.filter(|status| *status != Status::Working).map(|status| status.colour(theme));
-    let tile = crate::widgets::brand_tile_in(size, radius, tint, face, dot, colour, theme);
+    let tile = crate::widgets::brand_card_in(place, tint, face, dot, colour, theme);
     match status {
         Some(Status::Working) => tile.child(div().absolute().top(crate::scale::px(-5.0)).right(crate::scale::px(-5.0)).child(working())),
         _ => tile,
@@ -607,6 +621,9 @@ mod tests {
             assert_eq!(drawn(icons, true), AgentIcons::Colour, "{icons:?}: chosen is always the disc");
             assert_eq!(drawn(icons, false), icons);
         }
+        // build147: the tile look keeps a chosen colour as a card of that colour (a stack is cards all through), not as a disc.
+        assert_eq!(drawn(AgentIcons::Tile, true), AgentIcons::Tile);
+        assert_eq!(drawn(AgentIcons::Tile, false), AgentIcons::Tile);
         // A colour, a picture, or both is a choice; nothing is not.
         assert!(Mark::default().is_empty());
         assert!(!Mark::default().with_tint(Some(1)).is_empty());

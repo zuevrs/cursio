@@ -71,6 +71,9 @@ fn a_mark_of_an_agent_that_has_a_card_is_never_drawn_in_a_colour_that_is_not_its
                         assert!(stops.contains(&paint.plate) && paint.shaded, "{who}: the filled disc is the card's colour");
                         assert_eq!(paint.on, on_tint(paint.plate), "{who}");
                     }
+                    // `LOOKS` holds the three looks that draw a plate. The raised tile (`build147`) has a card and not a plate: what it draws for every card of
+                    // every vendor is `widgets::tile_look_tests`.
+                    (AgentIcons::Tile, _) => unreachable!("{who}: the raised tile is not one of the looks of this table"),
                 }
             }
         }

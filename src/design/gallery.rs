@@ -780,7 +780,7 @@ fn products(theme: &Theme) -> Div {
 /// The sizes an agent's mark is drawn at in the window: a chip's and a row's, the tab strip's, a card's and the rail's.
 const MARK_SIZES: [f32; 5] = [12.0, 14.0, 16.0, 20.0, 24.0];
 
-/// The three ways a mark's plate can be chosen, which the sheet of marks draws side by side.
+/// The four ways a mark's plate can be chosen, which the sheet of marks draws side by side.
 #[derive(Clone, Copy)]
 enum Plate {
     /// As `widgets::painted` chooses it, for the config's `agent_icons`.
@@ -789,6 +789,8 @@ enum Plate {
     Quiet,
     /// The original on a plate with its own colour in it whether or not it is seen there (`widgets::painted_tinted`).
     Tinted,
+    /// The raised card of the `tile` look, whatever the config's look is (`widgets::painted` for `AgentIcons::Tile`; build147).
+    Raised,
 }
 
 /// Every agent that has a card, a row each, with its mark at each of those sizes three times, once for each way to plate it. One
@@ -803,6 +805,7 @@ fn marks(theme: &Theme) -> Div {
             Plate::AsDrawn => widgets::brand_tile(size, radius, tint, Face::Logo(spec.logo), None, *theme),
             Plate::Quiet => widgets::tile_painted(size, radius, widgets::painted_quiet(ink, *theme), Face::Logo(spec.logo), None),
             Plate::Tinted => widgets::tile_painted(size, radius, widgets::painted_tinted(ink, *theme), Face::Logo(spec.logo), None),
+            Plate::Raised => widgets::tile_painted(size, radius, widgets::painted(crate::config::AgentIcons::Tile, ink, *theme), Face::Logo(spec.logo), None),
         }
     };
     let sizes = |spec: &crate::vendors::VendorSpec, plate: Plate| {
@@ -817,10 +820,11 @@ fn marks(theme: &Theme) -> Div {
             .child(sizes(spec, Plate::AsDrawn))
             .child(sizes(spec, Plate::Quiet))
             .child(sizes(spec, Plate::Tinted))
+            .child(sizes(spec, Plate::Raised))
     };
     section(
         theme,
-        "Marks of the agents at 12, 14, 16, 20 and 24: as drawn, on the quiet tile, on a tile with the original's colour in it",
+        "Marks of the agents at 12, 14, 16, 20 and 24: as drawn, on the quiet tile, on a tile with the original's colour in it, on the raised card",
         div().flex().flex_col().gap(px(SM)).children(crate::vendors::all().iter().map(|vendor| row(vendor.spec()))),
     )
 }

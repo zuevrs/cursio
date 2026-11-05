@@ -1388,13 +1388,16 @@ pub fn letters_count(letters: &str) -> usize {
 }
 
 /// How the marks of agents are drawn (the config's `agent_icons`). A window takes it when it opens and each time the file
-/// changes; every mark that is drawn afterwards, in the window, the rail or the settings, follows it without being handed it.
+/// changes; every mark that is drawn afterwards, in the window, the rail or the settings, follows it without being handed it. A process
+/// starts with the look that the config has when it says nothing (`tile`, build147).
 #[cfg(not(test))]
-static AGENT_ICONS: AtomicU8 = AtomicU8::new(0);
+static AGENT_ICONS: AtomicU8 = AtomicU8::new(AgentIcons::Tile as u8);
 
+// A test starts with the old plain look: the hundreds of tests that measure a tab's one 20 by 20 tile and the rail's square marks keep measuring
+// them, and a test of the raised tile says so (`set_agent_icons(AgentIcons::Tile)`; each test is a thread of its own, so it needs no guard).
 #[cfg(test)]
 std::thread_local! {
-    static AGENT_ICONS: Cell<u8> = const { Cell::new(0) };
+    static AGENT_ICONS: Cell<u8> = const { Cell::new(AgentIcons::Plain as u8) };
 }
 
 pub fn set_agent_icons(icons: AgentIcons) {
@@ -1412,6 +1415,7 @@ pub fn agent_icons() -> AgentIcons {
     match raw {
         1 => AgentIcons::Brand,
         2 => AgentIcons::Colour,
+        3 => AgentIcons::Tile,
         _ => AgentIcons::Plain,
     }
 }
@@ -1462,19 +1466,26 @@ pub const GLYPH_BANDS: usize = 8;
 
 /// What a tile is made of, once its look, the ink of its mark and the theme are known: the colour of its plate, whether the plate is a
 /// filled disc (a gradient of that colour, `tile`) and not a flat one, the colour its picture or its letters are drawn in, and, where
-/// the original is a gradient and the look draws the original, the colour of each band of the picture from its top to its bottom.
+/// the original is a gradient and the look draws the original, the colour of each band of the picture from its top to its bottom. The `tile`
+/// look (`build147`) also has a `card`: its ground is a gradient with a sheen over it, a rim round it and a lift under it (`tile_look`), and `plate`
+/// is then only the middle of that ground.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Painted {
     pub plate: gpui_kit::Hsla,
     pub shaded: bool,
     pub on: gpui_kit::Hsla,
     pub bands: Option<[gpui_kit::Hsla; GLYPH_BANDS]>,
+    pub card: Option<tile_look::Card>,
 }
 
 impl Painted {
     /// What the tile is filled with.
     pub fn fill(self) -> gpui_kit::Background {
-        if self.shaded { tile(self.plate) } else { self.plate.into() }
+        match self.card {
+            Some(card) => card.ground(),
+            None if self.shaded => tile(self.plate),
+            None => self.plate.into(),
+        }
     }
 }
 
@@ -1526,7 +1537,7 @@ pub(crate) fn original_bands(ink: MarkInk) -> Option<[gpui_kit::Hsla; GLYPH_BAND
 fn inked_on(ink: MarkInk, plate: gpui_kit::Hsla, theme: Theme) -> Painted {
     let quiet = quiet_tile(theme);
     let bands = original_bands(ink).map(|original| original.map(|colour| read_on(colour, quiet, theme)));
-    Painted { plate, shaded: false, on: ink_on(ink, quiet, theme), bands: bands.filter(|_| matches!(ink, MarkInk::Gradient(_))) }
+    Painted { plate, shaded: false, on: ink_on(ink, quiet, theme), bands: bands.filter(|_| matches!(ink, MarkInk::Gradient(_))), card: None }
 }
 
 /// The one rule that paints a mark of an agent, for one of the three looks, what the mark is inked in (`mark::ink_of`: what its card
@@ -1538,11 +1549,15 @@ fn inked_on(ink: MarkInk, plate: gpui_kit::Hsla, theme: Theme) -> Painted {
 /// colour of its own is the `plain` one in every look.
 pub fn painted(look: AgentIcons, ink: MarkInk, theme: Theme) -> Painted {
     use crate::theme::contrast;
+    if look == AgentIcons::Tile {
+        // A card of its own (`tile_look`): a mark with no colour is a neutral card in every look of it, a mark with one is that colour.
+        return tile_look::painted(ink, false, theme, true, 0);
+    }
     let quiet = quiet_tile(theme);
     let Some(colour) = flat_colour(ink) else { return inked_on(ink, quiet, theme) };
     match look {
-        AgentIcons::Plain => Painted { plate: quiet, shaded: false, on: theme.text, bands: None },
-        AgentIcons::Colour => Painted { plate: colour, shaded: true, on: on_tint(colour), bands: None },
+        AgentIcons::Plain | AgentIcons::Tile => Painted { plate: quiet, shaded: false, on: theme.text, bands: None, card: None },
+        AgentIcons::Colour => Painted { plate: colour, shaded: true, on: on_tint(colour), bands: None, card: None },
         AgentIcons::Brand => {
             let as_it_is = original_bands(ink).is_some_and(|original| original.iter().all(|band| contrast(*band, quiet) >= READS));
             inked_on(ink, if as_it_is { tinted_plate(quiet, colour) } else { quiet }, theme)
@@ -1554,10 +1569,14 @@ pub fn painted(look: AgentIcons, ink: MarkInk, theme: Theme) -> Painted {
 /// the picture in the theme's muted ink. A look that is plain and a mark that has no colour of its own have none to take away and are painted
 /// as they are; what a person chose for a pane is a colour like another and is taken away with the rest.
 pub fn painted_in(look: AgentIcons, ink: MarkInk, theme: Theme, colour: bool) -> Painted {
+    if look == AgentIcons::Tile {
+        // The tile look has its own rule for what the colour's absence leaves (`tile_look::painted`): a neutral card with ONE muted ink, for every mark.
+        return tile_look::painted(ink, false, theme, colour, 0);
+    }
     if colour || look == AgentIcons::Plain || flat_colour(ink).is_none() {
         return painted(look, ink, theme);
     }
-    Painted { plate: quiet_tile(theme), shaded: false, on: theme.text_dim, bands: None }
+    Painted { plate: quiet_tile(theme), shaded: false, on: theme.text_dim, bands: None, card: None }
 }
 
 /// The plate with a touch of a mark's colour in it: the quiet tile of the theme, a fifth of the way towards the colour.
@@ -1597,43 +1616,89 @@ pub fn brand_tile(size: f32, radius: f32, tint: impl Into<Tint>, face: Face, rin
 /// `brand_tile` where the tab's own rule says whether the colour shows (`colour`: `mark::colour_shows`, `painted_in`): the tiles of the strip,
 /// the list of tabs and the overview are drawn with it, every other mark with `brand_tile`.
 pub fn brand_tile_in(size: f32, radius: f32, tint: impl Into<Tint>, face: Face, ring: Option<gpui_kit::Hsla>, colour: bool, theme: Theme) -> Div {
-    let tint = tint.into();
+    brand_card_in(Place::square(size, radius), tint, face, ring, colour, theme)
+}
+
+/// Where a card stands and how big it is (`build147`): its width and height, its corner, how many cards are in front of it (0 is the front: a card
+/// behind is a shade deeper, `tile_look::DEEPER`) and whether it casts the lift of the card in front (only the front card does).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Place {
+    pub w: f32,
+    pub h: f32,
+    pub radius: f32,
+    pub depth: usize,
+    pub lifted: bool,
+}
+
+impl Place {
+    /// The square tile of every place that is not a stack: the front card, `size` across.
+    pub fn square(size: f32, radius: f32) -> Place {
+        Place { w: size, h: size, radius, depth: 0, lifted: true }
+    }
+}
+
+/// `brand_tile_in` for a card that is not a square or is not the one in front: the same paint, from the same rule, on a box of `place`.
+pub fn brand_card_in(place: Place, tint: impl Into<Tint>, face: Face, ring: Option<gpui_kit::Hsla>, colour: bool, theme: Theme) -> Div {
+    let paint = card_painted(place.depth, tint.into(), &face, colour, theme);
+    tile_card(place, paint, face, ring)
+}
+
+/// The paint `brand_card_in` gives the card at `depth` of a stack (0 is the one in front): the look's own paint of the mark. A card that is turned in the shuffle is a path and not a
+/// box (`workspace::tab_shuffle`), and takes its ground and its rim from here, so that a card is the same card at rest and in the air.
+pub fn card_painted(depth: usize, tint: Tint, face: &Face, colour: bool, theme: Theme) -> Painted {
     let look = crate::mark::drawn(agent_icons(), tint.chosen);
-    let is_shell = matches!(face, Face::Glyph(path) if path == crate::assets::PROMPT);
-    let paint = if is_shell && look == AgentIcons::Brand {
+    let is_shell = matches!(face, Face::Glyph(path) if *path == crate::assets::PROMPT);
+    if look == AgentIcons::Tile {
+        // The prompt of a shell is a dark card with a bright prompt; a colour that a person chose for the pane makes it a card of that colour.
+        tile_look::painted(crate::mark::ink_of(face, tint), is_shell && !tint.chosen, theme, colour, depth)
+    } else if is_shell && look == AgentIcons::Brand {
         // The prompt of a shell is nobody's colour, however the grey it is handed is told.
-        Painted { plate: quiet_tile(theme), shaded: false, on: theme.text_dim, bands: None }
+        Painted { plate: quiet_tile(theme), shaded: false, on: theme.text_dim, bands: None, card: None }
     } else {
-        painted_in(look, crate::mark::ink_of(&face, tint), theme, colour)
-    };
-    tile_painted(size, radius, paint, face, ring)
+        painted_in(look, crate::mark::ink_of(face, tint), theme, colour)
+    }
 }
 
 /// A tile that is drawn in the paint it is given, and not in the one its look would make (`brand_tile` is this with the paint of
 /// `painted`): the design gallery uses it to show a mark on the plate that `painted` did not choose.
 pub fn tile_painted(size: f32, radius: f32, paint: Painted, face: Face, ring: Option<gpui_kit::Hsla>) -> Div {
-    div()
-        .relative()
-        .size(px(size))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(radius))
-        .bg(paint.fill())
-        .child(match face {
-            Face::Initials(letters) => div()
-                .text_size(px(initials_size(size, letters_count(&letters))))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(paint.on)
-                .child(SharedString::from(letters))
-                .into_any_element(),
-            Face::Glyph(path) | Face::Logo(path) => match paint.bands {
-                Some(bands) => banded_glyph(path, size, bands).into_any_element(),
-                None => crate::workspace::glyph(path, crate::controls::in_tile(size), paint.on).into_any_element(),
-            },
-        })
-        .children(ring.map(|colour| status_dot(size, colour)))
+    tile_card(Place::square(size, radius), paint, face, ring)
+}
+
+/// A card of `place` in the paint it is given. A card of the tile look has its gradient ground, the white of its sheen over the top, a hairline rim (a
+/// point, which takes a point of its box, so the picture stays in the middle) and, in front, the lift under it; every other look is the flat or
+/// shaded plate with no line round it.
+pub fn tile_card(place: Place, paint: Painted, face: Face, ring: Option<gpui_kit::Hsla>) -> Div {
+    let Place { w, h, lifted, .. } = place;
+    let size = w.min(h);
+    let mut card = div().relative().w(px(w)).h(px(h)).flex_none().flex().items_center().justify_center().rounded(px(place.radius)).bg(paint.fill());
+    if let Some(look) = paint.card {
+        card = card.border_1().border_color(look.rim);
+        if lifted {
+            card = card.shadow(vec![gpui_kit::BoxShadow {
+                color: look.lift,
+                offset: point(px(0.0), px(1.0)),
+                blur_radius: px(1.0),
+                spread_radius: px(0.0),
+                inset: false,
+            }]);
+        }
+        // The glaze lies inside the rim and has the card's own corner: a point under it is lost on the ladder (6, 10, 14).
+        card = card.child(div().absolute().top_0().left_0().size_full().rounded(px(place.radius)).bg(look.glaze()));
+    }
+    card.child(match face {
+        Face::Initials(letters) => div()
+            .text_size(px(initials_size(size, letters_count(&letters))))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(paint.on)
+            .child(SharedString::from(letters))
+            .into_any_element(),
+        Face::Glyph(path) | Face::Logo(path) => match paint.bands {
+            Some(bands) => banded_glyph(path, size, bands).into_any_element(),
+            None => crate::workspace::glyph(path, crate::controls::in_tile(size), paint.on).into_any_element(),
+        },
+    })
+    .children(ring.map(|colour| status_dot(size, colour)))
 }
 
 /// A picture painted in several colours from its top to its bottom, as an original that is a gradient is (a picture can only be one
@@ -1656,7 +1721,7 @@ fn banded_glyph(path: &'static str, tile: f32, bands: [gpui_kit::Hsla; GLYPH_BAN
 }
 
 /// How a tile or a disc says how its agent stands: one dot at its corner, in the colour of the state. No ring goes round it.
-fn status_dot(size: f32, colour: gpui_kit::Hsla) -> Div {
+pub fn status_dot(size: f32, colour: gpui_kit::Hsla) -> Div {
     let across = (size * 0.34).clamp(6.0, 9.0).round();
     dot(colour, across).absolute().top(px(-across / 4.0)).right(px(-across / 4.0))
 }
@@ -1685,6 +1750,9 @@ pub const SHIMMER_SPREAD: f32 = 0.4;
 // `ShimmerText` asked for one at every refresh of the display, this asks for `SHIMMER_FPS` of the second.
 mod shimmer;
 pub use shimmer::{Shimmer, pace as shimmer_pace};
+
+// What a card of the raised tile look is made of (`build147`: the colours, the rim, the sheen, the rule of what shows when the colour does not).
+pub mod tile_look;
 
 /// Where the shimmer band is along its sweep (`0.0..=1.0`) at `elapsed` into a repeating `Dur::SHIMMER` (1000 ms) cycle:
 /// a linear sweep over the first 0.9 of the period (900 ms), followed by a 0.1 rest (100 ms) at `1.0`.
@@ -3220,3 +3288,6 @@ mod shimmer_window_tests;
 mod frame_asks_tests;
 #[cfg(test)]
 mod initials_tests;
+// The raised tile's every vendor card against both themes, and what the card is made of (`build147`).
+#[cfg(test)]
+mod tile_look_tests;
