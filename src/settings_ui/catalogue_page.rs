@@ -520,6 +520,8 @@ impl SettingsView {
         if cfg!(test) {
             return;
         }
+        // The file of versions that are known not to work is looked at when it is due, off this thread (`known_bad_file`); what it holds is read below.
+        crate::known_bad_file::refresh_soon();
         let cards: Vec<(String, &'static crate::vendors::VendorSpec)> = self
             .catalogue
             .merged
@@ -527,7 +529,7 @@ impl SettingsView {
             .iter()
             .filter(|entry| self.catalogue.seen.get(&entry.id).is_some_and(|state| *state != State::NotFound))
             .filter_map(|entry| crate::vendors::by_name(&entry.name).map(|vendor| (entry.id.clone(), vendor.spec())))
-            .filter(|(_, card)| !card.known_bad.is_empty())
+            .filter(|(_, card)| catalogue::has_known_bad(card))
             .collect();
         if cards.is_empty() {
             self.catalogue.bad.clear();

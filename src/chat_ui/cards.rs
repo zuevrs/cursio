@@ -102,12 +102,14 @@ impl ChatView {
         if self.silent_bad != SilentBad::Unasked {
             return;
         }
+        // The file of versions that are known not to work is looked at when it is due, off this thread (`known_bad_file`).
+        crate::known_bad_file::refresh_soon();
         let card = {
             let terminal = self.terminal.read(cx);
             let Some(log) = terminal.chat() else { return };
             let program: Vec<String> =
                 terminal.chat_command().and_then(crate::agents::acp_command_of).map(|own| own.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
-            crate::vendors::acp_vendor(&program, &log.who, false).filter(|card| !card.known_bad.is_empty())
+            crate::vendors::acp_vendor(&program, &log.who, false).filter(|card| crate::catalogue::has_known_bad(card))
         };
         let Some(card) = card else {
             self.silent_bad = SilentBad::Told(None);
