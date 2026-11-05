@@ -12,9 +12,10 @@
 //! change how text reads are taken out, a text that is longer than a person writes is refused, and a box that lies in the middle of the screen,
 //! that has other widths above and below, or whose first row is a numbered choice is not the box.
 //!
-//! What Codex really draws was looked at on 2026-11-05 (checks C103 and C104, `real_screens_tests`): Codex 0.166.0 begins its live box with `»` (a
-//! message that was already sent, higher up, still begins with `›`) and has a status row under it that none of the old foot words is in. The older
-//! look (the `›` box with `100% context left` under it) is read as well: it is what a Computer over ssh may still run.
+//! What the agents really draw was looked at on 2026-11-05 (checks C103 and C104, `real_screens_tests`): Claude Code 2.1.295 puts a NO-BREAK space
+//! (U+00A0) after its `❯`, and Codex 0.166.0 begins its live box with `»` (a message that was already sent, higher up, still begins with `›`) and
+//! has a status row under it that none of the old foot words is in. The older looks (Codex's `›` box with `100% context left` under it, Claude Code's
+//! bars) are read as well: they are what a Computer over ssh may still run.
 
 use unicode_width::UnicodeWidthStr;
 
@@ -78,7 +79,10 @@ const MIN_RULE: usize = 8;
 /// The bars that a box drawn with them has at each side.
 const BARS: [char; 3] = ['\u{2502}', '\u{2503}', '\u{2551}'];
 /// How far short of the width of the screen a row may stop and still be the end of a line that was wrapped (the agent keeps a margin at the right).
-const WRAP_SLACK: usize = 2;
+/// Counted on the real screens: Codex 0.166.0 and Claude Code 2.1.295 fill a row to within two or three columns of the box, and Claude Code at 70
+/// columns stopped its third row at 63 where its second row reached 68 and the next word, `lima`, would have made 68 too
+/// (`real_screens/claude-code-2.1.295_70x30_wrapped.txt`): with two the line was cut in two at that row, with three it is whole.
+const WRAP_SLACK: usize = 3;
 
 /// The box that was found: its rows as the screen has them (the bars at the sides taken off) and how wide the agent wraps its words.
 struct Found<'a> {
@@ -225,11 +229,12 @@ fn is_status_row(frame: &DraftFrame, row: &str) -> bool {
         && row.contains(" \u{b7} ")
 }
 
-/// What the row has after the mark that begins it (the empty box is the mark alone), and nothing where it does not begin with one.
+/// What the row has after the mark that begins it (the empty box is the mark alone), and nothing where it does not begin with one. The space between
+/// the mark and the words may be a NO-BREAK space: Claude Code 2.1.295 draws `\u{276f}\u{a0}` (`real_screens/claude-code-2.1.295_110x34_typed.txt`).
 fn after_mark<'a>(frame: &DraftFrame, row: &'a str) -> Option<&'a str> {
     frame.marks.iter().find_map(|mark| {
         let rest = row.strip_prefix(mark)?;
-        if rest.is_empty() { Some("") } else { rest.strip_prefix(' ') }
+        if rest.is_empty() { Some("") } else { rest.strip_prefix([' ', '\u{a0}']) }
     })
 }
 
