@@ -1,0 +1,452 @@
+//! The row of an agent's update follows the tab that `Update` typed its line into (`agent_update.rs`, build139), in a window of GPUI's test
+//! platform. The row of a newer Claude Code is given to the notice by hand and nothing is asked of a network: `Update` opens a tab whose shell is
+//! a stand-in (the session is closed), and what a program does in it is played by what its terminal says is in front of the shell, as the server
+//! tells it, and by the shell's word that its command is over. The agent is a stand-in program of the test's own that says the version a file of
+//! the test holds, so that the test changes it as an update would; no real agent runs. The ten minutes are GPUI's own clock, moved by hand:
+//! nothing here waits.
+
+use super::door_tests::{quiet_workspace, tab_of};
+use super::popover_kit::window;
+use super::*;
+use crate::testkit::stage;
+use crate::update_check::agents::{self, AgentLook};
+use crate::update_check::follow::{self, Ending, Stage};
+use crate::update_check::{self, Record};
+use gpui_kit::{AnyWindowHandle, TestAppContext};
+use std::path::PathBuf;
+use std::time::Duration;
+
+const REPO: &str = "cursio-dev/cursio";
+const INSTALLED: &str = "0.1.0-alpha.1";
+
+type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, PathBuf);
+
+/// The row of a newer Claude Code: it runs 2.1.2 and 2.1.9 is out.
+fn record() -> Record {
+    let look = AgentLook { key: "claude".to_string(), installed: "2.1.2".to_string(), newest: "2.1.9".to_string() };
+    Record { agents_answered: update_check::now(), agents: vec![look], ..Record::default() }
+}
+
+/// What Claude Code stand-in says when it is asked for its version: the file `version` of the test's folder, which an update changes.
+fn says(dir: &std::path::Path, version: &str) {
+    std::fs::write(dir.join("version"), format!("{version} (Claude Code)\n")).unwrap();
+}
+
+/// A window with that one row, given by hand, a file of the test's own for what the notice keeps, and a Claude Code stand-in in a place of the
+/// test's own that the notice reads the version from. `press` is the switch that has Update press Return.
+fn open_with(cx: &mut TestAppContext, name: &str, press: bool) -> Scene {
+    let dir = std::env::temp_dir().join(format!("cursio-agent-update-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    says(&dir, "2.1.2");
+    let program = stage::executable(&dir.join("bin").join("claude"), format!("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then cat '{}/version'; fi\n", dir.display()));
+    // The system looks at a program the first time it is run, which takes a moment under load: that run is made here, and not by the notice.
+    stage::first_run(&program);
+    let places = vec![dir.join("bin")];
+    let kept = dir.clone();
+    let (guard, handle, workspace) = window(cx, move |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[1], "agent", window, cx);
+        ws.config.agent_update_return = press.then_some(true);
+        ws.update.installed = INSTALLED.to_string();
+        ws.update.repo = Some(REPO.to_string());
+        ws.update.path = kept.join("update.json");
+        ws.update.dirs = places;
+        ws.update.learn(record());
+        ws
+    });
+    (guard, handle, workspace, dir)
+}
+
+fn open(cx: &mut TestAppContext, name: &str) -> Scene {
+    open_with(cx, name, false)
+}
+
+/// `Update` on the row at `at`, as the list's button does it.
+fn press(cx: &mut TestAppContext, scene: &Scene, at: usize) {
+    let (handle, workspace) = (scene.1, &scene.2);
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.update_press(at, window, cx))).expect("the window is open");
+    cx.run_until_parked();
+}
+
+/// What the window follows: the card's key, the pane and the stage of each.
+fn follows(cx: &mut TestAppContext, scene: &Scene) -> Vec<(&'static str, crate::layout::PaneId, Stage)> {
+    scene.2.read_with(cx, |ws, _| ws.update.follows.iter().map(|follow| (follow.key, follow.pane, follow.stage.clone())).collect())
+}
+
+/// The stage of the one follow there is.
+fn stage_of(cx: &mut TestAppContext, scene: &Scene) -> Stage {
+    let all = follows(cx, scene);
+    assert_eq!(all.len(), 1, "{all:?}");
+    all[0].2.clone()
+}
+
+/// The tab that `Update` opened: its pane and its terminal.
+fn the_tab(cx: &mut TestAppContext, scene: &Scene) -> (crate::layout::PaneId, Entity<Terminal>) {
+    let pane = scene.2.read_with(cx, |ws, _| ws.active_pane_of_test()).expect("a tab is open");
+    let terminal = scene.2.read_with(cx, |ws, _| ws.terminal_of(pane)).expect("it has its terminal");
+    (pane, terminal)
+}
+
+/// What the server tells of a pane: `process` is what is in front of it now. A name that is not a shell is a program.
+fn in_front(cx: &mut TestAppContext, terminal: &Entity<Terminal>, process: &str) {
+    terminal.update(cx, |terminal, cx| {
+        terminal.process = Some(process.to_string());
+        cx.emit(TerminalEvent::Title);
+    });
+    cx.run_until_parked();
+}
+
+/// The words of the row of Claude Code in the list: its second line, and whether its button is there.
+fn row(cx: &mut TestAppContext, scene: &Scene) -> (String, bool) {
+    scene.2.read_with(cx, |ws, _| {
+        let row = ws.update.rows.iter().find(|row| row.name == "Claude Code").expect("the row of Claude Code");
+        (ws.update_versions_line(row), ws.agent_update_button("claude"))
+    })
+}
+
+fn pass(cx: &mut TestAppContext, time: Duration) {
+    cx.executor().advance_clock(time);
+    cx.run_until_parked();
+}
+
+/// The version was read again: waits for it, and gives the stage that came of it.
+fn settled(cx: &mut TestAppContext, scene: &Scene) -> Stage {
+    for _ in 0..300 {
+        cx.run_until_parked();
+        let now = stage_of(cx, scene);
+        if now != Stage::Reading {
+            return now;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the version was not read in three seconds");
+}
+
+#[gpui_kit::test]
+fn update_types_the_line_into_a_new_tab_follows_it_and_the_row_says_updating_only_while_a_program_of_it_runs(cx: &mut TestAppContext) {
+    let scene = open(cx, "runs");
+    assert_eq!(row(cx, &scene), ("2.1.2 \u{2192} 2.1.9".to_string(), true), "the row before Update");
+    press(cx, &scene, 0);
+    let (pane, terminal) = the_tab(cx, &scene);
+    // The line is typed and not run: Return is the person's (the switch that presses it is `agent_update_return`, off).
+    let typed = terminal.read_with(cx, |terminal, _| terminal.initial_command().map(str::to_string));
+    assert_eq!(typed.as_deref(), Some("claude update"));
+    assert_eq!(follows(cx, &scene), [("claude", pane, Stage::Typed)], "the row remembers the tab");
+    assert_eq!(row(cx, &scene), ("2.1.2 \u{2192} 2.1.9".to_string(), true), "nothing runs yet, and the row says what it said");
+
+    // The shell is up and waits for Return as long as the person takes; then the program is in front.
+    in_front(cx, &terminal, "zsh");
+    assert_eq!(stage_of(cx, &scene), Stage::Typed);
+    in_front(cx, &terminal, "claude");
+    assert_eq!(stage_of(cx, &scene), Stage::Running);
+    assert_eq!(row(cx, &scene), ("Updating\u{2026}".to_string(), false), "while it runs the row says so and has no button");
+    let described = scene.2.read_with(cx, |ws, cx| ws.describe_update(cx)).expect("the notice has a row");
+    assert!(described.contains("Claude Code 2.1.2 -> 2.1.9 [Updating\u{2026}]"), "{described}");
+
+    // The shell is back: the version is read again, and the agent still says 2.1.2.
+    in_front(cx, &terminal, "zsh");
+    assert_eq!(settled(cx, &scene), Stage::Over(Ending::DidNotTake { still: "2.1.2".into() }));
+    assert_eq!(row(cx, &scene), ("Still on 2.1.2: it did not take".to_string(), true), "it did not take: the row says so and may be pressed again");
+}
+
+#[gpui_kit::test]
+fn a_line_that_took_says_now_on_the_new_version_and_keeps_it_in_the_record_and_the_row_goes_when_it_is_the_newest(cx: &mut TestAppContext) {
+    let scene = open(cx, "took");
+    press(cx, &scene, 0);
+    let (_, terminal) = the_tab(cx, &scene);
+    in_front(cx, &terminal, "claude");
+    // The update changes what the agent says, and then the program ends.
+    says(&scene.3, "2.1.9");
+    in_front(cx, &terminal, "zsh");
+    assert_eq!(settled(cx, &scene), Stage::Over(Ending::Took { now: "2.1.9".into() }));
+    assert_eq!(row(cx, &scene), ("Now on 2.1.9".to_string(), false), "the row says what the agent is on now, and has nothing left to press");
+    let described = scene.2.read_with(cx, |ws, cx| ws.describe_update(cx)).expect("the row stays until it has been seen");
+    assert!(described.contains("Claude Code 2.1.9 -> 2.1.9 [Now on 2.1.9]"), "{described}");
+
+    // What the window keeps is the new version, in memory and in the file (a start does not show an update that was made).
+    let kept = scene.2.read_with(cx, |ws, _| ws.update.record.agents.clone());
+    assert_eq!(kept, [AgentLook { key: "claude".into(), installed: "2.1.9".into(), newest: "2.1.9".into() }]);
+    assert_eq!(Record::load(&scene.3.join("update.json")).agents, kept);
+
+    // The list is opened (the row is seen) and shut: the row is gone, because the agent is on the newest, and the mark goes with it.
+    let (handle, workspace) = (scene.1, scene.2.clone());
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.toggle_update_list(window, cx))).unwrap();
+    assert_eq!(row(cx, &scene).0, "Now on 2.1.9", "the list shows it");
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.toggle_update_list(window, cx))).unwrap();
+    assert!(follows(cx, &scene).is_empty(), "what was seen is let go");
+    assert_eq!(scene.2.read_with(cx, |ws, _| ws.update_mark_count()), 0, "nothing is newer any more");
+}
+
+#[gpui_kit::test]
+fn a_line_that_took_part_of_the_way_leaves_the_row_with_the_version_it_is_on_and_its_button_back_once_it_was_seen(cx: &mut TestAppContext) {
+    let scene = open(cx, "partly");
+    press(cx, &scene, 0);
+    let (_, terminal) = the_tab(cx, &scene);
+    in_front(cx, &terminal, "claude");
+    says(&scene.3, "2.1.5");
+    in_front(cx, &terminal, "zsh");
+    assert_eq!(settled(cx, &scene), Stage::Over(Ending::Took { now: "2.1.5".into() }));
+    let (handle, workspace) = (scene.1, scene.2.clone());
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.toggle_update_list(window, cx))).unwrap();
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.toggle_update_list(window, cx))).unwrap();
+    assert_eq!(row(cx, &scene), ("2.1.5 \u{2192} 2.1.9".to_string(), true), "the newest is still out: the row is as it was, with the new version");
+    assert_eq!(scene.2.read_with(cx, |ws, _| ws.update_mark_count()), 1);
+}
+
+#[gpui_kit::test]
+fn a_line_that_fails_at_once_is_over_by_the_shells_own_word_before_any_program_was_seen_and_the_version_is_still_read(cx: &mut TestAppContext) {
+    let scene = open(cx, "fails");
+    press(cx, &scene, 0);
+    let (_, terminal) = the_tab(cx, &scene);
+    in_front(cx, &terminal, "zsh");
+    assert_eq!(stage_of(cx, &scene), Stage::Typed);
+    terminal.update(cx, |terminal, cx| terminal.command_over(Some(1), cx));
+    cx.run_until_parked();
+    assert_eq!(settled(cx, &scene), Stage::Over(Ending::DidNotTake { still: "2.1.2".into() }));
+}
+
+#[gpui_kit::test]
+fn a_version_that_cannot_be_read_is_told_with_the_reason_and_runs_nothing_else(cx: &mut TestAppContext) {
+    // Each window is let go of before the next one opens: the windows of the tests share one lock, which a window that is still held would never give.
+    {
+        // The agent is not in the places that were given (an update moved it, or it was taken away).
+        let scene = open(cx, "unread-gone");
+        std::fs::remove_file(scene.3.join("bin").join("claude")).unwrap();
+        press(cx, &scene, 0);
+        let (_, terminal) = the_tab(cx, &scene);
+        in_front(cx, &terminal, "claude");
+        in_front(cx, &terminal, "zsh");
+        assert_eq!(settled(cx, &scene), Stage::Over(Ending::Unread { why: "it is not there".into() }));
+        assert_eq!(row(cx, &scene), ("The version could not be read: it is not there".to_string(), true));
+    }
+    {
+        // The agent is there and ends with an error when it is asked.
+        let scene = open(cx, "unread-fails");
+        let program = stage::executable(&scene.3.join("bin").join("claude"), "#!/bin/sh\nexit 3\n");
+        stage::first_run(&program);
+        press(cx, &scene, 0);
+        let (_, terminal) = the_tab(cx, &scene);
+        in_front(cx, &terminal, "claude");
+        in_front(cx, &terminal, "zsh");
+        assert_eq!(settled(cx, &scene), Stage::Over(Ending::Unread { why: agents::FAILED.into() }));
+        assert_eq!(row(cx, &scene), ("The version could not be read: it ended with an error".to_string(), true));
+    }
+    {
+        // A window that was told no place to look in (a test that starts the notice by hand) reads no agent: nothing is started.
+        let scene = open(cx, "unread-places");
+        scene.2.update(cx, |ws, _| ws.update.dirs.clear());
+        press(cx, &scene, 0);
+        let (_, terminal) = the_tab(cx, &scene);
+        in_front(cx, &terminal, "claude");
+        in_front(cx, &terminal, "zsh");
+        assert_eq!(settled(cx, &scene), Stage::Over(Ending::Unread { why: "it is not there".into() }));
+    }
+}
+
+#[gpui_kit::test]
+fn a_closed_tab_ends_the_follow_with_the_tab_was_closed_whether_the_line_ran_or_not(cx: &mut TestAppContext) {
+    for runs in [false, true] {
+        let scene = open(cx, if runs { "closed-runs" } else { "closed-typed" });
+        press(cx, &scene, 0);
+        let (pane, terminal) = the_tab(cx, &scene);
+        if runs {
+            in_front(cx, &terminal, "claude");
+            assert_eq!(stage_of(cx, &scene), Stage::Running);
+        }
+        let workspace = scene.2.clone();
+        scene.1.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.close_pane_of_test(pane, window, cx))).expect("the window is open");
+        cx.run_until_parked();
+        assert!(!scene.2.read_with(cx, |ws, _| ws.has_pane(pane)), "the tab is closed");
+        assert_eq!(stage_of(cx, &scene), Stage::Over(Ending::Closed), "runs: {runs}");
+        assert_eq!(row(cx, &scene), ("The tab was closed".to_string(), true), "the row says so and may be pressed again");
+        // What the closed tab's terminal says after that (something may hold it) is not heard.
+        in_front(cx, &terminal, "zsh");
+        assert_eq!(stage_of(cx, &scene), Stage::Over(Ending::Closed));
+    }
+}
+
+#[gpui_kit::test]
+fn ten_minutes_after_a_program_was_seen_the_row_says_the_update_did_not_end(cx: &mut TestAppContext) {
+    let scene = open(cx, "bound");
+    press(cx, &scene, 0);
+    let (_, terminal) = the_tab(cx, &scene);
+    in_front(cx, &terminal, "claude");
+    pass(cx, follow::BOUND - Duration::from_secs(1));
+    assert_eq!(stage_of(cx, &scene), Stage::Running, "a second short of ten minutes");
+    assert_eq!(row(cx, &scene).0, "Updating\u{2026}");
+    pass(cx, Duration::from_secs(2));
+    assert_eq!(stage_of(cx, &scene), Stage::Over(Ending::NotEnded));
+    assert_eq!(row(cx, &scene), ("Update did not end: look at the tab".to_string(), true), "no spinner that never stops, and the tab is where to look");
+    // A program that comes to its end after that changes nothing: the row has said what it had to say, and nothing is read.
+    in_front(cx, &terminal, "zsh");
+    assert_eq!(stage_of(cx, &scene), Stage::Over(Ending::NotEnded));
+}
+
+#[gpui_kit::test]
+fn the_ten_minutes_of_the_line_begin_when_it_is_seen_running_and_a_return_that_nobody_pressed_leaves_the_row_as_it_was(cx: &mut TestAppContext) {
+    // Each window is let go of before the next one opens: the windows of the tests share one lock, which a window that is still held would never give.
+    {
+        let scene = open(cx, "begin");
+        press(cx, &scene, 0);
+        let (_, terminal) = the_tab(cx, &scene);
+        // Nine minutes with the line waiting for Return, then it runs: it has its own ten minutes.
+        pass(cx, follow::BOUND - Duration::from_secs(60));
+        assert_eq!(stage_of(cx, &scene), Stage::Typed);
+        in_front(cx, &terminal, "claude");
+        pass(cx, follow::BOUND - Duration::from_secs(60));
+        assert_eq!(stage_of(cx, &scene), Stage::Running, "nineteen minutes since the press and nine since the program began");
+        pass(cx, Duration::from_secs(61));
+        assert_eq!(stage_of(cx, &scene), Stage::Over(Ending::NotEnded));
+    }
+    {
+        // A line that was never run: ten minutes of the shell at its prompt, and the follow is let go. The row is as it was.
+        let scene = open(cx, "never");
+        press(cx, &scene, 0);
+        pass(cx, follow::BOUND + Duration::from_secs(1));
+        assert!(follows(cx, &scene).is_empty(), "nothing ran, so there is nothing to say");
+        assert_eq!(row(cx, &scene), ("2.1.2 \u{2192} 2.1.9".to_string(), true));
+    }
+}
+
+#[gpui_kit::test]
+fn a_second_press_follows_the_new_tab_and_the_tab_before_it_is_only_a_tab(cx: &mut TestAppContext) {
+    let scene = open(cx, "twice");
+    press(cx, &scene, 0);
+    let (first_pane, first) = the_tab(cx, &scene);
+    press(cx, &scene, 0);
+    let (second_pane, second) = the_tab(cx, &scene);
+    assert_ne!(first_pane, second_pane);
+    assert_eq!(follows(cx, &scene), [("claude", second_pane, Stage::Typed)], "one update of an agent is followed at a time");
+    // What the first tab does is not heard any more.
+    in_front(cx, &first, "claude");
+    assert_eq!(stage_of(cx, &scene), Stage::Typed);
+    in_front(cx, &second, "claude");
+    assert_eq!(stage_of(cx, &scene), Stage::Running);
+}
+
+#[gpui_kit::test]
+fn the_window_follows_no_tab_it_did_not_open_for_an_update(cx: &mut TestAppContext) {
+    let scene = open(cx, "others");
+    let before = scene.2.read_with(cx, |ws, _| ws.panes.get(&1).map(|pane| pane.terminal.clone())).expect("the tab of the test");
+    in_front(cx, &before, "claude");
+    in_front(cx, &before, "zsh");
+    assert!(follows(cx, &scene).is_empty());
+    // The tab of an update is one among tabs; a program that ends in another pane is no end of its line.
+    press(cx, &scene, 0);
+    let (_, update) = the_tab(cx, &scene);
+    in_front(cx, &update, "claude");
+    in_front(cx, &before, "zsh");
+    assert_eq!(stage_of(cx, &scene), Stage::Running);
+}
+
+#[gpui_kit::test]
+fn the_row_of_an_update_that_ended_is_said_once_in_the_list_and_the_next_opening_has_the_row_as_it_was(cx: &mut TestAppContext) {
+    let scene = open(cx, "once");
+    press(cx, &scene, 0);
+    let (_, terminal) = the_tab(cx, &scene);
+    runs_ended_without_a_change(cx, &scene, &terminal);
+    let (handle, workspace) = (scene.1, scene.2.clone());
+    // The list opens: it says what happened. It is shut, and the next time it opens the row says what it said before.
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.toggle_update_list(window, cx))).unwrap();
+    assert_eq!(row(cx, &scene).0, "Still on 2.1.2: it did not take");
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.toggle_update_list(window, cx))).unwrap();
+    assert_eq!(row(cx, &scene), ("2.1.2 \u{2192} 2.1.9".to_string(), true));
+}
+
+/// The line runs and ends with the agent saying the version it said before.
+fn runs_ended_without_a_change(cx: &mut TestAppContext, scene: &Scene, terminal: &Entity<Terminal>) {
+    in_front(cx, terminal, "claude");
+    in_front(cx, terminal, "zsh");
+    assert_eq!(settled(cx, scene), Stage::Over(Ending::DidNotTake { still: "2.1.2".into() }));
+}
+
+#[gpui_kit::test]
+fn the_agents_page_asks_for_the_same_update_by_the_cards_key_and_an_agent_with_no_line_opens_no_tab(cx: &mut TestAppContext) {
+    let scene = open(cx, "by-key");
+    let (handle, workspace) = (scene.1, scene.2.clone());
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.agent_update_by_key("claude", true, window, cx))).unwrap();
+    cx.run_until_parked();
+    let (pane, terminal) = the_tab(cx, &scene);
+    assert_eq!(terminal.read_with(cx, |terminal, _| terminal.initial_command().map(str::to_string)).as_deref(), Some("claude update"));
+    assert_eq!(follows(cx, &scene), [("claude", pane, Stage::Typed)]);
+    let before = scene.2.read_with(cx, |ws, _| ws.update.follows[0].before.clone());
+    assert_eq!(before.as_deref(), Some("2.1.2"), "the version that the check found is the one that is compared with");
+    // An agent whose card has no line, and a key that no card has: nothing is opened, nothing is followed.
+    let tabs = scene.2.read_with(cx, |ws, _| ws.tabs.len());
+    for key in ["gemini", "grok", "dsh", "nobody"] {
+        handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.agent_update_by_key(key, true, window, cx))).unwrap();
+        assert_eq!(scene.2.read_with(cx, |ws, _| ws.tabs.len()), tabs, "{key}: no tab");
+    }
+    assert_eq!(follows(cx, &scene).len(), 1);
+}
+
+/// The line that the new tab was opened with, as the terminal holds it.
+fn typed_in_the_new_tab(cx: &mut TestAppContext, scene: &Scene) -> String {
+    let (_, terminal) = the_tab(cx, scene);
+    terminal.read_with(cx, |terminal, _| terminal.initial_command().map(str::to_string)).expect("the tab has its line")
+}
+
+#[gpui_kit::test]
+fn with_the_switch_off_return_is_never_pressed_and_with_it_on_it_is_pressed_in_the_tab_that_was_just_opened_and_selected(cx: &mut TestAppContext) {
+    // Each window is let go of before the next one opens: the windows of the tests share one lock, which a window that is still held would never give.
+    {
+        let scene = open_with(cx, "switch-off", false);
+        press(cx, &scene, 0);
+        assert_eq!(typed_in_the_new_tab(cx, &scene), "claude update", "off: the line is typed and Return is the person's");
+    }
+    {
+        let scene = open_with(cx, "switch-on", true);
+        let before = scene.2.read_with(cx, |ws, _| ws.active_pane_of_test());
+        press(cx, &scene, 0);
+        assert_eq!(typed_in_the_new_tab(cx, &scene), "claude update\r", "on: the line and Return");
+        let (pane, _) = the_tab(cx, &scene);
+        assert_ne!(Some(pane), before, "the tab that runs it is a new one, and it is the one that is selected");
+        assert_eq!(follows(cx, &scene), [("claude", pane, Stage::Typed)], "and it is the one that is followed");
+    }
+}
+
+#[gpui_kit::test]
+fn the_switch_presses_return_only_where_the_tab_is_seen_and_for_a_line_of_plain_words(cx: &mut TestAppContext) {
+    let scene = open_with(cx, "guards", true);
+    let (handle, workspace) = (scene.1, scene.2.clone());
+    let typed = |cx: &mut TestAppContext, line: &'static str, seen: bool| -> String {
+        handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.agent_update("claude", line, None, seen, window, cx))).unwrap();
+        cx.run_until_parked();
+        typed_in_the_new_tab(cx, &scene)
+    };
+    // A window that is not in front, as the settings of a Computer's window ask for the local one: typed, never run.
+    assert_eq!(typed(cx, "claude update", false), "claude update");
+    assert_eq!(typed(cx, "claude update", true), "claude update\r");
+    // A line that holds more than a word to a shell is typed and left, whatever the switch says.
+    for hostile in ["claude update; rm -rf ~", "claude update $(whoami)", "claude update\nrm x", "claude update | sh", "claude 'update'", "claude update && x", "claude update `id`", "FOO=1 claude update"] {
+        assert_eq!(typed(cx, hostile, true), hostile, "{hostile:?} is typed and never run for the person");
+    }
+    // A window of a Computer is never one that runs a line for the person, even if it were asked.
+    scene.2.update(cx, |ws, _| ws.machine = Some("far".to_string()));
+    assert_eq!(typed(cx, "claude update", true), "claude update");
+}
+
+#[gpui_kit::test]
+fn the_card_says_what_the_button_does_in_the_words_of_the_switch(cx: &mut TestAppContext) {
+    for (press, said) in [
+        (false, "You have 2.1.2. Update types `claude update` in a new tab and waits for Return."),
+        (true, "You have 2.1.2. Update types `claude update` in a new tab and presses Return."),
+    ] {
+        let scene = open_with(cx, if press { "card-on" } else { "card-off" }, press);
+        let text = scene.2.read_with(cx, |ws, _| super::update_notice::detail_with(&ws.update.rows, ws.config.agent_update_return()));
+        assert_eq!(text, said);
+    }
+}
+
+#[gpui_kit::test]
+fn a_window_of_a_computer_has_no_row_of_an_agent_so_no_update_is_followed_there(cx: &mut TestAppContext) {
+    let scene = open(cx, "computer");
+    assert_eq!(scene.2.read_with(cx, |ws, _| ws.update_rows().len()), 1, "this Mac's window has the row of the newer agent");
+    // The agents that are looked at are the ones of this Mac: the window of a Computer says nothing of them, so there is no row whose Update could be followed
+    // and no computer for a follow to keep (`update_rows` is empty there, and the check is not started: `start_update_check`).
+    scene.2.update(cx, |ws, _| ws.machine = Some("far".to_string()));
+    assert_eq!(scene.2.read_with(cx, |ws, _| ws.update_rows().len()), 0, "a Computer's window has no rows");
+    assert_eq!(scene.2.read_with(cx, |ws, _| ws.update_mark_count()), 0, "and no mark");
+    assert!(follows(cx, &scene).is_empty());
+}
