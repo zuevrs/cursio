@@ -381,50 +381,45 @@ fn rows_went_down(before: &Boxes, after: &Boxes) -> Option<f32> {
     by.iter().all(|by| (by - first).abs() <= 0.5).then_some(first)
 }
 
-/// What a bar that comes over the field does to the rows. Since build125 the bar is the row of chips (the goal, the agents and the queue are chips of it, one
-/// row of 32 points whatever it holds), and `bar` is the name of the chip that the thing is told by. (b447 pinned the old fact: the bar took its height from the box of the list, the list is at its end,
-/// so the rows rose by the bar's height in the frame in which it came, all alike, and in a tall pane the rest room took the height back from under them over
-/// the next moments and the rows sank to where they were. The owner chose way B for it in b488, fix153 t4, and this pin is mended to the new fact.) The last
-/// row takes the bar's height from the room under it in the very frame in which the bar comes, so no row moves in that frame nor in the one after it. In a tall
-/// pane the room has the height to give and no row moves at all. Where the room is less than the bar (a pane that is not tall) the rows rise by the bar's
-/// height in all, in a glide of `Tempo::LEAVE` that begins in the frame after the bar's and is never a step (`bar_stands.rs` takes it frame by frame).
-/// Nothing is lost either way: no row is anywhere else than it was, or the bar's height higher.
-fn a_bar_comes_and_the_rows_follow(frames: &[Boxes; 4], bar: &str, tall: bool) {
+/// What a bar that comes over the field does to the rows. Since build125 the bar is a chip of the row (the goal, the agents and the queue are chips of it), and
+/// `bar` is the name of the chip that the thing is told by. Since fix206 (the owner's way A of 2026-11-05) the row is ONE line that stands on the card's top edge,
+/// half over it, out of the flow (`foot_chips`), so a bar takes no room from the box of the list and no row moves: not in the frame in which the bar comes, not in
+/// the one after it and not once a moment has passed, in a tall pane and in a pane that is not tall. (b447 pinned the old fact: the bar took its height from the
+/// box of the list, the list is at its end, so the rows rose by the bar's height in the frame in which it came, all alike, and in a tall pane the rest room took
+/// the height back from under them over the next moments and the rows sank to where they were. The owner chose way B for it in b488, fix153 t4: the room under
+/// the end gave the height up, and a pane without room lifted the rows in a glide of `Tempo::LEAVE`; this pin is mended to the new fact, which has no lift to take
+/// frame by frame.) `bar_stands.rs` takes the pane that is not tall frame by frame.
+fn a_bar_comes_and_no_row_moves(frames: &[Boxes; 4], bar: &str) {
     let [before, first, second, settled] = frames;
     assert!(first.contains_key(bar), "{bar} is drawn in the first frame: {:?}", first.keys().filter(|name| name.starts_with("chat-") || name.starts_with("plan")).collect::<Vec<_>>());
-    assert!(settled[bar].1 < settled["chat-input"].1, "{bar} stands over the field: {:?} over {:?}", settled[bar], settled["chat-input"]);
-    // What the bar took from the box of the list: its own height and the gap that it keeps.
-    let height = before["chat-transcript"].3 - settled["chat-transcript"].3;
-    assert!(height > 20.0, "the bar took room from the list: {:?} then {:?}", before["chat-transcript"], settled["chat-transcript"]);
-    assert_eq!(moved(before, first), Vec::<String>::new(), "a row moved in the frame in which {bar} came: the room under the last row gives the bar's height up in that frame");
+    // The bar is a chip on the card's top edge, half over it.
+    let (chip, card) = (settled[bar], settled["chat-field"]);
+    assert!((chip.1 + chip.3 / 2.0 - card.1).abs() <= 1.0, "{bar} stands on the card's top edge: {chip:?} on {card:?}");
+    assert_eq!(before["chat-transcript"], settled["chat-transcript"], "the bar took room from the list: {:?} then {:?}", before["chat-transcript"], settled["chat-transcript"]);
+    assert_eq!(moved(before, first), Vec::<String>::new(), "a row moved in the frame in which {bar} came");
     assert_eq!(moved(first, second), Vec::<String>::new(), "a row moved in the frame after the one in which {bar} came");
-    if tall {
-        assert_eq!(moved(before, settled), Vec::<String>::new(), "in a tall pane the rows are where they were once the bar has come and a moment has passed");
-    } else {
-        let lift = lifted(second, settled).expect("the rows rose after the bar had come, all alike");
-        assert!((lift - height).abs() <= 1.5, "the rows rose by {lift} points and the bar took {height} points from the list: the rows rose as far as the list shrank, and no more");
-        assert!(lifted(before, settled).is_some_and(|by| (by - height).abs() <= 1.5), "in a pane that is not tall the rows stay as high as the bar lifted them");
-    }
+    assert_eq!(moved(before, settled), Vec::<String>::new(), "the rows are where they were once the bar has come and a moment has passed");
+    assert_eq!(lifted(before, settled), None, "no row rose for the bar");
 }
 
 #[gpui_kit::test]
-fn a_bar_over_the_field_lifts_the_rows_by_its_own_height_after_the_frame_in_which_it_came_in_a_pane_that_is_not_tall(cx: &mut TestAppContext) {
-    a_bar_comes_and_the_rows_follow(&a_bar_comes(cx, 560.0, vec![the_goal()]), "chat-foot-chip-plan", false);
+fn a_bar_over_the_field_moves_no_row_in_a_pane_that_is_not_tall(cx: &mut TestAppContext) {
+    a_bar_comes_and_no_row_moves(&a_bar_comes(cx, 560.0, vec![the_goal()]), "chat-foot-chip-plan");
 }
 
 #[gpui_kit::test]
 fn a_bar_over_the_field_moves_no_row_in_a_tall_pane(cx: &mut TestAppContext) {
-    a_bar_comes_and_the_rows_follow(&a_bar_comes(cx, 900.0, vec![the_goal()]), "chat-foot-chip-plan", true);
+    a_bar_comes_and_no_row_moves(&a_bar_comes(cx, 900.0, vec![the_goal()]), "chat-foot-chip-plan");
 }
 
 #[gpui_kit::test]
 fn a_roster_over_the_field_moves_no_row_in_a_tall_pane(cx: &mut TestAppContext) {
-    a_bar_comes_and_the_rows_follow(&a_bar_comes(cx, 900.0, vec![a_subagent()]), "chat-foot-chip-agents", true);
+    a_bar_comes_and_no_row_moves(&a_bar_comes(cx, 900.0, vec![a_subagent()]), "chat-foot-chip-agents");
 }
 
 #[gpui_kit::test]
 fn a_waiting_message_over_the_field_moves_no_row_in_a_tall_pane(cx: &mut TestAppContext) {
-    a_bar_comes_and_the_rows_follow(&a_bar_comes(cx, 900.0, vec![a_waiting_message()]), "chat-foot-chip-queue", true);
+    a_bar_comes_and_no_row_moves(&a_bar_comes(cx, 900.0, vec![a_waiting_message()]), "chat-foot-chip-queue");
 }
 
 // ---- a Thread at its end that is left alone (#6405, #6434) ----

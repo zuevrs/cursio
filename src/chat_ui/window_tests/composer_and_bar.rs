@@ -1124,17 +1124,23 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
                     assert!((field_w - COLUMN).abs() <= 2.0, "composer width {field_w} should equal COLUMN at {width}px");
                 }
                 // What stands over `chat-field` is ONE row of chips (build125: the plan and the queued lines are two of them, and their cards are not
-                // drawn while they are shut): the row has the card's left edge and its width, and it stands a gap over the card. (A queued line's end
-                // is read in `edit_and_revert`, where the card of the queue is open.)
+                // drawn while they are shut): the row has the card's left edge and its width, and (fix206, the owner's way A) it is ONE line on the card's
+                // top edge, centred on it, with no air of its own. (A queued line's end is read in `edit_and_revert`, where the card of the queue is open.)
                 let when = format!("at {width}px, {appearance:?}");
                 as_wide_as_the_card(&boxes, "chat-foot-row", &when);
-                for chip in ["chat-foot-chip-plan", "chat-foot-chip-queue"] {
-                    assert!(boxes.contains_key(chip), "{chip} is in the row {when}: {boxes:?}");
+                // The line keeps 12 points at each end and 116 of its width for the working line, so at 360 points the plan stands in the row and what
+                // follows it (the queue, and the chip after it) is behind `+N`: the row of the old place had 24 points more and kept the queue there.
+                assert!(boxes.contains_key("chat-foot-chip-plan"), "the plan is in the row {when}: {boxes:?}");
+                if width >= 520.0 {
+                    assert!(boxes.contains_key("chat-foot-chip-queue"), "the queue is in the row {when}: {boxes:?}");
+                } else {
+                    assert!(boxes.contains_key("chat-foot-chip-more") && !boxes.contains_key("chat-foot-chip-queue"), "what does not fit is behind `+N` {when}: {boxes:?}");
                 }
                 for shut in ["plan-strip", "chat-queued-strip", "chat-foot-card"] {
                     assert!(!boxes.contains_key(shut), "{shut} is not drawn while its card is shut {when}");
                 }
-                assert!((gap(boxes["chat-foot-row"], *field_box) - S2).abs() < 0.5, "the row is a gap over the card {when}: {boxes:?}");
+                let row = boxes["chat-foot-row"];
+                assert!((row.1 + row.3 / 2.0 - field_box.1).abs() < 0.5, "the row is centred on the card's top edge {when}: {boxes:?}");
                 // The empty card is a line of text over a row of controls, as `field.rs` counts them: the controls do not wrap in a narrow
                 // pane, what does not fit is behind the overflow. What is suggested or attached stands above the text, inside the card; it
                 // is whatever room lies between the top and the text.

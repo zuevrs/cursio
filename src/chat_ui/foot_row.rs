@@ -176,7 +176,7 @@ pub(super) struct Row {
 }
 
 impl Row {
-    /// Whether the row has nothing to draw: no chip and no height.
+    /// Whether the row has nothing to draw: no chip. (The row has no height of its own: it stands on the card's top edge, in one line with the working line.)
     pub(super) fn is_empty(&self) -> bool {
         self.chips.is_empty() && self.more.is_none()
     }
@@ -242,9 +242,9 @@ pub(super) fn chips(facts: &Facts) -> Vec<Chip> {
     chips
 }
 
-/// The row for these facts in `room` points, where the working line has `pill` points of the row for itself (none where it stands on the card's edge).
-/// What does not fit is folded from the end of the order, one chip after another, into `+N`, until what is left and `+N` fit: it is never a second row. A
-/// room that holds nothing still has `+N` for what there is, as the row is never taller than it is.
+/// The row for these facts in `room` points, where the working line has `pill` points of the line for itself (it is the first thing of the line, where it is
+/// drawn at all: none where it is not). What does not fit is folded from the end of the order, one chip after another, into `+N`, until what is left and
+/// `+N` fit: it is never a second row. A room that holds nothing still has `+N` for what there is, as the row is never taller than it is.
 pub(super) fn plan(facts: &Facts, room: f32, pill: Option<f32>) -> Row {
     let all = chips(facts);
     if all.is_empty() {
@@ -451,7 +451,7 @@ mod tests {
         assert_eq!(PlanFacts::at(0, 0), None, "a plan with no steps has none");
         let quiet = Facts { plan: PlanFacts::at(5, 5), agents: AgentsFacts { running: 0, asks: true, refused: false, listed: false }, ..Facts::default() };
         assert!(chips(&quiet).is_empty(), "nothing is at work, so the roster has no chip, whatever it says of asking");
-        assert!(plan(&Facts::default(), 700.0, None).is_empty(), "an empty row is no chip and no height");
+        assert!(plan(&Facts::default(), 700.0, None).is_empty(), "an empty row is no chip");
         assert_eq!(plan(&Facts::default(), 700.0, None), Row::default());
     }
 
@@ -549,9 +549,11 @@ mod tests {
 
     #[test]
     fn at_300_410_700_and_1100_points_the_row_is_one_row_that_fits() {
-        // The room is the pane without the 16 points at each of its sides, and no more than the column (780).
+        // The room is the line's (fix206, as `foot_chips` takes it): the card's width, which is the pane without the 16 points at each of its sides and no more
+        // than the column (780), less the 12 points that the line keeps at each end. It was the card's whole width while the row stood over the card, flush
+        // with its sides; the row is on the card's top edge now, where the corner turns, so 24 points less.
         for (pane, show_all) in [(300.0f32, false), (410.0, false), (700.0, true), (1100.0, true)] {
-            let room = (pane - 32.0).min(780.0);
+            let room = pane.min(780.0) - 32.0 - 24.0;
             for pill in [None, Some(PILL_LEAST)] {
                 let row = plan(&all_facts(), room, pill);
                 let used = row.width() + pill.map_or(0.0, |pill| pill + GAP);

@@ -40,7 +40,8 @@ fn undo_off_is_a_chip_of_the_row_over_the_field_and_nothing_stands_under_the_fie
                 let boxes: Boxes = drawn_at(window, cx, width);
                 let (row, chip, field) = (boxes["chat-foot-row"], boxes["chat-foot-chip-undo"], boxes["chat-field"]);
                 assert!(inside(chip, row), "at {width}: the chip is in the row: {chip:?} {row:?}");
-                assert!(row.1 + row.3 <= field.1 + 0.5, "at {width}: the row is over the field: {row:?} {field:?}");
+                // Pinned to the new fact (fix206): the row is ONE line on the field's top edge, half over it (with the working line first), not a row of its own over the field.
+                assert!((row.1 + row.3 / 2.0 - field.1).abs() <= 0.5, "at {width}: the row is centred on the field's top edge: {row:?} {field:?}");
                 assert!((chip.3 - 24.0).abs() <= 0.5, "at {width}: as high as the other chips of the row: {chip:?}");
                 assert!(chip.0 + chip.2 <= width + 0.5, "at {width}: inside the pane: {chip:?}");
                 let said_under: Vec<&String> = boxes.keys().filter(|name| name.starts_with("chat-footer-undo")).collect();
@@ -59,7 +60,7 @@ fn a_thread_whose_undo_works_has_no_such_chip_and_when_the_word_is_taken_away_th
         .update(cx, |_, window, cx| {
             let boxes = drawn_at(window, cx, 700.0);
             assert!(boxes.contains_key("chat-foot-chip-undo") && boxes.contains_key("chat-foot-row"), "{:?}", names_with(&boxes, "chat-foot"));
-            // A checkpoint was made, so undo works: the engine takes the word away, and the row, which has nothing else to say, has no height.
+            // A checkpoint was made, so undo works: the engine takes the word away, and the row, which has nothing else to say, is gone.
             terminal.update(cx, |terminal, cx| {
                 terminal.hears(&[Event::Quiet { key: QuietKey::Undo, quiet: None }], cx);
                 cx.notify();

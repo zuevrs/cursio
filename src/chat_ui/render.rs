@@ -483,44 +483,35 @@ impl Render for ChatView {
                     .line_height(px(field::LINE)),
             );
         let input = named(input, || "chat-input".to_string());
-        // What is going on, and the plan and queued follow-ups, sit on or docked to the top of the composer card; the pills of the changes
-        // stand over it, the strip with the branch and the ring under it, and the prompt that is being answered, with the drawer of to-dos
+        // What is going on, and the chips of the plan, the queued follow-ups and the changes, stand on the top edge of the composer card in one line,
+        // the strip with the branch and the ring under it, and the prompt that is being answered, with the drawer of to-dos
         // under it, sticks to the top of the list.
         let finding = self.find_bar(cx);
         let todos = self.todos_drawer(cx);
         let sticky = self.sticky_card(cx);
         let history_rail = history_rail::draw(self, has_todos, cx);
         let selection = self.selection_menu(window, cx);
-        // What asks the user something is one card over the field, and nothing else stands there while it is open: not the row of chips (the
-        // plan, the agents that run, what waits in the queue, what is offered to the message, the changes, the branch and the server: `foot_chips`).
+        // What asks the user something is one card over the field, and nothing else stands there while it is open: not the line on the card's edge (the
+        // working line, and the chips of the plan, the agents that run, what waits in the queue, what is offered to the message, the changes, the branch
+        // and the server: `foot_chips`).
         let asking = self.ask_dock(window, cx);
         let status = self.edge(covered, wants_middle, line_up, cx);
         let footer = self.footer_bar(cx);
-        // The row of chips stands in for a card of the conversation (the plan's while the agent works, the changes' once it has ended) and watches
+        // The chips of the line stand in for a card of the conversation (the plan's while the agent works, the changes' once it has ended) and watch
         // whether the card is in sight: the first to say which card it is, is the one that is asked.
         self.spans.borrow_mut().unwatch();
         self.watch_end(cx);
         // A conversation whose program ended has no field: a band stands where it was, with the line that says how it ended and the way on (see
-        // `chat_states::ended`). It is as wide and as high as the card was, and what is round the card (the row over it, the line under it) stays, so
+        // `chat_states::ended`). It is as wide and as high as the card was, and what is round the card (the line on its edge, the line under it) stays, so
         // that the list above it does not move.
         let band_height = field::height(field::REST_ROWS, 1, field::LINE);
         let band = self.states.update(cx, |states, cx| states.band(false, band_height, cx));
+        // The working line and the chips of the row are ONE line on the card's top edge, half over it, the working line first (`foot_chips`): it is no part of
+        // the flow, so nothing moves when a chip comes or goes, and it stands in the same place whatever it holds.
         let over = self.foot(asking.is_some(), working, band.is_none(), status, window, cx);
-        // The working line stands at the left end of the row where the row has chips, and on the card's top edge, half over it, where it has none.
-        let edge = over.pill.map(|pill| {
-            div()
-                .absolute()
-                .top(px(-CHIP / 2.0))
-                .left(px(S3))
-                .right(px(S3))
-                .flex()
-                .items_center()
-                .gap(px(S2))
-                .child(pill)
-        });
-        // The list of what can be named stands 8 points over what is highest over the card: the working line where it is above the strips,
-        // and where it is on the card's top edge (half of it over the card) the list clears it, not only the card.
-        let lift = if edge.is_some() { CHIP / 2.0 } else { 0.0 };
+        // The list of what can be named stands 8 points over what is highest over the card, which is the line: half of it is over the card, so the list
+        // clears that half and not only the card.
+        let lift = if over.line.is_some() { CHIP / 2.0 } else { 0.0 };
         // Where the field stands: in the middle of the pane, or at the foot, where a list of offers that would reach over the head puts it.
         let middle = self.field_stands(wants_middle, lift) == newroom::Stand::Middle;
         let offers = self.offers_list(lift, cx);
@@ -614,9 +605,10 @@ impl Render for ChatView {
                 .flex()
                 .flex_col()
                 .children(asking)
-                // What stands on the card: the row of chips and the working line in it, which hold what the strips held, and the list of offers, which is as
-                // wide as the card and ends 8 points over the top of what is highest over it. The glide of the field (`newroom::slide`) takes the place of
-                // the field from this box.
+                // What stands on the card: the line of the working line and the chips, which hold what the strips held, on its top edge and out of the flow, and the
+                // list of offers, which is as wide as the card and ends 8 points over the top of what is highest over it. The glide of the field
+                // (`newroom::slide`) takes the place of the field from this box. The card that a chip has open is before the field in the tree, so that its stops of
+                // the Tab key stay before the field's, as the row's were; the line is after it, so that its lower half lies over the card.
                 .child(
                     self.card_known(
                         div()
@@ -626,8 +618,7 @@ impl Render for ChatView {
                             .flex()
                             .flex_col()
                             .children(offers)
-                            .children(over.row)
-                            .child(div().w_full().min_w_0().relative().flex().flex_col().child(field).children(edge))
+                            .child(div().w_full().min_w_0().relative().flex().flex_col().children(over.card).child(field).children(over.line))
                             .when(middle, |this| this.child(self.anchor_mark())),
                     ),
                 )

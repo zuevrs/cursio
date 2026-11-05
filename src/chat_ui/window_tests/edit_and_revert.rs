@@ -834,6 +834,8 @@ pub(super) fn at_work_with_everything_over_the_card() -> Vec<Event> {
 fn the_plan_the_agents_and_the_queue_are_chips_of_one_row_at_the_cards_edge_and_each_card_opens_over_it_as_wide_as_the_field_and_one_at_a_time(cx: &mut TestAppContext) {
     // Pinned to the new fact (build125, `foot_stack_calm`): what stood over the card as strips and pills one above the other, flush with it and with each other
     // (the roster, the working line, the plan, the queued lines ending in a line on the card), is ONE row of chips; what each strip held is the card of its chip.
+    // And to the newer fact (fix206, the owner's way A of 2026-11-05): the row is no row over the card but ONE line on its top edge, half over it, with the working
+    // line first, and it has no height and no air of its own.
     let (_guard, handle, _terminal, view) = chat_window(cx, true, at_work_with_everything_over_the_card());
     let cards = [("chat-foot-chip-plan", "plan-strip"), ("chat-foot-chip-agents", "chat-subagents-card"), ("chat-foot-chip-queue", "chat-queued-strip")];
     for appearance in [Appearance::Dark, Appearance::Light] {
@@ -847,10 +849,10 @@ fn the_plan_the_agents_and_the_queue_are_chips_of_one_row_at_the_cards_edge_and_
                 });
                 let boxes = drawn_at(window, cx, width);
                 let card = boxes["chat-field"];
-                // One row, as wide as the card, a gap over it: the working line at its left end and the chips after it in the order of the row.
+                // One line, as wide as the card, centred on its top edge: the working line at its left end and the chips after it in the order of the row.
                 as_wide_as_the_card(&boxes, "chat-foot-row", &when);
                 let (row, edge) = (boxes["chat-foot-row"], boxes["chat-edge"]);
-                assert!((gap(row, card) - S2).abs() < 0.5, "the row is {} over the card {when}", gap(row, card));
+                assert!((row.1 + row.3 / 2.0 - card.1).abs() < 0.5, "the line is {} from the card's top edge {when}", row.1 + row.3 / 2.0 - card.1);
                 let chips: Vec<(f32, f32, f32, f32)> = cards.iter().map(|(chip, _)| boxes[*chip]).collect();
                 let mut after = edge.0 + edge.2;
                 for (at, (chip, _)) in chips.iter().zip(cards) {
@@ -938,7 +940,8 @@ fn the_plan_is_over_the_field_only_while_its_card_is_out_of_sight_and_is_gone_wh
         let looked = |window: &mut Window, cx: &mut App| drawn_at(window, cx, 860.0);
         let boxes = looked(window, cx);
         let chip = *boxes.get("chat-foot-chip-plan").unwrap_or_else(|| panic!("the plan is a chip with the card of the plan out of sight: {:?}", names_with(&boxes, "chat-foot")));
-        assert!(chip.1 + chip.3 <= boxes["chat-field"].1 + 1.0, "the plan is over the field");
+        // Pinned to the new fact (fix206): the chip stands on the card's top edge, half over it, and no longer wholly over it.
+        assert!((chip.1 + chip.3 / 2.0 - boxes["chat-field"].1).abs() <= 1.0, "the plan is on the field's top edge: {chip:?} on {:?}", boxes["chat-field"]);
         // Back at the card, the chip is gone.
         view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_item(at, cx)));
         let boxes = looked(window, cx);
