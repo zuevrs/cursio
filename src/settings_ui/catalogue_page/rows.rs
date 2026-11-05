@@ -167,6 +167,8 @@ impl SettingsView {
         // A newer version of the agent is out (the check found it): one quiet line after the name and how it stands, which goes to a second
         // line where there is no room for it beside them, and never takes the room of the name.
         let newer = self.agent_newer(entry, stand).cloned();
+        // What the window says of this agent's update when it follows one (b918): the words of the notice's list, in place of the versions.
+        let said = self.agent_said(entry).cloned();
         // The line is ONE size (b42, way A): a name at 13.5 and the words after it at 12 and 11.5 on `items_baseline()` stood half a point off
         // each other, because a text has no baseline for a flex row to align. The weight and the quiet inks tell the pieces apart, and the
         // boxes of one height are centred on one line.
@@ -176,7 +178,7 @@ impl SettingsView {
             .text_size(px(13.5))
             .gap(px(controls::SM))
             .min_w_0()
-            .when(newer.is_some(), |line| line.flex_wrap().gap_y(px(2.0)))
+            .when(newer.is_some() || said.is_some(), |line| line.flex_wrap().gap_y(px(2.0)))
             .child(named(
                 div()
                     .min_w_0()
@@ -197,8 +199,8 @@ impl SettingsView {
             }))
             .when(default, |line| line.child(div().flex_none().text_color(theme.text_dim).child("default")))
             .when(entry.own, |line| line.child(div().flex_none().text_color(theme.text_faint).child("yours")))
-            .when_some(newer.as_ref(), |line, newer| {
-                line.child(named(div().min_w_0().text_color(theme.text_dim).child(SharedString::from(newer.drawn())), {
+            .when_some(said.as_ref().map(|said| said.words.clone()).or_else(|| newer.as_ref().map(|newer| newer.drawn())), |line, words| {
+                line.child(named(div().min_w_0().text_color(theme.text_dim).child(SharedString::from(words)), {
                     let id = id.clone();
                     move || format!("catalogue-newer-{id}")
                 }))
@@ -220,7 +222,7 @@ impl SettingsView {
         // agent whose card has no line that was verified: that one is told and has no button.
         let update = newer
             .as_ref()
-            .filter(|_| step.is_none() && working.is_none())
+            .filter(|_| step.is_none() && working.is_none() && said.as_ref().is_none_or(|said| said.button))
             .and_then(|newer| newer.line.map(|_| newer.vendor.spec().key))
             .map(|key| self.update_button(&id, key, cx));
         let head = self
@@ -501,8 +503,14 @@ impl SettingsView {
             let step = self.row_step(entry, &line, stand, working.is_some()).map_or("no button", Step::label);
             let open = if self.catalogue.open.as_deref() == Some(entry.id.as_str()) { ", open" } else { "" };
             out.push_str(&format!("  stand {}: {} [{step}]{open}\n", entry.id, word_of(stand, working)));
-            // A newer version, when one is out: what the line says and the button it has (none: no step is left and the card has a line).
-            if let Some(newer) = self.agent_newer(entry, stand) {
+            // What the window says of the agent's update, when it follows one (b918): the words that stand in place of the versions and the button the
+            // row has (none: the list has none for that stage, a step is left, or the card has no line). Else a newer version, when one is out: what the
+            // line says and the button it has (none: no step is left and the card has a line).
+            let newer = self.agent_newer(entry, stand);
+            if let Some(said) = self.agent_said(entry) {
+                let button = if said.button && step == "no button" && working.is_none() && newer.is_some_and(|newer| newer.line.is_some()) { "Update" } else { "no button" };
+                out.push_str(&format!("  said {}: {} [{button}]\n", entry.id, said.words));
+            } else if let Some(newer) = newer {
                 let button = if step == "no button" && working.is_none() && newer.line.is_some() { "Update" } else { "no button" };
                 out.push_str(&format!("  newer {}: {} [{button}]\n", entry.id, newer.sentence()));
             }

@@ -1012,6 +1012,13 @@ impl Shell {
                     settings.update(cx, |settings, cx| settings.update_standing(standing, cx));
                 }
             }
+            // An update of an agent that the window follows began or went to another stage: the Agents page, when it is open, says it on the row.
+            WorkspaceEvent::AgentUpdates(said) => {
+                if let Some(settings) = &self.settings {
+                    let said = said.clone();
+                    settings.update(cx, |settings, cx| settings.agent_updates(said, cx));
+                }
+            }
         }
     }
 
@@ -1226,9 +1233,9 @@ impl Shell {
         }
         self.close_welcome(window, cx);
         let local = self.local();
-        let (theme, choice, standing) = {
+        let (theme, choice, standing, updates) = {
             let workspace = local.read(cx);
-            (workspace.theme, workspace.theme_choice(), workspace.update_standing())
+            (workspace.theme, workspace.theme_choice(), workspace.update_standing(), workspace.agent_update_said())
         };
         let config = self.config.clone();
         let trouble = self.problems();
@@ -1251,6 +1258,10 @@ impl Shell {
             // A download that waits or goes is only the window's to say; what the folder says, the page reads itself.
             if matches!(standing, crate::update_check::download::Standing::Waiting | crate::update_check::download::Standing::Going) {
                 view.update_standing(standing, cx);
+            }
+            // What an update of an agent came to, when the window follows one: the row says it as soon as the page is opened (b918).
+            if !updates.is_empty() {
+                view.agent_updates(updates, cx);
             }
             view
         });

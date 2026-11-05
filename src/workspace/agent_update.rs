@@ -13,6 +13,10 @@
 //! closed tells the window itself (`drop_pane`). Only this Mac's window has rows of agents (`update_rows` is empty in a window of a Computer,
 //! whose agents are not looked at), so a follow has no computer to keep: the pane is a pane of this window.
 //!
+//! The Agents page of Settings says the same words on its row (b918): the window tells it what every follow says (`WorkspaceEvent::AgentUpdates`,
+//! `agent_update_said`) and a page that is opened asks again. A line that nobody runs in ten minutes is no longer let go in silence: its row says once
+//! `The update line was not run` (`Ending::NotRun`, b916).
+//!
 //! One thing is not heard (b917): a shell that says nothing of its commands (no `OSC 133`) and ran the line in less than the server's look at the
 //! front says nothing at all. While the line is only typed, the tab's own silence is looked at once a second (`agent_update_watch`, a cheap
 //! reading), and when the tab has printed and been quiet for `follow::QUIET` its screen is read once for the shell's prompt under the line.
@@ -68,6 +72,7 @@ impl Workspace {
         let wait = self.agent_update_wait(pane, cx);
         let watch = self.agent_update_watch(pane, cx);
         self.update.follows.push(Follow { key, pane, line, before, stage: Stage::Typed, seen: false, wait: Some(wait), read: None, watch: Some(watch), looked: false });
+        self.agent_update_told(cx);
     }
 
     /// The Agents page of Settings asks for the same Update as the notice's, by the card's key: the line is the card's (an agent whose card has none
@@ -125,23 +130,19 @@ impl Workspace {
         false
     }
 
-    /// Ten minutes went by in a stage. A line that was never run (nobody pressed Return) leaves the row as it was; a line that runs says that
-    /// it did not end, and a tab that is gone says so. A version that is being read has its own bound (`agents::VERSION_WITHIN`).
+    /// Ten minutes went by in a stage. A line that was never run (nobody pressed Return) says so once (`NotRun`, b916: it used to be let go in silence,
+    /// and the row was as it was, as though nothing was tried), and the next closing of the list that showed it lets it go; a line that runs says that it
+    /// did not end, and a tab that is gone says so. A version that is being read has its own bound (`agents::VERSION_WITHIN`).
     fn agent_update_bound(&mut self, pane: PaneId, cx: &mut Context<Self>) {
         let Some(at) = self.update.follows.iter().position(|follow| follow.pane == pane) else { return };
         let gone = !self.panes.contains_key(&pane);
-        let next = match (&self.update.follows[at].stage, gone) {
+        let ending = match (&self.update.follows[at].stage, gone) {
             (Stage::Over(_) | Stage::Reading, _) => return,
-            (_, true) => Some(Stage::Over(Ending::Closed)),
-            (Stage::Typed, false) => None,
-            (Stage::Running, false) => Some(Stage::Over(Ending::NotEnded)),
+            (_, true) => Ending::Closed,
+            (Stage::Typed, false) => Ending::NotRun,
+            (Stage::Running, false) => Ending::NotEnded,
         };
-        match next {
-            Some(stage) => self.agent_update_to(at, stage, cx),
-            None => {
-                self.update.follows.remove(at);
-            }
-        }
+        self.agent_update_to(at, Stage::Over(ending), cx);
         cx.notify();
     }
 
@@ -189,6 +190,7 @@ impl Workspace {
         follow.read = read;
         // The watch of the quiet is for a line that is only typed: any other stage has its own sights.
         follow.watch = None;
+        self.agent_update_told(cx);
     }
 
     /// The agent's version is read again where the first check read it, off the window's thread; what it came to is told to the follow.
@@ -269,5 +271,18 @@ impl Workspace {
     /// Whether the row of the agent with this key has its `Update` button: not while the line runs.
     pub(super) fn agent_update_button(&self, key: &str) -> bool {
         self.update.follows.iter().find(|follow| follow.key == key).is_none_or(|follow| follow.stage.has_button())
+    }
+
+    /// What the Agents page of Settings is told of the updates that are followed (b918): for each agent whose follow has something to say, the words of
+    /// its row and whether it has its `Update`, from the same `Stage::sentence` and `Stage::has_button` as the list's rows (`agent_update_sentence`,
+    /// `agent_update_button`), so that the page and the list say the same.
+    pub fn agent_update_said(&self) -> Vec<follow::Said> {
+        self.update.follows.iter().filter_map(|follow| follow::Said::of(follow.key, &follow.stage)).collect()
+    }
+
+    /// The shell is told what the follows say now, for the Agents page: when an update begins and whenever one goes to another stage. A tab that is
+    /// closed and the list's closing change what a row says too and tell nothing until the next change: the page asks again when it is opened.
+    fn agent_update_told(&self, cx: &mut Context<Self>) {
+        cx.emit(WorkspaceEvent::AgentUpdates(self.agent_update_said()));
     }
 }

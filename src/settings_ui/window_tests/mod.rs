@@ -350,3 +350,5 @@ mod agent_update_return_row;
 mod file_icons_row;
 // An Automation that runs once, in the form and in the list (build145, t3).
 mod schedule_once;
+// What the Agents page says of an update that the window follows, in the words of the notice's list (b918, b916).
+mod agents_update_said;

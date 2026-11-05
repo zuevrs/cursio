@@ -70,7 +70,7 @@ pub(super) fn press(cx: &mut TestAppContext, scene: &Scene, at: usize) {
 }
 
 /// What the window follows: the card's key, the pane and the stage of each.
-fn follows(cx: &mut TestAppContext, scene: &Scene) -> Vec<(&'static str, crate::layout::PaneId, Stage)> {
+pub(super) fn follows(cx: &mut TestAppContext, scene: &Scene) -> Vec<(&'static str, crate::layout::PaneId, Stage)> {
     scene.2.read_with(cx, |ws, _| ws.update.follows.iter().map(|follow| (follow.key, follow.pane, follow.stage.clone())).collect())
 }
 
@@ -98,14 +98,14 @@ pub(super) fn in_front(cx: &mut TestAppContext, terminal: &Entity<Terminal>, pro
 }
 
 /// The words of the row of Claude Code in the list: its second line, and whether its button is there.
-fn row(cx: &mut TestAppContext, scene: &Scene) -> (String, bool) {
+pub(super) fn row(cx: &mut TestAppContext, scene: &Scene) -> (String, bool) {
     scene.2.read_with(cx, |ws, _| {
         let row = ws.update.rows.iter().find(|row| row.name == "Claude Code").expect("the row of Claude Code");
         (ws.update_versions_line(row), ws.agent_update_button("claude"))
     })
 }
 
-fn pass(cx: &mut TestAppContext, time: Duration) {
+pub(super) fn pass(cx: &mut TestAppContext, time: Duration) {
     cx.executor().advance_clock(time);
     cx.run_until_parked();
 }
@@ -286,7 +286,7 @@ fn ten_minutes_after_a_program_was_seen_the_row_says_the_update_did_not_end(cx: 
 }
 
 #[gpui_kit::test]
-fn the_ten_minutes_of_the_line_begin_when_it_is_seen_running_and_a_return_that_nobody_pressed_leaves_the_row_as_it_was(cx: &mut TestAppContext) {
+fn the_ten_minutes_of_the_line_begin_when_it_is_seen_running_and_a_return_that_nobody_pressed_says_that_the_line_was_not_run(cx: &mut TestAppContext) {
     // Each window is let go of before the next one opens: the windows of the tests share one lock, which a window that is still held would never give.
     {
         let scene = open(cx, "begin");
@@ -302,12 +302,13 @@ fn the_ten_minutes_of_the_line_begin_when_it_is_seen_running_and_a_return_that_n
         assert_eq!(stage_of(cx, &scene), Stage::Over(Ending::NotEnded));
     }
     {
-        // A line that was never run: ten minutes of the shell at its prompt, and the follow is let go. The row is as it was.
+        // A line that was never run: ten minutes of the shell at its prompt. Mended on purpose with b916: the follow used to be let go in silence and the
+        // row was as it was; it now says once that the line was not run (`agent_update_not_run_window_tests` has the list, the page and the once).
         let scene = open(cx, "never");
         press(cx, &scene, 0);
         pass(cx, follow::BOUND + Duration::from_secs(1));
-        assert!(follows(cx, &scene).is_empty(), "nothing ran, so there is nothing to say");
-        assert_eq!(row(cx, &scene), ("2.1.2 \u{2192} 2.1.9".to_string(), true));
+        assert_eq!(stage_of(cx, &scene), Stage::Over(Ending::NotRun), "nobody ran it, and the row says so");
+        assert_eq!(row(cx, &scene), ("The update line was not run".to_string(), true));
     }
 }
 

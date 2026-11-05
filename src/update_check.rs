@@ -389,3 +389,5 @@ mod follow_tests;
 mod read_again_tests;
 #[cfg(test)]
 mod follow_quiet_tests;
+#[cfg(test)]
+mod follow_not_run_tests;

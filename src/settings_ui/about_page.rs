@@ -94,6 +94,9 @@ pub(super) struct About {
     /// What the window last told the page of the download (`SettingsView::update_standing`): a download that waits or goes is the window's own to say.
     /// It stands in place of `standing` while it is there, and the page keeps it when it is read again.
     pub(super) told: Option<Standing>,
+    /// What the window last told the page of the updates of agents that it follows (`SettingsView::agent_updates`): a row that has one says its words
+    /// in place of the versions (b918). The page keeps it when it is read again.
+    pub(super) said: Vec<update_check::follow::Said>,
 }
 
 impl About {
@@ -111,6 +114,7 @@ impl About {
             checking: false,
             standing: Standing::Nothing,
             told: None,
+            said: Vec::new(),
         };
         let Some(repo) = repo else { return none(installed) };
         let record = Record::load(&Record::path());
@@ -120,13 +124,13 @@ impl About {
             .map(|found| AgentNewer { vendor: found.vendor, installed: found.installed, newest: found.newest, line: found.vendor.spec().update_line })
             .collect();
         let standing = Record::path().parent().map_or(Standing::Nothing, |root| download::standing(&record, &installed, root));
-        About { installed, newer, agents, path_copied: false, checked: None, checking: false, standing, told: None }
+        About { installed, newer, agents, path_copied: false, checked: None, checking: false, standing, told: None, said: Vec::new() }
     }
 
     /// `read` again, as a page that is opened again reads it: what the file says now, and what the page itself was told (the sentence of a
-    /// press of `Check now`, and a press that is still out) kept.
+    /// press of `Check now`, and a press that is still out, and what the window said of the updates it follows) kept.
     pub(super) fn read_again(&self, config: &Config) -> About {
-        About { checked: self.checked.clone(), checking: self.checking, told: self.told.clone(), ..About::read(config) }
+        About { checked: self.checked.clone(), checking: self.checking, told: self.told.clone(), said: self.said.clone(), ..About::read(config) }
     }
 
     /// What is said of the download: the window's own word when it told one, else what the record and the folder say.
@@ -268,6 +272,23 @@ impl SettingsView {
     pub fn update_standing(&mut self, standing: Standing, cx: &mut Context<Self>) {
         self.about.told = Some(standing);
         cx.notify();
+    }
+
+    /// The window tells what the updates of agents that it follows say now (b918): a row that has one says its words in place of the versions, the
+    /// words of the notice's list, and has its `Update` only where the list has one.
+    pub fn agent_updates(&mut self, said: Vec<update_check::follow::Said>, cx: &mut Context<Self>) {
+        self.about.said = said;
+        cx.notify();
+    }
+
+    /// What the window says of the update of the agent that this row is, when it follows one. It does not wait for the check to name a newer version:
+    /// an update that took leaves the agent on the newest, and its row still says what it did.
+    pub(super) fn agent_said(&self, entry: &Entry) -> Option<&update_check::follow::Said> {
+        if entry.own {
+            return None;
+        }
+        let key = crate::vendors::VendorId::from(super::agents_page::follows(entry)?).spec().key;
+        self.about.said.iter().find(|said| said.key == key)
     }
 
     /// What the row of a newer version says under its title: the versions, and under them what the download stands at, when it stands at anything.
