@@ -457,3 +457,7 @@ fn the_pointer_that_waits_goes_to_a_field_that_is_made_again_once_and_is_gone_wh
 /// A cut of the pointer that an agent names its session after is no title (`fix181_agents_by_hand`, t3).
 #[path = "terminal_across_tests/pointer_title_tests.rs"]
 mod pointer_title_tests;
+
+/// A hop has one card and one pointer row, whatever the new agent says once it is up (`fix202_carry_shown_twice`, t2).
+#[path = "terminal_across_tests/carry_once_tests.rs"]
+mod carry_once_tests;
