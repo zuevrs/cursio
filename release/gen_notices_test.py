@@ -65,6 +65,10 @@ class Notices(unittest.TestCase):
             deps += f'{name} = {{ path = "crates/{name}" }}\n'
         (root / "src").mkdir()
         (root / "src" / "lib.rs").write_text("")
+        # The icons of the interface, as the real folder has them, so that the whole file can be read for their notice (b898).
+        (root / "assets" / "icons").mkdir(parents=True)
+        for name in ("LICENSE", "SOURCES.tsv"):
+            (root / "assets" / "icons" / name).write_text((gen.ROOT / "assets" / "icons" / name).read_text())
         (root / "Cargo.toml").write_text(f'[package]\nname = "cursio"\nversion = "0.0.0"\nedition = "2021"\n\n[dependencies]\n{deps}')
         subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=root, check=True, capture_output=True)
         out = root / "licences.txt"
@@ -198,6 +202,43 @@ class Notices(unittest.TestCase):
             self.assertIn("--- assets/fonts/LICENSE\nTHE MIT TEXT", text)
             self.assertLess(text.index("THE NOTICE OF THE FONT"), text.index("THE MIT TEXT"))
             self.assertEqual(lines[0], gen.RULE)
+
+    def test_the_icons_of_the_interface_have_their_licence_and_their_sources_in_the_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertEqual(gen.icons(root), [], "no folder, no section")
+            (root / "assets" / "icons").mkdir(parents=True)
+            self.assertEqual(gen.icons(root), [], "a folder with nothing in it, no section")
+            (root / "assets" / "icons" / "LICENSE").write_text("THE MIT TEXT OF THE SET\n")
+            (root / "assets" / "icons" / "SOURCES.tsv").write_text("file\torigin\thugeicons\nalert.svg\tfree\talert-02.svg\nblank.svg\thand\t-\n")
+            lines = gen.icons(root)
+            text = "\n".join(lines)
+            self.assertEqual(lines[0], gen.RULE)
+            self.assertIn("--- assets/icons/LICENSE\nTHE MIT TEXT OF THE SET\n", text)
+            self.assertIn("--- assets/icons/SOURCES.tsv\nfile\torigin\thugeicons\nalert.svg\tfree\talert-02.svg\nblank.svg\thand\t-\n", text)
+            # The licence first, then who it is for, and the words that say what each origin of the table means between them.
+            self.assertLess(text.index("THE MIT TEXT OF THE SET"), text.index("`hand`"))
+            self.assertLess(text.index("`hand`"), text.index("alert.svg\tfree"))
+            (root / "assets" / "icons" / "SOURCES.tsv").unlink()
+            self.assertNotIn("SOURCES.tsv", "\n".join(gen.icons(root)), "the licence alone is still a section, with no word about a table that is not there")
+            self.assertIn("THE MIT TEXT OF THE SET", "\n".join(gen.icons(root)))
+
+    def test_the_real_icons_licence_and_sources_are_in_the_file_whole_and_name_hugeicons(self):
+        text = "\n".join(gen.icons(gen.ROOT))
+        folder = gen.ROOT / "assets" / "icons"
+        self.assertIn("Hugeicons", text.splitlines()[1], "the heading says whose set it is")
+        self.assertIn((folder / "LICENSE").read_text().strip(), text)
+        self.assertIn("Copyright (c) Hugeicons", text)
+        self.assertIn("Permission is hereby granted, free of charge", text)
+        self.assertIn((folder / "SOURCES.tsv").read_text().strip(), text)
+
+    def test_the_file_that_a_person_downloads_carries_the_notice_of_the_icons(self):
+        # b898: r186 put the Hugeicons set in the app, and the file that the release ships had the logos and the font and not the icons.
+        self.assertIn("--- assets/icons/LICENSE\nMIT License\n\nCopyright (c) Hugeicons\n", self.text)
+        self.assertIn("alert.svg\tfree\talert-02.svg", self.text)
+        self.assertIn("and the icons, the logos and the font at the end", self.text)
+        # Before the summaries that close the file, as the notices of the logos and of the font are.
+        self.assertLess(self.text.index("--- assets/icons/LICENSE"), self.text.index("whose package has no licence file"))
 
     def test_the_texts_of_the_icon_set_licences_are_read_from_notices_md_whole(self):
         page = "\n".join([

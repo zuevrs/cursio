@@ -4,7 +4,8 @@
 #   release/check_dmg.sh Cursio-0.1.0-alpha.1-arm64.dmg [target/Cursio.app]
 #
 # It checks that the image is whole (`hdiutil verify`), mounts it read-only at a folder of its own (nothing under /Volumes), lists
-# what is in it, checks the link to /Applications and the executable bit, checks that the app asks for macOS 15.0 as the oldest
+# what is in it, checks the link to /Applications and the executable bit, checks that the licences of other people's software are in
+# the app and carry the one of the icons (THIRD-PARTY-LICENSES.txt, b898), checks that the app asks for macOS 15.0 as the oldest
 # system (release/check_minimum.sh), checks the app's signature (`codesign --verify --deep --strict`), compares the app with the
 # one that was built when that is given (`diff -r`: no output is the same), lets the image go and then looks that it is no longer
 # attached. Exit 0 when every one holds, 1 at the first that does not. Needs only what macOS has.
@@ -63,6 +64,11 @@ ok "one app, and the link to /Applications"
 exe_name=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
 [ -x "$app/Contents/MacOS/$exe_name" ] || die "$exe_name inside the app is not executable"
 ok "the program inside is executable ($(lipo -archs "$app/Contents/MacOS/$exe_name"), version $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist"))"
+
+notices="$app/Contents/Resources/THIRD-PARTY-LICENSES.txt"
+[ -s "$notices" ] || die "THIRD-PARTY-LICENSES.txt is not in the app (Contents/Resources), or it is empty"
+grep -qF 'Copyright (c) Hugeicons' "$notices" || die "THIRD-PARTY-LICENSES.txt in the app does not carry the licence of the icons (Hugeicons): it was made by a release/gen_notices.py that has no icons() in it"
+ok "THIRD-PARTY-LICENSES.txt is in the app and carries the licence of the icons"
 
 sh "$(dirname "$0")/check_minimum.sh" "$app/Contents/Info.plist" || die "the app says another oldest macOS than 15.0"
 ok "the oldest macOS the app asks for is 15.0"
