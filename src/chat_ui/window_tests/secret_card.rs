@@ -82,6 +82,11 @@ fn a_secret_that_is_typed_is_in_the_field_and_in_the_one_message_to_the_agent_an
             let _ = drawn_at(window, cx, 700.0);
             assert!(view.read(cx).ask.field.read(cx).focus.is_focused(window), "a line and nothing else takes the keyboard into itself");
             window.input(SECRET, cx);
+        })
+        .unwrap();
+    // A line has what is typed in it when the update that typed it is over, as the tests of the plain field read it too.
+    handle
+        .update(cx, |_, window, cx| {
             let boxes = drawn_at(window, cx, 700.0);
             assert_eq!(view.read(cx).ask.field.read(cx).text(), SECRET, "the field has it: it is what is sent");
 
@@ -103,7 +108,10 @@ fn a_secret_that_is_typed_is_in_the_field_and_in_the_one_message_to_the_agent_an
             let holding: Vec<&chat::Input> = told.iter().filter(|input| !holds_none_of_it(&format!("{input:?}"))).collect();
             assert!(matches!(holding.as_slice(), [chat::Input::Reply { ask: 31, text }] if text == SECRET), "one answer holds it and nothing else said does: {told:?}");
             forget_told();
-
+        })
+        .unwrap();
+    handle
+        .update(cx, |_, window, cx| {
             // The program takes it and says that it was answered in private: no row has the value, and the field is wiped and plain again.
             terminal.update(cx, |terminal, cx| {
                 terminal.hears(&[answered(31, KEPT_PRIVATE), Event::Started, at_work()], cx);
