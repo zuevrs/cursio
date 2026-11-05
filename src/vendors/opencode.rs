@@ -135,6 +135,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     refuses_programs: false,
     client_terminal: false,
     outer_session_env: &[],
+    // No frame, on purpose: OpenCode 1.19.0's box (a bar at the left, the mode row inside the bars, an edge of `▀` and no rule, the whole box in the middle
+    // of the start screen) fits no kind of `draft_frame::Edge`, and a wrong word in a Thread's field is worse than none (`real_screens_tests::OPENCODE_WHY`,
+    // looked at on the captures of 2026-11-05).
     draft_frame: None,
     // Named by OpenCode's own `--help` (`-v, --version`; `.par/ref/agent_help/opencode.help.txt`).
     version_args: Some(&["--version"]),

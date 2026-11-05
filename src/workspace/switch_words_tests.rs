@@ -212,13 +212,26 @@ fn a_screen_that_is_not_at_its_box_fills_nothing(cx: &mut TestAppContext) {
     }
 }
 
+/// Mended in `fix203` t8c and t8d to the new fact: omp has a frame since t8c (the next test), so the agents with none that are tried here are Pi and
+/// OpenCode (which was looked at on its real screens and refused with a reason, `real_screens_tests::OPENCODE_WHY`, as Cursor Agent was, `CURSOR_WHY`: the
+/// reader of the real screens, `draft_frame_real_tests`, says `None` for each of them on every capture). A scene takes about 20 seconds, so two stay.
 #[gpui_kit::test]
 fn an_agent_whose_card_has_no_frame_is_never_read_though_its_screen_looks_like_a_box(cx: &mut TestAppContext) {
-    for (n, product) in [Product::Omp, Product::Pi].into_iter().enumerate() {
+    for (n, product) in [Product::Pi, Product::OpenCode].into_iter().enumerate() {
         assert!(product.spec().draft_frame.is_none(), "{product:?} has no frame");
         let field = field_after_press(cx, &format!("no-frame-{n}"), 570 + n as PaneId, product, CLAUDE_WORDS);
         assert_eq!(field, (String::new(), Vec::new()), "{product:?}: nothing is filled");
     }
+}
+
+#[gpui_kit::test]
+fn an_agent_that_completes_the_words_is_not_read_where_its_cursor_is_not_in_the_box(cx: &mut TestAppContext) {
+    // omp has a frame since `fix203` t8c, and it is a `ghost` one: the text of its screen cannot tell the words that a person typed from the rest of a word
+    // that omp completes, so the words are taken only where the cursor stands in the box. The screen of this scene leaves the cursor under the foot.
+    let product = Product::Omp;
+    assert!(product.spec().draft_frame.is_some_and(|frame| frame.ghost), "omp has a frame that is read with the cursor");
+    let field = field_after_press(cx, "ghost-0", 575, product, CLAUDE_WORDS);
+    assert_eq!(field, (String::new(), Vec::new()), "{product:?}: nothing is filled");
 }
 
 #[gpui_kit::test]
