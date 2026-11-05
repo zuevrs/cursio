@@ -481,7 +481,7 @@ mod tests {
             assert!(kit.starts_with("icons/") && ours.starts_with("cursio/"), "{kit} {ours}");
             assert_eq!(drawn(kit), drawn(ours), "{kit} is not answered with {ours}");
             assert!(!seen.contains(kit), "{kit} is in the table twice");
-            seen.push(kit);
+            seen.push(*kit);
             let lucide = gpui_kit::assets::Assets.load(kit).unwrap().unwrap_or_else(|| panic!("{kit} is not in the kit's set: a row of KIT needs a kit path"));
             assert_ne!(drawn(kit).as_bytes(), &*lucide, "{kit} is still the kit's own picture");
         }
