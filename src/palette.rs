@@ -425,6 +425,9 @@ pub enum Command {
     /// The row of a Thread in the vertical tabs and in the Sessions panel has a second line, the agent's word and the model, or goes back to the
     /// title alone: the switch `Model under Threads` of Settings, Appearance, saved the same way (`list_rows`, `build138` t3). It has no key of its own.
     ToggleListModel,
+    /// The icons of the files in the Files tree and in the Changes list are tinted by their type, or go back to the quiet grey: the choice `File icons` of
+    /// Settings, Appearance, saved the same way (`file_icons`, `build148`). It has no key of its own.
+    ToggleFileIcons,
 }
 
 impl Command {
@@ -597,6 +600,7 @@ impl Command {
         Command::CopySettingsPath,
         Command::CheckForUpdates,
         Command::ToggleListModel,
+        Command::ToggleFileIcons,
     ];
 
     pub fn title(self) -> &'static str {
@@ -769,6 +773,7 @@ impl Command {
             Command::CopySettingsPath => "Copy settings path",
             Command::CheckForUpdates => "Check for updates",
             Command::ToggleListModel => "Show model under Threads",
+            Command::ToggleFileIcons => "Use colour file icons",
         }
     }
 
@@ -784,6 +789,7 @@ impl Command {
             Command::ToggleActivityIdle => "Disable idle processes in activity",
             Command::ToggleEachProcess => "Disable each process in tabs",
             Command::ToggleListModel => "Hide model under Threads",
+            Command::ToggleFileIcons => "Use calm file icons",
             Command::TogglePromptBar => "Disable prompt bar",
             Command::ToggleSecureKeyboardEntry => "Disable secure keyboard entry",
             _ => return None,
@@ -981,6 +987,7 @@ impl Command {
             | Command::ToggleActivityIdle
             | Command::ToggleEachProcess
             | Command::ToggleListModel
+            | Command::ToggleFileIcons
             | Command::RestartShell => return None,
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
             Command::PopOutPane | Command::ReturnPaneToSplit => "pop-out-pane",
@@ -1207,6 +1214,7 @@ impl Command {
             Command::CopySettingsPath => "copy settings path config file toml where is the config folder location clipboard paste edit open find cursio",
             Command::CheckForUpdates => "check for updates update updates newer new version look now latest release github download available upgrade cursio",
             Command::ToggleListModel => "toggle show hide model under threads thread rows list rows vertical tabs list sessions panel second line agent name claude codex sonnet opus switch",
+            Command::ToggleFileIcons => "toggle use colour color calm file icons files tree changes list tint type language extension glyph quiet grey gray settings appearance",
         }
     }
 }

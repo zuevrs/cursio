@@ -1221,3 +1221,6 @@ mod window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "viewed_narrow_tests.rs"]
 mod narrow_tests;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "file_icons_window_tests.rs"]
+mod file_icons_tests;

@@ -2379,7 +2379,7 @@ impl SettingsView {
         let tabs = options.into_iter().enumerate().map(|(ix, (label, _))| {
             let slug = probe::slug(&label, || ix.to_string());
             let name = move || format!("{id}-{slug}");
-            if id == "font" || id == "settings-thread-sleep" || id == "settings-thread-calls" || id == "settings-switch-carries" {
+            if id == "font" || id == "settings-thread-sleep" || id == "settings-thread-calls" || id == "settings-switch-carries" || id == "settings-file-icons" {
                 Tab::new().label(label).child(named(div().absolute().top(px(-3.0)).left_0().w_full().h(px(controls::HIT)), name))
             } else {
                 named(Tab::new().label(label), name)
@@ -3551,6 +3551,7 @@ impl SettingsView {
                 ),
                 (rail_page::COLOUR_ROW.0, rail_page::COLOUR_ROW.1.to_string(), rail_page::COLOUR_ROW.2, None),
                 (rail_page::SHELL_ROW.0, rail_page::SHELL_ROW.1.to_string(), rail_page::SHELL_ROW.2, None),
+                ("File icons", terminal_page::FILE_ICONS_ABOUT.to_string(), terminal_page::FILE_ICONS_WORDS, None),
                 ("Menu bar icon", "\u{2325}-click shows or hides the window".to_string(), "tray status bar menu list", None),
                 (
                     "Open Cursio at login",

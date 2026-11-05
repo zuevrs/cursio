@@ -609,8 +609,16 @@ impl Workspace {
         };
         // A rename, a delete and a conflict are said in words where the folders would be.
         let told = matches!(entry.group, Group::Conflicts) || matches!(kind, Some(Kind::Renamed | Kind::Copied | Kind::Deleted | Kind::TypeChanged));
+        // In `Colour` (`file_icons`, build148) the row has the glyph of its file before the name, as the Files tree has it, 16 points and the row's own gap;
+        // in `Calm` it has none, and nothing about the row is as it was not. The room the glyph takes is taken off what the folders have.
+        let file_icon = (self.config.file_icons == crate::config::FileIcons::Colour).then(|| {
+            let (path, dir) = (&entry.file.path, entry.file.path.ends_with('/'));
+            let ink = crate::files_list::icon_ink(self.config.file_icons, path, dir, &theme);
+            crate::workspace::glyph(crate::files_list::icon_of(path, dir, false), controls::ICON, ink)
+        });
+        let icon_room = if file_icon.is_some() { controls::ICON + design::SM } else { 0.0 };
         // The counts are the numbers only (`counts_text`), which is 44 points where the numbers and five little cells were 96.
-        let spent = 150.0 + viewed::SLOT + name.chars().count() as f32 * 6.6 + if notes > 0 { 22.0 } else { 0.0 } + if count.is_some() { 44.0 } else { 0.0 };
+        let spent = 150.0 + icon_room + viewed::SLOT + name.chars().count() as f32 * 6.6 + if notes > 0 { 22.0 } else { 0.0 } + if count.is_some() { 44.0 } else { 0.0 };
         let room = ((width - spent) / 5.6).max(8.0) as usize;
         // A word that does not fit is left out and not drawn cut in the middle (`both... it`): the red letter and the red heading say that a
         // file is in conflict, and the tooltip of the letter says the word whole. Folders are cut from the middle as they always were.
@@ -753,6 +761,10 @@ impl Workspace {
                         .when(quiet, |letter| letter.opacity(viewed::QUIET))
                         .child(mark),
                 )
+                .when_some(file_icon, |line, icon| {
+                    let boxed = div().size(px(controls::ICON)).flex_none().when(quiet, |boxed| boxed.opacity(viewed::QUIET)).child(icon);
+                    line.child(probe::named(boxed, move || format!("change-icon-{ix}")))
+                })
                 .child(
                     div()
                         .flex_1()
@@ -760,7 +772,7 @@ impl Workspace {
                         .flex()
                         .items_baseline()
                         .gap(px(design::XS))
-                        .child(
+                        .child(probe::named(
                             div()
                                 .flex_none()
                                 .max_w_full()
@@ -769,7 +781,9 @@ impl Workspace {
                                 .text_color(if quiet { theme.text_dim } else { theme.text })
                                 .when(kind == Some(Kind::Deleted), |name_| name_.line_through())
                                 .child(SharedString::from(name)),
-                        )
+                            // Named for the window test that holds the name whole where the glyph of `Colour` comes before it (`file_icons_window_tests.rs`).
+                            move || format!("change-name-{ix}"),
+                        ))
                         .when(!aside.is_empty(), |line| {
                             let said = div()
                                 .min_w_0()

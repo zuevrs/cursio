@@ -393,6 +393,9 @@ mod forced_palette;
 // The numbers of the Glass interface style (`interface_style = "glass"`, build119, t1).
 #[cfg(feature = "gui")]
 mod glass_style;
+// The colour of the icon of a file by its type (`file_icons = "colour"`, build148).
+#[cfg(feature = "gui")]
+mod file_icon_colour;
 
 use wire::Request;
 

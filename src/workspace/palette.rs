@@ -357,6 +357,7 @@ impl Workspace {
             Command::ToggleActivityIdle if self.config.activity_idle => while_on(command, entry).showing(Show::On),
             Command::ToggleEachProcess if self.config.activity_each_process => while_on(command, entry).showing(Show::On),
             Command::ToggleListModel if self.config.list_rows.shows_model() => while_on(command, entry).showing(Show::On),
+            Command::ToggleFileIcons if self.config.file_icons == crate::config::FileIcons::Colour => while_on(command, entry).showing(Show::On),
             // Opening the pull request is updating it once the branch has one, and the row says which.
             Command::AskPullRequest => match self.git_ask_title(command) {
                 Some(title) => Entry { title, ..entry },

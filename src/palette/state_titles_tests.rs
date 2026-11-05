@@ -21,6 +21,7 @@ fn a_switch_names_the_state_it_goes_to_in_each_state() {
         (Command::ToggleSecureKeyboardEntry, "Enable secure keyboard entry", "Disable secure keyboard entry"),
         (Command::ToggleDensity, "Use compact rows", "Use comfortable rows"),
         (Command::TogglePaneStyle, "Use compact pane heads", "Use comfortable pane heads"),
+        (Command::ToggleFileIcons, "Use colour file icons", "Use calm file icons"),
         (Command::ToggleExtendedPalette, "Enable extended palette", "Disable extended palette"),
         (Command::ToggleActivityIdle, "Enable idle processes in activity", "Disable idle processes in activity"),
         (Command::ToggleEachProcess, "Enable each process in tabs", "Disable each process in tabs"),
