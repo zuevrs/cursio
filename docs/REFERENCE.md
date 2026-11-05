@@ -300,6 +300,16 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | Copy the last output | ⇧⌘C |
 | Select the output of a block | ⇧⌘↓ |
 
+**In a Thread's field** (the field's own keys: they are not on the Keyboard page)
+
+| Action | Keys |
+| --- | --- |
+| Send; while the agent works, queue the message behind the turn | ↩ |
+| New line | ⇧↩ |
+| While the agent works, take the message into the turn at once, as Send now does for a message that waits | ⌘↩ |
+
+⌘↩ steers where the agent takes a message into a turn: Codex and omp, and Claude Code where its adapter says it can. Where the agent cannot, ⌘↩ queues the message as ↩ does and never stops the turn; a message with files is steered only where the agent takes the files in too (Claude Code), and Codex and omp queue it. With no turn at work both keys send. The send button's tip lists the keys and says what each does now (`Send`, `Queue` or `Steer`), and its name to a screen reader is the word of a plain press.
+
 **In a change you are reading**
 
 | Action | Keys |

@@ -211,6 +211,8 @@ pub use picture_viewer::PictureViewer;
 mod soft_breaks;
 // The card that opens over the row of a child agent when the pointer rests on it: what the child was sent to do, whole (`t2`, `build97_p3_threads_browser_computers`).
 mod assign_card;
+// What Return and Command and Return do while the agent works (queue, or steer into the turn), and what the send button's tip says of them (`t1`, `build138_thread_send_models`).
+mod send_ways;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
 // that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a
@@ -1447,7 +1449,10 @@ impl ChatView {
             cx.subscribe(&find_field, |this, _, _: &FieldEvent, cx| this.find_changed(cx)),
             cx.subscribe_in(&composer, window, |this, _, event: &InputEvent, window, cx| match event {
                 // Return sends; Shift and Return begin another line.
-                InputEvent::PressEnter { shift: false, .. } => this.send(window, cx),
+                // Command and Return is the other way while the agent works (`send_ways`): it steers where the agent takes a message into a turn.
+                InputEvent::PressEnter { shift: false, secondary } => {
+                    this.send_with(if *secondary { send_ways::SendKey::Command } else { send_ways::SendKey::Plain }, window, cx)
+                }
                 InputEvent::Change => {
                     let empty = this.composer.read(cx).value().trim().is_empty();
                     if empty != this.empty {

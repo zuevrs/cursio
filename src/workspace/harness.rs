@@ -196,6 +196,10 @@ impl Workspace {
             if !attached.is_empty() {
                 out.push_str(&format!("attached: {attached:?}\n"));
             }
+            // What Return and Command and Return do while a turn is at work, which the tip of the send button says in the same words (`chat_ui::send_ways`).
+            if let Some(words) = chat.read(cx).send_describe(cx) {
+                out.push_str(&format!("send: {words}\n"));
+            }
             // What the error rows say in words, which are not among the probes (`chat_ui`).
             for line in chat.read(cx).errors_describe(cx) {
                 out.push_str(&line);

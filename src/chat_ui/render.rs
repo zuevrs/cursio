@@ -354,12 +354,17 @@ impl Render for ChatView {
                         gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
                     })
                     .child(glyph(assets::SEND, crate::controls::ICON, colours.text));
+                // What the keys do now is what the tip and the button's name say (`send_ways`: `Send`, or `Queue` and `Steer` while a turn is at
+                // work). With no turn at work they are the two rows and the arrow that this button has always had.
+                let facts = self.send_facts(cx);
+                let ways = send_ways::ways(facts);
+                let tip = send_ways::tip(facts);
+                let rows: Vec<widgets::TipRow> = tip.rows.into_iter().map(|(words, key)| (SharedString::from(words), key.map(SharedString::from))).collect();
+                // A screen reader is told what a press does: the button has no word of its own, only the arrow.
+                let button = button.role(gpui_kit::Role::Button).aria_label(ways.plain.word());
                 // One stop for both: it is the same button that changes into the other, and the keyboard stays on it while it does.
                 let button = crate::controls::key_stop(button, &self.stop_handle("chat-send-stop", cx), id, &theme)
-                    .tooltip(widgets::tip_rows(
-                        vec![("Send", Some("\u{21a9}".to_string())), ("New line", Some("\u{21e7}\u{21a9}".to_string()))],
-                        theme,
-                    ))
+                    .tooltip(widgets::tip_rows_of(rows, tip.hint.map(SharedString::from), theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)));
                 // Only a button that changed fades; the first one is as it is.
                 let from = colours_of(self.morph.from_lit, false);
