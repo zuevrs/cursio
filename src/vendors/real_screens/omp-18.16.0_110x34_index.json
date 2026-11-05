@@ -1,0 +1,43 @@
+{
+ "agent": "omp",
+ "cols": 110,
+ "rows": 34,
+ "states": {
+  "empty": {
+   "raw_bytes": 19251,
+   "cursor_x": 2,
+   "cursor_y": 11,
+   "cursor_hidden": false
+  },
+  "typed": {
+   "raw_bytes": 20841,
+   "cursor_x": 23,
+   "cursor_y": 11,
+   "cursor_hidden": false
+  },
+  "wrapped": {
+   "raw_bytes": 30170,
+   "cursor_x": 38,
+   "cursor_y": 13,
+   "cursor_hidden": false
+  },
+  "working": {
+   "raw_bytes": 56637,
+   "cursor_x": 2,
+   "cursor_y": 18,
+   "cursor_hidden": false
+  },
+  "answered": {
+   "raw_bytes": 56637,
+   "cursor_x": 2,
+   "cursor_y": 18,
+   "cursor_hidden": false
+  },
+  "typed_after_answer": {
+   "raw_bytes": 58073,
+   "cursor_x": 18,
+   "cursor_y": 18,
+   "cursor_hidden": false
+  }
+ }
+}

@@ -1,0 +1,49 @@
+{
+ "agent": "codex",
+ "cols": 70,
+ "rows": 30,
+ "states": {
+  "empty": {
+   "raw_bytes": 5045,
+   "cursor_x": 2,
+   "cursor_y": 26,
+   "cursor_hidden": false
+  },
+  "typed": {
+   "raw_bytes": 5659,
+   "cursor_x": 23,
+   "cursor_y": 26,
+   "cursor_hidden": false
+  },
+  "two_rows": {
+   "raw_bytes": 20209,
+   "cursor_x": 20,
+   "cursor_y": 26,
+   "cursor_hidden": false
+  },
+  "wrapped": {
+   "raw_bytes": 35784,
+   "cursor_x": 47,
+   "cursor_y": 26,
+   "cursor_hidden": false
+  },
+  "working": {
+   "raw_bytes": 59390,
+   "cursor_x": 2,
+   "cursor_y": 26,
+   "cursor_hidden": false
+  },
+  "answered": {
+   "raw_bytes": 61289,
+   "cursor_x": 2,
+   "cursor_y": 26,
+   "cursor_hidden": false
+  },
+  "typed_after_answer": {
+   "raw_bytes": 61818,
+   "cursor_x": 18,
+   "cursor_y": 26,
+   "cursor_hidden": false
+  }
+ }
+}

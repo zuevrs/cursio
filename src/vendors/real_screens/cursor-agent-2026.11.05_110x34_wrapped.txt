@@ -1,0 +1,16 @@
+
+
+  Cursor Agent
+  v2026.11.05-86047df
+  Tip: Try Cursor Grok 4.7 via /model, frontier intelligence at a fraction of the cost.
+
+
+
+
+  → alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec
+    romeo sierra tango alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike
+    november oscar papa quebec romeo sierra tango
+
+
+  Auto
+  /private/tmp/live/work-c103-cursor-110

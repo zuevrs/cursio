@@ -1,0 +1,21 @@
+
+                                       ████████████
+                                          ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                                          ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                                          ▒▒  ██                  █
+                                              ██       v18.16.0
+
+                                   Tip: You can /btw to ask a side question
+
+
+ Reply with the single word PONG and nothing else.
+
+
+ The user wants me to reply with the single word "PONG" and nothing else. Simple instruction following test.
+
+ PONG
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ half typed against
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ 󰵗 · 󰪣 GLM-5.3 (z.ai) ·  live/work-c103-omp-110 ·  0.9%/1M 󰁨 · $0.00

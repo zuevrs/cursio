@@ -1,0 +1,34 @@
+
+ ▐▛███▛█   Claude Code v2.1.295
+▝▜██████▀  deepseek-official · API Usage Billing
+ ▝▝   ▝▝   /private/tmp/live/work-c103-claude-110
+
+
+❯ Reply with the single word PONG and nothing else.
+
+⏺ PONG
+
+✻ Cogitated for 4s · done 8:21 AM
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ half typed again
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  ⏵⏵ auto mode on (shift+tab to cycle)

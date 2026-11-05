@@ -1,0 +1,49 @@
+{
+ "agent": "claude",
+ "cols": 70,
+ "rows": 30,
+ "states": {
+  "empty": {
+   "raw_bytes": 972,
+   "cursor_x": 2,
+   "cursor_y": 26,
+   "cursor_hidden": true
+  },
+  "typed": {
+   "raw_bytes": 1429,
+   "cursor_x": 23,
+   "cursor_y": 26,
+   "cursor_hidden": true
+  },
+  "two_rows": {
+   "raw_bytes": 2995,
+   "cursor_x": 20,
+   "cursor_y": 26,
+   "cursor_hidden": true
+  },
+  "wrapped": {
+   "raw_bytes": 5074,
+   "cursor_x": 57,
+   "cursor_y": 26,
+   "cursor_hidden": true
+  },
+  "working": {
+   "raw_bytes": 7890,
+   "cursor_x": 2,
+   "cursor_y": 26,
+   "cursor_hidden": true
+  },
+  "answered": {
+   "raw_bytes": 8341,
+   "cursor_x": 2,
+   "cursor_y": 26,
+   "cursor_hidden": true
+  },
+  "typed_after_answer": {
+   "raw_bytes": 9024,
+   "cursor_x": 18,
+   "cursor_y": 26,
+   "cursor_hidden": true
+  }
+ }
+}
