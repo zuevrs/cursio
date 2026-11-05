@@ -23,10 +23,13 @@ pub(crate) mod sheet;
 mod lint_tests;
 
 /// The weight of every outline icon of the window, in units of the 24 grid. The files say no width of their own: `framed` puts this one on the
-/// root when a picture is asked for (the Control sign, `CONTROL`, names a heavier one on its path and keeps it). The set's own weight is 1.5;
-/// 1.75 is the one MonoCode draws it in, and it is the one that holds at 14 to 16 points next to 13 to 15 point text on a screen of 2 pixels
-/// to the point, where 1.5 comes out as a hairline (0.75 point at 12 points, 1.0 at 16) and the 2.0 of the Lucide set that was here is heavier
-/// than the Thread's tool rows. It was looked at on the sheet of every icon at 24, 16 and 12 points (`build136`).
+/// root when a picture is asked for (the Control sign, `CONTROL`, names a heavier one on its path and keeps it). The set's own weight is 1.5,
+/// MonoCode draws it at 1.75, and the Lucide icons that were here were drawn at 2. It was chosen by pictures (build136): the window's own places
+/// (the bar, the pane head, the rail, the tab list, the menus, the settings) drawn at 1.5, 1.75 and 2.0 on a screen of 2 pixels to the point and
+/// set beside the old window's, and the sheet of every icon at 12, 14 and 16 points. Where a picture changes, its ink is 0.75, 0.86 and 0.97 of
+/// the old window's at those three. 1.5 is a hairline at 12 points (0.75 of a point) beside 13 to 15 point text; 2.0 is as heavy as the old pictures
+/// although these shapes fill about a tenth more of the grid, and it closes the middle of a dense one (a server, a gear, a calendar with a clock)
+/// at 12 points; 1.75 neither thins nor closes. A weight for the 12 point size alone would need a path for each size at every call, so there is none.
 pub const ICON_STROKE: f32 = 1.75;
 
 /// An icon of the set: its path in the window and the text of its file, which is not yet framed.
