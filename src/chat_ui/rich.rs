@@ -185,17 +185,30 @@ pub(super) fn head_file(forms: &chat::folder_forms::Forms, path: &str, room: usi
 }
 
 /// The words of the head of one hunk of a diff: its file (`head_file`, given what room the words after it leave), then `Hunk 2`, or how many lines
-/// of the file lie before the hunk where the diff left some out; a hunk of no known file says only those words. `hunk` counts from 0.
+/// of the file lie before the hunk where the diff left some out; a hunk of no known file says only those words. `hunk` counts from 0. The window draws the two
+/// pieces of `head_parts`; the tests read the words in one.
+#[cfg(test)]
 pub(super) fn head_words(forms: &chat::folder_forms::Forms, path: Option<&str>, skipped_before: Option<usize>, hunk: usize) -> String {
+    let (front, name) = head_parts(forms, path, skipped_before, hunk);
+    format!("{front}{name}")
+}
+
+/// The same words in two pieces (b899, `fix204` t6): the folders of the file with the slash after the last of them, which a pane that has less room than the words
+/// need cuts first (at their end, with the ellipsis the renderer puts there), and the name of the file with the words after it, which it keeps whole while it can. A file
+/// that sits in the folder itself, and a hunk of no file, have no folders: the first piece is empty. The pieces put together are `head_words`.
+pub(super) fn head_parts(forms: &chat::folder_forms::Forms, path: Option<&str>, skipped_before: Option<usize>, hunk: usize) -> (String, String) {
     let after = skipped_before.map_or_else(|| format!("Hunk {}", hunk + 1), skip_words);
     match (path, skipped_before) {
         (Some(path), _) => {
             // The words after the file and the dot between them come off the room; the file keeps at least `HEAD_FILE_LEAST` whatever they are.
             let room = HEAD_ROOM.saturating_sub(after.chars().count() + 3).max(HEAD_FILE_LEAST);
-            format!("{} \u{b7} {after}", head_file(forms, path, room))
+            let file = head_file(forms, path, room);
+            // The slash is one byte, so the cut is at a boundary of the text whatever stands on either side of it.
+            let at = file.rfind('/').map_or(0, |slash| slash + 1);
+            (file[..at].to_string(), format!("{} \u{b7} {after}", &file[at..]))
         }
-        (None, Some(_)) => format!("Hunk {} \u{b7} {after}", hunk + 1),
-        (None, None) => after,
+        (None, Some(_)) => (String::new(), format!("Hunk {} \u{b7} {after}", hunk + 1)),
+        (None, None) => (String::new(), after),
     }
 }
 
@@ -723,8 +736,8 @@ fn hunk_cards(
             let (accept_probe, reject_probe) = (id_prefix.clone(), id_prefix.clone());
             // The file is said as the row above the diff says it, from the Thread's folder, and from its end where it is long (b818): the head
             // said the agent's whole path and cut it at its end.
-            let head_label = head_words(&look.folder, hunk.path.as_deref(), hunk.skipped_before, h);
-            let head_probe = id_prefix.clone();
+            let (head_front, head_name) = head_parts(&look.folder, hunk.path.as_deref(), hunk.skipped_before, h);
+            let (head_probe, front_probe, name_probe) = (id_prefix.clone(), id_prefix.clone(), id_prefix.clone());
             // What came of a hunk is a word with a little of its colour in the well (solid, no tint laid over it).
             let (well, bar_fill) = (well_ground(theme), mix(well_ground(theme), theme.text, 0.04));
             let status_badge = match state {
@@ -787,8 +800,19 @@ fn hunk_cards(
                 .text_size(px(THREAD_META))
                 .text_color(dim)
                 .child(glyph(assets::FILE_CODE, 12.0, dim))
+                // The folders of the file give way first, cut at their end; the name of the file and the words after it stay whole while the head has room for them (b899).
                 .child(named(
-                    div().flex_1().min_w_0().truncate().font_family(mono.clone()).child(SharedString::from(head_label)),
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .overflow_hidden()
+                        .font_family(mono.clone())
+                        .when(!head_front.is_empty(), |this| {
+                            this.child(named(div().min_w_0().truncate().child(SharedString::from(head_front)), move || format!("chat-hunk-head-front-{front_probe}-{h}")))
+                        })
+                        .child(named(div().flex_none().max_w_full().truncate().child(SharedString::from(head_name)), move || format!("chat-hunk-head-name-{name_probe}-{h}"))),
                     move || format!("chat-hunk-head-{head_probe}-{h}"),
                 ))
                 .child(counts_chip((hunk.added, hunk.removed), theme, &mono))

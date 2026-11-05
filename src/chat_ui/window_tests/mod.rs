@@ -332,3 +332,4 @@ mod model_stars;
 mod model_notes;
 mod paste_picture_file;
 mod start_table;
+mod hunk_head_narrow;
