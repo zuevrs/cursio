@@ -472,7 +472,6 @@ pub fn level_by(line: &str) -> Level {
 /// Manager (`reading_of`: the row of the mode it is in where its card has one, else its start words) for the line its pane was started with,
 /// which is a line of the shell and not the words of a process. The highest of what each command of the line reads as. `Unknown` for a line that
 /// names no agent of a card, which no caller may take for a low level.
-#[cfg_attr(not(feature = "gui"), allow(dead_code))]
 pub fn level_now_by(line: &str, mode: Option<&str>) -> Level {
     let mut commands = Vec::new();
     commands_of(line, 0, &mut commands);

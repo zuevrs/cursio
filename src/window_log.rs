@@ -16,9 +16,6 @@
 //! A line that cannot be written is let go, and nothing here panics: a log never stops the window, and the panic hook runs while a thread is
 //! already panicking, where a second panic ends the process.
 
-// The window writes it; the headless server never starts one, and the doctor reads only its place.
-#![cfg_attr(not(feature = "gui"), allow(dead_code))]
-
 use crate::atomic_file;
 use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
