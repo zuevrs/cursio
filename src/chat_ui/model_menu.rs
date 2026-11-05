@@ -28,6 +28,7 @@ mod stand;
 use super::agent_list::AgentsSource;
 use super::effort_card::{self, CardEvent, EffortCard};
 use super::*;
+use crate::chat::setting_notes::{Called, WHAT_CONTEXT, WHAT_MODEL, WHAT_THINKING};
 use inside::Inside;
 use stand::{Flank, Stands};
 use gpui_kit::base::POPUP_PRIORITY;
@@ -199,7 +200,8 @@ fn list_items(
     // The names that two models of the agent share are told apart by the id after the name (`repeats`), read over all the rows for the same reason.
     let repeating = repeats::repeating(&control.rows);
     let mut place = 0;
-    let mut chosen = |id: &str,
+    let mut chosen = |what: &'static str,
+                      id: &str,
                       value: &str,
                       title: &str,
                       tip: Option<&str>,
@@ -209,18 +211,18 @@ fn list_items(
                       id_note: Option<&str>,
                       starred: Option<&model_stars::StarList>| {
         place += 1;
-        side_item(view, id, value, title, tip, current, thinks, lead, id_note, live.clone(), place - 1, starred)
+        side_item(view, what, id, value, title, tip, current, thinks, lead, id_note, live.clone(), place - 1, starred)
     };
     for line in &lines {
         let item = match line {
             Line::Group(name) => quiet_label(name, format!("chat-model-group-{}", crate::probe::slug(name, || "group".to_string())), live.clone()),
             Line::Model(row) => {
                 let lead = model_marks::lead_of(marks.get(row.value.as_str()).copied(), has_marks);
-                chosen(&control.id, &row.value, &row.title, row.tip.as_deref(), row.current, row.thinks, lead, repeats::id_note(&repeating, row), stars)
+                chosen(WHAT_MODEL, &control.id, &row.value, &row.title, row.tip.as_deref(), row.current, row.thinks, lead, repeats::id_note(&repeating, row), stars)
             }
             Line::Rule => PopupMenuItem::separator(),
-            Line::Level(level) => chosen(levels_id, &level.value, &level.label, level.tip.as_deref(), level.current, false, model_marks::Lead::Nothing, None, None),
-            Line::Context(row) => chosen(context_id, &row.value, &row.label, row.tip.as_deref(), row.current, false, model_marks::Lead::Nothing, None, None),
+            Line::Level(level) => chosen(WHAT_THINKING, levels_id, &level.value, &level.label, level.tip.as_deref(), level.current, false, model_marks::Lead::Nothing, None, None),
+            Line::Context(row) => chosen(WHAT_CONTEXT, context_id, &row.value, &row.label, row.tip.as_deref(), row.current, false, model_marks::Lead::Nothing, None, None),
             Line::Note(note) => note_item(note, live.clone()),
             // Fast mode is a plain on/off by the way `footer` picks it, so a row that is not one is only a guard: it is left out.
             Line::Fast(fast) => match switch_row(view, fast, live.clone()) {
@@ -239,6 +241,7 @@ fn list_items(
 #[allow(clippy::too_many_arguments)]
 fn side_item(
     view: &WeakEntity<ChatView>,
+    what: &'static str,
     id: &str,
     value: &str,
     title: &str,
@@ -252,6 +255,7 @@ fn side_item(
     stars: Option<&model_stars::StarList>,
 ) -> PopupMenuItem {
     let (view, id, value) = (view.clone(), id.to_string(), value.to_string());
+    let called = Called { what, title: title.to_string() };
     let note = id_note.map(|words| (SharedString::from(words.to_string()), format!("chat-menu-{id}-{}-id", crate::probe::slug(&value, || "value".to_string()))));
     let quiet = live.clone();
     let elem = choice_row_marked(&id, &value, title, tip, thinks, lead, live);
@@ -271,7 +275,7 @@ fn side_item(
     })
         .checked(current)
         .on_click(move |_, _, cx| {
-            view.update(cx, |this, cx| this.set(id.clone(), value.clone(), cx)).ok();
+            view.update(cx, |this, cx| this.set(id.clone(), value.clone(), Some(called.clone()), cx)).ok();
         })
 }
 

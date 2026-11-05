@@ -369,7 +369,8 @@ fn quick_item_sig(item: &Item) -> u64 {
         )
             .hash(&mut hasher),
         Item::Footer { how, words, secs } => (6u8, *how as u8, words.len(), *secs).hash(&mut hasher),
-        Item::Note { text, bad } => (7u8, text.len(), *bad).hash(&mut hasher),
+        // A note that the window keeps (`ChatLog::note_setting`) is changed in place for the same length of words, so it is known by its words.
+        Item::Note { text, bad } => (7u8, text.len(), quick_str_hash(text), *bad).hash(&mut hasher),
         Item::Checkpoint { turn, files, .. } => (8u8, *turn, *files).hash(&mut hasher),
         Item::Undone { turn, again, words, .. } => (9u8, *turn, *again, words.len()).hash(&mut hasher),
     }
@@ -724,3 +725,6 @@ mod tests {
 
 #[cfg(test)]
 mod text_folding_tests;
+
+#[cfg(test)]
+mod note_words_tests;

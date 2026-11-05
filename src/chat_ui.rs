@@ -1139,6 +1139,9 @@ pub struct ChatView {
     folder_forms: std::rc::Rc<chat::folder_forms::Forms>,
     /// What `folder_forms` was made for: the words the engine said for the folder, and the folder of the pane.
     folder_forms_for: (String, Option<PathBuf>),
+    /// How many notes of the window's own were taken off the end of the Thread since the list was last built (a run of changes of a setting that came
+    /// back to where it began, `ChatLog::note_setting`): the list takes them back as it takes back a message that waited, and shuts nothing that was open.
+    retracted: usize,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -1642,6 +1645,7 @@ impl ChatView {
             small_menu: None,
             folder_forms: Default::default(),
             folder_forms_for: Default::default(),
+            retracted: 0,
         };
         view.folder_forms_sync(cx);
         if let Some(log) = view.terminal.read(cx).chat() {

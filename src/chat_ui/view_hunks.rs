@@ -7,9 +7,32 @@ impl ChatView {
         self.terminal.read(cx).chat().and_then(|log| log.answered_from_of(ask)).map(str::to_string)
     }
 
-    /// Changes a setting of the session: the agent is asked, and what it says is what it is.
-    pub(super) fn set(&mut self, id: String, value: String, cx: &mut Context<Self>) {
-        self.tell(&chat::Input::Set { id, value }, cx);
+    /// Changes a setting of the session: the agent is asked, and what it says is what it is. Where the agent was told, the Thread keeps a quiet note of the change
+    /// in the words of the typed commands (`called`: what the value is of and the title it has in the menu; none for a setting that the Thread does not say).
+    pub(super) fn set(&mut self, id: String, value: String, called: Option<chat::setting_notes::Called>, cx: &mut Context<Self>) {
+        self.change(&id, &value, called.as_ref(), false, cx);
+    }
+
+    /// The agent is told that the setting `id` is to be `value`, and the Thread says so (`ChatLog::note_setting`) where the agent was told: whether it was. Where it
+    /// could not be told, `tell` has said why and nothing is written. `typed` is a command, which answers for the value in use too; a press on a lit row does not.
+    pub(super) fn change(&mut self, id: &str, value: &str, called: Option<&chat::setting_notes::Called>, typed: bool, cx: &mut Context<Self>) -> bool {
+        // What the setting was when it was asked, as the agent last said it: the engine tells its settings at once, so it is read before.
+        let before = self.terminal.read(cx).chat().and_then(|log| log.setting_value(id).map(str::to_string));
+        if !self.tell(&chat::Input::Set { id: id.to_string(), value: value.to_string() }, cx) {
+            return false;
+        }
+        let Some(called) = called else { return true };
+        let noted = self.terminal.update(cx, |terminal, cx| terminal.chat_note_setting(id, value, called, before.as_deref(), typed, cx));
+        if noted == chat::setting_notes::Noted::TookAway {
+            self.retracted += 1;
+        }
+        self.sync(cx);
+        // What `sync` did not use (it went another way) is not kept for a later look, which could take a loss of rows for this one.
+        self.retracted = 0;
+        if noted == chat::setting_notes::Noted::Added {
+            self.list.update(cx, |list, cx| list.scroll_to_end(cx));
+        }
+        true
     }
 
     // ---- what can be changed

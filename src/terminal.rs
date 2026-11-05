@@ -1112,6 +1112,25 @@ impl Terminal {
         cx.notify();
     }
 
+    /// The window changed a setting of the conversation and told the agent: the quiet line that says it, as the conversation keeps it (`ChatLog::note_setting`).
+    /// What was done is told back, and nothing is notified where nothing was.
+    pub fn chat_note_setting(
+        &mut self,
+        id: &str,
+        value: &str,
+        called: &chat::setting_notes::Called,
+        before: Option<&str>,
+        answers: bool,
+        cx: &mut Context<Self>,
+    ) -> chat::setting_notes::Noted {
+        let Some(log) = self.chat.as_mut() else { return chat::setting_notes::Noted::Nothing };
+        let noted = log.note_setting(id, value, called, before, answers);
+        if noted != chat::setting_notes::Noted::Nothing {
+            cx.notify();
+        }
+        noted
+    }
+
     /// The way back that the row at `at` of what an undo did had is taken: it has none now.
     pub fn chat_spent(&mut self, at: usize, cx: &mut Context<Self>) {
         if let Some(log) = self.chat.as_mut() {

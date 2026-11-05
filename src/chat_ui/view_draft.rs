@@ -716,7 +716,11 @@ impl ChatView {
         // open. Any other loss of rows is that it began again.
         let shrank = sigs.len() < before.len();
         let kept = if shrank { before.iter().zip(&sigs).take_while(|(then, now)| then == now).count() } else { 0 };
-        let taken_back = shrank && before.len() - kept <= waiting;
+        // A note of the window's own that was taken off the end (`retracted`) is taken back as a message that waited is: nothing that was open shuts.
+        // The rows that went are counted, not the rows from the first that is not as it was: a row before the note may be drawn another way with the
+        // note gone (an answer's copy line stands in the room above the next row, `Slot::over`), and that is no sign that the Thread began again.
+        let retracted = std::mem::take(&mut self.retracted);
+        let taken_back = shrank && (before.len() - kept <= waiting || (retracted > 0 && before.len() - sigs.len() <= retracted + waiting));
         self.unread = if shrank && !taken_back {
             0
         } else {
