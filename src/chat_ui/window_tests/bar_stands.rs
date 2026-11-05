@@ -1,10 +1,11 @@
-//! A bar that comes over the field must not move the text of a Thread where the pane has room (fix153 t4, b488, his way B): the same rule as the line that
-//! says what the agent does now (`live_line`, `rest`). The bar still takes its height from the box of the list, so the room under the end of the answer
-//! gives that height up in the very frame in which the bar comes, and the rows stand where they were; where the room is not enough the rows rise by the
-//! part that is missing and no more, over `Tempo::LEAVE`, and not at once. Before this the rows rose by the whole height of the bar in the frame in which
-//! it came and, in a tall pane, sank back over the next moments (`follow_idle`, #6488, said what it did then).
+//! A bar that comes over the field must not move the text of a Thread (fix153 t4, b488, his way B; mended to the new fact by fix206, his way A of 2026-11-05):
+//! the same rule as the line that says what the agent does now (`live_line`, `rest`). Since fix206 the chips of the row stand on the card's top edge in one
+//! line with the working line (`foot_chips`), out of the flow, so the box of the list keeps its height when a chip comes and no row moves, in a pane that has
+//! room under the end of the answer and in one that has none. Before this the bar took its height from the box of the list in the frame in which it came,
+//! and a pane without room rose by the part that was missing, in a glide of `Tempo::LEAVE` (and, before fix153, by the whole height of the bar, and in a tall
+//! pane sank back over the next moments: `follow_idle`, #6488, said what it did then).
 use super::follow_and_line::{Boxes, hear, thread_at_work};
-use super::follow_idle::{a_bar_comes, a_subagent, a_waiting_message, frame, frames, lifted, moment, moved, the_goal};
+use super::follow_idle::{a_bar_comes, a_subagent, a_waiting_message, frame, frames, moment, moved, the_goal};
 use super::*;
 
 /// The three things over the field that the window has for a Thread at work, as the events that raise each, and the name that its box has: since build125
@@ -57,61 +58,50 @@ fn a_bar_over_the_field_of_a_tall_pane_moves_no_row_in_the_frame_in_which_it_com
     }
 }
 
-/// What a bar does in a pane that is not tall (560 points): the rows stand in the frame in which it comes, and then rise by the height it took from the list,
-/// all alike, in a glide of some frames and never down again. `name` is the box of the bar.
-fn the_rows_rise_in_a_glide(cx: &mut TestAppContext, name: &str, bar: Vec<Event>) {
+/// What a bar does in a pane that is not tall (560 points): nothing moves, in the frame in which it comes or in any of the moments after it. Pinned to the new
+/// fact (fix206): the chip stands on the card's top edge, out of the flow, so the box of the list is the one that it was and no row rises (a pane that is not
+/// tall lifted every row by the part of the bar's height that the room under the end of the answer could not give, in a glide of some frames). `name` is the box
+/// of the bar.
+fn no_row_moves(cx: &mut TestAppContext, name: &str, bar: Vec<Event>) {
     let (before, first, later) = a_bar_comes_in_steps(cx, 560.0, thread_writing(), bar, 14);
     assert!(first.contains_key(name), "{name} is drawn in the first frame");
-    eprintln!(
-        "fix153 t4 {name}: list {:?} -> {:?}, bar {:?}, field {:?} -> {:?}, moved in the first frame {:?}",
-        before["chat-transcript"],
-        first["chat-transcript"],
-        first.get(name),
-        before["chat-input"],
-        first["chat-input"],
-        moved(&before, &first)
-    );
-    assert_eq!(moved(&before, &first), Vec::<String>::new(), "the rows stand in the frame in which {name} came: they are lifted over the moments after it");
-    let lift: Vec<f32> = later.iter().map(|boxes| lifted(&before, boxes).unwrap_or(0.0)).collect();
-    let end = lift[lift.len() - 1];
-    assert!(lift.windows(2).all(|two| two[1] >= two[0] - 0.5), "{name}: the rows only rise, never sink and rise again: {lift:?}");
-    assert!(lift.iter().filter(|by| **by > 1.0 && **by < end - 1.0).count() >= 2, "{name}: the rise is a glide of some frames, not a step: {lift:?}");
-    let height = before["chat-transcript"].3 - later[later.len() - 1]["chat-transcript"].3;
-    assert!(height > 20.0, "{name} took room from the list");
-    assert!((end - height).abs() <= 1.5, "{name}: in a pane with no room to rest in the rows end {end} points higher and the bar took {height} from the list: {lift:?}");
+    // The chip is on the card's top edge, half over it, and not over the card as a row of its own.
+    let (chip, card) = (later[later.len() - 1][name], later[later.len() - 1]["chat-field"]);
+    assert!((chip.1 + chip.3 / 2.0 - card.1).abs() <= 1.0, "{name} stands on the card's top edge: {chip:?} on {card:?}");
+    assert_eq!(moved(&before, &first), Vec::<String>::new(), "the rows stand in the frame in which {name} came");
+    for (at, boxes) in later.iter().enumerate() {
+        assert_eq!(moved(&before, boxes), Vec::<String>::new(), "a row moved {at} frames after {name} came, in a pane that has no room to rest in");
+        assert_eq!(boxes["chat-transcript"], before["chat-transcript"], "{name} took room from the list {at} frames after it came");
+    }
 }
 
-/// What no row can take. A box is never shorter than none, so a bar that took more from the list than the room under the end and the last row together had to
-/// give was taken up to there and the rest rose at once: the roster was the tallest of the bars, and the last row here is the message that was sent, one line.
-/// Pinned to the new fact (build125): the row of chips is 34 points at most (a chip and the air under it, with the working line at its end) whatever it holds,
-/// and a line and the room of the live line give that: no row rises at once in the frame in which it comes, and the whole of it is the glide.
+/// What no room can give: the roster was the tallest of the bars, and the last row of this Thread is the message that was sent, one line. A bar that is no part of
+/// the flow takes nothing from the list, so it takes nothing from the last row or from the room under it either: no row rises, at once or in a glide.
+/// Pinned to the new fact (fix206): the line of chips is no row of the foot and has no height of its own (the row was 34 points at most, a chip and the air under it).
 #[gpui_kit::test]
-fn the_row_of_chips_is_what_the_last_row_and_the_room_can_give_so_no_row_rises_at_once_and_the_whole_rise_is_a_glide(cx: &mut TestAppContext) {
+fn the_line_of_chips_takes_nothing_from_the_list_so_no_row_rises_at_once_or_in_a_glide(cx: &mut TestAppContext) {
     let (before, first, later) = a_bar_comes_in_steps(cx, 560.0, thread_at_work(10), vec![a_subagent()], 14);
-    let first_lift = lifted(&before, &first).unwrap_or(0.0);
-    let lift: Vec<f32> = later.iter().map(|boxes| lifted(&before, boxes).unwrap_or(0.0)).collect();
-    let height = before["chat-transcript"].3 - later[later.len() - 1]["chat-transcript"].3;
-    assert!(first_lift.abs() <= 0.5, "no row rises in the frame in which the row of chips comes, for what it takes the last row and the room give: {first_lift}, then {lift:?}");
-    assert!(lift.windows(2).all(|two| two[1] >= two[0] - 0.5), "the rows only rise, never sink and rise again: {lift:?}");
-    assert!((lift[lift.len() - 1] - height).abs() <= 1.5, "the rows end {} points higher and the row took {height} from the list: {lift:?}", lift[lift.len() - 1]);
-    assert!(height <= 34.5, "the row of chips takes no more than a chip and its air from the list: {height}");
+    assert_eq!(moved(&before, &first), Vec::<String>::new(), "no row rises in the frame in which the line of chips comes");
+    for (at, boxes) in later.iter().enumerate() {
+        assert_eq!(moved(&before, boxes), Vec::<String>::new(), "a row rose {at} frames after the line of chips came");
+        assert_eq!(boxes["chat-transcript"], before["chat-transcript"], "the line took room from the list {at} frames after it came: it has no height");
+    }
 }
 
 #[gpui_kit::test]
-fn a_goal_over_the_field_of_a_pane_that_is_not_tall_lifts_the_rows_in_a_glide_and_not_at_once(cx: &mut TestAppContext) {
-    the_rows_rise_in_a_glide(cx, "chat-foot-chip-plan", vec![the_goal()]);
+fn a_goal_over_the_field_of_a_pane_that_is_not_tall_moves_no_row(cx: &mut TestAppContext) {
+    no_row_moves(cx, "chat-foot-chip-plan", vec![the_goal()]);
 }
 
 #[gpui_kit::test]
-fn a_roster_over_the_field_of_a_pane_that_is_not_tall_lifts_the_rows_in_a_glide_and_not_at_once(cx: &mut TestAppContext) {
-    the_rows_rise_in_a_glide(cx, "chat-foot-chip-agents", vec![a_subagent()]);
+fn a_roster_over_the_field_of_a_pane_that_is_not_tall_moves_no_row(cx: &mut TestAppContext) {
+    no_row_moves(cx, "chat-foot-chip-agents", vec![a_subagent()]);
 }
 
-/// The message that waits is an item with no row, and it is the LAST item of the list: the room that is less than none goes under the last row that is drawn
-/// (`render`), for a box of no height could not take it and the rows would rise at once by the part that it could not.
+/// The message that waits is an item with no row, and it is the LAST item of the list: it takes nothing from the list either, for the line is out of the flow.
 #[gpui_kit::test]
-fn a_waiting_message_over_the_field_of_a_pane_that_is_not_tall_lifts_the_rows_in_a_glide_and_not_at_once(cx: &mut TestAppContext) {
-    the_rows_rise_in_a_glide(cx, "chat-foot-chip-queue", vec![a_waiting_message()]);
+fn a_waiting_message_over_the_field_of_a_pane_that_is_not_tall_moves_no_row(cx: &mut TestAppContext) {
+    no_row_moves(cx, "chat-foot-chip-queue", vec![a_waiting_message()]);
 }
 
 /// The question that waits for an answer: the card over the field that asks it is the biggest of the bars. It has no row in the list (`list_slots::waits`).

@@ -314,6 +314,7 @@ mod foot_height;
 mod foot_ask_opens;
 mod foot_card_empties;
 mod foot_band;
+mod foot_one_place;
 mod needs_the_person;
 mod pointer_again;
 mod live_line_stop;

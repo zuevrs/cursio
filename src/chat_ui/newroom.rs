@@ -443,7 +443,7 @@ impl ChatView {
     /// its spacer, or the composer alone. Where motion is wanted the field comes drawn from where it was drawn last (`slide`), with the
     /// list of offers or the menu that is open over it kept under the head while it moves; where it is not, the field is where it stands.
     pub(super) fn field_placed(&self, middle: bool, composer: Div, hang: Option<AnyElement>, lift: f32, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let mut placed = if middle { self.in_the_middle(composer, hang, cx) } else { vec![composer.into_any_element()] };
+        let mut placed = if middle { self.in_the_middle(composer, hang, lift, cx) } else { vec![composer.into_any_element()] };
         if !widgets::moves() {
             self.placing.slide.borrow_mut().forget();
             self.placing.marks.slid.set(0.0);
@@ -525,8 +525,9 @@ impl ChatView {
     }
 
     /// The row over the field: the folder and the branch, where it runs, and the agent. It is a row that wraps (in a pane as narrow as the
-    /// phone's the agent is on a second line), left under the edge of the field, and 8 points over it.
-    fn room_row(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// phone's the agent is on a second line), left under the edge of the field, and 8 points over it, or over the line that stands on the card's top
+    /// edge (the chips, fix206), where there is one: `lift` is how far that line reaches over the card, and the row keeps its 8 points clear of it.
+    fn room_row(&self, lift: f32, cx: &mut Context<Self>) -> AnyElement {
         let facts = self.room_facts(cx);
         let theme = self.theme;
         let (ink, faint) = (dim(theme), theme.text_faint);
@@ -546,7 +547,7 @@ impl ChatView {
                 .flex_wrap()
                 .items_center()
                 .gap(px(S1))
-                .pb(px(S2))
+                .pb(px(S2 + lift))
                 .child(plain_words("chat-new-folder", folder, ink))
                 .child(plain_words("chat-new-where", place, ink))
                 .child(self.agent_door(&facts, cx)),
@@ -566,7 +567,7 @@ impl ChatView {
     /// (`hang`: the starters, or the line of the start), all one block in the middle of the pane, and as much room under it as over it (to a
     /// point, which is the one that `pad_for` says). What hangs takes no room of its own, so that the field does not move when the starters
     /// come or go (a list is open, or one was sent).
-    pub(super) fn in_the_middle(&self, composer: Div, hang: Option<AnyElement>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn in_the_middle(&self, composer: Div, hang: Option<AnyElement>, lift: f32, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let marks = &self.placing.marks;
         let pad = pad_for(marks.height.get(), marks.padded.get());
         marks.padded.set(pad);
@@ -576,7 +577,7 @@ impl ChatView {
                 .relative()
                 .flex()
                 .flex_col()
-                .child(self.room_row(cx))
+                .child(self.room_row(lift, cx))
                 .child(composer)
                 .children(hang.map(|hang| div().absolute().top(relative(1.0)).left_0().right_0().px(px(S4)).pt(px(S1)).child(in_column(div().child(hang))))),
             || "chat-state-room".to_string(),
