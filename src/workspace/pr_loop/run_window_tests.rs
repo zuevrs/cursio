@@ -9,6 +9,7 @@
 use super::*;
 use crate::gitops::{Check, CheckState, Checks, Mergeable};
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
+use crate::workspace::pr_loop::terminal_agent;
 use crate::workspace::ship::branch::Folder;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Bounds, Entity, TestAppContext, WindowBounds, WindowOptions, point, size};
@@ -159,6 +160,10 @@ fn seated(cx: &mut TestAppContext, folder: &Path, seat: Seat) -> Scene {
 fn seated_in(cx: &mut TestAppContext, seats: Vec<(PaneId, Seat, PathBuf)>) -> Scene {
     let ids: Vec<PaneId> = seats.iter().map(|(id, _, _)| *id).collect();
     let guard = crate::probe::lock_window();
+    // What a test said of the programs under a pane's shell is its own: a pane starts with none.
+    for id in &ids {
+        terminal_agent::set_test_words(*id, None);
+    }
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(gpui_kit::px(0.0), gpui_kit::px(0.0)), size(gpui_kit::px(1280.0), gpui_kit::px(800.0))))),
         ..Default::default()
@@ -543,17 +548,41 @@ fn fix_turned_on(cx: &mut TestAppContext, scene: &Scene, number: u64) -> (PathBu
     (root, line)
 }
 
+/// MENDED to the new fact by build143 t3. b859 pinned here that a Task whose agent runs in a Terminal pane stops at once with "this Task's agent is in
+/// a Terminal pane, not a Thread", and that nothing is typed into the pane. Since build143 the loop looks after such a Task as it does after a Thread's:
+/// the stop is not made any more, and what stays is the rule under it, that nothing is typed over what the loop cannot read. This agent was started
+/// with `claude` and nothing else (its power is known), and the screen of its pane shows no box to read, so the loop waits and says that it cannot tell.
 #[gpui_kit::test]
-fn a_task_whose_agent_runs_in_a_terminal_pane_is_told_so_and_not_that_its_thread_is_gone_and_nothing_is_typed_into_the_pane(cx: &mut TestAppContext) {
+fn a_task_whose_agent_runs_in_a_terminal_pane_waits_and_says_when_it_cannot_tell_and_nothing_is_typed_into_the_pane(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("in_terminal"), project("in_terminal"));
     let scene = seated(cx, &repo, Seat::Terminal(Some("claude")));
+    terminal_agent::set_test_words(PANE, Some(&["claude"]));
     let (root, line) = fix_turned_on(cx, &scene, number_of(9));
 
-    assert_eq!(line, "Stopped: this Task's agent is in a Terminal pane, not a Thread");
+    assert_eq!(line, "Looking after it: waiting, it cannot tell if you have words in this agent's box");
     let record = record_of(cx, &scene, &root);
-    assert_eq!((record.fix_stop.clone(), record.tries.sent), (Some(Reason::AgentInTerminal), 0), "stopped for what is true, and nothing was tried");
+    assert_eq!((record.fix_stop.clone(), record.tries.sent), (None, 0), "nothing was stopped and nothing was tried");
     let typed = cx.update(|cx| scene.workspace.read(cx).panes[&PANE].terminal.read(cx).written_bytes());
-    assert!(typed.is_empty(), "nothing is typed into a Terminal pane: {typed:?}");
+    assert!(typed.is_empty(), "nothing is typed over a box that cannot be read: {typed:?}");
+    assert!(gh.merges().is_empty(), "fixing is not merging");
+    terminal_agent::set_test_words(PANE, None);
+    let _ = fs::remove_dir_all(&repo);
+}
+
+/// The other half of the same pin: an agent in a Terminal pane whose start line says nothing the loop can read of what it may do is one whose reach
+/// it does not know, and the Task stops, in words that say so (b859 said it was in a Terminal pane).
+#[gpui_kit::test]
+fn a_task_whose_agent_in_a_terminal_pane_has_a_power_that_cannot_be_read_stops_and_says_so(cx: &mut TestAppContext) {
+    let (gh, repo) = (StandIn::new("power_unread"), project("power_unread"));
+    let scene = seated(cx, &repo, Seat::Terminal(Some("claude")));
+    terminal_agent::set_test_words(PANE, None);
+    let (root, line) = fix_turned_on(cx, &scene, number_of(12));
+
+    assert_eq!(line, "Stopped: the agent can do more or less than when you turned this on (Cursio cannot tell what this agent may do)");
+    let record = record_of(cx, &scene, &root);
+    assert_eq!((record.fix_stop.clone(), record.tries.sent), (Some(Reason::PowerUnread), 0));
+    let typed = cx.update(|cx| scene.workspace.read(cx).panes[&PANE].terminal.read(cx).written_bytes());
+    assert!(typed.is_empty(), "nothing is typed into a pane whose agent's reach is not known: {typed:?}");
     assert!(gh.merges().is_empty(), "fixing is not merging");
     let _ = fs::remove_dir_all(&repo);
 }
@@ -586,3 +615,7 @@ fn a_task_whose_agent_has_a_thread_is_neither_told_it_has_none_nor_stopped_while
 // The pane the loop asks and how it reads it, row by row (build143 t1).
 #[path = "seat_window_tests.rs"]
 mod seat;
+
+// How the loop reads an agent in a Terminal pane (build143 t3).
+#[path = "terminal_window_tests.rs"]
+mod terminal;

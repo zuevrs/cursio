@@ -34,7 +34,7 @@ struct Case {
     switches: Switches,
     tries: Tries,
     agent: Agent,
-    typing: bool,
+    typing: Typing,
     sending: bool,
     quiet: Option<Duration>,
 }
@@ -48,7 +48,7 @@ impl Case {
             switches: Switches { fix: true, merge: true },
             tries: Tries::default(),
             agent: Agent::Idle,
-            typing: false,
+            typing: Typing::No,
             sending: false,
             quiet: None,
         }
@@ -117,7 +117,7 @@ fn a_pull_request_that_is_merged_or_closed_is_done_with_its_state() {
         assert_eq!(case.step(), Step::Stop(reason.clone()), "{state:?}");
         // By hand, while a send is out, a person is typing and the agent is at work: it is still done, and nothing is sent or merged.
         case.sending = true;
-        case.typing = true;
+        case.typing = Typing::Thread;
         case.agent = Agent::Busy;
         assert_eq!(case.step(), Step::Stop(reason), "{state:?} while a send is out");
     }
@@ -153,9 +153,9 @@ fn the_agent_is_never_interrupted_and_a_person_who_types_is_waited_for() {
     case.agent = Agent::Busy;
     assert_eq!(case.step(), waits(Waiting::Agent));
     case.agent = Agent::Idle;
-    case.typing = true;
+    case.typing = Typing::Thread;
     assert_eq!(case.step(), waits(Waiting::Typing));
-    case.typing = false;
+    case.typing = Typing::No;
     assert!(matches!(case.step(), Step::SendFix { .. }), "and it goes on when they have stopped");
     // The same for the comments.
     let mut case = Case::of(vec![green("build", 1)]);
@@ -163,9 +163,9 @@ fn the_agent_is_never_interrupted_and_a_person_who_types_is_waited_for() {
     case.agent = Agent::Busy;
     assert_eq!(case.step(), waits(Waiting::Agent));
     case.agent = Agent::Idle;
-    case.typing = true;
+    case.typing = Typing::Thread;
     assert_eq!(case.step(), waits(Waiting::Typing));
-    case.typing = false;
+    case.typing = Typing::No;
     assert_eq!(case.step(), Step::SendComments);
 }
 
@@ -214,10 +214,16 @@ fn the_merge_waits_for_an_agent_at_work_and_for_a_person_typing_but_not_for_a_th
     case.agent = Agent::Busy;
     assert_eq!(case.step(), waits(Waiting::Agent));
     case.agent = Agent::Idle;
-    case.typing = true;
+    case.typing = Typing::Thread;
     assert_eq!(case.step(), waits(Waiting::Typing));
-    case.typing = false;
-    for agent in [Agent::Gone, Agent::Changed, Agent::Terminal] {
+    // A key pressed in the agent's own Pane, or words in its box, are a person's as well (build143).
+    case.typing = Typing::Pane;
+    assert_eq!(case.step(), waits(Waiting::PaneTyping));
+    // A box that cannot be read says nothing of a person, and a merge types nothing: it does not hold it back.
+    case.typing = Typing::BoxUnread;
+    assert_eq!(case.step(), Step::Merge);
+    case.typing = Typing::No;
+    for agent in [Agent::Gone, Agent::Left, Agent::Changed, Agent::PowerUnread] {
         case.agent = agent;
         assert_eq!(case.step(), Step::Merge, "{agent:?}: no one is at work, and a merge sends nothing to an agent");
     }
@@ -334,7 +340,7 @@ fn a_log_that_was_not_read_is_never_the_same_and_is_asked_for() {
         switches: case.switches,
         tries: &case.tries,
         agent: Agent::Idle,
-        typing: false,
+        typing: Typing::No,
         sending: false,
         quiet: None,
     };
@@ -514,8 +520,17 @@ fn in_every_state_the_rules_hold() {
             for items in &checks {
                 for hold in 0..3 {
                     for new_comments in [0, 2] {
-                        for agent in [Agent::Idle, Agent::Busy, Agent::Gone, Agent::Changed, Agent::Terminal] {
-                            for (typing, sending) in [(false, false), (true, false), (false, true), (true, true)] {
+                        for agent in [Agent::Idle, Agent::Busy, Agent::Gone, Agent::Left, Agent::Changed, Agent::PowerUnread] {
+                            for (typing, sending) in [
+                                (Typing::No, false),
+                                (Typing::Thread, false),
+                                (Typing::Pane, false),
+                                (Typing::BoxUnread, false),
+                                (Typing::No, true),
+                                (Typing::Thread, true),
+                                (Typing::Pane, true),
+                                (Typing::BoxUnread, true),
+                            ] {
                                 for sent_so_far in [0, MOST_TRIES - 1, MOST_TRIES] {
                                     let mut case = Case::of(items.clone());
                                     case.pr = pull(state, items.clone());
@@ -537,8 +552,9 @@ fn in_every_state_the_rules_hold() {
             }
         }
     }
-    // Mended to the NEW fact (b859): a fifth state of the agent, one that runs in a Terminal pane, so the sweep goes over five and not four.
-    assert_eq!(cells, 3 * 4 * 9 * 3 * 2 * 5 * 4 * 3, "the sweep went over the whole table");
+    // Mended to the NEW fact (build143): the agent has six states, not five (one that runs in a Terminal pane left its Pane, or its power cannot
+    // be read), and the person four (nobody, the Thread's field, the agent's Pane, a box that cannot be read), so the sweep is wider.
+    assert_eq!(cells, 3 * 4 * 9 * 3 * 2 * 6 * 8 * 3, "the sweep went over the whole table");
 }
 
 fn keeps_the_rules(case: &Case, step: &Step) {
@@ -546,24 +562,24 @@ fn keeps_the_rules(case: &Case, step: &Step) {
     let is = |wanted: CheckState| items.iter().any(|check| check.state == wanted);
     let open = case.pr.state == PrState::Open;
     let Switches { fix, merge } = case.switches;
-    let why = || format!("{step:?} for {:?} {:?} switches {:?} agent {:?} typing {} sending {} sent {} comments {}", case.pr.state, items, case.switches, case.agent, case.typing, case.sending, case.tries.sent, case.new_comments);
+    let why = || format!("{step:?} for {:?} {:?} switches {:?} agent {:?} typing {:?} sending {} sent {} comments {}", case.pr.state, items, case.switches, case.agent, case.typing, case.sending, case.tries.sent, case.new_comments);
     match step {
         Step::Merge => {
             assert!(open && merge && !case.sending, "{}", why());
             assert!(is(CheckState::Passed), "never on no checks: {}", why());
             assert!(!is(CheckState::Pending) && !is(CheckState::Failed) && !is(CheckState::Cancelled) && !is(CheckState::Unknown), "{}", why());
             assert_eq!(case.new_comments, 0, "{}", why());
-            assert!(case.agent != Agent::Busy && !case.typing && case.pr.holds().is_empty(), "{}", why());
+            assert!(case.agent != Agent::Busy && matches!(case.typing, Typing::No | Typing::BoxUnread) && case.pr.holds().is_empty(), "{}", why());
         }
         Step::SendFix { checks } => {
             assert!(open && fix && !case.sending, "{}", why());
-            assert!(case.agent == Agent::Idle && !case.typing && case.tries.left(), "{}", why());
+            assert!(case.agent == Agent::Idle && case.typing == Typing::No && case.tries.left(), "{}", why());
             assert!(!is(CheckState::Pending) && !checks.is_empty(), "{}", why());
             assert!(checks.iter().all(|name| items.iter().any(|check| check.name == *name && check.state == CheckState::Failed)), "{}", why());
         }
         Step::SendComments => {
             assert!(open && fix && !case.sending, "{}", why());
-            assert!(case.agent == Agent::Idle && !case.typing && case.tries.left(), "{}", why());
+            assert!(case.agent == Agent::Idle && case.typing == Typing::No && case.tries.left(), "{}", why());
             assert!(case.new_comments > 0, "{}", why());
             assert!(!is(CheckState::Pending) && !is(CheckState::Failed) && !is(CheckState::Cancelled) && !is(CheckState::Unknown), "{}", why());
         }
@@ -575,7 +591,8 @@ fn keeps_the_rules(case: &Case, step: &Step) {
         Step::Stop(Reason::Cap) => assert!(open && fix && !case.tries.left(), "{}", why()),
         Step::Stop(Reason::AgentGone) => assert!(open && fix && case.agent == Agent::Gone, "{}", why()),
         Step::Stop(Reason::Power) => assert!(open && fix && case.agent == Agent::Changed, "{}", why()),
-        Step::Stop(Reason::AgentInTerminal) => assert!(open && fix && case.agent == Agent::Terminal, "{}", why()),
+        Step::Stop(Reason::AgentLeft) => assert!(open && fix && case.agent == Agent::Left, "{}", why()),
+        Step::Stop(Reason::PowerUnread) => assert!(open && fix && case.agent == Agent::PowerUnread, "{}", why()),
         Step::Stop(other) => panic!("the sweep has no way to say {other:?}: {}", why()),
     }
     // And the other way: what must happen does.
@@ -767,6 +784,8 @@ fn the_dot_is_the_token_for_what_it_says() {
     assert_eq!(Reason::Cap.tone(), BranchTone::Danger);
     assert_eq!(Reason::AgentGone.tone(), BranchTone::Waiting);
     assert_eq!(Reason::AgentInTerminal.tone(), BranchTone::Waiting);
+    assert_eq!(Reason::AgentLeft.tone(), BranchTone::Waiting);
+    assert_eq!(Reason::PowerUnread.tone(), BranchTone::Waiting);
     assert_eq!(line(&Step::Wait(Waiting::Checks), &Tries::default()).unwrap().tone, BranchTone::Waiting);
     assert_eq!(line(&Step::Wait(Waiting::Quiet), &Tries::default()).unwrap().tone, BranchTone::Quiet);
 }
@@ -784,6 +803,8 @@ fn no_line_of_the_loop_uses_a_word_the_window_does_not() {
         Waiting::Red,
         Waiting::Agent,
         Waiting::Typing,
+        Waiting::PaneTyping,
+        Waiting::BoxUnread,
         Waiting::Fixed,
         Waiting::Holds("draft".to_string()),
         Waiting::Comments,
@@ -800,7 +821,9 @@ fn no_line_of_the_loop_uses_a_word_the_window_does_not() {
         Reason::NoPush,
         Reason::AgentGone,
         Reason::AgentInTerminal,
+        Reason::AgentLeft,
         Reason::Power,
+        Reason::PowerUnread,
         Reason::SendRefused("it is gone".to_string()),
         Reason::MergeRefused("review required".to_string()),
     ] {
@@ -872,33 +895,72 @@ fn a_branch_name_that_is_hostile_is_made_plain_on_the_line() {
     assert!(closing.contains("Cursio asks this for you"), "the closing is one line: {words}");
 }
 
-// ---- an agent that runs in a Terminal pane (b859) -----------------------------------------------------------------------------
+// ---- an agent that runs in a Terminal pane (b859, mended by build143) ---------------------------------------------------------
 
-/// A Task whose agent was started in its own screen has no Thread. The loop used to say of it that "the agent of this Thread is gone", which
-/// is not true; it says what is, stops as it does for any agent that it cannot ask, and types into no Terminal pane.
+/// A Task whose agent was started in its own screen has no Thread. In b859 the loop said what was true of it and typed nothing: it stopped, and
+/// this test pinned that stop ("this Task's agent is in a Terminal pane, not a Thread"). Since build143 the loop reads such an agent and asks it as
+/// it asks a Thread's, so that stop is no longer the fact and the pin is mended to the new one: the stops that are true of it are that it left its
+/// Pane and that the loop cannot tell what it may do, and neither is ever typed over.
 #[test]
-fn an_agent_that_runs_in_a_terminal_pane_is_not_a_thread_that_is_gone_and_nothing_is_ever_typed_into_it() {
+fn an_agent_that_left_its_pane_or_whose_power_cannot_be_read_is_never_sent_to_and_the_words_are_what_is_true() {
+    for (agent, reason, words) in [
+        (Agent::Left, Reason::AgentLeft, "Stopped: the agent is not in its Pane any more"),
+        (
+            Agent::PowerUnread,
+            Reason::PowerUnread,
+            "Stopped: the agent can do more or less than when you turned this on (Cursio cannot tell what this agent may do)",
+        ),
+    ] {
+        let mut case = Case::of(vec![red("build", 1)]);
+        case.agent = agent;
+        assert_eq!(case.step(), Step::Stop(reason.clone()), "{agent:?}");
+        assert_eq!(reason.words(), words);
+        assert_ne!(reason.words(), Reason::AgentGone.words(), "one sentence for each thing that is true");
+        assert_eq!(line(&Step::Stop(reason.clone()), &Tries::default()).map(|line| (line.words, line.tone)), Some((words.to_string(), BranchTone::Waiting)));
+        // What reviewers wrote is not sent either.
+        let mut case = Case::of(vec![green("build", 1)]);
+        case.new_comments = 2;
+        case.agent = agent;
+        assert_eq!(case.step(), Step::Stop(reason.clone()));
+        // The tries are counted first, as for every agent: a cap that was reached is the reason that is told.
+        case.tries.sent = MOST_TRIES;
+        assert_eq!(case.step(), Step::Stop(Reason::Cap));
+        // A merge asks nothing of the agent: with fixing off and everything green the loop still merges.
+        let mut case = Case::of(vec![green("build", 1)]).merge_only();
+        case.agent = agent;
+        assert_eq!(case.step(), Step::Merge);
+    }
+    // A reason is kept in the loop's file by its name: the new ones are read back, and the old ones (b859's too) are read as they were.
+    for reason in [Reason::AgentInTerminal, Reason::AgentLeft, Reason::PowerUnread] {
+        let kept = serde_json::to_string(&reason).unwrap();
+        assert_eq!(serde_json::from_str::<Reason>(&kept).unwrap(), reason);
+    }
+    assert_eq!(serde_json::from_str::<Reason>("\"AgentGone\"").unwrap(), Reason::AgentGone);
+}
+
+/// A key pressed in the agent's own Pane, or words that stand in its box, are the person's as the Thread's field is: the loop waits and says where
+/// the person is. A box that cannot be read is told apart, because the loop cannot know and says that it cannot.
+#[test]
+fn a_person_typing_in_the_agents_pane_or_a_box_that_cannot_be_read_waits_and_says_which() {
     let mut case = Case::of(vec![red("build", 1)]);
-    case.agent = Agent::Terminal;
-    assert_eq!(case.step(), Step::Stop(Reason::AgentInTerminal));
-    let words = Reason::AgentInTerminal.words();
-    assert_eq!(words, "Stopped: this Task's agent is in a Terminal pane, not a Thread");
-    assert_ne!(words, Reason::AgentGone.words(), "one sentence for each thing that is true");
-    assert_eq!(line(&Step::Stop(Reason::AgentInTerminal), &Tries::default()).map(|line| (line.words, line.tone)), Some((words, BranchTone::Waiting)));
-    // What reviewers wrote is not sent either.
+    case.typing = Typing::Pane;
+    assert_eq!(case.step(), waits(Waiting::PaneTyping));
+    assert_eq!(line(&case.step(), &case.tries).map(|line| line.words).as_deref(), Some("Looking after it: waiting, you are typing in the agent's Pane"));
+    case.typing = Typing::BoxUnread;
+    assert_eq!(case.step(), waits(Waiting::BoxUnread));
+    assert_eq!(line(&case.step(), &case.tries).map(|line| line.words).as_deref(), Some("Looking after it: waiting, it cannot tell if you have words in this agent's box"));
+    // New comments are sent by the same gate, and a cap that was reached stops before anyone is waited for.
     let mut case = Case::of(vec![green("build", 1)]);
-    case.new_comments = 2;
-    case.agent = Agent::Terminal;
-    assert_eq!(case.step(), Step::Stop(Reason::AgentInTerminal));
-    // The tries are counted first, as for every agent: a cap that was reached is the reason that is told.
+    case.new_comments = 1;
+    case.typing = Typing::Pane;
+    assert_eq!(case.step(), waits(Waiting::PaneTyping));
+    case.typing = Typing::BoxUnread;
+    assert_eq!(case.step(), waits(Waiting::BoxUnread));
     case.tries.sent = MOST_TRIES;
     assert_eq!(case.step(), Step::Stop(Reason::Cap));
-    // A merge asks nothing of the agent: with fixing off and everything green the loop still merges.
-    let mut case = Case::of(vec![green("build", 1)]).merge_only();
-    case.agent = Agent::Terminal;
-    assert_eq!(case.step(), Step::Merge);
-    // A reason is kept in the loop's file by its name: the new one is read back, and the old ones are read as they were.
-    let kept = serde_json::to_string(&Reason::AgentInTerminal).unwrap();
-    assert_eq!(serde_json::from_str::<Reason>(&kept).unwrap(), Reason::AgentInTerminal);
-    assert_eq!(serde_json::from_str::<Reason>("\"AgentGone\"").unwrap(), Reason::AgentGone);
+    // An agent at work is waited for before the person is: the line names what comes first.
+    let mut case = Case::of(vec![red("build", 1)]);
+    case.agent = Agent::Busy;
+    case.typing = Typing::BoxUnread;
+    assert_eq!(case.step(), waits(Waiting::Agent));
 }

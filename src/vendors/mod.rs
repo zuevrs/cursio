@@ -97,6 +97,9 @@ mod replay_tests;
 // The other readers of a screen on the same captures (fix203, t4).
 #[cfg(test)]
 mod readers_tests;
+// What an empty box is told from: a screen that is not at its box (build143, t3).
+#[cfg(test)]
+mod draft_frame_look_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};

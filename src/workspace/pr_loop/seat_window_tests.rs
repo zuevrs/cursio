@@ -8,8 +8,8 @@ use crate::chat::{AskKind, Choose, Event, How, Setting};
 use crate::workspace::pr_loop::terminal_agent;
 
 /// What the loop reads of the pane `PANE` as it stands, with the power as the loop kept it (none: not kept).
-fn read(cx: &mut TestAppContext, scene: &Scene, power: Option<&Power>) -> (Agent, bool) {
-    cx.update(|cx| scene.workspace.read(cx).loop_agent_of(Some(PANE), power, cx))
+fn read(cx: &mut TestAppContext, scene: &Scene, power: Option<&Power>) -> (Agent, Typing) {
+    cx.update(|cx| scene.workspace.read(cx).loop_agent_of(Some(PANE), power, None, cx))
 }
 
 /// The pane `PANE` hears these of its conversation.
@@ -54,23 +54,23 @@ fn a_thread_is_read_by_how_it_stands_idle_busy_asking_over_and_by_the_words_in_i
     let (_gh, repo) = (StandIn::new("seat_thread"), project("seat_thread"));
     let scene = scene(cx, &repo, true);
 
-    assert_eq!(read(cx, &scene, None), (Agent::Idle, false), "at rest, and nobody is writing");
+    assert_eq!(read(cx, &scene, None), (Agent::Idle, Typing::No), "at rest, and nobody is writing");
 
     hear(cx, &scene, &[Event::Started, Event::Working { doing: Some("Running tests".into()), secs: 3 }]);
-    assert_eq!(read(cx, &scene, None), (Agent::Busy, false), "at work: it is never interrupted");
+    assert_eq!(read(cx, &scene, None), (Agent::Busy, Typing::No), "at work: it is never interrupted");
     hear(cx, &scene, &[Event::Done { how: How::Fine, words: "Done".into(), secs: 4 }]);
-    assert_eq!(read(cx, &scene, None), (Agent::Idle, false), "its turn is over");
+    assert_eq!(read(cx, &scene, None), (Agent::Idle, Typing::No), "its turn is over");
 
     hear(cx, &scene, &[asks()]);
-    assert_eq!(read(cx, &scene, None), (Agent::Busy, false), "it waits for the person's answer: the loop never answers for them");
+    assert_eq!(read(cx, &scene, None), (Agent::Busy, Typing::No), "it waits for the person's answer: the loop never answers for them");
     hear(cx, &scene, &[Event::Answered { id: 1, label: None, ok: true }]);
-    assert_eq!(read(cx, &scene, None), (Agent::Idle, false));
+    assert_eq!(read(cx, &scene, None), (Agent::Idle, Typing::No));
 
     // The person has words in the Thread's field that they have not sent: the agent is idle, and the loop waits for the person.
     let chat = cx.update(|cx| scene.workspace.read(cx).panes[&PANE].chat.clone()).expect("the pane shows a Thread");
     cx.update_window(scene.handle, |_, window, cx| chat.update(cx, |chat, cx| chat.type_text("half a thought", window, cx))).expect("the window is open");
     cx.run_until_parked();
-    assert_eq!(read(cx, &scene, None), (Agent::Idle, true), "words in the field are the person's");
+    assert_eq!(read(cx, &scene, None), (Agent::Idle, Typing::Thread), "words in the field are the person's");
 
     // The power: what the Thread's agent may do unasked, as the loop kept it, against what it says now.
     hear(cx, &scene, &[mode("default")]);
@@ -80,7 +80,7 @@ fn a_thread_is_read_by_how_it_stands_idle_busy_asking_over_and_by_the_words_in_i
     assert_eq!(read(cx, &scene, Some(&kept)).0, Agent::Changed, "a mode that moved either way is a power that moved");
 
     hear(cx, &scene, &[Event::Over]);
-    assert_eq!(read(cx, &scene, None), (Agent::Gone, false), "its program has ended");
+    assert_eq!(read(cx, &scene, None), (Agent::Gone, Typing::No), "its program has ended");
     let _ = fs::remove_dir_all(&repo);
 }
 
