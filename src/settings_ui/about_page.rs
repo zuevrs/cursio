@@ -31,6 +31,13 @@ pub(super) const DOWNLOAD_WORDS: &str =
 pub(super) const CHANNEL_DETAIL: &str = "Stable is the newest release. Preview also takes versions marked as pre-release; none exists today";
 pub(super) const CHANNEL_WORDS: &str = "update channel stable preview pre-release prerelease beta alpha release feed versions newest releases";
 
+/// What the row `Press Return for me when I update an agent` says: what Update does with the line it types, what the switch adds, and where.
+pub(super) const AGENT_RETURN_TITLE: &str = "Press Return for me when I update an agent";
+pub(super) const AGENT_RETURN_DETAIL: &str =
+    "Update types an agent's own update line in a new tab; on, Cursio also presses Return there, in that tab only, so that the line runs while you watch";
+pub(super) const AGENT_RETURN_WORDS: &str =
+    "update agent agents return enter press run line tab terminal automatic automatically newer version type typed claude codex omp pi opencode switch";
+
 /// What a search for the row `Look for updates` is matched against besides what it says; `Check now` is found by the same words.
 pub(super) const LOOK_WORDS: &str =
     "update updates check look now github npm agents agent release version versions newest newer once a day start automatic network ask off on switch";
@@ -218,6 +225,10 @@ impl SettingsView {
             cx,
         );
         items.push(self.row("Update channel", CHANNEL_DETAIL, CHANNEL_WORDS, channel));
+        // The agents' own Update (the mark's list and the Agents page) is not Cursio's download, and stays as it was unless this is turned on: it types the
+        // line and the person runs it. The switch is off until it is turned on, in every state of the look.
+        let press = self.switch("settings-agent-update-return", self.config.agent_update_return(), Pick::AgentUpdateReturn, cx);
+        items.push(self.row(AGENT_RETURN_TITLE, AGENT_RETURN_DETAIL, AGENT_RETURN_WORDS, press));
         // The path is not written on the page: it is the person's own folder (and a throwaway one in a script), so a picture of the page would
         // change with the machine. The button puts it on the clipboard.
         let copy = named(
@@ -290,6 +301,7 @@ impl SettingsView {
         let download = if self.config.check_updates() { DOWNLOAD_DETAIL } else { DOWNLOAD_OFF_DETAIL };
         entries.push(("Download updates", download.to_string(), DOWNLOAD_WORDS, None));
         entries.push(("Update channel", CHANNEL_DETAIL.to_string(), CHANNEL_WORDS, None));
+        entries.push((AGENT_RETURN_TITLE, AGENT_RETURN_DETAIL.to_string(), AGENT_RETURN_WORDS, None));
         entries.push(("Settings file", SETTINGS_FILE_DETAIL.to_string(), SETTINGS_FILE_WORDS, None));
         entries
     }

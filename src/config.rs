@@ -3057,6 +3057,11 @@ pub struct Config {
     /// person to open (`downloads()` is the answer: on unless this says `false`, and only while `check_updates` is on; the file's own word is kept so that
     /// a default is not written out). Cursio never installs or replaces itself (`update_check/download.rs`).
     pub download_updates: Option<bool>,
+    /// Whether `Update` on the row of an agent presses Return for the person (`agent_update_return()` is the answer: off unless this says `true`; the file's
+    /// own word is kept so that a default is not written out). Off, Update only TYPES the agent's own update line into a new tab and the person runs it.
+    /// On, the window presses Return after the line, but only in the new tab that it has just brought to the front, only for an agent whose card has
+    /// a known update line made of plain words, and never where the tab cannot be seen (`workspace/agent_update.rs`).
+    pub agent_update_return: Option<bool>,
     /// Which releases the check of Cursio's own version reads: `stable` (the default, never written) is the release that GitHub calls the latest, `preview`
     /// also takes a version that is marked as a pre-release (`update_channel()` is the answer; `update_check/feed.rs`).
     pub update_channel: Option<UpdateChannel>,
@@ -3327,6 +3332,7 @@ impl Default for Config {
             remote_control: true,
             check_updates: None,
             download_updates: None,
+            agent_update_return: None,
             update_channel: None,
             reduce_motion: ReduceMotion::Auto,
             secure_keyboard_entry: false,
@@ -3484,6 +3490,11 @@ impl Config {
     /// Whether a newer Cursio that the check found is downloaded: the look is on, and so is the download (it is off where the look is).
     pub fn downloads(&self) -> bool {
         self.check_updates() && self.download_updates()
+    }
+
+    /// Whether `Update` on the row of an agent presses Return after the line it types: off unless the file says `true`.
+    pub fn agent_update_return(&self) -> bool {
+        self.agent_update_return.unwrap_or(false)
     }
 
     /// Which releases the check of Cursio's own version reads (`stable` unless the file says `preview`).
@@ -4547,6 +4558,13 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Finder when you ask: Cursio never opens, installs or replaces anything by itself. false downloads
 # nothing and leaves the look as it is; the look turned off turns this off too.
 # download_updates = true
+
+# Update on the row of an agent (the mark's list, the Agents page) types the agent's own update line, such as
+# claude update, into a new tab, and the tab is yours: Cursio never runs an installer that nobody looked at.
+# true also presses Return after the line, only in that new tab, which is brought to the front so that you
+# see what runs, and only for an agent whose update line is plain words; it never does it where the tab
+# cannot be seen. Either way the row says Updating while the line runs and which version the agent is on after.
+# agent_update_return = false
 
 # Which releases the look reads. "stable" is the newest release that GitHub calls the latest; it never
 # takes a pre-release. "preview" reads the list of the releases and also takes a version that is marked as
@@ -7488,6 +7506,8 @@ mod check_updates_tests;
 
 #[cfg(test)]
 mod download_updates_tests;
+#[cfg(test)]
+mod agent_update_return_tests;
 
 #[cfg(test)]
 mod wheel_tests;
