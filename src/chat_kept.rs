@@ -281,3 +281,5 @@ fn prune(folder: &Path, most: usize) {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod secret_tests;
