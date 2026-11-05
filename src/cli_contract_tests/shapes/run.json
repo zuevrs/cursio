@@ -1,0 +1,6 @@
+{
+  "exit": "number",
+  "output": "string",
+  "timed_out": "bool",
+  "truncated": "bool"
+}

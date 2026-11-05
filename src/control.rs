@@ -29,6 +29,12 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               is refused whole: exit 5, a line that begins `refused:` and says what it asked for, no pane made;
                               the Manager's person can start the wider helper by hand. A --run that starts a helper that may write,
                               from a Manager in a git repository, gives it a Worktree of its own (--same-folder: the Folder)
+       cursio run [--timeout SECONDS] [--cwd DIR] [--same-folder] [--json] [--] COMMAND [ARGUMENT...]
+                              run a command in a pane of its own, wait for it to end, and print what it wrote (what the pane showed of
+                              it, the last 64 KB; a line on standard error says when the start is left out). It ends with the command's
+                              own code, or with 124 when --timeout ran out, and then the command is ended and its pane closed. --json
+                              prints one line with the keys `exit`, `output`, `truncated` and `timed_out`. The start is judged as
+                              `spawn --run` is: a command that asks for more power than its Manager has is refused whole (exit 5)
        cursio read PANE [-n|--lines LINES]
                               what a pane shows (with -n: its last lines)
        cursio send PANE [--no-enter] [--when idle|now] [--force] [--] TEXT...
@@ -157,6 +163,7 @@ Cursio is a terminal cockpit and session server for coding agents. Any outer cod
 - `cursio agent stop <pane> [--json] [--timeout <secs>]`: Stop the running turn in `<pane>` without closing the pane or killing the agent (cancels a Thread's turn and drops any queued prompt, or sends Escape (`esc`) to a Terminal agent; if a subprocess in a Terminal pane ignores Escape, send `ctrl-c` with `cursio keys`).
 - `cursio agent explain [<pane>] [--json]`: Inspect the exact signals contributing to `<pane>`'s current agent state (last hook event & age, screen prompt/spinner match, active ACP turn/ask, child process tree PIDs, output silence duration).
 - `cursio close --subtree <pane>` (or `cursio kill --subtree <pane>`): Cleanly terminate `<pane>` and all descendant subagent panes in its subtree.
+- `cursio run [--timeout <secs>] [--cwd <dir>] [--same-folder] [--json] [--] <command...>` (the tool `run`): Run a command in a pane of its own, wait for it to end, and print what it wrote (what the pane showed, its last 64 KB; a note on standard error says when the start is left out). It ends with the command's own code, or `124` after `--timeout` (the command is ended and its pane closed). `--json` prints one line with the keys `exit`, `output`, `truncated` and `timed_out`. It is judged as `spawn --run` is: a command that asks for more power than its Manager has is refused (exit `5`).
 
 ## 5. Browser Automation (`browser`)
 - `cursio browser open <url>` / `cursio browser snapshot` / `cursio browser click <ref>` / `cursio browser type <ref> <text>` / `cursio browser shot [<path>]`: Drive Cursio's built-in headless/attached agent browser.
@@ -1680,7 +1687,7 @@ pub fn whoami_text(value: &Value) -> String {
 /// fails for a command that is added here and has not been looked at there.
 pub(crate) const PANE_VERBS: &[&str] = &[
     "ps", "list", "whoami", "spawn", "read", "send", "keys", "answer", "wait", "name", "close", "kill", "tab", "agent", "machine", "skill",
-    "restart", "open", "-e", "notify",
+    "restart", "open", "-e", "notify", "run",
 ];
 
 /// Whether `command` is one of those that work panes.
@@ -1726,6 +1733,7 @@ pub fn run(command: &str, rest: &[String]) -> Option<i32> {
         "notify" => notify(rest),
         "open" => open::open(rest),
         "-e" => open::run_in_tab(rest),
+        "run" => run_verb::run_command(rest),
         _ => return None,
     };
     Some(exit_of(result))
@@ -3859,6 +3867,9 @@ pub(crate) fn prompt_agent_with(
 /// `cursio .`, `cursio PATH` and `cursio -e COMMAND`: a folder or a file opened in the window, and a command run in a new tab (build84).
 mod open;
 pub use open::{is_path_word, typed_alone};
+
+/// `cursio run`: a command in a pane of its own, waited for, with what it wrote and the code it ended with (build137, t2).
+mod run_verb;
 
 #[cfg(test)]
 #[path = "control_roster_tests.rs"]
