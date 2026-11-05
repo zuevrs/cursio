@@ -42,6 +42,12 @@ fn the_two_switch_marks_ink_the_same_size() {
     for (side, points) in [("wide", to_terminal.0), ("high", to_terminal.1)] {
         assert!((11.5..=14.5).contains(&points), "the mark that goes to the Terminal inks {points:.1} points {side}");
     }
+    // The bare prompt is what the test is against, so it must still fail the first rule of this test. Mended for build136 to the new fact: Hugeicons' bare `>_` inks about 11.8 by 10.5
+    // points (the old one 11 by 7, which this line met as "under 70% of the bubble's height"), so it is no longer that low, but it is still more than a fifth lower than the bubble, which
+    // is exactly what the first rule refuses.
     let bare = inked(assets::PROMPT);
-    assert!(bare.1 < 0.7 * to_thread.1, "the bare prompt ({bare:?}) is what the test is against: it was lower than the bubble ({to_thread:?})");
+    assert!(
+        (to_thread.1 - bare.1).abs() > 0.2 * to_thread.1.max(bare.1),
+        "the bare prompt ({bare:?}) is what the test is against: it must still be more than a fifth lower than the bubble ({to_thread:?})"
+    );
 }
