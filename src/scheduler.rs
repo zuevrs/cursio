@@ -28,7 +28,7 @@ const LOOK_EVERY: i64 = 2;
 const FILES_EVERY: i64 = 5;
 /// A run that was due this long ago, or less, is still made up; a later one is only told as skipped. Someone who opens the
 /// laptop at nine at night does not want the morning's run then.
-const CATCH_UP: i64 = 12 * 3600;
+pub(crate) const CATCH_UP: i64 = 12 * 3600;
 /// An `every` automation has a short catch-up window: if the computer or server was off past this, it is skipped and
 /// armed from now instead of running hours or days late.
 const LATE_WINDOW: i64 = 15 * 60;
@@ -262,9 +262,42 @@ pub fn armed_at(name: &str) -> Option<Unix> {
     None
 }
 
+/// Whether a run of `name` is the run of the moment `at`: one that began at its time (`schedule`) or that made it up (`catch-up`), and began at or after it.
+/// A run by hand (`manual`) is not: running a moment now does not use it up.
+fn is_run_of_moment(run: &Run, name: &str, at: Unix) -> bool {
+    run.schedule == name && (run.why == "schedule" || run.why == "catch-up") && run.started >= at
+}
+
+/// Whether the moment of an entry (`when = "at 2026-11-06 09:00"`) has been used: the entry is told done (the scheduler writes that when the time comes), or
+/// the history has a run of its time. The history is the second word because the entry is told done a moment after the run begins, and a write that failed
+/// leaves the history as the only one. An entry that is no moment has not been used.
+pub(crate) fn once_ran(schedule: &ScheduleConfig, runs: &[Run]) -> bool {
+    if schedule.is_done() {
+        return true;
+    }
+    let (Ok(spec), Ok(zone)) = (schedule.spec(), schedule.zone()) else {
+        return false;
+    };
+    schedule::instant_of(&spec, &zone).is_some_and(|at| runs.iter().any(|run| is_run_of_moment(run, &schedule.name, at)))
+}
+
+/// When a moment is due. Never once it has been used (`once_ran`). At the start of the server (`remember`) it is the moment itself, also when that
+/// is behind (`start_due` makes it up inside `CATCH_UP`, and says that it was missed after it); on a new config it is what is still ahead.
+fn once_due(runs: &[Run], spec: &Spec, zone: &Zone, schedule: &ScheduleConfig, now: Unix, remember: bool) -> Option<Unix> {
+    let at = schedule::instant_of(spec, zone)?;
+    if once_ran(schedule, runs) {
+        return None;
+    }
+    (remember || at > now).then_some(at)
+}
+
 /// When a schedule is next due, from when it last ran and not from now on a restart, so that what was due while the
 /// server was not running is found and made up. Nothing for an event.
-fn first_due(runs: &[Run], spec: &Spec, zone: &Zone, name: &str, now: Unix, remember: bool) -> Option<Unix> {
+fn first_due(runs: &[Run], spec: &Spec, zone: &Zone, schedule: &ScheduleConfig, now: Unix, remember: bool) -> Option<Unix> {
+    if matches!(spec, Spec::Once { .. }) {
+        return once_due(runs, spec, zone, schedule, now, remember);
+    }
+    let name = schedule.name.as_str();
     let last = remember
         .then(|| {
             runs.iter()
@@ -289,6 +322,9 @@ pub struct Engine {
     deadlines: Vec<(Unix, u64)>,
     /// The runs that changed since the last `take_changed`.
     touched: Vec<u64>,
+    /// The moments (`at ...`) whose time has come since the last `take_finished`: the name of the entry and the `when` it was told as, to be
+    /// written into the config as done.
+    finished: Vec<(String, String)>,
 }
 
 impl Engine {
@@ -317,6 +353,7 @@ impl Engine {
             polled: now - FILES_EVERY,
             deadlines: Vec::new(),
             touched: Vec::new(),
+            finished: Vec::new(),
         };
         engine.arm(config, now, true);
         (engine, recovered)
@@ -351,7 +388,7 @@ impl Engine {
                     if !remember && schedule.enabled {
                         save_armed(&schedule.name, now);
                     }
-                    (first_due(&self.runs, &spec, &zone, &schedule.name, now, remember), None, None)
+                    (first_due(&self.runs, &spec, &zone, schedule, now, remember), None, None)
                 }
             };
             slots.push(Slot { schedule: schedule.clone(), spec, zone, due, queued, changed });
@@ -370,10 +407,17 @@ impl Engine {
         self.polled = now - FILES_EVERY;
     }
 
-    /// How many things keep the server from ending when nothing else does: the schedules that are on, and the runs
-    /// that go on.
+    /// How many things keep the server from ending when nothing else does: the schedules that are on and have a time to come (a moment that
+    /// has run has none), and the runs that go on.
     pub fn wanted(&self) -> usize {
-        self.slots.iter().filter(|slot| slot.schedule.enabled).count() + self.runs.iter().filter(|run| !run.status.over()).count()
+        let waiting = self.slots.iter().filter(|slot| slot.schedule.enabled && !(matches!(slot.spec, Spec::Once { .. }) && slot.due.is_none()));
+        waiting.count() + self.runs.iter().filter(|run| !run.status.over()).count()
+    }
+
+    /// The moments whose time has come since this was last called, each as the name of its entry and the `when` it says: the thread writes them
+    /// into the config as done (`mark_done`), so that a server that starts again does not run them again.
+    pub fn take_finished(&mut self) -> Vec<(String, String)> {
+        std::mem::take(&mut self.finished)
     }
 
     /// The runs that changed since this was last called, as they are now.
@@ -573,6 +617,11 @@ impl Engine {
             let late = now - latest;
             let limit = if matches!(slot.spec, Spec::Every(_)) { LATE_WINDOW } else { CATCH_UP };
             let name = slot.schedule.name.clone();
+            // A moment has only this one time: whatever comes of it (a run, a run that was made up, or one that was too late and is only told),
+            // the entry is done, and no start of the server makes it again.
+            if matches!(slot.spec, Spec::Once { .. }) {
+                self.finished.push((name.clone(), slot.schedule.when.clone()));
+            }
             if late > limit {
                 let note = format!("it was due {}, while the computer or Cursio's background server was off", crate::elapsed::ago(late));
                 self.skip(&name, "catch-up", now, note);
@@ -1006,6 +1055,20 @@ pub fn start(setup: Setup) -> Handle {
     }
 }
 
+/// Writes into the config at `path` that the moment of an entry has come: `done = "<when>"` in the `[[schedule]]` called `name`, by the config's own
+/// writer (`config_edit`: whole or not at all, a link kept, the file as it was kept beside it the first time, what else the file says left as it
+/// is). The key is the one thing the scheduler writes there. It says which `when` it ran, so that an entry whose `when` is changed later (by
+/// the form or by hand) is not done any more.
+pub(crate) fn mark_done(path: &Path, name: &str, when: &str) -> Result<(), String> {
+    let change = crate::config_edit::Change::SetInEntry {
+        array: "schedule",
+        name: name.to_string(),
+        key: "done",
+        value: crate::config_edit::Setting::Text(when.trim().to_string()),
+    };
+    crate::config_edit::save_in(path, &[change]).map(|_| ())
+}
+
 fn stamp(path: Option<&Path>) -> Option<(Option<SystemTime>, u64)> {
     let meta = std::fs::metadata(path?).ok()?;
     Some((meta.modified().ok(), meta.len()))
@@ -1047,6 +1110,12 @@ fn work(setup: Setup, inbox: Receiver<Message>) {
         for run in engine.take_changed() {
             let _ = runs::record(&setup.history, &run);
         }
+        // The runs are written first: a write of the config that fails leaves the history, which the next start reads (`once_due`).
+        for (name, when) in engine.take_finished() {
+            if let Some(path) = &setup.watched {
+                let _ = mark_done(path, &name, &when);
+            }
+        }
         WANTED.store(engine.wanted(), Ordering::Relaxed);
     }
 }
@@ -1056,6 +1125,9 @@ mod armed_tests;
 
 #[cfg(test)]
 mod forget_tests;
+
+#[cfg(test)]
+mod once_tests;
 
 #[cfg(test)]
 mod tests {

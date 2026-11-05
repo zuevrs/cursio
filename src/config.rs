@@ -2393,6 +2393,10 @@ pub struct ScheduleConfig {
     /// The computer it runs on: the name of a `[[machine]]`.
     #[serde(default)]
     pub machine: Option<String>,
+    /// Written by the scheduler, never by a person, when a moment (`when = "at 2026-11-06 09:00"`) has run: the `when` that ran. The entry is done
+    /// while this says the same moment as `when`, and is not any more when `when` is changed to another one.
+    #[serde(default)]
+    pub done: Option<String>,
 }
 
 /// Whether an optional word says something.
@@ -2415,6 +2419,15 @@ impl ScheduleConfig {
 
     pub fn machine_name(&self) -> Option<&str> {
         said(&self.machine)
+    }
+
+    /// Whether it is a moment that has run: `done` says the moment that `when` says now (it is read as a spec, so the spaces and the case of
+    /// the words do not matter).
+    pub fn is_done(&self) -> bool {
+        let Some(done) = said(&self.done) else {
+            return false;
+        };
+        matches!((crate::schedule::Spec::parse(done), self.spec()), (Ok(ran @ crate::schedule::Spec::Once { .. }), Ok(now)) if ran == now)
     }
 
     /// The program that is typed in a pane and ends with it.

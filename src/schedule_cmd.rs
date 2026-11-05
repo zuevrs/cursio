@@ -103,6 +103,15 @@ fn table(rows: &[Vec<String>]) -> String {
 pub(crate) fn next_due(schedule: &ScheduleConfig, history: &[Run], now: Unix) -> Option<Unix> {
     let spec = schedule.spec().ok()?;
     let zone = schedule.zone().ok()?;
+    // A moment has one time: it is due until it has run, and not after it. What was missed while the server was off is made up within the same
+    // twelve hours as the other automations, and a moment that is later than that is only told as missed when the server starts.
+    if matches!(spec, schedule::Spec::Once { .. }) {
+        if scheduler::once_ran(schedule, history) {
+            return None;
+        }
+        let at = schedule::instant_of(&spec, &zone)?;
+        return (at + scheduler::CATCH_UP >= now).then_some(at);
+    }
     let last = history
         .iter()
         .filter(|run| run.schedule == schedule.name && (run.why == "schedule" || run.why == "catch-up"))
