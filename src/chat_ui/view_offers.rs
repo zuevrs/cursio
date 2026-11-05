@@ -46,7 +46,10 @@ impl ChatView {
     /// clipboard it is the field's, unless they are long: a paste of more than `paste_chip::MOST_CHARS` characters is a chip over the field
     /// (`paste_chip`), except where ⇧⌘V asked for the words as they are. Only where the files are the agent's too.
     ///
-    /// Files that were copied in the Finder (and folders) paste as their paths, where the person would otherwise get their names alone.
+    /// Files that were copied in the Finder (and folders) paste as their paths, where the person would otherwise get their names alone, except the pictures
+    /// among them, which go along with the message as a dropped one does (`paste_files`): where the agent takes none, or the picture is too large, `attach` says
+    /// so and the path is not pasted in its place. So are words that are the path of one picture and nothing else, with the picture's bytes beside them or not.
+    /// ⇧⌘V asks for the words as they are: the paths of all the files, and any words.
     pub(super) fn paste_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // Read first and at once, so that the flag of ⇧⌘V never waits for a paste that is not this one.
         let as_text = paste_chip::taken_as_text();
@@ -55,8 +58,18 @@ impl ChatView {
         }
         let item = cx.read_from_clipboard();
         if let Some(paths) = item.as_ref().and_then(paths_on) {
-            let words = path_words(&paths);
-            self.composer.update(cx, |input, cx| input.insert(words, window, cx));
+            let (pictures, others) = if as_text { (Vec::new(), paths) } else { paste_files::sort(paths) };
+            if !others.is_empty() {
+                let words = path_words(&others);
+                self.composer.update(cx, |input, cx| input.insert(words, window, cx));
+            }
+            if !pictures.is_empty() {
+                self.attach(&pictures, cx);
+            }
+            return true;
+        }
+        if !as_text && let Some(path) = item.as_ref().and_then(paste_files::picture_in) {
+            self.attach(&[path], cx);
             return true;
         }
         if !as_text && self.paste_chip(item.as_ref(), window, cx) {

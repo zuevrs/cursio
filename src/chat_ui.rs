@@ -105,6 +105,8 @@ mod omp_sheets;
 mod page;
 // A long text that is pasted into the field is one chip over it (`build15_paste_chip`), and not a page of words in it.
 mod paste_chip;
+// A picture that was copied as a file, or named by words, goes along with the message as a dropped one does, and is not pasted as its path (`fix205_thread_paste_picture`).
+mod paste_files;
 mod pictures;
 mod rest;
 mod rich;

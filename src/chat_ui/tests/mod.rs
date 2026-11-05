@@ -80,3 +80,4 @@ mod question_row;
 mod empty_turn;
 mod waits_rule;
 mod head_starts;
+mod paste_file_rules;
