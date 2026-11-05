@@ -1,12 +1,13 @@
-//! What the rail is told of a pane's records: how a report of a program becomes a word of the hooks' own door, under the rules of order and of
-//! echo. Pure. It holds the records of one pane, takes how the rail stands as an argument, and says what is to be told; the server does the
-//! telling (`server_program_status.rs`), so every rule here is tried with states that a test makes up.
+//! What the rail is told of a pane's records, and when: how a report of a program becomes a word of the hooks' own door, under the rules of
+//! order, of echo and of pace. Pure. It holds the records and the gaps of one pane, takes the time and how the rail stands as arguments, and
+//! says what is to be told; the server does the telling (`server_program_status.rs`), so every rule here is tried with times that a test makes up.
 //!
 //! The one rule against the hooks: the newest word for the pane wins, and the newest is the one that is applied last. A hook is a process of its
 //! own that talks to the server over its socket and a report is read out of the pane's output, but both come to the one door (`apply_told`) under
 //! the pane's lock, so the order in which they are applied is the order the rail has them in, and nothing here compares clocks across the two.
 //! The one thing added to it is the echo: a report that says what a hook said a moment ago, for a state that wants a look, adds no word.
 
+use super::pace::Paces;
 use super::{Event, Kind, Look, Records, State};
 use std::time::{Duration, Instant};
 
@@ -117,6 +118,10 @@ pub fn is_echo(word: Gist, rail: Rail) -> bool {
 pub struct Voice {
     records: Records,
     told: Option<Look>,
+    /// The word that was last told to the rail, and when: a hook that says the same a moment later is the same change told twice.
+    said: Option<(Gist, Instant)>,
+    paces: Paces,
+    pending: bool,
     /// What time it is, for a test.
     #[cfg(test)]
     pub clock: Option<Instant>,
@@ -131,16 +136,17 @@ impl Voice {
     /// The watcher found the shell in front again and let go of what the rail said (`watch_panes`): the records go with it, or a word that was
     /// let go of would come back with the next report that touches the records.
     pub fn forget(&mut self) {
+        // The gaps stay: what a program does with them is not for the shell's coming back to undo.
         #[cfg(test)]
         let clock = self.clock;
-        *self = Voice::default();
+        *self = Voice { paces: self.paces, ..Voice::default() };
         #[cfg(test)]
         {
             self.clock = clock;
         }
     }
 
-    /// What time it is for how long ago the rail was told.
+    /// What time it is for the gaps and for how long ago the rail was told.
     pub fn now(&self) -> Instant {
         #[cfg(test)]
         if let Some(at) = self.clock {
@@ -149,29 +155,54 @@ impl Voice {
         Instant::now()
     }
 
-    /// What is to be told to the rail, when the records say something other than what it was last told. The caller tells it, whole, at once.
+    /// Whether a word is held back by a gap, to be told when the gap is over.
+    pub fn is_pending(&self) -> bool {
+        self.pending
+    }
+
+    /// What is to be told to the rail at `now`, when the records say something other than what it was last told, and the gaps allow it. The
+    /// caller tells it, whole, at once.
     ///
-    /// - No change: nothing.
+    /// - No change: nothing. A word that came and went inside a gap is never told.
     /// - The records are gone (the program ended): the rail's word is taken away only if the rail has a word of a report, for a hook's word is
     ///   newer than that or is not ours to take.
     /// - A word that is an echo of a hook's: marked as told, and not told.
-    pub fn due(&mut self, _now: Instant, rail: Rail) -> Option<Told> {
+    /// - A gap that is not over: held, and the newest word is told when it is (it is read from the records again each time).
+    pub fn due(&mut self, now: Instant, rail: Rail) -> Option<Told> {
         let look = self.records.look();
         if look == self.told {
+            self.pending = false;
             return None;
         }
         if look.is_none() {
             self.told = None;
+            self.pending = false;
             return (rail.source == Source::Report && rail.gist != Gist::Nothing).then_some(Told::Nothing);
         }
         let word = told_of(look.as_ref());
-        self.told = look;
         // Ready says that work and a wait are over. It leaves an end that nobody has seen yet to be seen (a Done or an Error is taken off by the next
         // work, by the shell coming back or by a `clear`, as a hook's is), and it has nothing to take off a rail that says nothing.
         let ready_over_an_end = word == Told::Nothing && matches!(rail.gist, Gist::Nothing | Gist::Done | Gist::Error);
         if is_echo(word.gist(), rail) || ready_over_an_end {
+            self.told = look;
+            self.pending = false;
             return None;
         }
+        let wants = word.wants_a_look();
+        if !self.paces.allow(now, wants) {
+            self.pending = true;
+            return None;
+        }
+        self.paces.told(now, wants);
+        self.told = look;
+        self.said = Some((word.gist(), now));
+        self.pending = false;
         Some(word)
+    }
+
+    /// Whether the word last told to the rail said `gist` within `ECHO` before `now`: a hook that says it too is the same change told twice
+    /// (`apply_said` makes it one word, and so one notice).
+    pub fn said(&self, gist: Gist, now: Instant) -> bool {
+        self.said.is_some_and(|(told, at)| told == gist && now.saturating_duration_since(at) < ECHO)
     }
 }

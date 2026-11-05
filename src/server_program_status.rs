@@ -32,6 +32,17 @@ impl PaneInner {
     }
 }
 
+impl PaneInner {
+    /// Whether a word that says `said` over a rail that says `before` is the one that a program's own report told a moment ago, for a state that asks:
+    /// the same change told twice, which `apply_said` makes one word and so one notice. A word of the report's own is never that.
+    pub(super) fn report_told_it(&self, before: AgentState, said: AgentState) -> bool {
+        before == AgentState::Waiting
+            && said == AgentState::Waiting
+            && self.last_status_source != Some(SOURCE)
+            && self.voice.said(Gist::Waiting, self.voice.now())
+    }
+}
+
 /// What a word of a report is, in the terms of the door that the hooks use. A report says no task, no session and no agent: what a hook said of
 /// them before stays. `hook_words_stand` is whether a hook gave the pane words of its steps (its `activity`): a program's own line is then left
 /// out of a `Working` word, for the steps are what the rail reads there.

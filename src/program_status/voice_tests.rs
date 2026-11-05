@@ -101,6 +101,83 @@ fn the_same_look_is_told_once_and_a_look_that_changed_by_a_word_is_told_again() 
 }
 
 #[test]
+fn a_flood_of_a_thousand_reports_in_one_moment_is_told_once_and_ends_on_its_last_word() {
+    let mut voice = Voice::default();
+    let start = Instant::now();
+    let mut told_words = Vec::new();
+    for number in 0..1000 {
+        let body = if number % 2 == 0 {
+            format!("state=blocked:kind=permission:msg={}", b64("approve Bash: rm -rf build"))
+        } else {
+            "state=working".to_string()
+        };
+        said(&mut voice, &body);
+        told_words.extend(voice.due(start, rail(Gist::Nothing, Source::Report, 0)));
+    }
+    assert_eq!(told_words.len(), 1, "every word after the first came inside the gap of the rail");
+    assert_eq!(told_words[0].gist(), Gist::Waiting);
+    // The last word of the flood was `working`: when the gap is over it is the one that is told, and the notice is not repeated for it.
+    assert!(voice.is_pending());
+    assert_eq!(voice.due(start + ms(100), rail(Gist::Waiting, Source::Report, 100)), Some(Told::Working { words: None }));
+    assert!(!voice.is_pending());
+    assert_eq!(voice.due(start + ms(300), rail(Gist::Working, Source::Report, 200)), None);
+}
+
+#[test]
+fn a_flood_that_ends_on_a_word_that_wants_a_look_waits_for_the_notice_gap_and_is_told_then() {
+    let mut voice = Voice::default();
+    let start = Instant::now();
+    said(&mut voice, "state=done");
+    assert!(voice.due(start, nothing_yet()).is_some());
+    said(&mut voice, "state=working");
+    assert!(voice.due(start + ms(100), rail(Gist::Done, Source::Report, 100)).is_some(), "working is no notice, and is told at the rail's pace");
+    said(&mut voice, &format!("state=blocked:kind=permission:msg={}", b64("approve Bash: ls")));
+    assert_eq!(voice.due(start + ms(300), rail(Gist::Working, Source::Report, 200)), None, "a notice was told 300 ms ago");
+    assert!(voice.is_pending());
+    assert_eq!(voice.due(start + ms(1999), rail(Gist::Working, Source::Report, 1900)), None);
+    assert_eq!(
+        voice.due(start + ms(2000), rail(Gist::Working, Source::Report, 1900)),
+        Some(Told::Waiting { approval: true, words: Some("Bash: ls".into()) })
+    );
+}
+
+#[test]
+fn fifty_reports_a_second_for_twenty_seconds_move_the_rail_ten_times_a_second_and_notify_once_in_two() {
+    let mut voice = Voice::default();
+    let start = Instant::now();
+    let (mut moves, mut notices) = (0, 0);
+    let mut rail_now = nothing_yet();
+    let mut last_told = start;
+    // A cycle of seven words: its period is no multiple of the five steps of the rail's gap, so each kind of word meets an open gap now and then.
+    let words = [
+        "state=working",
+        "state=blocked:kind=permission",
+        "state=working",
+        "state=done",
+        "state=working",
+        "state=error",
+        "state=idle",
+    ];
+    for step in 0..1000u64 {
+        let now = start + ms(step * 20);
+        // Every report differs from the one before it, by its state and by its words.
+        said(&mut voice, &format!("{}:msg={}", words[(step % 7) as usize], b64(&format!("word {step}"))));
+        if let Some(word) = voice.due(now, rail_now) {
+            moves += 1;
+            notices += usize::from(word.wants_a_look());
+            last_told = now;
+            rail_now = Rail { gist: word.gist(), source: Source::Report, ago: Duration::ZERO };
+        } else {
+            rail_now.ago = now.saturating_duration_since(last_told);
+        }
+    }
+    assert!(moves <= 201, "{moves} moves in twenty seconds: at most ten a second");
+    assert!(moves >= 150, "{moves} moves: the rail does move, at the pace");
+    assert!(notices <= 11, "{notices} notices in twenty seconds: at most one in two seconds, and the first at once");
+    assert!(notices >= 8, "{notices} notices: they do come, at the pace");
+}
+
+#[test]
 fn a_report_that_says_what_a_hook_said_a_moment_ago_is_no_news() {
     let ask = format!("state=blocked:kind=permission:msg={}", b64("approve Bash: ls"));
     // The hook's word came first and 1 s ago: the report adds nothing, and is not told. It is marked as told, so it is not told later either.
@@ -174,15 +251,34 @@ fn ready_is_told_when_the_rail_has_a_word_and_not_when_it_has_none() {
 }
 
 #[test]
-fn the_shell_coming_back_lets_go_of_the_records() {
+fn the_shell_coming_back_lets_go_of_the_records_and_keeps_the_gaps() {
     let start = Instant::now();
     let mut voice = Voice::default();
     said(&mut voice, "state=done");
     assert!(voice.due(start, nothing_yet()).is_some());
     voice.forget();
     assert_eq!(voice.due(start + ms(10), nothing_yet()), None, "nothing is left to tell");
-    said(&mut voice, "state=done");
-    assert!(voice.due(start + ms(20), nothing_yet()).is_some(), "and the same word after it is a new one");
+    assert!(!voice.is_pending());
+    // A word that comes right after is held by the gap of the notice that was told before it.
+    said(&mut voice, "state=error");
+    assert_eq!(voice.due(start + ms(500), nothing_yet()), None);
+    assert!(voice.is_pending());
+    assert!(voice.due(start + ms(2000), nothing_yet()).is_some());
+}
+
+#[test]
+fn the_word_that_was_told_is_remembered_for_the_echo_of_a_hook_that_comes_after_it() {
+    let start = Instant::now();
+    let mut voice = Voice::default();
+    assert!(!voice.said(Gist::Waiting, start), "nothing was told");
+    said(&mut voice, "state=blocked:kind=question");
+    assert!(voice.due(start, nothing_yet()).is_some());
+    assert!(voice.said(Gist::Waiting, start + ms(60)));
+    assert!(voice.said(Gist::Waiting, start + ms(2999)));
+    assert!(!voice.said(Gist::Waiting, start + ms(3000)), "after the echo's time it is a word of its own");
+    assert!(!voice.said(Gist::Done, start + ms(60)), "and only for the state it said");
+    voice.forget();
+    assert!(!voice.said(Gist::Waiting, start + ms(60)), "a program that ended has said nothing");
 }
 
 #[test]
@@ -193,6 +289,7 @@ fn ready_takes_off_work_and_a_wait_and_leaves_an_end_for_the_person_to_see() {
         said(&mut voice, "state=idle");
         let told = voice.due(start, rail(gist, Source::Report, 200));
         assert_eq!(told, taken.then_some(Told::Nothing), "ready over {gist:?}");
+        assert!(!voice.is_pending(), "{gist:?}");
     }
 }
 

@@ -3126,6 +3126,9 @@ impl Server {
         let repeat = match (&inner.status, &status) {
             (None, None) => true,
             (Some(_), Some(_)) if same_end && !upgraded_end => true,
+            // A hook that says what a program's own report told a moment ago, for a state that asks, is the same change told twice: its words are put
+            // on the rail and no second word is made, so there is no second notice and no second wake of a Manager (`program_status::Voice::said`).
+            (Some(before), Some(now)) if inner.report_told_it(before.state, now.state) => true,
             (Some(before), Some(now)) => {
                 now.state == AgentState::Working
                     && before.state == AgentState::Working
@@ -5940,6 +5943,10 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
             // What a program said of its own state goes with the program: the shell in front again is the end of it, as it is of a hook's word.
             if at_the_prompt {
                 inner.voice.forget();
+            } else if inner.voice.is_pending() {
+                // A word that a gap held back is told when the gap is over: a program that has gone quiet says nothing that would tell it
+                // (`program_status::Voice`).
+                server.tell_program_status(pane, &mut inner);
             }
             let ports_changed = found.as_ref().is_some_and(|ports| *ports != inner.ports);
             // A shell that says where it is (`read_pane` told the plugins) is not asked again: only one that is silent is looked at here.
@@ -6489,6 +6496,12 @@ mod program_voice;
 #[cfg(test)]
 #[path = "server_program_status_tests.rs"]
 mod program_voice_tests;
+
+/// What a program that says a great deal costs outside its pane: the gaps of the rail and of the notice, and a hook and a report that tell one change
+/// (build146, t6).
+#[cfg(test)]
+#[path = "server_program_status_pace_tests.rs"]
+mod program_voice_pace_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]
