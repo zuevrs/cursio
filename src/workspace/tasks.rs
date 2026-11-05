@@ -354,6 +354,21 @@ fn start_line(command: &str, prompt: &str) -> (String, bool) {
     }
 }
 
+/// `start_line`, except that words that make a line too long to be typed into a fresh shell (`handoff::MOST_TYPED_LINE`) go to the agent by a file
+/// written in `dir` that the shell reads and removes in the same word (`handoff::typed_or_from_file`): measured with a shell that is slow to start,
+/// a line over about 1,000 bytes was cut by the terminal and the agent never started, with the words in a line of the shell that was never run. The
+/// words in the file are the words that would have been typed, one line. No `dir` (a Computer's window: a file of this Mac is not there for its shell)
+/// types them whole, as does a file that cannot be written.
+fn start_line_by_file(command: &str, prompt: &str, dir: Option<&Path>, now: u64) -> (String, bool) {
+    let (typed, sent) = start_line(command, prompt);
+    let Some(dir) = dir.filter(|_| sent) else {
+        return (typed, sent);
+    };
+    let words = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
+    let line = crate::handoff::typed_or_from_file(command, typed.trim_end_matches('\r').to_string(), &words, "new task", dir, now);
+    (format!("{line}\r"), true)
+}
+
 /// A sentence that begins with a capital letter, for what `worktree` says in lower case.
 fn sentence(words: &str) -> String {
     let mut letters = words.chars();
@@ -1158,7 +1173,9 @@ impl Workspace {
             Some(agent) => match how_words_go(&agent.command) {
                 Delivery::WhenUp => (Some(format!("{}\r", agent.command)), false, !trimmed.is_empty()),
                 Delivery::Typed => {
-                    let (line, sent) = start_line(&agent.command, prompt);
+                    // Long words go by a file that this Mac writes, so only where the shell is on this Mac.
+                    let briefs = self.machine.is_none().then(|| crate::config::data_dir().join("briefs"));
+                    let (line, sent) = start_line_by_file(&agent.command, prompt, briefs.as_deref(), crate::asked::unix_now());
                     (Some(line), !sent && !trimmed.is_empty(), false)
                 }
                 Delivery::Copied => (Some(format!("{}\r", agent.command)), !trimmed.is_empty(), false),
@@ -1695,6 +1712,40 @@ mod tests {
         assert_eq!(sent("claude", "bell \u{7} rings"), ("claude\r".to_string(), false));
         assert_eq!(program_of("/usr/local/bin/claude --x"), "claude");
         assert_eq!(program_of(""), "");
+    }
+
+    #[test]
+    fn long_words_go_by_a_file_that_the_shell_removes_and_short_ones_are_typed_as_they_were() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = crate::testkit::scratch::Scratch::new("task_words_file");
+        let dir = home.path().join("briefs");
+        let files = |dir: &Path| -> Vec<PathBuf> { std::fs::read_dir(dir).map(|rows| rows.flatten().map(|row| row.path()).collect()).unwrap_or_default() };
+        assert_eq!(start_line_by_file("claude", "fix the parser", Some(&dir), 1), start_line("claude", "fix the parser"));
+        let nearly = "word ".repeat(190);
+        assert_eq!(start_line_by_file("claude", &nearly, Some(&dir), 1), start_line("claude", &nearly), "{} bytes are typed", start_line("claude", &nearly).0.len());
+        assert!(!dir.exists(), "words that are typed as they are write nothing");
+
+        // The words of the dialog's own size (2.7 KB, with line breaks): a short line and the words whole in a file only its owner reads.
+        let long = "fix the parser,\n  then the lexer, then the tests that were left\n".repeat(50);
+        let words = long.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(start_line("claude", &long).0.len() > crate::handoff::MOST_TYPED_LINE, "the line that was typed before is too long");
+        let (line, sent) = start_line_by_file("claude", &long, Some(&dir), 1_793_000_000);
+        let kept = files(&dir);
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        assert!(sent, "the words went");
+        assert_eq!(line, format!("{}\r", crate::handoff::start_line_from_file("claude", &kept[0]).unwrap()));
+        assert!(line.len() < 512 && !line.contains('\n') && line.ends_with('\r'), "one short line that is run: {} bytes", line.len());
+        assert_eq!(std::fs::read_to_string(&kept[0]).unwrap(), words, "the words that were typed before, whole");
+        assert_eq!(std::fs::metadata(&kept[0]).unwrap().permissions().mode() & 0o777, 0o600);
+        assert!(kept[0].file_name().unwrap().to_string_lossy().ends_with("-new-task-to-claude.md"), "{kept:?}");
+
+        // A window of a Computer (no folder) types them whole; words that are not sent, and an agent that takes none, write nothing.
+        assert_eq!(start_line_by_file("claude", &long, None, 1), start_line("claude", &long));
+        let other = home.path().join("other");
+        assert_eq!(start_line_by_file("aider", &long, Some(&other), 1), ("aider\r".to_string(), false));
+        assert_eq!(start_line_by_file("claude", &format!("-{long}"), Some(&other), 1), ("claude\r".to_string(), false));
+        assert_eq!(start_line_by_file("claude", &format!("{long}\u{7}"), Some(&other), 1), ("claude\r".to_string(), false));
+        assert!(!other.exists());
     }
 
     #[test]
