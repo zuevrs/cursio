@@ -3,14 +3,16 @@
 //! `read` (18 tools, 14,423) are the lists that most helpers get. A list is paid for in every turn of every agent that holds it, and an agent that
 //! defers an MCP server's tools behind a tool search finds a tool late when the list is long. So each level has a line that its list may not pass; the
 //! lines stand a little above what the lists were, so that a few words may be added and a whole tool may not, without somebody saying so.
+//! After b855 (one sentence of where a tool works, on every tool that takes `project`) and b860 (the longer words of `agent_list`) the three lists
+//! measure 52,875, 20,293 and 15,065 bytes, against the 51,765, 20,227 and 14,423 of 2026-11-05: they are inside the lines, so no line was moved.
 
 use super::*;
 
-/// What the list of `--tools all` may hold, in the bytes of the JSON of its tools (51,765 when it was measured, 56 tools).
+/// What the list of `--tools all` may hold, in the bytes of the JSON of its tools (51,765 when it was measured, 52,875 after b855 and b860; 56 tools).
 const ALL: usize = 56_000;
-/// What the list of `--tools panes` may hold (20,227 when it was measured, 19 tools).
+/// What the list of `--tools panes` may hold (20,227 when it was measured, 20,293 after b855 and b860; 19 tools).
 const PANES: usize = 24_000;
-/// What the list of `--tools read` may hold (14,423 when it was measured, 18 tools).
+/// What the list of `--tools read` may hold (14,423 when it was measured, 15,065 after b855 and b860; 18 tools).
 const READ: usize = 17_000;
 
 /// What a level of `--tools` serves, built the way `tools/list` does it: how many tools, and the bytes of their JSON as the client is sent it.
