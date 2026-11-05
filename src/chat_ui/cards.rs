@@ -1566,7 +1566,7 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
 pub(super) fn action_icon(action: Action, copied: bool) -> &'static str {
     match action {
         Action::Copy if copied => assets::CHECK,
-        Action::Copy => "icons/copy.svg",
+        Action::Copy => assets::COPY,
         Action::Revert => assets::UNDO,
         Action::Fork => assets::GIT_BRANCH,
         Action::SendNow => assets::PLAY,

@@ -43,8 +43,8 @@ mod word_tests;
 /// How round the card's corners are: a panel's (`design::R_PANEL`).
 const RADIUS: f64 = design::R_PANEL as f64;
 
-/// The picture of the button that mutes an agent: the kit's bell, which the app does not draw itself.
-const BELL: &str = "icons/bell.svg";
+/// The picture of the button that mutes an agent: the bell of the icon set (`assets::BELL`).
+const BELL: &str = crate::assets::BELL;
 
 /// What the user did in the rail.
 #[derive(Clone, Debug, PartialEq)]

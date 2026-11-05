@@ -172,9 +172,10 @@ fn the_two_pictures_of_the_button_are_drawn_here_on_the_grid_of_the_panel_signs(
         assert_ne!(svg, panel, "{path} must not be the panel sign");
         assert_ne!(svg, clock, "{path} must not be the Sessions sign");
     }
-    // The panel's band is where the panel signs have their bar (6.5 from the edge: 9.5), so the two signs are of one family.
+    // The panel's band is a line across the frame near its top (build136: the set's panel-top, y 9 of 24; it was a rect and `M3 9.5h18` in the Lucide
+    // drawing), as the panel signs have their bar, so the two signs are of one family.
     let top = String::from_utf8(assets::Assets.load(assets::PANEL_TOP).unwrap().unwrap().into_owned()).unwrap();
-    assert!(top.contains(r#"<rect width="18" height="18" x="3" y="3" rx="3"/>"#) && top.contains(r#"d="M3 9.5h18""#), "{top}");
+    assert!(top.contains(r#"d="M2.99219 9H20.9922""#), "{top}");
 }
 
 #[gpui_kit::test]
