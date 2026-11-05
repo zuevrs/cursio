@@ -89,7 +89,7 @@ fn stop_words(stop: &StopState, theme: Theme) -> (Option<String>, gpui_kit::Hsla
         StopState::Running => (None, dim(theme), Some(("Stop", danger))),
         StopState::Asked => (Some("Asked to stop".to_string()), dim(theme), None),
         StopState::Stuck => (Some("Still running".to_string()), legible(theme.warn, theme), Some(("Stop anyway", danger))),
-        StopState::Failed { why } => (Some(format!("Could not stop: {why}")), danger, Some(("Try again", danger))),
+        StopState::Failed { why } => (Some(format!("It did not stop: {why}")), danger, Some(("Try again", danger))),
     }
 }
 
@@ -180,6 +180,6 @@ mod tests {
         assert_eq!(words(StopState::Running), (None, Some("Stop")));
         assert_eq!(words(StopState::Asked), (Some("Asked to stop".to_string()), None));
         assert_eq!(words(StopState::Stuck), (Some("Still running".to_string()), Some("Stop anyway")));
-        assert_eq!(words(StopState::Failed { why: "not allowed".into() }), (Some("Could not stop: not allowed".to_string()), Some("Try again")));
+        assert_eq!(words(StopState::Failed { why: "not allowed".into() }), (Some("It did not stop: not allowed".to_string()), Some("Try again")));
     }
 }
