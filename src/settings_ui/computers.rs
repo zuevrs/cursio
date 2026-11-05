@@ -38,6 +38,36 @@ const SUGGESTION_LABEL: f32 = 140.0;
 /// How tall a chip is, which the words in front of its row are as tall as: they are centred on the first line of chips.
 const SUGGESTION_LINE: f32 = 26.0;
 
+/// The names that ssh gives, as the window asks for them when it opens (`machines::ssh_hosts_kept`). A test says its own (`set_test_ssh_hosts`):
+/// the names are in `~/.ssh` of the Mac that runs it, and the process keeps what the last window that read them found, so "Add a computer" had
+/// a row of chips more (a line of 26 points and the gap of 10 before it) on one Mac and not on another, and in one run of a gate and not in the
+/// next: the Computers page, which only just fits a body of 476 points at 640, then went 16.5 points down (b877). A test of the page must not
+/// depend on that.
+pub(super) fn ssh_names_now() -> Vec<crate::machines::SshHost> {
+    #[cfg(test)]
+    if let Some(hosts) = test_ssh_hosts() {
+        return hosts;
+    }
+    crate::machines::ssh_hosts_kept()
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_SSH_HOSTS: std::cell::RefCell<Option<Vec<crate::machines::SshHost>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// What `ssh_names_now` says for the test that is running, instead of what the Mac says (none: ask the Mac, as a person's window does).
+#[cfg(test)]
+pub(super) fn set_test_ssh_hosts(hosts: Option<Vec<crate::machines::SshHost>>) {
+    TEST_SSH_HOSTS.with(|slot| *slot.borrow_mut() = hosts);
+}
+
+/// The names the test that is running gave, if it gave any: then the window reads no file of ssh's at all.
+#[cfg(test)]
+pub(super) fn test_ssh_hosts() -> Option<Vec<crate::machines::SshHost>> {
+    TEST_SSH_HOSTS.with(|slot| slot.borrow().clone())
+}
+
 /// A row of the names that ssh knows, under words of its own. The chips are a column of their own beside the words, so that a row
 /// that is too long goes on under its first chip and not under its label.
 fn suggestion_row(label: &'static str, color: Hsla, chips: Vec<AnyElement>) -> Div {

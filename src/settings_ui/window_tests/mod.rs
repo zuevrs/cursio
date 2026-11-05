@@ -98,10 +98,11 @@ pub(super) fn same(a: f32, b: f32) -> bool {
     (a - b).abs() <= 2.0
 }
 
-/// The browsers and editors that the Mac of these tests is said to have: two browsers, the first of them the one agents run, and the three
-/// editors. The page reads them from the Mac that runs the test, and what it draws (the chips of the Browser section, the Editor row's
-/// three or its one line) is laid out by them, so a runner (Chrome, Chrome for Testing and Edge, and no editor that the `PATH` finds) drew
-/// another page than a developer's Mac did. A test that wants others says them after the window opens (`editor_row::set_test_editors`).
+/// The browsers, editors and ssh names that the Mac of these tests is said to have: two browsers, the first of them the one agents run, the
+/// three editors, and no name in `~/.ssh`. The page reads them from the Mac that runs the test, and what it draws (the chips of the Browser
+/// section, the Editor row's three or its one line, the row of names under `Add a computer`) is laid out by them, so a runner (Chrome, Chrome
+/// for Testing and Edge, and no editor that the `PATH` finds) drew another page than a developer's Mac did. A test that wants others says them
+/// after the window opens (`editor_row::set_test_editors`; the names by `SettingsView::ssh_hosts`, as `page_fits` does).
 fn stand_in_computer() {
     let at = |name: &str| std::path::PathBuf::from(format!("/stand-in/{name}.app/Contents/MacOS/{name}"));
     let browsers = ["Google Chrome", "Brave Browser"].map(|name| browser_card::Found { name: name.to_string(), path: at(name) });
@@ -109,6 +110,9 @@ fn stand_in_computer() {
     let editors = crate::editor::Editor::ALL
         .map(|editor| crate::editor::Found { editor, launcher: std::path::PathBuf::from(format!("/stand-in/{}", editor.word())) });
     editor_row::set_test_editors(Some(editors.to_vec()));
+    // The computers that ssh names are in `~/.ssh` of the Mac that runs the test, and each one is a chip in the form of the Computers page: a test
+    // says none, and a test of the page with some says them itself (`page_fits`).
+    super::computers::set_test_ssh_hosts(Some(Vec::new()));
 }
 
 /// The settings on `page` with this config, in a window that is as GPUI's test platform gives it. The card is 680 points high there:
