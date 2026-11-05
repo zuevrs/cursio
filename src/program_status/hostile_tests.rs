@@ -39,7 +39,7 @@ fn the_reader_is_given_what_a_stranger_might_print() {
         for terminator in [1, 2] {
             let parsed = within_cpu("one report", 1, || parse(input, terminator));
             // What is read is a function of the bytes alone: the reader keeps nothing of the report before.
-            assert_eq!(parse(&input.to_vec(), terminator), parsed);
+            assert_eq!(parse(input, terminator), parsed);
             let Parsed::Report(report) = parsed else {
                 continue;
             };
