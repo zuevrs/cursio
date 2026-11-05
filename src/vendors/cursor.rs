@@ -127,6 +127,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     refuses_programs: false,
     client_terminal: false,
     outer_session_env: &[],
+    // No frame, on purpose: Cursor Agent 2026.11.05's mark `→` stands after a margin of two columns, the two rows under its box have no word to know them
+    // by, and its cursor is hidden and parked at the left of a row under the box (`real_screens_tests::CURSOR_WHY`, looked at on the captures of 2026-11-05).
     draft_frame: None,
     // Named by Cursor Agent's own `--help` (`-v, --version`; `.par/ref/agent_help/cursor-agent.help.txt`). It has no feed, so no row asks for it yet.
     version_args: Some(&["--version"]),
