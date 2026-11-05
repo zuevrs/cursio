@@ -759,10 +759,39 @@ impl KeptHosts {
 
 static KEPT_HOSTS: KeptHosts = KeptHosts::new();
 
-/// The computers that ssh names, as they were last read (see `KeptHosts`): for the window to ask where it draws.
+/// The computers that ssh names, as they were last read (see `KeptHosts`): for the window to ask where it draws. A test is given none unless it says
+/// some (`set_test_ssh_hosts`): the names are in `~/.ssh` of the Mac that runs it, and the process keeps what the last window that read them found, so
+/// a page or a list that is laid out by them came out another way on one Mac than on another, and in one run of a gate than in the next. Two places ask:
+/// the Settings page "Add a computer", where a row of chips is 36 points for its first line and 32 for each line after it (the page is 388.5 points long
+/// with no names, a body of 476 at 640 has 87.5 to spare, and the 16.5 that the gate of b877 said was 104 points of names, made with stand-in files:
+/// one name in the config and two long ones in known_hosts), and the palette, which has a row for each name once the line says `ssh`.
 pub fn ssh_hosts_kept() -> Vec<SshHost> {
+    #[cfg(test)]
+    if let Some(hosts) = test_ssh_hosts() {
+        return hosts;
+    }
     KEPT_HOSTS.get()
 }
+
+#[cfg(test)]
+thread_local! {
+    static TEST_SSH_HOSTS: std::cell::RefCell<Option<Vec<SshHost>>> = const { std::cell::RefCell::new(Some(Vec::new())) };
+}
+
+/// What `ssh_hosts_kept` says for the test that is running, in place of what the Mac says: no names at first. `None` asks the Mac, as a person's window does.
+#[cfg(test)]
+pub fn set_test_ssh_hosts(hosts: Option<Vec<SshHost>>) {
+    TEST_SSH_HOSTS.with(|slot| *slot.borrow_mut() = hosts);
+}
+
+/// The names that the test that is running is given, if it is given any: then the window reads no file of ssh's at all.
+#[cfg(test)]
+pub fn test_ssh_hosts() -> Option<Vec<SshHost>> {
+    TEST_SSH_HOSTS.with(|slot| slot.borrow().clone())
+}
+
+#[cfg(test)]
+mod ssh_seam_tests;
 
 /// Reads the files of ssh again, and gives what is kept after it. For a thread that is not the window's.
 pub fn read_ssh_hosts() -> Vec<SshHost> {
