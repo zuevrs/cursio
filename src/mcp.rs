@@ -3676,6 +3676,9 @@ mod tests {
     #[path = "../../mcp_roster_tests.rs"]
     mod roster_tests;
 
+    #[path = "../../mcp_roster_own_names_tests.rs"]
+    mod roster_own_names_tests;
+
     // ---- options ----
 
     #[test]

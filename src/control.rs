@@ -3473,7 +3473,7 @@ fn command_line(words: &[String]) -> String {
     crate::agents::command_line(words)
 }
 
-fn format_agent_roster_json(roster: &[crate::catalogue::RosterEntry]) -> Value {
+pub(crate) fn format_agent_roster_json(roster: &[crate::catalogue::RosterEntry]) -> Value {
     Value::Array(
         roster
             .iter()
@@ -4832,3 +4832,8 @@ mod folder_given_tests;
 #[cfg(test)]
 #[path = "control/pane_number_tests.rs"]
 mod pane_number_tests;
+
+/// An agent of the person's own that runs a card's program, said by `cursio agent list` under the name the person gave it (b884, `fix204` t2).
+#[cfg(test)]
+#[path = "control_roster_own_names_tests.rs"]
+mod roster_own_names_tests;

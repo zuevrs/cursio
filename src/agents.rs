@@ -683,7 +683,7 @@ pub fn search_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-fn is_executable(path: &Path) -> bool {
+pub(crate) fn is_executable(path: &Path) -> bool {
     std::fs::metadata(path)
         .map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
         .unwrap_or(false)
@@ -971,6 +971,8 @@ mod other_shell_tests;
 mod known_tests;
 #[cfg(test)]
 mod thread_tools_tests;
+#[cfg(test)]
+mod own_names_tests;
 
 #[cfg(test)]
 mod tests {
