@@ -377,7 +377,7 @@ fn a_card_that_says_ghost_is_read_only_where_the_cursor_is_believed() {
     // At the first column of the words the box has no words of the person's.
     assert_eq!(words(at(2, BOX_TOP)), None);
     // The card of Claude Code itself is not `ghost`: its reading without a cursor is what it was.
-    assert!(!claude_card::DRAFT_FRAME.ghost && !codex_card::DRAFT_FRAME.ghost);
+    assert!([claude_card::DRAFT_FRAME, codex_card::DRAFT_FRAME].iter().all(|card| !card.ghost));
 }
 
 // ---- omp 18.16.0: the word it completes -----------------------------------------------------------------------------------------------------
