@@ -18,7 +18,7 @@ use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::path::Path;
 
-const CLAUDE_WORDS: &str = include_str!("../vendors/fixtures/draft_claude_words.txt");
+pub(super) const CLAUDE_WORDS: &str = include_str!("../vendors/fixtures/draft_claude_words.txt");
 const CLAUDE_WRAPPED: &str = include_str!("../vendors/fixtures/draft_claude_wrapped.txt");
 const CLAUDE_MENU: &str = include_str!("../vendors/fixtures/draft_claude_menu.txt");
 const CLAUDE_PERMISSION: &str = include_str!("../vendors/fixtures/draft_claude_permission.txt");
@@ -33,7 +33,7 @@ const CODEX_APPROVAL: &str = include_str!("../vendors/fixtures/draft_codex_appro
 const CODEX_PLACEHOLDER: &str = include_str!("../vendors/fixtures/draft_codex_placeholder.txt");
 
 /// What the box of `CLAUDE_WORDS` and `CODEX_WORDS` holds.
-const SHORT: &str = "now fix the tokenizer so an empty input gives an empty list";
+pub(super) const SHORT: &str = "now fix the tokenizer so an empty input gives an empty list";
 /// What the box of `CLAUDE_WRAPPED` and `CODEX_WRAPPED` holds, which the agent wrapped over three rows.
 const LONG: &str = "now fix the tokenizer so an empty input gives an empty list and add a test for it, then run the whole parser suite again and tell me what is left";
 /// What the owner wrote in the field of the Thread before it went to the agent's screen.
@@ -53,7 +53,7 @@ const COLUMNS: u16 = 76;
 
 /// A window with one tab and one pane in it, `pane`: the own screen of `product` in `root`, drawn as `screen` says. `session` is the one that the
 /// screen was started to go back to, where it has one. Nothing of it is run.
-fn screen_scene(cx: &mut TestAppContext, pane: PaneId, product: Product, root: &Path, session: Option<&str>, screen: &str) -> Scene {
+pub(super) fn screen_scene(cx: &mut TestAppContext, pane: PaneId, product: Product, root: &Path, session: Option<&str>, screen: &str) -> Scene {
     let (root, session, screen) = (root.to_path_buf(), session.map(str::to_string), screen.to_string());
     window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
@@ -74,7 +74,7 @@ fn screen_scene(cx: &mut TestAppContext, pane: PaneId, product: Product, root: &
 
 /// The pane `pane` is as wide as the screens of the fixtures were recorded. The window gives each pane the size of its own place when it first
 /// draws, so this is said after the window is open.
-fn fit(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, pane: PaneId) {
+pub(super) fn fit(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, pane: PaneId) {
     with(cx, handle, workspace, |ws, _, cx| ws.panes[&pane].terminal.update(cx, |terminal, _| terminal.copy_dimensions((COLUMNS, 24, 8.0, 16.0))));
 }
 

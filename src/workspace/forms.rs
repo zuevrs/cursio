@@ -297,7 +297,11 @@ impl Workspace {
             let agent = self.panes.get(&id)?.switching.as_ref()?.agent.clone();
             return flight.way_back.then(|| (agent, flight.opening.other()));
         }
-        let switch = self.switch_of(id, cx)?;
+        let Some(switch) = self.switch_of(id, cx) else {
+            // A pane that gave up opening the other form is a shell with the program's error: it offers the form it came from (`given_up`).
+            let held = self.panes.get(&id)?.given_up.as_ref()?;
+            return Some((held.agent.clone(), held.to.other()));
+        };
         let to = switch.goes_to(self.machine.is_none())?;
         Some((switch.product.name().to_string(), to))
     }
@@ -350,6 +354,21 @@ impl Workspace {
     pub(super) fn switch_form_with(&mut self, id: PaneId, requested: Option<Form>, repeated: bool, window: &mut Window, cx: &mut Context<Self>) {
         let pressed = switch_timeline::Pressed::now();
         let switch = self.switch_of(id, cx);
+        // A pane that gave up opening the other form has no switch of its own, and the press of the one it offers (`switch_offer`) goes back to the form
+        // it came from, by what opened it, as a press does while that form is still on its way (`switch_back`).
+        if switch.is_none()
+            && self.flight_of(id, cx).is_none()
+            && let Some(back) = self.panes.get(&id).and_then(|pane| pane.given_up.as_ref()).map(|held| held.to.other())
+        {
+            if !repeated && requested.is_none_or(|want| want == back) {
+                if let Some(pane) = self.panes.get_mut(&id) {
+                    pane.switching = pane.given_up.take();
+                }
+                self.switching.forget();
+                self.switch_back(id, window, cx);
+            }
+            return;
+        }
         let local = self.machine.is_none();
         let press = press_of_switch(switch.as_ref().and_then(|switch| switch.goes_to(local)), self.flight_of(id, cx), requested, repeated);
         match press {
@@ -1056,6 +1075,10 @@ mod switch_matrix_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_words_tests.rs"]
 mod switch_words_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_failed_tests.rs"]
+mod switch_failed_tests;
 
 #[cfg(test)]
 mod tests {

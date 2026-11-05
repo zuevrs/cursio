@@ -44,6 +44,7 @@ const WATCH: Duration = Duration::from_millis(33);
 const NOTE_LASTS: Duration = Duration::from_secs(8);
 
 /// What a pane keeps of itself from the press that switched it until the other form has drawn.
+#[derive(Clone)]
 pub(super) struct Switching {
     /// The form that is being opened.
     pub(super) to: Form,
@@ -416,6 +417,9 @@ impl Workspace {
                 // The pane is as it is: what it says of itself is all there is.
                 held.left = Some(now);
                 held.wearing = false;
+                // What opened the form is kept with the pane, so that it can still be opened again: a program that never started leaves a shell with
+                // its error, which has no switch of its own to go back by (`switch_offer`).
+                pane.given_up = held.back.is_some().then(|| held.clone());
                 self.say_for(id, note, false, NOTE_LASTS, cx);
                 cx.notify();
                 true

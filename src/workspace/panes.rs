@@ -780,6 +780,7 @@ impl Workspace {
                 project: None,
                 _subscriptions: subscriptions,
                 switching: None,
+                given_up: None,
                 own_name: None,
                 omp_sheet: None,
                 agent_sheet: None,
