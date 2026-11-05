@@ -1962,3 +1962,9 @@ mod same_file_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "trays_host_tests.rs"]
 mod host_tests;
+
+/// A card that its pull request sends to another lane makes the one flight that every card makes, and stands at its place where motion is not
+/// wanted (`build144_board_follows_pr`, t4).
+#[cfg(test)]
+#[path = "trays_pr_flight_tests.rs"]
+mod pr_flight_tests;
