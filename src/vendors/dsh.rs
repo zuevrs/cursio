@@ -150,6 +150,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Thread says so (`say_left_out`).
     refuses_programs: true,
     client_terminal: false,
+    outer_session_env: &[],
 };
 
 /// The profile that is dsh's screen. dsh runs nothing bare (`dsh` alone ends with `error: --profile <name> is required`) and its own

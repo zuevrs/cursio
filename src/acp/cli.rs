@@ -467,6 +467,10 @@ pub(super) fn start_agent_in(start: &Start, tx: &mpsc::Sender<Ev>, backlog: &Arc
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     os_process::own_group(&mut cmd);
+    // What a session of an agent left in the environment that Cursio was started in (Claude Code's `CLAUDECODE` and its session ids) is not this
+    // agent's: a Claude Code started under it takes itself for a nested session (b856). A folder an agent reads for itself, and the account put
+    // below, are not among the names.
+    crate::vendors::outer_session::forget(&mut cmd);
     // The account in use is put in the environment of the agent, once, here: what the person set in theirs is theirs. What was put is kept for
     // the engine, which looks at the store when a turn begins and begins the agent again when the account in use is not this one.
     let account = account_env_in(accounts, command, own).map(|(var, dir)| {
@@ -776,6 +780,8 @@ fn run_login_within(
     run.args(&command[1..]).args(args).current_dir(cwd).stdin(Stdio::inherit()).stdout(Stdio::inherit()).stderr(Stdio::inherit());
     // It writes on the pane's own screen: it has no key to say a conversation by.
     run.env_remove(chat::PANE_VARIABLE);
+    // And it is not a part of the session that started Cursio (b856), as the agent's own start is not.
+    crate::vendors::outer_session::forget(&mut run);
     for (name, value) in env {
         run.env(name, value);
     }
@@ -1435,6 +1441,58 @@ mod tests {
     /// A backlog as the window has it, for an agent that says little.
     fn roomy() -> Arc<Backlog> {
         Arc::new(Backlog::new(MOST_QUEUED))
+    }
+
+    /// b856: the names that a Claude Code session leaves in the environment Cursio was started in are not carried on to the program of an adapter, nor
+    /// to its sign-in; a folder an agent reads for itself and a person's own provider names stay. The names cannot be put in THIS process (no test
+    /// changes the environment of the process that runs it): the test starts itself again as a program of its own, with them in the environment it
+    /// gives that one, and the second run looks at what the programs it starts see. Only names are printed, through `cut`; no value.
+    #[test]
+    fn the_program_of_an_adapter_and_its_sign_in_start_without_the_names_of_the_session_that_started_cursio_and_keep_the_persons_own() {
+        const CHILD: &str = "CURSIO_OUTER_SESSION_TEST_CHILD";
+        const THIS: &str = "acp::cli::tests::the_program_of_an_adapter_and_its_sign_in_start_without_the_names_of_the_session_that_started_cursio_and_keep_the_persons_own";
+        const STAYS: [&str; 5] = ["CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "CODEX_HOME", "CLAUDE_CODE_MADE_UP_BY_THE_TEST", "OPENAI_API_KEY"];
+        let outer = crate::vendors::VendorId::Claude.spec().outer_session_env;
+        if std::env::var_os(CHILD).is_some() {
+            for name in outer.iter().chain(STAYS.iter()) {
+                assert!(std::env::var_os(name).is_some(), "the test was not given {name}: what follows would prove nothing");
+            }
+            // The adapter's program: its environment is its names, one on a line.
+            let (tx, rx) = mpsc::channel();
+            let agent = start_agent(&words(&["/bin/sh", "-c", "env | cut -d= -f1"]), &std::env::temp_dir(), &tx, &roomy()).unwrap();
+            let heard = heard_until_gone(&rx);
+            drop(agent);
+            let names: Vec<&str> = heard.iter().filter_map(|said| said.strip_prefix("noise: ")).collect();
+            for name in outer {
+                assert!(!names.contains(name), "the program of the adapter still has {name}");
+            }
+            for name in STAYS {
+                assert!(names.contains(&name), "the program of the adapter lost {name}, which is not a session's");
+            }
+            // Its sign-in: a program that ends well when none of the names is set and every other one is.
+            let tests: Vec<String> = outer
+                .iter()
+                .map(|name| format!("test -z \"${{{name}+set}}\""))
+                .chain(STAYS.iter().map(|name| format!("test -n \"${{{name}+set}}\"")))
+                .collect();
+            let program = words(&["/bin/sh", "-c", &tests.join(" && "), "agent"]);
+            assert_eq!(run_login(&program, &std::env::temp_dir(), &[], &[]), Ok(()), "the sign-in carries a name of the session, or lost one that is not");
+            return;
+        }
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--test-threads", "1", "--exact", THIS])
+            .env(CHILD, "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        for name in outer.iter().chain(STAYS.iter()) {
+            command.env(name, "a-value-of-the-test");
+        }
+        let child = crate::catalogue::spawn_until(&mut command, Instant::now() + crate::testkit::slack_for(Duration::from_secs(10))).expect("this test binary starts again");
+        let out = child.wait_with_output().unwrap();
+        let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success() && said.contains("1 passed; 0 failed"), "the second run:\n{said}");
     }
 
     /// What the engine is told by an agent that was started, as words, until it is gone.

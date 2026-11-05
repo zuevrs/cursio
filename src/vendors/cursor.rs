@@ -126,6 +126,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     rpc_ui: super::rpc_ui::NO_RPC_UI,
     refuses_programs: false,
     client_terminal: false,
+    outer_session_env: &[],
 };
 
 /// What the words of a Cursor Agent start line mean for its power (`power`). It is at least `Safe`: its Plan and Ask modes are read only

@@ -132,6 +132,24 @@ pub const SPEC: VendorSpec = VendorSpec {
     rpc_ui: super::rpc_ui::NO_RPC_UI,
     refuses_programs: false,
     client_terminal: false,
+    // What a Claude Code session leaves in the environment of the shells and programs it runs (b856; read from the sessions, T3 Code clears the same
+    // kind): its marker, the ids of the session and of its host, the key and the socket of its messages, the program it runs as, how it was started,
+    // its effort and its pid. A Claude Code that is started under them takes itself for a session the outer one began.
+    outer_session_env: &[
+        "CLAUDECODE",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_HOST_SESSION_ID",
+        "CLAUDE_CODE_CHILD_SESSION",
+        "CLAUDE_CODE_SESSION_ATTENDED",
+        "CLAUDE_CODE_MESSAGING_SOCKET",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+        "CLAUDE_CODE_EXECPATH",
+        "CLAUDE_CODE_DESKTOP_APP_VERSION",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_EFFORT",
+        "CLAUDE_PID",
+        "CLAUDE_AGENT_SDK_VERSION",
+    ],
 };
 
 /// What the words of a Claude Code start line mean for its power (`power`). In its default mode Claude asks before it changes anything
