@@ -24,6 +24,8 @@ mod command_words_tests;
 mod stop_tests;
 #[cfg(test)]
 mod text_folding_tests;
+#[cfg(test)]
+mod own_services_tests;
 
 pub const USAGE: &str = "\
 usage: cursio project [--pane PANE] [--json] [--machine NAME] VERB ...
@@ -332,6 +334,8 @@ pub enum ServiceSource {
     Makefile,
     Justfile,
     DockerCompose,
+    /// A `[[service]]` of the person's own config: the list says where it came from in the person's words, not by the name of a file.
+    Config,
 }
 
 impl ServiceSource {
@@ -342,6 +346,7 @@ impl ServiceSource {
             Self::Makefile => "Makefile",
             Self::Justfile => "justfile",
             Self::DockerCompose => "compose",
+            Self::Config => "your list",
         }
     }
 }
@@ -652,6 +657,35 @@ pub fn discover_services(root: &Path) -> Vec<ProjectService> {
     discover_makefile(root, &mut out);
     discover_justfile(root, &mut out);
     discover_compose(root, &mut out);
+    out
+}
+
+/// How many of a person's own services a list shows for one folder: the list is a card of rows of one menu pitch, so more than this is not a list
+/// to choose from (it is the number that the folder's own files may give, too).
+pub const OWN_SERVICES_MOST: usize = SERVICES_MOST;
+
+/// The `[[service]]` entries that are for the folder `dir` (`dir` is the pane's folder, or the project's), as `ProjectService`s in the order the
+/// config has them: an entry is for a folder when `dir` is that folder or inside it, as a project holds its folders (`projects::contains`), and
+/// its folder is written as the config writes project folders (`~/app` or a whole path; `projects::expand_root`). Nothing is run, and a list that is
+/// longer than `OWN_SERVICES_MOST` is cut there.
+pub fn own_services(entries: &[crate::config::ServiceConfig], dirs: &[&Path], home: Option<&Path>) -> Vec<ProjectService> {
+    entries
+        .iter()
+        .filter(|entry| {
+            crate::projects::expand_root(&entry.project, home).is_some_and(|folder| dirs.iter().any(|dir| crate::projects::contains(&folder, dir)))
+        })
+        .take(OWN_SERVICES_MOST)
+        .map(|entry| ProjectService { name: entry.name.clone(), command: entry.command.clone(), source: ServiceSource::Config })
+        .collect()
+}
+
+/// A person's own services first, then what the folder's files give: a name that is in both is shown once, as the person's, with the person's command
+/// (names are compared without regard to the case of letters; two of the person's own with one name are the first of them). What the folder's files give
+/// is kept as it is found, so two of them that share a name (`build` of `package.json` and of the `Makefile`) are both there, as they were.
+pub fn merge_services(own: Vec<ProjectService>, discovered: Vec<ProjectService>) -> Vec<ProjectService> {
+    let mut mine = std::collections::HashSet::new();
+    let mut out: Vec<ProjectService> = own.into_iter().filter(|service| mine.insert(service.name.to_lowercase())).collect();
+    out.extend(discovered.into_iter().filter(|service| !mine.contains(&service.name.to_lowercase())));
     out
 }
 
@@ -1015,7 +1049,13 @@ fn run(rest: &[String]) -> Result<(Said, bool), String> {
             Said { json: json!({"ok": true, "root": root, "session": id.trim(), "text": text}), text }
         }
         "services" => {
-            let services = discover_services(&root);
+            // The person's own `[[service]]` entries for this folder come first, and a wrong one is told, as `cursio schedule` tells a wrong schedule.
+            let (config, _) = crate::config::Config::load();
+            for problem in &config.services.problems {
+                eprintln!("cursio: {problem}");
+            }
+            let own = own_services(&config.services.list, &[root.as_path()], crate::procinfo::home().as_deref());
+            let services = merge_services(own, discover_services(&root));
             let mut text = String::new();
             for svc in &services {
                 text.push_str(&format!("{}\t{}\t({})\n", svc.name, svc.command, svc.source.label()));

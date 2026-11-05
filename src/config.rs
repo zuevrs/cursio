@@ -2557,6 +2557,104 @@ impl Schedules {
     }
 }
 
+// ---- services --------------------------------------------------------------------
+
+/// How many characters of the name of a service are kept: it is a word on a row of a list 268 points wide.
+pub(crate) const MOST_SERVICE_NAME: usize = 40;
+
+/// The longest command of a service that is kept. It is typed into a pane as it stands, so one that was cut would be another command: a longer
+/// one is told and left out.
+pub(crate) const MOST_SERVICE_COMMAND: usize = 1000;
+
+/// A command that the person keeps for a project, one `[[service]]` each (R17): the Services list of a pane in that project shows it first, and
+/// a click on its row types it into the pane as it stands. Nothing in the config's reader runs it.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+// A word that is not known is a mistake, told with the entry, as for a schedule.
+#[serde(deny_unknown_fields)]
+pub struct ServiceConfig {
+    /// The word on its row.
+    pub name: String,
+    /// What is typed in the pane, on one line.
+    pub command: String,
+    /// The folder of the project that it is for, written as a schedule's `project` is: `~` is the home folder.
+    pub project: String,
+}
+
+/// The `[[service]]` entries: each is read, and kept or not, by itself, so that one that is wrong is told and the others still hold.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Services {
+    /// The entries that can be listed, in the order they are written.
+    pub list: Vec<ServiceConfig>,
+    /// What is wrong with the ones that were left out, a line each.
+    pub problems: Vec<String>,
+}
+
+impl<'de> Deserialize<'de> for Services {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut services = Services::default();
+        let toml::Value::Array(entries) = toml::Value::deserialize(deserializer)? else {
+            services.problems.push("`service` is not a list of [[service]] tables".to_string());
+            return Ok(services);
+        };
+        for (n, entry) in entries.into_iter().enumerate() {
+            let name = entry.get("name").and_then(toml::Value::as_str).map(str::to_string);
+            match entry.try_into::<ServiceConfig>() {
+                Ok(service) => services.list.push(service),
+                Err(error) => services.problems.push(format!("{}: {}", Services::label(n, name.as_deref()), error.message())),
+            }
+        }
+        Ok(services)
+    }
+}
+
+impl Services {
+    fn label(n: usize, name: Option<&str>) -> String {
+        match name.map(str::trim) {
+            Some(name) if !name.is_empty() => format!("service \"{name}\""),
+            _ => format!("service number {}", n + 1),
+        }
+    }
+
+    /// Keeps what can be listed: a name of one line (cut to `MOST_SERVICE_NAME` letters, by whole characters of a person's writing), a command of one
+    /// line that is not longer than `MOST_SERVICE_COMMAND`, a folder; the first of two entries of one name for one folder is the one.
+    fn settle(&mut self) {
+        let home = crate::procinfo::home();
+        let mut seen = std::collections::HashSet::new();
+        let mut kept = Vec::new();
+        for (n, mut entry) in std::mem::take(&mut self.list).into_iter().enumerate() {
+            let label = Services::label(n, Some(&entry.name));
+            let bare = |text: &str| text.trim().to_string();
+            entry.name = crate::graphemes::head(entry.name.trim(), MOST_SERVICE_NAME).trim_end().to_string();
+            entry.command = bare(&entry.command);
+            entry.project = bare(&entry.project);
+            let wrong = if entry.name.is_empty() {
+                Some("has no name")
+            } else if entry.name.chars().any(char::is_control) {
+                Some("has a name that is not one line of text")
+            } else if entry.command.is_empty() {
+                Some("has no command")
+            } else if entry.command.chars().any(char::is_control) {
+                Some("has a command that is not one line: a command is typed into a pane as it stands, so a line break is left out")
+            } else if entry.command.chars().count() > MOST_SERVICE_COMMAND {
+                Some("has a command that is too long to be typed into a pane")
+            } else if entry.project.is_empty() {
+                Some("has no project: the folder it is for")
+            } else if crate::projects::expand_root(&entry.project, home.as_deref()).is_none() {
+                Some("has a project that is not a whole path, nor one from the home folder (~/app)")
+            } else if !seen.insert((entry.project.trim_end_matches('/').to_string(), entry.name.to_lowercase())) {
+                Some("is a second service of that name for that folder")
+            } else {
+                None
+            };
+            match wrong {
+                Some(why) => self.problems.push(format!("{label}: {why}")),
+                None => kept.push(entry),
+            }
+        }
+        self.list = kept;
+    }
+}
+
 /// The words of the asks of the Changes view (`[prompts]`): each is a sentence that goes on the agent's line, with `{branch}`, `{base}`,
 /// `{folder}` and `{pull}` in it where the project's own are to stand. What is left out is the sentence Cursio has. A key that is not one of
 /// the six is told, once (`cursio doctor`), and the others still hold, as one `[[schedule]]` that is wrong does not stop the rest.
@@ -2977,6 +3075,10 @@ pub struct Config {
     /// Runs that start by themselves, one `[[schedule]]` each; the session server keeps them.
     #[serde(rename = "schedule")]
     pub schedules: Schedules,
+    /// Commands that the person keeps for projects, one `[[service]]` each: the Services list of a pane shows them before what the folder's own
+    /// files give.
+    #[serde(rename = "service")]
+    pub services: Services,
     /// A key that works from anywhere and goes to the agent that has waited for the user longest: modifiers and a key,
     /// joined by dashes, as for the window. Empty (the default) for none.
     pub next_waiting: String,
@@ -3337,6 +3439,7 @@ impl Default for Config {
             worktree_cow: cfg!(target_os = "macos"),
             editor: None,
             schedules: Schedules::default(),
+            services: Services::default(),
             next_waiting: String::new(),
             rail_everywhere: None,
             dock_badge: None,
@@ -3799,6 +3902,7 @@ impl Config {
             !forward.machine.is_empty() && forward.local != 0 && forward.remote != 0 && ports.insert(forward.local)
         });
         config.schedules.settle(&config.machines);
+        config.services.settle();
         let mut enabled_plugins = std::collections::HashSet::new();
         config.plugins.enabled.retain_mut(|id| {
             *id = id.trim().to_string();
