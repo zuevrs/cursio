@@ -170,6 +170,20 @@ pub fn joined(field: &str, screen: &str) -> String {
     text
 }
 
+/// The marks that the first row of an agent's own box begins with, over every card that has a frame, each once (`❯` is Claude Code's and omp's). Only
+/// the glyphs that an agent draws: the plain `>` of Claude Code's older look is left out, because a quoted line, a continuation prompt and any program's
+/// own question begin with it too. A reader that has to tell a row of a box from a row of anything else without knowing whose screen it is (a question
+/// typed after a mark is the person's words, `menu::find`) asks here, so that a mark that an agent changes is changed in its card and nowhere else.
+pub fn marks() -> Vec<&'static str> {
+    let mut all: Vec<&'static str> = Vec::new();
+    for mark in crate::vendors::all().iter().filter_map(|id| id.spec().draft_frame).flat_map(|frame| frame.marks.iter().copied()) {
+        if !mark.is_ascii() && !all.contains(&mark) {
+            all.push(mark);
+        }
+    }
+    all
+}
+
 /// A box shut between two rules. The bottom rule is among the last rows (the agent's own hint lines stand under it), the top rule is the nearest
 /// above it, and the two are as wide as each other.
 fn ruled<'a>(frame: &DraftFrame, rows: &[&'a str]) -> Option<Found<'a>> {

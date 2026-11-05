@@ -94,6 +94,9 @@ mod draft_frame_real_tests;
 // The raw streams of the same captures, replayed through the app's own emulator (fix203, t8).
 #[cfg(test)]
 mod replay_tests;
+// The other readers of a screen on the same captures (fix203, t4).
+#[cfg(test)]
+mod readers_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
