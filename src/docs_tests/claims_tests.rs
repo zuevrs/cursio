@@ -354,14 +354,15 @@ fn the_keys_of_the_table_of_shortcuts_are_bound_in_the_code() {
     let section = REFERENCE.split("## Shortcuts").nth(1).and_then(|rest| rest.split("## Working on the code").next()).expect("the shortcuts of the reference");
     let mut checked = 0;
     let mut unbound = Vec::new();
-    // The keys of "In a change you are reading" are letters that the view of a change takes itself, and no binding of the window.
-    let mut reading = false;
+    // The keys of "In a change you are reading" are letters that the view of a change takes itself, and the keys of "In a Thread's field" are the
+    // field's own (`InputEvent::PressEnter`, `chat_ui::send_ways`: build138, t1): neither is a binding of the window.
+    let mut taken_by_a_view = false;
     for line in section.lines() {
         if line.starts_with("**") {
-            reading = line.contains("In a change you are reading");
+            taken_by_a_view = line.contains("In a change you are reading") || line.contains("In a Thread's field");
             continue;
         }
-        if reading || !line.starts_with('|') {
+        if taken_by_a_view || !line.starts_with('|') {
             continue;
         }
         let cells: Vec<&str> = line.trim().trim_matches('|').split('|').map(str::trim).collect();
