@@ -2270,7 +2270,7 @@ mod tests {
     #[test]
     fn the_look_of_the_agent_icons_is_one_key_at_the_top_and_nothing_else_moves() {
         let text = "# mine\ntheme = \"dark\"\n\n[font]\nsize = 14\n";
-        for icons in [config::AgentIcons::Brand, config::AgentIcons::Colour, config::AgentIcons::Plain] {
+        for icons in [config::AgentIcons::Brand, config::AgentIcons::Colour, config::AgentIcons::Plain, config::AgentIcons::Tile] {
             let after = apply(text, &Pick::AgentIcons(icons).changes()).unwrap();
             assert_eq!(Config::parse(&after).unwrap().agent_icons, icons);
             assert!(after.contains("# mine") && after.contains("size = 14") && after.contains("theme = \"dark\""), "{after}");

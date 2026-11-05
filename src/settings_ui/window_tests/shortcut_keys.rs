@@ -144,11 +144,15 @@ fn the_arrows_move_the_lit_choice_and_the_pick_of_a_row_together_and_go_round_at
             Page::Appearance,
             "agent-icons",
             vec![
+                // build147: the row has a fourth choice, Tile, after Colour, so the walk goes round at Tile and not at Colour.
                 ("right", Pick::AgentIcons(AgentIcons::Brand), set(|config| config.agent_icons = AgentIcons::Brand)),
                 ("right", Pick::AgentIcons(AgentIcons::Colour), set(|config| config.agent_icons = AgentIcons::Colour)),
+                ("right", Pick::AgentIcons(AgentIcons::Tile), set(|config| config.agent_icons = AgentIcons::Tile)),
+                ("right", Pick::AgentIcons(AgentIcons::Plain), set(|config| config.agent_icons = AgentIcons::Plain)),
+                ("left", Pick::AgentIcons(AgentIcons::Tile), set(|config| config.agent_icons = AgentIcons::Tile)),
+                ("left", Pick::AgentIcons(AgentIcons::Colour), set(|config| config.agent_icons = AgentIcons::Colour)),
                 ("left", Pick::AgentIcons(AgentIcons::Brand), set(|config| config.agent_icons = AgentIcons::Brand)),
                 ("left", Pick::AgentIcons(AgentIcons::Plain), set(|config| config.agent_icons = AgentIcons::Plain)),
-                ("left", Pick::AgentIcons(AgentIcons::Colour), set(|config| config.agent_icons = AgentIcons::Colour)),
             ],
         ),
     ];

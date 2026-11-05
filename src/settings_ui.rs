@@ -3545,8 +3545,8 @@ impl SettingsView {
                 ("Pane style", String::new(), terminal_page::PANE_STYLE_WORDS, None),
                 (
                     "Agent icons",
-                    String::new(),
-                    "agent icons logo marks plain brand colour color disc tile multicolour quiet calm a colour or picture chosen for a tab",
+                    "Tile is a raised card for each pane, and a stack of them for a tab of several panes".to_string(),
+                    "agent icons logo marks plain brand colour color disc tile raised card stack several panes multicolour quiet calm a colour or picture chosen for a tab",
                     None,
                 ),
                 (rail_page::COLOUR_ROW.0, rail_page::COLOUR_ROW.1.to_string(), rail_page::COLOUR_ROW.2, None),

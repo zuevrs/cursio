@@ -595,6 +595,11 @@ fn worth(expr: &str, file: &str, at: usize, all: &[(String, String)], depth: usi
     if e.ends_with(')') && e.strip_prefix("widgets::").unwrap_or(e).starts_with("tile_corner(") {
         return Some(vec![6.0, 10.0]);
     }
+    // The corner of a `Place` (`widgets.rs`, `build147`: the box of a card of a tab's mark) is given where the place is made, `tile_corner` of the card's height by
+    // `mark::stack` and by `Place::square` of every caller: the same two rungs.
+    if e == "place.radius" {
+        return Some(vec![6.0, 10.0]);
+    }
     if let Some(rest) = e.strip_prefix("if ") {
         let open = rest.find('{')?;
         let close = closing(rest, open)?;

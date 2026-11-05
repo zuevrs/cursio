@@ -40,16 +40,31 @@ pub(super) fn tile(
     ix: usize,
     colour: bool,
 ) -> gpui_kit::Div {
+    tile_at(widgets::Place::square(size, widgets::tile_corner(size)), tint, face, status, theme, id, ix, colour)
+}
+
+/// `tile` for a card of `place` (`build147`: the front card of a stack is 24 x 20 and the one of a pile in the list is 20 x 20 with cards behind it): the same
+/// breath and the same dots, over the card that the place describes. A card that breathes fades whole, its rim and its lift with it.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn tile_at(
+    place: widgets::Place,
+    tint: impl Into<widgets::Tint>,
+    face: widgets::Face,
+    status: Option<Status>,
+    theme: Theme,
+    id: impl Into<gpui_kit::ElementId>,
+    ix: usize,
+    colour: bool,
+) -> gpui_kit::Div {
     // The grid's Mark column: a state whose mark is turned off has no dot on the tile (`notify::marks`).
     let status = crate::notify::marks::keep(status);
     if status != Some(Status::Working) || !widgets::moves() || widgets::step_mode() {
         let id = id.into();
-        return mark::tile_in(size, tint, face, status, theme, colour, move || widgets::dot_grid(12.0, theme.working(), id));
+        return mark::tile_at(place, tint, face, status, theme, colour, move || widgets::dot_grid(12.0, theme.working(), id));
     }
-    let radius = widgets::tile_corner(size);
-    let plate = widgets::brand_tile_in(size, radius, tint, face, None, colour, theme).opacity(opacity(ix, widgets::clock_elapsed()));
+    let plate = widgets::brand_card_in(place, tint, face, None, colour, theme).opacity(opacity(ix, widgets::clock_elapsed()));
     let working = div().absolute().top(px(-5.0)).right(px(-5.0)).child(widgets::dot_grid(12.0, theme.working(), id));
-    div().relative().flex_none().size(px(size)).rounded(px(radius)).child(plate).child(working)
+    div().relative().flex_none().w(px(place.w)).h(px(place.h)).rounded(px(place.radius)).child(plate).child(working)
 }
 
 impl Workspace {
