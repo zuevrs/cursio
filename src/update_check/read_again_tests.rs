@@ -99,7 +99,11 @@ fn a_program_that_does_not_answer_in_time_is_ended_and_says_so() {
     agent(&dir, "claude", "sleep 30");
     let began = std::time::Instant::now();
     assert_eq!(read_within(VendorId::Claude, &places(&dir), Duration::from_millis(300)), Err(NO_ANSWER.to_string()));
-    assert!(began.elapsed() < Duration::from_secs(20), "the program was let go of at the time it was given, not waited for");
+    // Under the stand-in's `sleep 30`, which is what tells a program that was let go of from one that was waited for.
+    assert!(
+        began.elapsed() < crate::testkit::slack_below(Duration::from_secs(20), Duration::from_secs(30)),
+        "the program was let go of at the time it was given, not waited for"
+    );
 }
 
 #[test]

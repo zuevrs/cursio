@@ -112,7 +112,9 @@ fn pass(cx: &mut TestAppContext, time: Duration) {
 
 /// The version was read again: waits for it, and gives the stage that came of it.
 fn settled(cx: &mut TestAppContext, scene: &Scene) -> Stage {
-    for _ in 0..300 {
+    // A deadline that only ends a hang, stretched on a machine that is busy (testkit/slack.rs), not a count of turns.
+    let by = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(3));
+    while std::time::Instant::now() < by {
         cx.run_until_parked();
         let now = stage_of(cx, scene);
         if now != Stage::Reading {
