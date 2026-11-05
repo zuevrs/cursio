@@ -65,7 +65,7 @@ fn agent_roster_lists_all_nine_agents_with_version_form_sign_in_and_models() {
 
     let roster = agent_roster_in(&config, std::slice::from_ref(&bin), Some(&home), STAND_IN_WITHIN);
     assert_eq!(roster.len(), 9);
-    let ids: Vec<&str> = roster.iter().map(|entry| entry.id).collect();
+    let ids: Vec<&str> = roster.iter().map(|entry| entry.id.as_str()).collect();
     assert_eq!(
         ids,
         ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh"]
