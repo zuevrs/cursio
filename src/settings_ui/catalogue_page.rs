@@ -187,6 +187,12 @@ impl SettingsView {
         self.catalogue.refresh(&self.config);
     }
 
+    /// The agents of the catalogue as the Agents page has them now, for a page that offers some of them too (the chips of the form of an
+    /// Automation, `schedule_agents`); how each stands is `catalogue_state`.
+    pub(super) fn catalogue_entries(&self) -> &[Entry] {
+        &self.catalogue.merged.entries
+    }
+
     /// A test's list: these agents, each in the state given, whatever this computer has. The person's shell is not asked for more (what it
     /// found would replace the list), and no Check is under way.
     #[cfg(all(test, feature = "offscreen"))]

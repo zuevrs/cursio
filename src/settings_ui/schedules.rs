@@ -746,6 +746,7 @@ impl SettingsView {
             out.push_str(&format!("    delete asked once: {name}\n"));
         }
         out.push_str(&self.schedules.form.describe(cx));
+        out.push_str(&self.describe_agent_chips(cx));
         out
     }
 }

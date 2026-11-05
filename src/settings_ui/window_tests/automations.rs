@@ -225,9 +225,14 @@ fn the_empty_automations_page_keeps_its_words_and_lists_four_templates_that_open
     );
 }
 
+/// Mended to the NEW fact of build140 (t2), not loosened: the three pills under the field of the agent (`claude`, `codex`, `omp`, a guess of what a
+/// person has) are the chips of the agents that ARE here, over the field (`schedule_agents`; `window_tests/schedule_agents.rs` pins them), and the
+/// commands are the only pills of what starts. The three agents are stood in: this Mac's own are not read.
 #[gpui_kit::test]
 fn the_form_has_pills_for_the_time_and_for_what_starts_and_a_click_on_one_fills_its_field(cx: &mut TestAppContext) {
+    use crate::catalogue::State;
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &a_schedule());
+    agents_are(cx, handle, &view, &[("Claude Code", State::Ready), ("Codex", State::Ready), ("omp", State::Ready)]);
     let (picked, _listening) = listen(cx, &view);
     drawn(cx, handle);
     click(cx, handle, "schedule-new");
@@ -236,15 +241,16 @@ fn the_form_has_pills_for_the_time_and_for_what_starts_and_a_click_on_one_fills_
         assert!(open.has(&format!("schedule-form-time-{id}")), "{id}");
     }
     for id in ["claude", "codex", "omp"] {
-        assert!(open.has(&format!("schedule-form-aim-{id}")), "{id}: an agent's field is offered agents");
+        assert!(open.has(&format!("schedule-form-agent-chip-{id}")), "{id}: an agent's field is offered the agents that are here");
+        assert!(!open.has(&format!("schedule-form-aim-{id}")), "{id}: and no pill that guesses them");
     }
     for id in ["cargo-test", "git-status"] {
         assert!(!open.has(&format!("schedule-form-aim-{id}")), "{id}: and not the commands, which would be taken for agents");
     }
     let (when, check, time) = (open.at("schedule-form-when"), open.at("schedule-form-when-check"), open.at("schedule-form-time-30m"));
     assert!(time.y >= when.bottom() && time.bottom() <= check.y, "the times are under the field for the time and over the line about it");
-    let (agent, project, aim) = (open.at("schedule-form-agent"), open.at("schedule-form-project"), open.at("schedule-form-aim-claude"));
-    assert!(aim.y >= agent.bottom() && aim.bottom() <= project.y, "what starts is under the field for it and over the folder");
+    let (label, project, chip) = (open.at("schedule-form-label-agent"), open.at("schedule-form-project"), open.at("schedule-form-agent-chip-claude"));
+    assert!(chip.bottom() <= label.y && label.bottom() <= project.y, "what starts is over the field for it, and the folder is under it");
     assert!(open.at("schedule-form-time-change").right() <= open.at("schedule-form").right(), "a row that is inside the card");
     assert!(open.at("schedule-form-save").bottom() <= open.at("settings-body").bottom(), "Save is in the first screen");
 
@@ -266,7 +272,7 @@ fn the_form_has_pills_for_the_time_and_for_what_starts_and_a_click_on_one_fills_
         assert!(command.has(&format!("schedule-form-aim-{id}")), "{id}: a command's field is offered commands");
     }
     for id in ["claude", "codex", "omp"] {
-        assert!(!command.has(&format!("schedule-form-aim-{id}")), "{id}: and no agent");
+        assert!(!command.has(&format!("schedule-form-aim-{id}")) && !command.has(&format!("schedule-form-agent-chip-{id}")), "{id}: and no agent");
     }
     click(cx, handle, "schedule-form-aim-cargo-test");
     let told = said(cx, &view);
@@ -274,7 +280,7 @@ fn the_form_has_pills_for_the_time_and_for_what_starts_and_a_click_on_one_fills_
     drawn(cx, handle);
     click(cx, handle, "schedule-form-starts-agent");
     drawn(cx, handle);
-    click(cx, handle, "schedule-form-aim-codex");
+    click(cx, handle, "schedule-form-agent-chip-codex");
     let told = said(cx, &view);
     assert!(told.contains("starts agent") && told.contains("agent \"codex\"") && told.contains("command \"cargo test\""), "{told}");
     let agent = drawn(cx, handle);

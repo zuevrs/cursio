@@ -31,3 +31,5 @@ mod glass_unsupported;
 mod rex_words;
 // What the form that adds a computer says when it refuses an address (`build134_rex_small_words`).
 mod rex_computers_words;
+// The chips of the form of an Automation: the agents that are here, in the order of the `+` menu (build140, t2).
+mod schedule_agents;

@@ -825,6 +825,18 @@ impl State {
     pub fn can_start(&self) -> bool {
         !matches!(self, State::NotFound)
     }
+
+    /// The word at the right of a row or a chip in a list of the agents that are here: where the agent stands, in one word with a capital. The
+    /// `+` menu (`workspace::agent_switch::agent_rows`) and the chips of the Automation form say it, so the two never word one state two ways.
+    pub fn short_word(&self) -> &'static str {
+        match self {
+            State::Ready => "Ready",
+            State::NeedsSignIn => "Sign in",
+            State::Found => "Found",
+            State::Failed(_) => "Failed",
+            State::NotFound => "Not installed",
+        }
+    }
 }
 
 /// The quick look: whether the program is here (a few `stat` calls; and what the person's own shell says it has, which is what
