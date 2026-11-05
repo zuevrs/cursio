@@ -4,6 +4,7 @@
 use super::*;
 use crate::import::keys::{KeyPlan, KeyRead};
 use crate::import::KeySource;
+use crate::testkit::scratch::Scratch;
 use std::path::PathBuf;
 
 fn block(source: KeySource, plans: Vec<KeyPlan>) -> Block {
@@ -122,6 +123,52 @@ fn an_agent_that_takes_no_first_message_and_a_chat_are_not_started() {
     }
     assert!(takes_a_brief("claude"));
     assert!(takes_a_brief("FOO=1 claude"), "a variable in front of the program is not the program");
+}
+
+#[test]
+fn a_short_brief_is_typed_as_it_is_and_the_brief_of_the_dialog_goes_by_a_file() {
+    // What is short enough to be typed (`handoff::MOST_TYPED_LINE`) is typed as it was before, several lines or not, and writes nothing.
+    let nowhere = Path::new("/nowhere/briefs");
+    let nearly = "x".repeat(900);
+    for short in ["do it", "two\nlines", nearly.as_str()] {
+        assert_eq!(line_for("claude", short, nowhere, 1), start_line("claude", short), "{short:?}");
+    }
+    let text = brief(&[tmux_block()], Path::new("/Users/me/.config/cursio/config.toml"), None);
+    let typed = start_line("claude", &text).expect("a line");
+    assert!(typed.len() > crate::handoff::MOST_TYPED_LINE, "the brief of the dialog is too long to be typed: {} bytes", typed.len());
+}
+
+#[test]
+fn a_long_brief_is_written_whole_where_only_its_owner_reads_it_and_the_line_reads_and_removes_that_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Scratch::new("keys_brief_file");
+    let briefs = home.path().join("briefs");
+    let text = brief(&[tmux_block()], Path::new("/Users/me/.config/cursio/config.toml"), None);
+    let line = line_for("claude", &text, &briefs, 1_793_000_000).expect("a line");
+    let files: Vec<PathBuf> = std::fs::read_dir(&briefs).unwrap().flatten().map(|entry| entry.path()).collect();
+    assert_eq!(files.len(), 1, "{files:?}");
+    assert_eq!(std::fs::read_to_string(&files[0]).unwrap(), text, "the agent is given the brief whole, as the dialog showed it");
+    assert!(files[0].file_name().unwrap().to_string_lossy().ends_with("-moving-in-to-claude.md"), "{files:?}");
+    assert_eq!(std::fs::metadata(&files[0]).unwrap().permissions().mode() & 0o777, 0o600, "what the keys are is the person's own");
+    assert_eq!(line, crate::handoff::start_line_from_file("claude", &files[0]).unwrap());
+    assert!(line.contains("rm -f"), "the line removes the file as it reads it: {line}");
+    assert!(line.len() < 512 && !line.contains('\n'), "the line that is typed is one short line however long the brief is: {} bytes of {}", line.len(), text.len());
+    assert!(!line.contains("keymap_prefix"), "none of the brief is typed: {line}");
+}
+
+#[test]
+fn a_short_brief_makes_no_file_and_a_folder_that_cannot_be_made_leaves_the_brief_typed_whole() {
+    let home = Scratch::new("keys_brief_none");
+    let briefs = home.path().join("briefs");
+    assert_eq!(line_for("claude", "do it", &briefs, 1).as_deref(), Some("claude 'do it'"));
+    assert!(!briefs.exists(), "a line that is typed as it is writes nothing");
+
+    let long = "keep every line that is there. ".repeat(40);
+    std::fs::write(home.create().join("in the way"), "a file where a folder should be").unwrap();
+    let blocked = home.path().join("in the way").join("briefs");
+    assert_eq!(line_for("claude", &long, &blocked, 1), start_line("claude", &long), "a line that may arrive changed is better than no agent");
+    assert_eq!(line_for("grok", &long, &briefs, 1), None, "an agent that takes no first message is not started");
+    assert!(!briefs.exists());
 }
 
 #[test]
