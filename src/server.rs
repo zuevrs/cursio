@@ -6503,6 +6503,11 @@ mod program_voice_tests;
 #[path = "server_program_status_pace_tests.rs"]
 mod program_voice_pace_tests;
 
+/// The round trip of the probe in a pane: a stand-in program asks and reads its answer from the pane's input (build146, t4).
+#[cfg(test)]
+#[path = "server_program_status_probe_tests.rs"]
+mod program_voice_probe_tests;
+
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]
     use std::os::unix::process::CommandExt as _;
