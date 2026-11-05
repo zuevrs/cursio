@@ -5,6 +5,7 @@
 //! daily 09:00          daily 09:00,17:30
 //! weekdays 18:30       weekly mon 10:00     weekly mon,thu 10:00
 //! */15 9-17 * * mon-fri                                       (a cron line of five fields; @daily and the like)
+//! at 2026-11-06 09:00                                         (one moment, by the clock of the schedule's zone; it runs once)
 //! on file_changed "src/**/*.rs" debounce 30s                  (files changed, and quiet for 30 seconds)
 //! on agent_done "review/builder"                              (the agent in a pane called review/builder is done with its turn)
 //! ```
@@ -13,7 +14,7 @@
 //! is it next. Both are plain functions, the clock and the time zone are arguments, so that a table of dates tests them
 //! all: the ends of months, the 29th of February, the nights the clocks change.
 
-use crate::zone::{Unix, Wall, Zone, civil_from_days, days_in_month, weekday};
+use crate::zone::{DAY, Unix, Wall, Zone, civil_from_days, days_from_civil, days_in_month, weekday};
 
 /// What is wrong with a spec, and where: a character of it, counted from 0.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,6 +105,11 @@ pub enum Spec {
     /// A time (in seconds) after the last run.
     Every(i64),
     At(Calendar),
+    /// One moment, as the wall clock of the schedule's zone counts it (seconds from 1970-01-01 00:00 on that clock, `zone::Zone::resolve`
+    /// turns it into an instant): it runs once, and `next_after` has nothing for it when the moment has come. A moment that the clock
+    /// never says (the hour that is skipped when it goes forward) is the instant the clock jumps over it, and one that it says twice (when
+    /// it goes back) is the first of them.
+    Once { wall: i64 },
     /// Files that match a glob change, and nothing changes for `debounce` seconds.
     FileChanged { glob: String, debounce: i64 },
     /// The agent in a pane called `NAME/SEAT`, or in a run of the Automation called `NAME`, is done with its turn: the first field is the
@@ -207,6 +213,51 @@ fn times(word: &Word) -> Result<Vec<(u8, u8)>, SpecError> {
 const DAYS: [&str; 7] = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const MONTHS: [&str; 12] =
     ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+
+/// The name of a month, 1 to 12, with its capital: `February`. Anything else is empty.
+pub fn month_name(month: i64) -> String {
+    let Some(name) = usize::try_from(month - 1).ok().and_then(|at| MONTHS.get(at)) else {
+        return String::new();
+    };
+    let mut letters = name.chars();
+    letters.next().map(|first| first.to_ascii_uppercase().to_string() + letters.as_str()).unwrap_or_default()
+}
+
+/// `2026-11-06`: the year in four digits and the month and the day in one or two, as the calendar has them. Its day, counted from 1970-01-01.
+/// A date the calendar does not have (the 30th of February) is told at the part that is wrong.
+fn date_of(word: &Word) -> Result<i64, SpecError> {
+    let not_a_date = || fail(word.at, format!("`{}` is not a date: the year, the month and the day, 2026-11-06", word.text));
+    let parts: Vec<&str> = word.text.split('-').collect();
+    let &[year_text, month_text, day_text] = parts.as_slice() else {
+        return not_a_date();
+    };
+    let digits = |part: &str, most: usize| (1..=most).contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_digit());
+    if year_text.len() != 4 || !digits(year_text, 4) || !digits(month_text, 2) || !digits(day_text, 2) {
+        return not_a_date();
+    }
+    let number = |text: &str| text.parse::<i64>().unwrap_or_default();
+    let (year, month, day) = (number(year_text), number(month_text), number(day_text));
+    let month_at = word.at + year_text.len() + 1;
+    let day_at = month_at + month_text.len() + 1;
+    if year < 1970 {
+        return fail(word.at, format!("`{year_text}` is not a year: the first is 1970"));
+    }
+    if !(1..=12).contains(&month) {
+        return fail(month_at, format!("`{month_text}` is not a month (1 to 12)"));
+    }
+    if day < 1 || day > days_in_month(year, month) {
+        return fail(day_at, format!("{} {year} has no day {day}", month_name(month)));
+    }
+    Ok(days_from_civil(year, month, day))
+}
+
+/// How far ahead a moment may be: it is the same day and time on the clock, ten years on (the 29th of February of a leap year is the 28th of the
+/// year that has none).
+fn ten_years_on(wall: i64) -> i64 {
+    let (year, month, day) = civil_from_days(wall.div_euclid(DAY));
+    let later = days_from_civil(year + 10, month, day.min(days_in_month(year + 10, month)));
+    later * DAY + wall.rem_euclid(DAY)
+}
 
 /// The number of a name of a day or a month, from its first three letters or all of them.
 fn named(text: &str, names: &[&str], first: u32) -> Option<u32> {
@@ -346,6 +397,17 @@ impl Spec {
                 }
                 (Spec::At(calendar(times(when)?, mask, false)), 3)
             }
+            "at" => {
+                let date = need(&words, 1, spec, "the date (2026-11-06)")?;
+                let day = date_of(date)?;
+                let time = need(&words, 2, spec, "the time of day (09:00)")?;
+                // A moment is told to the minute: a third part is not read and not dropped, it is pointed at.
+                if let Some((colon, _)) = time.text.match_indices(':').nth(1) {
+                    return fail(time.at + time.text[..colon].chars().count(), "a moment is told in hours and minutes, 09:00, with no seconds");
+                }
+                let (hour, minute) = clock(time.at, &time.text)?;
+                (Spec::Once { wall: day * DAY + i64::from(hour) * 3600 + i64::from(minute) * 60 }, 3)
+            }
             "on" => {
                 let kind = need(&words, 1, spec, "what happens (file_changed, agent_done)")?;
                 match kind.text.to_ascii_lowercase().as_str() {
@@ -394,7 +456,7 @@ impl Spec {
             other => {
                 return fail(
                     first.at,
-                    format!("`{other}` does not start a schedule: every, daily, weekdays, weekly, on, or the five fields of a cron line"),
+                    format!("`{other}` does not start a schedule: every, daily, weekdays, weekly, at, on, or the five fields of a cron line"),
                 );
             }
         };
@@ -408,14 +470,61 @@ impl Spec {
     pub fn is_event(&self) -> bool {
         matches!(self, Spec::FileChanged { .. } | Spec::AgentDone { .. })
     }
+
+    /// `parse`, and what only the clock knows (the form and `cursio schedule check` ask it): a moment that is behind `now` (a year that has gone
+    /// by, or a time that has come) is not one to run at, and one that is more than ten years ahead is a mistake in typing, told here and not
+    /// kept. The mistake is pointed at the date. The other kinds of spec are not asked anything of the clock.
+    pub fn parse_as_of(spec: &str, now: Unix, zone: &Zone) -> Result<Spec, SpecError> {
+        Spec::parse_against(spec, now, zone, true)
+    }
+
+    /// The same for the config's reader, which keeps an entry whose moment has come (it ran, or it is made up at the start of the server) and
+    /// leaves out one that is more than ten years ahead.
+    pub fn parse_kept(spec: &str, now: Unix, zone: &Zone) -> Result<Spec, SpecError> {
+        Spec::parse_against(spec, now, zone, false)
+    }
+
+    fn parse_against(spec: &str, now: Unix, zone: &Zone, behind_is_wrong: bool) -> Result<Spec, SpecError> {
+        let parsed = Spec::parse(spec)?;
+        let Spec::Once { wall } = parsed else {
+            return Ok(parsed);
+        };
+        let date_at = words(spec)?.get(1).map_or(0, |word| word.at);
+        if behind_is_wrong {
+            let (year_now, _, _) = civil_from_days(zone.local_of(now).div_euclid(DAY));
+            let (year, _, _) = civil_from_days(wall.div_euclid(DAY));
+            if year < year_now {
+                return fail(date_at, format!("{year} is a year gone by: it is {year_now}"));
+            }
+            if instant_of(&parsed, zone).is_some_and(|at| at <= now) {
+                return fail(date_at, "that moment has gone by");
+            }
+        }
+        if wall > ten_years_on(zone.local_of(now)) {
+            return fail(date_at, "that is more than ten years ahead");
+        }
+        Ok(parsed)
+    }
+}
+
+/// The instant of a spec that is one moment, whether it is ahead or behind: the moment on the clock of `zone`, which the clock says once, never, or
+/// twice. A moment it never says (the hour it skips) is the instant it jumps over it, and one it says twice is the first.
+pub fn instant_of(spec: &Spec, zone: &Zone) -> Option<Unix> {
+    let Spec::Once { wall } = spec else {
+        return None;
+    };
+    Some(match zone.resolve(*wall) {
+        Wall::One(at) | Wall::Skipped(at) | Wall::Twice(at, _) => at,
+    })
 }
 
 /// When a spec runs next after `now`, for a clock in `zone`. An `every` runs a time after `now`, which the caller makes
-/// the last run; an event is not a time, and has none.
+/// the last run; an event is not a time, and has none; a moment (`at`) is ahead once and has none after it.
 pub fn next_after(spec: &Spec, now: Unix, zone: &Zone) -> Option<Unix> {
     match spec {
         Spec::Every(seconds) => Some(now + seconds),
         Spec::At(calendar) => calendar.next_after(now, zone),
+        Spec::Once { .. } => instant_of(spec, zone).filter(|at| *at > now),
         Spec::FileChanged { .. } | Spec::AgentDone { .. } => None,
     }
 }
@@ -511,6 +620,8 @@ pub fn glob_folder(glob: &str) -> &str {
 mod hostile_tests;
 #[cfg(test)]
 mod glob_chars_tests;
+#[cfg(test)]
+mod once_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

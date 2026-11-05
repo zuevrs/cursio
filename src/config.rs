@@ -2441,8 +2441,13 @@ impl ScheduleConfig {
         if let Err(error) = self.spec() {
             return Some(format!("when = \"{}\": {error}", self.when));
         }
-        if let Err(error) = self.zone() {
-            return Some(format!("tz: {error}"));
+        let zone = match self.zone() {
+            Ok(zone) => zone,
+            Err(error) => return Some(format!("tz: {error}")),
+        };
+        // A moment that has come is kept (it ran, or it is made up when the server starts); one more than ten years ahead is a mistake in typing.
+        if let Err(error) = crate::schedule::Spec::parse_kept(&self.when, crate::scheduler::unix_now(), &zone) {
+            return Some(format!("when = \"{}\": {error}", self.when));
         }
         if said(&self.command).is_some() && said(&self.agent).is_some() {
             return Some("says a command and an agent: it starts the one or the other".to_string());
