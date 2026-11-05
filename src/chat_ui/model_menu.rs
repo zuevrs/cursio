@@ -257,12 +257,17 @@ fn side_item(
     let (view, id, value) = (view.clone(), id.to_string(), value.to_string());
     let called = Called { what, title: title.to_string() };
     let note = id_note.map(|words| (SharedString::from(words.to_string()), format!("chat-menu-{id}-{}-id", crate::probe::slug(&value, || "value".to_string()))));
-    let quiet = live.clone();
-    let elem = choice_row_marked(&id, &value, title, tip, thinks, lead, live);
+    let quiet = live;
+    // The row is made each time it is drawn: its name is cut to the room that the row has, which is measured in the window's own font (`model_name`, b920).
+    let (title, tip) = (title.to_string(), tip.map(str::to_string));
     // The star of a row is a control of its own: its press is its own and never picks the model (`model_stars::with_star`).
-    let star = stars.map(|stars| (stars.clone(), value.clone(), title.to_string(), view.clone()));
+    let star = stars.map(|stars| (stars.clone(), value.clone(), title.clone(), view.clone()));
+    let (row_id, row_value) = (id.clone(), value.clone());
     PopupMenuItem::element(move |window, cx| {
-        let row = elem(window, cx);
+        let room = name_room(!matches!(lead, model_marks::Lead::Nothing), thinks, star.is_some(), note.as_ref().map(|(words, _)| name_width(window, words)));
+        let cut = model_name::shown(&title, room, &|text| name_width(window, text));
+        let tip = model_name::tip_for(&cut, &title, tip.as_deref());
+        let row = choice_row_marked(&row_id, &row_value, &cut.text, tip.as_deref(), thinks, lead, quiet.clone())(window, cx);
         let row = match &note {
             Some((words, name)) => row.child(repeats::quiet_id(words.clone(), name.clone(), quiet.get().text_faint)),
             None => row,
@@ -277,6 +282,37 @@ fn side_item(
         .on_click(move |_, _, cx| {
             view.update(cx, |this, cx| this.set(id.clone(), value.clone(), Some(called.clone()), cx)).ok();
         })
+}
+
+/// How wide a name is in points in the font of a row of a list (`MENU_WORDS`, the window's own face).
+fn name_width(window: &Window, text: &str) -> f32 {
+    let run = window.text_style().to_run(text.len());
+    f32::from(window.text_system().shape_line(SharedString::from(text.to_string()), px(MENU_WORDS), &[run], None).width)
+}
+
+/// How many points the name has in a row of a list, at most (b920): a list is as wide as a list gets once a name is too long for it (`MODEL_MENU_MAX`), less what
+/// stands round the name in the row: the library's padding of the list and of its item, the place of the check and the gap after it, the mark of the company, the
+/// brain, the id after the name and the star's place, each with the gap that follows it. A list that the pane makes narrower is cut by the row's own `truncate`.
+fn name_room(lead: bool, thinks: bool, star: bool, id: Option<f32>) -> f32 {
+    // The library's list edges (4 each side), its item's padding (8 each side), the check's place (12) and the gap after it (4).
+    const LIBRARY: f32 = 2.0 * 4.0 + 2.0 * 8.0 + 12.0 + 4.0;
+    // What a row's own children are set apart by (`choice_row_marked`), and how far from the next a name is kept so that a stroke never touches an edge.
+    const GAP: f32 = S2 - 2.0;
+    const SAFETY: f32 = 4.0;
+    let mut room = MODEL_MENU_MAX - LIBRARY - SAFETY;
+    if lead {
+        room -= crate::controls::ICON_SMALL + GAP;
+    }
+    if thinks {
+        room -= BRAIN_SIZE + GAP;
+    }
+    if star {
+        room -= model_stars::STAR_BOX + GAP;
+    }
+    if let Some(id) = id {
+        room -= id + GAP + S1;
+    }
+    room.max(0.0)
 }
 
 /// How wide the list of a part is at least. A list of models that is searched is as wide as it may be from the start, so that it does

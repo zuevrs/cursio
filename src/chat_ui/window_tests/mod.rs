@@ -333,3 +333,4 @@ mod model_notes;
 mod paste_picture_file;
 mod start_table;
 mod hunk_head_narrow;
+mod model_list_edge;
