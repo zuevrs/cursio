@@ -963,3 +963,5 @@ pub(crate) mod programs;
 pub(crate) mod stack;
 #[cfg(test)]
 mod stack_tests;
+// How the cards of a stack swing when the keyboard moves from one pane to another: arithmetic only (`build147`, t5).
+pub(crate) mod shuffle;
