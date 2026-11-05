@@ -336,12 +336,70 @@ fn path_of_edit(kind: &str, title: &str, details: &[crate::acp::Detail]) -> Opti
     told.or_else(|| title.split_whitespace().last().filter(|word| word.contains('/') || word.contains('.')).map(str::to_string))
 }
 
+/// The files that the tool calls of a conversation changed, in the order they were first changed, without the files of a turn that was undone and not taken back
+/// (b909, `fix204` t4). A turn is what lies between one message of the person and the next; the checkpoint under its footer (`Item::Checkpoint`) names it by its
+/// number and the session's scope, and an undo (`Item::Undone`) names the same two, `again` being the taking back of an undo, which brings the turn's changes back.
+/// A turn that made no checkpoint cannot be undone (nothing names it), and a turn that was undone in part says only how many files it restored, so it is taken
+/// out whole: the next agent is told of fewer files than the turn changed and never of one that the undo put back, and what the folder says is changed now
+/// (`View::changed`) comes in again at `Builder::finish`.
+fn files_of_standing_turns(items: &[Item]) -> Vec<String> {
+    #[derive(Default)]
+    struct Turn {
+        files: Vec<String>,
+        kept: Vec<(u32, String)>,
+    }
+    let mut turns = vec![Turn::default()];
+    let mut undone: HashSet<(u32, String)> = HashSet::new();
+    for item in items {
+        match item {
+            Item::User { queued: false, .. } => turns.push(Turn::default()),
+            Item::Tool(tool) if !matches!(tool.state, ToolState::Failed | ToolState::Stopped) => {
+                if let Some(path) = path_of_edit(&tool.kind, &tool.title, &tool.details)
+                    && let Some(turn) = turns.last_mut()
+                {
+                    turn.files.push(path);
+                }
+            }
+            Item::Checkpoint { turn, scope, .. } => {
+                if let Some(last) = turns.last_mut() {
+                    last.kept.push((*turn, scope.clone()));
+                }
+            }
+            Item::Undone { turn, scope, again, .. } => {
+                let key = (*turn, scope.clone());
+                if *again {
+                    undone.remove(&key);
+                } else {
+                    undone.insert(key);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut files = Vec::new();
+    for turn in turns.iter().filter(|turn| !turn.kept.iter().any(|key| undone.contains(key))) {
+        for path in &turn.files {
+            if seen.insert(path.clone()) {
+                files.push(path.clone());
+            }
+        }
+    }
+    files
+}
+
 impl Brief {
     /// The brief of a conversation.
     pub fn from(view: &View) -> Brief {
         let mut builder = Builder::new();
         for item in view.items {
-            builder.push(item);
+            // The files that the calls changed are told by the turn (`files_of_standing_turns`), so that the files of a turn that was undone are not among them.
+            if !matches!(item, Item::Tool(_)) {
+                builder.push(item);
+            }
+        }
+        for path in files_of_standing_turns(view.items) {
+            builder.edited(&path);
         }
         builder.finish(view.origin.clone(), view.changed)
     }
@@ -1751,5 +1809,9 @@ mod own_screen_line_tests;
 
 #[cfg(test)]
 mod unresumable_tests;
+
 #[cfg(test)]
 mod first_message_tests;
+
+#[cfg(test)]
+mod undone_turns_tests;
