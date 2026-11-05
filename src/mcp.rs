@@ -1258,7 +1258,7 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "agent_list",
             "List known coding agents",
-            "The nine coding agents Cursio knows (`claude`, `codex`, `omp`, `pi`, `cursor-agent`, `opencode`, `gemini`, `grok`, `dsh`) and then the agents that are no card (the ones the person added, and any other that is installed; for these `command` is the line to give `agent_start`, and the version, the sign-in and the models are `unknown`, since their program is never run to ask), which are installed on PATH, each installed one's version, whether `agent_start` opens it as a Thread or in a Terminal, whether it is signed in (`yes`, `no`, or `unknown`), and its models where Cursio knows them (`unknown` where it does not). Call `agent_list` before picking a helper agent or model when the user did not name one, and ask the person first before choosing a stronger model than the one you run on, or a paid one when a free one will do.",
+            "The nine coding agents Cursio knows (`claude`, `codex`, `omp`, `pi`, `cursor-agent`, `opencode`, `gemini`, `grok`, `dsh`), then others the person added or that are installed (`command` is what `agent_start` is given; their version, sign-in and models are `unknown`). For each: whether it is installed on PATH, its version, whether `agent_start` opens it as a Thread or in a Terminal, whether it is signed in (`yes`, `no`, or `unknown`), and its models where Cursio knows them. Call `agent_list` before picking a helper agent or model when the user did not name one, and ask the person first before choosing a stronger model than the one you run on, or a paid one when a free one will do.",
             Group::Panes,
             Effect::Reads,
             vec![],
@@ -1689,8 +1689,8 @@ pub fn project_tools() -> Vec<Tool> {
                 "Make a task: a git worktree of its own, next to the project, on a new branch cursio/NAME that begins at `base`, \
              with the project's .env files copied. `agent_start` already gives a helper that may write a Worktree of its own; \
              this makes a Task that you name. With `agent`, that agent is started in it \
-             as a Thread helper of this pane (and takes `prompt` and `wait: true` in one call). Says the folder, the branch \
-             and the pane. The project's setup command (.cursio/worktree.toml) is run only with setup=true. A helper that asks \
+             as a Thread helper of this pane. Says the folder, branch and pane. The project's setup command \
+             (.cursio/worktree.toml) runs only with setup=true. A helper that asks \
              for more power than its Manager has is refused whole, before anything is made: exit 5, words that begin \
              `refused:`; the Manager's person can start it by hand.",
                 " ",
