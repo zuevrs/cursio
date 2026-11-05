@@ -19,7 +19,7 @@ The tables of Cursio: its command line, its settings, its shortcuts, and how its
 | `cursio browser` | a browser of its own for agents |
 | `cursio mcp` | Cursio's panes and browser as tools for any agent that speaks the Model Context Protocol; the list of tools that each level of `--tools` sends is held to a byte budget (`all` 56,000 bytes, `panes` 24,000, `read` 17,000; the test is `src/mcp/tests/list_budget.rs`), because an agent pays for the whole list in every turn: a new tool or a longer text moves a number there on purpose |
 | `cursio screen` | look at windows and use the mouse and keyboard, as a person would, where macOS has been told to allow it |
-| `cursio git` | what a person does with git before the work leaves this computer, and the pull request of the branch through gh; `checks --wait [--timeout SECONDS]` waits for its checks to end, or for one to fail (120 seconds if not said, 1 to 1800), instead of answering at once; `diff --head --context N` says all that differs from the last commit with N unchanged lines around each change (0 to 100000); `branches --gone --merged` lists the local branches that can be cleaned up and why the others are left alone, `branches delete` says what it would delete and does nothing until `--yes` (each tip is kept for 7 days, and `branches restore` brings the batch back) |
+| `cursio git` | what a person does with git before the work leaves this computer, and the pull request of the branch through gh; `checks --wait [--timeout SECONDS]` waits for its checks to end, or for one to fail (120 seconds if not said, 1 to 1800), instead of answering at once; `diff --head --context N` says all that differs from the last commit with N unchanged lines around each change (0 to 100000); `pr merge NUMBER --yes [--head SHA]` merges the pull request as one squashed commit, and with `--head` (the commit you looked at, 7 to 64 hex digits) it is refused, by Cursio and by GitHub, when the pull request has a newer commit by then; `branches --gone --merged` lists the local branches that can be cleaned up and why the others are left alone, `branches delete` says what it would delete and does nothing until `--yes` (each tip is kept for 7 days, and `branches restore` brings the batch back) |
 | `cursio project` | the folders and files of the project that a pane is in, and the text of one |
 | `cursio checkpoint` | the files of a project as they were at the start and the end of each turn of an agent, what a turn changed, and a turn's edits taken back; a checkpoint is a commit under `refs/cursio/checkpoints/` in the project's own git, so `git log --all`, `git rev-list --all` and `git for-each-ref` list it (`git branch -a`, `git stash list` and `git status` do not), and only taking a turn's edits back writes files of the project |
 | `cursio schedule` | automations: runs that start by themselves, on a time or an event, kept by the session server |
@@ -44,7 +44,7 @@ The tables of Cursio: its command line, its settings, its shortcuts, and how its
 | `cursio restart` | end the shell of a pane and start a fresh one in the same folder, place and name (prints the new pane's number; a pane with an agent or a Thread is refused) |
 | `cursio notify` | show a banner of the window with some text (plain, 200 letters at most): from a pane it names that tab and a click goes there; a pane may ask 5 times in a minute and the next is dropped (exit 5); with no window open it says so and exits 3. A verb of the command line, no MCP tool |
 | `cursio tab` | open one tab with a pane for each command (`new`), list tab groups (`ls`), or end one (`close`) |
-| `cursio agent` | start an agent in a new pane and give it work (`start`), or give work to the agent in a pane (`prompt`) |
+| `cursio agent` | start an agent in a new pane and give it work (`start`), or give work to the agent in a pane (`prompt`); `list` says which agents are here: the nine that Cursio knows come first, then the ones a person added under `[[agents]]` and the plain ones that are installed, each once, with their version, sign-in and models as `unknown` because their program is never run to ask |
 | `cursio plugin` | write and build a plugin (`new`, `build`, `dev`, `run`), get one (`install`, `update`, `rollback`, `outdated`, `search`), and see or steer the ones the session server keeps (`list`, `enable`, `disable`, `reload`, `logs`, `doctor`); `cursio plugin --skill` prints the guide for an agent that writes one |
 | `cursio omp-config` | read, set and reset the settings of omp |
 | `cursio actions` | every verb of the command line and every tool of the MCP server, as one list; `--json` is the same for a program to read |
@@ -293,6 +293,7 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | Action | Keys |
 | --- | --- |
 | Copy, paste, select all | ⌘C, ⌘V, ⌘A |
+| Paste a picture where an agent runs in the pane's own screen and the clipboard holds only a picture | ⌘V (the agent gets its own Ctrl+V; in a shell nothing is sent) |
 | Clear the screen | ⌘K |
 | Previous and next prompt | ⌘↑ and ⌘↓ |
 | Select the last output | ⇧⌘↑ |
