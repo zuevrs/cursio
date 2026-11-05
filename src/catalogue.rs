@@ -1422,12 +1422,14 @@ pub fn picking_order<'a>(entries: &'a [Entry], named: Option<&str>, state_of: &d
     rows
 }
 
-/// One of the nine known coding agents as `cursio agent list` reports it.
+/// One coding agent as `cursio agent list` reports it: one of the nine cards, or (b860) an agent that is no card, which the person added in the
+/// config or which the table of `agents.rs` knows and which is installed. For a card `command` is its program; for the others it is the command
+/// line as the window would start it, which is what `agent start` is given to start it in the same way.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RosterEntry {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub command: &'static str,
+    pub id: String,
+    pub name: String,
+    pub command: String,
     pub installed: bool,
     pub version: Option<String>,
     pub opens: &'static str,
@@ -1567,8 +1569,8 @@ pub(crate) fn known_bad_in(spec: &crate::vendors::VendorSpec) -> Option<&'static
     known_bad_with(spec, &dirs, Duration::from_secs(30), None)
 }
 
-/// The nine known coding agents, probed on `PATH` and in `HOME`. What a program said of its version is kept in Cursio's folder (see
-/// `versions`), so that the next list does not start it again while it is the same file.
+/// The nine known coding agents, probed on `PATH` and in `HOME`, and then the agents that are no card (`rows_after_the_nine`). What a program
+/// said of its version is kept in Cursio's folder (see `versions`), so that the next list does not start it again while it is the same file.
 pub fn agent_roster(config: &Config) -> Vec<RosterEntry> {
     let dirs = crate::agents::search_dirs();
     let home = std::env::var_os("HOME").map(PathBuf::from);
@@ -1607,7 +1609,7 @@ pub(crate) fn agent_roster_with(
     programs.sort_unstable();
     programs.dedup();
     let found = crate::agents::installed(&programs, dirs);
-    let roster = std::thread::scope(|scope| {
+    let mut roster: Vec<RosterEntry> = std::thread::scope(|scope| {
         let handles: Vec<_> = crate::vendors::VendorId::ALL
             .iter()
             .copied()
@@ -1648,9 +1650,9 @@ pub(crate) fn agent_roster_with(
                     );
                     let models = known_models_for(vendor, home);
                     RosterEntry {
-                        id: spec.key,
-                        name: spec.display_name,
-                        command: spec.tui_binary,
+                        id: spec.key.to_string(),
+                        name: spec.display_name.to_string(),
+                        command: spec.tui_binary.to_string(),
                         installed,
                         version,
                         opens,
@@ -1662,10 +1664,66 @@ pub(crate) fn agent_roster_with(
             .collect();
         handles.into_iter().filter_map(|handle| handle.join().ok()).collect()
     });
+    let others = rows_after_the_nine(&candidates, &found, &roster);
+    roster.extend(others);
     if let Some(versions) = versions {
         versions.save();
     }
     roster
+}
+
+/// The agents that are no card, as the rows that follow the nine (b860): the person's own `[[agents]]` first, in the order of the config and
+/// listed whether or not the program is there (the window lists them so), then the agents of the table of `agents.rs` and the programs the person
+/// named, which are listed only where the program is found (the window's own list, `agents::available`). A row has the shape of a card's, with
+/// what Cursio does not know left as it says nothing: the program of an agent that is no card is NEVER run to ask for its version (it may be
+/// anything the person wrote, and `--version` is a question only a known program answers), so the version is not known, and neither are its
+/// sign-in and its models. A candidate that is a card (its name is a card's, or its program is one of a card's) is the card's row already, and an id
+/// that is listed is not listed twice.
+fn rows_after_the_nine(candidates: &[Agent], found: &HashSet<String>, nine: &[RosterEntry]) -> Vec<RosterEntry> {
+    let is_a_card = |agent: &Agent| {
+        crate::vendors::by_key(&agent.name).is_some()
+            || agent.binaries().into_iter().chain(agent.programs()).any(|program| crate::vendors::by_binary(program).is_some())
+    };
+    let mut listed = agents::available(candidates, found, true);
+    // A stable sort: the person's own agents come first, each group in the order it already had.
+    listed.sort_by_key(|agent| !agent.listed);
+    let mut rows: Vec<RosterEntry> = Vec::new();
+    for agent in listed {
+        if is_a_card(&agent) {
+            continue;
+        }
+        let program = agent.needs().unwrap_or(agent.command.as_str());
+        let id = Some(id_of(&agent.name)).filter(|id| !id.is_empty()).or_else(|| Some(id_of(program)).filter(|id| !id.is_empty()));
+        let Some(id) = id else { continue };
+        if nine.iter().chain(&rows).any(|row| row.id == id) {
+            continue;
+        }
+        rows.push(RosterEntry {
+            id,
+            name: agents::plain(&agent.name).to_string(),
+            command: agent.command.clone(),
+            installed: agent.needs().is_some_and(|program| found.contains(program)),
+            version: None,
+            opens: if agents::form_of(&agent.command) == Form::Chat { "Thread" } else { "Terminal" },
+            signed_in: "unknown",
+            models: None,
+        });
+    }
+    rows
+}
+
+/// A name as an id: its letters and digits in lower case, and anything between two runs of them as one `-` (`Zq Helper` is `zq-helper`). A name
+/// of other alphabets has none, and the caller takes the program's.
+fn id_of(name: &str) -> String {
+    let mut id = String::new();
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() {
+            id.push(ch.to_ascii_lowercase());
+        } else if !id.is_empty() && !id.ends_with('-') {
+            id.push('-');
+        }
+    }
+    id.trim_end_matches('-').to_string()
 }
 
 #[cfg(test)]
@@ -1690,6 +1748,9 @@ mod install_tests;
 #[cfg(test)]
 #[path = "catalogue_known_bad_tests.rs"]
 mod known_bad_tests;
+#[cfg(test)]
+#[path = "catalogue_roster_others_tests.rs"]
+mod roster_others_tests;
 
 #[cfg(test)]
 mod hostile_tests;

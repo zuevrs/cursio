@@ -154,9 +154,9 @@ fn the_small_documents_say_the_same_keys_whatever_they_are_about() {
 #[test]
 fn the_agent_roster_says_the_same_keys_for_an_agent_that_is_there_and_one_that_is_not() {
     let entry = |installed: bool, version: Option<&str>, models: Option<Vec<String>>| crate::catalogue::RosterEntry {
-        id: "claude",
-        name: "Claude Code",
-        command: "claude",
+        id: "claude".into(),
+        name: "Claude Code".into(),
+        command: "claude".into(),
         installed,
         version: version.map(str::to_string),
         opens: "thread",

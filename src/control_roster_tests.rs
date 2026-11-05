@@ -5,9 +5,9 @@ use crate::catalogue::RosterEntry;
 fn agent_roster_formats_in_words_and_json() {
     let roster = vec![
         RosterEntry {
-            id: "codex",
-            name: "Codex",
-            command: "codex",
+            id: "codex".into(),
+            name: "Codex".into(),
+            command: "codex".into(),
             installed: true,
             version: Some("codex 0.99.0".to_string()),
             opens: "Thread",
@@ -15,9 +15,9 @@ fn agent_roster_formats_in_words_and_json() {
             models: None,
         },
         RosterEntry {
-            id: "omp",
-            name: "Oh My Pi",
-            command: "omp",
+            id: "omp".into(),
+            name: "Oh My Pi".into(),
+            command: "omp".into(),
             installed: true,
             version: Some("omp 1.4.0".to_string()),
             opens: "Thread",
@@ -25,9 +25,9 @@ fn agent_roster_formats_in_words_and_json() {
             models: Some(vec!["anthropic/claude-sonnet-4-5".to_string(), "openai/gpt-4.1-mini".to_string()]),
         },
         RosterEntry {
-            id: "grok",
-            name: "Grok",
-            command: "grok",
+            id: "grok".into(),
+            name: "Grok".into(),
+            command: "grok".into(),
             installed: false,
             version: None,
             opens: "Terminal",
