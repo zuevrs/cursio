@@ -1165,8 +1165,11 @@ impl Workspace {
         let count = listed.len();
         // A row that has a note, or whose note is being typed, is taller than the others by its line, so the rows are counted by their own
         // heights; with no note in the list they are all one height and are counted as they always were.
-        let heights: Option<Vec<f32>> =
-            listed.iter().any(|&at| self.note_room(&items[at].key) > 0.0).then(|| listed.iter().map(|&at| row_h + self.note_room(&items[at].key)).collect());
+        let model_room = self.session_model_room();
+        let heights: Option<Vec<f32>> = listed
+            .iter()
+            .any(|&at| self.note_room(&items[at].key) > 0.0 || model_room > 0.0)
+            .then(|| listed.iter().map(|&at| row_h + model_room + self.note_room(&items[at].key)).collect());
         let (first, last) = match &heights {
             Some(heights) => session_note_rows::visible_run(heights, vis_top, vis_bottom),
             None => ship_view::visible_group_rows(vis_top, vis_bottom, row_h, count),
@@ -1300,6 +1303,9 @@ impl Workspace {
             Seen::File(past) => card.earlier.as_ref().and_then(|earlier| earlier.digests.get(&past.id)),
             Seen::Said(_) => None,
         };
+        // For `list_rows = "with_model"`: the agent and the model that used most, as one quiet line under the title (the row is taller by its room whether or
+        // not the title is being typed, as the list counted it).
+        let model_words = self.session_model_words(&item.agent, digest).filter(|_| !naming);
         // The one thing besides the title: when, or in the list of all folders where (no word of a day stands over the rows any more: the
         // list is one run, newest first). A session that was in a copy of the project (a task's) says which copy, before when.
         let when = item.at.map(|at| crate::elapsed::ago_at(now, at)).unwrap_or_default();
@@ -1343,24 +1349,39 @@ impl Workspace {
         let row_buttons_held = self.row_buttons_held(window);
         let words = match field {
             Some(field) => field,
-            None => div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .gap(px(design::XS))
-                .when(pinned, |line| line.child(div().flex_none().child(glyph(assets::PIN, controls::ICON_SMALL, theme.text_faint))))
-                .child(probe::named(
-                    div()
+            None => {
+                let title_line = div()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(design::XS))
+                    .when(pinned, |line| line.child(div().flex_none().child(glyph(assets::PIN, controls::ICON_SMALL, theme.text_faint))))
+                    .child(probe::named(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(13.0))
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .text_color(if archived { theme.text_faint } else { theme.text })
+                            .child(SharedString::from(title.clone())),
+                        move || format!("session-title-{ix}"),
+                    ));
+                match model_words {
+                    None => title_line.flex_1().into_any_element(),
+                    // The title and, under it, the agent and the model in the quiet ink of the row's other words.
+                    Some(said) => div()
+                        .flex_1()
                         .min_w_0()
-                        .truncate()
-                        .text_size(px(13.0))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .text_color(if archived { theme.text_faint } else { theme.text })
-                        .child(SharedString::from(title.clone())),
-                    move || format!("session-title-{ix}"),
-                ))
-                .into_any_element(),
+                        .flex()
+                        .flex_col()
+                        .child(title_line)
+                        .child(probe::named(
+                            div().min_w_0().truncate().text_size(px(11.0)).line_height(px(15.0)).text_color(theme.text_faint).child(SharedString::from(said)),
+                            move || format!("session-model-{ix}"),
+                        ))
+                        .into_any_element(),
+                }
+            }
         };
         let current = given.clone().unwrap_or_default();
         let key = item.key.clone();
@@ -1427,7 +1448,7 @@ impl Workspace {
                 .into_any_element(),
             });
         }
-        let row = calm::list_row(("session-earlier", ix), calm::session_row_height(), theme)
+        let row = calm::list_row(("session-earlier", ix), calm::session_row_height() + self.session_model_room(), theme)
             .group(group.clone())
             .on_hover(cx.listener(move |this, on: &bool, _, _| this.row_pointed(ix, *on)))
             .when(row_focused, |row| ringed_stop(row, theme))
@@ -1872,8 +1893,18 @@ impl Workspace {
             let item = &items[at];
             let mark = card.marks.get(&item.key);
             let noted = self.session_note(&item.key).map(|note| format!(" note \"{note}\"")).unwrap_or_default();
+            // The line under the title for `list_rows = "with_model"` (`model_rows.rs`), said only then so that every other report is what it was.
+            let model_line = if self.config.list_rows.shows_model() {
+                let digest = match &cached.rows[at] {
+                    Seen::File(past) => card.earlier.as_ref().and_then(|earlier| earlier.digests.get(&past.id)),
+                    Seen::Said(_) => None,
+                };
+                self.session_model_words(&item.agent, digest).map(|line| format!(" [model line: {line}]")).unwrap_or_default()
+            } else {
+                String::new()
+            };
             out.push_str(&format!(
-                "session {ix}: {}{}{} \"{}\" ({}, {}){noted}\n",
+                "session {ix}: {}{}{} \"{}\" ({}, {}){noted}{model_line}\n",
                 if mark.is_some_and(|mark| mark.pinned) { "pinned " } else { "" },
                 match card.marks.standing(&item.key, item.at) {
                     Standing::Archived => "archived ",
@@ -2305,6 +2336,10 @@ mod list_earlier_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_cover_tests.rs"]
 mod session_cover_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_model_tests.rs"]
+mod session_model_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_note_tests.rs"]

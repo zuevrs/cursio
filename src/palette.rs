@@ -422,6 +422,9 @@ pub enum Command {
     /// while an agent of the window is at work and not at all while `Look for updates` is off; it says what it found in one sentence and a
     /// one-line note (`workspace/update_now.rs`; `build135_updates_download`, t1). The Cursio menu and the About page have it too. It has no key of its own.
     CheckForUpdates,
+    /// The row of a Thread in the vertical tabs and in the Sessions panel has a second line, the agent's word and the model, or goes back to the
+    /// title alone: the switch `Model under Threads` of Settings, Appearance, saved the same way (`list_rows`, `build138` t3). It has no key of its own.
+    ToggleListModel,
 }
 
 impl Command {
@@ -593,6 +596,7 @@ impl Command {
         Command::SplitBestFit,
         Command::CopySettingsPath,
         Command::CheckForUpdates,
+        Command::ToggleListModel,
     ];
 
     pub fn title(self) -> &'static str {
@@ -764,6 +768,7 @@ impl Command {
             Command::SplitBestFit => "Split pane best fit",
             Command::CopySettingsPath => "Copy settings path",
             Command::CheckForUpdates => "Check for updates",
+            Command::ToggleListModel => "Show model under Threads",
         }
     }
 
@@ -778,6 +783,7 @@ impl Command {
             Command::ToggleExtendedPalette => "Disable extended palette",
             Command::ToggleActivityIdle => "Disable idle processes in activity",
             Command::ToggleEachProcess => "Disable each process in tabs",
+            Command::ToggleListModel => "Hide model under Threads",
             Command::TogglePromptBar => "Disable prompt bar",
             Command::ToggleSecureKeyboardEntry => "Disable secure keyboard entry",
             _ => return None,
@@ -974,6 +980,7 @@ impl Command {
             | Command::ChangeCursorBlinkInterval
             | Command::ToggleActivityIdle
             | Command::ToggleEachProcess
+            | Command::ToggleListModel
             | Command::RestartShell => return None,
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
             Command::PopOutPane | Command::ReturnPaneToSplit => "pop-out-pane",
@@ -1199,6 +1206,7 @@ impl Command {
             Command::SplitBestFit => "split pane divide shape wide tall fit best auto automatic right down",
             Command::CopySettingsPath => "copy settings path config file toml where is the config folder location clipboard paste edit open find cursio",
             Command::CheckForUpdates => "check for updates update updates newer new version look now latest release github download available upgrade cursio",
+            Command::ToggleListModel => "toggle show hide model under threads thread rows list rows vertical tabs list sessions panel second line agent name claude codex sonnet opus switch",
         }
     }
 }

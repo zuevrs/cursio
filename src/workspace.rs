@@ -608,6 +608,10 @@ mod paste_picture;
 mod paste_picture_window_tests;
 // The stars of the list of models: a press is written to the config and told to the other Threads (`build138_thread_send_models` t2).
 mod model_stars;
+// The line under a Thread's row, the agent and the model, for `list_rows = "with_model"` (`build138_thread_send_models` t3).
+mod model_rows;
+#[cfg(all(test, feature = "offscreen"))]
+mod model_rows_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

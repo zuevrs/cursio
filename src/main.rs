@@ -308,6 +308,8 @@ mod settings_ui;
 #[cfg(feature = "gui")]
 mod small_jobs;
 #[cfg(feature = "gui")]
+mod model_line;
+#[cfg(feature = "gui")]
 mod shell;
 #[cfg(feature = "gui")]
 mod sidebar;

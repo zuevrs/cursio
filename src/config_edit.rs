@@ -475,6 +475,9 @@ pub enum Pick {
     /// How the list of what goes on (the eye of the vertical tabs) is put in order (`eye_group`, build129 t4): by session, or what needs the
     /// person first.
     EyeGroup(config::EyeGroup),
+    /// Whether a row of a Thread in the list of the vertical tabs and in the Sessions panel says its agent and model in a line under the name
+    /// (`list_rows`, build138 t3).
+    ListRows(config::ListRows),
     /// What this Mac is called in the list of tabs and on the Computers page (`this_mac_name`, `build132_rex_small_parity` t2, b649); empty, or only
     /// spaces, takes the key out, so that it is `This Mac` again.
     ThisMacName(String),
@@ -817,6 +820,7 @@ impl Pick {
             Pick::NotifyCell(state, way, on) => one("notifications", config::grid::key(*state, *way), Setting::Bool(*on)),
             Pick::TabsHide(mode) => one("", "tabs_hide", Setting::Text(mode.word().to_string())),
             Pick::EyeGroup(group) => one("", "eye_group", Setting::Text(group.word().to_string())),
+            Pick::ListRows(rows) => one("", "list_rows", Setting::Text(rows.word().to_string())),
             Pick::ThisMacName(text) if text.trim().is_empty() => vec![Change::Unset { table: "", key: "this_mac_name" }],
             Pick::ThisMacName(text) => one("", "this_mac_name", Setting::Text(text.trim().to_string())),
             Pick::ModelStars(agent, values) if values.is_empty() => vec![Change::Unset { table: "model_stars", key: agent }],
