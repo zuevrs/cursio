@@ -756,6 +756,8 @@ impl Workspace {
                     TerminalViewEvent::OpenFile { path, line } => this.preview_open_at_line(path, *line, window, cx),
                     // What the pane's card wears round a program's screen is another: the card is drawn again.
                     TerminalViewEvent::Ground => cx.notify(),
+                    // A paste with a picture and no words: the window knows what runs here (b858).
+                    TerminalViewEvent::PictureOnly => this.paste_picture_into_agent(id, cx),
                 }
             }),
         ];
@@ -1194,6 +1196,16 @@ impl Workspace {
                     || terminal.is_tsp_active()
                     || terminal.process.as_deref().is_some_and(|process| self.is_agent(process)))
         })
+    }
+
+    /// Whether the screen of this pane is an agent's: one that has said how it is (a hook), or whose program is a known agent's (`is_agent`). A shell
+    /// is not, and neither is a pane whose program ended or whose computer was lost. ⌘V with a picture only is typed as Ctrl+V where this is true
+    /// (`paste_picture_into_agent`); in a shell that key means `quote the next key`.
+    pub(super) fn pane_runs_agent(&self, pane: &Pane, cx: &gpui_kit::App) -> bool {
+        let terminal = pane.terminal.read(cx);
+        terminal.exited.is_none()
+            && !terminal.lost
+            && (terminal.status.is_some() || terminal.process.as_deref().is_some_and(|process| self.is_agent(process)))
     }
 
     fn should_show_selection_pill_on_pane(&self, id: PaneId, focused: bool, cx: &gpui_kit::App) -> bool {

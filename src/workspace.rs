@@ -602,6 +602,10 @@ mod update_download;
 mod update_now_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod update_download_window_tests;
+// ⌘V with a picture and no words in an agent's Terminal pane types Ctrl+V for the agent to read it (`build141`, t2).
+mod paste_picture;
+#[cfg(all(test, feature = "offscreen"))]
+mod paste_picture_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
