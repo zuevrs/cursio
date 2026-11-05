@@ -5,6 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 
+use super::draft_frame::{DraftFrame, Edge};
 use super::{FailureCause, McpConfigShape, SessionFold, VendorAcpQuirks, VendorId, VendorSessionStore, VendorSpec};
 use crate::sessions::{
     ByModel, HEAD, Homes, LIVE, Past, Product, Reach, Usage, add_part, asked, count, head_lines, last_words,
@@ -144,9 +145,31 @@ pub const SPEC: VendorSpec = VendorSpec {
     refuses_programs: false,
     client_terminal: false,
     outer_session_env: &[],
-    draft_frame: None,
+    draft_frame: Some(&DRAFT_FRAME),
     // omp's `--help` does not list it, and its program answers `--version` all the same (`omp 1.4.2`, the line in the doc of `installed_in`): the check has read it so since build34.
     version_args: Some(&["--version"]),
+};
+
+/// How omp's own screen draws what is typed and not sent (`draft_frame`, `fix203` t8c; read on the real screens of omp 18.16.0 that were captured on
+/// 2026-11-05, `real_screens/omp-18.16.0_*`): between two rules as wide as the screen, a `❯` and a plain space before the first row and two columns
+/// of indent before the rest, and ONE row of its own under the lower rule (the status line: the model, the folder, how much of the context is used).
+/// omp completes the word that is being typed in a dim colour that the text of the screen does not keep: after `half typed again` the screen says
+/// `half typed against`, and a reader of the text alone would carry the person a word that he never wrote. So this card is `ghost`: it is read only
+/// with the cursor, which stands right after the typed words and ends them (`draft_frame::at_cursor`), and a screen on which the cursor is not found
+/// in the box gives nothing. Its empty box is the mark alone. The words that stand for a long paste are named from pi's own editor (`[paste #1 ...`),
+/// as a precaution and not seen on omp: no capture of a paste into omp is kept, and a wrong name here costs nothing (nobody types it). The words of
+/// `elsewhere` are the generic ones of a menu, also not seen on omp: a screen that has one in its last rows gives nothing.
+pub const DRAFT_FRAME: DraftFrame = DraftFrame {
+    edge: Edge::Rules,
+    marks: &["\u{276f}"],
+    indent: 2,
+    foot: &[],
+    status_row: false,
+    foot_rows: 1,
+    ghost: true,
+    placeholders: &[],
+    stands_for: &["[paste #", "[Image #"],
+    elsewhere: &["to navigate", "enter to select", "enter to confirm", "esc to cancel", "(esc)"],
 };
 
 /// What the words of an omp start line mean for its power (`power`). It is at least `Safe`: `--approval-mode always-ask` is one of the three

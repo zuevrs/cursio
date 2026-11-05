@@ -16,7 +16,7 @@
 //! This module is DATA and the lint of the data, and no reader: the tests that read these screens (`draft_frame_real_tests` for the box, `readers_tests`
 //! for the other readers of a screen, `replay_tests` for the raw streams) take their rows from here.
 
-use super::draft_frame::DraftFrame;
+use super::draft_frame::{Cursor, DraftFrame};
 use unicode_width::UnicodeWidthStr;
 
 /// The words that were typed (and not sent) in the state `typed`.
@@ -50,7 +50,7 @@ pub(crate) struct Screen {
     /// What a reader of the box MUST find on this screen as the code stands: None where it must find nothing. It is the truth (`typed`) on a screen that
     /// the agent's card reads, and None where the agent has no card (`why` says so).
     pub words: Option<&'static str>,
-    /// Why `words` is None where `typed` is not (`no card`, or the exact reason a card does not read it): empty where there is nothing to say.
+    /// Why `words` is None where `typed` is not (the exact reason the agent's card does not read it): empty where there is nothing to say.
     pub why: &'static str,
 }
 
@@ -68,6 +68,15 @@ impl Screen {
     /// The card's frame of the agent, where it has one.
     pub fn frame(&self) -> Option<&'static DraftFrame> {
         super::by_key(self.key)?.spec().draft_frame
+    }
+
+    /// Where the agent's cursor stood on this screen, as the index of its capture says (the window reads it from the terminal; here the index is the
+    /// record of it, and `replay_tests` shows that the app's emulator holds the same).
+    pub fn cursor(&self) -> Option<Cursor> {
+        let stream = STREAMS.iter().find(|stream| stream.agent == self.agent && stream.columns == self.columns && stream.rows == self.rows)?;
+        let index: serde_json::Value = serde_json::from_str(stream.index).ok()?;
+        let state = index["states"].get(self.state)?;
+        Some(Cursor { column: state["cursor_x"].as_u64()? as usize, row: state["cursor_y"].as_u64()? as usize })
     }
 }
 
@@ -91,7 +100,7 @@ impl Stream {
 }
 
 macro_rules! screen {
-    ($key:literal, $agent:literal, $version:literal, $columns:literal, $rows:literal, $state:literal, $typed:expr, $words:expr, $why:literal) => {
+    ($key:literal, $agent:literal, $version:literal, $columns:literal, $rows:literal, $state:literal, $typed:expr, $words:expr, $why:expr) => {
         Screen {
             key: $key,
             agent: $agent,
@@ -121,8 +130,21 @@ macro_rules! stream {
     };
 }
 
-/// All the 44 screens. `words` is what a reader must find today: omp, OpenCode and Cursor Agent have no card, so each row of them that has words in
-/// its box says `None` and `no card` until `fix203` t8 decides the agent (a card of `Rules` kind for omp, where it reads right with the cursor).
+/// Why OpenCode 1.19.0's box is not read (`fix203` t8d). None of the three kinds of frame fits it: its box has a bar at the LEFT only, after a margin
+/// (two columns on a Thread, eighteen on the start screen, where the box stands in the middle of the screen with its hint row under it and, nine blank
+/// rows lower, its status row, which the reader refuses as a box in the middle), it is shut by `\u{2579}\u{2580}...` and no rule, and the mode row
+/// (`Build \u{b7} model`) sits INSIDE the bars under the words, separated by a blank bar row. A kind for that is more than the 70 lines the pack allows,
+/// and its hostile cases (a bar row of a menu, the mode row taken for words) are to be written with it.
+pub(crate) const OPENCODE_WHY: &str = "no kind of frame fits: a bar at the left only after a margin, a closing row that is no rule, the mode row inside the bars, the box in the middle of the start screen";
+/// Why Cursor Agent 2026.11.05's box is not read (`fix203` t8d). Its mark `\u{2192}` stands at column 2, after a margin that no kind has; under the box
+/// stand TWO blank rows and two rows of its own (`Auto`, the folder) that have no word to know them by, so a `\u{2192}` that is a list item in a reply
+/// could not be told from the box by what stands under it; and its cursor is hidden and parked at column 0 of a row under the box, so it says
+/// nothing (no ghost text was seen).
+pub(crate) const CURSOR_WHY: &str = "no kind of frame fits: the mark after a margin of two columns, two blank rows and two rows of its own with no word to know them by under the box, the cursor parked at column 0 below";
+
+/// All the 44 screens. `words` is what a reader must find today: OpenCode and Cursor Agent have no frame on their cards, so each row of them that has
+/// words in its box says `None` and the reason; `fix203` t8 gave omp a frame (it is read with the cursor of the index, `Screen::cursor`), and the reasons
+/// for the other two are `OPENCODE_WHY` and `CURSOR_WHY` above.
 pub(crate) const SCREENS: &[Screen] = &[
     screen!("claude", "claude-code", "2.1.295", 110, 34, "empty", None, None, ""),
     screen!("claude", "claude-code", "2.1.295", 110, 34, "typed", Some(HALF), Some(HALF), ""),
@@ -153,21 +175,21 @@ pub(crate) const SCREENS: &[Screen] = &[
     screen!("codex", "codex", "0.166.0", 70, 30, "answered", None, None, ""),
     screen!("codex", "codex", "0.166.0", 70, 30, "typed_after_answer", Some(AGAIN), Some(AGAIN), ""),
     screen!("omp", "omp", "18.16.0", 110, 34, "empty", None, None, ""),
-    screen!("omp", "omp", "18.16.0", 110, 34, "typed", Some(HALF), None, "no card"),
-    screen!("omp", "omp", "18.16.0", 110, 34, "wrapped", Some(FORTY), None, "no card"),
+    screen!("omp", "omp", "18.16.0", 110, 34, "typed", Some(HALF), Some(HALF), ""),
+    screen!("omp", "omp", "18.16.0", 110, 34, "wrapped", Some(FORTY), Some(FORTY), ""),
     screen!("omp", "omp", "18.16.0", 110, 34, "working", None, None, ""),
     screen!("omp", "omp", "18.16.0", 110, 34, "answered", None, None, ""),
-    screen!("omp", "omp", "18.16.0", 110, 34, "typed_after_answer", Some(AGAIN), None, "no card"),
+    screen!("omp", "omp", "18.16.0", 110, 34, "typed_after_answer", Some(AGAIN), Some(AGAIN), ""),
     screen!("opencode", "opencode", "1.19.0", 110, 34, "empty", None, None, ""),
-    screen!("opencode", "opencode", "1.19.0", 110, 34, "typed", Some(HALF), None, "no card"),
-    screen!("opencode", "opencode", "1.19.0", 110, 34, "wrapped", Some(FORTY), None, "no card"),
+    screen!("opencode", "opencode", "1.19.0", 110, 34, "typed", Some(HALF), None, OPENCODE_WHY),
+    screen!("opencode", "opencode", "1.19.0", 110, 34, "wrapped", Some(FORTY), None, OPENCODE_WHY),
     screen!("opencode", "opencode", "1.19.0", 110, 34, "working", None, None, ""),
     screen!("opencode", "opencode", "1.19.0", 110, 34, "answered", None, None, ""),
-    screen!("opencode", "opencode", "1.19.0", 110, 34, "typed_after_answer", Some(AGAIN), None, "no card"),
+    screen!("opencode", "opencode", "1.19.0", 110, 34, "typed_after_answer", Some(AGAIN), None, OPENCODE_WHY),
     screen!("cursor", "cursor-agent", "2026.11.05", 110, 34, "empty", None, None, ""),
-    screen!("cursor", "cursor-agent", "2026.11.05", 110, 34, "typed", Some(HALF), None, "no card"),
-    screen!("cursor", "cursor-agent", "2026.11.05", 110, 34, "wrapped", Some(FORTY), None, "no card"),
-    screen!("cursor", "cursor-agent", "2026.11.05", 110, 34, "typed_after_answer", Some(CURSOR_AGAIN), None, "no card"),
+    screen!("cursor", "cursor-agent", "2026.11.05", 110, 34, "typed", Some(HALF), None, CURSOR_WHY),
+    screen!("cursor", "cursor-agent", "2026.11.05", 110, 34, "wrapped", Some(FORTY), None, CURSOR_WHY),
+    screen!("cursor", "cursor-agent", "2026.11.05", 110, 34, "typed_after_answer", Some(CURSOR_AGAIN), None, CURSOR_WHY),
 ];
 
 /// The seven raw streams: each agent's whole session at each size.

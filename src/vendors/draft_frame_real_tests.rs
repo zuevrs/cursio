@@ -4,20 +4,26 @@
 
 use super::draft_frame::{Cursor, DraftFrame, read, read_at};
 use super::real_screens_tests::{SCREENS, Screen, screens_of};
-use super::{claude as claude_card, codex as codex_card};
+use super::{claude as claude_card, codex as codex_card, omp as omp_card};
 
-/// What the reader finds on a screen of the table: the whole screen as the capture kept it, and the width of the terminal it was drawn on.
+/// What the reader finds on a screen of the table: the whole screen as the capture kept it, the width of the terminal it was drawn on, and where the
+/// cursor of the agent stood (the index of the capture), which only an agent whose card says `ghost` cannot be read without.
 fn found(screen: &Screen) -> Option<String> {
+    read_at(screen.frame()?, screen.text, screen.columns, screen.cursor())
+}
+
+/// The same from the text alone, as a card that is not `ghost` has always been read.
+fn found_by_text(screen: &Screen) -> Option<String> {
     read(screen.frame()?, screen.text, screen.columns)
 }
 
 /// Every row of one agent: the reader finds exactly what the table says, or nothing where it says nothing. The failures of all rows are listed at once.
-fn every_row_of(key: &'static str) {
+fn every_row_of(key: &'static str, reading: fn(&Screen) -> Option<String>) {
     let mut wrong = Vec::new();
     let mut count = 0;
     for screen in screens_of(key) {
         count += 1;
-        let got = found(screen);
+        let got = reading(screen);
         if got.as_deref() != screen.words {
             wrong.push(format!("{}: found {:?}, the table says {:?}", screen.label(), got, screen.words));
         }
@@ -49,12 +55,24 @@ fn codex_screen(above: &str, box_rows: &[&str], foot: &[&str]) -> String {
 
 #[test]
 fn every_real_screen_of_codex_reads_as_its_state_says() {
-    every_row_of("codex");
+    every_row_of("codex", found_by_text);
 }
 
 #[test]
 fn every_real_screen_of_claude_code_reads_as_its_state_says() {
-    every_row_of("claude");
+    every_row_of("claude", found_by_text);
+}
+
+#[test]
+fn every_real_screen_of_codex_claude_code_and_omp_reads_as_its_state_says_with_the_cursor_too() {
+    for key in ["codex", "claude", "omp"] {
+        every_row_of(key, found);
+    }
+}
+
+#[test]
+fn every_real_screen_of_omp_reads_as_its_state_says() {
+    every_row_of("omp", found);
 }
 
 #[test]
@@ -360,4 +378,43 @@ fn a_card_that_says_ghost_is_read_only_where_the_cursor_is_believed() {
     assert_eq!(words(at(2, BOX_TOP)), None);
     // The card of Claude Code itself is not `ghost`: its reading without a cursor is what it was.
     assert!(!claude_card::DRAFT_FRAME.ghost && !codex_card::DRAFT_FRAME.ghost);
+}
+
+// ---- omp 18.16.0: the word it completes -----------------------------------------------------------------------------------------------------
+
+#[test]
+fn omp_is_never_read_by_its_text_alone_and_never_gives_the_word_it_completed() {
+    for screen in screens_of("omp").filter(|screen| screen.typed.is_some()) {
+        assert_eq!(found_by_text(screen), None, "{}: the text alone cannot say which words were typed", screen.label());
+    }
+    let screen = screens_of("omp").find(|screen| screen.state == "typed_after_answer").expect("the screen");
+    assert!(screen.text.contains("half typed against"), "the screen has the word that omp completed");
+    assert_eq!(found(screen).as_deref(), Some("half typed again"));
+}
+
+#[test]
+fn a_screen_of_omp_whose_cursor_is_not_in_the_box_gives_nothing() {
+    let screen = screens_of("omp").find(|screen| screen.state == "typed_after_answer").expect("the screen");
+    let cursor = screen.cursor().expect("the index has the cursor");
+    // On the row of the status line, on the lower rule, in the answer above the box, left of the words, at the top of the screen, and outside it.
+    let places = [
+        Cursor { row: cursor.row + 2, ..cursor },
+        Cursor { row: cursor.row + 1, ..cursor },
+        Cursor { row: cursor.row - 3, ..cursor },
+        Cursor { column: 1, ..cursor },
+        Cursor { column: 0, row: 0 },
+        Cursor { column: 500, row: 500 },
+    ];
+    for place in places {
+        assert_eq!(read_at(&omp_card::DRAFT_FRAME, screen.text, screen.columns, Some(place)), None, "{place:?}");
+    }
+    assert_eq!(read_at(&omp_card::DRAFT_FRAME, screen.text, screen.columns, None), None);
+}
+
+#[test]
+fn the_frame_of_omp_is_what_the_screens_show() {
+    let frame = &omp_card::DRAFT_FRAME;
+    assert_eq!(frame.marks, ["\u{276f}"]);
+    assert_eq!((frame.indent, frame.foot_rows, frame.ghost, frame.status_row), (2, 1, true, false));
+    assert!(matches!(frame.edge, super::draft_frame::Edge::Rules));
 }
