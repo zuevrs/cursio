@@ -6,7 +6,7 @@
 //! it up). A command that is run for any other tool is stopped at the hold, and this says what that stop leaves. It differs by what the tool does:
 //!
 //! - a tool that only reads or only waits (`pane_wait`, `checks`, `browser_wait`, `pane_read`, `git_diff` ...) loses nothing: it is called again;
-//! - a tool that STARTS work and may wait for it (`agent_start`, `agent_prompt`, `worktree_new`) has started it: it must NOT be called again
+//! - a tool that STARTS work and may wait for it (`agent_start`, `agent_prompt`, `worktree_new`, `run`) has started it: it must NOT be called again
 //!   (that would start the work a second time); the work is found with `pane_list` and waited for with `pane_wait`;
 //! - every other tool that does something (`git_push`, `git_commit`, `pr_create`, `worktree_archive`, `agent_stop`, `screen_type`, `browser_click` ...)
 //!   was stopped where it was: what it did is not known, and the state is looked at before it is called again.
@@ -28,8 +28,10 @@ pub(super) enum Ending {
     Unknown,
 }
 
-/// The tools that start work and may wait for it (`wait`), so that a stop at the hold leaves the work running.
-pub(super) const STARTS: &[&str] = &["agent_start", "agent_prompt", "worktree_new"];
+/// The tools that start work and may wait for it (`wait`), so that a stop at the hold leaves the work running. `run` (build137, I06) is one: its
+/// command is a pane of its own, and the door ending the wait is a process that was stopped, which cannot close that pane, so the command goes on
+/// and a second call would run it a second time.
+pub(super) const STARTS: &[&str] = &["agent_start", "agent_prompt", "worktree_new", "run"];
 
 /// How a tool ends at the hold: by what it does (`reads`: it only looks, or only waits).
 pub(super) fn ending_of(name: &str, reads: bool) -> Ending {
