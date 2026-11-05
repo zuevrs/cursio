@@ -87,6 +87,9 @@ pub(super) enum Agent {
     Gone,
     /// What the agent may do without asking is not what it was when the person turned the switch on (`Power`): nothing is sent to it.
     Changed,
+    /// The branch's agent runs in a Terminal pane and the branch has no Thread (b859): the pull request is looked after as before, and nothing is
+    /// ever typed into a Terminal pane. It is not a Thread that is gone.
+    Terminal,
 }
 
 /// What an agent may do without asking, as the person saw it when the switch was turned on. The loop compares it with the Thread as it is at
@@ -320,6 +323,8 @@ pub(super) enum Reason {
     SendRefused(String),
     /// GitHub did not merge it: its words, in a line.
     MergeRefused(String),
+    /// The Task's agent runs in a Terminal pane, which the loop does not type into (b859).
+    AgentInTerminal,
 }
 
 impl Reason {
@@ -335,6 +340,7 @@ impl Reason {
             Reason::Power => "Stopped: the agent can do more or less than when you turned this on".to_string(),
             Reason::SendRefused(why) => format!("Stopped: the agent did not take it ({})", short(why)),
             Reason::MergeRefused(why) => format!("Stopped: GitHub did not merge it ({})", short(why)),
+            Reason::AgentInTerminal => "Stopped: this Task's agent is in a Terminal pane, not a Thread".to_string(),
         }
     }
 
@@ -345,7 +351,7 @@ impl Reason {
             Reason::Merged => BranchTone::Done,
             Reason::Closed => BranchTone::Quiet,
             Reason::Cap | Reason::Same(_) | Reason::NoPush => BranchTone::Danger,
-            Reason::AgentGone | Reason::Power | Reason::SendRefused(_) | Reason::MergeRefused(_) => BranchTone::Waiting,
+            Reason::AgentGone | Reason::AgentInTerminal | Reason::Power | Reason::SendRefused(_) | Reason::MergeRefused(_) => BranchTone::Waiting,
         }
     }
 }
@@ -475,6 +481,7 @@ fn may_send(look: &Look, send: Step) -> Step {
     }
     match look.agent {
         Agent::Gone => return Step::Stop(Reason::AgentGone),
+        Agent::Terminal => return Step::Stop(Reason::AgentInTerminal),
         Agent::Changed => return Step::Stop(Reason::Power),
         Agent::Busy => return Step::Wait(Waiting::Agent),
         Agent::Idle => {}

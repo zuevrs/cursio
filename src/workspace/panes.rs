@@ -1200,7 +1200,8 @@ impl Workspace {
 
     /// Whether the screen of this pane is an agent's: one that has said how it is (a hook), or whose program is a known agent's (`is_agent`). A shell
     /// is not, and neither is a pane whose program ended or whose computer was lost. ⌘V with a picture only is typed as Ctrl+V where this is true
-    /// (`paste_picture_into_agent`); in a shell that key means `quote the next key`.
+    /// (`paste_picture_into_agent`); in a shell that key means `quote the next key`. The loop of a pull request asks it of a Task's Terminal pane
+    /// (`loop_terminal_agent`).
     pub(super) fn pane_runs_agent(&self, pane: &Pane, cx: &gpui_kit::App) -> bool {
         let terminal = pane.terminal.read(cx);
         terminal.exited.is_none()
