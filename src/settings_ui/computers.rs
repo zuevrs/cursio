@@ -41,8 +41,9 @@ const SUGGESTION_LINE: f32 = 26.0;
 /// The names that ssh gives, as the window asks for them when it opens (`machines::ssh_hosts_kept`). A test says its own (`set_test_ssh_hosts`):
 /// the names are in `~/.ssh` of the Mac that runs it, and the process keeps what the last window that read them found, so "Add a computer" had
 /// a row of chips more (a line of 26 points and the gap of 10 before it) on one Mac and not on another, and in one run of a gate and not in the
-/// next: the Computers page, which only just fits a body of 476 points at 640, then went 16.5 points down (b877). A test of the page must not
-/// depend on that.
+/// next. The page is 388.5 points long with no names and a body of 476 at 640 has 87.5 to spare, so the 16.5 that the gate of b877 said is 104 points
+/// of names (made on the code before this with stand-in files: one name in the config and two long ones in known_hosts): a row is 36 points for its
+/// first line of chips and 32 for each line after it. A test of the page must not depend on that.
 pub(super) fn ssh_names_now() -> Vec<crate::machines::SshHost> {
     #[cfg(test)]
     if let Some(hosts) = test_ssh_hosts() {

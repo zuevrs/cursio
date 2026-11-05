@@ -23,9 +23,10 @@ fn a_page_whose_rows_all_fit_has_nothing_to_scroll_at_640_900_and_1000_points(cx
     // Rail is not in it either (mended to the NEW fact of build117, t1, and said here on purpose): the vertical tabs' heading, note and two rows
     // stand on its page now, and the tabs' three rows after them (the red run said 414 points down at 640), so it is longer than the window and is
     // measured with the pages that are, in `a_page_that_is_longer_than_the_window_still_scrolls_by_what_does_not_fit`.
-    // The Computers page is measured as a person with no ssh names has it: `stand_in_computer` gives the window none (b877: this test passed alone
-    // and went 16.5 points down once in a gate, since the Mac of that gate has names in `~/.ssh` and the process had read them already), and the
-    // test after this one says what the page does when there are some.
+    // The Computers page is measured as a person with no ssh names has it: `stand_in_computer` gives the window none. (b877: this test passed alone
+    // and went 16.5 points down once in a gate. The process keeps the names of ssh's files for all of its windows: the first window of a process
+    // has none yet, so the test alone passes, and the next one has what the Mac of that gate has in `~/.ssh`. The test after this one says what
+    // such rows do to the page.)
     for page in [Page::Computers, Page::Schedules, Page::Dictation, Page::Projects, Page::Plugins] {
         for width in [640.0, 900.0, 1000.0] {
             let (_guard, handle, view) = settings_window(cx, page, &Config::default());
@@ -39,32 +40,50 @@ fn a_page_whose_rows_all_fit_has_nothing_to_scroll_at_640_900_and_1000_points(cx
 }
 
 #[gpui_kit::test]
-fn a_mac_that_ssh_names_computers_on_gives_the_computers_page_one_row_of_them_and_it_goes_down_by_that_row_and_no_more_at_640(cx: &mut TestAppContext) {
+fn a_mac_that_ssh_names_computers_on_gives_the_computers_page_one_row_of_them_and_it_goes_down_by_no_more_than_that_row(cx: &mut TestAppContext) {
     // The row is the words `From your ssh config` or `Recent SSH hosts` and the chips of the names beside them: a line of 26 points and the gap
-    // of 10 before it. A body of 476 points at 640 has not that much to spare, so the page goes down by the rest of it (the gate of b877 said 16.5,
-    // on a Mac that has names in `~/.ssh`); a page that goes down by more than the 36 of its row has something else on it.
-    for (found, row) in [(crate::machines::Found::Config, "From your ssh config"), (crate::machines::Found::KnownHosts, "Recent SSH hosts")] {
-        let name = "stand-in-box";
+    // of 10 before it (a name too many for a line wraps to the next, and the lines say how long the page is). The page is 388.5 points long with
+    // no names, so a body of 476 at 640 has 87.5 to spare: one name makes 424.5 and fits, ten names in the config make 552.5 and go 76.5 points
+    // down at 640. The 16.5 of the gate of b877 is 104 points of names: made on the code before this fix with stand-in files (one name in the
+    // config and two long ones in known_hosts, each of those two on a line of its own) and the tests of `page_fits` run in one process.
+    // The lines `SSH ROW` say these numbers; a page that goes down by more than the rows it was given has something else on it.
+    let host = |name: String, found| crate::machines::SshHost { name, host_name: None, user: None, port: None, proxy_jump: None, found };
+    for (found, row, count) in [
+        (crate::machines::Found::Config, "From your ssh config", 1),
+        (crate::machines::Found::KnownHosts, "Recent SSH hosts", 1),
+        (crate::machines::Found::Config, "From your ssh config", 10),
+    ] {
         let (_guard, handle, view) = settings_window(cx, Page::Computers, &Config::default());
         let boxes = narrow(cx, handle, 640.0, 900.0);
         assert!(can_go(cx, &view) < 0.5, "with no ssh names the Computers page fits a body of {:?} at 640", boxes.at("settings-body"));
+        // How long the page is: a window too short for it says by how much, so the page is the body's height and that. (None: it fits even there.)
+        let length = |cx: &mut TestAppContext| {
+            [600.0, 500.0].into_iter().find_map(|height| {
+                let body = narrow(cx, handle, 640.0, height).at("settings-body").h;
+                let over = can_go(cx, &view);
+                (over > 0.5).then_some(body + over)
+            })
+        };
+        let bare = length(cx);
+        let body = narrow(cx, handle, 640.0, 900.0).at("settings-body").h;
         cx.update_window(handle, |_, _, cx| {
             view.update(cx, |view, cx| {
-                view.ssh_hosts =
-                    vec![crate::machines::SshHost { name: name.to_string(), host_name: None, user: None, port: None, proxy_jump: None, found }];
+                view.ssh_hosts = (0..count).map(|n| host(format!("stand-in-box-{n}"), found)).collect();
                 cx.notify();
             });
         })
         .expect("the window is open");
+        let with = length(cx);
+        eprintln!(
+            "SSH ROW {row} x {count}: the page is {bare:?} points long with no names and {with:?} with them; at 900 high a body of {body} points holds it"
+        );
         for width in [640.0, 900.0, 1000.0] {
             let boxes = narrow(cx, handle, width, 900.0);
-            let body = boxes.at("settings-body");
-            assert!(boxes.has(&format!("ssh-host-{name}")), "the {row} row has no chip for the name that the test gave, at {width}");
+            assert!(boxes.has("ssh-host-stand-in-box-0"), "the {row} row has no chip for the first name that the test gave, at {width}");
             let over = can_go(cx, &view);
-            eprintln!("SSH ROW {row} at {width}: the page goes {over:.1} points down, in a body of {} points", body.h);
-            assert!(over <= 36.5, "the {row} row gives the page of {body:?} at {width} {over} points to go down, and it is one row of 26 and a gap of 10");
-            if width == 640.0 {
-                assert!(over > 0.5, "the {row} row fits a body of {body:?} at 640, and the gate of b877 said it goes down there");
+            eprintln!("SSH ROW {row} x {count} at {width}: the page goes {over:.1} points down, in a body of {} points", boxes.at("settings-body").h);
+            if count == 1 {
+                assert!(over <= 36.5, "the {row} row gives the page {over} points to go down at {width}, and it is one row of 26 and a gap of 10");
             }
         }
     }
