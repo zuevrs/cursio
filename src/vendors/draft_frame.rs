@@ -179,8 +179,10 @@ pub fn marks() -> Vec<&'static str> {
 /// The row of the screen that holds the mark of an agent's box, as the card of whichever agent draws the box there says (`framed`), with the no-break
 /// space of Claude Code turned into a plain one. The words are not looked at: an empty box and a box with words are both an agent that waits for its
 /// person. Nothing where the screen is at work or at a question (`agent_sense::seen`, the first word as in `read_at`) or at one of the card's `elsewhere`
-/// words, where no card finds its box whole, and where the first row of the box has no mark. A diagnostic asks this (`server_prompt`: the last row of a
-/// real screen of Claude Code or Codex is the agent's own foot, never its prompt); nothing is filled or sent.
+/// words, where no card finds its box whole, where the first row of the box has no mark, and where it is a numbered choice of a menu. The rules of the
+/// words stand for the row: the text of a screen is hostile, so control characters and the marks that turn the order of the text round are left out.
+/// A diagnostic asks this (`server_prompt`: the last row of a real screen of Claude Code or Codex is the agent's own foot, never its prompt); nothing
+/// is filled or sent.
 pub fn prompt_row(screen: &str, columns: usize) -> Option<String> {
     if crate::agent_sense::seen(screen).is_some() {
         return None;
@@ -189,8 +191,10 @@ pub fn prompt_row(screen: &str, columns: usize) -> Option<String> {
     crate::vendors::all().iter().filter_map(|id| id.spec().draft_frame).find_map(|frame| {
         let found = framed(frame, &rows, columns)?;
         let first = found.rows.first().copied()?;
-        after_mark(frame, first)?;
-        Some(first.trim().replace('\u{a0}', " "))
+        if is_numbered(after_mark(frame, first)?) {
+            return None;
+        }
+        Some(first.trim().replace('\u{a0}', " ").chars().filter(|&ch| keeps(ch)).collect())
     })
 }
 
