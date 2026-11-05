@@ -1751,4 +1751,5 @@ mod own_screen_line_tests;
 
 #[cfg(test)]
 mod unresumable_tests;
+#[cfg(test)]
 mod first_message_tests;
