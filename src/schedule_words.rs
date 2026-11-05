@@ -70,6 +70,20 @@ pub fn when_words(when: &str) -> String {
     when_words_in(when, this_year())
 }
 
+/// What the list says a schedule starts at: `when_words`, except for a moment that has run (`scheduler::once_ran`: the entry is told done, or the
+/// history has the run of its time), which says so, `Ran once, 6 Nov 09:00`.
+pub fn when_line(schedule: &ScheduleConfig, history: &[Run]) -> String {
+    when_line_in(schedule, history, this_year())
+}
+
+/// `when_line` for a clock whose year is `year_now`.
+pub fn when_line_in(schedule: &ScheduleConfig, history: &[Run], year_now: i64) -> String {
+    match Spec::parse(&schedule.when) {
+        Ok(Spec::Once { wall }) if crate::scheduler::once_ran(schedule, history) => format!("Ran once, {}", moment_words(wall, year_now)),
+        _ => when_words_in(&schedule.when, year_now),
+    }
+}
+
 /// `when_words` for a clock whose year is `year_now`: the only thing in it that depends on the clock.
 pub fn when_words_in(when: &str, year_now: i64) -> String {
     let parsed = match Spec::parse(when) {
@@ -305,3 +319,6 @@ mod tests {
         assert_eq!(history_words(&history[3], now), "Skipped, just now, by hand: the run before it was still going");
     }
 }
+
+#[cfg(test)]
+mod once_tests;

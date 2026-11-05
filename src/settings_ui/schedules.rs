@@ -11,7 +11,7 @@ use super::*;
 use crate::config::ScheduleConfig;
 use crate::runs::{self, Run, Status};
 use crate::schedule::Spec;
-use crate::schedule_words::{history_of, history_words, last_words, next_words, unix_now, what_words, when_words};
+use crate::schedule_words::{history_of, history_words, last_words, next_words, unix_now, what_words, when_line, when_words};
 use std::time::Duration;
 
 /// How often the history is read again while the page is open.
@@ -168,6 +168,10 @@ fn next_line(schedule: &ScheduleConfig, history: &[Run], now: i64) -> Option<Str
     if !schedule.enabled || schedule.spec().is_ok_and(|spec| spec.is_event()) {
         return None;
     }
+    // A moment that has run is told by its own words (`Ran once, 6 Nov 09:00`): it has no next time to say.
+    if schedule.spec().is_ok_and(|spec| matches!(spec, crate::schedule::Spec::Once { .. })) && crate::scheduler::once_ran(schedule, history) {
+        return None;
+    }
     let next = next_words(schedule, history, now);
     Some(if next.contains(" (in ") { format!("Next: {next}") } else { format!("Next: {}", next.to_lowercase()) })
 }
@@ -317,7 +321,7 @@ impl SettingsView {
         let history = &self.schedules.history;
         let row = CachedRow {
             standing: standing_of(schedule.enabled, history, &schedule.name),
-            when: when_words(&schedule.when),
+            when: when_line(schedule, history),
             result: result_of(history, &schedule.name),
             next_line: next_line(schedule, history, now),
             what: what_words(schedule),
@@ -720,7 +724,7 @@ impl SettingsView {
                 ix + 1,
                 schedule.name,
                 if schedule.enabled { "on" } else { "off" },
-                when_words(&schedule.when),
+                when_line(schedule, history),
                 next_words(schedule, history, now),
                 last_words(history, &schedule.name, now),
                 if self.schedules.open.as_deref() == Some(schedule.name.as_str()) { " | history shown" } else { "" },
