@@ -17,7 +17,7 @@ use crate::handoff::{carried_from, first_prompt, quiet_prelude, Where};
 use std::path::Path;
 
 /// The note that Codex's engine puts after it is up (`acp/engine/door.rs`, `say_no_address`), word for word what the stand-in of the e2e script says.
-const NO_ADDRESS: &str = "Codex does not take tools at an address, so Cursio cannot give it its tool that asks you with a card: where it needs an answer, it asks in words.";
+pub(super) const NO_ADDRESS: &str = "Codex does not take tools at an address, so Cursio cannot give it its tool that asks you with a card: where it needs an answer, it asks in words.";
 
 /// A tool server that was left out (`skipped_mcp_notes`): a second note of another agent, after the first.
 const LEFT_OUT: &str = "MCP server docs could not start and was left out";
@@ -54,7 +54,7 @@ fn cards(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> Vec<String> {
 
 /// The Thread of `from` goes on with `to` in a pane of its own, as `Workspace::replace_chat_in_pane` makes it for a quiet switch: the rows that stay (each
 /// with the agent that said it), the note, and the card with the pointer that waits for the person's first words. Gives the words that go in front of them.
-fn go_on_with(cx: &mut TestAppContext, id: u32, from: &Entity<Terminal>, from_name: &str, to: &str, brief: &str) -> (Session, Entity<Terminal>, String) {
+pub(super) fn go_on_with(cx: &mut TestAppContext, id: u32, from: &Entity<Terminal>, from_name: &str, to: &str, brief: &str) -> (Session, Entity<Terminal>, String) {
     let (session, terminal) = pane(id, cx);
     let (kept, title) = cx.update(|cx| {
         let old = from.read(cx);
@@ -76,7 +76,7 @@ fn go_on_with(cx: &mut TestAppContext, id: u32, from: &Entity<Terminal>, from_na
     (session, terminal, prelude)
 }
 
-fn notes(between: &[&str]) -> Vec<Event> {
+pub(super) fn notes(between: &[&str]) -> Vec<Event> {
     between.iter().map(|text| Event::Note { text: text.to_string(), bad: false }).collect()
 }
 
@@ -86,7 +86,7 @@ fn first_words(cx: &mut TestAppContext, terminal: &Entity<Terminal>, prelude: &s
 }
 
 /// The Thread of Claude Code, with one turn in it.
-fn claude_code_thread(cx: &mut TestAppContext, id: u32, session: &str) -> (Session, Entity<Terminal>) {
+pub(super) fn claude_code_thread(cx: &mut TestAppContext, id: u32, session: &str) -> (Session, Entity<Terminal>) {
     let (connection, terminal) = pane(id, cx);
     cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.seed_chat_meta("Claude Code".to_string(), "/work/app".to_string(), cx)));
     hear(cx, &terminal, &up("Claude Code", session));

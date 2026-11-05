@@ -461,3 +461,7 @@ mod pointer_title_tests;
 /// A hop has one card and one pointer row, whatever the new agent says once it is up (`fix202_carry_shown_twice`, t2).
 #[path = "terminal_across_tests/carry_once_tests.rs"]
 mod carry_once_tests;
+
+/// Where the heads stand after two switches with no message to the middle agent (`fix202_carry_shown_twice`, t3 flow c).
+#[path = "terminal_across_tests/heads_tests.rs"]
+mod heads_tests;
