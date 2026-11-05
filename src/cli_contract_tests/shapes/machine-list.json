@@ -1,0 +1,9 @@
+[
+  {
+    "kind": "string",
+    "name": "string",
+    "ready": "null|bool",
+    "watch": "bool",
+    "why": "null|string"
+  }
+]

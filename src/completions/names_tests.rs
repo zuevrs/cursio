@@ -265,11 +265,12 @@ fn every_script_offers_the_names_where_the_table_says_a_name_stands() {
     assert!(bash_read.contains("elif _cursio_first; then") && bash_read.contains("_cursio_names panes"), "{bash_read}");
     let zsh_read = zsh.split("        read)\n").nth(1).and_then(|rest| rest.split(";;").next()).expect("a case for read");
     assert!(zsh_read.contains("elif _cursio_first; then\n                _cursio_offer panes"), "{zsh_read}");
-    // `machine` has `update` and a machine as its first word, and both are offered there.
+    // `machine` has `list` and `update` and a machine as its first word, and all are offered there (mended in build145, t7, to the new fact: `list`
+    // came, and the line said only `update`).
     let bash_machine = bash.split("        machine)\n").nth(1).and_then(|rest| rest.split(";;").next()).expect("a case for machine");
-    assert!(bash_machine.contains("compgen -W \"update $(_cursio_names machines)\""), "{bash_machine}");
+    assert!(bash_machine.contains("compgen -W \"list update $(_cursio_names machines)\""), "{bash_machine}");
     let zsh_machine = zsh.split("        machine)\n").nth(1).and_then(|rest| rest.split(";;").next()).expect("a case for machine");
-    assert!(zsh_machine.contains("compadd -- update\n                _cursio_offer machines\n"), "{zsh_machine}");
+    assert!(zsh_machine.contains("compadd -- list update\n                _cursio_offer machines\n"), "{zsh_machine}");
 }
 
 #[test]
@@ -328,8 +329,10 @@ fn bash_offers_the_panes_the_tabs_and_the_machines_where_a_name_goes_and_nothing
     }
     assert!(bash_offers_names(&["cursio", "agent", "list", ""]).unwrap().is_empty());
     assert!(bash_offers_names(&["cursio", "tab", "ls", ""]).unwrap().is_empty());
-    // `machine` offers its word and the machines first, and the machines after `update`.
-    assert_eq!(bash_offers_names(&["cursio", "machine", ""]).unwrap(), ["update", "box", "nas"]);
+    // `machine` offers its words and the machines first, and the machines after `update` (mended in build145, t7, to the new fact: `list` is a word of it
+    // now, and a machine after `list` is not offered, as no name stands there).
+    assert_eq!(bash_offers_names(&["cursio", "machine", ""]).unwrap(), ["list", "update", "box", "nas"]);
+    assert!(bash_offers_names(&["cursio", "machine", "list", ""]).unwrap().is_empty());
     assert_eq!(bash_offers_names(&["cursio", "machine", "update", ""]).unwrap(), ["box", "nas"]);
     // Where nothing takes a name, nothing is offered: the shell then goes on to files.
     assert!(bash_offers_names(&["cursio", "ps", ""]).unwrap().is_empty());

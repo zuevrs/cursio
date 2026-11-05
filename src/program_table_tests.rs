@@ -53,6 +53,8 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/codex_bridge.rs", 3, "named+find", "`proxy_command` runs `codex_program()` (what `CURSIO_CODEX` or `CODEX_PATH` says, else `codex` in the PATH's folders named from the root), `command` the adapter that follows `--`, and `relay` the same `codex_program()` as the way that `agents::way_to` finds in `agents::search_dirs` (a name that no place has is not run)"),
     ("src/complete.rs", 3, "shell+find", "the three askers run the zsh or fish that `$SHELL` is, else one at a way from the root or in a PATH folder named from the root, and the aliases asker the shell that its caller found"),
     ("src/config.rs", 1, "root+find", "`open_settings` runs `/usr/bin/open` on a Mac and `agents::on_path(\"xdg-open\")` elsewhere"),
+    // build145 t7 (a new row, the table is mended to the new fact): `cursio machine list --probe` asks each Computer once, over the same ssh.
+    ("src/control/machine_list.rs", 1, "remote", "`probe_with` runs the `remote::program()` that `probe_all` passes, with the options of every connection of Cursio's and `cursio --build` for the far end, to ask a Computer once whether it answers and has Cursio (`cursio machine list --probe`)"),
     ("src/control/open.rs", 1, "root", "`open_app` runs `/usr/bin/open -a` on the Cursio.app that this copy of `cursio` stands in, when a bare `cursio` or `cursio .` finds no window open"),
     ("src/disk.rs", 1, "git", "`ask_git` runs `disk::git()`, the git that was found, with the arguments that its callers give"),
     ("src/editor.rs", 1, "editor", "`spawn` runs the launcher that `editor::detect` found, in the editor's app or in a PATH folder named from the root"),

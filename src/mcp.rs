@@ -1304,6 +1304,24 @@ pub fn pane_tools() -> Vec<Tool> {
                     .answering(&answers))
             },
         ),
+        // The last of the pane tools: what an agent has kept of the others keeps its place (build145, t7).
+        Tool::new(
+            "machines",
+            "List Computers",
+            "The Computers that are set up, each by `name` and `kind` (`ssh`, or `program` where its entry names the Cursio to run there), and `watch`. \
+             A name is what the `machine` argument of the other tools takes: use one that the person named or allowed. The list is not whether a \
+             Computer is up, and not which agents it has: only asking it tells. With `probe` true each Computer is asked once, all at the same time, \
+             for 5 seconds at most, with a question that starts nothing there: `ready` is then true or false and `why` says the reason. Without \
+             `probe` nothing is sent over the network and `ready` is null. It never says a host, a command or a key.",
+            Group::Panes,
+            Effect::Reads,
+            vec![yes("probe", "True to ask each Computer whether it answers (5 seconds at most, all at the same time). Left out, nothing is asked.")],
+            |params| {
+                let probe = params.yes("probe");
+                // A look is as quick as the other lists; a probe waits for the slowest login (5 seconds) and then reads what each said.
+                Ok(Argv::of(&["machine", "list", "--json"]).flag("--probe", probe).done(if probe { 40 } else { 30 }))
+            },
+        ),
     ]
 }
 
@@ -3592,6 +3610,7 @@ mod tests {
     mod project_words;
     mod list_budget;
     mod run_tool;
+    mod machines;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
@@ -3759,7 +3778,11 @@ mod tests {
             let prefix = match tool.group {
                 // `run` is mended in (build137, t2) to the new fact: the one call that runs a command and gives its code is named for what an agent does
                 // with it, and it is the one name of the group that has no prefix.
-                Group::Panes => tool.name == "run" || ["pane_", "agent_", "tab_"].iter().any(|prefix| tool.name.starts_with(prefix)),
+                // `machines` is mended in (build145, t7) to the new fact: the list of Computers, which are not panes, agents or tabs, is the second name of the
+                // group that has no prefix.
+                Group::Panes => {
+                    tool.name == "run" || tool.name == "machines" || ["pane_", "agent_", "tab_"].iter().any(|prefix| tool.name.starts_with(prefix))
+                }
                 Group::Browser => tool.name.starts_with("browser_"),
                 Group::Screen => tool.name.starts_with("screen_"),
                 // `thread_` is mended in (build58_at_past_thread): `thread_read` reads an earlier Thread of the project and is a tool of that group.
@@ -3835,8 +3858,10 @@ mod tests {
         assert!(!usual.iter().any(|name| name.starts_with("screen_")), "the screen is asked for");
 
         let panes = names(&Options::parse(&words(&["--panes"])).unwrap());
-        // Mended in build137 (t2) to the new fact: `run` is a tool of the panes that no prefix names.
-        assert!(panes.iter().all(|name| *name == "run" || name.starts_with("pane_") || name.starts_with("agent_") || name.starts_with("tab_")));
+        // Mended in build137 (t2) to the new fact: `run` is a tool of the panes that no prefix names. And in build145 (t7): so is `machines`.
+        assert!(panes.iter().all(|name| {
+            *name == "run" || *name == "machines" || name.starts_with("pane_") || name.starts_with("agent_") || name.starts_with("tab_")
+        }));
         let browser = names(&Options::parse(&words(&["--browser"])).unwrap());
         assert!(browser.iter().all(|name| name.starts_with("browser_")) && !browser.is_empty());
 
@@ -3852,6 +3877,8 @@ mod tests {
                     "agent_explain",
                     "tab_list",
                     "agent_list",
+                    // Mended in build145 (t7) to the new fact: the list of Computers only looks.
+                    "machines",
                     "browser_snapshot",
                     "browser_text",
                     "browser_screenshot",
@@ -3870,7 +3897,8 @@ mod tests {
         }
         assert!(looking.contains(&"pane_read"));
         let watching = names(&Options::parse(&words(&["--panes", "--read-only"])).unwrap());
-        assert_eq!(watching, ["pane_list", "pane_whoami", "pane_read", "pane_wait", "agent_explain", "tab_list", "agent_list"]);
+        // And `machines` is the last of them (build145, t7).
+        assert_eq!(watching, ["pane_list", "pane_whoami", "pane_read", "pane_wait", "agent_explain", "tab_list", "agent_list", "machines"]);
         let seeing = names(&Options::parse(&words(&["--screen", "--read-only"])).unwrap());
         assert_eq!(seeing, ["screen_windows", "screen_screenshot", "screen_tree"]);
         let hands = names(&Options::parse(&words(&["--screen"])).unwrap());
