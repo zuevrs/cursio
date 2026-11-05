@@ -1136,6 +1136,7 @@ mod keyboard_flags_tests;
 mod graphics_query_tests;
 #[cfg(test)]
 mod this_mac_tests;
+#[cfg(test)]
 mod program_status_tests;
 #[cfg(test)]
 mod tests {
