@@ -275,6 +275,10 @@ impl Builder {
             // before it is in the rows it stands for those asks, and counting it too would make a third agent read it as one (and a Thread that
             // went on twice lists the first pointer among its last asks). With nothing asked above it, it is all there is of where the work came from.
             Item::User { text, queued: false, .. } if self.first.is_some() && carried_from(text).is_some() => {}
+            // A message of pictures or files with no words is still something the person asked: the agent answered it, and a brief that said "Nothing was
+            // asked" would send the next agent to a goal that was never given. It is told by the names of the files, never their paths (a path is a place on this
+            // computer, and the picture may be gone by the time the brief is read).
+            Item::User { text, queued: false, files } if text.trim().is_empty() && !files.is_empty() => self.asked(&attached(files)),
             Item::User { text, queued: false, .. } => self.asked(text),
             Item::Said(text) => self.said(text),
             Item::Plan(steps) => self.planned(steps),
@@ -311,6 +315,12 @@ impl Builder {
             last_len,
         }
     }
+}
+
+/// What a message of files alone says to the next agent: the names of the files, as `(attached: shot-1.png)`.
+fn attached(files: &[String]) -> String {
+    let names: Vec<&str> = files.iter().filter_map(|file| Path::new(file).file_name().and_then(|name| name.to_str())).collect();
+    format!("(attached: {})", names.join(", "))
 }
 
 /// The file a call of a tool changed, when it is one that changes a file: what the call said, else the last word of its title if that
@@ -1703,3 +1713,6 @@ mod pointer_cut_tests;
 
 #[cfg(test)]
 mod own_screen_line_tests;
+
+#[cfg(test)]
+mod unresumable_tests;
