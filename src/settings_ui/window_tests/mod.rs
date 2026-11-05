@@ -314,3 +314,4 @@ mod rex_words_page;
 // What stands under the address box of the Computers page, in one line at the width of a small window (`build134_rex_small_words`).
 mod computers_words;
 mod about_updates;
+mod small_job_model;

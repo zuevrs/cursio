@@ -196,6 +196,11 @@ impl Workspace {
             if !attached.is_empty() {
                 out.push_str(&format!("attached: {attached:?}\n"));
             }
+            // The models starred for this Thread's agent, in the order they were starred (`chat_ui::model_stars`).
+            let stars = chat.read(cx).star_values(cx);
+            if !stars.is_empty() {
+                out.push_str(&format!("stars: {stars:?}\n"));
+            }
             // What Return and Command and Return do while a turn is at work, which the tip of the send button says in the same words (`chat_ui::send_ways`).
             if let Some(words) = chat.read(cx).send_describe(cx) {
                 out.push_str(&format!("send: {words}\n"));

@@ -1,0 +1,106 @@
+//! The choice `Model for small jobs` in an agent's panel on the Agents page (`build138_thread_send_models` t2): where it is, what its chips are, what a
+//! press picks, what it says when the model that is set is not listed, and that a page with no agent that is a Thread has none. Nothing is written
+//! to the real config: a press is only heard from the window, and what is written is written to a folder of the test's own.
+
+use super::agent_list::{entries_named, home_of, open_again, put_in, the_list};
+use super::agents_calm::{click_on, open_panel};
+use super::*;
+use crate::catalogue::State;
+use crate::config_edit::Pick;
+
+fn agents(names: &[&str]) -> Vec<(crate::catalogue::Entry, State)> {
+    entries_named(names).into_iter().map(|entry| (entry, State::Ready)).collect()
+}
+
+fn starred() -> Config {
+    Config::parse("[model_stars]\nclaude = [\"sonnet\", \"haiku\"]\n").unwrap()
+}
+
+#[gpui_kit::test]
+fn the_choice_is_in_the_panel_of_a_thread_agent_and_not_on_its_row_at_rest(cx: &mut TestAppContext) {
+    let home = home_of("small-job-where");
+    let (_guard, handle, view) = the_list(cx, &Config::default(), agents(&["Claude Code"]), &home);
+    assert!(!drawn(cx, handle).has("settings-small-job-claude"), "it is not on the row at rest");
+    let boxes = open_panel(cx, handle, &view, "claude-code");
+    assert!(boxes.has("settings-small-job-claude"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("settings-small-job-claude-same"), "Same as the Thread is always a chip");
+    // With nothing starred the row says how to star one, and has no other chip.
+    assert!(boxes.has("settings-small-job-note-claude"));
+    assert!(!boxes.0.keys().any(|name| name.starts_with("settings-small-job-claude-") && name != "settings-small-job-claude-same"));
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[gpui_kit::test]
+fn the_chips_are_the_starred_models_and_a_press_picks_one_for_the_agent(cx: &mut TestAppContext) {
+    let home = home_of("small-job-press");
+    let (_guard, handle, view) = the_list(cx, &starred(), agents(&["Claude Code"]), &home);
+    let (picked, _listening) = listen(cx, &view);
+    let boxes = open_panel(cx, handle, &view, "claude-code");
+    for name in ["settings-small-job-claude-same", "settings-small-job-claude-sonnet", "settings-small-job-claude-haiku"] {
+        assert!(boxes.has(name), "{name}: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    }
+    assert!(!boxes.has("settings-small-job-note-claude"), "with a star to choose from the row has no hint");
+    // The model for small jobs is chosen with a press, and the file then says it under the agent's own key.
+    click_on(cx, handle, "settings-small-job-claude-haiku");
+    assert_eq!(*picked.borrow(), [Pick::SmallJobModel("claude", Some("haiku".to_string()))]);
+    let written = Config::parse(&crate::config_edit::apply("", &picked.borrow()[0].changes()).unwrap()).unwrap();
+    assert_eq!(written.small_job_model_of("claude"), Some("haiku"));
+    // Same as the Thread takes the key out again: the file is as it was before a model was chosen.
+    open_again(cx, handle, &view, &written);
+    put_in(cx, handle, &view, agents(&["Claude Code"]), &home);
+    open_panel(cx, handle, &view, "claude-code");
+    assert!(said(cx, &view).contains("    small jobs: haiku\n"), "the model that is set is what the page says: {}", said(cx, &view));
+    click_on(cx, handle, "settings-small-job-claude-same");
+    assert_eq!(picked.borrow().last(), Some(&Pick::SmallJobModel("claude", None)));
+    let cleared = crate::config_edit::apply("[small_job_model]\nclaude = \"haiku\"\n", &picked.borrow().last().unwrap().changes()).unwrap();
+    assert_eq!(Config::parse(&cleared).unwrap().small_job_model_of("claude"), None);
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[gpui_kit::test]
+fn a_model_that_is_set_and_not_starred_keeps_its_chip_until_it_is_changed(cx: &mut TestAppContext) {
+    let home = home_of("small-job-unstarred");
+    let config = Config::parse("[model_stars]\nclaude = [\"sonnet\"]\n[small_job_model]\nclaude = \"opus\"\n").unwrap();
+    let (_guard, handle, view) = the_list(cx, &config, agents(&["Claude Code"]), &home);
+    let boxes = open_panel(cx, handle, &view, "claude-code");
+    assert!(boxes.has("settings-small-job-claude-opus"), "the file's word is shown while it is there: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("settings-small-job-claude-sonnet") && boxes.has("settings-small-job-claude-same"));
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[gpui_kit::test]
+fn a_model_that_the_agent_no_longer_lists_is_said_so_in_the_row_and_one_that_it_lists_is_not(cx: &mut TestAppContext) {
+    let home = home_of("small-job-unlisted");
+    let config = Config::parse("[model_stars]\nclaude = [\"sonnet\", \"haiku\"]\n[small_job_model]\nclaude = \"haiku\"\n").unwrap();
+    let (_guard, handle, view) = the_list(cx, &config, agents(&["Claude Code"]), &home);
+    // No Thread of the agent has said what it lists: nothing is claimed.
+    crate::small_jobs::forget("claude");
+    let boxes = open_panel(cx, handle, &view, "claude-code");
+    let told_before = boxes.has("settings-small-job-note-claude");
+    // A Thread says that the agent lists Sonnet only, so Haiku is not used.
+    crate::small_jobs::seen("claude", vec![("sonnet".to_string(), "Sonnet 4.5".to_string())]);
+    open_again(cx, handle, &view, &config);
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("settings-small-job-note-claude"), "the row says that Haiku is not listed");
+    assert!(said(cx, &view).contains("    small jobs: haiku (not used now)\n"), "{}", said(cx, &view));
+    // The chip of a model says the name that the agent gave it.
+    assert!(boxes.has("settings-small-job-claude-sonnet"));
+    // The agent lists it again: the note goes.
+    crate::small_jobs::seen("claude", vec![("sonnet".to_string(), "Sonnet 4.5".to_string()), ("haiku".to_string(), "Haiku 4.5".to_string())]);
+    open_again(cx, handle, &view, &config);
+    let boxes = drawn(cx, handle);
+    assert!(!boxes.has("settings-small-job-note-claude"), "listed models are not told against");
+    assert!(said(cx, &view).contains("    small jobs: haiku\n"), "{}", said(cx, &view));
+    assert!(!told_before, "a list that was not seen is no reason to say it is not listed");
+    crate::small_jobs::forget("claude");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[gpui_kit::test]
+fn an_agent_that_is_not_one_of_the_cards_has_no_choice(cx: &mut TestAppContext) {
+    let home = home_of("small-job-none");
+    let (_guard, handle, view) = the_list(cx, &starred(), agents(&["Goose"]), &home);
+    let boxes = open_panel(cx, handle, &view, "goose");
+    assert!(!boxes.0.keys().any(|name| name.starts_with("settings-small-job-")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    let _ = std::fs::remove_dir_all(&home);
+}

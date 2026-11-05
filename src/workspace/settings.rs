@@ -472,6 +472,10 @@ impl Workspace {
                 }
             }
         }
+        if new.model_stars != old.model_stars {
+            // A file that was edited by hand (or by another Cursio) is what the lists of models star from the next time they open.
+            self.model_stars_pushed(cx);
+        }
         if new.terminal.suggest != old.terminal.suggest {
             let suggest = new.terminal.suggest;
             for pane in self.panes.values() {

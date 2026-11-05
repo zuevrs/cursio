@@ -82,6 +82,8 @@ impl Workspace {
                 ChatEvent::ForkThread(session) => this.fork_thread_here(id, session.clone(), window, cx),
                 // The agent's name in the row over the field of the empty Thread opens the door that the name in the head opens, under itself.
                 ChatEvent::HandOff(at) => this.open_head_door(id, *at, window, cx),
+                // A star in the list of models: written to the config, and told to the other Threads that are open.
+                ChatEvent::ModelStars { agent, values } => this.model_stars_changed(agent, values.clone(), cx),
                 // A row of the list of agents: the Thread goes on with that agent in this pane (or, with the alt key, in a new tab).
                 ChatEvent::PickAgent { id: agent, alt } => {
                     this.note_focus(id, cx);

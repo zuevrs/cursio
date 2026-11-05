@@ -306,6 +306,8 @@ mod session_notes;
 #[cfg(feature = "gui")]
 mod settings_ui;
 #[cfg(feature = "gui")]
+mod small_jobs;
+#[cfg(feature = "gui")]
 mod shell;
 #[cfg(feature = "gui")]
 mod sidebar;

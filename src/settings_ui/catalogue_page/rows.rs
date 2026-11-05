@@ -374,6 +374,8 @@ impl SettingsView {
             said.extend(self.setup_said(agent).iter().map(|text| dim(text.clone(), theme.danger)));
         }
         let opens = line.opens.map(|thread| self.opens_choice(&id, &entry.name, thread, cx));
+        // Only an agent that is a Thread, and is found, writes words for the window (`Write it for me`): the model for them is chosen here.
+        let small_job = if chat && *state != State::NotFound { self.small_job_choice(&entry.name, cx) } else { None };
         div()
             .flex_none()
             .flex()
@@ -386,6 +388,7 @@ impl SettingsView {
                 panel.child(div().flex().flex_wrap().items_center().gap_x(px(controls::MD)).gap_y(px(controls::SM)).children(buttons))
             })
             .when_some(opens, |panel, choice| panel.child(div().flex().child(choice)))
+            .when_some(small_job, |panel, choice| panel.child(choice))
             .children(self.agent_accounts(entry, state, window, cx))
             .children(said)
             .child(self.catalogue_more(entry, state, cx))

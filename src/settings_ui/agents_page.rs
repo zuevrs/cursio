@@ -455,6 +455,13 @@ impl SettingsView {
                 Setup::Left(why) => format!("left alone, {why}"),
             };
             out.push_str(&format!("  agent {}: {}; opens as {opens}; set up {setup}\n", entry.id, line.status));
+            // The model that is chosen for small jobs, only where one is (the choice is in the panel: `small_job_model`).
+            if let Some(vendor) = crate::vendors::by_name(&entry.name)
+                && let Some(set) = self.config.small_job_model_of(vendor.spec().key)
+            {
+                let unused = crate::small_jobs::not_used_words(vendor.spec().key, &entry.name, set).is_some();
+                out.push_str(&format!("    small jobs: {set}{}\n", if unused { " (not used now)" } else { "" }));
+            }
             for said in line.follows.map(|agent| self.setup_said(agent)).unwrap_or_default() {
                 out.push_str(&format!("    set up said: {said}\n"));
             }

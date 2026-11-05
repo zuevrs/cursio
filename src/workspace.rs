@@ -606,6 +606,8 @@ mod update_download_window_tests;
 mod paste_picture;
 #[cfg(all(test, feature = "offscreen"))]
 mod paste_picture_window_tests;
+// The stars of the list of models: a press is written to the config and told to the other Threads (`build138_thread_send_models` t2).
+mod model_stars;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

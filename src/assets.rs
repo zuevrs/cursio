@@ -45,6 +45,9 @@ pub const PROMPT: &str = "cursio/prompt.svg";
 /// switches to the Thread (the outer 18 points, 2 point strokes) so that the two marks of one button are the same size.
 pub const TERMINAL: &str = "cursio/terminal.svg";
 pub const SEARCH: &str = "cursio/search.svg";
+/// A star, as an outline and filled: the mark of a favourite model in the list of models (`chat_ui::model_stars`).
+pub const STAR: &str = "cursio/star.svg";
+pub const STAR_FILLED: &str = "cursio/star-filled.svg";
 pub const COMMAND: &str = "cursio/command.svg";
 pub const BOT: &str = "icons/bot.svg";
 pub const ZAP: &str = "cursio/zap.svg";
@@ -258,6 +261,8 @@ const ICONS: &[(&str, &str)] = &[
     icon!("prompt", r#"<path d="m5 8 5 4-5 4"/><path d="M13 17h6"/>"#),
     icon!("terminal", r#"<path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/>"#),
     icon!("search", r#"<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>"#),
+    icon!("star", r#"<path d="m12 2.5 2.9 6.2 6.6.8-4.9 4.6 1.3 6.7L12 17.5l-5.9 3.3 1.3-6.7L2.5 9.5l6.6-.8z"/>"#),
+    icon!("star-filled", r#"<path fill="currentColor" d="m12 2.5 2.9 6.2 6.6.8-4.9 4.6 1.3 6.7L12 17.5l-5.9 3.3 1.3-6.7L2.5 9.5l6.6-.8z"/>"#),
     icon!(
         "command",
         r#"<path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/>"#

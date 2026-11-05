@@ -4,7 +4,7 @@ use std::sync::atomic::AtomicBool;
 
 // ---- asking an agent for words ---------------------------------------------------------------
 //
-// `write_within` starts an agent as a chat would, in a folder of its own, says `initialize`, makes a session that has none
+// `write_within_as` starts an agent as a chat would, in a folder of its own, says `initialize`, makes a session that has none
 // of Cursio's tools (`mcpServers` is empty, the client does no file and no terminal), asks it ONE thing, and gives back what
 // it said as the answer. The session is the agent's, hidden and thrown away: nothing of the person's Thread is told of it, and
 // it is not left in the agent's own list: an agent that says it can delete a session is asked to, and the files that the four
@@ -33,11 +33,58 @@ enum Step {
     Init(u64),
     /// A session was asked for.
     Session(u64),
+    /// The session was asked to switch to the model that was wanted for this question (`Scribe::with_model`), and the agent's word is waited for.
+    Model(u64),
     /// The question was asked, and the answer is being said.
     Prompt(u64),
     Over,
     /// `session/delete` was sent once the question was done with, and the agent's word to it is waited for.
     Delete(u64),
+}
+
+/// What became of the model that a one-off question was asked to be answered by (`write_within_as`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ModelUsed {
+    /// None was asked for: the agent's own wrote the answer, as it always did.
+    Own,
+    /// The agent took the model that was asked for, or had it already.
+    Asked,
+    /// The agent does not list that model (it was taken off its list, or it lists none), so its own wrote the answer.
+    NotListed,
+    /// The agent listed the model and would not switch to it (what it said), so its own wrote the answer.
+    Refused(String),
+}
+
+/// What a one-off question came to: the answer, or why there is none, and what became of the model that was asked for.
+#[derive(Debug)]
+pub struct Wrote {
+    pub answer: Result<String, String>,
+    pub model: ModelUsed,
+}
+
+/// The way to switch a new session to `want`, from what the agent said in its `session/new`: the request to make (None where the session has the
+/// model already), or why there is none. An option of the session's configuration that is the model (its id or its category is `model`) is set
+/// with `session/set_config_option`, and an older agent that lists `models` with `session/set_model`: the two ways that a Thread asks the same.
+fn model_switch(made: &Value, session: &str, want: &str) -> Result<Option<(&'static str, Value)>, ModelUsed> {
+    let settings = super::engine::settings_of(made.get("configOptions"));
+    if let Some(model) = settings.iter().find(|setting| setting.id == "model" || setting.category == "model") {
+        if !model.choices.iter().any(|choice| choice.value == want) {
+            return Err(ModelUsed::NotListed);
+        }
+        if model.current == want {
+            return Ok(None);
+        }
+        return Ok(Some(("session/set_config_option", json!({"sessionId": session, "configId": model.id, "value": want}))));
+    }
+    let Some(models) = made.get("models") else { return Err(ModelUsed::NotListed) };
+    let listed = models.get("availableModels").and_then(Value::as_array).is_some_and(|list| list.iter().any(|model| text(model, "modelId") == Some(want)));
+    if !listed {
+        return Err(ModelUsed::NotListed);
+    }
+    if text(models, "currentModelId") == Some(want) {
+        return Ok(None);
+    }
+    Ok(Some(("session/set_model", json!({"sessionId": session, "modelId": want}))))
 }
 
 /// The conversation of one question, as messages come: what is to be sent in answer, and in the end the answer.
@@ -59,6 +106,11 @@ pub(super) struct Scribe {
     /// What the card of this agent adds to the `session/new` of this one-off session (`VendorAcpQuirks::one_off_session_meta`): for Claude
     /// Code, the adapter's options with no built-in tool to offer. Never set for a Thread, which has its own way to start.
     meta: Option<Value>,
+    /// The model that the question is to be answered by, where the person chose one for small jobs (`with_model`): the session is switched to it before
+    /// the question is asked, where the agent lists it.
+    want: Option<String>,
+    /// What became of `want`.
+    model: ModelUsed,
 }
 
 impl Scribe {
@@ -75,7 +127,22 @@ impl Scribe {
             why: None,
             can_delete: false,
             meta: None,
+            want: None,
+            model: ModelUsed::Own,
         }
+    }
+
+    /// Has the answer written by `model` where the agent lists it: the session is asked to switch to it before the question. None, or an empty
+    /// word, is how it was, the agent's own model. A model that the agent does not list, or that it will not switch to, does not stop the question: its
+    /// own model answers it, and `model_used` says so.
+    pub(super) fn with_model(mut self, model: Option<&str>) -> Scribe {
+        self.want = model.map(str::trim).filter(|model| !model.is_empty()).map(str::to_string);
+        self
+    }
+
+    /// What became of the model that was asked for.
+    pub(super) fn model_used(&self) -> ModelUsed {
+        self.model.clone()
     }
 
     /// Tells this conversation which agent it is with, as far as the card knows, so that its `session/new` carries what the card asks for a
@@ -138,6 +205,7 @@ impl Scribe {
             Message::Response { id, result } => match (self.step, id.as_u64()) {
                 (Step::Init(want), Some(got)) if want == got => self.initialized(result),
                 (Step::Session(want), Some(got)) if want == got => self.made(result),
+                (Step::Model(want), Some(got)) if want == got => self.switched(result),
                 (Step::Prompt(want), Some(got)) if want == got => self.answered(result),
                 // Whatever it says to the delete, an error too: the answer is whole already, and a session that stays is only left in a list.
                 (Step::Delete(want), Some(got)) if want == got => {
@@ -243,6 +311,31 @@ impl Scribe {
             return self.stop("the agent did not say which session it made".to_string());
         };
         self.session = session.to_string();
+        if let Some(want) = self.want.clone() {
+            match model_switch(&result, &self.session, &want) {
+                Ok(Some((method, params))) => {
+                    self.ids += 1;
+                    self.step = Step::Model(self.ids);
+                    return vec![request(self.ids, method, params)];
+                }
+                Ok(None) => self.model = ModelUsed::Asked,
+                Err(used) => self.model = used,
+            }
+        }
+        self.ask_now()
+    }
+
+    /// The agent's word to the switch of the model: it took it, or it did not and its own model answers. Either way the question is asked.
+    fn switched(&mut self, result: Result<Value, Failure>) -> Vec<String> {
+        self.model = match result {
+            Ok(_) => ModelUsed::Asked,
+            Err(failure) => ModelUsed::Refused(one_line(&failure.said())),
+        };
+        self.ask_now()
+    }
+
+    /// The question itself.
+    fn ask_now(&mut self) -> Vec<String> {
         self.ids += 1;
         self.step = Step::Prompt(self.ids);
         vec![request(self.ids, "session/prompt", json!({"sessionId": self.session, "prompt": [{"type": "text", "text": self.ask}]}))]
@@ -362,15 +455,32 @@ impl Drop for Folder {
 /// Asks the agent that `command` starts ONE question, `ask`, and gives back its answer within `within`; `cancel` set from
 /// another thread ends it sooner. The agent is started in a folder of its own, has no tools of Cursio's, is allowed nothing,
 /// and is ended at the end, whatever the end is. It is for a blocking thread: the window asks it from a background one.
-pub fn write_within(command: &[String], ask: &str, within: Duration, cancel: &AtomicBool) -> Result<String, String> {
-    write_within_in(command, ask, within, cancel, crate::sessions::Homes::here().as_ref())
+///
+/// `model` is the model that the person chose for small jobs (`[small_job_model]`), where they chose one: the new session is asked to switch to it
+/// where the agent lists it, and the answer comes with what became of it. A model that the agent does not list, or will not switch to, is no failure
+/// of the question: the agent's own model answers it, as it always did.
+pub fn write_within_as(command: &[String], ask: &str, within: Duration, cancel: &AtomicBool, model: Option<&str>) -> Wrote {
+    write_within_in_as(command, ask, within, cancel, crate::sessions::Homes::here().as_ref(), model)
 }
 
-/// `write_within`, told where the agents keep what they remember (`homes`; none where this computer has no home folder): what the agents
-/// that keep their sessions as files made of the question is taken away once the agent has ended, while its folder is still there.
+/// `write_within_as` with no model and only the answer, as the tests of the one-off conversation ask it.
+#[cfg(test)]
+pub fn write_within(command: &[String], ask: &str, within: Duration, cancel: &AtomicBool) -> Result<String, String> {
+    write_within_as(command, ask, within, cancel, None).answer
+}
+
+/// `write_within_as` with no model, told where the agents keep what they remember (`homes`; none where this computer has no home folder): what the
+/// agents that keep their sessions as files made of the question is taken away once the agent has ended, while its folder is still there.
+#[cfg(test)]
 pub(crate) fn write_within_in(command: &[String], ask: &str, within: Duration, cancel: &AtomicBool, homes: Option<&crate::sessions::Homes>) -> Result<String, String> {
+    write_within_in_as(command, ask, within, cancel, homes, None).answer
+}
+
+/// `write_within_as`, told where the agents keep what they remember (`homes`, as in `write_within_in`).
+pub(crate) fn write_within_in_as(command: &[String], ask: &str, within: Duration, cancel: &AtomicBool, homes: Option<&crate::sessions::Homes>, model: Option<&str>) -> Wrote {
+    let refused = |why: String| Wrote { answer: Err(why), model: ModelUsed::Own };
     if command.is_empty() {
-        return Err("missing agent command".to_string());
+        return refused("missing agent command".to_string());
     }
     // A little before the start, for the clock of a file is not the clock of this thread to the last tick.
     let began = std::time::SystemTime::now().checked_sub(Duration::from_secs(2)).unwrap_or(std::time::UNIX_EPOCH);
@@ -380,13 +490,16 @@ pub(crate) fn write_within_in(command: &[String], ask: &str, within: Duration, c
     {
         command[0] = path.to_string_lossy().into_owned();
     }
-    let folder = Folder::new()?;
+    let folder = match Folder::new() {
+        Ok(folder) => folder,
+        Err(why) => return refused(why),
+    };
     let (tx, rx) = mpsc::channel::<Ev>();
     let backlog = std::sync::Arc::new(Backlog::new(MOST_QUEUED));
     let deadline = Instant::now() + within;
     let agent = loop {
         if cancel.load(Ordering::Relaxed) {
-            return Err("it was stopped".to_string());
+            return refused("it was stopped".to_string());
         }
         match start_agent(&command, &folder.0, &tx, &backlog) {
             Ok(agent) => break agent,
@@ -398,13 +511,13 @@ pub(crate) fn write_within_in(command: &[String], ask: &str, within: Duration, c
             {
                 std::thread::sleep(Duration::from_millis(10));
             }
-            Err(error) => return Err(format!("cannot run {}: {}", command[0], crate::io_words::why(&error))),
+            Err(error) => return refused(format!("cannot run {}: {}", command[0], crate::io_words::why(&error))),
         }
     };
     let rest = deadline.saturating_duration_since(Instant::now());
     let cwd = folder.0.to_string_lossy().into_owned();
     let card = crate::vendors::acp_vendor(&command, "", false);
-    let answer = gather(&cwd, ask, agent, &rx, &backlog, rest, cancel, card);
+    let answer = gather(&cwd, ask, agent, &rx, &backlog, rest, cancel, card, model);
     // The agent has ended, whatever the answer is: its session of this question goes out of its folder (the session is told by this folder).
     if let Some(homes) = homes {
         let _ = crate::sessions::one_off::sweep(&folder.0, homes, began);
@@ -416,8 +529,18 @@ pub(crate) fn write_within_in(command: &[String], ask: &str, within: Duration, c
 /// What is said to it is written from a thread of its own (`Agent::to`), as `--list` has it: a write that waited for room in
 /// the pipe would hold up the clock.
 #[allow(clippy::too_many_arguments)]
-fn gather(cwd: &str, ask: &str, agent: Agent, rx: &mpsc::Receiver<Ev>, backlog: &Backlog, within: Duration, cancel: &AtomicBool, card: Option<&'static crate::vendors::VendorSpec>) -> Result<String, String> {
-    let mut scribe = Scribe::new(cwd, ask).with_card(card);
+fn gather(
+    cwd: &str,
+    ask: &str,
+    agent: Agent,
+    rx: &mpsc::Receiver<Ev>,
+    backlog: &Backlog,
+    within: Duration,
+    cancel: &AtomicBool,
+    card: Option<&'static crate::vendors::VendorSpec>,
+    model: Option<&str>,
+) -> Wrote {
+    let mut scribe = Scribe::new(cwd, ask).with_card(card).with_model(model);
     let _ = agent.to.send(scribe.begin());
     let mut until = Instant::now() + within;
     let mut squeezed = false;
@@ -478,7 +601,8 @@ fn gather(cwd: &str, ask: &str, agent: Agent, rx: &mpsc::Receiver<Ev>, backlog: 
     } else {
         end_group(pid, rx);
     }
-    scribe.finish()
+    let model = scribe.model_used();
+    Wrote { answer: scribe.finish(), model }
 }
 
 #[cfg(test)]
@@ -487,3 +611,5 @@ mod tests;
 mod one_off_tests;
 #[cfg(test)]
 mod tools_tests;
+#[cfg(test)]
+mod model_tests;
