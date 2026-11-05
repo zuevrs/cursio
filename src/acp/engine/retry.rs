@@ -21,6 +21,23 @@ pub(super) const TRIES: u32 = 3;
 /// How long it waits before the first, the second and the third try: doubling from 8 s, a little under a minute in all.
 pub(super) const WAITS: [Duration; TRIES as usize] = [Duration::from_secs(8), Duration::from_secs(16), Duration::from_secs(32)];
 
+/// How many times a message that the agent refused for being busy is sent again (b849). They are counted apart from `TRIES`, which is the table's.
+pub(super) const BUSY_TRIES: u32 = 3;
+
+/// How long after the refusal for being busy the message is sent again: the turn that kept the agent busy is nearly over (a refusal comes when a turn
+/// of the agent's own has just begun or is ending), and there is nothing for the person to decide in the time.
+pub(super) const BUSY_WAIT: Duration = Duration::from_millis(300);
+
+/// The code that omp's adapter gives a prompt that comes while a turn of its own runs (`RequestError.sessionBusy`: its data say `session_busy`).
+const SESSION_BUSY: i64 = -32003;
+
+/// Whether the agent refused the message because it is at work on a turn of its own: by the reason that omp's adapter puts in the data of the failure,
+/// or by the code with the word `busy` in what it says. What it refused it did not take, so the same message may be sent again, and nothing is done twice.
+pub(super) fn is_busy_refusal(failure: &Failure) -> bool {
+    let reason = failure.data.as_ref().and_then(|data| data.get("reason")).and_then(Value::as_str);
+    reason == Some("session_busy") || (failure.code == SESSION_BUSY && has(&words_of(failure), "busy"))
+}
+
 /// What is known of a turn that failed, when it failed.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Facts<'a> {
@@ -467,6 +484,8 @@ pub(super) struct Wait {
     told: u64,
     /// Which try is waited for, from 1.
     attempt: u32,
+    /// Whether it is the short pause after a refusal for being busy (`BUSY_WAIT`): nothing is told of it, and what the agent says meanwhile does not end it.
+    busy: bool,
 }
 
 /// What an engine keeps to send a turn again: the message, how often it went, whether the agent has done anything since, and the wait.
@@ -480,6 +499,8 @@ pub(super) struct Again {
     saying: Option<Saying>,
     /// How many times it was sent again.
     tried: u32,
+    /// How many times it was sent again after the agent refused it for being busy (`BUSY_TRIES`).
+    busy_tried: u32,
     /// Whether the agent said or did anything since the last send.
     did: bool,
     pub(super) waiting: Option<Wait>,
@@ -552,6 +573,17 @@ impl Engine {
     /// What the agent answered to the turn. The answer is given back where the turn is over, and kept where the turn is to be sent
     /// again: a wait begins, which the window is told, and nothing of the turn ends (no footer, no card, no next message).
     pub(super) fn try_again(&mut self, result: Result<Value, Failure>, out: &mut Vec<Out>) -> Option<Result<Value, Failure>> {
+        // An agent that is at work on a turn of its own refuses the message and takes nothing of it (omp's `session_busy`, b849): it is sent again after a
+        // short pause, quietly, whatever the setting for a failed turn says. It is no failure of the service, so the table below knows nothing of it.
+        let result = match result {
+            Err(failure) if self.waits_out_busy(&failure) => {
+                self.again.busy_tried += 1;
+                let attempt = self.again.busy_tried;
+                self.again.waiting = Some(Wait { until: Some(self.now + BUSY_WAIT), failure, told: 0, attempt, busy: true });
+                return None;
+            }
+            other => other,
+        };
         let failure = match result {
             Err(failure)
                 if self.chat.on && self.again.saying.is_some() && self.again.pace != Pace::Off && self.again.by.is_some_and(|on| on()) =>
@@ -586,11 +618,23 @@ impl Engine {
             // (`Off` never gets here: a turn is not waited for where the retry is off, as the guard above says.)
             Pace::Held | Pace::Off => (None, after.as_secs()),
         };
-        self.again.waiting = Some(Wait { until, failure, told, attempt });
+        self.again.waiting = Some(Wait { until, failure, told, attempt, busy: false });
         self.window(out, chat::Event::Retrying { attempt, of: TRIES, left: Some(told) });
         let shown = self.look.dim(&format!("  {why}; trying again in {} ({attempt} of {TRIES}), Ctrl-C stops", crate::elapsed::span_fine(told)));
         self.note(out, &shown);
         None
+    }
+
+    /// Whether this refusal for being busy is waited out and the message sent again: the engine has the message to send, it is a Thread, the person
+    /// has not asked to stop, the agent has said or done nothing since this send (a message that it began on is never sent twice), and the pauses of the
+    /// busy agent are not used up.
+    fn waits_out_busy(&self, failure: &Failure) -> bool {
+        self.chat.on
+            && self.again.saying.is_some()
+            && self.cancelling.is_none()
+            && !self.again.did
+            && self.again.busy_tried < BUSY_TRIES
+            && is_busy_refusal(failure)
     }
 
     /// Time passes: a wait tells a window how long is left when the whole seconds change, and the turn is sent again when it is over.
@@ -599,34 +643,40 @@ impl Engine {
         let Some(until) = wait.until else { return };
         if self.now < until {
             let left = seconds_up(until - self.now);
-            if left != wait.told {
+            if left != wait.told && !wait.busy {
                 wait.told = left;
                 let event = chat::Event::Retrying { attempt: wait.attempt, of: TRIES, left: Some(left) };
                 self.window(out, event);
             }
             return;
         }
-        // The agent did something while it waited: it is alive, and what it has said is not a failure to ask again after.
-        if self.again.did {
+        let (attempt, busy) = (wait.attempt, wait.busy);
+        // The agent did something while it waited: it is alive, and what it has said is not a failure to ask again after. The pause of a busy agent is the
+        // other way round: what it says meanwhile is the turn of its own that made it busy, and the message goes all the same.
+        if self.again.did && !busy {
             return self.end_wait(out);
         }
-        let attempt = wait.attempt;
         self.again.waiting = None;
-        self.send_again(attempt, out);
+        self.send_again(attempt, busy, out);
     }
 
     /// Sends the message of the turn once more, as it was, as a new request of the same turn: no row is added, `Started` is not told (it
     /// would take the next message out of the queue), and the files were kept at the start of the turn (`keep_start`) and are not kept again.
-    fn send_again(&mut self, attempt: u32, out: &mut Vec<Out>) {
+    fn send_again(&mut self, attempt: u32, busy: bool, out: &mut Vec<Out>) {
         let (Some(session), Some(saying)) = (self.session.clone(), self.again.saying.clone()) else {
             return self.again.finish();
         };
-        self.again.tried = attempt;
+        // The tries of the table are `tried`; the pauses of a busy agent are `busy_tried` (counted at the refusal) and tell no window anything.
+        if !busy {
+            self.again.tried = attempt;
+        }
         self.again.did = false;
         let id = self.next_id();
         self.enter(Phase::Turn(id));
         self.agent_turn_id = None;
-        self.window(out, chat::Event::Retrying { attempt, of: TRIES, left: None });
+        if !busy {
+            self.window(out, chat::Event::Retrying { attempt, of: TRIES, left: None });
+        }
         let content = self.prompt_of(&saying);
         self.own_log_sent();
         out.push(Out::Agent(request(id, "session/prompt", json!({"sessionId": session, "prompt": content}))));
@@ -963,5 +1013,32 @@ mod tests {
         ];
         let words: std::collections::HashSet<_> = all.iter().map(|why| why.slug()).collect();
         assert_eq!(words.len(), all.len());
+    }
+
+    fn refusal(code: i64, message: &str, data: Option<Value>) -> Failure {
+        Failure { code, message: message.to_string(), data }
+    }
+
+    #[test]
+    fn a_refusal_for_being_busy_is_known_by_the_reason_that_omps_adapter_gives_or_by_its_code_and_its_word() {
+        // The reason that omp's adapter puts in the data, whatever the code is.
+        let reason = Some(json!({"reason": "session_busy", "hint": "steer|followUp|wait"}));
+        assert!(is_busy_refusal(&refusal(-32003, "Agent is busy", reason.clone())));
+        assert!(is_busy_refusal(&refusal(INTERNAL_ERROR, "anything at all", reason)));
+        // The code with the word, where the adapter put no data.
+        assert!(is_busy_refusal(&refusal(-32003, "Session is BUSY: a turn is running", None)));
+        // What is none of these: the code alone, the word alone under another code, another reason, a word that holds the letters of it.
+        assert!(!is_busy_refusal(&refusal(-32003, "Resource unavailable", None)), "the code alone is no busy session");
+        assert!(!is_busy_refusal(&refusal(INTERNAL_ERROR, "the agent is busy", None)), "the word alone, under another code, is not either");
+        assert!(!is_busy_refusal(&refusal(-32003, "Permission denied", Some(json!({"reason": "permissions"})))));
+        assert!(!is_busy_refusal(&refusal(-32003, "busybody", None)), "a word is a word and not the letters inside another");
+    }
+
+    #[test]
+    fn the_pause_of_a_busy_agent_is_short_and_a_busy_refusal_is_no_failure_of_the_table() {
+        // The table does not know it: a refusal for being busy is no failure of the service, so no wait of 8, 16 or 32 seconds is for it.
+        assert_eq!(verdict("Agent is busy: a turn is still running"), Verdict::Never(Why::Unknown));
+        assert!(BUSY_WAIT < WAITS[0], "the pause is shorter than the shortest wait of the table");
+        assert_eq!(BUSY_TRIES, 3);
     }
 }
