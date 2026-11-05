@@ -1968,3 +1968,8 @@ mod host_tests;
 #[cfg(test)]
 #[path = "trays_pr_flight_tests.rs"]
 mod pr_flight_tests;
+/// Whether a helper's banner interrupts the person while its Manager works: what the system is told when the helpers of a Manager ask, fail and end in a
+/// window that is away, beside what the Board's cards call for at the same moment (build145, t8).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "family_banner_tests.rs"]
+mod family_banner_tests;
