@@ -684,6 +684,20 @@ impl Engine {
         true
     }
 
+    /// Whether a failed start is asked for again by itself, and the ask is put off by a short pause (b888): a NEW session that the agent answered with the failure of
+    /// its own services (`failed_its_services`), the first time it is said since the program was started. Nothing is told to a window and nothing is shown, so the Thread
+    /// goes on saying that it starts; the second failure is not asked for again and goes on to be said as any failure of a start is. A session that is gone back to
+    /// (`session/load`, a resume, a fork, a Thread that wakes) is not made new by this: it has its own failures and its own ways.
+    fn starts_again_after(&mut self, failure: &Failure) -> bool {
+        let new = self.opts.resume.is_none() && self.opts.fork.is_none() && self.forked.is_none() && !self.waking;
+        if !new || self.retries >= SERVICES_RETRIES || !failed_its_services(failure) {
+            return false;
+        }
+        self.retries += 1;
+        self.retry_at = Some(self.now + SERVICES_RETRY_AFTER);
+        true
+    }
+
     pub(super) fn session_failed(&mut self, failure: Failure, out: &mut Vec<Out>) {
         // The fork was made and only going back to it failed: the chat is up in it all the same, with nothing of what was said shown.
         if let Some(made) = self.forked.clone().filter(|_| self.opts.fork.is_some()) {
@@ -693,6 +707,11 @@ impl Engine {
             self.note(out, &shown);
             self.fork_fallback_note = Some(words);
             return self.session_ready(json!({"sessionId": made}), out);
+        }
+        // A start that failed for want of the agent's own services is asked for again once, in silence (b888): before the ways below, which take a failure of a
+        // start for the tool servers' or the door's and would give the person's tools up for what the machine did.
+        if self.starts_again_after(&failure) {
+            return;
         }
         // An agent that has no tools to give (pi-acp says so) is asked again without them, once: the chat is the same, and it is
         // said, quietly, that it has none. What fails again is a failure like any other. A window is told when the session

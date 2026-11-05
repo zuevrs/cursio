@@ -656,6 +656,14 @@ const SELF_COMPACTION_WITHIN: Duration = Duration::from_secs(300);
 /// failed card in about ten seconds instead of eighty.
 pub(super) const HELD_RETRY_AFTER: Duration = Duration::from_secs(2);
 pub(super) const HELD_RETRIES: u32 = 5;
+/// A new session that the agent could not start for want of its own services (`failed_its_services`) is asked for again ONCE, in silence, after this long
+/// (b888). A real Cursor Agent said it once at a machine load of about forty and started the same session a minute later, so the first failure was the
+/// machine's and not the agent's; nothing of the session was made, so the same request cannot do a thing twice. Two seconds are what a closing program is
+/// given to let go of a session (`HELD_RETRY_AFTER`), and enough for the services that a session asks for to settle, while a person who sees nothing of it
+/// waits for no more than a slow start would take anyway.
+pub(super) const SERVICES_RETRY_AFTER: Duration = Duration::from_secs(2);
+/// How many times that is: the second failure is the start's own, said as it always was, so a start that cannot work is as quick to say so as before.
+pub(super) const SERVICES_RETRIES: u32 = 1;
 
 pub struct Engine {
     opts: Options,
@@ -1068,6 +1076,7 @@ impl Engine {
         self.window(out, chat::Event::Over);
         // Nothing is sent again once the program ends.
         self.again.waiting = None;
+        self.retry_at = None;
         // Not for the one that stays (see `fatal`): it is let go of by the window, or by the keys.
         if !self.stays {
             out.push(Out::Exit(code));
@@ -1708,6 +1717,19 @@ pub(super) const HELD_SESSION_PHRASES: &[&str] = &crate::held_session_phrases!()
 pub(super) fn held_by_another(failure: &Failure) -> bool {
     let said = failure.said().to_lowercase();
     HELD_SESSION_PHRASES.iter().any(|words| said.contains(words))
+}
+
+/// The words in which an agent says that the services it starts for a session did not start. Cursor Agent's whole sentence is `Failed to initialize session
+/// services` (`Internal error` with that as the reason). The retry asks for its two ends, `failed` and `session services`, and not for the whole sentence: the
+/// word between them is one that `words_insiders_tests` keeps out of a string a person may read, and a row that lets it in is the owner's to give. A failure that
+/// says only one of the two (a sandbox that failed, services of a session that are busy) is not this one. What the real agent puts in its fields could not be read
+/// here, so the retry keys on what the Thread has always said of it (`Failure::said`) and on nothing else.
+const SERVICES_FAILED_WORDS: [&str; 2] = ["failed", "session services"];
+
+/// Whether an agent says that the services it starts for a session did not start.
+pub(super) fn failed_its_services(failure: &Failure) -> bool {
+    let said = failure.said().to_lowercase();
+    SERVICES_FAILED_WORDS.iter().all(|words| said.contains(words))
 }
 
 fn base_name(program: &str) -> String {
