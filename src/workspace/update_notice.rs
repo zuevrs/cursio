@@ -839,7 +839,14 @@ impl Workspace {
                                         .text_color(theme.text)
                                         .child(SharedString::from(row.name.clone())),
                                 )
-                                .child(anatomy::sub(theme.text_dim).truncate().child(SharedString::from(self.update_versions_line(row)))),
+                                .child({
+                                    // The words of an update that is followed (`The version could not be read: it ended with an error`) are all that
+                                    // the person is to read, the reason after the colon too: they wrap to a second line where two versions are cut.
+                                    let said = row.action.agent().is_some_and(|key| self.agent_update_sentence(key).is_some());
+                                    anatomy::sub(theme.text_dim)
+                                        .when(!said, |sub| sub.truncate())
+                                        .child(SharedString::from(self.update_versions_line(row)))
+                                }),
                         )
                         .children(press),
                     move || format!("update-list-row-{key}"),
