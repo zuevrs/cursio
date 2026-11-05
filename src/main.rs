@@ -92,6 +92,7 @@ mod plugin_toast;
 mod plugins;
 mod procinfo;
 mod progress;
+mod program_status;
 mod project;
 mod projects;
 mod pty;
