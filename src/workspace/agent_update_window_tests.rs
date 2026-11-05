@@ -6,7 +6,7 @@
 //! nothing here waits.
 
 use super::door_tests::{quiet_workspace, tab_of};
-use super::popover_kit::window;
+use super::popover_kit::{spots, window};
 use super::*;
 use crate::testkit::stage;
 use crate::update_check::agents::{self, AgentLook};
@@ -449,4 +449,43 @@ fn a_window_of_a_computer_has_no_row_of_an_agent_so_no_update_is_followed_there(
     assert_eq!(scene.2.read_with(cx, |ws, _| ws.update_rows().len()), 0, "a Computer's window has no rows");
     assert_eq!(scene.2.read_with(cx, |ws, _| ws.update_mark_count()), 0, "and no mark");
     assert!(follows(cx, &scene).is_empty());
+}
+
+/// The height of the row of Claude Code in the open list, after the frames have come.
+fn row_height(cx: &mut TestAppContext, scene: &Scene) -> f32 {
+    let time = Duration::from_millis(600);
+    cx.executor().advance_clock(time);
+    crate::widgets::advance_clock(time);
+    cx.run_until_parked();
+    let all = spots(cx, scene.1, "");
+    all.get("update-list-row-claude").unwrap_or_else(|| panic!("the list has the row of Claude Code: {:?}", all.keys().collect::<Vec<_>>()))[3]
+}
+
+#[gpui_kit::test]
+fn the_words_of_a_followed_update_wrap_where_two_versions_are_cut_so_the_reason_after_the_colon_is_read(cx: &mut TestAppContext) {
+    let scene = open(cx, "wrap");
+    let (handle, workspace) = (scene.1, scene.2.clone());
+    // The list is open for what is measured; the press of an Update puts it away, and it is opened again after it.
+    let show = |cx: &mut TestAppContext| {
+        handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| if !ws.update.list { ws.toggle_update_list(window, cx) })).unwrap();
+    };
+    show(cx);
+    let plain = row_height(cx, &scene);
+    press(cx, &scene, 0);
+    show(cx);
+    let ends = |cx: &mut TestAppContext, ending: Ending| {
+        workspace.update(cx, |ws, cx| {
+            ws.update.follows[0].stage = Stage::Over(ending);
+            cx.notify();
+        });
+    };
+    // Words that fit on a line beside the button leave the row as high as it was (the test platform's letters are wider than the app's, so the
+    // shortest words there are are the ones to try).
+    ends(cx, Ending::Closed);
+    let fits = row_height(cx, &scene);
+    assert!((fits - plain).abs() < 1.0, "`The tab was closed` is one line: {fits} against {plain}");
+    // A reason that does not is not cut with an ellipsis: the words come to a second line and the row grows by it.
+    ends(cx, Ending::Unread { why: "it did not answer in 5 seconds and was stopped".into() });
+    let wraps = row_height(cx, &scene);
+    assert!(wraps >= plain + 10.0, "`The version could not be read: ...` takes a second line: {wraps} against {plain}");
 }
