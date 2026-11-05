@@ -107,12 +107,13 @@ fn row(theme: &Theme, path: &'static str) -> Div {
         .children(SIZES.iter().map(|size| cell(theme, name, path, *size)).collect::<Vec<_>>())
 }
 
-/// One picture at one size, in the colour of the text. A script knows it as `icons-NAME-SIZE` (`icons-eye-12`), so that a picture can be cut out
-/// of the sheet where it stands and looked at for ink (`icons_sheet_gui.sh`: a file that is missing or drawn in nothing leaves its box blank).
+/// One picture at one size, in the colour of the text. A script knows it as `gallery-icons-NAME-SIZE` (`gallery-icons-eye-12`: the `gallery-` the
+/// window forgets when the sheet goes away), so that a picture can be cut out of the sheet where it stands and looked at for ink
+/// (`icons_sheet_gui.sh`: a file that is missing or drawn in nothing leaves its box blank).
 fn cell(theme: &Theme, name: &'static str, path: &'static str, size: f32) -> Div {
     probe::named(
         div().w(px(CELL)).flex_none().flex().justify_center().child(gpui_kit::svg().path(path).size(px(size)).flex_none().text_color(theme.text)),
-        || format!("icons-{name}-{size}"),
+        || format!("gallery-icons-{name}-{size}"),
     )
 }
 
