@@ -307,10 +307,17 @@ impl Workspace {
 
     /// What each tab says of itself, one line each, for tests: the words that the strip, the sidebar and the lists draw.
     pub fn tab_names_report(&self, cx: &gpui_kit::App) -> String {
+        // The line under a Thread's row is said only for `list_rows = "with_model"`, so that every other report is what it was.
+        let rows = self.config.list_rows.shows_model().then(|| self.sidebar_rows(cx));
         (0..self.tabs.len())
             .map(|ix| {
                 let (title, folder) = self.tab_label(ix, cx);
-                format!("tab {ix}: {title}{}\n", folder.map(|folder| format!(" | {folder}")).unwrap_or_default())
+                let model = rows.as_ref().and_then(|rows| rows.iter().find(|row| row.place == ix)).and_then(|row| self.side_model_line(row, cx));
+                format!(
+                    "tab {ix}: {title}{}{}\n",
+                    folder.map(|folder| format!(" | {folder}")).unwrap_or_default(),
+                    model.map(|line| format!(" [model line: {line}]")).unwrap_or_default()
+                )
             })
             .collect()
     }

@@ -502,14 +502,16 @@ fn ghost_height(ghost: &tab_ops::Leaving) -> f32 {
 
 impl Workspace {
     /// How high the row of this tab is in the list now.
-    pub(super) fn side_row_height(&self, row: &Row, _cx: &gpui_kit::App) -> f32 {
+    pub(super) fn side_row_height(&self, row: &Row, cx: &gpui_kit::App) -> f32 {
         // A tab that lists its busy panes is its name on one line, and the lines are under it (`side_each_height`).
         if !model::each_of(row).is_empty() {
             return row_height(false, false);
         }
         let room = super::tab_facts::room_for(self.sidebar.width.map_or(model::WIDTH, model::clamp_width));
         let with_facts = !crate::facts::line(&row.facts, self.config.list_facts(), room).is_empty();
-        row_height(self.sidebar.activity, with_facts)
+        // A Thread's row that says its model under the title is as tall as the eye's row, and only with `list_rows = "with_model"` (`side_model_line`
+        // answers none at once for the default choice, so that no pane is read for it).
+        row_height(self.sidebar.activity || self.side_model_line(row, cx).is_some(), with_facts)
     }
 
     /// The picture of a tab that was closed a moment ago, as its row was: it narrows to nothing in height, and the rows under it
@@ -935,6 +937,9 @@ impl Workspace {
                 .collect::<Vec<_>>()
         };
         let with_facts = !facts_pieces.is_empty();
+        // The agent and the model of the Thread that speaks for the tab, as one quiet line under the title, for `list_rows = "with_model"` (`model_rows.rs`).
+        // The row keeps its height while the name is typed, as the list counted it.
+        let model_line = self.side_model_line(row, cx);
         let carried = DraggedTab { id, from: ix, label: SharedString::from(row.title.clone()) };
         let says = self.sidebar.says.clone();
         // A program that ended unseen has the quiet dot of what finished while nobody looked, where the agent has none to give.
@@ -1054,6 +1059,15 @@ impl Workspace {
             // that opens when the row is rested on (`facts_card`).
             .when(with_facts && !two, |this| {
                 this.child(div().when_some(hang, |this, by| this.pl(px(by))).child(super::tab_facts::facts_line(facts_pieces, theme, 11.0)))
+            })
+            // The second line of a Thread's row for `list_rows = "with_model"`: the agent's word and the model, in the ink of the eye's second line.
+            .when(!renaming, |this| {
+                this.when_some(model_line.clone(), |this, line| {
+                    this.child(div().when_some(hang, |this, by| this.pl(px(by))).child(probe::named(
+                        div().min_w_0().truncate().text_size(px(STATE_SIZE)).line_height(px(15.0)).text_color(tone).child(SharedString::from(line)),
+                        move || format!("side-model-{ix}"),
+                    )))
+                })
             });
         // A tab that knows something about itself has a card for that when it is rested on, which has all of it (never while a menu of the
         // tabs is open: the menu and the card are never up together).
@@ -1068,7 +1082,7 @@ impl Workspace {
             .w_full()
             .pl(px(controls::MD))
             .pr(px(controls::SM))
-            .h(px(row_height(two, with_facts)))
+            .h(px(row_height(two || model_line.is_some(), with_facts)))
             .flex_none()
             .flex()
             .items_center()

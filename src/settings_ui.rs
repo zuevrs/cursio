@@ -1410,6 +1410,7 @@ impl SettingsView {
             + &self.describe_grid()
             + &self.describe_interface_style()
             + &self.describe_tabs_hide()
+            + &self.describe_model_rows()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -3559,6 +3560,7 @@ impl SettingsView {
                     terminal_page::TABS_HIDE_WORDS,
                     None,
                 ),
+                ("Model under Threads", terminal_page::MODEL_ROWS_ABOUT.to_string(), terminal_page::MODEL_ROWS_WORDS, None),
                 ("Interface style", String::new(), terminal_page::INTERFACE_STYLE_WORDS, None),
                 ("Buttons", terminal_page::BUTTONS_ABOUT.to_string(), terminal_page::BUTTONS_WORDS, None),
                 (

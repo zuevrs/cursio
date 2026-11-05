@@ -89,6 +89,7 @@ impl Workspace {
             Command::ToggleGlass => self.toggle_glass(window, cx),
             Command::ToggleActivityIdle => self.toggle_activity_idle(cx),
             Command::ToggleEachProcess => self.toggle_each_process(cx),
+            Command::ToggleListModel => self.toggle_list_model(cx),
             Command::ChangeInterfaceStyle => self.open_styles(window, cx),
             Command::Bigger => self.apply_font_size(self.font_size + FONT_STEP, cx),
             Command::Smaller => self.apply_font_size(self.font_size - FONT_STEP, cx),

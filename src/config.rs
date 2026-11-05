@@ -1811,6 +1811,38 @@ impl EyeGroup {
     }
 }
 
+/// What a row of a Thread says in the list of the vertical tabs and in the Sessions panel, as `list_rows` says it (build138, t3): `title` is the name
+/// alone, the one calm line of 32 points that `build130_tab_list_one_list` drew, and `with_model` adds ONE more quiet line under the name, the agent's
+/// word and the model it runs on (`Claude Code, Sonnet 5.5`), which makes the row as tall as the eye's row. The default is `title`, so a file that does
+/// not say it has the list as it was.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ListRows {
+    #[default]
+    Title,
+    WithModel,
+}
+
+impl ListRows {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            ListRows::Title => "title",
+            ListRows::WithModel => "with_model",
+        }
+    }
+
+    /// Whether the rows of Threads say their model under the name.
+    pub fn shows_model(self) -> bool {
+        self == ListRows::WithModel
+    }
+
+    /// The choice that a switch of Settings or the palette's one command stands for: on is `with_model`.
+    pub fn from_switch(on: bool) -> ListRows {
+        if on { ListRows::WithModel } else { ListRows::Title }
+    }
+}
+
 /// Which edge of the screen the rail is on.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -3128,6 +3160,10 @@ pub struct Config {
     /// `session` or `needs_you`: how the list of what goes on (the eye of the vertical tabs) is put in order (`workspace/sidebar.rs`,
     /// `sidebar::by_need`). `session` until the file says otherwise; the list with the eye off is not changed by it.
     pub eye_group: EyeGroup,
+    /// `title` or `with_model`: whether a row of a Thread in the list of the vertical tabs and in the Sessions panel has ONE more quiet line under its
+    /// name, the agent and its model (`workspace/sidebar.rs`, `workspace/card/session_rows.rs`, the words in `model_line.rs`). `title` until the file says
+    /// otherwise; the rows of a Terminal, the eye's rows and the rows that already have a second line are not given the line.
+    pub list_rows: ListRows,
     /// The ids of the buttons of the bar over the panes that a person hid (`chrome_buttons`): a list; an id that is none of ours is kept and
     /// does nothing. Not written, the calm set (a new task and the board are hidden; the board comes back with its number while something
     /// waits); `[]` hides nothing. Read it through `bar_buttons`.
@@ -3319,6 +3355,7 @@ impl Default for Config {
             interface_style: InterfaceStyle::Classic,
             tabs_hide: TabsHide::Never,
             eye_group: EyeGroup::Session,
+            list_rows: ListRows::Title,
             bar_buttons_hidden: None,
             pane_buttons_hidden: None,
         }
@@ -3903,6 +3940,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # asks, then what failed, then what finished and was not looked at, then what works; tabs in one state stay in the order of the
 # tabs. A right press on the eye opens its menu, Group by, which writes this. With the eye off every tab is listed as it was.
 # eye_group = "session"
+
+# "title" or "with_model": what a row of a Thread says in the list of the vertical tabs and in the Sessions panel. "title" is its name alone, one
+# calm line. "with_model" adds one quiet line under the name: the agent and the model it runs on, as in "Claude Code, Sonnet 5.5". The rows of a
+# Terminal, the rows of the eye (they have their own second line) and a row that shows a line of tab_facts do not get the line. Settings, Appearance,
+# "Model under Threads" and the commands "Show model under Threads" and "Hide model under Threads" of the palette write this.
+# list_rows = "title"
 
 # The buttons of the bar over the panes, and of the head of a pane, that you hid: lists of ids (Settings, Appearance, Buttons and Customize
 # View in the View menu write them). A hidden button is a line, with its key, in the `...` menu. Not written, the bar hides "bar-new-task"
@@ -7577,6 +7620,8 @@ mod tabs_hide_tests;
 
 #[cfg(test)]
 mod eye_group_tests;
+#[cfg(test)]
+mod list_rows_tests;
 
 #[cfg(test)]
 mod model_stars_tests;

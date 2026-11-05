@@ -158,6 +158,15 @@ pub(super) fn tabs_hide_words(vertical: bool) -> &'static str {
 fn tabs_hide_pick(on: bool) -> Pick {
     Pick::TabsHide(if on { config::TabsHide::Auto } else { config::TabsHide::Never })
 }
+/// What the search is matched against for the row `Model under Threads` (`list_rows`, build138 t3), beside its title.
+pub(super) const MODEL_ROWS_WORDS: &str =
+    "model under threads thread rows list second line agent name claude codex sonnet opus haiku vertical tabs sessions panel show hide quiet one more line";
+/// What the row says under its title: where the line stands.
+pub(super) const MODEL_ROWS_ABOUT: &str = "The agent and its model under the name, in the tab list and in Sessions";
+/// The word of the file that a press on the switch of the row `Model under Threads` writes: on is `with_model`, off is `title`.
+fn model_rows_pick(on: bool) -> Pick {
+    Pick::ListRows(config::ListRows::from_switch(on))
+}
 /// What the row `Buttons` says under its title, and what the search matches it against: the page's row and the search's table share them.
 pub(super) const BUTTONS_ABOUT: &str = "Which buttons the top bar and a pane\u{2019}s head show";
 pub(super) const BUTTONS_WORDS: &str = "buttons top bar head pane hide show customize customise toolbar icons calm quiet clutter tab buttons pane buttons split float zoom find board new task";
@@ -242,6 +251,7 @@ impl SettingsView {
             cx,
         );
         let hide_list = self.switch("hide-tab-list", config.tabs_hide == config::TabsHide::Auto, tabs_hide_pick, cx);
+        let model_rows = self.switch("model-under-threads", config.list_rows.shows_model(), model_rows_pick, cx);
         let keep_awake = self.segments(
             "keep-awake",
             &[("Off", config::KeepAwake::Off), ("While agents work", config::KeepAwake::WhileWorking)],
@@ -338,6 +348,8 @@ impl SettingsView {
             // Density down past what the scripts of the suite click without scrolling (`what_the_scripts_click_on_the_appearance_page_...`). With the
             // list at the side it may hide until the pointer is at the left edge (`tabs_hide`); with the tabs along the top the row says it has nothing to hide.
             self.row("Hide the tab list", tabs_hide_words(config.tabs == config::TabsLayout::Vertical), TABS_HIDE_WORDS, hide_list),
+            // The line under a Thread's name, in the tab list and in Sessions: after the rows about the list, and before the tall `Window style` rows (`list_rows`).
+            self.row("Model under Threads", MODEL_ROWS_ABOUT, MODEL_ROWS_WORDS, model_rows),
             // The two interface styles, a picture of each (build119): a tall row that stands AFTER every row that a script clicks without scrolling
             // in a window 700 high (`what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it`), as the row `Pane style` does.
             Item::Heading("Window style"),
@@ -368,6 +380,11 @@ impl SettingsView {
     pub(super) fn describe_sidebar_swipe(&self) -> String {
         let idle = if self.config.tabs == config::TabsLayout::Vertical { "" } else { " (the tabs are along the top: no list to swipe)" };
         format!("  sidebar swipe: {}{idle}\n", self.config.sidebar_swipe.word())
+    }
+
+    /// What the row `Model under Threads` says, for a script: the word the file has.
+    pub(super) fn describe_model_rows(&self) -> String {
+        format!("  list rows: {}\n", self.config.list_rows.word())
     }
 
     /// What the row `Hide the tab list` says, for a script: the word the file has and, with the tabs along the top, that there is no list to hide.
