@@ -151,7 +151,6 @@ fn a_folder_a_pipe_or_a_link_to_nowhere_in_the_place_of_a_session_file_is_no_ses
 }
 
 #[test]
-#[ignore = "a fault found by fix202 t5, not mended there: the brief lists the files of a turn that was undone as touched (the builder knows no turn); run it by hand with --ignored"]
 fn the_files_of_a_turn_that_was_undone_are_not_listed_as_touched_in_the_brief_of_a_fork_after_the_undo() {
     // Turn 1 changed lex.rs and was kept. Turn 2 changed parse.rs and the person undid it (`Undo All`, the folder has parse.rs as it was). The person
     // then asked again, and a hand-off or a fork is made from this Thread: the next agent must not be told that parse.rs was changed.
