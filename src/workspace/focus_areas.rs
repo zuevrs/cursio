@@ -263,16 +263,17 @@ impl Workspace {
         let (width, height) = (f32::from(viewport.width), f32::from(viewport.height));
         let left = self.side_width(width);
         let (sessions_width, files_width) = self.files.drawn.get();
-        let bar_h = self.bar_height();
-        let tall = (height - bar_h - INSET).max(0.0);
+        // The cards begin under the bar, or at the window's top edge in a window in one row (`one_row.rs`).
+        let top = self.cards_top(width);
+        let tall = (height - top - INSET).max(0.0);
         let column = (height - BAR_HEIGHT - sidebar::FOOT).max(0.0);
         let rect = match ring.area {
             // The column of the tabs, or the drawer of a hidden list while it is up.
             Area::Rail => Rect::new(0.0, BAR_HEIGHT, self.list_width(width), column),
-            Area::Sessions if sessions_width > 0.0 => Rect::new(left + INSET, bar_h, sessions_width, tall),
+            Area::Sessions if sessions_width > 0.0 => Rect::new(left + INSET, top, sessions_width, tall),
             Area::Sessions => return None,
             Area::Panes => panes.iter().find(|(id, _)| *id == focused).map(|(_, rect)| *rect)?,
-            Area::Files => Rect::new(width - INSET - files_width, bar_h, files_width, tall),
+            Area::Files => Rect::new(width - INSET - files_width, top, files_width, tall),
         };
         if rect.w <= 0.0 || rect.h <= 0.0 {
             return None;

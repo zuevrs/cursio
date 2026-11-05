@@ -1197,8 +1197,15 @@ impl Workspace {
         let hide = PaneHide::of(&pane_hidden);
         let (plugin_buttons, _): (Vec<_>, Vec<_>) =
             self.pane_plugin_buttons(id, cx).into_iter().partition(|button| !pane_hidden.has(&button.pane_probe()));
+        // In a window in one row (`one_row.rs`) the head at the top left wears the room of the window's buttons and the two buttons the bar had first, and has that
+        // much less room for its own words.
+        let corner = self.corner_of_pane(id);
+        let corner_taken = corner.map_or(0.0, |corner| {
+            let head = crate::design::pane_head();
+            super::one_row::corner_room(corner.pad, head.left, self.corner_button_count(), head.gap)
+        });
         let fit = header_fit_with(
-            rect.w,
+            (rect.w - corner_taken).max(0.0),
             HeaderChips {
                 heading_chars: heading.chars().count(),
                 zoomed: zoom == Some(true),
@@ -1432,7 +1439,7 @@ impl Workspace {
             // The bar of a program's progress lies on its foot.
             .relative()
             .overflow_hidden()
-            .pl(px(head_style.left))
+            .pl(px(corner.map_or(head_style.left, |corner| corner.pad)))
             .pr(px(head_style.right))
             .flex()
             .items_center()
@@ -1451,6 +1458,10 @@ impl Workspace {
                     this.open_head_menu(id, event.position, window, cx);
                 }),
             )
+            // The corner of a window in one row: the room of the window's buttons takes the window by, then the way back for the list and Sessions, before the
+            // pane's own mark.
+            .children(corner.and_then(|corner| self.corner_drag(corner)))
+            .children(corner.map(|_| self.corner_buttons(cx)).into_iter().flatten())
             // The tile the tab has for the pane, before its name: an agent's own, or the picture of the program that runs in it, and how the
             // pane stands as its dot.
             .child(probe::named(
@@ -1736,6 +1747,8 @@ impl Workspace {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_size(px(12.5))
+                    // The window has no title bar of its own to take it by: in one row the free part of a head in the top row does it, as the bar's did.
+                    .when(self.heads_the_window(id), |line| line.on_mouse_down(MouseButton::Left, drag_window))
                     .when(!place.is_empty(), |line| {
                         line.child(
                             div()

@@ -158,11 +158,16 @@ fn the_first_button_of_the_head_puts_the_whole_list_away_and_the_bar_has_the_sam
     for name in ["side-list", "side-hide", "side-eye", "sidebar", "tab-strip", "tabs-layout"] {
         assert!(!gone.contains_key(name), "{name} is not drawn while the list is away: {:?}", names(&gone));
     }
-    // The bar: the same button where the head's was, Sessions where it was, the tab in front named, and the door to the other tabs.
+    // Mended to the new fact by `build149` t2 (rule 8): a list that is put away leaves ONE row and no bar (his A570, `one_row.rs`), so the same button is in the
+    // first head of the panes, at the same distance from the window's left edge as the head's was and a row of the head's height down (the bar's was 44), Sessions
+    // is after it, and the bar's `side-front-name-0` (the tab in front named) and `tabs-all` (the door to the other tabs) are gone with the bar: the head names
+    // the pane, and the other tabs are the list that this button brings back, the search and the overview.
     let (show, kept) = (gone["side-show"], gone["sessions"]);
-    assert!(near(show[0], hide[0]) && near(show[1], hide[1]), "the way back is where the way away was: {show:?} {hide:?}");
-    assert!(near(kept[0], sessions[0]) && near(kept[1], sessions[1]), "and Sessions did not move: {kept:?} {sessions:?}");
-    assert!(gone.contains_key("side-front-name-0") && gone.contains_key("tabs-all"), "the bar names the tab in front and has the way to the others: {:?}", names(&gone));
+    assert!(near(show[0], hide[0]), "the way back is where the way away was, across: {show:?} {hide:?}");
+    let head = gone["pane-head-100"];
+    assert!(near(show[1] + show[3] / 2.0, head[1] + head[3] / 2.0), "and in the middle of the first head, which is the row now: {show:?} {head:?}");
+    assert!(near(kept[0], sessions[0]), "and Sessions did not move across: {kept:?} {sessions:?}");
+    assert!(!gone.contains_key("side-front-name-0") && !gone.contains_key("tabs-all"), "the bar is not drawn, so neither is what it had: {:?}", names(&gone));
 
     press(cx, handle, "side-show");
     let back = boxes(cx, handle);
