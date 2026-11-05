@@ -88,9 +88,27 @@ pub(super) enum Agent {
     Gone,
     /// What the agent may do without asking is not what it was when the person turned the switch on (`Power`): nothing is sent to it.
     Changed,
-    /// The branch's agent runs in a Terminal pane and the branch has no Thread (b859): the pull request is looked after as before, and nothing is
-    /// ever typed into a Terminal pane. It is not a Thread that is gone.
-    Terminal,
+    /// The agent that was in a Terminal pane (build143) is not there any more: a shell is in front of it, or the pane is not the branch's. What is
+    /// typed into a shell would run, so nothing is. It is not a Thread that is gone.
+    Left,
+    /// The agent is in a Terminal pane and what it may do cannot be read from the words it was started with (build143): nothing is sent to it,
+    /// as to an agent whose power moved.
+    PowerUnread,
+}
+
+/// Whether a person may be writing to the agent that the loop is about to speak to, and how that is known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Typing {
+    /// Nobody is.
+    No,
+    /// The person has words in the Thread's field that they have not sent.
+    Thread,
+    /// A key was pressed in the agent's Terminal pane within the quiet time of the server's `when idle`, or the agent's box holds words that were
+    /// not sent (build143).
+    Pane,
+    /// The box of the agent's screen cannot be read (its card has no frame for it, or the screen is not at its box), so whether the person has
+    /// words in it is not known: the loop waits and says so, and a send is never made over what it cannot see (build143).
+    BoxUnread,
 }
 
 /// What an agent may do without asking, as the person saw it when the switch was turned on. The loop compares it with the Thread as it is at
@@ -291,6 +309,10 @@ pub(super) enum Waiting {
     Agent,
     /// The person is typing in the Thread.
     Typing,
+    /// The person is typing in the agent's Terminal pane, or has words in its box.
+    PaneTyping,
+    /// The loop cannot read the agent's box, so it cannot tell whether the person has words in it.
+    BoxUnread,
     /// The agent was asked, and the checks are still the runs it was told about: it has not pushed yet.
     Fixed,
     /// Something keeps the pull request from being merged that is not a check: the words of it (`hold_words`).
@@ -324,8 +346,13 @@ pub(super) enum Reason {
     SendRefused(String),
     /// GitHub did not merge it: its words, in a line.
     MergeRefused(String),
-    /// The Task's agent runs in a Terminal pane, which the loop does not type into (b859).
+    /// The Task's agent runs in a Terminal pane, which the loop did not type into (b859). Kept only so that a file of an older build reads: since
+    /// build143 the loop asks such an agent, and this is no longer a stop it makes.
     AgentInTerminal,
+    /// The agent that was in a Terminal pane has left it (build143).
+    AgentLeft,
+    /// What the agent in a Terminal pane may do cannot be read (build143).
+    PowerUnread,
 }
 
 impl Reason {
@@ -342,6 +369,8 @@ impl Reason {
             Reason::SendRefused(why) => format!("Stopped: the agent did not take it ({})", short(why)),
             Reason::MergeRefused(why) => format!("Stopped: GitHub did not merge it ({})", short(why)),
             Reason::AgentInTerminal => "Stopped: this Task's agent is in a Terminal pane, not a Thread".to_string(),
+            Reason::AgentLeft => "Stopped: the agent is not in its Pane any more".to_string(),
+            Reason::PowerUnread => format!("{} (Cursio cannot tell what this agent may do)", Reason::Power.words()),
         }
     }
 
@@ -352,7 +381,13 @@ impl Reason {
             Reason::Merged => BranchTone::Done,
             Reason::Closed => BranchTone::Quiet,
             Reason::Cap | Reason::Same(_) | Reason::NoPush => BranchTone::Danger,
-            Reason::AgentGone | Reason::AgentInTerminal | Reason::Power | Reason::SendRefused(_) | Reason::MergeRefused(_) => BranchTone::Waiting,
+            Reason::AgentGone
+            | Reason::AgentInTerminal
+            | Reason::AgentLeft
+            | Reason::Power
+            | Reason::PowerUnread
+            | Reason::SendRefused(_)
+            | Reason::MergeRefused(_) => BranchTone::Waiting,
         }
     }
 }
@@ -377,6 +412,8 @@ impl Waiting {
             Waiting::Red => "a check is failing".to_string(),
             Waiting::Agent => "waiting for the agent to finish".to_string(),
             Waiting::Typing => "waiting, you are typing in the Thread".to_string(),
+            Waiting::PaneTyping => "waiting, you are typing in the agent's Pane".to_string(),
+            Waiting::BoxUnread => "waiting, it cannot tell if you have words in this agent's box".to_string(),
             Waiting::Fixed => "waiting for the checks to run again".to_string(),
             Waiting::Holds(words) => format!("held back, {words}"),
             Waiting::Comments => "a new review comment is open".to_string(),
@@ -412,8 +449,8 @@ pub(super) struct Look<'a> {
     pub switches: Switches,
     pub tries: &'a Tries,
     pub agent: Agent,
-    /// The person has words in the Thread's field that they have not sent.
-    pub typing: bool,
+    /// Whether the person may be writing to the agent (`Typing`).
+    pub typing: Typing,
     /// A send or a merge of the loop is out.
     pub sending: bool,
     /// How long the agent has been idle since it was last asked; none while it is at work or nothing was asked.
@@ -482,12 +519,18 @@ fn may_send(look: &Look, send: Step) -> Step {
     }
     match look.agent {
         Agent::Gone => return Step::Stop(Reason::AgentGone),
-        Agent::Terminal => return Step::Stop(Reason::AgentInTerminal),
+        Agent::Left => return Step::Stop(Reason::AgentLeft),
         Agent::Changed => return Step::Stop(Reason::Power),
+        Agent::PowerUnread => return Step::Stop(Reason::PowerUnread),
         Agent::Busy => return Step::Wait(Waiting::Agent),
         Agent::Idle => {}
     }
-    if look.typing { Step::Wait(Waiting::Typing) } else { send }
+    match look.typing {
+        Typing::No => send,
+        Typing::Thread => Step::Wait(Waiting::Typing),
+        Typing::Pane => Step::Wait(Waiting::PaneTyping),
+        Typing::BoxUnread => Step::Wait(Waiting::BoxUnread),
+    }
 }
 
 /// The red checks are to be mended: the same gate, then whether the loop has been here before. A check that is still the run that the loop
@@ -521,7 +564,8 @@ fn mend_checks(look: &Look, red: &[&Check]) -> Step {
 
 /// All is green, nothing is open and `Merge` is on: merge when a check has passed, nothing else holds the pull request (a draft, a conflict,
 /// a review that is asked or required: `Pr::holds`), and nobody is at work in the Thread (an agent at work or a person typing may still be
-/// changing the branch). A Thread that is gone or changed does not hold a merge: it is no one's hands.
+/// changing the branch). A Thread that is gone or changed does not hold a merge: it is no one's hands, and nor does an agent that left its Pane
+/// or whose power cannot be read.
 fn may_merge(look: &Look) -> Step {
     let pr = look.pr;
     if !pr.checks.items.iter().any(|check| check.state == CheckState::Passed) {
@@ -533,8 +577,11 @@ fn may_merge(look: &Look) -> Step {
     if look.agent == Agent::Busy {
         return Step::Wait(Waiting::Agent);
     }
-    if look.typing {
-        return Step::Wait(Waiting::Typing);
+    match look.typing {
+        Typing::Thread => return Step::Wait(Waiting::Typing),
+        Typing::Pane => return Step::Wait(Waiting::PaneTyping),
+        // A merge types nothing: a box that cannot be read does not hold it back, as an agent with no Thread never did.
+        Typing::No | Typing::BoxUnread => {}
     }
     Step::Merge
 }

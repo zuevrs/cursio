@@ -11,7 +11,8 @@
 use super::store;
 use super::terminal_agent::Seated;
 use super::{
-    Agent, Asked, Line, Look, MERGED_NOTE, Power, Reason, Record, Sent, Step, Switches, UNREAD, Waiting, Which, comment_hash, decide, line, log_hash, note, words_for_agent,
+    Agent, Asked, Line, Look, MERGED_NOTE, Power, Reason, Record, Sent, Step, Switches, Typing, UNREAD, Waiting, Which, comment_hash, decide, line, log_hash, note,
+    words_for_agent,
 };
 use crate::gitops::{self, CheckState, Pr, PrState};
 use crate::workspace::ship::{Do, ask, field, place_of};
@@ -59,6 +60,8 @@ pub(in crate::workspace) struct Looking {
     /// How that pane was seated when the loop last found one. It stays when the pane goes, so that what is said is what became of it: a Thread
     /// that is gone, or an agent that left its Pane.
     seated: Option<Seated>,
+    /// When the loop last sent a message to the pane: a key that follows it within a moment is the loop's own paste and Return, not the person's.
+    sent_at: Option<Instant>,
     /// What the loop decided at the last look.
     step: Option<Step>,
     /// A read or a merge that is out.
@@ -285,25 +288,29 @@ impl Workspace {
         found
     }
 
-    /// What a Thread says it may do unasked, now.
+    /// What the agent of a pane may do unasked, now: what a Thread says of itself, and for an agent in a Terminal pane what the words it was
+    /// started with say (`terminal_agent`). None where that cannot be read.
     fn loop_power_of(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<Power> {
         let terminal = self.panes.get(&pane)?.terminal.read(cx);
-        terminal.chat().map(|log| Power::of(&log.who, &log.settings))
+        match terminal.chat() {
+            Some(log) => Some(Power::of(&log.who, &log.settings)),
+            None => self.loop_terminal_power(pane),
+        }
     }
 
-    /// How the Thread's agent stands, and whether the person has words in its field that they have not sent. An agent that is not up yet, is
-    /// at work or waits for an answer is `Busy`; one whose power is not what it was when the switch was turned on is `Changed`.
-    fn loop_agent_of(&self, pane: Option<PaneId>, power: Option<&Power>, cx: &gpui_kit::App) -> (Agent, bool) {
-        let Some(pane) = pane.and_then(|id| self.panes.get(&id)) else { return (Agent::Gone, false) };
+    /// How the agent of a pane stands, and whether the person may be writing to it. A Thread's agent that is not up yet, is at work or waits for an
+    /// answer is `Busy`; one whose power is not what it was when the switch was turned on is `Changed`. An agent in a Terminal pane is read by what
+    /// the window knows of it (`terminal_agent`), and `own` is how long ago the loop last sent to the pane.
+    fn loop_agent_of(&self, pane: Option<PaneId>, power: Option<&Power>, own: Option<Duration>, cx: &gpui_kit::App) -> (Agent, Typing) {
+        let Some((id, pane)) = pane.and_then(|id| self.panes.get(&id).map(|pane| (id, pane))) else { return (Agent::Gone, Typing::No) };
         let terminal = pane.terminal.read(cx);
         let Some(log) = terminal.chat() else {
-            // An agent in a Terminal pane is found (`loop_pane`) but not yet read: it is looked after as before, and nothing is typed into it.
-            return (if pane.chat.is_none() { Agent::Terminal } else { Agent::Gone }, false);
+            return if pane.chat.is_none() { self.loop_terminal_state(id, power, own, cx) } else { (Agent::Gone, Typing::No) };
         };
         if log.over {
-            return (Agent::Gone, false);
+            return (Agent::Gone, Typing::No);
         }
-        let typing = pane.chat.as_ref().is_some_and(|chat| !chat.read(cx).draft(cx).trim().is_empty());
+        let typing = if pane.chat.as_ref().is_some_and(|chat| !chat.read(cx).draft(cx).trim().is_empty()) { Typing::Thread } else { Typing::No };
         if !log.ready {
             return (Agent::Busy, typing);
         }
@@ -327,14 +334,23 @@ impl Workspace {
         let branch = self.files.card.ship.folders.get(root).and_then(|folder| folder.branch.clone());
         let pane = self.loop_pane(root, branch.as_deref(), cx);
         let power = pane.and_then(|id| self.loop_power_of(id, cx));
-        // With no pane to ask there is no agent, and the line under the switches says so.
-        let no_thread = pane.is_none().then_some(Reason::AgentGone);
+        // With no pane to ask there is no agent; an agent in a Terminal pane whose power cannot be read is one that the loop does not know the
+        // reach of. The line under the switches says which. What the loop remembers of how the pane was seated tells an agent that left its Pane
+        // from a Task that never had one.
+        let terminal_seat = pane.is_some_and(|id| self.panes.get(&id).is_some_and(|pane| pane.chat.is_none()));
+        let remembered = self.files.card.ship.folders.get(root).and_then(|folder| folder.looking.seated);
+        let no_agent = match pane {
+            None if remembered == Some(Seated::Terminal) => Some(Reason::AgentLeft),
+            None => Some(Reason::AgentGone),
+            Some(_) if terminal_seat && power.is_none() => Some(Reason::PowerUnread),
+            Some(_) => None,
+        };
         let Some(looking) = self.loop_mut(root) else { return };
         looking.record.turn(which, on);
         if on {
             looking.record.power = power;
             if which == Which::Fix
-                && let Some(reason) = no_thread
+                && let Some(reason) = no_agent
             {
                 looking.record.fix_stop = Some(reason);
             }
@@ -364,8 +380,13 @@ impl Workspace {
             return;
         }
         let power = looking.record.power.clone();
+        let own = looking.sent_at.map(|at| at.elapsed());
         let pane = self.loop_pane(root, branch.as_deref(), cx);
-        let (agent, typing) = self.loop_agent_of(pane, power.as_ref(), cx);
+        let (mut agent, typing) = self.loop_agent_of(pane, power.as_ref(), own, cx);
+        // The pane of an agent that was in its own screen is gone: it left its Pane, which is not a Thread that is gone.
+        if pane.is_none() && self.files.card.ship.folders.get(root).and_then(|folder| folder.looking.seated) == Some(Seated::Terminal) {
+            agent = Agent::Left;
+        }
         let now = Instant::now();
         let current = if power.is_none() && agent == Agent::Idle { pane.and_then(|id| self.loop_power_of(id, cx)) } else { None };
         let Some(looking) = self.loop_mut(root) else { return };
@@ -433,7 +454,10 @@ impl Workspace {
 
     /// The loop stands at this step: it is what the line says. Where what it waits for is what only the window knows, a timer looks again.
     fn loop_stand(&mut self, root: &Path, step: Step, cx: &mut Context<Self>) {
-        let local = matches!(step, Step::Wait(Waiting::Agent | Waiting::Typing | Waiting::Sending | Waiting::Fixed | Waiting::Reading));
+        let local = matches!(
+            step,
+            Step::Wait(Waiting::Agent | Waiting::Typing | Waiting::PaneTyping | Waiting::BoxUnread | Waiting::Sending | Waiting::Fixed | Waiting::Reading)
+        );
         let fixed = step == Step::Wait(Waiting::Fixed);
         let Some(looking) = self.loop_mut(root) else { return };
         let changed = looking.step.as_ref() != Some(&step);
@@ -579,6 +603,7 @@ impl Workspace {
             Ok(()) => {
                 if let Some(looking) = self.loop_mut(root) {
                     looking.record.tries = after;
+                    looking.sent_at = Some(Instant::now());
                     looking.idle_since = None;
                     // What was read has been told: the agent is about to change what is red, so the next red is read again, whatever its link.
                     looking.ci = None;

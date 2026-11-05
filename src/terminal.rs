@@ -369,6 +369,10 @@ pub struct Terminal {
     hold_launch: bool,
     /// Until when the initial `"Resuming"` status is kept while the agent starts up and before its first hook or `Hello`.
     resuming_until: Option<Instant>,
+    /// When something a person does (a key, a paste, a click, the wheel) last went from this window into the program, as the server takes it
+    /// (`server::window_write`, which is what begins its `HUMAN_TYPING_COOLDOWN`); none until one did. The loop of a pull request asks it
+    /// (`typed_ago`) before it types a line into an agent's own screen.
+    typed_at: std::cell::Cell<Option<Instant>>,
     /// When a screen agent was started to resume `(agent_label, session)` after a restart, kept until the agent reports its
     /// session or exits so that a session the agent says is gone leaves a quiet selectable line in the shell.
     carry_on_pending: Option<(String, String)>,
@@ -628,6 +632,7 @@ impl Terminal {
             initial_command: None,
             hold_launch: false,
             resuming_until: None,
+            typed_at: std::cell::Cell::new(None),
             carry_on_pending: None,
             quiet_note: None,
             began_anew: false,
@@ -2017,6 +2022,24 @@ impl Terminal {
         }
     }
 
+    /// How long ago something a person does went from this window into the program: what the server counts as a person typing, so that the
+    /// two agree about one pane. None where nothing did since the pane was made, and focus reports, which nobody typed, are not counted.
+    pub fn typed_ago(&self) -> Option<Duration> {
+        self.typed_at.get().map(|at| at.elapsed())
+    }
+
+    /// Whether the program is running and is not being brought back: it was asked for, it is not held for its slot in a line of agents that
+    /// start one after another, and it is not in the first moments of resuming a session.
+    pub fn is_up(&self) -> bool {
+        matches!(self.link, Link::Live) && !self.hold_launch && !self.resuming_until.is_some_and(|until| Instant::now() < until)
+    }
+
+    /// Says that a person typed into this pane `ago` ago, as a test has it (the clock of a test is not one that a key is waited for with).
+    #[cfg(test)]
+    pub(crate) fn typed_for_test(&self, ago: Duration) {
+        self.typed_at.set(Instant::now().checked_sub(ago));
+    }
+
     /// Sends bytes to the program as if they were typed. Whether they were sent (see `Session::input`): bytes that are typed while the pane's
     /// login shell is not asked for yet are kept and go out with its start (`held_input`), and say that they were not sent now.
     pub fn write(&self, bytes: impl Into<Cow<'static, [u8]>>) -> bool {
@@ -2026,6 +2049,9 @@ impl Terminal {
         }
         #[cfg(test)]
         self.written.borrow_mut().push(bytes.to_vec());
+        if crate::server::window_write(&bytes).is_typing() {
+            self.typed_at.set(Some(Instant::now()));
+        }
         if matches!(self.link, Link::Waiting { .. }) {
             self.hold(&bytes);
             return false;

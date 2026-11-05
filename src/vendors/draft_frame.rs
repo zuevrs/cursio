@@ -112,6 +112,20 @@ struct Found<'a> {
     width: usize,
 }
 
+/// What the box of an agent's own screen holds, as far as the screen shows it (`look`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Held {
+    /// The screen is at its box and the box is empty: it shows nothing, or only the agent's own placeholder.
+    Nothing,
+    /// The screen is at its box and a person's words are in it, as `read_at` gives them.
+    Words(String),
+    /// The screen is at its box and something is in it that the screen does not show whole (a long paste, a picture, more than a person
+    /// writes, characters that cannot be shown): somebody put it there, and what it is cannot be read.
+    Occupied,
+    /// The screen is not at its box (a menu, a card, a turn that runs, another screen), or the box is not the card's: nothing is known of it.
+    Unknown,
+}
+
 /// The words in the box of the agent's own screen `screen` (what `Terminal::screen_text` gives, `columns` wide), when `frame` is there whole.
 /// Rows that the agent wrapped at the width of the box are one line again; rows that a person began with Return stay rows. Only the tests read a
 /// screen with no cursor now (the window always has the cursor, `read_at`), so this is not in the program: a function the program never calls is a
@@ -121,30 +135,53 @@ pub fn read(frame: &DraftFrame, screen: &str, columns: usize) -> Option<String> 
     read_at(frame, screen, columns, None)
 }
 
+/// `look_at` with no cursor, as `read` is `read_at` with none: only the tests ask it so (the window always has the cursor).
+#[cfg(test)]
+pub fn look(frame: &DraftFrame, screen: &str, columns: usize) -> Held {
+    look_at(frame, screen, columns, None)
+}
+
 /// `read` with the place of the agent's cursor on that screen, when it is known: the words of the row that the cursor is on end at the cursor, and
 /// the rows of the box under that row are not words (`at_cursor`). An agent whose card says `ghost` is read only when the cursor is believed.
 pub fn read_at(frame: &DraftFrame, screen: &str, columns: usize, cursor: Option<Cursor>) -> Option<String> {
+    match look_at(frame, screen, columns, cursor) {
+        Held::Words(words) => Some(words),
+        _ => None,
+    }
+}
+
+/// What the box of the agent's own screen `screen` (what `Terminal::screen_text` gives, `columns` wide) holds, when `frame` is there whole, with the
+/// place of the agent's cursor where it is known (`read_at`). It tells an empty box from a screen that is not at its box, which `read_at` does not:
+/// the loop of a pull request must know whether it can read. An agent whose card says `ghost` is read only when the cursor is believed, and is
+/// `Unknown` otherwise.
+pub fn look_at(frame: &DraftFrame, screen: &str, columns: usize, cursor: Option<Cursor>) -> Held {
     // A screen that is at work or at a question is not at its box: the reading that the rail goes by is the first word, the card's is the second.
     if crate::agent_sense::seen(screen).is_some() {
-        return None;
+        return Held::Unknown;
     }
     let rows: Vec<&str> = screen.lines().map(str::trim_end).collect();
-    let mut found = framed(frame, &rows, columns)?;
+    let Some(mut found) = framed(frame, &rows, columns) else { return Held::Unknown };
     let believed = cursor.is_some_and(|cursor| at_cursor(frame, &mut found, cursor));
     // An agent that adds words of its own is read only where its cursor says which words are the person's.
     if frame.ghost && !believed {
-        return None;
+        return Held::Unknown;
     }
-    let words = words_of(frame, &found)?;
+    let Some(words) = words_of(frame, &found) else { return Held::Unknown };
+    if words.trim().is_empty() {
+        return Held::Nothing;
+    }
     let words: String = words.chars().filter(|&ch| keeps(ch)).collect();
     let words = words.trim();
     if words.is_empty() || words.chars().count() > MOST_CHARS {
-        return None;
+        return Held::Occupied;
     }
-    if is_placeholder(frame, words) || frame.stands_for.iter().any(|token| words.contains(token)) {
-        return None;
+    if is_placeholder(frame, words) {
+        return Held::Nothing;
     }
-    Some(words.to_string())
+    if frame.stands_for.iter().any(|token| words.contains(token)) {
+        return Held::Occupied;
+    }
+    Held::Words(words.to_string())
 }
 
 /// What the field says once the words of the screen are added: the field's own stay as they were and the screen's follow on a new line. The words
