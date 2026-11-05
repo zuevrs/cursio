@@ -23,7 +23,7 @@ use crate::schedule::{self, Spec};
 use crate::schedule_agent_word::agent_note;
 use crate::schedule_words::{unix_now, when_words};
 use crate::elapsed::span_fine;
-use crate::zone::Zone;
+use crate::zone::{DAY, Zone, civil_from_days};
 use gpui_kit::App;
 use gpui_kit::component::Selectable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -200,6 +200,29 @@ impl Draft {
             _ => None,
         }
     }
+
+    /// `problem`, and the one thing that only the clock knows: a moment (`at 2026-11-06 09:00`) that has gone by, or is more than ten years ahead,
+    /// on the clock of `zone` as of `now`. The reader of the config keeps a moment that has gone by (an entry that ran stays in the file), so the
+    /// form is where one that was never to run is refused.
+    pub(super) fn problem_as_of(&self, others: &[String], zone: &Zone, now: i64) -> Option<String> {
+        if let Some(problem) = self.problem(others) {
+            return Some(problem);
+        }
+        Spec::parse_as_of(&self.when, now, zone).err().map(|error| format!("Not read: {}", unread_time(&self.when, &error)))
+    }
+}
+
+/// What the pill `Once` writes: tomorrow at 09:00 on the clock of `zone`, as `at 2026-11-06 09:00`, which a person then changes into the date and the
+/// time that they want. It is always a moment that is still to come.
+pub(super) fn once_when(zone: &Zone, now: i64) -> String {
+    let (year, month, day) = civil_from_days(zone.local_of(now).div_euclid(DAY) + 1);
+    format!("at {year:04}-{month:02}-{day:02} 09:00")
+}
+
+/// Whether what is typed in the field for the time is one moment, or begins to be (the pill of `Once` is lit by it).
+fn is_a_moment(when: &str) -> bool {
+    let word = when.split_whitespace().next().unwrap_or("");
+    word.eq_ignore_ascii_case("at")
 }
 
 /// The times that one click puts in the field for the time: the id that scripts know the pill by, what the pill says, and what is
@@ -308,7 +331,7 @@ pub(super) fn check_when(text: &str, zone: &Zone, now: i64) -> WhenCheck {
     if text.trim().is_empty() {
         return WhenCheck::Empty;
     }
-    match Spec::parse(text) {
+    match Spec::parse_as_of(text, now, zone) {
         Err(error) => WhenCheck::Wrong(unread_time(text, &error)),
         Ok(spec) if spec.is_event() => WhenCheck::Event(when_words(text)),
         Ok(spec) => WhenCheck::Times(
@@ -466,7 +489,7 @@ impl ScheduleForm {
             WhenCheck::Wrong(why) => out.push_str(&format!("    when is wrong: {why}\n")),
             WhenCheck::Event(words) => out.push_str(&format!("    when is an event: {words}\n")),
             WhenCheck::Times(times) => {
-                out.push_str(&format!("    when comes next, {} times:\n", times.len()));
+                out.push_str(&format!("    when comes next, {} time{}:\n", times.len(), if times.len() == 1 { "" } else { "s" }));
                 for time in times {
                     out.push_str(&format!("      {time}\n"));
                 }
@@ -561,7 +584,7 @@ impl SettingsView {
     /// Save: what was typed is checked as the reader of the config would, and only what it would keep is written.
     pub(super) fn schedule_submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let draft = self.schedules.form.draft(cx);
-        if let Some(why) = draft.problem(&self.other_schedules()) {
+        if let Some(why) = draft.problem_as_of(&self.other_schedules(), &self.schedules.form.zone, unix_now()) {
             self.schedules.form.note = Some(why);
             cx.notify();
             return;
@@ -790,13 +813,20 @@ impl SettingsView {
         let form = &self.schedules.form;
         let draft = form.draft(cx);
         let check = check_when(&draft.when, &form.zone, unix_now());
-        let problem = draft.problem(&self.other_schedules());
+        let problem = draft.problem_as_of(&self.other_schedules(), &form.zone, unix_now());
         // One click puts a time in the field for it, and one chooses what starts: the pill of what is typed already is the one picked.
         let pills = || div().flex().flex_wrap().items_center().gap(px(6.0));
-        let times = pills().children(QUICK_TIMES.iter().enumerate().map(|(ix, &(id, label, when))| {
-            let (name, chosen) = (format!("schedule-form-time-{id}"), draft.when.trim() == when);
-            self.schedule_pill(("schedule-form-time", ix), name, label, chosen, move |draft| draft.at(when), cx)
-        }));
+        let times = pills()
+            .children(QUICK_TIMES.iter().enumerate().map(|(ix, &(id, label, when))| {
+                let (name, chosen) = (format!("schedule-form-time-{id}"), draft.when.trim() == when);
+                self.schedule_pill(("schedule-form-time", ix), name, label, chosen, move |draft| draft.at(when), cx)
+            }))
+            // One moment, once: tomorrow at nine to begin with, written as the words the person changes (the date is the one thing that no
+            // fixed pill can hold).
+            .child({
+                let once = once_when(&form.zone, unix_now());
+                self.schedule_pill(("schedule-form-time", QUICK_TIMES.len()), "schedule-form-time-once".to_string(), "Once", is_a_moment(&draft.when), move |draft| draft.at(&once), cx)
+            });
         // Only the picks of the kind that is chosen: commands under a command's field. An agent has no pill under its field: the agents that are here
         // are the chips over it.
         let has_aims = QUICK_AIMS.iter().any(|(_, aim)| aim.is_for(&form.starts));
@@ -1029,6 +1059,9 @@ impl SettingsView {
         });
     }
 }
+
+#[cfg(test)]
+mod once_tests;
 
 #[cfg(test)]
 mod tests {

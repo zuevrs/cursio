@@ -348,3 +348,5 @@ mod computers_ssh_names;
 mod agent_update_return_row;
 // The choice `File icons`: Calm or Colour, after the shell icons (build148).
 mod file_icons_row;
+// An Automation that runs once, in the form and in the list (build145, t3).
+mod schedule_once;
