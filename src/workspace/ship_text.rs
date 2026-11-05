@@ -2,7 +2,7 @@
 //! allowed to run at a time. There is no window here but the little that holds a try (`Writing`): the buttons, the
 //! fields and the line are `ship.rs` and `card/ship_view.rs`.
 //!
-//! The agent is the one of the pane the sheet belongs to, started again in a hidden session of its own (`acp::write_within`:
+//! The agent is the one of the pane the sheet belongs to, started again in a hidden session of its own (`acp::write_within_as`:
 //! a folder of its own, none of Cursio's tools, every permission refused). It is told the branch, a list of the files with
 //! their counts, a BOUNDED part of the diff and the subjects of the last commits, and is asked for text only. The question
 //! is bounded in every part (`MOST_PROMPT` is pinned by a test, with a hostile diff), carries no secret that the filter of
@@ -747,8 +747,10 @@ pub(super) fn subjects(root: &Path) -> Vec<String> {
     gitops::log(root, SUBJECTS).map(|commits| commits.into_iter().map(|commit| commit.subject).collect()).unwrap_or_default()
 }
 
-/// The whole of a try, for a thread that may block: what git says, the question, the hidden session, the answer read. `cancel` ends it.
-pub(super) fn run(command: &[String], root: &Path, kind: &Kind, cancel: &AtomicBool) -> Result<Written, String> {
+/// The whole of a try, for a thread that may block: what git says, the question, the hidden session, the answer read. `cancel` ends it. `model` is
+/// the model that the person chose for small jobs, where they chose one: the hidden session is asked to switch to it where the agent lists it, and
+/// what became of that comes back with the words (`ModelUsed`).
+pub(super) fn run_as(command: &[String], root: &Path, kind: &Kind, cancel: &AtomicBool, model: Option<&str>) -> Result<(Written, crate::acp::ModelUsed), String> {
     let (facts, kind) = match kind {
         Kind::Commit => (gather_commit(root)?, Kind::Commit),
         Kind::PullRequest { base } => {
@@ -759,8 +761,15 @@ pub(super) fn run(command: &[String], root: &Path, kind: &Kind, cancel: &AtomicB
     if cancel.load(Ordering::Relaxed) {
         return Err("it was stopped".to_string());
     }
-    let answer = crate::acp::write_within(command, &prompt(&kind, &facts), WITHIN, cancel)?;
-    parse(&answer)
+    let wrote = crate::acp::write_within_as(command, &prompt(&kind, &facts), WITHIN, cancel, model);
+    let written = parse(&wrote.answer?)?;
+    Ok((written, wrote.model))
+}
+
+/// `run_as` with no model asked for and only the words, as the tests of the try ask it.
+#[cfg(test)]
+pub(super) fn run(command: &[String], root: &Path, kind: &Kind, cancel: &AtomicBool) -> Result<Written, String> {
+    run_as(command, root, kind, cancel, None).map(|(written, _)| written)
 }
 
 #[cfg(test)]

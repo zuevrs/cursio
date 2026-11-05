@@ -327,3 +327,4 @@ mod empty_turn;
 mod live_waits_async;
 mod omp_sheet_foot;
 mod send_flip;
+mod model_stars;

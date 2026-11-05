@@ -12,6 +12,33 @@ use std::path::PathBuf;
 /// How many folders may be named to look for projects in.
 const MOST_ROOTS: usize = 16;
 const MOST_ACP: usize = 64;
+/// How many models may be starred for one agent, and how long the value of a model may be (a hand-made file is held to what a list can hold).
+pub(crate) const MOST_STARS: usize = 64;
+const MOST_MODEL_CHARS: usize = 200;
+
+/// Whether a value that names a model (a star, the model for small jobs) can be one: not empty, short, one line.
+fn usable_model_value(value: &str) -> bool {
+    !value.is_empty() && value.chars().count() <= MOST_MODEL_CHARS && !value.contains(char::is_control)
+}
+
+/// The stars of a file as the window works with them: each value trimmed and kept once, in the order it was starred, those that cannot be a model's
+/// left out, at most `MOST_STARS` for an agent (the first ones), and an agent that is left with none has no key.
+fn tidy_stars(stars: std::collections::BTreeMap<String, Vec<String>>) -> std::collections::BTreeMap<String, Vec<String>> {
+    stars
+        .into_iter()
+        .filter(|(agent, _)| !agent.trim().is_empty())
+        .filter_map(|(agent, values)| {
+            let mut kept: Vec<String> = Vec::new();
+            for value in values {
+                let value = value.trim().to_string();
+                if usable_model_value(&value) && !kept.contains(&value) && kept.len() < MOST_STARS {
+                    kept.push(value);
+                }
+            }
+            (!kept.is_empty()).then_some((agent, kept))
+        })
+        .collect()
+}
 
 // ---- paths ---------------------------------------------------------------
 
@@ -2901,6 +2928,15 @@ pub struct Config {
     /// Whether a message sent from the end of a Thread rises to the top of the list like a new page, with the answer growing under it, which
     /// it does unless this says `false` (`new_page()` is the answer; the file's own word is kept so that a default is not written out).
     pub new_page: Option<bool>,
+    /// The models that were starred in a Thread's list of models, for each agent (`[model_stars]`, by the agent's key: `claude`, `codex` ...), as the
+    /// values that the agent gave the models, in the order they were starred. A starred model stands first in its group of the list. An agent that
+    /// has none has no key (the last star taken off takes it out), and a value that the agent no longer lists marks nothing (`stars_of`).
+    #[serde(default)]
+    pub model_stars: std::collections::BTreeMap<String, Vec<String>>,
+    /// The model that writes the small jobs of each agent (`[small_job_model]`, by the agent's key): the words of a commit and of a pull request that
+    /// `Write it for me` asks for. An agent with no key keeps the way it was, which is the model that the Thread started with (`small_job_model_of`).
+    #[serde(default)]
+    pub small_job_model: std::collections::BTreeMap<String, String>,
     /// Whether a Thread sends a turn again by itself when the service failed it (it was overloaded, the connection dropped) before the agent
     /// said or did anything, which it does unless this says `false` (`retry_failed_turns()` is the answer; the file's own word is kept so that
     /// a default is not written out).
@@ -3219,6 +3255,8 @@ impl Default for Config {
             show_thoughts: None,
             thread_calls: None,
             new_page: None,
+            model_stars: std::collections::BTreeMap::new(),
+            small_job_model: std::collections::BTreeMap::new(),
             retry_failed_turns: None,
             thread_sleep: None,
             switch_carries: None,
@@ -3437,6 +3475,17 @@ impl Config {
         self.new_page.unwrap_or(true)
     }
 
+    /// The models starred for the agent whose key is `agent` (`claude`), in the order they were starred: none where the file has none.
+    pub fn stars_of(&self, agent: &str) -> &[String] {
+        self.model_stars.get(agent).map_or(&[], Vec::as_slice)
+    }
+
+    /// The model that writes the small jobs of the agent whose key is `agent`. None where the person has not chosen one, and then the small jobs
+    /// are written as they always were, by the model that the Thread started with.
+    pub fn small_job_model_of(&self, agent: &str) -> Option<&str> {
+        self.small_job_model.get(agent).map(String::as_str)
+    }
+
     /// Whether a turn that the service failed before the agent said or did anything is sent again by itself (`acp::engine::retry`): it is
     /// unless the file says it is not. A login, a limit and a turn in which the agent did something are never sent again, whatever this says.
     pub fn retry_failed_turns(&self) -> bool {
@@ -3602,6 +3651,11 @@ impl Config {
             !name.is_empty() && !name.contains(char::is_control) && acp.insert(name.to_lowercase())
         });
         config.acp_agents.truncate(MOST_ACP);
+        config.model_stars = tidy_stars(std::mem::take(&mut config.model_stars));
+        config.small_job_model.retain(|agent, model| {
+            *model = model.trim().to_string();
+            !agent.trim().is_empty() && usable_model_value(model)
+        });
         let mut own = std::collections::HashSet::new();
         config.own_screen_agents.retain_mut(|name| {
             *name = name.trim().to_string();
@@ -4595,6 +4649,18 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # [prompts]
 # git_commit = "Commit what I changed on {branch}, in small commits with clear messages."
 # git_review = "Review {branch} against {base}: what is wrong, what is risky, what is missing."
+
+# The models that you starred in a thread's list of models, for each agent by its key (claude, codex,
+# omp, pi, cursor, opencode, gemini, grok, dsh). A starred model stands first in its group of the list.
+# The star on a row writes it; a model that the agent no longer lists marks nothing.
+# [model_stars]
+# claude = ["sonnet", "haiku"]
+
+# The model that writes the small jobs of an agent, by its key: the words of a commit and of a pull
+# request that "Write it for me" asks for. What is left out is how it was: the model that the thread
+# started with. (The settings, Agents, choose it, among the models that you starred.)
+# [small_job_model]
+# claude = "haiku"
 
 # Plugins: extensions in ~/.config/cursio/plugins/<id>/plugin.toml. Each plugin
 # runs in its own supervised process and stays off until you enable and approve
@@ -7511,3 +7577,6 @@ mod tabs_hide_tests;
 
 #[cfg(test)]
 mod eye_group_tests;
+
+#[cfg(test)]
+mod model_stars_tests;

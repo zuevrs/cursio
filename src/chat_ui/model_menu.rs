@@ -165,10 +165,25 @@ pub(super) const REST: Duration = Duration::from_millis(140);
 
 /// What a list lists for what is typed in its field, as the rows of a library menu. The rows that are chosen are numbered from the first
 /// (`chat-model-side-row-N`), whatever is among them (a label of a group, Fast mode); a row is also `chat-setting-{id}-{value}`.
-fn list_items(mut menu: PopupMenu, part: Part, control: &chat_options::ModelControl, query: &str, live: &LiveTheme, view: &WeakEntity<ChatView>) -> PopupMenu {
+fn list_items(
+    mut menu: PopupMenu,
+    part: Part,
+    control: &chat_options::ModelControl,
+    query: &str,
+    live: &LiveTheme,
+    view: &WeakEntity<ChatView>,
+    stars: Option<&model_stars::StarList>,
+) -> PopupMenu {
     use model_search::Line;
     let lines = match part {
-        Part::Model => model_search::plan(control, query),
+        // The models the person starred stand first in their group (`model_stars`), and each row of the list has the star's place.
+        Part::Model => {
+            let lines = model_search::plan(control, query);
+            match stars {
+                Some(stars) => model_stars::starred_first(lines, &stars.values()),
+                None => lines,
+            }
+        }
         Part::Effort => model_search::levels_plan(control),
         Part::Context => model_search::context_plan(control),
         // The list of agents is not made here (`agent_list`): this arm is only for the match to be whole.
@@ -184,20 +199,28 @@ fn list_items(mut menu: PopupMenu, part: Part, control: &chat_options::ModelCont
     // The names that two models of the agent share are told apart by the id after the name (`repeats`), read over all the rows for the same reason.
     let repeating = repeats::repeating(&control.rows);
     let mut place = 0;
-    let mut chosen = |id: &str, value: &str, title: &str, tip: Option<&str>, current: bool, thinks: bool, lead: model_marks::Lead, id_note: Option<&str>| {
+    let mut chosen = |id: &str,
+                      value: &str,
+                      title: &str,
+                      tip: Option<&str>,
+                      current: bool,
+                      thinks: bool,
+                      lead: model_marks::Lead,
+                      id_note: Option<&str>,
+                      starred: Option<&model_stars::StarList>| {
         place += 1;
-        side_item(view, id, value, title, tip, current, thinks, lead, id_note, live.clone(), place - 1)
+        side_item(view, id, value, title, tip, current, thinks, lead, id_note, live.clone(), place - 1, starred)
     };
     for line in &lines {
         let item = match line {
             Line::Group(name) => quiet_label(name, format!("chat-model-group-{}", crate::probe::slug(name, || "group".to_string())), live.clone()),
             Line::Model(row) => {
                 let lead = model_marks::lead_of(marks.get(row.value.as_str()).copied(), has_marks);
-                chosen(&control.id, &row.value, &row.title, row.tip.as_deref(), row.current, row.thinks, lead, repeats::id_note(&repeating, row))
+                chosen(&control.id, &row.value, &row.title, row.tip.as_deref(), row.current, row.thinks, lead, repeats::id_note(&repeating, row), stars)
             }
             Line::Rule => PopupMenuItem::separator(),
-            Line::Level(level) => chosen(levels_id, &level.value, &level.label, level.tip.as_deref(), level.current, false, model_marks::Lead::Nothing, None),
-            Line::Context(row) => chosen(context_id, &row.value, &row.label, row.tip.as_deref(), row.current, false, model_marks::Lead::Nothing, None),
+            Line::Level(level) => chosen(levels_id, &level.value, &level.label, level.tip.as_deref(), level.current, false, model_marks::Lead::Nothing, None, None),
+            Line::Context(row) => chosen(context_id, &row.value, &row.label, row.tip.as_deref(), row.current, false, model_marks::Lead::Nothing, None, None),
             Line::Note(note) => note_item(note, live.clone()),
             // Fast mode is a plain on/off by the way `footer` picks it, so a row that is not one is only a guard: it is left out.
             Line::Fast(fast) => match switch_row(view, fast, live.clone()) {
@@ -226,15 +249,22 @@ fn side_item(
     id_note: Option<&str>,
     live: LiveTheme,
     place: usize,
+    stars: Option<&model_stars::StarList>,
 ) -> PopupMenuItem {
     let (view, id, value) = (view.clone(), id.to_string(), value.to_string());
     let note = id_note.map(|words| (SharedString::from(words.to_string()), format!("chat-menu-{id}-{}-id", crate::probe::slug(&value, || "value".to_string()))));
     let quiet = live.clone();
     let elem = choice_row_marked(&id, &value, title, tip, thinks, lead, live);
+    // The star of a row is a control of its own: its press is its own and never picks the model (`model_stars::with_star`).
+    let star = stars.map(|stars| (stars.clone(), value.clone(), title.to_string(), view.clone()));
     PopupMenuItem::element(move |window, cx| {
         let row = elem(window, cx);
         let row = match &note {
             Some((words, name)) => row.child(repeats::quiet_id(words.clone(), name.clone(), quiet.get().text_faint)),
+            None => row,
+        };
+        let row = match &star {
+            Some((stars, value, title, view)) => model_stars::with_star(row, stars, value, title, note.is_some(), view, quiet.get()),
             None => row,
         };
         named(row, move || format!("chat-model-side-row-{place}"))
@@ -272,12 +302,14 @@ pub(super) fn list_menu(
     move |menu, window, cx| {
         if part != Part::Model {
             let menu = menu.min_w(px(least_width(part, &control))).max_w(px(MODEL_MENU_MAX)).max_h(px(360.0)).scrollable(true);
-            return list_items(menu, part, &control, "", &live, &view);
+            return list_items(menu, part, &control, "", &live, &view, None);
         }
         let menu = menu.min_w(px(least_width(part, &control))).max_w(px(MODEL_MENU_MAX)).max_h(px(360.0)).scrollable(true);
+        // The stars of the agent that this Thread is with, read once as the list is made: the rows are drawn from the same shared list, so a press shows at once.
+        let stars = view.upgrade().and_then(|chat| chat.read(cx).stars_here(cx));
         let fill = {
             let (control, live, view) = (control.clone(), live.clone(), view.clone());
-            move |menu: PopupMenu, query: &str| list_items(menu, part, &control, query, &live, &view)
+            move |menu: PopupMenu, query: &str| list_items(menu, part, &control, query, &live, &view, stars.as_ref())
         };
         if control.searchable { model_search::with_field(menu, window, cx, live.clone(), view.clone(), fill) } else { fill(menu, "") }
     }

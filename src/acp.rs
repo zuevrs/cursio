@@ -84,7 +84,7 @@ pub(crate) use self::wire::parse;
 pub(crate) use self::wire::usage_of;
 pub use self::transcript::{Detail, Step, StepStatus};
 #[cfg(feature = "gui")]
-pub use self::write::write_within;
+pub use self::write::{ModelUsed, write_within_as};
 pub(crate) use self::tools::scope_reads_threads;
 
 use self::ask::*;

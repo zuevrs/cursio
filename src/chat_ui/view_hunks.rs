@@ -49,6 +49,7 @@ impl ChatView {
         let at_of = |id: &str| settings.iter().position(|setting| setting.id == id).unwrap_or(settings.len());
         let mut entries = Vec::new();
         if let Some(control) = &footer.model {
+            self.model_list_seen(cx, control);
             // The chip says the model and, after it and dimmer, how much it thinks. Where the room is short that word goes first and then the
             // name is cut (`slots::plan_with_bare`), so the chip is made twice: as it is, and without the word.
             let full = self.model_chip(cx, control, at_of(&control.id), true, &extras, &live, &view);

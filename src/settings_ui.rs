@@ -76,6 +76,8 @@ mod this_mac_name_row;
 mod pane_rows;
 mod new_tab_row;
 mod notify_grid;
+// The choice `Model for small jobs` in an agent's panel on the Agents page (`build138_thread_send_models` t2).
+mod small_job_model;
 // The switches of the Terminal and Notifications pages as data, for the palette's `set ` commands (`build106`, t3).
 pub(crate) mod switches;
 // The two cards of the row Interface style, a live miniature of the window in each (build119).

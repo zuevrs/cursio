@@ -88,6 +88,7 @@ pub(crate) mod carried;
 pub(crate) mod model_marks;
 mod model_menu;
 mod model_search;
+mod model_stars;
 mod motion;
 mod newroom;
 mod notes;
@@ -821,6 +822,9 @@ pub enum ChatEvent {
     /// `Install in a terminal` on the card of a Thread whose agent is not installed: the first line of the agent's card is typed into a new
     /// terminal tab and not run (`Workspace::open_tab_with`).
     InstallInTerminal(String),
+    /// A star was pressed in the list of models (`model_stars`): the agent's key and ALL the models that are starred for it now, in the order they
+    /// were starred. The window writes them to the config (`[model_stars]`) and tells the other Threads (`Workspace::model_stars_changed`).
+    ModelStars { agent: &'static str, values: Vec<String> },
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1106,6 +1110,9 @@ pub struct ChatView {
     /// Whether a message sent from the end of the Thread may get a page (the switch `New message at the top` of the settings: what the file says
     /// when the Thread is made, and what the settings say after that, read when the next message is sent: `page_sends`).
     new_page: bool,
+    /// The models that were starred for each agent the Thread has met (`model_stars`): what the config says when the Thread is made, and what the
+    /// window says after that (`set_model_stars`).
+    stars: model_stars::Book,
     /// The creature in the corner of the empty Thread: what it has heard, when it came on the screen and the task that wakes it (see `mascot`).
     mascot: mascot::rhythm::Mascot,
     /// The line after the last row that says what the agent does now, and the room that it keeps (see `live_line`).
@@ -1620,6 +1627,7 @@ impl ChatView {
             calls,
             history,
             new_page: config_of_the_thread().new_page(),
+            stars: model_stars::Book::of(&config_of_the_thread().model_stars),
             mascot: Default::default(),
             live: Default::default(),
             seek: Default::default(),

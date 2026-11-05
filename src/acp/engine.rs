@@ -455,7 +455,7 @@ fn choose_of(value: &Value, id: &str, name: &str) -> Option<chat::Choose> {
 
 /// The options of the configuration of a session that are a choice among values (a select), with the values in
 /// groups made one list.
-fn settings_of(options: Option<&Value>) -> Vec<chat::Setting> {
+pub(super) fn settings_of(options: Option<&Value>) -> Vec<chat::Setting> {
     let Some(options) = options.and_then(Value::as_array) else {
         return Vec::new();
     };
