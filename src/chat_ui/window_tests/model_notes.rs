@@ -383,7 +383,59 @@ fn the_lines_stay_when_the_agent_is_ready_again_and_when_a_window_is_made_over_t
     });
     assert_eq!(second.1, first_rows, "the window that was made over the same pane has the rows of the Thread, the two lines among them");
     // A replay from the start (`Event::Reset`: what the agent tells again after a link that was lost) is the history of the AGENT; no line of the
-    // window's own is part of it (`/model`'s are not either), so they are gone. This is the gap they share and `report.md` says so.
+    // window's own is part of it (`/model`'s are not either), so they are gone. This is a gap that the typed command's line had before, and a test
+    // says it so that a mend (the engine saying the line itself) has to change this test and not slip past it.
     cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Reset], cx)));
     assert_eq!(lines(cx, &terminal), Vec::<String>::new(), "a replay that begins with Reset drops what the window wrote, as it drops a typed `/model`'s line");
+}
+
+/// A mode chosen in the list of the mode's row of the first menu, which the engine takes: the rows keep the names that the mode's own chip gave them.
+fn choose_mode(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, value: &str, row: &str) {
+    let items = engine_now(cx, terminal);
+    let boxes = mode_boxes(cx, handle, terminal, view, "Claude", &items);
+    assert!(boxes.contains_key(row), "the list of modes has {row}: {:?}", names_with(&boxes, "chat-setting-mode-"));
+    press(cx, handle, row);
+    engine_takes(cx, terminal, "mode", value);
+    seen(cx, handle);
+}
+
+#[gpui_kit::test]
+fn a_mode_chosen_in_its_list_says_its_words_and_goes_the_way_of_every_run_of_changes(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = slash_window(cx, used());
+    forget_told();
+    choose_mode(cx, handle, &terminal, &view, "plan", "chat-setting-mode-plan");
+    assert_eq!(said_so(), [set("mode", "plan")], "the agent is asked, as it always was");
+    assert_eq!(lines(cx, &terminal), ["Mode set to Plan."], "and the Thread says it in the words of `/mode plan`");
+    // A second mode while that line ends the Thread says its words in the place of the first: one line, with the mode that was asked for last.
+    choose_mode(cx, handle, &terminal, &view, "acceptEdits", "chat-setting-mode-acceptedits");
+    assert_eq!(lines(cx, &terminal), ["Mode set to Accept Edits."], "one line");
+    // The mode that the agent had when the run began (`default`) is where a press comes back to: there is nothing to say, and the line goes.
+    choose_mode(cx, handle, &terminal, &view, "default", "chat-setting-mode-default");
+    assert_eq!(lines(cx, &terminal), Vec::<String>::new(), "back where it began, the Thread is as it was before the first press");
+    assert_eq!(said_so(), [set("mode", "plan"), set("mode", "acceptEdits"), set("mode", "default")], "and the agent was asked each time");
+    // The typed command is an answer to the person and says its words.
+    step(cx, handle, |window, cx| write_and_send(&view, "/mode plan", window, cx));
+    assert_eq!(lines(cx, &terminal), ["Mode set to Plan."], "typed, it says what it did");
+}
+
+#[gpui_kit::test]
+fn a_size_of_the_window_chosen_in_its_list_says_it_with_the_word_that_its_row_has(cx: &mut TestAppContext) {
+    let mut said = one_turn();
+    said.push(Event::Settings {
+        items: vec![
+            slash_setting("model", "Model", "model", "sonnet", &[("sonnet", "Claude Sonnet 4.5"), ("opus", "Claude Opus 4.1")]),
+            slash_setting("context", "Context", "other", "200k", &[("200k", "200K"), ("1m", "1M")]),
+        ],
+    });
+    let (_guard, handle, terminal, view) = slash_window(cx, said);
+    forget_told();
+    let items = engine_now(cx, &terminal);
+    menu_boxes(cx, handle, &terminal, &view, "Claude", &items, chip_of(&items, "model"));
+    let boxes = step(cx, handle, |window, cx| open_part(window, cx, "context"));
+    assert!(boxes.contains_key("chat-setting-context-1m"), "the list of the sizes has a row for 1M: {:?}", names_with(&boxes, "chat-setting-"));
+    press(cx, handle, "chat-setting-context-1m");
+    engine_takes(cx, &terminal, "context", "1m");
+    seen(cx, handle);
+    assert_eq!(said_so(), [set("context", "1m")], "the agent is asked");
+    assert_eq!(lines(cx, &terminal), ["Context set to 1M."], "and the Thread says the size in the word of the row, `Context`");
 }
