@@ -65,9 +65,11 @@ impl Store {
     }
 }
 
-/// What is kept for a pull request, read fresh from the file.
+/// What is kept for a pull request, read fresh from the file. A stop that an older build left for an agent in a Terminal pane is not kept (`Record::heal`).
 pub(super) fn load(url: &str) -> Record {
-    Store::read(&Store::path()).0.get(url).cloned().unwrap_or_default()
+    let mut record = Store::read(&Store::path()).0.get(url).cloned().unwrap_or_default();
+    record.heal();
+    record
 }
 
 /// Keeps `record` for a pull request: the file is read again, the entry is put, and the file is written. A failure to write comes back

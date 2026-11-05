@@ -1,19 +1,21 @@
 //! The pull request that looks after itself (`build46_pr_loop`): what the loop does next, as DATA. Two switches of ONE pull request, both off
-//! until the person turns them on: `Fix failing checks and comments` asks the agent of the branch's Thread to mend what is red or what
-//! reviewers wrote (at most `MOST_TRIES` sends for the pull request, a rule and not a setting), and `Merge when green` squash-merges it
-//! (`gitops::pr_merge`, the one way there is) when every check has passed and nothing is open.
+//! until the person turns them on: `Fix failing checks and comments` asks the agent of the branch to mend what is red, what reviewers wrote and
+//! a conflict with the base (at most `MOST_TRIES` sends for the pull request, a rule and not a setting), and `Merge when green` squash-merges it
+//! (`gitops::pr_merge`, the one way there is) when every check has passed and nothing is open. The agent is the branch's Thread or, for a Task whose
+//! agent was started in its own screen, the agent in its Terminal pane (build143): the decision is one, and only what is known of each differs.
 //!
 //! This file is the decision and the words, with no window, no clock and no `gh`: `decide` takes what GitHub said of the pull request
-//! (`Pr`), what the loop read of the logs and the comments, the switches, the tries so far and what the window knows of the Thread, and says
-//! `Wait`, `SendFix`, `SendComments`, `Merge` or `Stop`. `run.rs` is the window's side (it reads, sends, merges and keeps the tries in a file:
-//! `store.rs`), and `branch_view` draws the line that `line` words. Nothing here sends anything, and nothing here allows a helper's
-//! permission ask: a message to an agent that is already there is the only thing the loop ever sends.
+//! (`Pr`), what the loop read of the logs and the comments, whether the conflict with the base is new, the switches, the tries so far and what the
+//! window knows of the agent, and says `Wait`, `SendFix`, `SendComments`, `SendConflict`, `Merge` or `Stop`. `run.rs` is the window's side (it
+//! reads, sends, merges and keeps the tries in a file: `store.rs`), `terminal_agent.rs` reads an agent in a Terminal pane, and `branch_view` draws
+//! the line that `line` words. Nothing here sends anything, and nothing here allows a helper's permission ask: a message to an agent that is
+//! already there is the only thing the loop ever sends.
 //!
 //! WHERE THE LOOP LIVES. In the window, and not in the server's thread: `gitops/watcher.rs` is a timing rule that the window drives (it has no
-//! thread of its own), the one door that says a message into a Thread is the window's (`Workspace::say_to_agent`; the server's `Say` types
-//! into a terminal, with a guard for a person typing in THAT pane), and whether the person is typing in a Thread's field is known to the window
-//! alone. What must outlive the window is the tries, the switches and the stops of each pull request: they are kept in a file of Cursio's
-//! home (`store`), so that a restart does not give three more.
+//! thread of its own), the one door that says a message to an agent is the window's (`Workspace::say_to_agent`: a Thread takes it as a message
+//! and a Terminal pane has it typed, as ONE line where the pane would run lines as commands), and whether the person is typing in a Thread's
+//! field, or at the keys of an agent's own screen, is known to the window alone. What must outlive the window is the tries, the switches and the
+//! stops of each pull request: they are kept in a file of Cursio's home (`store`), so that a restart does not give three more.
 
 use crate::chat_ui::BranchTone;
 use crate::gitops::{Check, CheckState, Hold, Mergeable, Pr, PrState};
@@ -397,7 +399,8 @@ impl Reason {
             Reason::MergeRefused(why) => format!("Stopped: GitHub did not merge it ({})", short(why)),
             Reason::AgentInTerminal => "Stopped: this Task's agent is in a Terminal pane, not a Thread".to_string(),
             Reason::AgentLeft => "Stopped: the agent is not in its Pane any more".to_string(),
-            Reason::PowerUnread => format!("{} (Cursio cannot tell what this agent may do)", Reason::Power.words()),
+            // Said in a sentence of its own: the longer one that said how the power moved ran past the three rows of the panel's line, and its end was cut off.
+            Reason::PowerUnread => "Stopped: Cursio cannot tell what this agent may do".to_string(),
         }
     }
 
@@ -766,6 +769,17 @@ pub(super) struct Record {
 }
 
 impl Record {
+    /// A stop that b859 left for an agent in a Terminal pane (`Reason::AgentInTerminal`) is no stop now: the loop looks after such an agent, so the stop
+    /// would say what is no longer true and hold the side off for nothing, and the person would turn it off and on again to be rid of it. The reason
+    /// stays readable (a file of the loop is read whole or not at all), and any other stop stays as it was.
+    pub(super) fn heal(&mut self) {
+        for stop in [&mut self.fix_stop, &mut self.merge_stop] {
+            if *stop == Some(Reason::AgentInTerminal) {
+                *stop = None;
+            }
+        }
+    }
+
     /// The switches as the decision takes them: a side that stopped is off.
     pub(super) fn effective(&self) -> Switches {
         Switches { fix: self.switches.fix && self.fix_stop.is_none(), merge: self.switches.merge && self.merge_stop.is_none() }

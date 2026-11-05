@@ -570,7 +570,8 @@ fn a_task_whose_agent_runs_in_a_terminal_pane_waits_and_says_when_it_cannot_tell
 }
 
 /// The other half of the same pin: an agent in a Terminal pane whose start line says nothing the loop can read of what it may do is one whose reach
-/// it does not know, and the Task stops, in words that say so (b859 said it was in a Terminal pane).
+/// it does not know, and the Task stops, in words that say so (b859 said it was in a Terminal pane). Mended to the NEW fact (build143, t6): the words
+/// were the Thread's sentence for a power that moved with `(Cursio cannot tell what this agent may do)` after it, which the panel's line cut off.
 #[gpui_kit::test]
 fn a_task_whose_agent_in_a_terminal_pane_has_a_power_that_cannot_be_read_stops_and_says_so(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("power_unread"), project("power_unread"));
@@ -578,7 +579,7 @@ fn a_task_whose_agent_in_a_terminal_pane_has_a_power_that_cannot_be_read_stops_a
     terminal_agent::set_test_words(PANE, None);
     let (root, line) = fix_turned_on(cx, &scene, number_of(12));
 
-    assert_eq!(line, "Stopped: the agent can do more or less than when you turned this on (Cursio cannot tell what this agent may do)");
+    assert_eq!(line, "Stopped: Cursio cannot tell what this agent may do");
     let record = record_of(cx, &scene, &root);
     assert_eq!((record.fix_stop.clone(), record.tries.sent), (Some(Reason::PowerUnread), 0));
     let typed = cx.update(|cx| scene.workspace.read(cx).panes[&PANE].terminal.read(cx).written_bytes());
