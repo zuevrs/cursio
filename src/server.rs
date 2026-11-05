@@ -343,6 +343,9 @@ struct PaneInner {
     /// Finds what the program says that the emulator does not act on: a question to answer, the end of a prompt to mark
     /// (see `osc::advance`).
     taps: osc::Taps,
+    /// What the program says of its own state (`OSC 7501`): its records, and what the rail was last told of them (`program_status.rs`,
+    /// `server_program_status.rs`).
+    voice: crate::program_status::Voice,
     /// The terminal's side of the Tern Surface Protocol, for a pane whose program was started to speak it (see `tsp`).
     tsp: Option<Box<Tsp>>,
     /// The Ask dialog that program has open, as the windows were last told.
@@ -356,7 +359,7 @@ struct PaneInner {
     /// When the program last printed, and whether it has since the scrollback was last saved (see `scrollsave`).
     printed: Instant,
     unsaved: bool,
-    /// When the pane's agent status was last updated, and by which signal (`"hook"`, `"osc"`, `"screen"`).
+    /// When the pane's agent status was last updated, and by which signal (`"hook"`, `"osc"`, `"osc7501"`, `"screen"`).
     last_status_at: Option<Instant>,
     last_status_source: Option<&'static str>,
     /// The pane's own agent state (excluding synthetic `"subagent"` status updates).
@@ -2394,6 +2397,7 @@ impl Server {
                 name: Some(format!("pane-{id}")),
                 reports: osc::Scanner::with_limit(osc::REPORT_LIMIT),
                 taps: osc::Taps::default(),
+                voice: Default::default(),
                 tsp: None,
                 ask: None,
                 chat_over: false,
@@ -2770,6 +2774,7 @@ impl Server {
                 name,
                 reports: osc::Scanner::with_limit(osc::REPORT_LIMIT),
                 taps: osc::Taps::default(),
+                voice: Default::default(),
                 tsp: spec.tsp.then(|| Box::new(Tsp::new(size, true))),
                 ask: None,
                 chat_over: false,
@@ -2979,6 +2984,7 @@ impl Server {
 
     /// Looks through what a pane's program printed for what an agent reported of itself and for the end of a chat.
     fn hear_output(&self, pane: &Pane, inner: &mut PaneInner, bytes: &[u8]) {
+        let mut spoke = false;
         for heard in inner.reports.hear(bytes) {
             match heard {
                 Heard::Report(report) => self.hear_report(pane, inner, &report),
@@ -2999,8 +3005,16 @@ impl Server {
                 Heard::Notice(_) => {}
                 // A window hears it in the output it is sent, which is these bytes.
                 Heard::Progress(_) => {}
-                Heard::ProgramStatus(_) => {}
+                // What the program says of its own state is kept, and the rail is told after the last of what these bytes held, so that a
+                // program that says ten things in one read moves the rail once (`server_program_status.rs`).
+                Heard::ProgramStatus(event) => {
+                    inner.voice.hear(event);
+                    spoke = true;
+                }
             }
+        }
+        if spoke {
+            self.tell_program_status(pane, inner);
         }
     }
 
@@ -3388,7 +3402,9 @@ impl Server {
             .clone()
             .or_else(|| status.agent.clone())
             .or_else(|| Some(child_inner.process.clone()));
-        let message = status.message.clone();
+        // What a program says of its own state in its own words is a stranger's text: it is shown on the rail and goes no further, so a Manager
+        // is never told it and never typed it (`server_program_status.rs`).
+        let message = status.message.clone().filter(|_| child_inner.last_status_source != Some(program_voice::SOURCE));
         let ask = if state == AgentState::Waiting {
             child_inner
                 .ask
@@ -5691,6 +5707,8 @@ fn wait_pane(server: Arc<Server>, pane: Arc<Pane>, mut child: Child) {
         let mut inner = lock(&pane.inner);
         inner.exited = Some(code);
         inner.status = None;
+        // What the program said of its state ends with the program (`program_status`).
+        inner.voice.forget();
         inner.stop_watch.done();
         inner.trail.clear();
         inner.tracker = Tracker::default();
@@ -5919,6 +5937,10 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
                 inner.broadcast_native(pane.id, vec![crate::tsp::Native::Snapshot { structured: false, surfaces: Vec::new() }]);
             }
             let forgotten = at_the_prompt && inner.status.is_some();
+            // What a program said of its own state goes with the program: the shell in front again is the end of it, as it is of a hook's word.
+            if at_the_prompt {
+                inner.voice.forget();
+            }
             let ports_changed = found.as_ref().is_some_and(|ports| *ports != inner.ports);
             // A shell that says where it is (`read_pane` told the plugins) is not asked again: only one that is silent is looked at here.
             let cwd_changed_to =
@@ -6458,6 +6480,15 @@ mod pane_folder;
 #[cfg(test)]
 #[path = "server_folder_tests.rs"]
 mod pane_folder_tests;
+
+/// What a pane's program says of its own state (`OSC 7501`, `program_status.rs`) comes to the rail by the hooks' door, in the order that the words are
+/// applied (build146, t5).
+#[path = "server_program_status.rs"]
+mod program_voice;
+
+#[cfg(test)]
+#[path = "server_program_status_tests.rs"]
+mod program_voice_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]
@@ -8302,6 +8333,7 @@ sleep 6
                 name: None,
                 reports: osc::Scanner::with_limit(osc::REPORT_LIMIT),
                 taps: osc::Taps::default(),
+                voice: Default::default(),
                 tsp: None,
                 ask: None,
                 chat_over: false,

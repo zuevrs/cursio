@@ -339,6 +339,8 @@ mod pace;
 pub use pace::Asked;
 mod records;
 pub use records::{Event, Look, Records};
+mod voice;
+pub use voice::{Gist, Rail, Source, Told, Voice};
 
 #[cfg(test)]
 mod tests;
@@ -348,3 +350,5 @@ mod hostile_tests;
 mod records_tests;
 #[cfg(test)]
 mod pace_tests;
+#[cfg(test)]
+mod voice_tests;
