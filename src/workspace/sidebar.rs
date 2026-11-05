@@ -80,12 +80,36 @@ pub(super) fn second_line_ink(status: Option<mark::Status>, theme: Theme) -> gpu
 /// A card is the colour of a quiet tile taken a step towards the text (`stack_ink`) with a hairline of shade round it, so that it stands out of the row's own
 /// ground, picked or not, and the bands are told from each other and from the tile.
 fn side_mark(row: &Row, status: Option<mark::Status>, number: Option<gpui_kit::AnyElement>, lift: f32, theme: Theme) -> gpui_kit::AnyElement {
+    // A pile is a row of two programs or more (`is_stacked`, the tab's sign); how many cards stand behind it is told from its programs (`cards_behind`).
+    let cards = if model::is_stacked(row) { model::cards_behind(row.programs) } else { 0 };
+    if mark::stacked() {
+        // The raised tile (`build147`, t3): the pile is the one stack of the strip in the list's shape (20 x 20, peek 4). The list knows how many programs run in the
+        // tab and not which, so a card behind is a neutral card with no picture. The mark's column stays the 20 points of one card, and the cards behind spill over
+        // the gap that follows it (two of them take 8 of its 10), so that the titles of the rows stand on one line whatever the tabs hold.
+        let mut number = number;
+        let pile = mark::stack::stack(mark::stack::LIST, 1 + cards, |slot| {
+            if slot.depth == 0 {
+                // While Cmd is held the number of the key that goes to the tab hangs out of the card's corner (`tab_numbers`).
+                tab_pulse::tile_at(slot.place, row.tint, row.face.clone(), status, theme, ("side-mark", row.tab), row.place, row.colour)
+                    .when_some(number.take(), |tile, number| tile.child(number))
+                    .into_any_element()
+            } else {
+                mark::stack::blank(slot.place, theme).into_any_element()
+            }
+        });
+        // While the icon hops (`tab_bounce`) the whole mark is up by `lift` points.
+        return div()
+            .relative()
+            .flex_none()
+            .size(px(tabs::DISC))
+            .when(lift > 0.0, |mark| mark.top(px(-lift)))
+            .child(pile.absolute().top_0().left_0())
+            .into_any_element();
+    }
     // While Cmd is held the number of the key that goes to the tab hangs out of the tile's corner (`tab_numbers`).
     let tile = tab_pulse::tile(tabs::DISC, row.tint, row.face.clone(), status, theme, ("side-mark", row.tab), row.place, row.colour)
         .when_some(number, |tile, number| tile.child(number));
     // While the icon hops (`tab_bounce`) the whole mark is up by `lift` points.
-    // A pile is a row of two programs or more (`is_stacked`, the tab's sign); how many cards stand behind it is told from its programs (`cards_behind`).
-    let cards = if model::is_stacked(row) { model::cards_behind(row.programs) } else { 0 };
     if cards == 0 {
         return tile.when(lift > 0.0, |tile| tile.top(px(-lift))).into_any_element();
     }
@@ -1961,7 +1985,9 @@ impl Workspace {
     pub(super) fn side_face_small(&self, row: &Row) -> gpui_kit::Div {
         let theme = self.theme;
         let id = ("tab-mark-gone", row.tab);
-        div().flex_none().child(mark::tile_in(tabs::DISC, row.tint, row.face.clone(), None, theme, row.colour, move || widgets::dot_grid(12.0, theme.working(), id)))
+        // In the tile look the card in front is the strip's (24 x 20), so the title of the picture stands where the tab's own title stood.
+        let place = if mark::stacked() { mark::stack::front(mark::stack::STRIP) } else { widgets::Place::square(tabs::DISC, widgets::tile_corner(tabs::DISC)) };
+        div().flex_none().child(mark::tile_at(place, row.tint, row.face.clone(), None, theme, row.colour, move || widgets::dot_grid(12.0, theme.working(), id)))
     }
 
     // ---- the menu of a tab -------------------------------------------------

@@ -409,6 +409,10 @@ mod tab_numbers_tests;
 mod tab_bounce;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_bounce_tests;
+// The stack of cards that a tab of several panes is in the strip, and what a press on each card does (`build147`, t2).
+mod tab_stack;
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_stack_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod idle_tabs_tests;
 // The number of a pane on the clipboard, as `cursio ps` prints it: the palette's command and the pane menu's line (`build105`, t5).

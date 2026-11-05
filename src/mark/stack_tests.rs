@@ -1,0 +1,144 @@
+//! The geometry of a stack of cards (`build147`, t2 and t3): how many cards a tab of N panes draws, where each stands in the stack's box, the strip of each card
+//! that is pressed, and that the one shape of the list holds a pile in the room of the mark without moving the title.
+
+use super::stack::{LIST, MOST, SHRINK, STRIP, Shape, behind, blank, front, more, more_words, shown, slots, width};
+
+fn right_edge(slot: &super::stack::Slot) -> f32 {
+    slot.x + slot.place.w
+}
+
+#[test]
+fn a_tab_draws_one_card_for_each_pane_up_to_three_and_counts_the_rest() {
+    let drawn: Vec<(usize, usize, usize)> = (0..9).map(|panes| (shown(panes), behind(panes), more(panes))).collect();
+    assert_eq!(drawn, [(0, 0, 0), (1, 0, 0), (2, 1, 0), (3, 2, 0), (3, 2, 1), (3, 2, 2), (3, 2, 3), (3, 2, 4), (3, 2, 5)]);
+    assert_eq!(MOST, 3, "Rex and MonoCode both draw three");
+    // `+N` is the panes more than THREE (the strip used to say the panes more than one, for the one tile it drew).
+    let words: Vec<Option<String>> = [0, 1, 2, 3, 4, 6, 12].into_iter().map(more_words).collect();
+    assert_eq!(words, [None, None, None, None, Some("+1".to_string()), Some("+3".to_string()), Some("+9".to_string())]);
+}
+
+#[test]
+fn the_box_of_a_stack_is_the_front_card_and_the_peek_of_each_card_behind() {
+    for shape in [STRIP, LIST] {
+        assert_eq!(width(shape, 0), 0.0, "no panes, no box");
+        for panes in 1..=8 {
+            let expected = shape.w + shape.peek * (shown(panes) - 1) as f32;
+            assert_eq!(width(shape, panes), expected, "{shape:?} with {panes} panes");
+        }
+    }
+    assert_eq!((width(STRIP, 1), width(STRIP, 2), width(STRIP, 3), width(STRIP, 6)), (24.0, 29.0, 34.0, 34.0), "the strip: three cards are 34 wide, as Rex's are");
+}
+
+#[test]
+fn the_cards_are_painted_from_the_farthest_to_the_front_and_each_peeks_out_to_the_right() {
+    for shape in [STRIP, LIST] {
+        for panes in 1..=6 {
+            let all = slots(shape, panes);
+            assert_eq!(all.len(), shown(panes));
+            let depths: Vec<usize> = all.iter().map(|slot| slot.depth).collect();
+            let expected: Vec<usize> = (0..shown(panes)).rev().collect();
+            assert_eq!(depths, expected, "the farthest first, the front last, so that the front lies over the rest");
+            let box_w = width(shape, panes);
+            for slot in &all {
+                let k = slot.depth as f32;
+                assert_eq!((slot.place.w, slot.place.h), (shape.w - SHRINK * k, shape.h - SHRINK * k), "{shape:?} depth {}: smaller by {SHRINK} on each axis", slot.depth);
+                assert_eq!(right_edge(slot), shape.w + shape.peek * k, "{shape:?} depth {}: its right edge is `peek` past the card in front", slot.depth);
+                assert!(slot.x >= 0.0 && right_edge(slot) <= box_w + 1e-4, "{shape:?} depth {}: inside the box of {box_w}", slot.depth);
+                assert!(slot.y >= 0.0 && slot.y + slot.place.h <= shape.h + 1e-4, "{shape:?} depth {}: inside the box's height", slot.depth);
+                let (mid, front_mid) = (slot.y + slot.place.h / 2.0, shape.h / 2.0);
+                assert!((mid - front_mid).abs() < 1e-4, "{shape:?} depth {}: the card shrinks about its middle: {mid} against {front_mid}", slot.depth);
+                assert_eq!(slot.place.depth, slot.depth);
+                assert_eq!(slot.place.lifted, slot.depth == 0, "only the card in front casts the lift");
+                assert!(slot.place.radius > 0.0 && slot.place.radius <= slot.place.h / 2.0, "a corner a card can have: {}", slot.place.radius);
+            }
+            let in_front = all.last().expect("a card");
+            assert_eq!((in_front.x, in_front.y, in_front.place.w, in_front.place.h), (0.0, 0.0, shape.w, shape.h), "the card in front fills the box's left end whole");
+        }
+    }
+}
+
+#[test]
+fn a_card_behind_is_pressed_by_the_strip_of_it_that_is_seen_and_the_strips_do_not_lie_over_one_another() {
+    let all = slots(STRIP, 3);
+    let seen: Vec<(usize, (f32, f32, f32, f32))> = all.iter().filter_map(|slot| slot.sliver(STRIP).map(|sliver| (slot.depth, sliver))).collect();
+    assert_eq!(seen.len(), 2, "the card in front is whole, so it has no strip and the two behind have one each");
+    let (x1, y1, w1, h1) = seen.iter().find(|(depth, _)| *depth == 1).expect("the first card behind").1;
+    let (x2, y2, w2, h2) = seen.iter().find(|(depth, _)| *depth == 2).expect("the second card behind").1;
+    assert_eq!((x1, w1), (24.0, 5.0), "the first strip is what peeks out of the front card");
+    assert_eq!((x2, w2), (29.0, 5.0), "the second is what peeks out of the first");
+    assert!(x1 + w1 <= x2, "the strips lie side by side");
+    // A strip is the height of its card and lies inside the card's own box.
+    for (depth, (x, y, w, h)) in [(1usize, (x1, y1, w1, h1)), (2, (x2, y2, w2, h2))] {
+        let slot = all.iter().find(|slot| slot.depth == depth).expect("a card");
+        assert!(x >= slot.x && x + w <= right_edge(slot) + 1e-4 && y >= slot.y && y + h <= slot.y + slot.place.h + 1e-4, "depth {depth}: the strip is a part of its card");
+        assert!(x >= STRIP.w, "depth {depth}: and no part of it is under the card in front");
+    }
+    assert_eq!(slots(STRIP, 1)[0].sliver(STRIP), None, "a lone card has nothing behind it");
+}
+
+#[test]
+fn the_list_holds_a_pile_in_the_room_of_its_mark_and_the_front_card_is_the_square_it_was() {
+    // The row's mark has a column of 20 (`tabs::DISC`) and the title stands 10 after it; the pile of three cards must not reach the title.
+    let room = crate::tabs::DISC + 10.0;
+    assert_eq!((LIST.w, LIST.h), (crate::tabs::DISC, crate::tabs::DISC), "the card in front of the list is the square that was there, so the row's text stays where it was");
+    for panes in 1..=6 {
+        assert!(width(LIST, panes) <= room - 2.0, "{panes} panes: {} is within the mark's column and 8 points of the gap, two points short of the title", width(LIST, panes));
+    }
+    assert!(width(STRIP, MOST) > room, "the strip's stack is wider than the list's room, which is why the list has a shape of its own");
+}
+
+#[test]
+fn the_front_place_is_the_place_of_the_card_in_front_of_any_stack() {
+    for shape in [STRIP, LIST] {
+        assert_eq!(front(shape), slots(shape, 1)[0].place);
+        assert_eq!(front(shape), slots(shape, 5).last().expect("a card").place, "the front card does not depend on how many are behind it");
+    }
+    let odd = Shape { w: 30.0, h: 12.0, peek: 3.0 };
+    assert!(front(odd).radius <= 6.0 + 1e-4);
+}
+
+#[test]
+fn a_card_behind_that_knows_nothing_of_its_pane_is_a_neutral_card_that_deepens_with_its_place() {
+    use crate::theme::{Appearance, Theme, schemes};
+    for theme in [Theme::from_scheme(schemes::default_for(Appearance::Dark)), Theme::from_scheme(schemes::default_for(Appearance::Light))] {
+        let place = |depth| slots(LIST, 3).into_iter().find(|slot| slot.depth == depth).expect("a card").place;
+        let (one, two) = (crate::widgets::tile_look::neutral(theme, theme.text_dim, 1).card.expect("a card"), crate::widgets::tile_look::neutral(theme, theme.text_dim, 2).card.expect("a card"));
+        assert!(two.top.l < one.top.l, "the farther card is the deeper");
+        // It draws (nothing here asks a window for a frame; the box is the card's).
+        let _ = blank(place(1), theme);
+        let _ = blank(place(2), theme);
+    }
+}
+
+/// What a place draws for a tab: a stack of cards (one for each pane, or for each program the list counts) or the one card in front.
+#[derive(Debug, PartialEq)]
+enum Kind {
+    Stack,
+    Front,
+}
+
+#[test]
+fn every_place_that_draws_a_tabs_marks_is_named_with_its_kind_and_the_stack_is_one_component() {
+    // (the place, the source that draws it, the line of it that asks `mark::stack`, its kind)
+    let places: [(&str, &str, &str, Kind); 5] = [
+        ("the strip", include_str!("../workspace/tab_stack.rs"), "stack::stack(shape, panes,", Kind::Stack),
+        ("the compact chip of a pinned tab", include_str!("../workspace/tab_stack.rs"), "stack::width(stack::STRIP,", Kind::Stack),
+        ("the list at the side", include_str!("../workspace/sidebar.rs"), "mark::stack::stack(mark::stack::LIST,", Kind::Stack),
+        ("the corner of an overview card", include_str!("../workspace/overview.rs"), "mark::stack::stack(mark::stack::STRIP,", Kind::Stack),
+        ("the picture of a tab that is going", include_str!("../workspace/sidebar.rs"), "mark::stack::front(mark::stack::STRIP)", Kind::Front),
+    ];
+    for (place, source, asks, kind) in places {
+        assert!(source.contains(asks), "{place} ({kind:?}) draws with `{asks}`");
+    }
+    // The geometry of each: a stack of three panes has three cards, in the strip's shape or the list's; the front card alone is the strip's own.
+    assert_eq!(slots(STRIP, 3).len(), 3);
+    assert_eq!(slots(LIST, 3).len(), 3);
+    assert_eq!(slots(STRIP, 1).len(), 1, "a tab of one pane is the front card alone");
+    let card = front(STRIP);
+    assert_eq!((card.w, card.h), (STRIP.w, STRIP.h));
+    // No place keeps a pile of its own for the tile look: the sidebar's old bands stay for the three older looks only, behind the look's own test.
+    let sidebar = include_str!("../workspace/sidebar.rs");
+    let first_band = sidebar.find("STACK_RISE[").expect("the old bands are kept for the older looks");
+    let tile_branch = sidebar.find("if mark::stacked() {").expect("the tile look's branch");
+    assert!(tile_branch < first_band, "the tile look is decided before the old bands are reached");
+}
