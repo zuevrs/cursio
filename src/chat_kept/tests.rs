@@ -224,3 +224,37 @@ fn a_session_that_is_closed_for_good_is_forgotten_by_its_id() {
     forget(&session);
     forget("../not-a-name");
 }
+
+#[test]
+fn a_card_that_an_older_build_filed_twice_comes_back_once_and_another_hops_card_stays() {
+    use crate::handoff::{first_prompt, Where};
+    let scratch = Scratch::new("kept-twice");
+    let folder = scratch.create();
+    let one = first_prompt("Claude Code", "/work/app", Where::File(Path::new("/tmp/handoff-one.md")));
+    let two = first_prompt("Codex", "/work/app", Where::File(Path::new("/tmp/handoff-two.md")));
+    let by = |agent: &str, item: Item| (item, agent.to_string());
+    let filed = Kept {
+        pointer: None,
+        title: None,
+        rows: vec![
+            by("Claude Code", user("what is two plus two")),
+            by("Claude Code", said("Four.")),
+            by("Codex", note(&format!("{CONTINUED}Codex \u{b7} Everything"))),
+            by("Codex", user(&one)),
+            by("Codex", note("Codex does not take tools at an address")),
+            by("Codex", user(&one)),
+            by("Codex", user("and times three")),
+            by("Codex", said("Twelve.")),
+            by("OpenCode", note(&format!("{CONTINUED}OpenCode \u{b7} Everything"))),
+            by("OpenCode", user(&two)),
+        ],
+    };
+    save_in(folder, "abc-twice", &filed, MOST_FILES).unwrap();
+    let back = load_in(folder, "abc-twice").expect("the file is read");
+    let pointers: Vec<&str> = back.rows.iter().filter_map(|(item, _)| match item { Item::User { text, .. } if crate::handoff::carried_from(text).is_some() => Some(text.as_str()), _ => None }).collect();
+    assert_eq!(pointers, [one.as_str(), two.as_str()], "one card for each hop");
+    assert_eq!(back.rows.len(), filed.rows.len() - 1, "and only the second of the two equal cards went");
+    // The person's own words that are the same twice are not cards: nothing of them is touched.
+    let words = Kept { pointer: None, title: None, rows: vec![by("Claude Code", user("again")), by("Claude Code", said("Done.")), by("Claude Code", user("again"))] };
+    assert_eq!(words.clone().without_repeated_cards(), words);
+}

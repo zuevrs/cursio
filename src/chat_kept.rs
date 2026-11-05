@@ -51,6 +51,20 @@ impl Kept {
         self.rows.is_empty()
     }
 
+    /// The rows with each card told once. A Thread that a build of 2026-11-04 or 2026-11-05 filed has the card of a hop twice when the agent said a note
+    /// once it was up (`ChatLog::apply` looked for the card only in the last row, fix202): the pointer row that is the same words as the nearest message
+    /// of the person's side before it is that card put in again, and is left out. A pointer that differs is another hop, and nothing else is touched.
+    pub fn without_repeated_cards(mut self) -> Kept {
+        let mut nearest: Option<String> = None;
+        self.rows.retain(|(item, _)| {
+            let Item::User { text, queued: false, .. } = item else { return true };
+            let repeated = nearest.as_deref() == Some(text.as_str()) && crate::handoff::carried_from(text).is_some();
+            nearest = Some(text.clone());
+            !repeated
+        });
+        self
+    }
+
     /// What the caps leave: the newest rows that are within `MOST_ROWS` and `MOST_BYTES`, with `CUT_NOTE` before them when some were cut.
     pub fn capped(&self) -> Kept {
         self.capped_to(MOST_ROWS, MOST_BYTES)
@@ -235,7 +249,7 @@ fn load_in(folder: &Path, session: &str) -> Option<Kept> {
     if file.version != VERSION || file.session != session {
         return None;
     }
-    let kept = Kept { title: file.title, pointer: file.pointer, rows: file.rows.into_iter().map(|row| (row.item.into_item(), row.by)).collect() };
+    let kept = Kept { title: file.title, pointer: file.pointer, rows: file.rows.into_iter().map(|row| (row.item.into_item(), row.by)).collect() }.without_repeated_cards();
     (!kept.is_empty()).then(|| kept.capped())
 }
 
