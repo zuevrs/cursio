@@ -69,6 +69,10 @@ pub enum TerminalEvent {
     /// The program began to wait for a password (its echo is off while the line is read), or does not any more
     /// (`Terminal::waits_for_password`): Secure Keyboard Entry is asked again.
     Password,
+    /// The shell said that a command it ran is over (`OSC 133;D`), long or short: `CommandDone` is only the long ones, and the
+    /// foreground program is seen to change only when it lived longer than the server's look at it. A window that follows a line it typed
+    /// into a tab (`workspace/agent_update.rs`) ends its wait with this, since a line that fails at once is over before anything else says so.
+    CommandEnded,
 }
 
 /// How long a command has to run to be news when it is over, until the window says otherwise (it gives the number of the
@@ -1677,6 +1681,7 @@ impl Terminal {
             return;
         };
         self.commands_heard = true;
+        cx.emit(TerminalEvent::CommandEnded);
         let took = Duration::from_millis(done.ended.saturating_sub(began));
         if !is_news(took, self.told_after, self.notify_commands) {
             return;

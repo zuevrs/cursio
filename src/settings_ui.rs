@@ -137,6 +137,10 @@ pub enum SettingsEvent {
     /// The About page's `Check now` was pressed: the window looks for a newer Cursio at once and answers in ONE sentence
     /// (`SettingsView::update_checked`; `build135_updates_download`, t1).
     CheckForUpdates,
+    /// `Update` on the row of an agent of the Agents page was pressed: the window does what the notice's `Update` does for the agent whose card has
+    /// this key (it types the card's update line into a new tab and follows the tab, `workspace/agent_update.rs`), and the settings are put away to
+    /// let the tab be seen (`build139_agent_update_follows`).
+    UpdateAgent(&'static str),
 }
 
 impl EventEmitter<SettingsEvent> for SettingsView {}

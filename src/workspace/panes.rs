@@ -675,6 +675,8 @@ impl Workspace {
         });
         let subscriptions = vec![
             cx.subscribe_in(&terminal, window, move |this, _, event: &TerminalEvent, window, cx| {
+                // A row of the update notice that follows this pane's tab hears what the pane says (`agent_update.rs`).
+                this.agent_update_heard(id, event, cx);
                 match event {
                     TerminalEvent::Title => {
                         // What runs in it, or the folder it is in, is
@@ -730,6 +732,8 @@ impl Workspace {
                     TerminalEvent::Progress => cx.notify(),
                     // The shell watches this window: it asks for Secure Keyboard Entry again when the pane in front is the one.
                     TerminalEvent::Password => cx.notify(),
+                    // A command that ended is heard above by the row that follows this tab; nothing else of the window needs it.
+                    TerminalEvent::CommandEnded => {}
                 }
             }),
             cx.subscribe_in(&view, window, move |this, _, event: &TerminalViewEvent, window, cx| {
@@ -855,6 +859,8 @@ impl Workspace {
     /// Ends a pane's program and forgets the pane.
     pub(super) fn drop_pane(&mut self, id: PaneId, cx: &gpui_kit::App) {
         forget_pane_hud(id);
+        // A row of the update notice that follows this pane's tab says that the tab was closed (`agent_update.rs`).
+        self.agent_update_pane_gone(id);
         if let Some(pane) = self.panes.remove(&id) {
             if let Some(chat) = &pane.chat {
                 chat.read(cx).draft_save_now(cx);

@@ -32,6 +32,7 @@
 pub mod agents;
 pub mod download;
 pub mod feed;
+pub mod follow;
 pub mod now;
 
 use crate::{atomic_file, update_version};
@@ -382,3 +383,7 @@ mod now_tests;
 mod download_tests;
 #[cfg(test)]
 mod feed_tests;
+#[cfg(test)]
+mod follow_tests;
+#[cfg(test)]
+mod read_again_tests;
