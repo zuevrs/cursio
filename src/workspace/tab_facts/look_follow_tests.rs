@@ -32,6 +32,7 @@ fn a_card_that_stays_while_the_window_changes_its_look_is_drawn_in_the_look_the_
                 more: 0,
                 procs: Vec::new(),
                 answer: None,
+                entries: Vec::new(),
             })
         })
         .unwrap();

@@ -1,0 +1,201 @@
+//! The card of panes of the raised-tile look (`build147`, t4; Rex Beta's popover): a row for each pane of the tab in the order of the stack, the pane that has the
+//! keyboard first, a shell too; at the right a word of how the pane stands or else what it holds in memory, never both. In the other looks the card is as it was.
+
+use super::*;
+use crate::config::AgentIcons;
+use crate::theme::Appearance;
+use crate::workspace::door_tests::{quiet_workspace, tab_of};
+use crate::workspace::popover_kit::window;
+use gpui_kit::TestAppContext;
+use gpui_kit::test::TestWindowExt as _;
+
+// Numbers that no other test gives a pane.
+const FIRST: PaneId = 9970;
+
+/// The last drawn box `(x, y, width, height)` of a name, exact.
+fn exact(name: &str) -> (f32, f32, f32, f32) {
+    let (x, y, w, h, ..) = crate::probe::drawn_of(name).unwrap_or_else(|| panic!("{name} is drawn: {}", crate::probe::all()));
+    (x, y, w, h)
+}
+
+fn near(a: f32, b: f32) -> bool {
+    (a - b).abs() < 0.05
+}
+
+/// A row of the card as the window would make it for a pane that says `word` (the colour of its dot is the one of work) and holds `memory`.
+fn entry(pane: u32, name: &str, folder: &str, word: Option<&str>, memory: Option<&str>) -> PaneEntry {
+    PaneEntry {
+        row: facts::ProgramRow {
+            pane,
+            mark: (widgets::Tint::from(0x6b8cae), widgets::Face::Initials("cl".to_string())),
+            name: name.to_string(),
+            folder: Some(folder.to_string()),
+            word: word.map(str::to_string),
+            tone: facts::Tone::Calm,
+            kid: false,
+            said: None,
+        },
+        status: word.map(|_| mark::Status::Working),
+        memory: memory.map(str::to_string),
+        link: false,
+    }
+}
+
+/// The card of the tab `tab` with these rows, drawn twice in a window of the test platform.
+fn drawn_rows(cx: &mut TestAppContext, appearance: Appearance, tab: usize, entries: Vec<PaneEntry>) -> crate::probe::WindowGuard {
+    let theme = Theme::new(appearance);
+    let (guard, handle, _card) = window(cx, move |_, _| FactsCard {
+        label: "three".into(),
+        hint: None,
+        rows: Vec::new(),
+        panes: Vec::new(),
+        local: true,
+        tab,
+        theme,
+        workspace: gpui_kit::WeakEntity::new_invalid(),
+        asks: false,
+        gone: false,
+        _tick: None,
+        programs: Vec::new(),
+        more: 0,
+        procs: Vec::new(),
+        answer: None,
+        entries,
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+    })
+    .unwrap();
+    guard
+}
+
+#[gpui_kit::test]
+fn the_card_of_a_stack_lists_every_pane_the_one_with_the_keyboard_first_and_a_shell_has_its_row(cx: &mut TestAppContext) {
+    widgets::set_agent_icons(AgentIcons::Tile);
+    let (_guard, _handle, view) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[FIRST, FIRST + 1, FIRST + 2], "three", window, cx);
+        for (pane, program) in [(FIRST + 1, "opencode"), (FIRST + 2, "omp")] {
+            ws.panes[&pane].terminal.update(cx, |terminal, _| terminal.process = Some(program.to_string()));
+        }
+        // The keyboard is in the second pane: its card is in front of the stack, so its row is the first.
+        ws.tabs[0].focused = FIRST + 1;
+        ws
+    });
+    let state = cx.update(|cx| {
+        let ws = view.read(cx);
+        ws.card_state(ws.tabs[0].id, cx)
+    });
+    let state = state.expect("a tab with panes in it has a card");
+    let panes: Vec<PaneId> = state.entries.iter().map(|entry| entry.row.pane).collect();
+    assert_eq!(panes, vec![FIRST + 1, FIRST, FIRST + 2], "a row for each pane: the one with the keyboard, then the others as they lie, the shell too");
+    assert!(state.entries[0].row.name.to_lowercase().contains("opencode"), "the row of the pane in front is called what runs in it: {}", state.entries[0].row.name);
+    // A shell with nothing known of it is called after the program in front of the pane, which is the shell's own name (`called`): Rex's rows say `zsh` too.
+    let shell = state.entries[1].row.name.as_str();
+    assert!(["zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "Terminal"].contains(&shell), "a shell with nothing known of it is called after itself: {shell}");
+    assert!(state.entries.iter().all(|entry| entry.link), "every pane of a tab is a door");
+    assert!(state.entries.iter().all(|entry| entry.row.word.is_none() || entry.memory.is_none()), "a row has a word or a memory, never both");
+}
+
+#[gpui_kit::test]
+fn a_tab_of_one_pane_has_no_rows_and_the_other_looks_keep_the_card_they_had(cx: &mut TestAppContext) {
+    for (look, panes, rows) in [(AgentIcons::Tile, 1, 0), (AgentIcons::Plain, 3, 0), (AgentIcons::Brand, 3, 0), (AgentIcons::Colour, 3, 0), (AgentIcons::Tile, 2, 2)] {
+        widgets::set_agent_icons(look);
+        let (_guard, _handle, view) = window(cx, move |window, cx| {
+            let mut ws = quiet_workspace(window, cx);
+            let ids: Vec<PaneId> = (0..panes).map(|at| FIRST + 10 + at).collect();
+            tab_of(&mut ws, &ids, "tab", window, cx);
+            ws
+        });
+        let state = cx.update(|cx| {
+            let ws = view.read(cx);
+            ws.card_state(ws.tabs[0].id, cx)
+        });
+        let found = state.map_or(0, |state| state.entries.len());
+        assert_eq!(found, rows, "{look:?} with {panes} panes has {rows} rows of panes");
+    }
+}
+
+#[gpui_kit::test]
+fn a_row_has_its_state_word_at_the_right_never_cut_and_a_row_with_no_state_has_its_memory_there(cx: &mut TestAppContext) {
+    for appearance in [Appearance::Dark, Appearance::Light] {
+        let long = "~/projects/some/very/deeply/nested/place/of/a/worktree-with-a-long-name";
+        let _guard = drawn_rows(
+            cx,
+            appearance,
+            4,
+            vec![
+                entry(1, "zsh", "/private/tmp", None, Some("18 MB")),
+                entry(2, "OpenCode with a name that is far too long for the card to hold in one line of its width", long, Some("Needs you"), None),
+                entry(3, "omp", "~/alpha", Some("Working"), Some("340 MB")),
+            ],
+        );
+        let (card, rows) = (exact("tab-card-4"), exact("tab-card-rows-4"));
+        assert!(near(rows.0, card.0 + anatomy::PAD) && rows.2 <= card.2 - 2.0 * anatomy::PAD + 0.05 && rows.2 > 200.0, "{appearance:?}: the rows are inside the padding: {rows:?} in {card:?}");
+        let inner_right = card.0 + card.2 - anatomy::PAD;
+        for at in 0..3 {
+            let row = exact(&format!("tab-card-row-4-{at}"));
+            assert!(row.3 >= anatomy::ROW - 0.05, "{appearance:?}: row {at} is at least a row high: {row:?}");
+            assert!(near(row.0, rows.0) && row.2 <= rows.2 + 0.05, "{appearance:?}: row {at} is inside the list: {row:?}");
+        }
+        // A shell has no word, so its right column is what it holds in memory.
+        let memory = exact("tab-card-row-memory-4-0");
+        assert!(crate::probe::drawn_of("tab-card-row-word-4-0").is_none(), "{appearance:?}: a shell that stands at nothing has no word");
+        assert!(near(memory.0 + memory.2, inner_right), "{appearance:?}: the memory is at the right edge: {memory:?} in {card:?}");
+        // The word is at the right, whole, however long the name and the folder are.
+        let word = exact("tab-card-row-word-4-1");
+        let row = exact("tab-card-row-4-1");
+        assert!(word.0 + word.2 <= inner_right + 0.05, "{appearance:?}: the word does not pass the card's edge: {word:?}");
+        assert!(near(word.0 + word.2, row.0 + row.2), "{appearance:?}: the word ends at the right edge of its row: {word:?} {row:?}");
+        assert!(word.0 > row.0 + row.2 / 2.0, "{appearance:?}: the word is in the right half and the long name has not pushed it: {word:?} {row:?}");
+        // A row has a word or a memory, never both.
+        assert!(crate::probe::drawn_of("tab-card-row-memory-4-1").is_none(), "{appearance:?}: a row with a word has no memory");
+        assert!(crate::probe::drawn_of("tab-card-row-memory-4-2").is_none(), "{appearance:?}: a row with a word has no memory, even when it holds some");
+        // The rows of the list of programs and of what runs are not drawn: the rows of panes say what they say.
+        assert!(crate::probe::drawn_of("tab-card-programs-4").is_none() && crate::probe::drawn_of("tab-card-procs-4").is_none());
+    }
+}
+
+#[gpui_kit::test]
+fn the_rows_are_cut_to_eight_and_the_others_are_counted(cx: &mut TestAppContext) {
+    let entries: Vec<PaneEntry> = (0..11).map(|at| entry(at + 1, &format!("pane {at}"), "~/alpha", None, None)).collect();
+    let _guard = drawn_rows(cx, Appearance::Dark, 2, entries);
+    assert!(crate::probe::drawn_of("tab-card-row-2-7").is_some(), "{}", crate::probe::all());
+    assert!(crate::probe::drawn_of("tab-card-row-2-8").is_none(), "no ninth row: the rest is counted in one line");
+}
+
+#[gpui_kit::test]
+fn a_row_whose_agent_has_said_something_carries_it_on_a_line_of_its_own_as_in_the_list_of_programs_and_the_others_stay_two_lines(cx: &mut TestAppContext) {
+    for appearance in [Appearance::Dark, Appearance::Light] {
+        let mut said = entry(1, "claude", "~/alpha", Some("Done"), None);
+        said.row.said = Some("Refactored the parser so that it keeps going after an error and says where it stopped, in the words of the person".to_string());
+        let _guard = drawn_rows(cx, appearance, 6, vec![said, entry(2, "zsh", "~/alpha", None, None)]);
+        let (row, line, plain) = (exact("tab-card-row-6-0"), exact("tab-card-said-6-0"), exact("tab-card-row-6-1"));
+        // Three lines (15 + 13 + 13 and the padding that the two-line row has too): the same 41 points as a row of the list of programs.
+        assert!(near(row.3, 41.0), "{appearance:?}: a row with a sentence is three lines high: {row:?}");
+        assert!(near(plain.3, anatomy::ROW), "{appearance:?}: a row with none is the row it was: {plain:?}");
+        assert!(near(line.3, 13.0), "{appearance:?}: the sentence is a line of 13 points: {line:?}");
+        assert!(line.1 >= row.1 && line.1 + line.3 <= row.1 + row.3 + 0.05, "{appearance:?}: the sentence is inside its row: {line:?} in {row:?}");
+        // A sentence is cut inside the column of the words and never pushes the word at the right out of the card.
+        let word = exact("tab-card-row-word-6-0");
+        assert!(line.0 + line.2 <= word.0 + 0.05, "{appearance:?}: the sentence ends before the word: {line:?} {word:?}");
+        assert!(crate::probe::drawn_of("tab-card-said-6-1").is_none(), "{appearance:?}: a row that said nothing has no line for it");
+    }
+}
+
+#[test]
+fn the_last_row_is_left_out_of_the_card_of_panes_when_a_row_says_it_and_stays_when_none_does() {
+    let last = Last { text: "Wrote the summary of the lorem notes".to_string(), who: "claude".to_string(), at: Some(100) };
+    let found = Facts { branch: Some(facts::Branch { name: "fix-login".to_string(), dirty: 3, ..Default::default() }), last: Some(last), ..Facts::default() };
+    let labels = |rows: &[facts::Row]| rows.iter().map(|row| row.label).collect::<Vec<_>>();
+    let mut saying = entry(1, "claude", "~/alpha", Some("Done"), None);
+    saying.row.said = Some("Wrote the summary of the lorem notes".to_string());
+    let quiet = entry(2, "zsh", "~/alpha", None, None);
+    assert_eq!(labels(&pane_card_rows(&found, &[saying.clone(), quiet.clone()], 160)), ["Branch", "Changes"], "the sentence is on its agent's row: the card says it once");
+    assert_eq!(labels(&pane_card_rows(&found, &[quiet.clone(), entry(3, "omp", "~/alpha", None, None)], 160)), ["Last", "Branch", "Changes"], "no row says it: it stays");
+    let mut elsewhere = saying;
+    elsewhere.row.said = Some("Actioning the lorem request".to_string());
+    assert_eq!(labels(&pane_card_rows(&found, &[elsewhere, quiet], 160)), ["Last", "Branch", "Changes"], "a row that says something else does not say it");
+}

@@ -55,6 +55,7 @@ fn drawn(cx: &mut TestAppContext, appearance: Appearance, tab: usize, programs: 
         more: 0,
         procs: Vec::new(),
         answer: None,
+        entries: Vec::new(),
     });
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);

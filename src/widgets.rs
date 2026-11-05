@@ -1701,6 +1701,20 @@ pub fn tile_card(place: Place, paint: Painted, face: Face, ring: Option<gpui_kit
     .children(ring.map(|colour| status_dot(size, colour)))
 }
 
+/// The picture of a face with no card behind it, in one ink: the mark of a pane in the card of panes of the tile look (`build147`, t4), where Rex draws a pane's
+/// glyph plain. A glyph is the ladder's `ICON` (16); `size` is what a face that is letters takes (the size a tile of that width gives them).
+pub fn plain_face(face: Face, size: f32, ink: gpui_kit::Hsla) -> Div {
+    let holder = div().flex_none().flex().items_center().justify_center();
+    match face {
+        Face::Initials(letters) => holder
+            .text_size(px(initials_size(size, letters_count(&letters))))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(ink)
+            .child(SharedString::from(letters)),
+        Face::Glyph(path) | Face::Logo(path) => holder.child(crate::workspace::glyph(path, crate::controls::ICON, ink)),
+    }
+}
+
 /// A picture painted in several colours from its top to its bottom, as an original that is a gradient is (a picture can only be one
 /// colour in itself): it is drawn once for each band of its height, each time in that band's colour and shown through the band only.
 /// A band runs a hair into the next, so that a pixel on the line between two is drawn by one of them and never by neither.

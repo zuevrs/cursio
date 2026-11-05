@@ -656,6 +656,22 @@ pub fn programs_at<M: Clone>(lines: &[PaneLine<M>], home: Option<&Path>) -> Vec<
     order.into_iter().map(|(at, kid)| row_of(&lines[at], kid, home)).collect()
 }
 
+/// The rows of the card of a tab in the raised-tile look (`build147`, t4): ONE row for each pane, in the order of `lines`, a shell at its prompt too. The
+/// list of programs (`programs`) leaves such a pane out because nobody told what it is at, but the tile look draws a card for every pane of the tab, so the
+/// card that is rested on lists them all. `own` are the panes of the tab itself: a pane that stands in another tab is a step in, as it is in the list of
+/// programs. A tab with one pane has no list (its line of how it stands says it).
+pub fn pane_rows<M: Clone>(lines: &[PaneLine<M>], own: &[u32]) -> Vec<ProgramRow<M>> {
+    pane_rows_at(lines, own, crate::procinfo::home().as_deref())
+}
+
+/// `pane_rows` with the home folder given, for a test.
+pub fn pane_rows_at<M: Clone>(lines: &[PaneLine<M>], own: &[u32], home: Option<&Path>) -> Vec<ProgramRow<M>> {
+    if own.len() < 2 {
+        return Vec::new();
+    }
+    lines.iter().map(|line| row_of(line, !own.contains(&line.pane), home)).collect()
+}
+
 /// What a pane is called in the list: the name it was given, else the agent that runs in it, else the program in front.
 pub fn called<M>(line: &PaneLine<M>) -> &str {
     let named = |name: &str| !name.trim().is_empty();
@@ -1274,6 +1290,8 @@ mod hostile_tests;
 mod said_tests;
 #[cfg(test)]
 mod answer_line_tests;
+#[cfg(test)]
+mod pane_rows_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
