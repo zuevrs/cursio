@@ -150,6 +150,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         "CLAUDE_EFFORT",
         "CLAUDE_PID",
         "CLAUDE_AGENT_SDK_VERSION",
+    ],
     draft_frame: Some(&DRAFT_FRAME),
 };
 
