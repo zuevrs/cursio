@@ -635,6 +635,8 @@ mod own_services_window_tests;
 mod paste_picture_note_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_update_quiet_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod agent_update_not_run_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1143,6 +1145,9 @@ pub enum WorkspaceEvent {
     UpdateChecked(String),
     /// What the download of a newer Cursio stands at (`update_download.rs`), told to the About page whenever it changes.
     UpdateStanding(crate::update_check::download::Standing),
+    /// What the updates of agents that the window follows say now (`agent_update.rs`): told to the Agents page of Settings when an update begins and
+    /// whenever one goes to another stage, in the words of the notice's list (b918).
+    AgentUpdates(Vec<crate::update_check::follow::Said>),
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

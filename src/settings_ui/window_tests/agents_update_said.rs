@@ -1,0 +1,57 @@
+//! What the Agents page says of an update that the window follows (b918, b916): while there is a follow, the row says its words in place of the versions,
+//! the words of the notice's list (`Stage::sentence`), and has its `Update` only where the list has one (`Stage::has_button`); the row of an agent that has
+//! no follow says what it always did. What the window tells is set on the page as the About tests set theirs: nothing is run and nothing is read.
+
+use super::agents_update::{newer, the_page};
+use super::*;
+use crate::update_check::follow::{Ending, Said, Stage};
+use crate::vendors::VendorId;
+
+/// The window tells the page what its follows say now (`SettingsView::agent_updates`).
+fn told(cx: &mut TestAppContext, view: &Entity<SettingsView>, follows: Vec<Said>) {
+    cx.update(|cx| view.update(cx, |view, cx| view.agent_updates(follows, cx)));
+}
+
+#[gpui_kit::test]
+fn the_row_says_the_words_of_each_stage_of_an_update_and_has_its_button_only_where_the_list_has_one(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = the_page(cx, "agents-update-said", &["Claude Code"], vec![newer(VendorId::Claude, "2.1.2", "2.1.9")]);
+    let stages = [
+        (Stage::Running, "Updating\u{2026}"),
+        (Stage::Reading, "Updating\u{2026}"),
+        (Stage::Over(Ending::Took { now: "2.1.9".into() }), "Now on 2.1.9"),
+        (Stage::Over(Ending::DidNotTake { still: "2.1.2".into() }), "Still on 2.1.2: it did not take"),
+        (Stage::Over(Ending::Unread { why: "no such file".into() }), "The version could not be read: no such file"),
+        (Stage::Over(Ending::NotEnded), "Update did not end: look at the tab"),
+        (Stage::Over(Ending::Closed), "The tab was closed"),
+        (Stage::Over(Ending::NotRun), "The update line was not run"),
+    ];
+    for (stage, words) in stages {
+        assert_eq!(stage.sentence().as_deref(), Some(words), "the words are the list's");
+        told(cx, &view, Said::of("claude", &stage).into_iter().collect());
+        let boxes = drawn(cx, handle);
+        let seen = said(cx, &view);
+        let button = if stage.has_button() { "Update" } else { "no button" };
+        assert!(seen.contains(&format!("  said claude-code: {words} [{button}]\n")), "{stage:?}: {seen}");
+        assert!(!seen.contains("  newer claude-code:"), "{stage:?}: the words are in place of the versions: {seen}");
+        assert!(boxes.has("catalogue-newer-claude-code"), "{stage:?}: the words stand where the versions stood: {:?}", boxes.0.keys().collect::<Vec<_>>());
+        assert_eq!(boxes.has("catalogue-update-claude-code"), stage.has_button(), "{stage:?}: the button");
+    }
+    // No follow any more (the list let it go): the row says what it always did, with its button.
+    told(cx, &view, Vec::new());
+    let boxes = drawn(cx, handle);
+    assert!(said(cx, &view).contains("  newer claude-code: 2.1.9 is out, you have 2.1.2 [Update]\n"), "{}", said(cx, &view));
+    assert!(boxes.has("catalogue-newer-claude-code") && boxes.has("catalogue-update-claude-code"));
+}
+
+#[gpui_kit::test]
+fn the_words_stand_when_the_check_names_nothing_newer_any_more_and_the_row_of_another_agent_is_not_touched(cx: &mut TestAppContext) {
+    // A line that took: the record says the agent is on the newest now, so the page, read again, lists nothing newer of it; its row still says what
+    // the update did.
+    let (_guard, handle, view) = the_page(cx, "agents-update-said-took", &["Claude Code", "Codex"], Vec::new());
+    told(cx, &view, Said::of("claude", &Stage::Over(Ending::Took { now: "2.1.9".into() })).into_iter().collect());
+    let boxes = drawn(cx, handle);
+    let seen = said(cx, &view);
+    assert!(seen.contains("  said claude-code: Now on 2.1.9 [no button]\n"), "{seen}");
+    assert!(boxes.has("catalogue-newer-claude-code") && !boxes.has("catalogue-update-claude-code"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!seen.contains("  said codex:") && !boxes.has("catalogue-newer-codex"), "the other row says nothing: {seen}");
+}

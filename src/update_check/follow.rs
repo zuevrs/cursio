@@ -72,6 +72,9 @@ pub enum Ending {
     NotEnded,
     /// The tab was closed, or its shell ended before the line ran.
     Closed,
+    /// Ten minutes went by with the line only typed: nobody pressed Return in the tab (`BOUND`, b916). It stood in silence and is dropped, and the row
+    /// says so once, instead of going back to its versions as though nothing was tried.
+    NotRun,
 }
 
 /// How far the update has got.
@@ -125,6 +128,7 @@ impl Stage {
             Stage::Over(Ending::Unread { why }) => Some(could_not_read(why)),
             Stage::Over(Ending::NotEnded) => Some(NOT_ENDED.to_string()),
             Stage::Over(Ending::Closed) => Some(CLOSED.to_string()),
+            Stage::Over(Ending::NotRun) => Some(NOT_RUN.to_string()),
         }
     }
 
@@ -132,6 +136,24 @@ impl Stage {
     /// while it says that the agent is on a new version (there is nothing left to press until the person has seen that).
     pub fn has_button(&self) -> bool {
         !self.is_going() && !matches!(self, Stage::Over(Ending::Took { .. }))
+    }
+}
+
+/// What the row of an agent says of its update, as the Agents page of Settings is told it (b918): the words that the row has in place of the versions
+/// and whether it has its `Update`, each from the functions that make the notice's list say them (`Stage::sentence`, `Stage::has_button`), so that the
+/// page and the list never say different things.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Said {
+    /// The key of the agent's card.
+    pub key: &'static str,
+    pub words: String,
+    pub button: bool,
+}
+
+impl Said {
+    /// What the follow of the agent with this key says at this stage; none while the line only waits for Return, where the row says what it always did.
+    pub fn of(key: &'static str, stage: &Stage) -> Option<Said> {
+        Some(Said { key, words: stage.sentence()?, button: stage.has_button() })
     }
 }
 
@@ -173,6 +195,8 @@ pub const UPDATING: &str = "Updating\u{2026}";
 pub const NOT_ENDED: &str = "Update did not end: look at the tab";
 /// The row when the tab is gone.
 pub const CLOSED: &str = "The tab was closed";
+/// The row when the line was typed and nobody ran it in ten minutes (`BOUND`, b916).
+pub const NOT_RUN: &str = "The update line was not run";
 
 /// The row when the agent's version changed.
 pub fn now_on(version: &str) -> String {

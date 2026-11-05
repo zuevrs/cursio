@@ -109,6 +109,7 @@ fn the_sentences_are_plain_words_with_no_exclamation_no_emoji_and_no_full_stop()
         follow::UPDATING.to_string(),
         follow::NOT_ENDED.to_string(),
         follow::CLOSED.to_string(),
+        follow::NOT_RUN.to_string(),
         follow::now_on("2.1.9"),
         follow::still_on("2.1.3"),
         follow::could_not_read("it did not answer"),
