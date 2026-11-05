@@ -22,6 +22,7 @@ use std::time::Duration;
 
 mod run;
 mod store;
+mod terminal_agent;
 
 pub(in crate::workspace) use run::{Looking, LoopView};
 

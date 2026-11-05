@@ -9,6 +9,7 @@
 //! the person types). What must outlive the window (the switches, the tries, the stops) is in `store`, by the address of the pull request.
 
 use super::store;
+use super::terminal_agent::Seated;
 use super::{
     Agent, Asked, Line, Look, MERGED_NOTE, Power, Reason, Record, Sent, Step, Switches, UNREAD, Waiting, Which, comment_hash, decide, line, log_hash, note, words_for_agent,
 };
@@ -52,8 +53,12 @@ pub(in crate::workspace) struct Looking {
     /// The pull request that `record` is of: its address. A folder that moves to another branch is another pull request.
     url: Option<String>,
     record: Record,
-    /// The Thread whose agent is asked: the branch's own, chosen when a switch is turned on, and by the same rule again where it is gone.
+    /// The pane whose agent is asked: the branch's own Thread, or, where it has none, a Terminal pane with an agent in it (build143); chosen when
+    /// a switch is turned on, and by the same rule again where it is gone.
     pane: Option<PaneId>,
+    /// How that pane was seated when the loop last found one. It stays when the pane goes, so that what is said is what became of it: a Thread
+    /// that is gone, or an agent that left its Pane.
+    seated: Option<Seated>,
     /// What the loop decided at the last look.
     step: Option<Step>,
     /// A read or a merge that is out.
@@ -249,22 +254,33 @@ impl Workspace {
         }
     }
 
-    /// The Thread that owns the branch of a folder: the one the loop was given (when it still is), else the focused pane when it is one,
-    /// else the first by number. It is a pane with a Thread, whose folder is this folder and whose branch is the pull request's own.
-    fn loop_pane(&mut self, root: &Path, branch: Option<&str>) -> Option<PaneId> {
-        let fits = |this: &Self, id: PaneId| {
+    /// The pane that owns the branch of a folder, whose agent is asked. It is a pane in this folder, on the pull request's own branch, that
+    /// holds a Thread or, for a Task whose agent was started in its own screen, a Terminal pane with an agent in it (`terminal_agent`: a shell in
+    /// front is never one). The pane the loop was given stays while it fits, and what a Task later gains does not take it away. Else a Thread
+    /// comes first, the focused one and then the lowest by number, and a Terminal agent after it, chosen the same way.
+    fn loop_pane(&mut self, root: &Path, branch: Option<&str>, cx: &gpui_kit::App) -> Option<PaneId> {
+        let here = |this: &Self, id: PaneId| {
             this.panes.get(&id).is_some_and(|pane| {
-                pane.chat.is_some() && pane.project.as_ref().is_some_and(|project| project.kind == projects::Kind::Git && project.worktree() == root && project.branch.as_deref() == branch)
+                pane.project.as_ref().is_some_and(|project| project.kind == projects::Kind::Git && project.worktree() == root && project.branch.as_deref() == branch)
             })
         };
+        let thread = |this: &Self, id: PaneId| here(this, id) && this.panes.get(&id).is_some_and(|pane| pane.chat.is_some());
+        let terminal = |this: &Self, id: PaneId| here(this, id) && this.loop_terminal_agent_in(id, cx);
+        let lowest = |this: &Self, fits: &dyn Fn(&Self, PaneId) -> bool| this.panes.keys().copied().filter(|id| fits(this, *id)).min();
         let given = self.files.card.ship.folders.get(root).and_then(|folder| folder.looking.pane);
         let focused = self.tabs.get(self.active).map(|tab| tab.focused);
         let found = given
-            .filter(|id| fits(self, *id))
-            .or_else(|| focused.filter(|id| fits(self, *id)))
-            .or_else(|| self.panes.keys().copied().filter(|id| fits(self, *id)).min());
+            .filter(|id| thread(self, *id) || terminal(self, *id))
+            .or_else(|| focused.filter(|id| thread(self, *id)))
+            .or_else(|| lowest(self, &thread))
+            .or_else(|| focused.filter(|id| terminal(self, *id)))
+            .or_else(|| lowest(self, &terminal));
+        let seat = found.map(|id| if self.panes.get(&id).is_some_and(|pane| pane.chat.is_some()) { Seated::Thread } else { Seated::Terminal });
         if let Some(looking) = self.loop_mut(root) {
             looking.pane = found;
+            if seat.is_some() {
+                looking.seated = seat;
+            }
         }
         found
     }
@@ -280,7 +296,10 @@ impl Workspace {
     fn loop_agent_of(&self, pane: Option<PaneId>, power: Option<&Power>, cx: &gpui_kit::App) -> (Agent, bool) {
         let Some(pane) = pane.and_then(|id| self.panes.get(&id)) else { return (Agent::Gone, false) };
         let terminal = pane.terminal.read(cx);
-        let Some(log) = terminal.chat() else { return (Agent::Gone, false) };
+        let Some(log) = terminal.chat() else {
+            // An agent in a Terminal pane is found (`loop_pane`) but not yet read: it is looked after as before, and nothing is typed into it.
+            return (if pane.chat.is_none() { Agent::Terminal } else { Agent::Gone }, false);
+        };
         if log.over {
             return (Agent::Gone, false);
         }
@@ -297,16 +316,6 @@ impl Workspace {
         (Agent::Idle, typing)
     }
 
-    /// Whether the branch's agent runs in a Terminal pane: a pane of this folder and branch that has no Thread and has an agent in it (b859). The
-    /// loop reads the pull request and says what it sees; it never types into a Terminal pane (the Thread's field is the one door it has).
-    fn loop_terminal_agent(&self, root: &Path, branch: Option<&str>, cx: &gpui_kit::App) -> bool {
-        self.panes.values().any(|pane| {
-            pane.chat.is_none()
-                && pane.project.as_ref().is_some_and(|project| project.kind == projects::Kind::Git && project.worktree() == root && project.branch.as_deref() == branch)
-                && self.pane_runs_agent(pane, cx)
-        })
-    }
-
     /// The person turned a switch of the loop on or off for the pull request of this folder. Turning one on fixes what the Thread's agent may
     /// do, so that the loop can tell a change; the tries stay whatever is turned.
     pub(in crate::workspace) fn loop_turn(&mut self, root: &Path, which: Which, on: bool, cx: &mut Context<Self>) {
@@ -316,10 +325,10 @@ impl Workspace {
         }
         self.loop_load(root, &pr);
         let branch = self.files.card.ship.folders.get(root).and_then(|folder| folder.branch.clone());
-        let pane = self.loop_pane(root, branch.as_deref());
+        let pane = self.loop_pane(root, branch.as_deref(), cx);
         let power = pane.and_then(|id| self.loop_power_of(id, cx));
-        // With no Thread there is an agent in a Terminal pane or none at all, and the line under the switches says which (b859).
-        let no_thread = pane.is_none().then(|| if self.loop_terminal_agent(root, branch.as_deref(), cx) { Reason::AgentInTerminal } else { Reason::AgentGone });
+        // With no pane to ask there is no agent, and the line under the switches says so.
+        let no_thread = pane.is_none().then_some(Reason::AgentGone);
         let Some(looking) = self.loop_mut(root) else { return };
         looking.record.turn(which, on);
         if on {
@@ -355,12 +364,8 @@ impl Workspace {
             return;
         }
         let power = looking.record.power.clone();
-        let pane = self.loop_pane(root, branch.as_deref());
-        let (mut agent, typing) = self.loop_agent_of(pane, power.as_ref(), cx);
-        // A Task whose agent was started in its own screen has no Thread to say anything to: that is not a Thread that is gone (b859).
-        if pane.is_none() && self.loop_terminal_agent(root, branch.as_deref(), cx) {
-            agent = Agent::Terminal;
-        }
+        let pane = self.loop_pane(root, branch.as_deref(), cx);
+        let (agent, typing) = self.loop_agent_of(pane, power.as_ref(), cx);
         let now = Instant::now();
         let current = if power.is_none() && agent == Agent::Idle { pane.and_then(|id| self.loop_power_of(id, cx)) } else { None };
         let Some(looking) = self.loop_mut(root) else { return };
