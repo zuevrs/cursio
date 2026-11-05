@@ -1,0 +1,59 @@
+//! How many bytes the lists of tools that `cursio mcp` serves may hold (I02, C96). On 2026-11-05 a real Claude Code started with `--tools all` took
+//! the whole list of 56 tools, 51,765 bytes of `tools/list`, into its first turn with no tool search, and `panes` (19 tools, 20,227 bytes) and
+//! `read` (18 tools, 14,423) are the lists that most helpers get. A list is paid for in every turn of every agent that holds it, and an agent that
+//! defers an MCP server's tools behind a tool search finds a tool late when the list is long. So each level has a line that its list may not pass; the
+//! lines stand a little above what the lists were, so that a few words may be added and a whole tool may not, without somebody saying so.
+
+use super::*;
+
+/// What the list of `--tools all` may hold, in the bytes of the JSON of its tools (51,765 when it was measured, 56 tools).
+const ALL: usize = 56_000;
+/// What the list of `--tools panes` may hold (20,227 when it was measured, 19 tools).
+const PANES: usize = 24_000;
+/// What the list of `--tools read` may hold (14,423 when it was measured, 18 tools).
+const READ: usize = 17_000;
+
+/// What a level of `--tools` serves, built the way `tools/list` does it: how many tools, and the bytes of their JSON as the client is sent it.
+fn served(level: &str) -> (usize, usize) {
+    let options = Options::parse(&["--tools".to_string(), level.to_string()]).expect("a level of --tools");
+    let server = Server::new(&options, Box::new(NoRunner));
+    let answer = server.answer(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), &Cancel::default()).expect("tools/list is answered");
+    let tools = answer["result"]["tools"].as_array().expect("a list of tools");
+    (tools.len(), serde_json::to_string(tools).expect("tools are JSON").len())
+}
+
+/// The list of `level` is no bigger than `most`, in words that say what the line protects and where it is moved.
+fn within(level: &str, most: usize) {
+    let (tools, bytes) = served(level);
+    assert!(tools >= 10, "`--tools {level}` served {tools} tools: the test is not looking at a list");
+    assert!(
+        bytes <= most,
+        "`cursio mcp --tools {level}` serves {tools} tools in {bytes} bytes, past the {most} that this test allows. The line protects the agents that hold \
+         the whole list in every turn (Claude Code did, with no tool search first) and the ones that put the tools behind a tool search and so find \
+         them late: a tool or a long text added to the list costs each of them. First make the words of the tools shorter. A line is moved HERE, in \
+         `{}` (`ALL`, `PANES`, `READ`), on purpose and with a line in the commit that says what the new bytes buy; never to make a red go away.",
+        file!()
+    );
+}
+
+#[test]
+fn the_list_of_every_tool_is_not_more_than_56000_bytes() {
+    within("all", ALL);
+}
+
+#[test]
+fn the_list_of_the_pane_tools_is_not_more_than_24000_bytes() {
+    within("panes", PANES);
+}
+
+#[test]
+fn the_list_of_the_tools_that_only_read_is_not_more_than_17000_bytes() {
+    within("read", READ);
+}
+
+#[test]
+fn a_shorter_level_is_never_the_bigger_list() {
+    let (every, panes, read) = (served("all"), served("panes"), served("read"));
+    assert!(every.0 > panes.0 && every.0 > read.0, "`all` has the most tools: {every:?} {panes:?} {read:?}");
+    assert!(every.1 > panes.1 && every.1 > read.1, "`all` is the biggest list: {every:?} {panes:?} {read:?}");
+}
