@@ -463,10 +463,13 @@ impl Engine {
             }
             pictures.push(pic.clone());
         }
+        // A line of text that asks for a secret says so to the window, which hides what is typed and keeps the answer out of every row.
+        let secret = field.secret && matches!(field.kind, Kind::Text { .. });
         let base = chat::Shape {
             head: field.note.clone(),
             step: (form.fields.len() > 1).then_some((at, form.fields.len())),
             pictures,
+            secret,
             ..chat::Shape::default()
         };
         let line_of = |words: Option<String>| chat::Shape {
@@ -501,8 +504,9 @@ impl Engine {
                 (choice, (vec![elicit::YES.to_string(), elicit::NO.to_string()], shape))
             }
             Kind::Text { default } => {
-                let mut choice = Choice::text(question.clone());
-                if let Some(default) = default {
+                let mut choice = if secret { Choice::secret(question.clone()) } else { Choice::text(question.clone()) };
+                // The agent's default for a secret is not put in the line: it would be drawn, and sent, as if the person had typed it.
+                if let Some(default) = default.as_ref().filter(|_| !secret) {
                     choice.apply(&Key::Paste(default.clone()));
                     choice.take_changed();
                 }
@@ -1095,6 +1099,9 @@ impl Engine {
                 self.on_to_the_next_ask(out);
             }
             Step::Filled(words) => {
+                // A secret goes to the agent, in the reply below, and nowhere else: the window's line, the screen and all that is kept of the Thread
+                // say that it was given and never what it was (`chat::KEPT_PRIVATE`).
+                let words = if field.secret && matches!(field.kind, Kind::Text { .. }) { chat::KEPT_PRIVATE.to_string() } else { words };
                 self.window(out, chat::Event::Answered { id: chat_id, label: Some(words.clone()), ok: true });
                 let what = first_line(&ask.title).unwrap_or_default();
                 let shown = format!(

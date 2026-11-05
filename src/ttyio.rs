@@ -577,6 +577,15 @@ impl Line {
         Edit::Changed
     }
 
+    /// What to show of a line whose letters are not to be seen (a password), in `room` columns: a dot for each letter, the column the cursor is
+    /// at among them, and the line slides under the cursor as `view` does. The letters themselves are never read.
+    pub fn dots(&self, room: usize) -> (String, usize) {
+        let room = room.max(4);
+        let start = (self.cursor + 1).saturating_sub(room);
+        let end = self.text.len().min(start + room.saturating_sub(1)).max(self.cursor);
+        ("\u{2022}".repeat(end - start), self.cursor - start)
+    }
+
     /// What to show of the line in `room` columns, and the column the cursor
     /// is at in it: a line longer than that slides under the cursor. A
     /// newline in it shows as a mark.
@@ -642,23 +651,30 @@ pub struct Choice {
     asks: Asks,
     /// Something that shows differently now than when it was last drawn.
     changed: bool,
+    /// The line of text that is asked for is a secret: what is typed is drawn as dots.
+    masked: bool,
 }
 
 impl Choice {
     pub fn new(question: String, options: Vec<String>) -> Choice {
-        Choice { question, options, cursor: 0, asks: Asks::One, changed: false }
+        Choice { question, options, cursor: 0, asks: Asks::One, changed: false, masked: false }
     }
 
     /// A list in which any of `options` are marked; one more row, `send`, sends what is marked.
     pub fn some(question: String, mut options: Vec<String>, send: String) -> Choice {
         let marks = vec![false; options.len()];
         options.push(send);
-        Choice { question, options, cursor: 0, asks: Asks::Some(marks), changed: false }
+        Choice { question, options, cursor: 0, asks: Asks::Some(marks), changed: false, masked: false }
     }
 
     /// A line of text to write, in the place of a list.
     pub fn text(question: String) -> Choice {
-        Choice { question, options: Vec::new(), cursor: 0, asks: Asks::Text(Line::default()), changed: false }
+        Choice { question, options: Vec::new(), cursor: 0, asks: Asks::Text(Line::default()), changed: false, masked: false }
+    }
+
+    /// A line of text to write that is a secret: the screen draws a dot for each letter and never the letters.
+    pub fn secret(question: String) -> Choice {
+        Choice { masked: true, ..Choice::text(question) }
     }
 
     /// Whether it is a line of text that is asked for.
@@ -781,7 +797,7 @@ impl Choice {
     /// where the text is, as far as `room` columns of it can be.
     pub fn redraw(&self, room: usize) -> String {
         if let Asks::Text(line) = &self.asks {
-            let (shown, column) = line.view(room.saturating_sub(4));
+            let (shown, column) = if self.masked { line.dots(room.saturating_sub(4)) } else { line.view(room.saturating_sub(4)) };
             return format!("\r\x1b[K   \u{203a} {shown}\r\x1b[{}C", column + 5);
         }
         let mut out = format!("\x1b[{}A\r", self.options.len() + 1);
