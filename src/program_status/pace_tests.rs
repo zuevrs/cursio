@@ -36,12 +36,13 @@ fn a_program_that_asks_in_a_loop_for_ten_seconds_is_answered_about_forty_times_a
 
 #[test]
 fn a_clock_that_goes_back_gives_nothing_and_breaks_nothing() {
-    let start = Instant::now() + Duration::from_secs(10);
+    // Ten seconds ahead of the clock, so that five seconds back is still an instant that the Mac has: a time the test makes up for the code, no wait.
+    let start = Instant::now() + ms(10_000);
     let mut asked = Asked::default();
     for _ in 0..4 {
         assert!(asked.allow(start));
     }
-    assert!(!asked.allow(start - Duration::from_secs(5)), "an earlier time is no time passed");
+    assert!(!asked.allow(start - ms(5_000)), "an earlier time is no time passed");
 }
 
 #[test]

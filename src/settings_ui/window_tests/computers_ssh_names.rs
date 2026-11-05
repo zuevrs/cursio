@@ -7,8 +7,27 @@ use super::welcome_settings::narrow;
 use super::*;
 use crate::testkit::home::ThrowawayHome;
 
+/// A test is given no names of ssh's by default (b877: `machines::set_test_ssh_hosts`, so that a page that the names lay out is the same on every Mac),
+/// and these two tests are about the names that the files of a HOME give: they ask the home, as a person's window does (`None`), and give the thread
+/// its default back when they end, pass or fail, as `machines::ssh_seam_tests` does.
+struct AsksTheHome;
+
+impl AsksTheHome {
+    fn new() -> Self {
+        crate::machines::set_test_ssh_hosts(None);
+        Self
+    }
+}
+
+impl Drop for AsksTheHome {
+    fn drop(&mut self) {
+        crate::machines::set_test_ssh_hosts(Some(Vec::new()));
+    }
+}
+
 #[gpui_kit::test]
 fn the_computers_page_offers_the_names_of_the_home_it_runs_in_and_not_those_of_the_mac(cx: &mut TestAppContext) {
+    let _asks = AsksTheHome::new();
     // A home of the test's own, taken before the window is opened, is the one that `lock_window` keeps.
     let home = ThrowawayHome::new("ssh-page");
     let ssh = home.path().join(".ssh");
@@ -25,6 +44,7 @@ fn the_computers_page_offers_the_names_of_the_home_it_runs_in_and_not_those_of_t
 /// next window test must not begin with it, so `probe::lock_window` lets go of what was kept (the one place where a window test starts).
 #[test]
 fn a_window_test_begins_with_no_names_kept_by_a_window_test_before_it() {
+    let _asks = AsksTheHome::new();
     {
         let _before = crate::probe::lock_window();
         let ssh = crate::procinfo::home().expect("the home that the lock pins").join(".ssh");
