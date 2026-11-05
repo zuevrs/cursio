@@ -1075,7 +1075,8 @@ impl Workspace {
         };
         let cwd = pane.terminal.read(cx).cwd.clone();
         let project_root = pane.project.as_ref().map(|project| project.root.clone());
-        !cached_pane_services(id, cwd.as_deref(), project_root.as_deref(), false).is_empty()
+        // A project that has only the commands the person keeps for it has a list as well.
+        !cached_pane_services(id, cwd.as_deref(), project_root.as_deref(), &self.config.services.list, false).is_empty()
     }
 
     /// Renders floating HUD overlays inside a pane's body: the open Services
@@ -1243,7 +1244,7 @@ impl Workspace {
     ) -> Option<gpui_kit::AnyElement> {
         let cwd = pane.terminal.read(cx).cwd.clone();
         let project_root = pane.project.as_ref().map(|p| p.root.clone());
-        let services = cached_pane_services(id, cwd.as_deref(), project_root.as_deref(), false);
+        let services = cached_pane_services(id, cwd.as_deref(), project_root.as_deref(), &self.config.services.list, false);
         if services.is_empty() {
             return None;
         }
@@ -1418,7 +1419,7 @@ impl Workspace {
             if let Some(pane) = self.panes.get(&id) {
                 let cwd = pane.terminal.read(cx).cwd.clone();
                 let root = pane.project.as_ref().map(|p| p.root.clone());
-                let _ = cached_pane_services(id, cwd.as_deref(), root.as_deref(), true);
+                let _ = cached_pane_services(id, cwd.as_deref(), root.as_deref(), &self.config.services.list, true);
             }
             Some(PaneHudPopover::Services(id))
         };
@@ -1679,6 +1680,8 @@ pub(crate) enum PaneHudPopover {
 struct CachedServices {
     dir: PathBuf,
     project_root: Option<PathBuf>,
+    /// The commands the person keeps (`[[service]]`) that the list was made with: a config that says other ones makes it again, with no timer.
+    own: Vec<crate::config::ServiceConfig>,
     at: Instant,
     list: Vec<crate::project::ProjectService>,
 }
@@ -1802,6 +1805,7 @@ fn cached_pane_services(
     id: PaneId,
     cwd: Option<&Path>,
     project_root: Option<&Path>,
+    own: &[crate::config::ServiceConfig],
     force: bool,
 ) -> Vec<crate::project::ProjectService> {
     let Some(dir) = cwd.or(project_root) else {
@@ -1814,16 +1818,18 @@ fn cached_pane_services(
             && let Some(cached) = hud.services.get(&id)
             && cached.dir == dir
             && cached.project_root.as_deref() == project_root
+            && cached.own == own
             && now.saturating_duration_since(cached.at) < SERVICES_CACHE_TTL
         {
             return cached.list.clone();
         }
-        let list = resolve_services_for_dir(cwd, project_root);
+        let list = resolve_services_for_dir(cwd, project_root, own);
         hud.services.insert(
             id,
             CachedServices {
                 dir: dir.to_path_buf(),
                 project_root: project_root.map(Path::to_path_buf),
+                own: own.to_vec(),
                 at: now,
                 list: list.clone(),
             },
@@ -1832,23 +1838,27 @@ fn cached_pane_services(
     })
 }
 
-/// Discovers services for a pane's working directory, merging project-root
-/// services when the pane is inside a subdirectory of the project.
+/// What a pane's folder can start: the commands the person keeps for it (`[[service]]`) first, then what its files give, for the pane's
+/// working directory, merged with the project root's when the pane is inside a subdirectory of the project. A name that is in both lists is the
+/// person's, with the person's command.
 pub(crate) fn resolve_services_for_dir(
     cwd: Option<&Path>,
     project_root: Option<&Path>,
+    own: &[crate::config::ServiceConfig],
 ) -> Vec<crate::project::ProjectService> {
-    let mut out = cwd.map(crate::project::discover_services).unwrap_or_default();
+    let mut found = cwd.map(crate::project::discover_services).unwrap_or_default();
     if let Some(root) = project_root
         && cwd != Some(root)
     {
         for svc in crate::project::discover_services(root) {
-            if !out.iter().any(|existing| existing.name == svc.name && existing.source == svc.source) {
-                out.push(svc);
+            if !found.iter().any(|existing| existing.name == svc.name && existing.source == svc.source) {
+                found.push(svc);
             }
         }
     }
-    out
+    let dirs: Vec<&Path> = cwd.into_iter().chain(project_root).collect();
+    let mine = crate::project::own_services(own, &dirs, crate::procinfo::home().as_deref());
+    crate::project::merge_services(mine, found)
 }
 
 /// Returns whether a pane's process stats should be sampled now: only when
@@ -2236,7 +2246,7 @@ mod tests {
         )
         .unwrap();
 
-        let merged = resolve_services_for_dir(Some(&sub), Some(&root));
+        let merged = resolve_services_for_dir(Some(&sub), Some(&root), &[]);
         assert!(merged.iter().any(|s| s == &ProjectService {
             name: "dev".to_string(),
             command: "npm run dev".to_string(),
@@ -2244,10 +2254,49 @@ mod tests {
         }));
         assert!(merged.iter().any(|s| s.source == ServiceSource::CargoToml && s.name == "cargo check"));
 
-        let cached = cached_pane_services(777, Some(&sub), Some(&root), true);
+        let cached = cached_pane_services(777, Some(&sub), Some(&root), &[], true);
         assert_eq!(cached, merged);
         forget_pane_hud(777);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn his_commands_come_first_in_the_list_of_a_pane_and_the_kept_list_follows_a_change_of_them_with_no_timer() {
+        use crate::config::ServiceConfig;
+        let root = temp_test_dir("services-own");
+        std::fs::write(root.join("package.json"), r#"{"scripts": {"dev": "vite", "build": "vite build"}}"#).unwrap();
+        let folder = root.display().to_string();
+        let own = vec![
+            ServiceConfig { name: "deploy".into(), command: "make deploy ENV=staging".into(), project: folder.clone() },
+            ServiceConfig { name: "dev".into(), command: "npm run dev -- --port 4000".into(), project: folder },
+        ];
+        let said = |list: &[ProjectService]| -> Vec<(String, String, ServiceSource)> {
+            list.iter().map(|service| (service.name.clone(), service.command.clone(), service.source)).collect()
+        };
+        // The pane's folder is the project: his two, then what the files give that he did not name (his `dev` is the one `dev`).
+        let list = resolve_services_for_dir(Some(&root), None, &own);
+        assert_eq!(
+            said(&list),
+            [
+                ("deploy".to_string(), "make deploy ENV=staging".to_string(), ServiceSource::Config),
+                ("dev".to_string(), "npm run dev -- --port 4000".to_string(), ServiceSource::Config),
+                ("build".to_string(), "npm run build".to_string(), ServiceSource::PackageJson),
+            ]
+        );
+        // The list that the pane keeps is made again at once when his entries change, inside the time it is kept for: no timer of its own.
+        forget_pane_hud(778);
+        assert_eq!(cached_pane_services(778, Some(&root), None, &[], true).len(), 2, "the folder's own, as it was");
+        assert_eq!(cached_pane_services(778, Some(&root), None, &own, false), list, "his entries were added to the config");
+        assert_eq!(cached_pane_services(778, Some(&root), None, &[], false).len(), 2, "and taken out again");
+        // A project that has only his own has a list, and the folder of another project has none of them.
+        let bare = temp_test_dir("services-bare");
+        let only = vec![ServiceConfig { name: "deploy".into(), command: "make deploy".into(), project: bare.display().to_string() }];
+        assert_eq!(cached_pane_services(779, Some(&bare), None, &only, true).len(), 1);
+        assert!(cached_pane_services(779, Some(&root), None, &only, true).iter().all(|service| service.source != ServiceSource::Config));
+        forget_pane_hud(778);
+        forget_pane_hud(779);
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&bare);
     }
 
     #[test]
