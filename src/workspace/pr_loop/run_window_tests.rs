@@ -151,6 +151,13 @@ enum Seat {
 
 /// A window of one tab with `seat` in its pane, in `folder` (b859: the loop meets a Task whose agent has no Thread).
 fn seated(cx: &mut TestAppContext, folder: &Path, seat: Seat) -> Scene {
+    seated_in(cx, vec![(PANE, seat, folder.to_path_buf())])
+}
+
+/// A window of one tab with a pane for each of `seats`, each in its own folder: the first holds the focus, as the first pane of a tab does
+/// (build143 t2: the loop chooses among the panes of a branch).
+fn seated_in(cx: &mut TestAppContext, seats: Vec<(PaneId, Seat, PathBuf)>) -> Scene {
+    let ids: Vec<PaneId> = seats.iter().map(|(id, _, _)| *id).collect();
     let guard = crate::probe::lock_window();
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(gpui_kit::px(0.0), gpui_kit::px(0.0)), size(gpui_kit::px(1280.0), gpui_kit::px(800.0))))),
@@ -165,7 +172,7 @@ fn seated(cx: &mut TestAppContext, folder: &Path, seat: Seat) -> Scene {
                 ws.config.project_roots = vec![nowhere];
                 ws.projects.recents = projects::Recents::new(&[]);
                 ws.files.card.ship.branches_on = false;
-                tab_of(&mut ws, &[PANE], "work", window, cx);
+                tab_of(&mut ws, &ids, "work", window, cx);
                 ws.active = 0;
                 ws
             })
@@ -173,25 +180,26 @@ fn seated(cx: &mut TestAppContext, folder: &Path, seat: Seat) -> Scene {
         .expect("a window")
     });
     cx.update(|cx| {
-        let terminal = workspace.read(cx).panes[&PANE].terminal.clone();
-        let cwd = folder.to_path_buf();
-        let name = cwd.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        terminal.update(cx, |terminal, cx| {
-            match seat {
-                Seat::Thread { ready } => terminal.hears(
-                    &[
-                        crate::chat::Event::Reset,
-                        crate::chat::Event::Hello { who: "Claude".into(), cwd: cwd.display().to_string(), ready, session: Some(format!("pr-loop-{name}")) },
-                    ],
-                    cx,
-                ),
-                Seat::Terminal(program) => {
-                    terminal.process = program.map(str::to_string);
-                    cx.notify();
+        for (id, seat, cwd) in seats {
+            let terminal = workspace.read(cx).panes[&id].terminal.clone();
+            let name = cwd.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            terminal.update(cx, |terminal, cx| {
+                match seat {
+                    Seat::Thread { ready } => terminal.hears(
+                        &[
+                            crate::chat::Event::Reset,
+                            crate::chat::Event::Hello { who: "Claude".into(), cwd: cwd.display().to_string(), ready, session: Some(format!("pr-loop-{name}-{id}")) },
+                        ],
+                        cx,
+                    ),
+                    Seat::Terminal(program) => {
+                        terminal.process = program.map(str::to_string);
+                        cx.notify();
+                    }
                 }
-            }
-            terminal.cwd = Some(cwd);
-        });
+                terminal.cwd = Some(cwd);
+            });
+        }
     });
     cx.run_until_parked();
     Scene { _guard: guard, handle, workspace }

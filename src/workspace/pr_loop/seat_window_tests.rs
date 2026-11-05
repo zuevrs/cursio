@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::chat::{AskKind, Choose, Event, How, Setting};
+use crate::workspace::pr_loop::terminal_agent;
 
 /// What the loop reads of the pane `PANE` as it stands, with the power as the loop kept it (none: not kept).
 fn read(cx: &mut TestAppContext, scene: &Scene, power: Option<&Power>) -> (Agent, bool) {
@@ -130,4 +131,129 @@ fn a_branch_whose_folder_has_no_pane_has_no_agent_and_a_thread_of_another_folder
     assert!(gh.merges().is_empty(), "fixing is not merging");
     let _ = fs::remove_dir_all(&repo);
     let _ = fs::remove_dir_all(&other);
+}
+
+// ---- the agent of a Task that runs in its own screen is found (build143 t2) --------------------------------------------------------------
+
+/// Which pane the loop of the folder asks, and how it is seated, as the loop kept them.
+fn asked(cx: &mut TestAppContext, scene: &Scene, root: &Path) -> (Option<PaneId>, Option<Seated>) {
+    cx.update(|cx| {
+        let looking = &scene.workspace.read(cx).files.card.ship.folders[root].looking;
+        (looking.pane, looking.seated)
+    })
+}
+
+/// What the pane `id` was given to hear from the loop: nothing is typed into a pane that the loop only looks at.
+fn typed_into(cx: &mut TestAppContext, scene: &Scene, id: PaneId) -> Vec<Vec<u8>> {
+    cx.update(|cx| scene.workspace.read(cx).panes[&id].terminal.read(cx).written_bytes())
+}
+
+/// The loop looks at the folder once more, as the timer or a poll would have it do.
+fn look_again(cx: &mut TestAppContext, scene: &Scene, root: &Path) {
+    cx.update(|cx| scene.workspace.update(cx, |ws, cx| ws.loop_look(root, cx)));
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn a_thread_of_the_branch_wins_over_a_terminal_agent_that_has_the_lower_number_and_the_focus(cx: &mut TestAppContext) {
+    let (gh, repo) = (StandIn::new("seat_thread_first"), project("seat_thread_first"));
+    // Pane 70 has an agent in its own screen, and holds the focus (the first pane of a tab does); pane 71 is a Thread of the same branch.
+    let scene = seated_in(cx, vec![(70, Seat::Terminal(Some("claude")), repo.clone()), (PANE, Seat::Thread { ready: true }, repo.clone())]);
+    let (root, _) = fix_turned_on(cx, &scene, number_of(20));
+
+    assert_eq!(asked(cx, &scene, &root), (Some(PANE), Some(Seated::Thread)), "the Thread is asked, as it was before Terminal agents were looked for");
+    assert!(typed_into(cx, &scene, 70).is_empty(), "nothing was typed into the pane of the Terminal agent");
+    assert!(gh.merges().is_empty(), "fixing is not merging");
+    let _ = fs::remove_dir_all(&repo);
+}
+
+#[gpui_kit::test]
+fn of_two_terminal_agents_of_the_branch_the_lowest_pane_is_asked_and_it_stays_while_it_fits(cx: &mut TestAppContext) {
+    let (gh, repo) = (StandIn::new("seat_two_agents"), project("seat_two_agents"));
+    // The focus is in a shell (the first pane of the tab), which is never asked. The agents are listed by pane 73 first, then 72.
+    let scene = seated_in(
+        cx,
+        vec![
+            (PANE, Seat::Terminal(Some("zsh")), repo.clone()),
+            (73, Seat::Terminal(Some("claude")), repo.clone()),
+            (72, Seat::Terminal(Some("codex")), repo.clone()),
+        ],
+    );
+    let (root, _) = fix_turned_on(cx, &scene, number_of(21));
+    assert_eq!(asked(cx, &scene, &root), (Some(72), Some(Seated::Terminal)), "the lowest number of the agents of the branch, and the shell in front is none");
+
+    // The focus moves to the other agent: the pane that was given stays while it fits.
+    cx.update(|cx| scene.workspace.update(cx, |ws, _| ws.tabs[0].focused = 73));
+    look_again(cx, &scene, &root);
+    assert_eq!(asked(cx, &scene, &root).0, Some(72), "the given pane stays");
+
+    for id in [PANE, 72, 73] {
+        assert!(typed_into(cx, &scene, id).is_empty(), "nothing is typed into pane {id}");
+    }
+    assert!(gh.merges().is_empty(), "fixing is not merging");
+    let _ = fs::remove_dir_all(&repo);
+}
+
+#[gpui_kit::test]
+fn the_focused_terminal_agent_is_asked_when_none_was_given_as_a_focused_thread_is(cx: &mut TestAppContext) {
+    let (_gh, repo) = (StandIn::new("seat_focused"), project("seat_focused"));
+    // Both are agents of the branch; the focus is in the one with the higher number.
+    let scene = seated_in(cx, vec![(73, Seat::Terminal(Some("claude")), repo.clone()), (PANE, Seat::Terminal(Some("codex")), repo.clone())]);
+    let (root, _) = fix_turned_on(cx, &scene, number_of(22));
+    assert_eq!(asked(cx, &scene, &root).0, Some(73), "the focused pane, as for Threads");
+    let _ = fs::remove_dir_all(&repo);
+}
+
+#[gpui_kit::test]
+fn a_shell_in_the_branchs_folder_is_never_the_agent_whatever_it_said_before_and_an_agent_in_another_branch_is_not_the_branchs(cx: &mut TestAppContext) {
+    let (gh, repo) = (StandIn::new("seat_shell"), project("seat_shell"));
+    // A shell in the folder whose hooks once said something (a stale status), and an agent that is on another branch of the folder's project.
+    let scene = seated_in(cx, vec![(PANE, Seat::Terminal(Some("zsh")), repo.clone()), (72, Seat::Terminal(Some("claude")), repo.clone())]);
+    cx.update(|cx| {
+        scene.workspace.update(cx, |ws, cx| {
+            let said = crate::wire::PaneStatus { state: crate::wire::AgentState::Done, message: None, serial: 1, task: None, activity: None, agent: None, subagents: Vec::new(), session: None, doing: None };
+            ws.panes[&PANE].terminal.update(cx, |terminal, _| terminal.status = Some(said));
+            let root = ws.panes[&PANE].project.as_ref().map(|project| project.root.clone()).expect("the folder is a project");
+            ws.panes.get_mut(&72).expect("the pane").project = Some(projects::Found::new(root, Some("other".to_string())));
+        })
+    });
+    let (root, line) = fix_turned_on(cx, &scene, number_of(23));
+
+    assert_eq!(asked(cx, &scene, &root), (None, None), "no pane is asked: a shell is never an agent and the other pane is on another branch");
+    assert_eq!(line, "Stopped: the agent of this Thread is gone");
+    for id in [PANE, 72] {
+        assert!(typed_into(cx, &scene, id).is_empty(), "nothing is typed into pane {id}");
+    }
+    assert!(gh.merges().is_empty(), "fixing is not merging");
+    let _ = fs::remove_dir_all(&repo);
+}
+
+#[gpui_kit::test]
+fn an_agent_found_by_the_words_it_was_started_with_is_one_and_a_program_that_is_no_agent_is_not(cx: &mut TestAppContext) {
+    let (_gh, repo) = (StandIn::new("seat_words"), project("seat_words"));
+    // `python3` runs a script that is Codex under another name: the process says `python3`, and what runs under the shell says `codex`.
+    // `less` is a program that is no agent, and nothing under its shell names one.
+    let scene = seated_in(cx, vec![(PANE, Seat::Terminal(Some("less")), repo.clone()), (72, Seat::Terminal(Some("python3")), repo.clone())]);
+    terminal_agent::set_test_words(72, Some(&["node", "/usr/local/bin/codex", "--model", "gpt-5"]));
+    let (root, _) = fix_turned_on(cx, &scene, number_of(24));
+    assert_eq!(asked(cx, &scene, &root), (Some(72), Some(Seated::Terminal)), "the agent that its start line names is the one, and `less` is not");
+    terminal_agent::set_test_words(72, None);
+    let _ = fs::remove_dir_all(&repo);
+}
+
+#[gpui_kit::test]
+fn an_agent_that_exits_and_leaves_the_shell_is_no_longer_asked_and_nothing_is_typed_into_the_shell(cx: &mut TestAppContext) {
+    let (gh, repo) = (StandIn::new("seat_exits"), project("seat_exits"));
+    let scene = seated(cx, &repo, Seat::Terminal(Some("claude")));
+    let (root, _) = fix_turned_on(cx, &scene, number_of(25));
+    assert_eq!(asked(cx, &scene, &root), (Some(PANE), Some(Seated::Terminal)));
+
+    // The agent ends, and the shell of the pane is in front again.
+    cx.update(|cx| scene.workspace.update(cx, |ws, cx| ws.panes[&PANE].terminal.update(cx, |terminal, _| terminal.process = Some("zsh".to_string()))));
+    look_again(cx, &scene, &root);
+
+    assert_eq!(asked(cx, &scene, &root), (None, Some(Seated::Terminal)), "no pane to ask, and the loop remembers what it was: an agent in its own screen");
+    assert!(typed_into(cx, &scene, PANE).is_empty(), "what is typed into a shell would run: nothing is");
+    assert!(gh.merges().is_empty(), "fixing is not merging");
+    let _ = fs::remove_dir_all(&repo);
 }
