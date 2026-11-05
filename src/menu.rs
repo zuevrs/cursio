@@ -777,7 +777,7 @@ fn yes_no(lines: &[&str]) -> Option<Menu> {
         .filter(|line| !line.is_empty() && !is_rule(line))
         .collect();
     let last = &last[last.len().saturating_sub(3)..];
-    let question = last.iter().rev().find(|line| asks_yes_or_no(line))?;
+    let question = last.iter().rev().find(|line| asks_yes_or_no(line) && !typed_after_a_mark(line))?;
     Some(Menu {
         kind: Kind::YesNo,
         question: Some((*question).to_string()),
@@ -785,6 +785,16 @@ fn yes_no(lines: &[&str]) -> Option<Menu> {
         cursor: None,
         more: false,
     })
+}
+
+/// Whether a row is what a person typed after the mark of an agent's own box (`❯ Continue? [y/N]` in the box of Claude Code, `» ...` in Codex's): the
+/// question is theirs and the screen asks nothing. A program that asks begins its line with no such mark, and the box is a few rows from the end of
+/// the screen (its hint lines are under it), where the last rows are looked at. Only a question is let go: a numbered first row after the mark has
+/// the shape of a real choice (the same mark, the same row), and `vendors::draft_frame` takes it for a choice as well (`is_numbered`).
+fn typed_after_a_mark(line: &str) -> bool {
+    crate::vendors::draft_frame::marks()
+        .iter()
+        .any(|mark| line.strip_prefix(mark).is_some_and(|rest| rest.starts_with([' ', '\u{a0}'])))
 }
 
 /// `Continue? [y/N]`, `Overwrite (yes/no)?`
