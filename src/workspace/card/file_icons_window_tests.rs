@@ -68,17 +68,17 @@ fn the_command_writes_the_key_and_the_rows_have_their_glyphs_at_once_and_going_b
     });
     let title = |cx: &mut TestAppContext| view.read_with(cx, |ws, _| ws.command_entry(Command::ToggleFileIcons, &[])).title;
     // Calm, as the file says nothing: five rows and no glyph in any of them.
-    let calm = rows_of(&spots(cx, handle, "change-"));
+    let calm = read_at(cx, handle, &view, 410.0);
     assert!(calm.icon.iter().all(Option::is_none), "no row has a glyph before its name while the file says nothing: {:?}", calm.icon);
     assert_eq!(title(cx), "Use colour file icons");
     // The command asks the shell to write the key and draws nothing itself.
     run(cx, handle, &view, Command::ToggleFileIcons);
     assert_eq!(*heard.borrow(), [Pick::FileIcons(FileIcons::Colour)]);
-    assert!(rows_of(&spots(cx, handle, "change-")).icon.iter().all(Option::is_none), "until the file says it");
+    assert!(read_at(cx, handle, &view, 410.0).icon.iter().all(Option::is_none), "until the file says it");
     // The file says it: the key is one line at the top, and the rows have their glyphs in the next frame.
     let text = written(cx, &view, crate::config::TEMPLATE, &heard.borrow()[0]);
     assert!(text.lines().any(|line| line == "file_icons = \"colour\""), "{text}");
-    let colour = rows_of(&spots(cx, handle, "change-"));
+    let colour = read_at(cx, handle, &view, 410.0);
     assert!(colour.icon.iter().all(Option::is_some), "every row has its glyph: {:?}", colour.icon);
     let entry = view.read_with(cx, |ws, _| ws.command_entry(Command::ToggleFileIcons, &[]));
     assert_eq!((entry.title.as_str(), entry.show), ("Use calm file icons", Show::On), "the row of the palette says what a press does now");
@@ -88,7 +88,7 @@ fn the_command_writes_the_key_and_the_rows_have_their_glyphs_at_once_and_going_b
     let back = written(cx, &view, &text, heard.borrow().last().unwrap());
     assert!(!back.lines().any(|line| line.starts_with("file_icons")), "calm takes the key out of the file:\n{back}");
     assert_eq!(Config::parse(&back).unwrap().file_icons, FileIcons::Calm);
-    let after = rows_of(&spots(cx, handle, "change-"));
+    let after = read_at(cx, handle, &view, 410.0);
     assert!(after.icon.iter().all(Option::is_none), "the glyphs are gone: {:?}", after.icon);
     assert_eq!((after.row, after.name), (calm.row, calm.name), "and every row and every name is where it was");
 }
