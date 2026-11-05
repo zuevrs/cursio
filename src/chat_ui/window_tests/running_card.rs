@@ -185,8 +185,14 @@ fn what_a_stop_has_come_to_is_the_programs_word_and_the_button_left_is_the_next_
             assert!(!has("chat-running-stop-4202") && has("chat-running-state-4202"), "one that was asked has no button to press again, and says it was asked");
             assert!(has("chat-running-stop-4203") && has("chat-running-state-4203"), "one that is still there says so, and its button is the one that ends it");
             assert!(has("chat-running-stop-4204") && has("chat-running-state-4204"), "one that could not be stopped says why, and may be tried again");
-            for pid in [4201, 4202, 4203, 4204] {
-                assert!(within(open[&format!("chat-running-row-{pid}")], open["chat-foot-card"]), "{pid} is in the card");
+            // Four programs with their words are more than the list shows at once, and the list scrolls inside the card: every row is as wide as the card's
+            // list, the first stands in the card, and they come one under the other.
+            let card = open["chat-foot-card"];
+            let rows: Vec<(f32, f32, f32, f32)> = [4201, 4202, 4203, 4204].iter().map(|pid| open[&format!("chat-running-row-{pid}")]).collect();
+            assert!(within(rows[0], card), "the first is in the card: {:?} {card:?}", rows[0]);
+            for (n, row) in rows.iter().enumerate() {
+                assert!(row.0 >= card.0 - 1.0 && row.0 + row.2 <= card.0 + card.2 + 1.0, "row {n} is across the card, not past its side: {row:?} {card:?}");
+                assert!(n == 0 || row.1 > rows[n - 1].1, "row {n} is under the one before it");
             }
         })
         .unwrap();

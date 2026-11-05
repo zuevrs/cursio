@@ -78,6 +78,8 @@ fn a_secret_that_is_typed_is_in_the_field_and_in_the_one_message_to_the_agent_an
                 window.focus(&view.focus, cx);
                 view.ask_sync(window, cx);
             });
+            // The line is drawn before it is typed in, as it is for a hand.
+            let _ = drawn_at(window, cx, 700.0);
             assert!(view.read(cx).ask.field.read(cx).focus.is_focused(window), "a line and nothing else takes the keyboard into itself");
             window.input(SECRET, cx);
             let boxes = drawn_at(window, cx, 700.0);
