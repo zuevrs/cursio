@@ -889,6 +889,9 @@ struct Pane {
     /// What the pane keeps while it is switched between the conversation and the agent's own screen, until the other form has
     /// drawn: the name and tile its head and tab go on showing, and what the card over its body says (`switch_cover`).
     switching: Option<switch_cover::Switching>,
+    /// The switch of a pane that gave up opening the other form (`switch_cover::Cover::GaveUp`), kept when it has a way back: the pane is left as it is (a
+    /// shell with the program's error), and the form it came from can still be opened again from it (`switch_offer`, `switch_form_with`).
+    given_up: Option<switch_cover::Switching>,
     /// The name the pane was started with (`cursio agent start --name`): what it is called in a tab that other panes share (`Workspace::own_name`).
     own_name: Option<String>,
     /// The sheet of omp's settings, while it is open over omp's own screen in this pane (`omp_door`). A Thread holds its own.
