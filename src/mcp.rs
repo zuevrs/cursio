@@ -3550,6 +3550,7 @@ mod tests {
     mod spec_shapes;
     mod long_names;
     mod project_words;
+    mod list_budget;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
