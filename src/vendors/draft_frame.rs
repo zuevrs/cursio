@@ -126,16 +126,7 @@ pub fn read_at(frame: &DraftFrame, screen: &str, columns: usize, cursor: Option<
         return None;
     }
     let rows: Vec<&str> = screen.lines().map(str::trim_end).collect();
-    let used = rows.iter().rposition(|row| !row.is_empty())? + 1;
-    let rows = &rows[..used];
-    let foot = rows[rows.len().saturating_sub(FOOT_LOOK)..].join("\n").to_lowercase();
-    if frame.elsewhere.iter().any(|words| foot.contains(words)) {
-        return None;
-    }
-    let mut found = match frame.edge {
-        Edge::Rules => ruled(frame, rows)?,
-        Edge::Plain => plain(frame, rows, columns)?,
-    };
+    let mut found = framed(frame, &rows, columns)?;
     let believed = cursor.is_some_and(|cursor| at_cursor(frame, &mut found, cursor));
     // An agent that adds words of its own is read only where its cursor says which words are the person's.
     if frame.ghost && !believed {
@@ -173,7 +164,8 @@ pub fn joined(field: &str, screen: &str) -> String {
 /// The marks that the first row of an agent's own box begins with, over every card that has a frame, each once (`❯` is Claude Code's and omp's). Only
 /// the glyphs that an agent draws: the plain `>` of Claude Code's older look is left out, because a quoted line, a continuation prompt and any program's
 /// own question begin with it too. A reader that has to tell a row of a box from a row of anything else without knowing whose screen it is (a question
-/// typed after a mark is the person's words, `menu::find`) asks here, so that a mark that an agent changes is changed in its card and nowhere else.
+/// typed after a mark is the person's words, `menu::find`; the row a diagnostic calls a prompt, `server_prompt`) asks here, so that a mark that an
+/// agent changes is changed in its card and nowhere else.
 pub fn marks() -> Vec<&'static str> {
     let mut all: Vec<&'static str> = Vec::new();
     for mark in crate::vendors::all().iter().filter_map(|id| id.spec().draft_frame).flat_map(|frame| frame.marks.iter().copied()) {
@@ -182,6 +174,39 @@ pub fn marks() -> Vec<&'static str> {
         }
     }
     all
+}
+
+/// The row of the screen that holds the mark of an agent's box, as the card of whichever agent draws the box there says (`framed`), with the no-break
+/// space of Claude Code turned into a plain one. The words are not looked at: an empty box and a box with words are both an agent that waits for its
+/// person. Nothing where the screen is at work or at a question (`agent_sense::seen`, the first word as in `read_at`) or at one of the card's `elsewhere`
+/// words, where no card finds its box whole, and where the first row of the box has no mark. A diagnostic asks this (`server_prompt`: the last row of a
+/// real screen of Claude Code or Codex is the agent's own foot, never its prompt); nothing is filled or sent.
+pub fn prompt_row(screen: &str, columns: usize) -> Option<String> {
+    if crate::agent_sense::seen(screen).is_some() {
+        return None;
+    }
+    let rows: Vec<&str> = screen.lines().map(str::trim_end).collect();
+    crate::vendors::all().iter().filter_map(|id| id.spec().draft_frame).find_map(|frame| {
+        let found = framed(frame, &rows, columns)?;
+        let first = found.rows.first().copied()?;
+        after_mark(frame, first)?;
+        Some(first.trim().replace('\u{a0}', " "))
+    })
+}
+
+/// The box of `frame` on the screen whose rows are `rows`, when it is there whole and the foot of the screen has none of the words that say it is at
+/// something else: the one place that `read_at` and `prompt_row` find a box in.
+fn framed<'a>(frame: &DraftFrame, rows: &[&'a str], columns: usize) -> Option<Found<'a>> {
+    let used = rows.iter().rposition(|row| !row.is_empty())? + 1;
+    let rows = &rows[..used];
+    let foot = rows[rows.len().saturating_sub(FOOT_LOOK)..].join("\n").to_lowercase();
+    if frame.elsewhere.iter().any(|words| foot.contains(words)) {
+        return None;
+    }
+    match frame.edge {
+        Edge::Rules => ruled(frame, rows),
+        Edge::Plain => plain(frame, rows, columns),
+    }
 }
 
 /// A box shut between two rules. The bottom rule is among the last rows (the agent's own hint lines stand under it), the top rule is the nearest
