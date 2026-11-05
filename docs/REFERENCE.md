@@ -244,6 +244,21 @@ The rules that the tests pin: a chat that comes back to a Thread is found by its
 
 A Thread also keeps its title across the trip (`src/thread_titles.rs`, `thread-titles.json` in Cursio's data folder, one line for each agent and session): Cursor names a session once, while it is new, and `session/load` does not say it again, so the title that the agent said is put back when the same session opens in a Thread, until the agent says another.
 
+## The Board
+
+The Board (the Board button of the top bar; the other ways of the overview are the List, the Grid and the Timeline) shows each tab that has an agent in it as a card, in one of four columns: Needs you, Running, Review and Done. The List holds the same cards as rows under the same four headings. A tab of plain shells has no card.
+
+The first line that fits puts a card in its column:
+
+1. An agent in the tab asks a question, or its run failed, or it ended while you were away: Needs you.
+2. An agent in the tab is at work: Running, whatever its pull request says. Stop is the one thing the card offers.
+3. The pull request of the tab's branch is open and not a draft, and its checks fail or a reviewer asked for changes: Needs you. The card says which (`Failing: ci / clippy`, `Changes requested on #12`) and offers Fix CI or Fix review.
+4. The pull request is open and not a draft, and its checks run, have passed, or there are none: Review, whether or not files are left in the folder. A task whose checks have passed, that merges cleanly and has nothing left to commit, offers Merge (the squash of its pull request, as before); every other card in Review offers Ship.
+5. The pull request is merged or closed: Done.
+6. Otherwise the agents and the folder decide: Review when an agent in the tab finished a turn and the folder has files that are not committed, and Done when not. A draft pull request and a branch with no pull request are placed this way.
+
+The pull request is the one that the pill of the card shows. It is read only while the Board, the List or the Timeline is open: every two minutes, every 15 seconds while its checks run, less often after a failure, and not at all while the window is hidden. A card whose pull request has not been read, or could not be, lies where its agents and its folder put it. While none of the three is open nothing is asked of GitHub for it, and the number on the Board button counts from the agents and the folders alone, so a pull request that only the Board has read is not in that number until the Board is open. A card that moves because of its pull request glides as any other card does, and stands in its new place at once when motion is reduced.
+
 ## Shortcuts
 
 Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to record another in its place, `+` adds one, Esc leaves it as it is, and a key that another command has says which, and offers to take it from there. Reset puts one command back, Restore all defaults puts every one back. What is changed is written in the `[keys]` table of the config (the ids are listed at the end of this section), and the keys that are not changed stay as they are here. A key works by the character it types, not by where it is: ⇧⌘] is the key that types `]` with Shift, and on a keyboard that cannot type it as written (French, German, Turkish, Russian, Greek, Hebrew, Dvorak, Colemak) it is on the key that a Mac's own menus put it on.
