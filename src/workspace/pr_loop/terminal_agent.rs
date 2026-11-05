@@ -176,8 +176,11 @@ impl Workspace {
         crate::server::is_agent_pane(said, process, &self.config) || self.loop_words_of(id).is_some()
     }
 
-    /// The facts of a Terminal pane's agent. `own` is how long ago the loop sent its last message to this pane (none: it never did).
-    pub(super) fn loop_terminal_facts(&self, id: PaneId, own: Option<Duration>, cx: &gpui_kit::App) -> Facts {
+    /// The facts of a Terminal pane's agent. `sent` is when the loop sent its last message to this pane (none: it never did). A key and the send are
+    /// compared at ONE instant: the reads below take milliseconds, and a key that was written a hair after the send must not be told from it by how
+    /// long they took (the second send of a look that follows its first was held back for a person who was only the loop).
+    pub(super) fn loop_terminal_facts(&self, id: PaneId, sent: Option<Instant>, cx: &gpui_kit::App) -> Facts {
+        let now = Instant::now();
         let agent = self.loop_terminal_agent_in(id, cx);
         let Some(pane) = self.panes.get(&id).filter(|_| agent) else {
             return Facts { agent: false, up: false, dot: None, menu: false, typed: false, held: Held::Unknown, power: None };
@@ -200,15 +203,15 @@ impl Workspace {
             up: terminal.is_up(),
             dot,
             menu,
-            typed: is_person(terminal.typed_ago(), own),
+            typed: is_person(terminal.typed_since(now), sent.map(|at| now.saturating_duration_since(at))),
             held,
             power: self.loop_terminal_power(id),
         }
     }
 
     /// How the agent in this Terminal pane stands now, and whether the person may be writing to it.
-    pub(super) fn loop_terminal_state(&self, id: PaneId, kept: Option<&Power>, own: Option<Duration>, cx: &gpui_kit::App) -> (Agent, Typing) {
-        stand(&self.loop_terminal_facts(id, own, cx), kept)
+    pub(super) fn loop_terminal_state(&self, id: PaneId, kept: Option<&Power>, sent: Option<Instant>, cx: &gpui_kit::App) -> (Agent, Typing) {
+        stand(&self.loop_terminal_facts(id, sent, cx), kept)
     }
 }
 

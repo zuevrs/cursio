@@ -37,6 +37,7 @@ struct Case {
     typing: Typing,
     sending: bool,
     quiet: Option<Duration>,
+    conflict_new: bool,
 }
 
 impl Case {
@@ -51,6 +52,7 @@ impl Case {
             typing: Typing::No,
             sending: false,
             quiet: None,
+            conflict_new: false,
         }
     }
 
@@ -75,6 +77,7 @@ impl Case {
             typing: self.typing,
             sending: self.sending,
             quiet: self.quiet,
+            conflict_new: self.conflict_new,
         })
     }
 }
@@ -343,6 +346,7 @@ fn a_log_that_was_not_read_is_never_the_same_and_is_asked_for() {
         typing: Typing::No,
         sending: false,
         quiet: None,
+        conflict_new: false,
     };
     assert_eq!(look.unread(), vec!["build".to_string()], "the driver reads it and decides again");
     assert!(matches!(decide(&look), Step::SendFix { .. }), "and unread is not taken for the same");
@@ -518,7 +522,9 @@ fn in_every_state_the_rules_hold() {
     for state in [PrState::Open, PrState::Merged, PrState::Closed] {
         for (fix, merge) in [(false, false), (true, false), (false, true), (true, true)] {
             for items in &checks {
-                for hold in 0..3 {
+                // Mended to the NEW fact (build143): a conflict is told once for each head and base, so a pull request that conflicts is either a
+                // conflict the agent was told of or one it was not; a pull request that does not conflict has no such thing to tell.
+                for (hold, conflict_new) in [(0, false), (1, false), (2, false), (2, true)] {
                     for new_comments in [0, 2] {
                         for agent in [Agent::Idle, Agent::Busy, Agent::Gone, Agent::Left, Agent::Changed, Agent::PowerUnread] {
                             for (typing, sending) in [
@@ -538,6 +544,7 @@ fn in_every_state_the_rules_hold() {
                                     case.pr.mergeable = if hold == 2 { Mergeable::Conflicting } else { Mergeable::Yes };
                                     case.switches = Switches { fix, merge };
                                     case.new_comments = new_comments;
+                                    case.conflict_new = conflict_new;
                                     case.agent = agent;
                                     case.typing = typing;
                                     case.sending = sending;
@@ -554,7 +561,7 @@ fn in_every_state_the_rules_hold() {
     }
     // Mended to the NEW fact (build143): the agent has six states, not five (one that runs in a Terminal pane left its Pane, or its power cannot
     // be read), and the person four (nobody, the Thread's field, the agent's Pane, a box that cannot be read), so the sweep is wider.
-    assert_eq!(cells, 3 * 4 * 9 * 3 * 2 * 6 * 8 * 3, "the sweep went over the whole table");
+    assert_eq!(cells, 3 * 4 * 9 * 4 * 2 * 6 * 8 * 3, "the sweep went over the whole table");
 }
 
 fn keeps_the_rules(case: &Case, step: &Step) {
@@ -576,6 +583,11 @@ fn keeps_the_rules(case: &Case, step: &Step) {
             assert!(case.agent == Agent::Idle && case.typing == Typing::No && case.tries.left(), "{}", why());
             assert!(!is(CheckState::Pending) && !checks.is_empty(), "{}", why());
             assert!(checks.iter().all(|name| items.iter().any(|check| check.name == *name && check.state == CheckState::Failed)), "{}", why());
+        }
+        Step::SendConflict => {
+            assert!(open && fix && !case.sending, "{}", why());
+            assert!(case.agent == Agent::Idle && case.typing == Typing::No && case.tries.left(), "{}", why());
+            assert!(case.conflict_new && case.pr.mergeable == Mergeable::Conflicting, "only a conflict that was not told: {}", why());
         }
         Step::SendComments => {
             assert!(open && fix && !case.sending, "{}", why());
@@ -602,6 +614,10 @@ fn keeps_the_rules(case: &Case, step: &Step) {
         assert_eq!(*step, Step::Wait(Waiting::Off), "{}", why());
     } else if case.sending {
         assert_eq!(*step, Step::Wait(Waiting::Sending), "{}", why());
+    } else if fix && case.conflict_new {
+        // A conflict that was not told comes before the checks and the comments: the agent is asked for it, or the gate says why not.
+        let wanted = if case.tries.left() { gate(case.agent, case.typing).unwrap_or(Step::SendConflict) } else { Step::Stop(Reason::Cap) };
+        assert_eq!(*step, wanted, "{}", why());
     }
 }
 

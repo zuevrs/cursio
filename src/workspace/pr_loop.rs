@@ -16,7 +16,7 @@
 //! home (`store`), so that a restart does not give three more.
 
 use crate::chat_ui::BranchTone;
-use crate::gitops::{Check, CheckState, Pr, PrState};
+use crate::gitops::{Check, CheckState, Hold, Mergeable, Pr, PrState};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -33,6 +33,10 @@ mod tests;
 #[cfg(test)]
 #[path = "pr_loop_line_tests.rs"]
 mod line_tests;
+
+#[cfg(test)]
+#[path = "pr_loop_conflict_tests.rs"]
+mod conflict_tests;
 
 /// How many times the loop may send for one pull request, the fixes of checks and the answers to comments together. A rule, not a setting.
 pub(super) const MOST_TRIES: u8 = 3;
@@ -172,6 +176,10 @@ pub(super) struct Tries {
     /// Whether the first look at the comments was made (what is written then is not new).
     #[serde(default)]
     pub looked: bool,
+    /// The conflicts with the base that the agent was told of: the pull request's head and the base's commit of each. A conflict is told once for
+    /// each pair, never twice, so one that moved on (the agent pushed, or the base did) is a new one and counts as a try of its own (build143).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conflicts: Vec<(String, String)>,
 }
 
 impl Tries {
@@ -191,6 +199,21 @@ impl Tries {
     pub(super) fn asked_comments(&mut self, handed: &[u64]) {
         self.sent = self.sent.saturating_add(1);
         self.see(handed);
+    }
+
+    /// The agent was told of the conflict between this head and this base: a try, and the pair is not new any more.
+    pub(super) fn asked_conflict(&mut self, head: &str, base: &str) {
+        self.sent = self.sent.saturating_add(1);
+        if !self.told_conflict(head, base) {
+            self.conflicts.push((head.to_string(), base.to_string()));
+        }
+        let over = self.conflicts.len().saturating_sub(MOST_SEEN);
+        self.conflicts.drain(..over);
+    }
+
+    /// Whether the agent was told of the conflict between this head and this base.
+    pub(super) fn told_conflict(&self, head: &str, base: &str) -> bool {
+        self.conflicts.iter().any(|(told_head, told_base)| told_head == head && told_base == base)
     }
 
     /// The comments of the first look: what was written before the loop began to look is not for the loop to answer.
@@ -435,6 +458,8 @@ pub(super) enum Step {
     SendFix { checks: Vec<String> },
     /// Ask the agent to answer the new comments.
     SendComments,
+    /// Ask the agent to bring the branch up to date with its base: the pull request conflicts with it, and this head and this base were not told.
+    SendConflict,
     /// Squash-merge it.
     Merge,
     Stop(Reason),
@@ -459,6 +484,9 @@ pub(super) struct Look<'a> {
     pub sending: bool,
     /// How long the agent has been idle since it was last asked; none while it is at work or nothing was asked.
     pub quiet: Option<Duration>,
+    /// The pull request conflicts with its base and the agent was not told of this head and this base (`Tries::told_conflict`). False where it
+    /// does not conflict, or where this very conflict was told.
+    pub conflict_new: bool,
 }
 
 impl Look<'_> {
@@ -475,8 +503,9 @@ impl Look<'_> {
 }
 
 /// What the loop does now. The order is the safe one: a pull request that is merged or closed is done; with both switches off nothing is
-/// done; while something is out, or checks run, it waits; red checks are the agent's to mend (with `Fix`), then new comments, and only
-/// when all is green and nothing is open does `Merge` merge, and never on no checks.
+/// done; while something is out it waits; a conflict with the base is told to the agent first (with `Fix`, once for each head and base); while
+/// checks run it waits; red checks are the agent's to mend (with `Fix`), then new comments, and only when all is green and nothing is open
+/// does `Merge` merge, and never on no checks.
 pub(super) fn decide(look: &Look) -> Step {
     let pr = look.pr;
     match pr.state {
@@ -490,6 +519,12 @@ pub(super) fn decide(look: &Look) -> Step {
     }
     if look.sending {
         return Step::Wait(Waiting::Sending);
+    }
+    // A conflict is told before the checks are looked at: GitHub runs no checks on a pull request that cannot be merged, so what is red there may
+    // be old, and whatever the agent mends it mends on a branch that does not merge. It is told once for each head and base (`conflict_new`), and
+    // it is one of the sends: a conflict that the agent cannot settle ends the loop at the cap, as a check that it cannot mend does.
+    if fix && look.conflict_new {
+        return may_send(look, Step::SendConflict);
     }
     let items = &pr.checks.items;
     let any = |state: CheckState| items.iter().any(|check| check.state == state);
@@ -511,7 +546,12 @@ pub(super) fn decide(look: &Look) -> Step {
         return if fix { may_send(look, Step::SendComments) } else { Step::Wait(Waiting::Comments) };
     }
     if !merge {
-        return Step::Wait(Waiting::Quiet);
+        // A conflict that the agent was told of and that is still there is not "nothing to fix": it is said, and not told again for the same head and base.
+        return Step::Wait(if pr.mergeable == Mergeable::Conflicting {
+            Waiting::Holds(super::card::branch_view::hold_words(&Hold::Conflicts, &pr.base))
+        } else {
+            Waiting::Quiet
+        });
     }
     may_merge(look)
 }
@@ -615,7 +655,7 @@ pub(super) fn line(step: &Step, tries: &Tries) -> Option<Line> {
         Step::Wait(Waiting::Off) => None,
         Step::Wait(Waiting::Quiet) => looking(&Waiting::Quiet.words(), BranchTone::Quiet),
         Step::Wait(why) => looking(&why.words(), BranchTone::Waiting),
-        Step::SendFix { .. } | Step::SendComments => looking("asking the agent", BranchTone::Waiting),
+        Step::SendFix { .. } | Step::SendComments | Step::SendConflict => looking("asking the agent", BranchTone::Waiting),
         Step::Merge => looking("merging", BranchTone::Waiting),
         Step::Stop(reason) => Some(Line { words: reason.words(), tone: reason.tone() }),
     }
@@ -628,6 +668,7 @@ pub(super) fn line(step: &Step, tries: &Tries) -> Option<Line> {
 pub(super) enum Asked {
     Checks,
     Comments,
+    Conflict,
 }
 
 /// The note that the Thread keeps each time the loop sent something: nothing it does is hidden (`Cursio asked for the failing checks to be
@@ -636,6 +677,7 @@ pub(super) fn note(asked: Asked, tries: &Tries) -> String {
     let what = match asked {
         Asked::Checks => "the failing checks to be fixed",
         Asked::Comments => "the review comments to be answered",
+        Asked::Conflict => "the branch to be brought up to date with its base",
     };
     format!("Cursio asked for {what}: try {} of {MOST_TRIES}", tries.sent)
 }
@@ -689,6 +731,19 @@ pub(super) fn line_for_comments(branch: &str, tries: u8) -> String {
         "Cursio asks this for you because its loop is on for this pull request (try {tries} of {MOST_TRIES}). New review comments are open. Run `cursio git \
          pr-comments` to read them, answer what they ask with a commit pushed to {branch} with a plain push: never a forced push, never another branch, and \
          nothing else is asked. If you cannot mend it, say why and change nothing."
+    )
+}
+
+/// What goes to an agent, in a Thread or in a Terminal pane, when its pull request conflicts with the base (build143): ONE line that names the base and
+/// the branch and says to merge the one into the other and push. It carries no word of anyone's but the two names (made inert, as the others are), so
+/// it is the same for a pane that would run each line as a command. A plain push, never a forced one: a rebase is not asked.
+pub(super) fn line_for_conflict(base: &str, branch: &str, tries: u8) -> String {
+    let base = crate::diff::plain(base, 100);
+    let branch = crate::diff::plain(branch, 100);
+    format!(
+        "Cursio asks this for you because its loop is on for this pull request (try {tries} of {MOST_TRIES}). The pull request conflicts with {base}. Fetch {base} \
+         and merge it into {branch}, settle the conflicts and push {branch} with a plain push, so that the checks run again: never a forced push, never another \
+         branch, and nothing else is asked. If you cannot settle them, say why and change nothing."
     )
 }
 

@@ -101,7 +101,7 @@ fn what_decide_does_with_a_red_check_is_what_the_gate_says_for_every_agent_and_p
     let tries = Tries::default();
     for agent in AGENTS {
         for typing in PEOPLE {
-            let look = Look { pr: &pull, logs: &[], new_comments: 0, switches: Switches { fix: true, merge: false }, tries: &tries, agent, typing, sending: false, quiet: None };
+            let look = Look { pr: &pull, logs: &[], new_comments: 0, switches: Switches { fix: true, merge: false }, tries: &tries, agent, typing, sending: false, quiet: None, conflict_new: false };
             let wanted = gate(agent, typing).unwrap_or(Step::SendFix { checks: vec!["build".to_string()] });
             assert_eq!(decide(&look), wanted, "{agent:?} {typing:?}");
         }

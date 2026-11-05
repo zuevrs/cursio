@@ -371,7 +371,7 @@ pub struct Terminal {
     resuming_until: Option<Instant>,
     /// When something a person does (a key, a paste, a click, the wheel) last went from this window into the program, as the server takes it
     /// (`server::window_write`, which is what begins its `HUMAN_TYPING_COOLDOWN`); none until one did. The loop of a pull request asks it
-    /// (`typed_ago`) before it types a line into an agent's own screen.
+    /// (`typed_since`) before it types a line into an agent's own screen.
     typed_at: std::cell::Cell<Option<Instant>>,
     /// When a screen agent was started to resume `(agent_label, session)` after a restart, kept until the agent reports its
     /// session or exits so that a session the agent says is gone leaves a quiet selectable line in the shell.
@@ -2022,10 +2022,11 @@ impl Terminal {
         }
     }
 
-    /// How long ago something a person does went from this window into the program: what the server counts as a person typing, so that the
-    /// two agree about one pane. None where nothing did since the pane was made, and focus reports, which nobody typed, are not counted.
-    pub fn typed_ago(&self) -> Option<Duration> {
-        self.typed_at.get().map(|at| at.elapsed())
+    /// How long before `now` something a person does went from this window into the program: what the server counts as a person typing, so that
+    /// the two agree about one pane. None where nothing did since the pane was made, and focus reports, which nobody typed, are not counted.
+    /// The moment is given, so that this and another length of time are taken at one instant and not a few milliseconds apart.
+    pub fn typed_since(&self, now: Instant) -> Option<Duration> {
+        self.typed_at.get().map(|at| now.saturating_duration_since(at))
     }
 
     /// Whether the program is running and is not being brought back: it was asked for, it is not held for its slot in a line of agents that
