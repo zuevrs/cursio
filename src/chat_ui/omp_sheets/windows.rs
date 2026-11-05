@@ -301,9 +301,10 @@ impl ChatView {
                 };
                 info::session_props(&facts, sessions::wall_now())
             }
-            info::Kind::Usage => info::usage_props(log.and_then(|log| log.usage.as_ref())),
-            info::Kind::Jobs => info::jobs_props(log.map_or(&[][..], |log| log.subagents.as_slice())),
-            info::Kind::Hotkeys => info::hotkeys_props(),
+            // The lines that say where omp's own screen is name the way that the window has now (`screen_way`): the icon only while the head draws it.
+            info::Kind::Usage => info::usage_props(log.and_then(|log| log.usage.as_ref()), self.screen_way(cx)),
+            info::Kind::Jobs => info::jobs_props(log.map_or(&[][..], |log| log.subagents.as_slice()), self.screen_way(cx)),
+            info::Kind::Hotkeys => info::hotkeys_props(self.screen_way(cx)),
         }
     }
 
