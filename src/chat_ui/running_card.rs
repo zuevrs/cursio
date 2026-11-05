@@ -172,7 +172,7 @@ mod tests {
 
     #[test]
     fn what_a_stop_has_come_to_is_said_in_words_and_leaves_the_button_that_is_the_next_press() {
-        let theme = Theme::dark();
+        let theme = Theme::new(Appearance::Dark);
         let words = |stop: StopState| {
             let (said, _, button) = stop_words(&stop, theme);
             (said, button.map(|(label, _)| label))
