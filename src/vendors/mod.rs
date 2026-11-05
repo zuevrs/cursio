@@ -80,6 +80,9 @@ mod power_rpc_ui_tests;
 // The words that a person half typed on an agent's own screen (build140, t1).
 #[cfg(test)]
 mod draft_frame_tests;
+// What a Thread may do NOW as the window that holds it reads it, from the line its pane was started with and the mode it says (build137, t3).
+#[cfg(test)]
+mod power_thread_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};

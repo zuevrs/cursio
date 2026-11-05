@@ -309,10 +309,24 @@ impl ChatView {
     /// Asks the agent to stop what it is doing, if it is doing something or waits to be answered. Escape and the Stop button do it the same
     /// way; the button is then `Stopping` (its square quieter) until the turn is over (`stopping`).
     pub(super) fn stop(&mut self, cx: &mut Context<Self>) {
+        // Counted before anything is asked: a person who says Stop to a Thread that waits for a limit to reset is also saying that it is not to go
+        // on by itself, though nothing runs for the agent to stop.
+        self.stops_pressed = self.stops_pressed.wrapping_add(1);
         let busy = self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || log.asked().is_some());
         if busy && self.tell(&chat::Input::Cancel, cx) {
             self.stop_asked = true;
         }
+    }
+
+    /// How many times a Stop was asked in this Thread, whether a turn was running or not.
+    pub(crate) fn stops_pressed(&self) -> u32 {
+        self.stops_pressed
+    }
+
+    /// A Stop asked as the key and the button ask it, for the tests of the window that holds the Thread.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn stop_for_test(&mut self, cx: &mut Context<Self>) {
+        self.stop(cx);
     }
 
     /// Opens what a row has to show, or closes it. A reader who is near the end stays at it (`near_end`).

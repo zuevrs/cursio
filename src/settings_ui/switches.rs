@@ -430,6 +430,16 @@ pub const SWITCHES: &[Switch] = &[
         needs: Some(BANNERS),
         hand: Hand::Made,
     },
+    Switch {
+        id: "settings-limit-go-on",
+        page: Page::Notifications,
+        named: "go on when a limit resets",
+        words: "limit reset continue thread by itself automatically overnight",
+        on: |config| config.limit_go_on,
+        pick: Pick::LimitGoOn,
+        needs: None,
+        hand: Hand::Made,
+    },
 ];
 
 /// The name that a cell of the grid has on the page and in a script: `notify-grid-needs-banner`.

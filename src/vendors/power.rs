@@ -468,6 +468,17 @@ pub fn level_by(line: &str) -> Level {
     level
 }
 
+/// What a Thread may do NOW, for the window that holds it (build137, t3: a Thread that goes on by itself at a limit's reset): the reading of a
+/// Manager (`reading_of`: the row of the mode it is in where its card has one, else its start words) for the line its pane was started with,
+/// which is a line of the shell and not the words of a process. The highest of what each command of the line reads as. `Unknown` for a line that
+/// names no agent of a card, which no caller may take for a low level.
+#[cfg_attr(not(feature = "gui"), allow(dead_code))]
+pub fn level_now_by(line: &str, mode: Option<&str>) -> Level {
+    let mut commands = Vec::new();
+    commands_of(line, 0, &mut commands);
+    commands.iter().filter_map(|words| reading_of(words, mode)).fold(Level::Unknown, |level, reading| level.join(reading.level))
+}
+
 /// What the lines of a start ask for, together: the highest of them.
 pub fn asked_by_all<'a>(lines: impl IntoIterator<Item = &'a str>) -> Level {
     lines.into_iter().fold(Level::Unknown, |asked, line| asked.join(asked_by(line)))

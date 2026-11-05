@@ -60,6 +60,10 @@ pub(super) const BANNER_BUTTONS_WORDS: &str = "banner buttons actions allow deny
 /// The row of Notifications that tells a Thread's limit has reset (`notifications.limit_reset`): what the banner is, and the words that find it.
 pub(super) const LIMIT_RESET_ABOUT: &str = "One banner, with Continue, when a Thread that stopped at its agent\u{2019}s limit can go on";
 pub(super) const LIMIT_RESET_WORDS: &str = "limit reset rate usage quota hour week five stopped resume continue go on";
+/// The row of Notifications that lets a Thread go on by itself at the reset (`limit_go_on`, build137 t3): what it does, and the words that find it
+/// (what it leaves alone is in the reference and in the settings file's own words). It does not need the banners, so it stands outside the rows that hang under them.
+pub(super) const LIMIT_GO_ON_ABOUT: &str = "A stopped Thread says continue by itself when its limit resets, if the agent said when";
+pub(super) const LIMIT_GO_ON_WORDS: &str = "limit reset rate usage quota hour week five stopped resume continue go on automatic automatically by itself overnight unattended";
 /// The row of Appearance that stops the Mac's idle sleep while an agent works: its title, the line under it and the words that find it. The
 /// row and the search's copy of it (`searchable_of`) read them from here. The line says what is held (the idle sleep, not the display) and
 /// what is not (the lid), because those are the two things a person would otherwise have to find out by being surprised.

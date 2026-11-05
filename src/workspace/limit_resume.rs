@@ -191,6 +191,9 @@ pub(crate) struct Waits {
     /// The panes whose Thread is up and was found to have told nothing new between two looks. What a Thread holds before that is what it was
     /// told again when the window came to it (see `note_limit_stops`), and no stop in it is news.
     settled: HashSet<PaneId>,
+    /// What the Threads that are to go on by themselves at their reset were like when their stop was read (`limit_go_on.rs`). In memory only: a
+    /// window that was closed has none, so nothing it kept goes on without the person.
+    pub(super) go_on: super::limit_go_on::Goings,
 }
 
 #[cfg(test)]
@@ -243,6 +246,11 @@ impl Waits {
     /// What the layout file keeps.
     pub(crate) fn saved(&self) -> Vec<LimitWait> {
         self.table.clone()
+    }
+
+    /// The Threads that are waited for, in the order they were noted.
+    pub(super) fn waiting(&self) -> &[LimitWait] {
+        &self.table
     }
 
     /// A Thread stopped for its limit, and it resets at `wait.resets_at`. Whether the table took it: not one with no id, nor one that resets
@@ -306,17 +314,28 @@ impl Workspace {
     /// once, and let go.
     pub(crate) fn look_at_limits_at(&mut self, now: i64, window: &Window, cx: &mut Context<Self>) {
         let on = self.config.notifications.enabled && self.config.notifications.limit_reset;
+        // Going on by itself (`limit_go_on.rs`) needs the stops noted too, with or without the banner.
+        let go_on = self.config.limit_go_on;
         let mut changed = false;
-        if on {
+        if on || go_on {
             changed |= self.note_limit_stops(now, cx);
         } else {
             // Nothing is read while the person does not want it, so what a Thread holds when they do is not news.
             self.limit_waits.unsettle();
         }
+        if go_on {
+            self.plan_go_ons(cx);
+        } else {
+            self.limit_waits.go_on.clear_plans();
+        }
         let due = self.limit_waits.due(now);
         changed |= !due.is_empty();
-        if on {
-            for wait in due {
+        for wait in due {
+            // A Thread that went on by itself needs no banner for the same reset; one that was held (or could not be told) falls back to it.
+            if go_on && self.go_on_by_itself(&wait, now, cx) {
+                continue;
+            }
+            if on {
                 self.limit_came(wait, window, cx);
             }
         }
@@ -383,7 +402,7 @@ impl Workspace {
     }
 
     /// The pane that holds the conversation `thread`, when any does.
-    fn pane_of_thread(&self, thread: &str, cx: &gpui_kit::App) -> Option<PaneId> {
+    pub(super) fn pane_of_thread(&self, thread: &str, cx: &gpui_kit::App) -> Option<PaneId> {
         let mut found: Vec<PaneId> = self
             .panes
             .iter()

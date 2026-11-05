@@ -1095,6 +1095,9 @@ pub struct ChatView {
     /// Whether this window asked the agent to stop the turn that runs (`stop`): the button at the right end of the bar is `Stopping` (its
     /// square quieter) and does not ask again until the turn is over. Another window's or the key's stop is told by the agent (`stopping`).
     stop_asked: bool,
+    /// How many times a Stop was asked in this Thread, whether a turn was running or not (`stop`): a Thread that goes on by itself at a limit's
+    /// reset is held back by a Stop that came after the plan was made (`workspace::limit_go_on`).
+    stops_pressed: u32,
     /// The failed turn that `Try again` said once (the row of its footer) and how many rows the conversation had then: the button stays drawn
     /// until the agent takes the message up, and a second press before that is the same press (`retry`).
     retry_said: Option<(usize, usize)>,
@@ -1621,6 +1624,7 @@ impl ChatView {
             dropped_queue_seq: 0,
             rail,
             stop_asked: false,
+            stops_pressed: 0,
             retry_said: None,
             note_room: Default::default(),
             thought_rows,
