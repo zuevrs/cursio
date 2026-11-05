@@ -28,23 +28,30 @@ impl Workspace {
     /// Starts `command` (an agent's own screen) in a new pane to the right of the one the person is in, with `brief` as its first message, as a
     /// click on its card would start it. The pane starts in the config's own folder where that is there, so that an agent that is let into the
     /// folder it starts in can read and write the file it was asked about. A window with no tab gets the agent in a tab. The brief is long, so
-    /// it goes to the agent by a file that Cursio writes (`keys_agent::line_for`), and the shell is typed a line of a hundred bytes; a window
-    /// of a Computer types it whole, because a file on this Mac is not there for a shell on another one.
+    /// it goes to the agent by a file that Cursio writes (`keys_agent::line_for`), and the shell is typed a line of a hundred bytes, written for the
+    /// shell that reads it; a shell that has no line to read a file with is typed the brief whole, and the person is told so (b913). A window of a Computer
+    /// types it whole, because a file on this Mac is not there for a shell on another one.
     pub fn start_keys_agent(&mut self, command: &str, brief: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        let shell = crate::pty::shell_name();
         let line = if self.machine.is_none() {
-            keys_agent::line_for(command, brief, &crate::config::data_dir().join("briefs"), crate::asked::unix_now())
+            keys_agent::line_for(command, brief, &crate::config::data_dir().join("briefs"), crate::asked::unix_now(), &shell)
         } else {
             keys_agent::start_line(command, brief)
         };
         let Some(line) = line else {
             return Err("That agent does not take a first message when it starts, so it cannot be handed this".to_string());
         };
+        let whole = self.machine.is_none() && crate::handoff::went_whole_for_the_shell(line.len(), &shell, brief);
         let folder = crate::config::config_path().parent().map(Path::to_path_buf).filter(|dir| dir.is_dir());
         let input = Some(format!("{line}\r"));
         if self.tabs.is_empty() {
             self.open_tab(folder, input, window, cx);
         } else {
             self.split_into(Axis::Columns, folder, input, window, cx);
+        }
+        if whole {
+            let who = crate::agents::binary_of(command).unwrap_or("the agent");
+            self.say_here(crate::handoff::typed_whole_words(&shell, who), false, cx);
         }
         Ok(())
     }

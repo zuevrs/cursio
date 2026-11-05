@@ -897,32 +897,90 @@ pub fn terminal_with_prompt(product: Product, command: &str, prompt: &str) -> St
 /// then at 1,500 (`fix201`, `early_typing.py`). What is longer goes by a file.
 pub const MOST_TYPED_LINE: usize = 1_000;
 
+/// How a shell is told to take the text of a file as ONE word, which is what a first message is (`b913`: `fix201` wrote the one line there was, for the
+/// shells that read `"$(...)"`, and fish before 3.4, csh and tcsh were given a line they cannot read).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileReader {
+    /// `"$(cat FILE; rm -f FILE)"`: sh, bash, zsh, dash, ksh and the shells made like them.
+    Posix,
+    /// `(string join \n (cat FILE; rm -f FILE))`: fish's own substitution, which every version reads (`$(...)` only from 3.4). Fish cuts what a substitution
+    /// prints into a word for each line, and `string join` puts the lines back together as one word.
+    Fish,
+    /// `` "`cat FILE; rm -f FILE`" ``: the backquotes of csh and tcsh, which have no `$(...)`. Inside double quotes they still cut the output into a word
+    /// for each LINE, so they carry a text of one line and no other (`takes`).
+    Csh,
+}
+
+impl FileReader {
+    /// Whether this shell gives `text` to the agent as one word, as it is. Only csh cannot take a text with a line break in it.
+    pub fn takes(self, text: &str) -> bool {
+        self != FileReader::Csh || !text.contains(['\n', '\r'])
+    }
+}
+
+/// The reader of a shell by its name (`pty::shell_name`: `zsh`; a path, and the dash that a login shell has in front of its name, are not part of it), and
+/// none for a shell that has no line to read a file with: nu, xonsh, elvish, PowerShell, `cmd`, and any name that is not known. The text of those is typed
+/// whole, as a short one is: a line that is not read is worse than one that is long.
+pub fn file_reader_of(shell: &str) -> Option<FileReader> {
+    let name = Path::new(shell.trim()).file_name()?.to_str()?.trim_start_matches('-');
+    match name {
+        "sh" | "bash" | "zsh" | "dash" | "ksh" | "ash" | "mksh" | "rbash" | "yash" | "posh" => Some(FileReader::Posix),
+        "fish" => Some(FileReader::Fish),
+        "csh" | "tcsh" => Some(FileReader::Csh),
+        _ => None,
+    }
+}
+
+/// Whether a line that reads `text` from a file can be typed into `shell`.
+pub fn reads_from_file(shell: &str, text: &str) -> bool {
+    file_reader_of(shell).is_some_and(|reader| reader.takes(text))
+}
+
 /// The line typed in a fresh shell to start `command` with the text of `file` as its first message: the shell reads the file and removes it in the same
 /// word, so the line is a hundred bytes however long the text is, and nothing is left in the folder once the agent has the text. The agent gets the text
-/// whole (a shell takes the output of `cat` as one word between double quotes, line breaks and all). None where the agent has no way to take a first
-/// message on its command line.
-pub fn start_line_from_file(command: &str, file: &Path) -> Option<String> {
+/// whole (the shell takes it as one word, line breaks and all). The line is written the way `reader` reads it. None where the agent has no way to take a
+/// first message on its command line.
+pub fn start_line_from_file(command: &str, file: &Path, reader: FileReader) -> Option<String> {
     let program = crate::agents::binary_of(command)?;
     let name = Path::new(program).file_name()?.to_str()?;
     let flag = crate::agents::first_words_flag(name)?;
     let file = shell_word(&file.display().to_string());
-    Some(format!("{command} {flag}\"$(cat {file}; rm -f {file})\""))
+    Some(match reader {
+        FileReader::Posix => format!("{command} {flag}\"$(cat {file}; rm -f {file})\""),
+        FileReader::Fish => format!("{command} {flag}(string join \\n (cat {file}; rm -f {file}))"),
+        FileReader::Csh => format!("{command} {flag}\"`cat {file}; rm -f {file}`\""),
+    })
 }
 
 /// `typed`, the line that starts `command` with `text` as its first message, when it is short enough to be typed as it is (`MOST_TYPED_LINE`); else a line that
-/// reads `text` from a file that is written in `dir` (`save`: a file only its owner reads, named `<time>-<why>-to-<agent>.md`). A file that cannot be
-/// written leaves `typed`: a line that may arrive changed is better than an agent that is not started.
-pub fn typed_or_from_file(command: &str, typed: String, text: &str, why: &str, dir: &Path, now: u64) -> String {
+/// reads `text` from a file that is written in `dir` (`save`: a file only its owner reads, named `<time>-<why>-to-<agent>.md`), written for `shell`, the one
+/// that will read the line (`pty::shell_name`). A shell that has no line for it (`reads_from_file`) is given `typed`, and no file is written. A file that
+/// cannot be written leaves `typed` too: a line that may arrive changed is better than an agent that is not started.
+pub fn typed_or_from_file(command: &str, typed: String, text: &str, why: &str, dir: &Path, now: u64, shell: &str) -> String {
     if typed.len() <= MOST_TYPED_LINE {
         return typed;
     }
     let agent = crate::agents::binary_of(command).and_then(|program| Path::new(program).file_name().and_then(|name| name.to_str()));
-    // Nothing is written for an agent that has no way to take a first message: no line would read the file, and it would stay.
+    // Nothing is written for an agent that has no way to take a first message, or for a shell that has no line to read the file with: it would stay.
+    let reader = file_reader_of(shell).filter(|reader| reader.takes(text));
     let from_file = agent
         .filter(|agent| crate::agents::first_words_flag(agent).is_some())
-        .and_then(|agent| save(dir, why, agent, text, now).ok())
-        .and_then(|file| start_line_from_file(command, &file));
+        .zip(reader)
+        .and_then(|(agent, reader)| save(dir, why, agent, text, now).ok().and_then(|file| start_line_from_file(command, &file, reader)));
     from_file.unwrap_or(typed)
+}
+
+/// Whether a line of `line_len` bytes was typed whole although it is too long to be (`MOST_TYPED_LINE`) because `shell` has no line to read `text` from a
+/// file with (`reads_from_file`): a person is told of it (`typed_whole_words`). A line that is long because a file could not be written is not this.
+pub fn went_whole_for_the_shell(line_len: usize, shell: &str, text: &str) -> bool {
+    line_len > MOST_TYPED_LINE && !reads_from_file(shell, text)
+}
+
+/// What a person is told when `went_whole_for_the_shell`: which shell it is and what it may come to. `who` is what is started on the text, as the window calls it.
+pub fn typed_whole_words(shell: &str, who: &str) -> String {
+    let name = Path::new(shell.trim()).file_name().and_then(|name| name.to_str()).map(|name| name.trim_start_matches('-')).filter(|name| !name.is_empty());
+    let name = name.unwrap_or("The shell");
+    format!("{name} cannot read a long text from a file, so the text is typed in whole: if {who} does not start, the line was too long for {name}")
 }
 
 /// The branch that the folder is on, read from the repository's HEAD file where it is (a worktree has a `.git` file that says where
@@ -1815,3 +1873,6 @@ mod first_message_tests;
 
 #[cfg(test)]
 mod undone_turns_tests;
+
+#[cfg(test)]
+mod file_reader_tests;

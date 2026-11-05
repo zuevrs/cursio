@@ -117,10 +117,11 @@ pub fn start_line(command: &str, brief: &str) -> Option<String> {
 
 /// The line that starts `command` with `brief` as its first message: the brief typed as it is when that line is short enough to be typed, and a line
 /// that reads it from a file written in `dir` when it is not (`handoff::typed_or_from_file`: a file only its owner reads, which the line removes as the
-/// shell reads it). None where the agent takes no first message on its command line.
-pub fn line_for(command: &str, brief: &str, dir: &Path, now: u64) -> Option<String> {
+/// shell reads it, written for `shell`, the one that will read the line; one that has no such line is typed the brief whole). None where the agent takes
+/// no first message on its command line.
+pub fn line_for(command: &str, brief: &str, dir: &Path, now: u64, shell: &str) -> Option<String> {
     let typed = start_line(command, brief)?;
-    Some(crate::handoff::typed_or_from_file(command, typed, brief, "moving in", dir, now))
+    Some(crate::handoff::typed_or_from_file(command, typed, brief, "moving in", dir, now, shell))
 }
 
 /// Whether `command` can be given the brief as its first message.
