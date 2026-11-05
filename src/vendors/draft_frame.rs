@@ -11,6 +11,10 @@
 //! The text of a screen is hostile input (an agent, or a command that an agent ran, draws what it likes): control characters and characters that
 //! change how text reads are taken out, a text that is longer than a person writes is refused, and a box that lies in the middle of the screen,
 //! that has other widths above and below, or whose first row is a numbered choice is not the box.
+//!
+//! What Codex really draws was looked at on 2026-11-05 (checks C103 and C104, `real_screens_tests`): Codex 0.166.0 begins its live box with `»` (a
+//! message that was already sent, higher up, still begins with `›`) and has a status row under it that none of the old foot words is in. The older
+//! look (the `›` box with `100% context left` under it) is read as well: it is what a Computer over ssh may still run.
 
 use unicode_width::UnicodeWidthStr;
 
@@ -20,7 +24,7 @@ pub enum Edge {
     /// A rule above and a rule below, as wide as each other (Claude Code). The rows between may be drawn with a bar at each side.
     Rules,
     /// No rule: the box is the row that has the mark and the rows indented under it, up to the blank row after them (Codex), and the agent's
-    /// hint lines stand under that.
+    /// own rows (its status row and its hint line, `plain` says how they are known) stand under that.
     Plain,
 }
 
@@ -44,8 +48,13 @@ pub struct DraftFrame {
     /// How many columns the rows under the first are indented by: the mark and its space.
     pub indent: usize,
     /// Words (in lower case) that the agent's own lines under the box have, where `edge` is `Plain`: a line under the box that has none of them is
-    /// not a foot, and the box is not recognised. Where `edge` is `Rules` the rows under the box may be anything, up to `foot_rows` of them.
+    /// not a foot (unless it is a status row, `status_row`), and the box is not recognised. Where `edge` is `Rules` the rows under the box may be
+    /// anything, up to `foot_rows` of them.
     pub foot: &'static [&'static str],
+    /// Whether the agent draws a STATUS row under its box, where `edge` is `Plain`: Codex 0.166.0's `GPT-6.1-Sol ultra · /work/app` (the model, its
+    /// effort, the folder, and after a turn ` · ` and the title of the Thread), which has none of the words of `foot`. Such a row is known by its
+    /// shape (`is_status_row`): indented as the rows of the box are, a letter or a digit first, and the parts of it cut apart by ` · `.
+    pub status_row: bool,
     /// The most rows that stand under the box.
     pub foot_rows: usize,
     /// What the empty box shows in place of words.
@@ -157,12 +166,19 @@ fn ruled<'a>(frame: &DraftFrame, rows: &[&'a str]) -> Option<Found<'a>> {
     Some(Found { rows: kept, width: width.saturating_sub(4) })
 }
 
-/// A box that no rule shuts: the hint lines of the agent under it, a blank row, and above that the row with the mark and the rows indented under it.
+/// A box that no rule shuts: the agent's own rows under it (its status row and its hint line), ONE blank row, and above that the row with the mark and
+/// the rows indented under it.
+///
+/// A row is the agent's own when it has one of the words of `foot` (the older look: `? for shortcuts`, `100% context left`) or, for an agent that has
+/// one, when it is a status row (`is_status_row`). Counted from the END of the screen, at most `foot_rows` such rows, then one blank row, then rows
+/// that are indented and not blank, up to the NEAREST row above the blank one that begins with a mark: that row is the first of the box, and nothing
+/// stands after the box but its own rows. So a row of the transcript cannot be taken for it: a message that was sent (`›` higher up) or a `»` in the
+/// middle of a reply has the live box, or other rows, between it and the foot (the live box is always drawn last), and a screen with no foot, with no
+/// blank row before the foot, or with a row under the foot that is none of the agent's own gives nothing.
 fn plain<'a>(frame: &DraftFrame, rows: &[&'a str], columns: usize) -> Option<Found<'a>> {
     let mut hints = 0;
     while hints < frame.foot_rows && hints < rows.len() {
-        let row = rows[rows.len() - 1 - hints].to_lowercase();
-        if !frame.foot.iter().any(|words| row.contains(words)) {
+        if !is_foot_row(frame, rows[rows.len() - 1 - hints]) {
             break;
         }
         hints += 1;
@@ -170,7 +186,7 @@ fn plain<'a>(frame: &DraftFrame, rows: &[&'a str], columns: usize) -> Option<Fou
     if hints == 0 || hints + 2 > rows.len() {
         return None;
     }
-    // The blank row between the box and its hints.
+    // The blank row between the box and the agent's own rows.
     let gap = rows.len() - hints - 1;
     if !rows[gap].is_empty() {
         return None;
@@ -191,6 +207,22 @@ fn plain<'a>(frame: &DraftFrame, rows: &[&'a str], columns: usize) -> Option<Fou
         }
     }
     Some(Found { rows: rows[at..gap].to_vec(), width: columns })
+}
+
+/// Whether `row`, one of the last rows of the screen, is one of the agent's own under its box: one of its words (`DraftFrame::foot`, in any case) or
+/// the shape of its status row.
+fn is_foot_row(frame: &DraftFrame, row: &str) -> bool {
+    let lower = row.to_lowercase();
+    frame.foot.iter().any(|words| lower.contains(words)) || (frame.status_row && is_status_row(frame, row))
+}
+
+/// Whether `row` is a status row as Codex 0.166.0 draws it: indented by exactly the indent of the box, a letter or a digit first (the name of a
+/// model, never a symbol: Claude Code's own foot begins with `⏵⏵`), and at least one dot with a space each side to cut it apart. A row that has no
+/// such dot (`GPT-6.1-Sol ultra /work/app`) is not one.
+fn is_status_row(frame: &DraftFrame, row: &str) -> bool {
+    is_indented(frame, row)
+        && row.get(frame.indent..).and_then(|rest| rest.chars().next()).is_some_and(char::is_alphanumeric)
+        && row.contains(" \u{b7} ")
 }
 
 /// What the row has after the mark that begins it (the empty box is the mark alone), and nothing where it does not begin with one.

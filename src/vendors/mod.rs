@@ -88,6 +88,9 @@ mod power_thread_tests;
 // The screens that the agents really draw (fix203, t1): one table of the captures, and the lint of it. The tests that read the screens come after it.
 #[cfg(test)]
 pub(crate) mod real_screens_tests;
+// The reader of the box on those screens (fix203, t2, t3 and t8).
+#[cfg(test)]
+mod draft_frame_real_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
