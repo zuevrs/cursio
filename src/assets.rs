@@ -18,6 +18,7 @@
 use gpui_kit::{AssetSource, Result, SharedString};
 use std::borrow::Cow;
 
+pub(crate) mod sheet;
 #[cfg(test)]
 mod lint_tests;
 
@@ -336,9 +337,19 @@ fn ring_of(path: &str) -> Option<u32> {
     path.strip_prefix("cursio/ring-")?.strip_suffix(".svg")?.parse().ok()
 }
 
+/// The weight a picture is drawn at: `ICON_STROKE`. An offscreen run (the pictures and scripts of a person who is deciding the weight) may say another in
+/// `CURSIO_ICON_STROKE`, so that the same window can be drawn at 1.5, 1.75 and 2.0 and the pictures set side by side; the product has no such door.
+fn weight() -> f32 {
+    #[cfg(feature = "offscreen")]
+    if let Some(said) = std::env::var("CURSIO_ICON_STROKE").ok().and_then(|said| said.parse::<f32>().ok()).filter(|said| (0.5..=4.0).contains(said)) {
+        return said;
+    }
+    ICON_STROKE
+}
+
 /// The text of an icon file as the window draws it: the root gets the size of the grid and the weight of the family, which no file says.
 fn framed(svg: &str) -> String {
-    svg.replacen("<svg ", &format!(r#"<svg width="24" height="24" stroke-width="{ICON_STROKE}" "#), 1)
+    svg.replacen("<svg ", &format!(r#"<svg width="24" height="24" stroke-width="{}" "#, weight()), 1)
 }
 
 /// The kit's paths that its own widgets ask for and that Cursio has a picture of: the kit's path, then ours. The kit's widgets draw a check
