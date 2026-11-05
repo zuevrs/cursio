@@ -1,0 +1,30 @@
+
+ ▐▛███▛█   Claude Code v2.1.295
+▝▜██████▀  deepseek-official · API Usage Billing
+ ▝▝   ▝▝   /private/tmp/live/work-c103-claude-70
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                               ctrl+g to edit in Vim
+──────────────────────────────────────────────────────────────────────
+❯ first line of two
+  second line of two
+──────────────────────────────────────────────────────────────────────
+
+  ⏵⏵ auto mode on (shift+tab to cycle)

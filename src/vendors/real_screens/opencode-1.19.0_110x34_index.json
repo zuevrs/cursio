@@ -1,0 +1,43 @@
+{
+ "agent": "opencode",
+ "cols": 110,
+ "rows": 34,
+ "states": {
+  "empty": {
+   "raw_bytes": 13788,
+   "cursor_x": 21,
+   "cursor_y": 18,
+   "cursor_hidden": false
+  },
+  "typed": {
+   "raw_bytes": 14919,
+   "cursor_x": 42,
+   "cursor_y": 18,
+   "cursor_hidden": false
+  },
+  "wrapped": {
+   "raw_bytes": 19819,
+   "cursor_x": 66,
+   "cursor_y": 19,
+   "cursor_hidden": false
+  },
+  "working": {
+   "raw_bytes": 42696,
+   "cursor_x": 5,
+   "cursor_y": 28,
+   "cursor_hidden": false
+  },
+  "answered": {
+   "raw_bytes": 58337,
+   "cursor_x": 5,
+   "cursor_y": 28,
+   "cursor_hidden": false
+  },
+  "typed_after_answer": {
+   "raw_bytes": 59160,
+   "cursor_x": 21,
+   "cursor_y": 28,
+   "cursor_hidden": false
+  }
+ }
+}

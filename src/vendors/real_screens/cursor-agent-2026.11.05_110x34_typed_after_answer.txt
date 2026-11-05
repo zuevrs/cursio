@@ -1,0 +1,15 @@
+
+
+  Cursor Agent
+  v2026.11.05-86047df
+  Tip: Try Cursor Grok 4.7 via /model, frontier intelligence at a fraction of the cost.
+
+
+
+
+  → Reply with the single word PONG and nothing else.
+    half typed again
+
+
+  Auto
+  /private/tmp/live/work-c103-cursor-110

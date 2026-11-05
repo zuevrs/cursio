@@ -85,6 +85,9 @@ mod draft_frame_tests;
 // What a Thread may do NOW as the window that holds it reads it, from the line its pane was started with and the mode it says (build137, t3).
 #[cfg(test)]
 mod power_thread_tests;
+// The screens that the agents really draw (fix203, t1): one table of the captures, and the lint of it. The tests that read the screens come after it.
+#[cfg(test)]
+pub(crate) mod real_screens_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
