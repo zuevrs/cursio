@@ -2032,7 +2032,7 @@ impl Terminal {
     /// Whether the program is running and is not being brought back: it was asked for, it is not held for its slot in a line of agents that
     /// start one after another, and it is not in the first moments of resuming a session.
     pub fn is_up(&self) -> bool {
-        matches!(self.link, Link::Live) && !self.hold_launch && !self.resuming_until.is_some_and(|until| Instant::now() < until)
+        matches!(self.link, Link::Live) && !self.hold_launch && self.resuming_until.is_none_or(|until| Instant::now() >= until)
     }
 
     /// Says that a person typed into this pane `ago` ago, as a test has it (the clock of a test is not one that a key is waited for with).
