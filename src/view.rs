@@ -1556,7 +1556,7 @@ impl TerminalView {
                 )
                 .child(
                     div().size(px(crate::controls::ICON)).flex_none().flex().items_center().justify_center().when(candidate.dir, |icon| {
-                        icon.child(crate::workspace::glyph("icons/folder.svg", crate::controls::ICON, theme.text_dim))
+                        icon.child(crate::workspace::glyph(crate::assets::FOLDER, crate::controls::ICON, theme.text_dim))
                     }),
                 )
                 .child(
@@ -2598,7 +2598,7 @@ const CAPSULE: f32 = 24.0;
 const CAPSULE_PAD: f32 = 2.0;
 const CHIP: f32 = 22.0;
 const MENU_WIDTH: f32 = 176.0;
-const COPY_ICON: &str = "icons/copy.svg";
+const COPY_ICON: &str = crate::assets::COPY;
 
 /// How far a tone of the ground goes towards the text for the strip of a block that ended well, at rest and while the pointer
 /// is on the block, at the least; and how well a strip must read against the ground (the web's ratio of two colours), which

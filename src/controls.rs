@@ -59,8 +59,8 @@ pub const ICON_BUTTON: f32 = 24.0;
 /// The least that a control is hit in, each way, in points: a thumb or a trackpad finds a box of this size, and no smaller one (`hit_box`).
 /// What is drawn may be smaller than that; what the pointer finds may not.
 pub const HIT: f32 = ICON_BUTTON;
-/// The pictures are one family in one weight (`assets.rs`: Lucide, stroke 2, round ends on a grid of 24) and come in THREE sizes, so
-/// the line weighs one of three things however a picture is used (1.0, 1.33 and 1.67 points): 12 beside words (`ICON_SMALL`: a
+/// The pictures are one family in one weight (`assets.rs`: Hugeicons' Stroke Rounded at `ICON_STROKE` 1.75, round ends on a grid of 24) and come in THREE sizes, so
+/// the line weighs one of three things however a picture is used (0.88, 1.17 and 1.46 points): 12 beside words (`ICON_SMALL`: a
 /// chevron, a tick, the close of a chip, the picture of a chip or of a tool's line), 16 for the picture of a row, of a field and of a
 /// button of a head or a bar (this), and 20 for a picture that stands alone over its words (`ICON_LARGE`: an empty page) and for the
 /// rail (`in_tile`). A new size is a decision of the design, made here and nowhere else: `look_rules` fails on a size written at a

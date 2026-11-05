@@ -1,8 +1,8 @@
 //! The look has ladders, and this test reads the sources for what stands off them, as `accent_rules` does for the accent.
 //!
 //! Icons come in THREE sizes (`controls::ICON_SMALL` 12 beside words, `controls::ICON` 16 for a row, a field and a button,
-//! `controls::ICON_LARGE` 20 alone over its words and in the rail), and every picture is the one family in the one stroke of two on a
-//! grid of 24 (`assets.rs`), so its line weighs 1.0, 1.33 or 1.67 points and nothing else. A size is written as one of those three
+//! `controls::ICON_LARGE` 20 alone over its words and in the rail), and every picture is the one family in the one stroke of 1.75 on a
+//! grid of 24 (`assets.rs`, `ICON_STROKE`), so its line weighs 0.88, 1.17 or 1.46 points and nothing else. A size is written as one of those three
 //! names (or the number it stands for), or as `controls::in_tile(..)`, which takes a tile to one of them; any other number, or a
 //! size that is worked out (`ICON + 2.0`), fails here. A picture that really needs a size of its own goes in `ICON_EXCEPTIONS` with the
 //! reason, and a row there that nothing uses any more fails too: the table only gets shorter.

@@ -21,7 +21,7 @@ pub const NAME: &str = "pane-jump-bottom";
 const WORDS: &str = "Jump to Bottom";
 
 /// The down arrow of the icon set that every control of the window draws from.
-const ARROW: &str = "icons/arrow-down.svg";
+const ARROW: &str = crate::assets::ARROW_DOWN;
 
 /// Its size, as the Thread's way back copies it: a round of the height of that pill (`PILL` 24 and 2, `chat_ui::render`), with the arrow of a
 /// button in it (`controls::ICON`).

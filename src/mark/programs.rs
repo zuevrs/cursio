@@ -1,7 +1,7 @@
 //! The programs of a terminal that have a picture of their own (build101 t1: `tmux`, `kubectl`, `cargo` ...): the table of the names they
 //! are run by and the glyph each is told by, the drawings of those glyphs, and how the name in front of a pane is read.
 //!
-//! The pictures are ours, drawn here on the grid of the rest (`assets`): metaphors a person knows at a glance (a window cut in panes for a
+//! The pictures are ours, files of `assets/icons/` on the grid of the rest (`assets`): metaphors a person knows at a glance (a window cut in panes for a
 //! multiplexer, a ship's wheel for the cluster tools, a key for a remote shell), never a program's own logo, which is another person's mark.
 //! They are drawn in the colour of the text, so the tile's own tint is what paints them, in Dark and in Light. An agent is never in the
 //! table: its mark belongs to the pane and `head_tile` keeps it whatever runs in front, and no name below is an agent's binary or key.
@@ -9,7 +9,6 @@
 //! A program that has no row here is the prompt, as it always was; the table is exact on purpose (`make` is the hammer, `makeinfo` is not).
 
 use super::Glyph;
-use crate::assets::icon;
 
 /// A window cut in panes: the multiplexers.
 pub const PANES: &str = "cursio/program-panes.svg";
@@ -36,43 +35,35 @@ pub const BARS: &str = "cursio/program-bars.svg";
 /// A crate: Rust's way of shipping code.
 pub const CRATE: &str = "cursio/program-crate.svg";
 
-/// The drawings, in the family of `assets::ICONS` (the same frame: 24 grid, stroke 2, round ends, no fill; `assets` chains this list in
-/// and `icons_are_in_the_family_of_the_rest` pins it). Each is simple enough to be read at 12 points, which is 12 pixels on a 1x
-/// screen and 24 on a 2x one: nothing finer than a stroke apart from the next.
+/// The drawings: files of `assets/icons/` in the family of `assets::ICONS` (the 24 grid, round ends, no fill, no weight of their own: `assets`
+/// chains this list in and `framed` puts `ICON_STROKE` on each; `icons_are_in_the_family_of_the_rest` pins it). The sources are in
+/// `assets/icons/SOURCES.tsv`. Each is simple enough to be read at 12 points, which is 12 pixels on a 1x screen and 24 on a 2x one: nothing
+/// finer than a stroke apart from the next.
 pub(crate) const ICONS: &[(&str, &str)] = &[
     // A frame, cut by a line down the middle and by one more across its right half.
-    icon!("program-panes", r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/><path d="M12 12h9"/>"#),
+    ("cursio/program-panes.svg", include_str!("../../assets/icons/program-panes.svg")),
     // A ring with six spokes, which are the handles of a wheel.
-    icon!(
-        "program-helm",
-        r#"<circle cx="12" cy="12" r="5"/><path d="M12 7V2"/><path d="M12 17v5"/><path d="M16.33 9.5l4.33-2.5"/><path d="M16.33 14.5l4.33 2.5"/><path d="M7.67 9.5L3.34 7"/><path d="M7.67 14.5l-4.33 2.5"/>"#
-    ),
+    ("cursio/program-helm.svg", include_str!("../../assets/icons/program-helm.svg")),
     // Two blocks one above the other and a third beside them, one step down.
-    icon!(
-        "program-blocks",
-        r#"<rect width="8" height="8" x="3" y="3" rx="1.5"/><rect width="8" height="8" x="3" y="13" rx="1.5"/><rect width="8" height="8" x="13" y="8" rx="1.5"/>"#
-    ),
+    ("cursio/program-blocks.svg", include_str!("../../assets/icons/program-blocks.svg")),
     // A long box with two ribs.
-    icon!("program-container", r#"<rect width="20" height="12" x="2" y="6" rx="2"/><path d="M9 6v12"/><path d="M15 6v12"/>"#),
-    // A body in two bends that ends in a head with an eye.
-    icon!(
-        "program-snake",
-        r#"<circle cx="16.5" cy="6" r="3"/><path d="M13.6 7.2 9 8.5a3.5 3.5 0 0 0 1 6.9l4 .8a3.5 3.5 0 0 1 .5 6.8"/>"#
-    ),
+    ("cursio/program-container.svg", include_str!("../../assets/icons/program-container.svg")),
+    // A body in two bends that ends in a head with an eye (drawn by hand on the set's grid: the set has no such picture).
+    ("cursio/program-snake.svg", include_str!("../../assets/icons/program-snake.svg")),
     // The bow, the shaft and a tooth.
-    icon!("program-key", r#"<circle cx="7.5" cy="16.5" r="4.5"/><path d="m10.7 13.3 9.3-9.3"/><path d="m16 8 3 3"/>"#),
-    // Three lines through one point.
-    icon!("program-snowflake", r#"<path d="M12 2v20"/><path d="M3.34 7l17.32 10"/><path d="M3.34 17L20.66 7"/>"#),
-    // The top bar, the diagonal and the bottom bar of a Z.
-    icon!("program-zigzag", r#"<path d="M5 6h14L5 18h14"/>"#),
-    // A head across the end of a handle, laid at 45 degrees.
-    icon!("program-hammer", r#"<g transform="rotate(45 12 12)"><path d="M12 9.5V21"/><rect width="14" height="6.5" x="5" y="3" rx="1.5"/></g>"#),
+    ("cursio/program-key.svg", include_str!("../../assets/icons/program-key.svg")),
+    // Lines through one point.
+    ("cursio/program-snowflake.svg", include_str!("../../assets/icons/program-snowflake.svg")),
+    // The top bar, the diagonal and the bottom bar of a Z (drawn by hand on the set's grid).
+    ("cursio/program-zigzag.svg", include_str!("../../assets/icons/program-zigzag.svg")),
+    // A head across the end of a handle.
+    ("cursio/program-hammer.svg", include_str!("../../assets/icons/program-hammer.svg")),
     // A stone with a flat top, cut to a point.
-    icon!("program-gem", r#"<path d="M6 3h12l4 6-10 12L2 9z"/><path d="M2 9h20"/>"#),
+    ("cursio/program-gem.svg", include_str!("../../assets/icons/program-gem.svg")),
     // Three bars on a line.
-    icon!("program-bars", r#"<path d="M6 20v-7"/><path d="M12 20V4"/><path d="M18 20V9"/>"#),
-    // A box seen from a corner.
-    icon!("program-crate", r#"<path d="M3 9h13v12H3z"/><path d="M3 9l5-5h13l-5 5"/><path d="M21 4v12l-5 5"/>"#),
+    ("cursio/program-bars.svg", include_str!("../../assets/icons/program-bars.svg")),
+    // A box.
+    ("cursio/program-crate.svg", include_str!("../../assets/icons/program-crate.svg")),
 ];
 
 /// The programs, by the name they are run by (lower case, no directory: `program_of` says it so). One glyph stands for the family
@@ -300,18 +291,23 @@ mod tests {
         assert_eq!(ICONS.len(), 12, "a dozen pictures");
     }
 
-    /// The same frame as every icon of the window (`assets`' own family test cannot see this list): the 24 grid, an outline of stroke 2 with
-    /// round ends, nothing filled, and no two drawings alike.
+    /// The same frame as every icon of the window (`assets`' own family test cannot see this list): the 24 grid, an outline at the weight of the
+    /// family with round ends, nothing filled, and no two drawings alike. (Until build136 each said `stroke-width="2"` in its own file; the weight
+    /// is now put on by `assets::framed` and a file says none, so this reads what the window draws, which is what `Assets::load` gives.)
     #[test]
     fn icons_are_in_the_family_of_the_rest() {
+        use gpui_kit::AssetSource;
         let mut bodies = std::collections::HashSet::new();
-        for (path, svg) in ICONS {
+        for (path, file) in ICONS {
             assert!(path.starts_with("cursio/program-") && path.ends_with(".svg"), "{path}");
+            assert!(!file.contains("stroke-width"), "{path} names a weight of its own: the frame says it once");
+            let svg = crate::assets::Assets.load(path).unwrap().unwrap_or_else(|| panic!("{path} is not drawn"));
+            let svg = std::str::from_utf8(&svg).unwrap();
             assert!(svg.contains(r#"viewBox="0 0 24 24""#), "{path} is not on the 24 grid");
-            assert!(svg.contains(r#"fill="none""#) && svg.contains(r#"stroke-width="2""#), "{path} is not an outline of stroke 2");
+            assert!(svg.contains(r#"fill="none""#) && svg.contains(&format!(r#"stroke-width="{}""#, crate::assets::ICON_STROKE)), "{path} is not an outline of the family's weight");
             assert!(svg.contains(r#"stroke-linecap="round""#) && svg.contains(r#"stroke-linejoin="round""#), "{path} has square ends");
             assert!(svg.contains(r#"stroke="currentColor""#) && !svg.contains("fill=\"currentColor\""), "{path} is painted by the tile's ink, as an outline");
-            assert!(bodies.insert(*svg), "{path} is a copy of another");
+            assert!(bodies.insert(*file), "{path} is a copy of another");
         }
     }
 }
