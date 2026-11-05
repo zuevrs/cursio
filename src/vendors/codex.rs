@@ -137,6 +137,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     rpc_ui: super::rpc_ui::NO_RPC_UI,
     refuses_programs: false,
     client_terminal: false,
+    outer_session_env: &[],
 };
 
 /// What the words of a Codex start line mean for its power (`power`). Codex is at least `Safe`: its `read-only` mode "asks before edits or

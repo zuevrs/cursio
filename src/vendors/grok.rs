@@ -98,6 +98,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     rpc_ui: super::rpc_ui::NO_RPC_UI,
     refuses_programs: false,
     client_terminal: false,
+    outer_session_env: &[],
 };
 
 impl VendorHooks for GrokHooks {

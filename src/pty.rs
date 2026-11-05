@@ -126,6 +126,9 @@ fn shell_file_name(path: &str) -> String {
 ///   multiplexer or editor that started it, are not true here.
 /// * What an agent reads for itself is not about the starter, whatever its name begins with (`an_agent_reads`): the prefix `CURSOR_` is the Cursor
 ///   IDE's (`CURSOR_TRACE_ID`, `CURSOR_AGENT`), and also the folder where Cursor Agent keeps its login and its sessions.
+/// * What a session of an agent leaves for the programs it runs (a card's `outer_session_env`: Claude Code's `CLAUDECODE` and its session ids) says
+///   "this runs inside that session": a Claude Code started in a pane of a server that was started from one would take itself for a nested session
+///   (b856). They are taken out by their whole names, and never a folder that an agent reads for itself.
 fn belongs_to_the_starter(name: &str) -> bool {
     if an_agent_reads(name) {
         return false;
@@ -157,7 +160,9 @@ fn belongs_to_the_starter(name: &str) -> bool {
         crate::chat::PANE_VARIABLE,
     ];
     const PREFIXES: &[&str] = &["ITERM_", "KITTY_", "WEZTERM_", "GHOSTTY_", "ALACRITTY_", "WARP_", "VSCODE_", "CURSOR_"];
-    NAMES.contains(&name) || PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+    NAMES.contains(&name)
+        || PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+        || crate::vendors::outer_session::is_left_by_an_outer_session(name)
 }
 
 /// Whether a variable is one that an agent reads for itself: the folder that a card says it keeps its files in (`config_env_vars` of every card:
@@ -656,6 +661,31 @@ mod tests {
         let mut forgotten: Vec<String> = command.get_envs().filter(|(_, value)| value.is_none()).map(|(name, _)| name.to_string_lossy().into_owned()).collect();
         forgotten.sort();
         assert_eq!(forgotten, ["CURSOR_AGENT", "CURSOR_TRACE_ID", "VSCODE_PID"]);
+    }
+
+    /// b856: a Cursio (or its server) started from the shell of a Claude Code session has that session's names, and no pane may carry them on. The
+    /// program is given them in an environment of its own, so the process that runs the test is not changed, and only names are looked at.
+    #[test]
+    fn a_pane_started_under_a_claude_code_session_does_not_carry_its_names_on_and_keeps_a_persons_own() {
+        let outer = crate::vendors::VendorId::Claude.spec().outer_session_env;
+        assert!(outer.len() >= 10, "the card of Claude lists what its session leaves: {outer:?}");
+        let mut command = Command::new("/bin/sh");
+        command.env_clear().env("PATH", "/usr/bin:/bin");
+        let mut given: Vec<std::ffi::OsString> = Vec::new();
+        let stays = ["CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "CODEX_HOME", "CLAUDE_CODE_MADE_UP_BY_THE_TEST", "OPENAI_API_KEY"];
+        for name in outer.iter().chain(stays.iter()) {
+            command.env(name, "a-value-of-the-test");
+            given.push(std::ffi::OsString::from(name));
+        }
+        forget_the_starter(&mut command, given);
+        let out = command.args(["-c", "env | cut -d= -f1"]).output().unwrap();
+        let seen: Vec<String> = String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect();
+        for name in outer {
+            assert!(!seen.iter().any(|seen| seen == name), "the program of the pane still has {name}");
+        }
+        for name in stays {
+            assert!(seen.iter().any(|seen| seen == name), "the program of the pane lost {name}, which is not a session's");
+        }
     }
 
     #[test]

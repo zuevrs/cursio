@@ -25,6 +25,7 @@ pub mod extension;
 pub mod hook_words;
 pub mod own_log;
 pub mod launch_folder;
+pub mod outer_session;
 pub mod own_files;
 pub mod rpc_ui;
 #[cfg(test)]
@@ -65,6 +66,8 @@ mod sign_in_tests;
 mod known_bad_tests;
 #[cfg(test)]
 mod own_files_tests;
+#[cfg(test)]
+mod outer_session_tests;
 // A tenth card that a test build has and no other build knows of: the pin that one more agent costs one card (`one_card_tests`).
 #[cfg(test)]
 pub(crate) mod tenth;
@@ -340,6 +343,11 @@ pub struct VendorSpec {
     /// thing that turns it on is a stand-in begun with `cursio acp --client-terminal`. A command that the client runs is not inside the agent's own
     /// sandbox, so a card turns this on only after one real turn has been looked at (`.par/runs/fix188_agent_doors/report.md`).
     pub client_terminal: bool,
+    /// The names that a SESSION of this agent leaves in the environment of what it runs (`outer_session`, b856), and that a program of Cursio's must not
+    /// carry on to a pane or to an agent it starts: Claude Code's `CLAUDECODE` and its session ids, which make a Claude Code started under them
+    /// take itself for a nested session. Exact names only, never a folder an agent reads for itself (`config_env_vars`) and never a person's own
+    /// `ANTHROPIC_*`. Empty where no agent of this card leaves such names that were seen.
+    pub outer_session_env: &'static [&'static str],
 }
 
 /// How an agent takes the tool servers of a session.
