@@ -335,7 +335,12 @@ pub fn shown(text: &str, most: usize) -> String {
     cut
 }
 
+mod records;
+pub use records::{Event, Look, Records};
+
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod records_tests;
