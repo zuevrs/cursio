@@ -214,11 +214,12 @@ pub const VERBS: &[Verb] = &[
         &["--name", "--cwd", "--model", "--prompt", "--idem", "--wait", "--timeout", "--json", "--same-folder", "--terminal", "--interrupt", "--when", "--force", "--stalled-after"],
         More::Paths,
     ),
+    // build145 t7: `list` and `--probe` are new, and the usage text in `control.rs` says them, so the completions do too.
     verb(
         "machine",
-        "put this build of Cursio on another computer",
-        &["update"],
-        &["--json"],
+        "list the Computers that are set up, or put this build of Cursio on one",
+        &["list", "update"],
+        &["--json", "--probe"],
         More::Nothing,
     ),
     verb(

@@ -106,6 +106,10 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               (2 seconds, or SECONDS)
        cursio agent explain [PANE] [--json] [--stalled-after SECONDS]
                               the signals behind the agent's current state (a pane quiet for SECONDS counts as stalled: 120 by default)
+       cursio machine list [--json] [--probe]
+                              the Computers of the config, each by its name and kind (`ssh`, or `program` where its entry names the
+                              Cursio to run); with --probe each is asked once, all at the same time, for 5 seconds at most, and says
+                              whether it answers; nothing is started there and no agent is asked
        cursio machine update NAME [--json]
                               put this build of Cursio on the Computer NAME over ssh when what runs there is another build, and say
                               which build was there and whether anything was sent
@@ -174,8 +178,9 @@ Cursio is a terminal cockpit and session server for coding agents. Any outer cod
 - `cursio worktree new|list|archive [--agent <agent>] [--prompt <text>] [--wait] [--timeout <secs>] [--terminal] [--branch <name>] [--base <ref>] [--json]`: Create, list, and archive isolated git worktree tasks (a Task each on the Board, with its own diff). `agent start` already gives a helper that may write a Worktree of its own; this makes a Task that you name, begin at a `--base` or set up. With `--agent`, starts a Thread helper linked to this pane (or `--terminal` for its own screen). A refused start (the cap on agents each, or a helper that asks for more power than its Manager has) exits `5` and makes no worktree (the cap's refusal exited `2` here before); a wrong command exits `2`.
 - `cursio checkpoint save|list|diff|undo|prune [--scope <scope>] [--root <dir>] [--machine <name>] [--json]`: Snapshot project files under `refs/cursio/checkpoints` (in the project's `.git` or Cursio's shadow store when the folder has no git), inspect turn diffs, and undo agent edits with conflict guards.
 
-## 7. Remote Machines (`--machine`, `machine update`)
+## 7. Remote Machines (`--machine`, `machine list`, `machine update`)
 - Pass `--machine <name>` to any command above to target a remote SSH host configured in `~/.config/cursio/config.toml`.
+- `cursio machine list [--json] [--probe]` (the tool `machines` with `probe`): The Computers that are set up, by `name` and `kind` (`ssh`, or `program` where the entry names the Cursio to run there) and `watch`; those names are what `--machine` takes. It only reads, and never says a host, a command, an ssh option or a key. Whether a Computer is up and which agents it has are not known until it is asked: with `--probe` each is asked once, all at the same time, for 5 seconds at most, with a question that starts nothing there, and `ready` and `why` say the answer (both are `null` without `--probe`).
 - `cursio machine update <name> [--json]`: Compare local and remote `CURSIO_BUILD` / architecture and atomically stream and switch the build that Computer runs (`~/.cursio/bin/current`). A Computer whose entry has a `command` runs that program and an update does not change it: nothing is sent, the words say `NAME runs PATH: the update did not change it`, and it ends with `1` (`--json`: `sent` and `up_to_date` are `false` and `message` has the words).
 
 ## 8. Plugins (`plugin`)
@@ -2995,12 +3000,17 @@ fn tab_close(rest: &[String]) -> Done {
 }
 
 fn machine_cmd(rest: &[String]) -> Done {
-    let args = Args::read(rest, &["--json"], &[])?;
+    let args = Args::read(rest, &["--json", "--probe"], &[])?;
     let target_name = match args.words.as_slice() {
+        [sub] if sub == "list" => return machine_list::list_cmd(&args),
         [sub, name] if sub == "update" => name.as_str(),
-        [name] if name != "update" => name.as_str(),
-        _ => return Err("usage: cursio machine update <name> [--json]".into()),
+        // The old way of saying it, `cursio machine NAME`; a Computer that is called `list` or `update` is reached by `machine update NAME`.
+        [name] if name != "update" && name != "list" => name.as_str(),
+        _ => return Err("usage: cursio machine list [--json] [--probe] | cursio machine update <name> [--json]".into()),
     };
+    if args.flag(&["--probe"]) {
+        return Err("--probe is an option of `cursio machine list`".into());
+    }
     let (config, problem) = Config::load();
     if let Some(problem) = problem {
         eprintln!("cursio: {problem}");
@@ -3900,6 +3910,9 @@ pub use open::{is_path_word, typed_alone};
 
 /// `cursio run`: a command in a pane of its own, waited for, with what it wrote and the code it ended with (build137, t2).
 mod run_verb;
+
+/// `cursio machine list`: the Computers of the config by name and kind, and what asking each of them says (build145, t7).
+pub(crate) mod machine_list;
 
 #[cfg(test)]
 #[path = "control_roster_tests.rs"]
