@@ -281,6 +281,12 @@ impl RenderOnce for Starting {
         }
         let now = widgets::now();
         let state = window.use_keyed_state("chat-starting-silent", cx, |_, _| Silent { since: now, woken: false });
+        // While the agent's adapter is put on this computer for the first time the line above says so, with the seconds, and the agent has not been started: it is
+        // not silent, and the install's own time is not counted against it (b865). Its wait for a word begins when the install is over.
+        if self.preparing.is_some() {
+            state.update(cx, |silent, _| *silent = Silent { since: now, woken: false });
+            return line.into_any_element();
+        }
         let waited = now.saturating_duration_since(state.read(cx).since);
         let after = silent_after();
         if waited < after {

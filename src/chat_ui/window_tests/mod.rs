@@ -331,3 +331,4 @@ mod send_flip;
 mod model_stars;
 mod model_notes;
 mod paste_picture_file;
+mod start_table;
