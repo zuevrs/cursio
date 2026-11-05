@@ -496,9 +496,24 @@ impl Taps {
     }
 }
 
-/// What this Mac calls itself.
-#[cfg(unix)]
+/// What this Mac calls itself: the name that a scene or a test gave it (`CURSIO_THIS_MAC`, read first and only when it says something), else the
+/// name the system gives the machine. The system's name is what the network says: on a Mac with no host name set it is an address today and
+/// `name.lan` another day, so a golden picture that draws it fails when the answer changes and can never match on another machine. A scene's and
+/// a test's own name for this Mac (`ui-kit/scenes/run.sh` says `Studio`) is the same on every machine. Nothing in a person's run sets it.
 pub fn this_mac() -> String {
+    named_by_a_scene(std::env::var("CURSIO_THIS_MAC").ok().as_deref()).unwrap_or_else(name_of_the_system)
+}
+
+/// The name in `CURSIO_THIS_MAC` when there is one: a value that is empty, or only blanks, is no name, so a variable that is set and says
+/// nothing leaves the system's name as it is.
+fn named_by_a_scene(said: Option<&str>) -> Option<String> {
+    let name = said?.trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// What the system calls this Mac: its host name, without a `.local`.
+#[cfg(unix)]
+fn name_of_the_system() -> String {
     let mut buffer = [0u8; 256];
     // SAFETY: the buffer is valid for the length given.
     let status = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
@@ -512,7 +527,7 @@ pub fn this_mac() -> String {
 
 /// What a Windows computer calls itself: the name the system keeps in `COMPUTERNAME`, or the words that the call gives where the name cannot be read.
 #[cfg(windows)]
-pub fn this_mac() -> String {
+fn name_of_the_system() -> String {
     std::env::var("COMPUTERNAME").ok().filter(|name| !name.is_empty()).unwrap_or_else(|| "this Mac".to_string())
 }
 
@@ -1047,6 +1062,8 @@ mod hostile_tests;
 mod keyboard_flags_tests;
 #[cfg(test)]
 mod graphics_query_tests;
+#[cfg(test)]
+mod this_mac_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
