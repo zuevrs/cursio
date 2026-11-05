@@ -33,6 +33,7 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("side-front-*", "the name of the tab in front and its folder where the bar names it (`name_and_rest`, b42): words, and a press on them drags the window"),
     ("peek-title-*", "the file and the folders before it in the head of a change (`name_and_rest`, b42): words"),
     ("preview-title-*", "the file and the folders before it in the head of a file (`name_and_rest`, b42): words"),
+    ("change-name-*", "the name of a changed file in the Changes list, named so that the window test of the file icons can hold it whole (`file_icons_window_tests.rs`): words, and the row (`change-N`) takes the press"),
     ("timeline-window", "`Last 40m` in the Timeline's head: plain text, a click on it does nothing (it says so where it is drawn)"),
     ("timeline-name-*", "the name of a lane of the Timeline: plain text with no hand and no fill (a lane has nothing to open; a pill of it goes to its tab)"),
     ("timeline-line-*", "the second line of a lane's label (what the lane is at): plain words as the name above it; its tooltip holds what the cut took off (`fix3_timeline_cuts`), and nothing is pressed"),
