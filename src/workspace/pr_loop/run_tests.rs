@@ -18,6 +18,7 @@ fn pull(items: Vec<Check>) -> Pr {
         head: "feature".to_string(),
         base: "main".to_string(),
         checks: Checks::of(items),
+        head_sha: String::new(),
     }
 }
 

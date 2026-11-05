@@ -17,6 +17,7 @@ fn open_pull_request() -> Result<Option<Pr>, gitops::Error> {
         head: "feature".to_string(),
         base: "main".to_string(),
         checks: Checks::of(vec![Check { name: "build".to_string(), state: CheckState::Passed, workflow: None, url: None }]),
+        head_sha: String::new(),
     }))
 }
 

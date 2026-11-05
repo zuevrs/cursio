@@ -107,7 +107,7 @@ fn a_pull_request_that_nothing_holds_back_is_merged_as_one_squashed_commit_and_g
     let Some(place) = Place::new("merge_ok") else { return };
     let repo = place.repo("p");
     verbs(&place, &ready(12), "", 0);
-    assert_eq!(pr_merge(&repo, 12), Ok(()));
+    assert_eq!(pr_merge(&repo, 12, None), Ok(()));
     let said = calls(&place);
     assert_eq!(said.len(), 2, "GitHub is asked again, and then told to merge, and nothing else: {said:?}");
     assert!(said[0].starts_with("pr view --json "), "{said:?}");
@@ -123,20 +123,20 @@ fn when_github_refuses_the_squash_its_own_words_are_given_back_and_no_other_way_
     let repo = place.repo("p");
     let protected = "X Pull request #12 is not mergeable: the base branch policy prohibits the merge.\nTo have the pull request merged after all conditions have been met, use `--auto`.\nTo use administrator privileges to immediately merge the pull request, add the `--admin` flag.";
     verbs(&place, &ready(12), protected, 1);
-    let refused = pr_merge(&repo, 12).unwrap_err();
+    let refused = pr_merge(&repo, 12, None).unwrap_err();
     assert!(matches!(refused, Error::GhFailed { code: Some(1), .. }), "{refused:?}");
     assert_eq!(refused.to_string(), "gh said: X Pull request #12 is not mergeable: the base branch policy prohibits the merge.", "its own sentence, one line");
     assert!(refused.output().unwrap().contains("--admin"), "the whole of what it said is kept, for whoever wants it");
     assert_eq!(merges(&place), ["pr merge 12 --squash"], "one try, not a second with --merge, --auto or --admin: {:?}", calls(&place));
     // Not signed in, and a network that is not there: the same, in the words that failures of `gh` have.
     says(&place, &ready(12), "To get started with GitHub CLI, please run:  gh auth login", 4);
-    assert_eq!(pr_merge(&repo, 12), Err(Error::GhNotSignedIn));
+    assert_eq!(pr_merge(&repo, 12, None), Err(Error::GhNotSignedIn));
     says(&place, &ready(12), "error connecting to api.github.com", 1);
     // Mended to the NEW fact (fix132 r5, F17): a network that `gh` cannot reach is `GhUnreachable`, in its own sentence, and `Offline` is git's.
-    assert!(matches!(pr_merge(&repo, 12), Err(Error::GhUnreachable { why: Unreachable::Network, .. })));
+    assert!(matches!(pr_merge(&repo, 12, None), Err(Error::GhUnreachable { why: Unreachable::Network, .. })));
     assert_eq!(merges(&place).len(), 3, "each press is one try, and none is tried again by itself: {:?}", calls(&place));
     place.no_gh();
-    assert_eq!(pr_merge(&repo, 12), Err(Error::GhMissing));
+    assert_eq!(pr_merge(&repo, 12, None), Err(Error::GhMissing));
 }
 
 #[test]
@@ -159,7 +159,7 @@ fn a_pull_request_that_something_holds_back_is_refused_before_gh_is_asked_to_mer
     for (what, view, sentence) in cases {
         place.gh_forget();
         verbs(&place, &view, "", 0);
-        assert_eq!(pr_merge(&repo, 12), Err(Error::NotReady { why: sentence.to_string() }), "{what}");
+        assert_eq!(pr_merge(&repo, 12, None), Err(Error::NotReady { why: sentence.to_string() }), "{what}");
         assert_eq!(calls(&place).len(), 1, "{what}: GitHub was asked what it says and was not asked to merge: {:?}", calls(&place));
         assert!(merges(&place).is_empty(), "{what}");
     }
@@ -193,14 +193,14 @@ fn only_the_pull_request_of_the_branch_is_merged_a_number_that_is_another_one_is
     let Some(place) = Place::new("merge_own") else { return };
     let repo = place.repo("p");
     verbs(&place, &ready(12), "", 0);
-    assert_eq!(pr_merge(&repo, 13), Err(Error::NotItsOwn { number: 13 }));
+    assert_eq!(pr_merge(&repo, 13, None), Err(Error::NotItsOwn { number: 13 }));
     assert_eq!(calls(&place).len(), 1, "GitHub was asked which pull request the branch has, and nothing was merged: {:?}", calls(&place));
     assert!(merges(&place).is_empty());
     assert_eq!(Error::NotItsOwn { number: 13 }.to_string(), "#13 is not the pull request of this branch, and only that one is merged from here");
     // The branch has none: there is nothing of its own to merge.
     place.gh_forget();
     no_pull_request(&place);
-    assert_eq!(pr_merge(&repo, 12), Err(Error::NoSuchItem { number: 12 }));
+    assert_eq!(pr_merge(&repo, 12, None), Err(Error::NoSuchItem { number: 12 }));
     assert!(merges(&place).is_empty(), "{:?}", calls(&place));
 }
 
@@ -260,7 +260,7 @@ fn a_test_that_names_no_gh_is_never_given_the_real_one_to_merge_with() {
     // This test's thread names no stand-in, so `program()` would look down the path of whoever runs the tests and find their `gh`. A merge is
     // refused as if there were none: on a Mac that is signed in, any other answer would be the real `gh` run, and a real pull request merged.
     assert!(super::tests::gh().is_none(), "no gh is named here");
-    assert_eq!(pr_merge(&std::env::temp_dir(), 12), Err(Error::GhMissing));
+    assert_eq!(pr_merge(&std::env::temp_dir(), 12, None), Err(Error::GhMissing));
 }
 
 /// b497, fix161 t8: the stand-in `gh` of a test is named for ITS thread, so a thread that the test did not name one for (a background thread of
@@ -292,4 +292,124 @@ fn a_thread_that_names_no_gh_is_refused_the_gh_that_the_machine_has_and_none_is_
         assert!(matches!(&ran, Err(Error::GhFailed { code: None, output }) if output.contains("Standing rule 3")), "{whose}: a call is refused the same way: {ran:?}");
     }
     assert!(!marker.exists(), "the gh of the machine was run by a test");
+}
+
+// ---- the commit that was looked at (b857) ------------------------------------------------------------------------------------------------
+
+/// The commit that the stand-in says the pull request is at, and the name of one that a push made after it.
+const SEEN: &str = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d";
+const PUSHED: &str = "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c";
+
+/// What `ready` prints, with the commit that the branch is at (`headRefOid`) in it.
+fn ready_at(number: u64, oid: &str) -> String {
+    ready(number).replacen("\"headRefName\"", &format!("\"headRefOid\":\"{oid}\",\"headRefName\""), 1)
+}
+
+/// b857: a merge that is given the commit the person was shown asks GitHub to match that commit (`--match-head-commit`), with the whole of
+/// its name even where only the start was given; one that is given none is the merge it always was.
+#[test]
+fn a_merge_that_is_given_the_commit_that_was_looked_at_asks_github_for_that_commit_and_no_other() {
+    let Some(place) = Place::new("merge_head_ok") else { return };
+    let repo = place.repo("p");
+    verbs(&place, &ready_at(12, SEEN), "", 0);
+    assert_eq!(pr_merge(&repo, 12, Some(SEEN)), Ok(()));
+    assert_eq!(merges(&place), [format!("pr merge 12 --squash --match-head-commit {SEEN}")], "{:?}", calls(&place));
+    assert!(calls(&place)[0].contains("headRefOid"), "the commit is asked for with the rest: {:?}", calls(&place));
+    // The start of a commit's name is enough to know it by, in any case, and GitHub is given the whole of it.
+    place.gh_forget();
+    assert_eq!(pr_merge(&repo, 12, Some(&SEEN[..9].to_uppercase())), Ok(()));
+    assert_eq!(merges(&place), [format!("pr merge 12 --squash --match-head-commit {SEEN}")], "{:?}", calls(&place));
+    // None says what it always did: whatever commit the pull request is at, and not a word more.
+    place.gh_forget();
+    assert_eq!(pr_merge(&repo, 12, None), Ok(()));
+    assert_eq!(merges(&place), ["pr merge 12 --squash"], "{:?}", calls(&place));
+}
+
+#[test]
+fn a_pull_request_that_has_a_newer_commit_than_the_one_looked_at_is_refused_and_gh_is_never_told_to_merge_it() {
+    let Some(place) = Place::new("merge_head_moved") else { return };
+    let repo = place.repo("p");
+    verbs(&place, &ready_at(12, PUSHED), "", 0);
+    let refused = pr_merge(&repo, 12, Some(SEEN)).unwrap_err();
+    assert_eq!(refused, Error::HeadMoved);
+    assert_eq!(refused.to_string(), "A new commit landed after you looked. Look again, then merge.");
+    assert!(merges(&place).is_empty(), "nothing is merged under what was looked at: {:?}", calls(&place));
+    // The newer commit's checks may not have passed: the person is told what they need first, that the pull request moved.
+    says(&place, &view_of(12, "OPEN", false, "MERGEABLE", "", &[run_of("build", "IN_PROGRESS", "")]).replacen("\"headRefName\"", &format!("\"headRefOid\":\"{PUSHED}\",\"headRefName\""), 1), "", 0);
+    assert_eq!(pr_merge(&repo, 12, Some(SEEN)), Err(Error::HeadMoved));
+    // What is no commit's name can match none, and is not handed to gh as a word of its own.
+    let too_long = "a".repeat(65);
+    for odd in ["", "--admin", "main", "12345", "zzzzzzz", too_long.as_str()] {
+        assert_eq!(pr_merge(&repo, 12, Some(odd)), Err(Error::HeadMoved), "{odd:?}");
+    }
+    assert!(merges(&place).is_empty(), "{:?}", calls(&place));
+}
+
+#[test]
+fn a_push_between_the_look_and_the_merge_is_refused_by_github_and_told_in_the_same_words() {
+    let Some(place) = Place::new("merge_head_race") else { return };
+    let repo = place.repo("p");
+    // GitHub still says the commit that was looked at when it is asked, and refuses the merge a moment later: a push came between.
+    verbs(&place, &ready_at(12, SEEN), "X Pull request #12 is not mergeable: Head branch was modified. Review and try the merge again.", 1);
+    assert_eq!(pr_merge(&repo, 12, Some(SEEN)), Err(Error::HeadMoved));
+    assert_eq!(merges(&place), [format!("pr merge 12 --squash --match-head-commit {SEEN}")], "{:?}", calls(&place));
+    // The same words, when no commit was asked for, are what GitHub said and are given back as they were.
+    let other = pr_merge(&repo, 12, None).unwrap_err();
+    assert!(matches!(other, Error::GhFailed { code: Some(1), .. }), "{other:?}");
+}
+
+#[test]
+fn a_reading_that_has_no_commit_in_it_is_merged_on_the_commit_the_person_was_shown_and_github_matches_it() {
+    let Some(place) = Place::new("merge_head_none") else { return };
+    let repo = place.repo("p");
+    // A `gh` that prints no `headRefOid`: there is nothing here to compare, and GitHub is the one that matches.
+    verbs(&place, &ready(12), "", 0);
+    assert_eq!(pr_merge(&repo, 12, Some(SEEN)), Ok(()));
+    assert_eq!(merges(&place), [format!("pr merge 12 --squash --match-head-commit {SEEN}")], "{:?}", calls(&place));
+}
+
+#[test]
+fn what_gh_prints_of_the_commit_is_kept_in_the_pull_request_and_a_reading_without_one_is_read_as_before() {
+    let pr = gh::parse_pr(&ready_at(12, SEEN)).unwrap();
+    assert_eq!(pr.head_sha, SEEN);
+    let none = gh::parse_pr(&ready(12)).unwrap();
+    assert_eq!(none.head_sha, "");
+    // A reading kept by a Cursio that did not know the field is read with none, and one with none writes no empty word.
+    let written = serde_json::to_value(&none).unwrap();
+    assert!(written.get("head_sha").is_none(), "{written}");
+    let back: Pr = serde_json::from_value(written).unwrap();
+    assert_eq!(back, none);
+    assert_eq!(serde_json::to_value(&pr).unwrap()["head_sha"], SEEN);
+}
+
+#[test]
+fn the_command_line_takes_the_commit_that_was_looked_at_and_refuses_what_is_not_one_before_anything_is_asked() {
+    let Some(place) = Place::new("merge_cli_head") else { return };
+    let repo = place.repo("p");
+    verbs(&place, &ready_at(12, SEEN), "", 0);
+    let (code, out, err) = git_in(&repo, &["pr", "merge", "12", "--yes", "--head", SEEN]);
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+    assert_eq!(merges(&place), [format!("pr merge 12 --squash --match-head-commit {SEEN}")], "{:?}", calls(&place));
+    // `--head=SHA` is the same, wherever it stands on the line.
+    place.gh_forget();
+    let equals = format!("--head={SEEN}");
+    let (code, _, err) = git_in(&repo, &["pr", "merge", &equals, "12", "--yes"]);
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert_eq!(merges(&place), [format!("pr merge 12 --squash --match-head-commit {SEEN}")], "{:?}", calls(&place));
+    // A pull request that moved since: refused, in words, with the exit status of a failure and the kind a program can read.
+    says(&place, &ready_at(12, PUSHED), "", 0);
+    place.gh_forget();
+    let (code, _, err) = git_in(&repo, &["pr", "merge", "12", "--yes", "--head", SEEN]);
+    assert_eq!((code, err.as_str()), (1, "cursio git: A new commit landed after you looked. Look again, then merge.\n"));
+    let (code, said) = json_in(&repo, &["pr", "merge", "12", "--yes", "--head", SEEN]);
+    assert_eq!((code, said["error"]["kind"].as_str()), (1, Some("head_moved")));
+    assert!(merges(&place).is_empty(), "{:?}", calls(&place));
+    // What is not a commit's name is a mistake in the line (2), and gh is not run at all; so is a `--head` that has no value.
+    place.gh_forget();
+    for words in [vec!["pr", "merge", "12", "--yes", "--head", "main"], vec!["pr", "merge", "12", "--yes", "--head", "--admin"], vec!["pr", "merge", "12", "--yes", "--head"]] {
+        let (code, _, err) = git_in(&repo, &words);
+        assert_eq!(code, 2, "{words:?}: {err}");
+    }
+    assert!(calls(&place).is_empty(), "{:?}", calls(&place));
+    assert!(cli::answer(&["--help".to_string()]).1.contains("pr merge NUMBER --yes [--head SHA]"));
 }

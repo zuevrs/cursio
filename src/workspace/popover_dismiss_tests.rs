@@ -126,6 +126,7 @@ fn pull_request() -> Pr {
         head: "cursio/rename-api".into(),
         base: "main".into(),
         checks: Checks::of(items),
+        head_sha: String::new(),
     }
 }
 

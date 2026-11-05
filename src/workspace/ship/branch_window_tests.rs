@@ -319,6 +319,7 @@ fn pr(number: u64, head: &str, checks: Vec<Check>) -> Pr {
         head: head.into(),
         base: "main".into(),
         checks: Checks::of(checks),
+        head_sha: String::new(),
     }
 }
 

@@ -1209,6 +1209,7 @@ mod tests {
             head: "feature/x".to_string(),
             base: "main".to_string(),
             checks: Checks::of(checks),
+            head_sha: String::new(),
         }
     }
 

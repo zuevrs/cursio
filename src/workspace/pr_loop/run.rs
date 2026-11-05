@@ -140,11 +140,11 @@ fn settled(pr: &Pr) -> bool {
 }
 
 /// What a failed merge is: one that will pass by itself (a look again, a network that comes back, a check that turned red between the look
-/// and the merge) is not a refusal, and nothing is stopped for it. A `gh` that could not reach GitHub, or met its rate limit, is that too
+/// and the merge, a push that came after the commit that was read) is not a refusal, and nothing is stopped for it. A `gh` that could not reach GitHub, or met its rate limit, is that too
 /// (fix132 r5, F17: a dropped connection used to stop the loop with `Post "https://api.github.com/graphql": unexpected EOF` as GitHub's
 /// own refusal); a certificate that is not accepted stays so, and is a stop.
 fn passes_by_itself(error: &gitops::Error) -> bool {
-    matches!(error, gitops::Error::Offline { .. } | gitops::Error::Timeout { .. } | gitops::Error::NotReady { .. } | gitops::Error::Busy)
+    matches!(error, gitops::Error::Offline { .. } | gitops::Error::Timeout { .. } | gitops::Error::NotReady { .. } | gitops::Error::HeadMoved | gitops::Error::Busy)
         || matches!(error, gitops::Error::GhUnreachable { why, .. } if why.passes())
 }
 
@@ -391,7 +391,7 @@ impl Workspace {
             }
             Step::SendFix { checks } => self.loop_send_fix(root, &pr, checks, cx),
             Step::SendComments => self.loop_send_comments(root, cx),
-            Step::Merge => self.loop_merge(root, pr.number, cx),
+            Step::Merge => self.loop_merge(root, pr.number, &pr.head_sha, cx),
             Step::Stop(reason) => self.loop_stop(root, reason, cx),
             step @ Step::Wait(_) => self.loop_stand(root, step, cx),
         }
@@ -568,13 +568,15 @@ impl Workspace {
         }
     }
 
-    fn loop_merge(&mut self, root: &Path, number: u64, cx: &mut Context<Self>) {
+    fn loop_merge(&mut self, root: &Path, number: u64, head: &str, cx: &mut Context<Self>) {
         let asked = root.to_path_buf();
+        // The commit whose checks the loop read: a push that came after it is not merged under them (`pr_merge` refuses it, and the next look decides).
+        let seen = Some(head.to_string()).filter(|sha| !sha.is_empty());
         let Some(looking) = self.loop_mut(root) else { return };
         looking.step = Some(Step::Merge);
         looking.busy = Some(cx.spawn(async move |this, cx| {
             let at = asked.clone();
-            let result = cx.background_executor().spawn(async move { gitops::pr_merge(&at, number) }).await;
+            let result = cx.background_executor().spawn(async move { gitops::pr_merge(&at, number, seen.as_deref()) }).await;
             let _ = this.update(cx, |this, cx| this.loop_merged(&asked, result, cx));
         }));
         cx.notify();

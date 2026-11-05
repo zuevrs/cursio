@@ -2842,6 +2842,7 @@ mod tests {
             head: "feature".into(),
             base: "main".into(),
             checks: Checks::of(items),
+            head_sha: String::new(),
         }
     }
 
