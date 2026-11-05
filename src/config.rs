@@ -4693,14 +4693,14 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # git_commit = "Commit what I changed on {branch}, in small commits with clear messages."
 # git_review = "Review {branch} against {base}: what is wrong, what is risky, what is missing."
 
-# The models that you starred in a thread's list of models, for each agent by its key (claude, codex,
+# The models that you starred in a Thread's list of models, for each agent by its key (claude, codex,
 # omp, pi, cursor, opencode, gemini, grok, dsh). A starred model stands first in its group of the list.
 # The star on a row writes it; a model that the agent no longer lists marks nothing.
 # [model_stars]
 # claude = ["sonnet", "haiku"]
 
 # The model that writes the small jobs of an agent, by its key: the words of a commit and of a pull
-# request that "Write it for me" asks for. What is left out is how it was: the model that the thread
+# request that "Write it for me" asks for. What is left out is how it was: the model that the Thread
 # started with. (The settings, Agents, choose it, among the models that you starred.)
 # [small_job_model]
 # claude = "haiku"
