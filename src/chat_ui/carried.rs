@@ -64,6 +64,12 @@ pub(super) fn is_card(items: &[Item], ix: usize) -> bool {
     facts_of(items, ix).is_some()
 }
 
+/// The words of every card that `items` shows, top to bottom: what the window draws for the hops of a Thread that went on with another agent, and
+/// what a script reads as `carried:` lines. A hop that the Thread shows twice is two lines of the same words here.
+pub(crate) fn cards_of(items: &[Item]) -> Vec<String> {
+    (0..items.len()).filter_map(|ix| facts_of(items, ix)).map(|facts| words(&facts)).collect()
+}
+
 /// The card's line: `Carried over from Claude Code: 14 turns · Summary`; what is not known is left out.
 pub(super) fn words(facts: &Facts) -> String {
     let mut out = lead(facts);
@@ -184,6 +190,6 @@ impl ChatView {
     pub fn carried_describe(&self, cx: &App) -> Vec<String> {
         let terminal = self.terminal.read(cx);
         let Some(log) = terminal.chat() else { return Vec::new() };
-        (0..log.items.len()).filter_map(|ix| facts_of(&log.items, ix)).map(|facts| format!("carried: {}", words(&facts))).collect()
+        cards_of(&log.items).into_iter().map(|words| format!("carried: {words}")).collect()
     }
 }
