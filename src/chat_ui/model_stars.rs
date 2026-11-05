@@ -87,7 +87,7 @@ pub(super) fn starred_first<'a>(lines: Vec<Line<'a>>, stars: &[String]) -> Vec<L
     }
     fn flush<'a>(run: &mut Vec<Line<'a>>, out: &mut Vec<Line<'a>>, stars: &[String]) {
         let (first, rest): (Vec<Line<'a>>, Vec<Line<'a>>) =
-            run.drain(..).partition(|line| matches!(line, Line::Model(row) if stars.iter().any(|star| *star == row.value)));
+            run.drain(..).partition(|line| matches!(line, Line::Model(row) if stars.contains(&row.value)));
         out.extend(first);
         out.extend(rest);
     }

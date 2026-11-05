@@ -273,7 +273,7 @@ mod tests {
     fn the_words_of_the_tip_are_plain_and_short() {
         for words in [TURN_END_ONLY, FILES_WAIT] {
             assert!(words.chars().count() <= 44, "a tip is one line: {words}");
-            assert!(!words.contains('!') && words.chars().all(|c| c.is_ascii()), "{words}");
+            assert!(!words.contains('!') && words.is_ascii(), "{words}");
         }
     }
 }

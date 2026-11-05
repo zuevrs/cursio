@@ -61,8 +61,11 @@ fn open_list(cx: &mut TestAppContext, handle: AnyWindowHandle, items: &[chat::Se
     seen(cx, handle)
 }
 
-/// What the Thread told the window about stars, in the order it was told.
-fn listen(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Rc<RefCell<Vec<(String, Vec<String>)>>> {
+/// What a Thread told the window about stars, in the order it was told: the agent's key and the values that it now has starred.
+type Told = Rc<RefCell<Vec<(String, Vec<String>)>>>;
+
+/// Listens to the Thread for what it tells the window about stars.
+fn listen(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Told {
     let told = Rc::new(RefCell::new(Vec::new()));
     let hearing = told.clone();
     cx.update(|cx| {

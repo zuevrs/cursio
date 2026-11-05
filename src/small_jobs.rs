@@ -153,8 +153,8 @@ mod tests {
         // A cluster is never cut in the middle.
         let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}".repeat(CHIP_CHARS);
         let said = chip_words("small-jobs-test-chip", &family);
-        assert!(said.trim_end_matches('\u{2026}').chars().count() <= CHIP_CHARS - 1);
+        assert!(said.trim_end_matches('\u{2026}').chars().count() < CHIP_CHARS);
         assert!(said.ends_with('\u{2026}'));
-        assert!(said.trim_end_matches('\u{2026}').chars().count() % 5 == 0, "whole families only: {said}");
+        assert!(said.trim_end_matches('\u{2026}').chars().count().is_multiple_of(5), "whole families only: {said}");
     }
 }

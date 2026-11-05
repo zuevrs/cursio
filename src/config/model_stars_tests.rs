@@ -118,8 +118,11 @@ fn the_template_shows_both_tables_at_their_defaults_and_the_reference_tells_them
     assert!(TEMPLATE.lines().any(|line| line == "# [small_job_model]"), "and the small jobs'");
     let at = |key: &str| TEMPLATE.lines().position(|line| line.starts_with(key)).unwrap();
     assert!(at("# [prompts]") < at("# [model_stars]") && at("# [model_stars]") < at("# [small_job_model]") && at("# [small_job_model]") < at("# [plugins]"));
-    for key in ["model_stars", "small_job_model"] {
-        let row = REFERENCE.lines().find(|line| line.starts_with(&format!("| `{key}` |"))).unwrap_or_else(|| panic!("docs/REFERENCE.md has no row for `{key}`"));
-        assert!(row.contains("not set"), "the row says the default: {row}");
+    // Both are tables of the file, so the reference tells them in its part about the tables of their own (not in the top table of keys, whose rows
+    // have a line in the new file), each with the line that is written in it.
+    let tables = REFERENCE.split("The rest are in tables of their own").nth(1).expect("the part of docs/REFERENCE.md about the tables of their own");
+    for (section, line) in [("[model_stars]", "claude = [\"sonnet\", \"haiku\"]"), ("[small_job_model]", "claude = \"haiku\"")] {
+        let row = tables.lines().find(|row| row.starts_with(&format!("| `{section}` |"))).unwrap_or_else(|| panic!("docs/REFERENCE.md has no row for `{section}` among the tables"));
+        assert!(row.contains(line), "the row shows the line that is written in the table: {row}");
     }
 }
