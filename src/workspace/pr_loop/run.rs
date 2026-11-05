@@ -1,8 +1,10 @@
 //! The window's side of the pull request that looks after itself: it reads what the decision needs (the logs of the red checks, what the
 //! reviewers wrote), asks `pr_loop::decide` at every look at the pull request, and does what it says, by the doors that already exist:
-//! `Workspace::say_to_agent` for the one message to the Thread's agent, `gitops::pr_merge` for the squash. It sends nothing the person did
-//! not switch on, never to a Thread that is not the branch's own, never to an agent whose power is not what it was when the switch was
-//! turned on, and it allows no permission ask of anybody (a message to an agent that is there is all it ever sends).
+//! `Workspace::say_to_agent` for the one message to the branch's agent (a Thread's, or one that runs in its own Terminal pane, which is asked once
+//! more at the door in the very call that types), `gitops::pr_merge` for the squash. It sends nothing the person did not switch on, never to a
+//! pane that is not the branch's own, never to an agent whose power is not what it was when the switch was turned on or cannot be read, never over
+//! a question, a person at the keys or words in an agent's box, and it allows no permission ask of anybody (a message to an agent that is there is
+//! all it ever sends).
 //!
 //! It runs where the checks are watched: `ship/branch.rs` asks GitHub for each folder with a Thread, and calls `loop_look` with what it
 //! heard (`branch_polled`, `branch_fed`); between looks a timer of ten seconds looks again at what only the window knows (the agent is at work,

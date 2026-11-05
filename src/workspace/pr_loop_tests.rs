@@ -917,15 +917,17 @@ fn a_branch_name_that_is_hostile_is_made_plain_on_the_line() {
 /// this test pinned that stop ("this Task's agent is in a Terminal pane, not a Thread"). Since build143 the loop reads such an agent and asks it as
 /// it asks a Thread's, so that stop is no longer the fact and the pin is mended to the new one: the stops that are true of it are that it left its
 /// Pane and that the loop cannot tell what it may do, and neither is ever typed over.
+///
+/// Mended to the NEW fact once more (build143, t6): the words of the second stop were the Thread's `Stopped: the agent can do more or less than when
+/// you turned this on` with `(Cursio cannot tell what this agent may do)` after them. That is 111 letters, which the panel's line cuts off in its
+/// fourth row, and nothing had moved: the sentence now says only what is true (`every_sentence_the_loop_says_fits_the_rows_of_the_panels_line`).
 #[test]
 fn an_agent_that_left_its_pane_or_whose_power_cannot_be_read_is_never_sent_to_and_the_words_are_what_is_true() {
+    // The Thread keeps its own sentence for an agent that is gone, and none of the three is another's.
+    assert_eq!(Reason::AgentGone.words(), "Stopped: the agent of this Thread is gone");
     for (agent, reason, words) in [
         (Agent::Left, Reason::AgentLeft, "Stopped: the agent is not in its Pane any more"),
-        (
-            Agent::PowerUnread,
-            Reason::PowerUnread,
-            "Stopped: the agent can do more or less than when you turned this on (Cursio cannot tell what this agent may do)",
-        ),
+        (Agent::PowerUnread, Reason::PowerUnread, "Stopped: Cursio cannot tell what this agent may do"),
     ] {
         let mut case = Case::of(vec![red("build", 1)]);
         case.agent = agent;
@@ -952,6 +954,37 @@ fn an_agent_that_left_its_pane_or_whose_power_cannot_be_read_is_never_sent_to_an
         assert_eq!(serde_json::from_str::<Reason>(&kept).unwrap(), reason);
     }
     assert_eq!(serde_json::from_str::<Reason>("\"AgentGone\"").unwrap(), Reason::AgentGone);
+}
+
+/// A pull request whose loop was stopped by b859 for an agent in a Terminal pane (`this Task's agent is in a Terminal pane, not a Thread`) is looked
+/// after now, so that stop is not kept when the file is read: a switch that was on is on, and nothing else of the record changes.
+#[test]
+fn a_stop_that_b859_left_for_a_terminal_agent_is_not_kept_when_read_and_every_other_stop_is() {
+    let mut record = Record::default();
+    record.turn(Which::Fix, true);
+    record.turn(Which::Merge, true);
+    record.fix_stop = Some(Reason::AgentInTerminal);
+    record.merge_stop = Some(Reason::AgentInTerminal);
+    record.tries.sent = 1;
+    assert_eq!(record.effective(), Switches::default(), "as b859 left it, both sides are off");
+    record.heal();
+    assert_eq!((record.fix_stop.clone(), record.merge_stop.clone()), (None, None));
+    assert_eq!(record.effective(), Switches { fix: true, merge: true }, "the person's switches are on again, as they were left");
+    assert_eq!(record.tries.sent, 1, "the tries are kept");
+
+    // Another stop is a fact still: the cap, a refusal and the agent that left are the person's to turn off and on.
+    for stop in [Reason::Cap, Reason::NoPush, Reason::AgentLeft, Reason::PowerUnread, Reason::MergeRefused("a review is required".to_string())] {
+        let mut record = Record::default();
+        record.turn(Which::Fix, true);
+        record.fix_stop = Some(stop.clone());
+        record.heal();
+        assert_eq!(record.fix_stop, Some(stop));
+    }
+    // A file of b859 that holds the stop reads, and is healed on its way out.
+    let old = r#"{"switches":{"fix":true,"merge":false},"tries":{"sent":0},"fix_stop":"AgentInTerminal"}"#;
+    let mut record: Record = serde_json::from_str(old).expect("a record of b859 reads");
+    record.heal();
+    assert_eq!(record.effective(), Switches { fix: true, merge: false });
 }
 
 /// A key pressed in the agent's own Pane, or words that stand in its box, are the person's as the Thread's field is: the loop waits and says where

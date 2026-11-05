@@ -107,3 +107,78 @@ fn what_decide_does_with_a_red_check_is_what_the_gate_says_for_every_agent_and_p
         }
     }
 }
+
+// ---- the rows of the panel's line ---------------------------------------------------------------------------------------------------------
+
+/// How many rows a line takes when it is wrapped at words, `across` letters to a row (what the panel's line does, to `LOOP_LINE_ROWS`).
+fn rows_of(words: &str, across: usize) -> usize {
+    let mut rows = 1;
+    let mut used = 0;
+    for word in words.split(' ') {
+        let need = word.chars().count();
+        if used == 0 {
+            used = need;
+        } else if used + 1 + need <= across {
+            used += 1 + need;
+        } else {
+            rows += 1;
+            used = need;
+        }
+    }
+    rows
+}
+
+/// Every sentence that the loop can say of a pull request whose agent is in a Terminal pane or a Thread, with the longest of the tries in front of it, is
+/// whole in the panel's line (34 letters to a row, three rows) and in the card of the popover (50). The words that GitHub or the agent said in a refusal
+/// are the one thing that may be longer: they are cut at `MOST_WHY` and the line says an ellipsis after its last row on purpose.
+#[test]
+fn every_sentence_the_loop_says_fits_the_rows_of_the_panels_line() {
+    let tries = Tries { sent: MOST_TRIES, ..Tries::default() };
+    let hold = |words: &str| Waiting::Holds(words.to_string());
+    let waits = [
+        Waiting::Sending,
+        Waiting::Checks,
+        Waiting::NoChecks,
+        Waiting::Unclear,
+        Waiting::Cancelled,
+        Waiting::Red,
+        Waiting::Agent,
+        Waiting::Typing,
+        Waiting::PaneTyping,
+        Waiting::BoxUnread,
+        Waiting::Fixed,
+        hold("conflicts with main"),
+        hold("conflicts with release/2026-11"),
+        Waiting::Comments,
+        Waiting::Quiet,
+        Waiting::Reading,
+    ];
+    let stops = [
+        Reason::Merged,
+        Reason::Closed,
+        Reason::Cap,
+        Reason::Same("build".to_string()),
+        Reason::NoPush,
+        Reason::AgentGone,
+        Reason::Power,
+        Reason::AgentInTerminal,
+        Reason::AgentLeft,
+        Reason::PowerUnread,
+    ];
+    let mut said: Vec<String> = Vec::new();
+    for waiting in waits {
+        said.extend(line(&Step::Wait(waiting), &tries).map(|line| line.words));
+    }
+    for reason in stops {
+        said.extend(line(&Step::Stop(reason), &tries).map(|line| line.words));
+    }
+    said.extend(line(&Step::SendConflict, &tries).map(|line| line.words));
+    assert!(said.len() > 20, "every one of them was said: {}", said.len());
+    for words in &said {
+        assert!(rows_of(words, crate::workspace::card::branch_view::LOOP_LINE_PANEL) <= crate::workspace::card::branch_view::LOOP_LINE_ROWS, "cut in the panel: {words}");
+        assert!(rows_of(words, crate::workspace::card::branch_view::LOOP_LINE_CARD) <= crate::workspace::card::branch_view::LOOP_LINE_ROWS, "cut in the card: {words}");
+        assert!(!words.contains('!') && words.is_ascii(), "plain words, no mark of surprise: {words}");
+    }
+    // The sentence that was cut: the Thread's words for a power that moved, with the Terminal agent's fact after them.
+    assert!(rows_of("Stopped: the agent can do more or less than when you turned this on (Cursio cannot tell what this agent may do)", crate::workspace::card::branch_view::LOOP_LINE_PANEL) > 3);
+}
