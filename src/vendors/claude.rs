@@ -156,13 +156,16 @@ pub const SPEC: VendorSpec = VendorSpec {
     version_args: Some(&["--version"]),
 };
 
-/// How Claude Code's own screen draws what is typed and not sent (`draft_frame`, `build140` t1): between two rules as wide as the screen, a `>` (the
-/// builds of 2.0) or a `❯` before the first row and two columns of indent before the rest, and its hint line under the lower rule (`? for shortcuts`,
-/// the mode, how much context is left; a few rows at most). The older builds drew the same with a bar at each side and the corners of a box, which is
-/// read as well. Its empty box shows `Try "..."` with a different example at each start. A text that was pasted stands in the box as
-/// `[Pasted text #1 +20 lines]`, and a picture as `[Image #1]`: the words are then not whole, and none are taken. Written from the screens kept in
-/// `fixtures/draft_claude_*.txt`, which were written by hand as the program draws them; the first look at a real one is the orchestrator's
-/// (`.par/ref/real_checks_owed.md`).
+/// How Claude Code's own screen draws what is typed and not sent (`draft_frame`, `build140` t1; looked at on the real screens of Claude Code 2.1.295
+/// that were captured on 2026-11-05, `real_screens/claude-code-2.1.295_*`, `fix203` t3): between two rules as wide as the screen, a `>` (the builds of
+/// 2.0) or a `❯` before the first row and two columns of indent before the rest, and its own rows under the lower rule (its mode line and what it
+/// counts, `⏵⏵ auto mode on (shift+tab to cycle) · ← for agents`; a few rows at most). The space after the `❯` of 2.1.295 is a NO-BREAK space
+/// (`\u{a0}`), which `draft_frame::after_mark` reads like a space: before `fix203` every typed screen of the real program read as nothing. Above the
+/// upper rule 2.1.295 may draw one hint line of its own, flush right (`◈ max · /effort`, `ctrl+g to edit in Vim`, `Ctrl+Y to paste deleted text`):
+/// it is outside the rules, so it is never part of the words. The older builds drew the same with a bar at each side and the corners of a box, which
+/// is read as well. Its empty box shows `Try "..."` with a different example at each start. A text that was pasted stands in the box as
+/// `[Pasted text #1 +20 lines]`, and a picture as `[Image #1]`: the words are then not whole, and none are taken. The hand-written screens in
+/// `fixtures/draft_claude_*.txt` are the older look and stay read.
 pub const DRAFT_FRAME: DraftFrame = DraftFrame {
     edge: Edge::Rules,
     marks: &[">", "\u{276f}"],

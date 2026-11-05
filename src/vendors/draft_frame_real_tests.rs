@@ -3,8 +3,8 @@
 //! is still read, and a new fact is a new test beside them.
 
 use super::draft_frame::read;
-use super::real_screens_tests::{Screen, screens_of};
-use super::codex as codex_card;
+use super::real_screens_tests::{SCREENS, Screen, screens_of};
+use super::{claude as claude_card, codex as codex_card};
 
 /// What the reader finds on a screen of the table: the whole screen as the capture kept it, and the width of the terminal it was drawn on.
 fn found(screen: &Screen) -> Option<String> {
@@ -31,6 +31,10 @@ fn codex(screen: &str) -> Option<String> {
     read(&codex_card::DRAFT_FRAME, screen, 110)
 }
 
+fn claude(screen: &str, columns: usize) -> Option<String> {
+    read(&claude_card::DRAFT_FRAME, screen, columns)
+}
+
 /// The two rows that Codex 0.166.0 draws under its box (read from `real_screens/codex-*`): the model, its effort and the folder, and under it, while
 /// the box shows its placeholder, the hint row.
 const MODEL_ROW: &str = "  GPT-6.1-Sol ultra \u{b7} /work/app";
@@ -49,9 +53,27 @@ fn every_real_screen_of_codex_reads_as_its_state_says() {
 }
 
 #[test]
+fn every_real_screen_of_claude_code_reads_as_its_state_says() {
+    every_row_of("claude");
+}
+
+#[test]
+fn a_card_that_has_a_frame_is_read_on_every_real_screen_of_its_agent_and_the_others_are_left_alone() {
+    for screen in SCREENS {
+        match screen.frame() {
+            Some(_) => assert_eq!(found(screen).as_deref(), screen.words, "{}", screen.label()),
+            None => assert_eq!(screen.words, None, "{}: no card, nothing is read", screen.label()),
+        }
+    }
+}
+
+#[test]
 fn a_card_does_not_read_the_screen_of_the_other_agent() {
     for screen in screens_of("claude").filter(|screen| screen.typed.is_some()) {
         assert_eq!(read(&codex_card::DRAFT_FRAME, screen.text, screen.columns), None, "Codex's card on {}", screen.label());
+    }
+    for screen in screens_of("codex").filter(|screen| screen.typed.is_some()) {
+        assert_eq!(read(&claude_card::DRAFT_FRAME, screen.text, screen.columns), None, "Claude's card on {}", screen.label());
     }
 }
 
@@ -146,4 +168,73 @@ fn what_codex_shows_in_an_empty_box_is_the_cards_own_and_never_words() {
         let screen = codex_screen("", &[&format!("\u{bb} {placeholder}")], &[MODEL_ROW, HINT_ROW]);
         assert_eq!(codex(&screen), None, "{placeholder}");
     }
+}
+
+// ---- Claude Code 2.1.295: the hint line above the box ------------------------------------------------------------------------------------
+
+/// A Claude Code screen as it draws it now: a line of hints above the top rule (at the right), the two rules as wide as the screen, the rows of the box
+/// between them, one blank row and the foot.
+fn claude_screen(columns: usize, hint: &str, box_rows: &[&str]) -> String {
+    let rule = "\u{2500}".repeat(columns);
+    let hint_row = format!("{hint:>columns$}");
+    format!("\u{23fa} done\n\n{hint_row}\n{rule}\n{}\n{rule}\n\n  \u{23f5}\u{23f5} auto mode on (shift+tab to cycle)\n", box_rows.join("\n"))
+}
+
+#[test]
+fn the_hint_line_above_the_top_rule_is_never_words_and_never_part_of_the_box() {
+    for columns in [110, 70] {
+        for hint in ["\u{25c8} max \u{b7} /effort", "ctrl+g to edit in Vim", "Ctrl+Y to paste deleted text"] {
+            assert_eq!(claude(&claude_screen(columns, hint, &["\u{276f} half typed words here"]), columns).as_deref(), Some("half typed words here"), "{hint} at {columns}");
+            let two = claude_screen(columns, hint, &["\u{276f} first line of two", "  second line of two"]);
+            assert_eq!(claude(&two, columns).as_deref(), Some("first line of two\nsecond line of two"), "{hint} at {columns}");
+            // An empty box under the hint line says nothing, and so does a box that the hint line alone would have filled.
+            assert_eq!(claude(&claude_screen(columns, hint, &["\u{276f}"]), columns), None, "{hint} at {columns}");
+        }
+    }
+}
+
+#[test]
+fn the_space_after_the_mark_is_a_space_or_a_no_break_space_and_nothing_else() {
+    // Claude Code 2.1.295 draws a no-break space there (`real_screens/claude-code-2.1.295_110x34_typed.txt`), the older builds a space.
+    for space in [' ', '\u{a0}'] {
+        let screen = claude_screen(110, "", &[&format!("\u{276f}{space}half typed words here")]);
+        assert_eq!(claude(&screen, 110).as_deref(), Some("half typed words here"), "{space:?}");
+    }
+    // A tab, an em space, a zero-width space, or no space at all does not make the row the first of a box.
+    for space in ["\t", "\u{2003}", "\u{200b}", ""] {
+        let screen = claude_screen(110, "", &[&format!("\u{276f}{space}half typed words here")]);
+        assert_eq!(claude(&screen, 110), None, "{space:?}");
+    }
+    // The empty box is the mark alone, or the mark and its space, and says nothing.
+    for empty in ["\u{276f}", "\u{276f} ", "\u{276f}\u{a0}"] {
+        assert_eq!(claude(&claude_screen(110, "", &[empty]), 110), None, "{empty:?}");
+    }
+}
+
+#[test]
+fn a_line_that_claude_code_wrapped_is_one_line_again_at_both_widths_and_a_short_row_is_not_joined() {
+    // The third row of the real screen at 70 columns stops three columns short of the row above it (`real_screens/claude-code-2.1.295_70x30_wrapped.txt`).
+    for columns in [110, 70] {
+        let words = (0..40).map(|at| format!("word{at:02}")).collect::<Vec<_>>().join(" ");
+        let mut rows = Vec::new();
+        let mut row = String::from("\u{276f}\u{a0}");
+        let room = columns - 2 - 1;
+        for word in words.split(' ') {
+            if row.chars().count() + 1 + word.len() > room && row.trim_end() != "\u{276f}\u{a0}" {
+                rows.push(row);
+                row = String::from("  ");
+            }
+            if !row.ends_with(' ') && !row.ends_with('\u{a0}') {
+                row.push(' ');
+            }
+            row.push_str(word);
+        }
+        rows.push(row);
+        let refs: Vec<&str> = rows.iter().map(String::as_str).collect();
+        assert!(refs.len() > 2, "the words are more than a row at {columns}");
+        assert_eq!(claude(&claude_screen(columns, "", &refs), columns).as_deref(), Some(words.as_str()), "wrapped at {columns}");
+    }
+    // Two rows, the first of them short: a person pressed Return, and the rows stay two lines.
+    let screen = claude_screen(70, "", &["\u{276f}\u{a0}one two", "  three four"]);
+    assert_eq!(claude(&screen, 70).as_deref(), Some("one two\nthree four"));
 }
