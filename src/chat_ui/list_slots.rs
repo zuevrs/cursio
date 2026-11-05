@@ -471,9 +471,12 @@ pub(super) fn slots_when(
             .zip(&prev[..from])
             .rev()
             .find_map(|(item, slot)| (!matches!(slot.shown, Shown::Hidden | Shown::Inside(_))).then(|| kind_of(item)));
-        let heads_used = prev[..from].iter().filter(|slot| slot.head).count();
+        // A head takes every start that is wanted from its row or before it: an agent that was never spoken to has no turn to stand over, so its start and the next
+        // agent's go to the ONE head over that agent's first turn. What the rows above used up is therefore every start up to the row of the last head there, and
+        // not as many starts as there are heads (which left the third start wanted, and a second head over the next turn of the same agent).
+        let last_head = prev[..from].iter().rposition(|slot| slot.head);
         let mut before = before_in_prefix;
-        let mut wanted = heads.iter().copied().skip(heads_used).peekable();
+        let mut wanted = heads.iter().copied().filter(|start| last_head.is_none_or(|row| *start > row)).peekable();
         for (offset, (item, shown)) in items[from..].iter().zip(shown).enumerate() {
             let at = from + offset;
             out.push(match shown {
