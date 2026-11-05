@@ -297,6 +297,16 @@ impl Workspace {
         (Agent::Idle, typing)
     }
 
+    /// Whether the branch's agent runs in a Terminal pane: a pane of this folder and branch that has no Thread and has an agent in it (b859). The
+    /// loop reads the pull request and says what it sees; it never types into a Terminal pane (the Thread's field is the one door it has).
+    fn loop_terminal_agent(&self, root: &Path, branch: Option<&str>, cx: &gpui_kit::App) -> bool {
+        self.panes.values().any(|pane| {
+            pane.chat.is_none()
+                && pane.project.as_ref().is_some_and(|project| project.kind == projects::Kind::Git && project.worktree() == root && project.branch.as_deref() == branch)
+                && self.pane_runs_agent(pane, cx)
+        })
+    }
+
     /// The person turned a switch of the loop on or off for the pull request of this folder. Turning one on fixes what the Thread's agent may
     /// do, so that the loop can tell a change; the tries stay whatever is turned.
     pub(in crate::workspace) fn loop_turn(&mut self, root: &Path, which: Which, on: bool, cx: &mut Context<Self>) {
@@ -305,14 +315,19 @@ impl Workspace {
             return;
         }
         self.loop_load(root, &pr);
-        let pane = self.loop_pane(root, self.files.card.ship.folders.get(root).and_then(|folder| folder.branch.clone()).as_deref());
+        let branch = self.files.card.ship.folders.get(root).and_then(|folder| folder.branch.clone());
+        let pane = self.loop_pane(root, branch.as_deref());
         let power = pane.and_then(|id| self.loop_power_of(id, cx));
+        // With no Thread there is an agent in a Terminal pane or none at all, and the line under the switches says which (b859).
+        let no_thread = pane.is_none().then(|| if self.loop_terminal_agent(root, branch.as_deref(), cx) { Reason::AgentInTerminal } else { Reason::AgentGone });
         let Some(looking) = self.loop_mut(root) else { return };
         looking.record.turn(which, on);
         if on {
             looking.record.power = power;
-            if which == Which::Fix && pane.is_none() {
-                looking.record.fix_stop = Some(Reason::AgentGone);
+            if which == Which::Fix
+                && let Some(reason) = no_thread
+            {
+                looking.record.fix_stop = Some(reason);
             }
         }
         self.loop_save(root, cx);
@@ -341,7 +356,11 @@ impl Workspace {
         }
         let power = looking.record.power.clone();
         let pane = self.loop_pane(root, branch.as_deref());
-        let (agent, typing) = self.loop_agent_of(pane, power.as_ref(), cx);
+        let (mut agent, typing) = self.loop_agent_of(pane, power.as_ref(), cx);
+        // A Task whose agent was started in its own screen has no Thread to say anything to: that is not a Thread that is gone (b859).
+        if pane.is_none() && self.loop_terminal_agent(root, branch.as_deref(), cx) {
+            agent = Agent::Terminal;
+        }
         let now = Instant::now();
         let current = if power.is_none() && agent == Agent::Idle { pane.and_then(|id| self.loop_power_of(id, cx)) } else { None };
         let Some(looking) = self.loop_mut(root) else { return };

@@ -217,7 +217,7 @@ fn the_merge_waits_for_an_agent_at_work_and_for_a_person_typing_but_not_for_a_th
     case.typing = true;
     assert_eq!(case.step(), waits(Waiting::Typing));
     case.typing = false;
-    for agent in [Agent::Gone, Agent::Changed] {
+    for agent in [Agent::Gone, Agent::Changed, Agent::Terminal] {
         case.agent = agent;
         assert_eq!(case.step(), Step::Merge, "{agent:?}: no one is at work, and a merge sends nothing to an agent");
     }
@@ -514,7 +514,7 @@ fn in_every_state_the_rules_hold() {
             for items in &checks {
                 for hold in 0..3 {
                     for new_comments in [0, 2] {
-                        for agent in [Agent::Idle, Agent::Busy, Agent::Gone, Agent::Changed] {
+                        for agent in [Agent::Idle, Agent::Busy, Agent::Gone, Agent::Changed, Agent::Terminal] {
                             for (typing, sending) in [(false, false), (true, false), (false, true), (true, true)] {
                                 for sent_so_far in [0, MOST_TRIES - 1, MOST_TRIES] {
                                     let mut case = Case::of(items.clone());
@@ -537,7 +537,8 @@ fn in_every_state_the_rules_hold() {
             }
         }
     }
-    assert_eq!(cells, 3 * 4 * 9 * 3 * 2 * 4 * 4 * 3, "the sweep went over the whole table");
+    // Mended to the NEW fact (b859): a fifth state of the agent, one that runs in a Terminal pane, so the sweep goes over five and not four.
+    assert_eq!(cells, 3 * 4 * 9 * 3 * 2 * 5 * 4 * 3, "the sweep went over the whole table");
 }
 
 fn keeps_the_rules(case: &Case, step: &Step) {
@@ -574,6 +575,7 @@ fn keeps_the_rules(case: &Case, step: &Step) {
         Step::Stop(Reason::Cap) => assert!(open && fix && !case.tries.left(), "{}", why()),
         Step::Stop(Reason::AgentGone) => assert!(open && fix && case.agent == Agent::Gone, "{}", why()),
         Step::Stop(Reason::Power) => assert!(open && fix && case.agent == Agent::Changed, "{}", why()),
+        Step::Stop(Reason::AgentInTerminal) => assert!(open && fix && case.agent == Agent::Terminal, "{}", why()),
         Step::Stop(other) => panic!("the sweep has no way to say {other:?}: {}", why()),
     }
     // And the other way: what must happen does.
@@ -764,6 +766,7 @@ fn the_dot_is_the_token_for_what_it_says() {
     assert_eq!(Reason::Same("x".to_string()).tone(), BranchTone::Danger);
     assert_eq!(Reason::Cap.tone(), BranchTone::Danger);
     assert_eq!(Reason::AgentGone.tone(), BranchTone::Waiting);
+    assert_eq!(Reason::AgentInTerminal.tone(), BranchTone::Waiting);
     assert_eq!(line(&Step::Wait(Waiting::Checks), &Tries::default()).unwrap().tone, BranchTone::Waiting);
     assert_eq!(line(&Step::Wait(Waiting::Quiet), &Tries::default()).unwrap().tone, BranchTone::Quiet);
 }
@@ -796,6 +799,7 @@ fn no_line_of_the_loop_uses_a_word_the_window_does_not() {
         Reason::Same("build".to_string()),
         Reason::NoPush,
         Reason::AgentGone,
+        Reason::AgentInTerminal,
         Reason::Power,
         Reason::SendRefused("it is gone".to_string()),
         Reason::MergeRefused("review required".to_string()),
@@ -866,4 +870,35 @@ fn a_branch_name_that_is_hostile_is_made_plain_on_the_line() {
     assert!(!words.contains('\u{1b}'), "no escape reaches the agent");
     let closing = words.lines().last().unwrap();
     assert!(closing.contains("Cursio asks this for you"), "the closing is one line: {words}");
+}
+
+// ---- an agent that runs in a Terminal pane (b859) -----------------------------------------------------------------------------
+
+/// A Task whose agent was started in its own screen has no Thread. The loop used to say of it that "the agent of this Thread is gone", which
+/// is not true; it says what is, stops as it does for any agent that it cannot ask, and types into no Terminal pane.
+#[test]
+fn an_agent_that_runs_in_a_terminal_pane_is_not_a_thread_that_is_gone_and_nothing_is_ever_typed_into_it() {
+    let mut case = Case::of(vec![red("build", 1)]);
+    case.agent = Agent::Terminal;
+    assert_eq!(case.step(), Step::Stop(Reason::AgentInTerminal));
+    let words = Reason::AgentInTerminal.words();
+    assert_eq!(words, "Stopped: this Task's agent is in a Terminal pane, not a Thread");
+    assert_ne!(words, Reason::AgentGone.words(), "one sentence for each thing that is true");
+    assert_eq!(line(&Step::Stop(Reason::AgentInTerminal), &Tries::default()).map(|line| (line.words, line.tone)), Some((words, BranchTone::Waiting)));
+    // What reviewers wrote is not sent either.
+    let mut case = Case::of(vec![green("build", 1)]);
+    case.new_comments = 2;
+    case.agent = Agent::Terminal;
+    assert_eq!(case.step(), Step::Stop(Reason::AgentInTerminal));
+    // The tries are counted first, as for every agent: a cap that was reached is the reason that is told.
+    case.tries.sent = MOST_TRIES;
+    assert_eq!(case.step(), Step::Stop(Reason::Cap));
+    // A merge asks nothing of the agent: with fixing off and everything green the loop still merges.
+    let mut case = Case::of(vec![green("build", 1)]).merge_only();
+    case.agent = Agent::Terminal;
+    assert_eq!(case.step(), Step::Merge);
+    // A reason is kept in the loop's file by its name: the new one is read back, and the old ones are read as they were.
+    let kept = serde_json::to_string(&Reason::AgentInTerminal).unwrap();
+    assert_eq!(serde_json::from_str::<Reason>(&kept).unwrap(), Reason::AgentInTerminal);
+    assert_eq!(serde_json::from_str::<Reason>("\"AgentGone\"").unwrap(), Reason::AgentGone);
 }

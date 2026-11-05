@@ -138,6 +138,19 @@ struct Scene {
 /// A window of one tab with a Thread in `folder`, as a program that began a conversation there would have left it. The window does not ask
 /// GitHub or git by itself (`tell` says what they said).
 fn scene(cx: &mut TestAppContext, folder: &Path, ready: bool) -> Scene {
+    seated(cx, folder, Seat::Thread { ready })
+}
+
+/// What sits in the one pane of a scene.
+enum Seat {
+    /// A Thread of an agent that began a conversation in the folder.
+    Thread { ready: bool },
+    /// A Terminal pane in the folder with this program running in it (none: a shell with nothing in it yet).
+    Terminal(Option<&'static str>),
+}
+
+/// A window of one tab with `seat` in its pane, in `folder` (b859: the loop meets a Task whose agent has no Thread).
+fn seated(cx: &mut TestAppContext, folder: &Path, seat: Seat) -> Scene {
     let guard = crate::probe::lock_window();
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(gpui_kit::px(0.0), gpui_kit::px(0.0)), size(gpui_kit::px(1280.0), gpui_kit::px(800.0))))),
@@ -164,13 +177,19 @@ fn scene(cx: &mut TestAppContext, folder: &Path, ready: bool) -> Scene {
         let cwd = folder.to_path_buf();
         let name = cwd.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         terminal.update(cx, |terminal, cx| {
-            terminal.hears(
-                &[
-                    crate::chat::Event::Reset,
-                    crate::chat::Event::Hello { who: "Claude".into(), cwd: cwd.display().to_string(), ready, session: Some(format!("pr-loop-{name}")) },
-                ],
-                cx,
-            );
+            match seat {
+                Seat::Thread { ready } => terminal.hears(
+                    &[
+                        crate::chat::Event::Reset,
+                        crate::chat::Event::Hello { who: "Claude".into(), cwd: cwd.display().to_string(), ready, session: Some(format!("pr-loop-{name}")) },
+                    ],
+                    cx,
+                ),
+                Seat::Terminal(program) => {
+                    terminal.process = program.map(str::to_string);
+                    cx.notify();
+                }
+            }
             terminal.cwd = Some(cwd);
         });
     });
@@ -192,9 +211,10 @@ fn check(name: &str, state: CheckState) -> Check {
     Check { name: name.into(), state, workflow: None, url: Some(format!("https://github.com/o/r/actions/runs/1/job/{name}")) }
 }
 
-/// A pull request number of this test's own: the file of the loop is shared by the tests of the process, and one address is one entry.
+/// A pull request number of this test's own (`test` is under 100): the file of the loop is shared by the tests of the process, and one
+/// address is one entry. The step is 100 and no longer 10 since the tests passed nine (b859).
 fn number_of(test: u64) -> u64 {
-    9_000_000 + (std::process::id() as u64 % 10_000) * 10 + test
+    9_000_000 + (std::process::id() as u64 % 10_000) * 100 + test
 }
 
 fn pr(number: u64, checks: Vec<Check>) -> Pr {
@@ -500,5 +520,57 @@ fn a_push_after_the_loop_read_the_checks_is_not_merged_and_is_no_refusal_of_gith
     assert_eq!(record.merge_stop, None, "a push is not GitHub's rules refusing: nothing is stopped, the next look decides again");
     let line = said(&view_of_loop(cx, &scene, &root));
     assert!(!line.starts_with("Stopped"), "{line}");
+    let _ = fs::remove_dir_all(&repo);
+}
+
+// ---- the three agents a Task can have (b859) ------------------------------------------------------------------------------------------
+
+/// A red pull request in a scene, with fixing turned on, as the person would have it: the folder, and the line under the switches.
+fn fix_turned_on(cx: &mut TestAppContext, scene: &Scene, number: u64) -> (PathBuf, String) {
+    let red = pr(number, vec![check("build", CheckState::Failed), check("test", CheckState::Passed)]);
+    let root = tell(cx, scene, red.clone());
+    read_red(cx, scene, &root, &red, "error: it broke");
+    turn(cx, scene, &root, Which::Fix, true);
+    let line = said(&view_of_loop(cx, scene, &root));
+    (root, line)
+}
+
+#[gpui_kit::test]
+fn a_task_whose_agent_runs_in_a_terminal_pane_is_told_so_and_not_that_its_thread_is_gone_and_nothing_is_typed_into_the_pane(cx: &mut TestAppContext) {
+    let (gh, repo) = (StandIn::new("in_terminal"), project("in_terminal"));
+    let scene = seated(cx, &repo, Seat::Terminal(Some("claude")));
+    let (root, line) = fix_turned_on(cx, &scene, number_of(9));
+
+    assert_eq!(line, "Stopped: this Task's agent is in a Terminal pane, not a Thread");
+    let record = record_of(cx, &scene, &root);
+    assert_eq!((record.fix_stop.clone(), record.tries.sent), (Some(Reason::AgentInTerminal), 0), "stopped for what is true, and nothing was tried");
+    let typed = cx.update(|cx| scene.workspace.read(cx).panes[&PANE].terminal.read(cx).written_bytes());
+    assert!(typed.is_empty(), "nothing is typed into a Terminal pane: {typed:?}");
+    assert!(gh.merges().is_empty(), "fixing is not merging");
+    let _ = fs::remove_dir_all(&repo);
+}
+
+#[gpui_kit::test]
+fn a_task_with_no_agent_at_all_is_still_told_that_the_agent_is_gone(cx: &mut TestAppContext) {
+    let (gh, repo) = (StandIn::new("no_agent"), project("no_agent"));
+    // A Terminal pane in the folder, with a shell in it: no agent, and no Thread.
+    let scene = seated(cx, &repo, Seat::Terminal(Some("zsh")));
+    let (root, line) = fix_turned_on(cx, &scene, number_of(10));
+
+    assert_eq!(line, "Stopped: the agent of this Thread is gone");
+    assert_eq!(record_of(cx, &scene, &root).fix_stop, Some(Reason::AgentGone));
+    assert!(gh.merges().is_empty(), "fixing is not merging");
+    let _ = fs::remove_dir_all(&repo);
+}
+
+#[gpui_kit::test]
+fn a_task_whose_agent_has_a_thread_is_neither_told_it_has_none_nor_stopped_while_the_agent_is_not_up(cx: &mut TestAppContext) {
+    let (gh, repo) = (StandIn::new("has_thread"), project("has_thread"));
+    let scene = scene(cx, &repo, false);
+    let (root, line) = fix_turned_on(cx, &scene, number_of(11));
+
+    assert_eq!(line, "Looking after it: waiting for the agent to finish", "a Thread that is not up yet is waited for");
+    assert_eq!(record_of(cx, &scene, &root).fix_stop, None);
+    assert!(gh.merges().is_empty(), "fixing is not merging");
     let _ = fs::remove_dir_all(&repo);
 }
