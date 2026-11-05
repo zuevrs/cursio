@@ -2842,3 +2842,8 @@ mod hits_tests;
 #[path = "overview/review_tests.rs"]
 mod review_tests;
 
+/// The Board follows the pull request: when it is read, and where a card lies and what the bar counts as the answers come (`build144_board_follows_pr`, t3 and t5).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "overview/placing_window_tests.rs"]
+mod placing_window_tests;
+
