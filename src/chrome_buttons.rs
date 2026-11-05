@@ -60,7 +60,11 @@ const fn fixed(id: &'static str, words: &'static str, place: Place) -> Button {
 /// list that hides it says nothing of a pane that has none.
 pub const BUTTONS: &[Button] = &[
     bar("sessions", "Sessions", "focus-sessions", false),
-    bar("tabs-layout", "Tab layout", "", false),
+    // The layout button and the eye of the list at the side are hidden by the calm set (build149, his A570: "I do not see what these icons are for, Rex has
+    // none of it"). Their other doors stay: Customize View, a line of the one `...` menu, the palette's commands and the View menu, and Settings.
+    // The eye is a button of the LIST's head and has the table's id `side-eye` (its probe name); the list's head asks this table as the bar does.
+    bar("tabs-layout", "Tab layout", "", true),
+    bar("side-eye", "Activity", "", true),
     bar("new-tab", "New tab", "new-tab", false),
     bar("projects-chip", "Projects", "go-to-project", false),
     bar("palette", "Search", "command-palette", false),
@@ -272,13 +276,22 @@ mod tests {
 
     #[test]
     fn the_calm_sets_are_the_inventory() {
-        assert_eq!(calm_ids(Place::Bar), words(&["bar-new-task", "bar-board"]), "the bar hides a new task and the board");
+        // Mended to the new fact (build149, rule 8; his A570: "I do not see what these icons are for, Rex has none of it"): the calm set hides the layout
+        // button and the eye of the list as well as a new task and the board, in the order of the table. They are no loss: Customize View, the one `...` menu, the
+        // palette and the View menu keep their doors (`the_two_hidden_buttons_keep_a_door_each_in_a_calm_window`).
+        assert_eq!(
+            calm_ids(Place::Bar),
+            words(&["tabs-layout", "side-eye", "bar-new-task", "bar-board"]),
+            "the bar hides the layout button, the eye of the list, a new task and the board"
+        );
         assert_eq!(
             calm_ids(Place::Pane),
             words(&["pane-zoom", "pane-split-right", "pane-split-down", "pane-float", "pane-switch"]),
             "the head hides what arranges panes and the switch between a Thread and a Terminal (the owner's pictures 02 and 03: a lone `>_`): its find, menu and close stay"
         );
-        for kept in ["sessions", "tabs-layout", "new-tab", "projects-chip", "palette", "files", "bar-more", "chat-find-open", "pane-move", "pane-close"] {
+        // `tabs-layout` is no longer one that stays (build149): it is in the calm set above. The Sessions button is never hidden by it, and the buttons that
+        // put the list away and bring it back (`side-hide`, `side-show`) are no ids of this table at all, so no set can hide them.
+        for kept in ["sessions", "new-tab", "projects-chip", "palette", "files", "bar-more", "chat-find-open", "pane-move", "pane-close"] {
             let place = button(kept).expect("a button of ours").place;
             assert!(!Hidden::calm(place).has(kept), "{kept} stays in the calm set");
         }
@@ -321,10 +334,14 @@ mod tests {
         let calm_bar = Hidden::calm(Place::Bar);
         assert_eq!(Hidden::of(Place::Bar, Some(&words(&["files"]))).written(), ["files"]);
         assert!(Hidden::of(Place::Bar, Some(&[])).written().is_empty(), "turning everything on is a choice, not the calm set");
-        assert!(calm_bar.has("bar-new-task") && calm_bar.has("bar-board") && !calm_bar.has("files"));
-        assert!(calm_bar.is_calm(Place::Bar) && Hidden::saved(&words(&["bar-board", "bar-new-task"])).is_calm(Place::Bar), "in any order");
+        // Mended to the new fact (build149, rule 8): the calm bar set is four ids now (the layout button and the eye of the list joined the new task and
+        // the board), so the lists that said "in any order" and "a stranger" name all four.
+        assert!(calm_bar.has("bar-new-task") && calm_bar.has("bar-board") && calm_bar.has("tabs-layout") && calm_bar.has("side-eye") && !calm_bar.has("files"));
+        let four = ["bar-board", "side-eye", "bar-new-task", "tabs-layout"];
+        assert!(calm_bar.is_calm(Place::Bar) && Hidden::saved(&words(&four)).is_calm(Place::Bar), "in any order");
         assert!(!Hidden::saved(&words(&["bar-board"])).is_calm(Place::Bar) && !Hidden::default().is_calm(Place::Bar));
-        assert!(Hidden::saved(&words(&["bar-board", "bar-new-task", "stranger"])).is_calm(Place::Bar), "a stranger does not make it another set");
+        assert!(!Hidden::saved(&words(&["bar-board", "bar-new-task"])).is_calm(Place::Bar), "the two that were the whole set before are not it now");
+        assert!(Hidden::saved(&words(&[four[0], four[1], "stranger", four[2], four[3]])).is_calm(Place::Bar), "a stranger does not make it another set");
     }
 
     #[test]
@@ -343,7 +360,12 @@ mod tests {
         assert!(!calm.board_back_when(true).has("bar-board"), "the number is the reason to draw it");
         assert!(calm.board_back_when(true).has("bar-new-task"), "a new task does not come back with it");
         assert!(!Hidden::default().board_back_when(false).has("bar-board"), "nothing hides it");
-        assert_eq!(calm.board_back_when(true).board_back_when(false).written(), ["bar-new-task"], "and it goes again when nothing waits");
+        // Mended to the new fact (build149, rule 8): what stays hidden beside the new task is the layout button and the eye as well.
+        assert_eq!(
+            calm.board_back_when(true).board_back_when(false).written(),
+            ["tabs-layout", "side-eye", "bar-new-task"],
+            "and it goes again when nothing waits"
+        );
     }
 
     fn bar_slots() -> Vec<Slot<'static>> {

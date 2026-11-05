@@ -357,6 +357,9 @@ mod tab_list_hide_tests;
 // The project's chip of the bar is drawn only where there is a project to name (`build130_tab_list_one_list`, group 7).
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_list_chip_tests;
+// The head of the list for a person who never opened Customize View: the layout button and the eye are in the calm set and keep a door each (`build149`, t1).
+#[cfg(all(test, feature = "offscreen"))]
+mod calm_list_head_tests;
 // Choosing several tabs at once and closing them together (`build96`, t3).
 mod tab_select;
 #[cfg(all(test, feature = "offscreen"))]

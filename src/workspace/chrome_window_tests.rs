@@ -425,6 +425,8 @@ fn customize_view_opens_its_six_lists_and_the_list_of_buttons_has_a_line_for_eac
     for line in [
         "customize-button-sessions",
         "customize-button-tabs-layout",
+        // Mended to the new fact (build149, rule 8): the eye of the list has its line, so a person who hid it, or whom the calm set hid it from, can bring it back.
+        "customize-button-side-eye",
         "customize-button-new-tab",
         "customize-button-projects-chip",
         "customize-button-palette",

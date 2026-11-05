@@ -4118,10 +4118,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # list_rows = "title"
 
 # The buttons of the bar over the panes, and of the head of a pane, that you hid: lists of ids (Settings, Appearance, Buttons and Customize
-# View in the View menu write them). A hidden button is a line, with its key, in the `...` menu. Not written, the bar hides "bar-new-task"
-# and "bar-board" (the board comes back with its number while something waits) and the head hides "pane-zoom", "pane-split-right",
+# View in the View menu write them). A hidden button is a line, with its key, in the `...` menu. Not written, the bar hides "tabs-layout" (the
+# button that flips the tabs between the strip and the list) and "side-eye" (the eye in the head of the list), "bar-new-task" and "bar-board"
+# (the board comes back with its number while something waits) and the head hides "pane-zoom", "pane-split-right",
 # "pane-split-down", "pane-float" and "pane-switch" (the switch between a Thread and a Terminal: its key stays). [] shows every button.
-# bar_buttons_hidden = ["bar-new-task", "bar-board"]
+# bar_buttons_hidden = ["tabs-layout", "side-eye", "bar-new-task", "bar-board"]
 # pane_buttons_hidden = ["pane-zoom", "pane-split-right", "pane-split-down", "pane-float", "pane-switch"]
 
 # The command palette (Shift-Command-P) starts coding agents in a new tab, or

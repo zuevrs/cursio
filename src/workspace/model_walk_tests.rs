@@ -218,6 +218,8 @@ fn part_of(command: Command) -> Part {
         | CopyVersionInfo | CopySettingsPath | ChangeOptionKeyBehavior | ChangeCursorBlinkInterval | ToggleActivityIdle | ToggleEachProcess | ToggleListModel | ToggleFileIcons | HideTabListUntilNeeded | AlwaysShowTabList => Part::Out(SHELL_ONLY),
         // The list put away is the window's own memory (`SidebarState::away`), and the bar draws the way back for it: the walk takes it in.
         HideTabList | ShowTabList => Part::In(2),
+        // The eye of the list is the window's own memory too (`SidebarState::activity`): the walk takes it in.
+        ToggleActivity => Part::In(2),
         // Lists of the palette that read the disk.
         GoToSession | History | FindFile | Projects | ChangeTheme | InsertPrompt | NewChatWith | RunSchedule | ChangeKeybinding => Part::Out(PALETTE),
         // Git, GitHub, a project's state.

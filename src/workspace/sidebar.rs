@@ -442,6 +442,12 @@ pub(super) fn keep_lines(idle: bool, each: bool) -> [KeepLine; 2] {
     ]
 }
 
+/// What a press on the eye does, as its tip and the line of the bar's one menu say it: where the list goes (build149 gave the eye a line there, for the
+/// person whose list has no eye).
+pub(super) fn eye_words(on: bool) -> &'static str {
+    if on { "Every tab" } else { "Only what the agents do" }
+}
+
 /// What the tip of the eye says under its name: how the eye is used (its two parts, which state it is in), and the menu that a right press opens.
 pub(super) fn eye_tip_hint(on: bool) -> &'static str {
     if on {
@@ -1708,7 +1714,10 @@ impl Workspace {
             (news, Vec::new())
         };
 
-        let eye = div()
+        // The head asks the table of the chrome's buttons as the bar does (`chrome_buttons`, build149): the eye and the layout button are hidden by the calm set and
+        // by a person (Customize View); each has a line in the bar's one menu then (`bar_away`), and its doors in the palette and the View menu.
+        let bar_hidden = self.config.bar_buttons();
+        let eye = (!bar_hidden.has("side-eye")).then(|| div()
             .relative()
             .flex_none()
             .child(probe::named(
@@ -1717,7 +1726,7 @@ impl Workspace {
                     // No tip over the menu of the eye while it is open.
                     .when(self.sidebar.menu.is_none(), |btn| {
                         btn.tooltip(widgets::tip(
-                            if activity { "Every tab" } else { "Only what the agents do" },
+                            eye_words(activity),
                             Some(eye_tip_hint(activity)),
                             None,
                             theme,
@@ -1745,14 +1754,19 @@ impl Workspace {
                         // accent: press — the dot on the eye button that says there is news
                         .bg(theme.accent),
                 )
-            });
+            }));
         // The head's buttons (`build130_tab_list_one_list`): the one that puts the whole list away first, then Sessions, the layout button and, at the far
         // end, the eye. A column too narrow for the four drops the Sessions button (`head_has_sessions`), which the bar, the menus and the palette have too.
+        // The calm set hides the last two (build149): the first two are never in it, so the head of a person who never opened Customize View has two buttons.
         // The drawer of a hidden list has no hide button: its buttons stand where the bar's own stand (the drawer covers the bar there).
         let head_left = left_room(window.is_fullscreen(), crate::scale::factor());
         let hide_button = (!in_drawer).then(|| self.hide_toggle(cx));
         let sessions_button = (in_drawer || head_has_sessions(width, head_left)).then(|| self.sessions_toggle(cx));
-        let door_button = if in_drawer { self.list_toggle(cx).into_any_element() } else { self.layout_toggle(cx).into_any_element() };
+        let door_button = if in_drawer {
+            Some(self.list_toggle(cx).into_any_element())
+        } else {
+            (!bar_hidden.has("tabs-layout")).then(|| self.layout_toggle(cx).into_any_element())
+        };
         let top = div()
             .relative()
             .h(px(BAR_HEIGHT))
@@ -1768,8 +1782,8 @@ impl Workspace {
             // (the way back to the tabs along the top, in the place where the strip has the way here) and the eye at the right, so that the bar over
             // the panes has none of them. In the drawer of a hidden list the second button is the one that puts the drawer away: it stands where the
             // bar's own button for the drawer is (the drawer covers the bar there), so a press in that place never flips the layout by mistake.
-            .child(div().flex().items_center().gap(px(crate::design::rhythm::BETWEEN_THINGS)).children(hide_button).children(sessions_button).child(door_button))
-            .child(eye);
+            .child(div().flex().items_center().gap(px(crate::design::rhythm::BETWEEN_THINGS)).children(hide_button).children(sessions_button).children(door_button))
+            .children(eye);
         let foot = div().flex_none().h(px(FOOT)).px(px(14.0)).flex().items_center().child(probe::named(
             controls::bar_button("new-tab", assets::PLUS, theme)
                 .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {

@@ -843,10 +843,13 @@ impl Workspace {
         let away: Vec<&'static str> = chrome_buttons::buttons(chrome_buttons::Place::Bar)
             .map(|button| button.id)
             .filter(|id| {
+                // The list's head asks the same table (`side_column`): a layout button or an eye that the person hid, or that the calm set hides, is a line here
+                // while the list stands at the left (`left > 0`); the eye is in the drawer's head too. A list that is put away has neither button anywhere.
                 let hid_here = bar_hidden.has(id)
                     && match *id {
                         "sessions" => !top.sessions_in_sidebar,
-                        "tabs-layout" => draw_strip && layout_button_drawn(window_width),
+                        "tabs-layout" => (draw_strip && layout_button_drawn(window_width)) || left > 0.0,
+                        "side-eye" => left > 0.0 || hides,
                         "new-tab" => draw_strip,
                         _ => false,
                     };

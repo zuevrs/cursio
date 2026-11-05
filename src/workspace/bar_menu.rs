@@ -34,6 +34,8 @@ pub(super) struct MoreFacts {
     pub remote: bool,
     /// The tabs are in the list at the left (the layout button's line says where it goes).
     pub vertical: bool,
+    /// The list at the side shows only what the agents do (the eye is lit): the eye's line says where a press goes, as its button's tip does.
+    pub activity: bool,
 }
 
 /// A line of the menu: its words, the name a script knows it by, what it does, its picture, whether that can be done now, the
@@ -56,6 +58,8 @@ fn away_icon(id: &str, vertical: bool) -> &'static str {
     match id {
         "sessions" => assets::HISTORY,
         "tabs-layout" => bar::layout_button_face(vertical).0,
+        // The eye's own picture is Customize View's line in this menu, and no two lines share one: the eye's line wears the funnel (it filters the list).
+        "side-eye" => assets::FILTER,
         "new-tab" => assets::PLUS,
         "projects-chip" => assets::FOLDER,
         "palette" => assets::SEARCH,
@@ -82,7 +86,12 @@ pub(super) fn more_lines(facts: &MoreFacts) -> Vec<MoreLine> {
     let mut lines = Vec::new();
     for id in facts.away.iter().copied() {
         let Some(button) = crate::chrome_buttons::button(id) else { continue };
-        let label = if id == "tabs-layout" { bar::layout_button_face(facts.vertical).1 } else { button.words };
+        // The layout and the eye say where a press takes the list, in the words of their buttons' tips.
+        let label = match id {
+            "tabs-layout" => bar::layout_button_face(facts.vertical).1,
+            "side-eye" => sidebar::eye_words(facts.activity),
+            _ => button.words,
+        };
         let blocked = id == "bar-new-task" && facts.remote;
         let keys = if button.key.is_empty() { None } else { crate::keymap::live::hint(button.key).map(str::to_string) };
         let detail = blocked.then(|| "Tasks are made on this Mac".to_string());
@@ -116,6 +125,7 @@ impl Workspace {
             away: self.bar_away.borrow().clone(),
             remote: self.machine.is_some(),
             vertical: self.vertical() && !self.sidebar.away,
+            activity: self.sidebar.activity,
         };
         let lines = more_lines(&facts);
         let (theme, this) = (self.theme, cx.entity().downgrade());
@@ -153,6 +163,7 @@ impl Workspace {
         match id {
             "sessions" => self.toggle_sessions(window, cx),
             "tabs-layout" => self.on_toggle_tab_layout(&ToggleTabLayout, window, cx),
+            "side-eye" => self.toggle_activity(cx),
             "new-tab" => self.open_new_tab(window, cx),
             "projects-chip" => self.open_projects(window, cx),
             "palette" => self.toggle_palette(window, cx),
@@ -187,7 +198,7 @@ mod tests {
     use super::*;
 
     fn facts() -> MoreFacts {
-        MoreFacts { schedules: "2 automations".to_string(), computers: false, away: Vec::new(), remote: false, vertical: false }
+        MoreFacts { schedules: "2 automations".to_string(), computers: false, away: Vec::new(), remote: false, vertical: false, activity: false }
     }
 
     fn keys(lines: &[MoreLine]) -> Vec<&'static str> {
@@ -268,5 +279,19 @@ mod tests {
         let line = |vertical| more_lines(&MoreFacts { away: vec!["tabs-layout"], vertical, ..facts() })[0].clone();
         assert_eq!((line(false).label, line(false).icon), ("Vertical tabs", bar::layout_button_face(false).0));
         assert_eq!((line(true).label, line(true).icon), ("Horizontal tabs", bar::layout_button_face(true).0));
+    }
+
+    #[test]
+    fn the_eye_line_says_where_it_goes_as_its_button_does_and_shares_no_picture_with_customize_view() {
+        let line = |activity| more_lines(&MoreFacts { away: vec!["side-eye"], activity, ..facts() })[0].clone();
+        assert_eq!((line(false).label, line(false).what), ("Only what the agents do", MoreDo::Button("side-eye")));
+        assert_eq!((line(true).label, line(true).what), ("Every tab", MoreDo::Button("side-eye")));
+        // The eye's own picture is Customize View's line, and no two lines of this menu share one.
+        let all = more_lines(&MoreFacts { away: vec!["tabs-layout", "side-eye", "new-tab"], computers: true, ..facts() });
+        let mut icons: Vec<&str> = all.iter().map(|line| line.icon).collect();
+        let count = icons.len();
+        icons.sort_unstable();
+        icons.dedup();
+        assert_eq!(icons.len(), count, "no two lines share a picture: {all:?}");
     }
 }

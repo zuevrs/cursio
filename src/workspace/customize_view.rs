@@ -549,8 +549,9 @@ mod tests {
         let words: Vec<&str> = top.iter().map(|line| line.label.as_str()).collect();
         assert_eq!(words, ["Customize view", "Color scheme", "Tab style", "Pane style", "Interface style", "Tab buttons", "Pane buttons"]);
         let notes: Vec<Option<&str>> = top.iter().map(|line| line.note.as_deref()).collect();
-        // The head's calm set hides five since `build133` t5 (zoom, the two splits, picture in picture and the switch): mended to the new fact (rule 8).
-        assert_eq!(notes, [None, Some("Cursio Dark"), Some("Horizontal"), Some("Comfortable"), Some("Classic"), Some("2 hidden"), Some("5 hidden")]);
+        // The head's calm set hides five since `build133` t5 (zoom, the two splits, picture in picture and the switch), and the bar's four since `build149` t1 (the new
+        // task and the Board, and now the tab layout button and the eye of the list's head): mended to the new fact (rule 8).
+        assert_eq!(notes, [None, Some("Cursio Dark"), Some("Horizontal"), Some("Comfortable"), Some("Classic"), Some("4 hidden"), Some("5 hidden")]);
         assert!(top.iter().skip(1).all(|line| line.opens && matches!(line.what, Do::Open(_))));
         assert_eq!(top.iter().filter(|line| line.rule).map(|line| line.key.as_str()).collect::<Vec<_>>(), ["customize-tab-buttons"], "a line sets the two lists of buttons apart");
         assert!(!top[0].enabled, "the caption is words, not a row");
@@ -635,11 +636,14 @@ mod tests {
     fn a_list_of_buttons_has_a_tick_for_each_that_is_drawn_and_none_for_what_is_hidden() {
         let list = lines(Level::TabButtons, &facts());
         let toggles: Vec<&str> = list.iter().filter(|line| matches!(line.what, Do::Toggle(..))).map(|line| line.key.as_str()).collect();
+        // Mended to the new fact (build149, rule 8): the eye of the list is a line of the table now (`side-eye`, after the layout button), and the calm bar hides
+        // both of them as well as a new task and the board, so the two are lines that are not ticked.
         assert_eq!(
             toggles,
             [
                 "customize-button-sessions",
                 "customize-button-tabs-layout",
+                "customize-button-side-eye",
                 "customize-button-new-tab",
                 "customize-button-projects-chip",
                 "customize-button-palette",
@@ -652,16 +656,15 @@ mod tests {
             ticked(&list),
             [
                 "customize-button-sessions",
-                "customize-button-tabs-layout",
                 "customize-button-new-tab",
                 "customize-button-projects-chip",
                 "customize-button-palette",
                 "customize-button-files"
             ],
-            "the calm bar hides a new task and the board"
+            "the calm bar hides the layout button, the eye, a new task and the board"
         );
         let none = Facts { bar: Hidden::default(), ..facts() };
-        assert_eq!(ticked(&lines(Level::TabButtons, &none)).len(), 8);
+        assert_eq!(ticked(&lines(Level::TabButtons, &none)).len(), 9);
         let pane = lines(Level::PaneButtons, &facts());
         assert_eq!(ticked(&pane), ["customize-button-chat-find-open"], "the calm head keeps its find and hides what arranges panes");
     }
