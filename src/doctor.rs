@@ -94,6 +94,15 @@ pub struct Facts {
     pub shell: ShellFacts,
     /// How the `cursio` command stands on the PATH (`command_link`).
     pub command: CommandFacts,
+    /// The window's own log (`window_log`): where it is, and how much it holds.
+    pub window_log: WindowLogFacts,
+}
+
+/// The window's own log: its place, with the home folder written as `~`, and its size where the file is there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowLogFacts {
+    pub path: String,
+    pub bytes: Option<u64>,
 }
 
 /// Where the `cursio` command stands, with what the words of it need: this app's program (when a link to it can last) and the home
@@ -388,6 +397,7 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
             }
         });
     }
+    lines.push(window_log_line(&facts.window_log));
     for machine in &facts.machines {
         let what = format!("machine {}", machine.name);
         lines.push(match &machine.reached {
@@ -397,6 +407,19 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
         });
     }
     lines
+}
+
+/// Where the window's own log is, in one line: the place, and what it holds, or that the window has not written one yet.
+fn window_log_line(log: &WindowLogFacts) -> Line {
+    match log.bytes {
+        Some(bytes) => line(
+            Mark::Ok,
+            "window log",
+            format!("{}: when the window started, ended, panicked, slept or woke ({} KB)", log.path, bytes.div_ceil(1024)),
+            None,
+        ),
+        None => line(Mark::Off, "window log", format!("{}: none yet, the window writes it from its next start", log.path), None),
+    }
 }
 
 /// Whether the `cursio` command is on the PATH, where it goes, and what to run when it is not or goes elsewhere. Only a link that is
@@ -629,6 +652,10 @@ pub fn gather(try_machines: bool) -> Facts {
         schedules: schedule_facts(&config),
         prompts: config.prompts.problems.clone(),
         shell: ShellFacts { on: config.terminal.shell_integration, name: crate::pty::shell_name() },
+        window_log: {
+            let at = crate::window_log::path();
+            WindowLogFacts { bytes: std::fs::metadata(&at).ok().filter(|meta| meta.is_file()).map(|meta| meta.len()), path: tilde(&at) }
+        },
         command: {
             // The PATH this shell has is the person's own, as `doctor` runs in it: no second shell is started to ask.
             let gathered = command_link::Gathered::of_this_app().with_own_path();
@@ -755,6 +782,7 @@ mod tests {
             schedules: ScheduleFacts::default(),
             prompts: Vec::new(),
             shell: ShellFacts { on: true, name: "zsh".into() },
+            window_log: WindowLogFacts { path: "~/.cursio/window.log".into(), bytes: Some(12_300) },
             command: CommandFacts {
                 state: command_link::State::Linked { at: "/Users/me/.local/bin/cursio".into() },
                 binary: Some("/Applications/Cursio.app/Contents/MacOS/cursio".into()),
@@ -1166,5 +1194,21 @@ mod tests {
         facts.command.panes = Some((bin, Standing::Stranger));
         let (text, fine) = says(&facts);
         assert!(fine && text.contains("is not a link of Cursio's, so Cursio leaves it as it is and puts no folder on the PATH of a pane"), "{text}");
+    }
+
+    #[test]
+    fn the_window_log_is_said_in_one_line_with_its_place_and_size_and_none_yet_is_no_fault() {
+        let mut facts = facts();
+        let (text, fine) = says(&facts);
+        let line = text.lines().find(|line| line.contains("window log")).expect("a line for the window's log");
+        assert!(fine && line.trim_start().starts_with("ok") && line.contains("~/.cursio/window.log") && line.contains("(13 KB)"), "{line}");
+        assert_eq!(text.lines().filter(|line| line.contains("window log")).count(), 1, "one line: {text}");
+        facts.window_log.bytes = None;
+        let (text, fine) = says(&facts);
+        let line = text.lines().find(|line| line.contains("window log")).unwrap();
+        assert!(fine && line.trim_start().starts_with("--") && line.contains("none yet") && line.contains("~/.cursio/window.log"), "{line}");
+        // An empty file is a file that is there: 0 KB is not "none yet".
+        facts.window_log.bytes = Some(0);
+        assert!(says(&facts).0.contains("(0 KB)"));
     }
 }

@@ -48,6 +48,11 @@ pub(crate) fn reloaded_config() -> Config {
 
 pub fn run() {
     crate::logging::init();
+    // The window's own log (`window.log`, build137 t5): what happened to this window, for a person who finds it black or gone. A scripted run is a
+    // test and leaves nothing behind.
+    if std::env::var_os("CURSIO_SCRIPT").is_none() {
+        crate::window_log::start();
+    }
     // The looks that came from other terminals (`cursio import`) and those a person wrote by hand are read before anything is dressed in one.
     for problem in theme::custom::reload(&crate::import::schemes_dir()) {
         eprintln!("cursio: a look in the folder of looks: {problem}");
@@ -121,6 +126,17 @@ pub fn run() {
                 async {}
             })
             .detach();
+        }
+        // The end of the window, and the Mac's sleep and wake, are told to the window's own log. The sleep handler only records: the platform gives the
+        // process a short time before it suspends.
+        if !scripted {
+            cx.on_app_quit(|_| {
+                crate::window_log::ended();
+                async {}
+            })
+            .detach();
+            cx.on_system_sleep(|_| crate::window_log::note("the Mac is going to sleep")).detach();
+            cx.on_system_wake(|_| crate::window_log::note("the Mac woke")).detach();
         }
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.on_action(|_: &Hide, cx| cx.hide());

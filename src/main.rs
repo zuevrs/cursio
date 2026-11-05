@@ -140,6 +140,7 @@ mod ttyio;
 mod vendors;
 mod waiting;
 mod welcome;
+mod window_log;
 mod wire;
 mod worktree;
 mod zone;
