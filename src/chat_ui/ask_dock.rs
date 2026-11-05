@@ -196,7 +196,8 @@ impl AskField {
         &self.text
     }
 
-    /// Whether the field is the line that hides what is typed.
+    /// Whether the field is the line that hides what is typed (the tests ask; the window draws what `ask_sync` set).
+    #[cfg(test)]
     pub(super) fn is_secret(&self) -> bool {
         self.secret
     }
