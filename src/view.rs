@@ -245,6 +245,9 @@ pub enum TerminalViewEvent {
     Said(String),
     /// The colour that the pane's padding and head take from its program's screen changed (`ground`): the window draws the pane's card again.
     Ground,
+    /// A paste was asked for and the clipboard holds a picture and no words (b858): a terminal takes words only, so nothing was typed. The window
+    /// knows what runs in the pane and decides (`Workspace::paste_picture_into_agent`: Ctrl+V where an agent runs, which reads the picture itself).
+    PictureOnly,
 }
 
 impl EventEmitter<TerminalViewEvent> for TerminalView {}
@@ -2337,8 +2340,23 @@ impl TerminalView {
 
     pub fn paste_text(&mut self, cx: &mut Context<Self>) {
         self.settle_smooth(cx);
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            self.paste_string(&text, cx);
+        let Some(item) = cx.read_from_clipboard() else { return };
+        match item.text() {
+            Some(text) => self.paste_string(&text, cx),
+            // A picture and no words: whether a program here reads it is for the window to say, which knows what runs in each pane.
+            None if crate::chat_ui::is_picture_alone(&item) => cx.emit(TerminalViewEvent::PictureOnly),
+            None => {}
+        }
+    }
+
+    /// Types Ctrl+V for the program, as this screen is typed that key (`keys::word_bytes`: the one byte a terminal takes, or the words of the kitty
+    /// protocol where the program turned it on). The window asks for it where an agent runs and the clipboard holds a picture and no words: the
+    /// agent's own screen reads the picture itself when it is pressed Ctrl+V (b858).
+    pub fn press_ctrl_v(&mut self, cx: &mut Context<Self>) {
+        let mode = self.mode(cx);
+        if let Some(bytes) = keys::word_bytes("ctrl-v", mode) {
+            self.terminal.read(cx).input_typed(bytes);
+            cx.emit(TerminalViewEvent::Typed);
         }
     }
 

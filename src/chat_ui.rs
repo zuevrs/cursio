@@ -530,6 +530,12 @@ fn picture_on(item: &ClipboardItem) -> Option<Picture> {
     })
 }
 
+/// Whether what was copied is a picture and nothing else is with it (`picture_on`): the question a Terminal pane asks of a paste (b858), in the
+/// rule the Thread's field has, so that a screenshot is a screenshot in both and words are words in both.
+pub(crate) fn is_picture_alone(item: &ClipboardItem) -> bool {
+    picture_on(item).is_some()
+}
+
 /// The picture before a row of the offers: what kind of thing it is, as the pill of a mention shows it.
 fn offer_icon(offer: &Offer) -> &'static str {
     match offer {
