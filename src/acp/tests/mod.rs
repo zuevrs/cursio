@@ -77,6 +77,7 @@ mod allowed_edit_diff;
 mod failures_told;
 mod client_terminal;
 mod secret_asks;
+mod tray;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
