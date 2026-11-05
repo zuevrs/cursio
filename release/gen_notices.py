@@ -4,7 +4,8 @@
 For every Rust crate that the Mac app is built from, it writes the name, the version, the licence named in the package, where the
 package lives and the text of the licence files that the package itself carries (LICENSE*, COPYING*, NOTICE*), read from cargo's
 own source folder. It runs after `cargo build --locked` has fetched the crates, and asks for the network only for a crate that the
-build did not need (one for another system), when it is online. Then it adds the notice of the logos that are drawn in the app
+build did not need (one for another system), when it is online. Then it adds the licence of the icons of the interface (`assets/icons`,
+with the table that says which file is the set's and which is drawn for Cursio), the notice of the logos that are drawn in the app
 (`assets/logos`) and the notice of the font that is in it (`assets/fonts`, with the full text of the licences that the icon sets of the
 font bring besides MIT, read from NOTICES.md), which are not crates.
 
@@ -97,6 +98,30 @@ def reachable(meta):
     return seen
 
 
+# What the words of the second column of assets/icons/SOURCES.tsv mean, said once over the table, for the person who reads the licence: it is the
+# licence of the set (Hugeicons), and the one kind of file that is not the set's is the one drawn by hand for Cursio (NOTICES.md says the same).
+ICON_ORIGINS = ("SOURCES.tsv says for each file where it comes from: `free` is a picture of the set itself (`free+fill`: with a fill added), "
+                "`monocode` is the copy of the set that MonoCode ships (MIT licence), and `hand` is a picture drawn for Cursio on the same grid, "
+                "which is Cursio's own and is under the licence of its code (MIT or Apache-2.0). The licence above is the set's.")
+
+
+def icons(root):
+    """The licence of the icons of the interface (assets/icons) and the table that says whom it is for, as lines; none when the folder is not there.
+
+    The folder has no NOTICE, as the logos and the font have: its LICENSE is the set's (Hugeicons, MIT) and SOURCES.tsv says for each file whether it
+    is the set's own, a copy of it or drawn for Cursio. Both are given as they are, a licence is copied and never reworded, so that no release
+    carries the icons with no text of theirs (b898: the notice was written for the logos and the font only, and r186's icons went out with none)."""
+    folder = root / "assets" / "icons"
+    lines = []
+    if (folder / "LICENSE").is_file():
+        lines += ["--- assets/icons/LICENSE", (folder / "LICENSE").read_text(errors="replace").strip(), ""]
+    if (folder / "SOURCES.tsv").is_file():
+        lines += [ICON_ORIGINS, "", "--- assets/icons/SOURCES.tsv", (folder / "SOURCES.tsv").read_text(errors="replace").strip(), ""]
+    if not lines:
+        return []
+    return [RULE, "The icons of the interface that the app draws (assets/icons: the free set of Hugeicons), under the licence named here", ""] + lines
+
+
 def logos(root):
     """The notice and the licence of the logos, as lines; none when the folder is not there."""
     folder = root / "assets" / "logos"
@@ -184,7 +209,7 @@ def main():
     pk = {p["id"]: p for p in meta["packages"]}
     crates = sorted((pk[i] for i in keep if pk[i]["name"] != "cursio"), key=lambda p: (p["name"], p["version"]))
 
-    head = [f"Software of other people in Cursio: {len(crates)} Rust crates (for {a.target}), and the logos and the font at the end, each under the",
+    head = [f"Software of other people in Cursio: {len(crates)} Rust crates (for {a.target}), and the icons, the logos and the font at the end, each under the",
             "licence named here. Cursio itself is under MIT or Apache-2.0, at your option (NOTICES.md).", "", "The crates:"]
     head += [f"  {p['name']} {p['version']}  --  {p.get('license') or 'see its file'}" for p in crates]
     out, without, given = [], [], []
@@ -212,6 +237,7 @@ def main():
             out.append(f"--- {f.name}")
             out.append(f.read_text(errors="replace").strip())
             out.append("")
+    out += icons(root)
     out += logos(root)
     out += fonts(root)
     if given:
