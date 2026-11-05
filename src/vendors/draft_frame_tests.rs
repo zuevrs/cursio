@@ -4,7 +4,7 @@
 //! wide. A screen that is not at its box, or whose frame is not there whole, gives nothing: each such shape has a test, and so has each hostile one.
 
 use super::draft_frame::{DraftFrame, Edge, joined, read};
-use super::{VendorId, claude as claude_card, codex as codex_card};
+use super::{VendorId, claude as claude_card, codex as codex_card, omp as omp_card};
 
 const COLUMNS: usize = 76;
 
@@ -293,10 +293,11 @@ fn the_same_words_are_not_added_twice() {
 // ---- the cards -----------------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn only_claude_code_and_codex_have_a_frame_and_each_is_read_by_its_own_marks() {
+fn only_claude_code_codex_and_omp_have_a_frame_and_each_is_read_by_its_own_marks() {
+    // Mended to the new fact (fix203 t8c): omp is the third. OpenCode and Cursor Agent have none, for the reasons in `real_screens_tests`.
     for id in VendorId::ALL {
         let has = id.spec().draft_frame.is_some();
-        assert_eq!(has, matches!(id, VendorId::Claude | VendorId::Codex), "{}", id.spec().key);
+        assert_eq!(has, matches!(id, VendorId::Claude | VendorId::Codex | VendorId::Omp), "{}", id.spec().key);
     }
     // Each reads its own screen and not the other's.
     assert!(claude(CODEX_WORDS).is_none() && codex(CLAUDE_WORDS).is_none());
@@ -304,7 +305,7 @@ fn only_claude_code_and_codex_have_a_frame_and_each_is_read_by_its_own_marks() {
 
 #[test]
 fn a_frame_is_one_that_can_be_read_in_both_forms_of_its_data() {
-    for frame in [&claude_card::DRAFT_FRAME, &codex_card::DRAFT_FRAME] {
+    for frame in [&claude_card::DRAFT_FRAME, &codex_card::DRAFT_FRAME, &omp_card::DRAFT_FRAME] {
         let DraftFrame { marks, indent, foot_rows, .. } = *frame;
         assert!(!marks.is_empty() && marks.iter().all(|mark| !mark.is_empty() && !mark.contains(' ')));
         assert_eq!(indent, 2, "the mark and its space");
