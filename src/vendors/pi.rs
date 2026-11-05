@@ -135,6 +135,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     client_terminal: false,
     outer_session_env: &[],
     draft_frame: None,
+    // Named by pi's own `--help` (`--version, -v`; `.par/ref/agent_help/pi.help.txt`).
+    version_args: Some(&["--version"]),
 };
 
 /// pi "has no approval step: it runs a tool call without asking" (the note of the card's own sheet below), so it is `Full` whatever it is

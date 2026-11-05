@@ -1,0 +1,56 @@
+//! The words that ask an agent's program which version of it is installed (`VendorSpec::version_args`, the slice that the check and the row of a followed
+//! update both read): the table as it is, and the rules that an agent cannot be added to the list without saying it, even if the word is `None`.
+//! Pure: nothing here starts a program (the read is `update_check/read_again_tests.rs`).
+
+use super::*;
+
+/// The whole table, in the order of the cards. A fact about one more agent is a line in its card and a row here, over the line.
+#[test]
+fn every_card_says_how_its_program_is_asked_for_its_version_or_says_none() {
+    const FLAG: Option<&[&str]> = Some(&["--version"]);
+    let table: Vec<(&str, Option<&[&str]>)> = VendorId::ALL.iter().map(|vendor| (vendor.spec().key, vendor.spec().version_args)).collect();
+    assert_eq!(
+        table,
+        [
+            ("claude", FLAG),
+            ("codex", FLAG),
+            // Its `--help` does not list the flag; its program answers it, and the check has asked it so since the first notices.
+            ("omp", FLAG),
+            ("pi", FLAG),
+            ("cursor", FLAG),
+            ("opencode", FLAG),
+            ("gemini", FLAG),
+            // No help of Grok's was looked at: none is known, so nothing reads its version.
+            ("grok", None),
+            ("dsh", FLAG),
+        ]
+    );
+}
+
+/// An agent that the notices can tell of (it has a feed) or can update (it has a line) has a version that can be read: the first is what the row
+/// compares, and the second is what the row says after the line has ended.
+#[test]
+fn an_agent_that_has_a_feed_or_a_line_has_a_way_to_read_its_version() {
+    for vendor in VendorId::ALL {
+        let spec = vendor.spec();
+        if spec.update_feed.is_told() || spec.update_line.is_some() {
+            assert!(spec.version_args.is_some(), "{}: told of or updated, and its version cannot be read", spec.key);
+        }
+    }
+}
+
+/// The words are flags of the program itself: nothing that a shell or the program would take for more than a flag, and never a subcommand that does
+/// something (a read of a version changes nothing and installs nothing).
+#[test]
+fn the_words_are_a_flag_of_the_program_and_nothing_else() {
+    for vendor in VendorId::ALL {
+        let spec = vendor.spec();
+        let Some(words) = spec.version_args else { continue };
+        assert!(!words.is_empty() && words.len() <= 2, "{}: {words:?}", spec.key);
+        for word in words {
+            assert!(word.starts_with('-') && word.len() >= 2, "{}: {word:?} is a flag", spec.key);
+            assert!(word.chars().all(|sign| sign.is_ascii_alphanumeric() || sign == '-'), "{}: {word:?}", spec.key);
+            assert!(!matches!(*word, "update" | "upgrade" | "install" | "login"), "{}: a read of a version does nothing else", spec.key);
+        }
+    }
+}

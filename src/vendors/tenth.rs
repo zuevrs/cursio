@@ -132,6 +132,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     client_terminal: false,
     outer_session_env: &[],
     draft_frame: None,
+    // The stand-in card of the tests reads no version.
+    version_args: None,
 };
 
 impl VendorHooks for TenthHooks {

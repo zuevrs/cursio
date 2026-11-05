@@ -152,6 +152,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         "CLAUDE_AGENT_SDK_VERSION",
     ],
     draft_frame: Some(&DRAFT_FRAME),
+    // Named by Claude Code's own `--help` (`-v, --version`; `.par/ref/agent_help/claude.help.txt`).
+    version_args: Some(&["--version"]),
 };
 
 /// How Claude Code's own screen draws what is typed and not sent (`draft_frame`, `build140` t1): between two rules as wide as the screen, a `>` (the

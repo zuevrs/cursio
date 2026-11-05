@@ -100,6 +100,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     client_terminal: false,
     outer_session_env: &[],
     draft_frame: None,
+    // No help of Grok's was looked at, so no word of its is known; it has no feed either, so nothing asks for its version.
+    version_args: None,
 };
 
 impl VendorHooks for GrokHooks {
