@@ -132,6 +132,16 @@ pub fn icon_of(name: &str, dir: bool, open: bool) -> &'static str {
     }
 }
 
+/// The ink of the glyph of a file or a folder, said once for the tree here and for the rows of the Changes list (`file_icons`, build148): the quiet ink of
+/// the row, a folder's a little brighter than a file's, in `Calm` and for a type that has no tint; in `Colour` the tint of its type (`file_icon_colour`).
+pub fn icon_ink(icons: crate::config::FileIcons, name: &str, dir: bool, theme: &Theme) -> gpui_kit::Hsla {
+    let calm = if dir { theme.text_dim } else { theme.text_faint };
+    match icons {
+        crate::config::FileIcons::Calm => calm,
+        crate::config::FileIcons::Colour => crate::file_icon_colour::ink(name, dir, theme).unwrap_or(calm),
+    }
+}
+
 /// Whether a row is a file or a folder, and not a note that stands where one would be.
 pub fn is_path(id: &str) -> bool {
     !id.contains(STAND_IN)
@@ -268,6 +278,9 @@ pub struct Shown {
     pub menu: Menu,
     /// How wide the panel is, in design points; a name wider than its row has its middle taken out (`shown_name`). Nothing (0) cuts nothing.
     pub width: f32,
+    /// How the glyph of a file or a folder is inked (`file_icons`, build148): `Calm` is the quiet ink of the row, `Colour` the tint of its type
+    /// (`file_icon_colour`), and a type that has none keeps the ink of the row.
+    pub icons: crate::config::FileIcons,
 }
 
 /// What the box of the tree leaves at each side of a row (`px(6.0)` in `render_files`).
@@ -405,6 +418,7 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
     } else {
         (String::new(), label.clone())
     };
+    let icon_ink = icon_ink(shown.icons, &label, dir, &theme);
     // A name that is wider than its row has its middle taken out, so that its extension is seen and the end of it is not clipped.
     let whole = name.clone();
     let name = row_name(window, name, shown.width, listed, entry.depth(), mark.is_some(), below);
@@ -433,7 +447,7 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
                 })
                 .into_any_element()
         })
-        .child(glyph(icon_of(&label, dir, open), crate::controls::ICON, if dir { theme.text_dim } else { theme.text_faint }))
+        .child(glyph(icon_of(&label, dir, open), crate::controls::ICON, icon_ink))
         .child(
             div()
                 .id(("file-name", ix))
@@ -633,6 +647,24 @@ mod tests {
         assert_eq!(icons.len(), 8);
     }
 
+    #[test]
+    fn calm_is_the_ink_the_glyph_always_had_and_colour_tints_only_the_types_that_have_a_tint() {
+        use crate::config::FileIcons::{Calm, Colour};
+        for appearance in [crate::theme::Appearance::Dark, crate::theme::Appearance::Light] {
+            let theme = Theme::new(appearance);
+            // Calm: a file's glyph is the faint ink and a folder's the dim one, whatever the name says, as it was before the setting.
+            for (name, dir) in [("main.rs", false), ("Cargo.lock", false), ("data.bin", false), ("src", true), ("target", true)] {
+                assert_eq!(icon_ink(Calm, name, dir, &theme), if dir { theme.text_dim } else { theme.text_faint }, "{name}");
+            }
+            // Colour: the tint of the type, and the row's own ink for a type that has none.
+            assert_eq!(icon_ink(Colour, "main.rs", false, &theme), crate::file_icon_colour::tint(crate::file_icon_colour::Kind::Rust, &theme));
+            assert_eq!(icon_ink(Colour, "docs", true, &theme), crate::file_icon_colour::tint(crate::file_icon_colour::Kind::Docs, &theme));
+            assert_eq!(icon_ink(Colour, "data.bin", false, &theme), theme.text_faint);
+            assert_eq!(icon_ink(Colour, "target", true, &theme), theme.text_dim);
+            assert_ne!(icon_ink(Colour, "main.rs", false, &theme), icon_ink(Calm, "main.rs", false, &theme));
+        }
+    }
+
     /// The rows in a window of their own, with what was clicked kept for the test to read.
     #[cfg(feature = "offscreen")]
     struct Host {
@@ -656,6 +688,7 @@ mod tests {
                 clicked: Rc::new(move |path, click, _, _| clicks.borrow_mut().push((path.to_path_buf(), click))),
                 menu: Rc::new(|_, _, _, _, _| {}),
                 width: 0.0,
+                icons: crate::config::FileIcons::Calm,
             };
             view(&self.state, shown, cx)
         }

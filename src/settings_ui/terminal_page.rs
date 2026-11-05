@@ -171,6 +171,9 @@ fn model_rows_pick(on: bool) -> Pick {
 pub(super) const BUTTONS_ABOUT: &str = "Which buttons the top bar and a pane\u{2019}s head show";
 pub(super) const BUTTONS_WORDS: &str = "buttons top bar head pane hide show customize customise toolbar icons calm quiet clutter tab buttons pane buttons split float zoom find board new task";
 pub(super) const PANE_STYLE_WORDS: &str = "pane style compact comfortable head header title bar tight spacing dense roomy panes padding lower smaller";
+/// What the row `File icons` says under its title, and what the search matches it against (`build148`): the page's row and the search's table share them.
+pub(super) const FILE_ICONS_ABOUT: &str = "Colour tints the icon of a file by its type and puts one before each name in Changes";
+pub(super) const FILE_ICONS_WORDS: &str = "file icons calm colour color tint type language extension rust python markdown json folder files tree changes list glyph quiet grey gray";
 
 impl SettingsView {
     pub(super) fn appearance_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
@@ -209,6 +212,14 @@ impl SettingsView {
             &[("Drawn", config::ShellIcons::Drawn), ("Plain", config::ShellIcons::Plain)],
             config.shell_icons,
             Pick::ShellIcons,
+            cx,
+        );
+        // How the icons of the files are drawn in the Files tree and in the Changes list: the quiet grey they have, or a tint for each type.
+        let file_icons = self.segments(
+            "settings-file-icons",
+            &[("Calm", config::FileIcons::Calm), ("Colour", config::FileIcons::Colour)],
+            config.file_icons,
+            Pick::FileIcons,
             cx,
         );
         let ui_scale = self.stepper(
@@ -322,6 +333,8 @@ impl SettingsView {
             ),
             self.row(super::rail_page::COLOUR_ROW.0, super::rail_page::COLOUR_ROW.1, super::rail_page::COLOUR_ROW.2, tab_icon_colour),
             self.row(super::rail_page::SHELL_ROW.0, super::rail_page::SHELL_ROW.1, super::rail_page::SHELL_ROW.2, shell_icons),
+            // The icons of the other two lists stand beside the icons of the tabs: Calm is what they always were (build148).
+            self.row("File icons", FILE_ICONS_ABOUT, FILE_ICONS_WORDS, file_icons),
             self.row(
                 "Menu bar icon",
                 "\u{2325}-click shows or hides the window",

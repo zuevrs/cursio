@@ -346,3 +346,5 @@ mod limit_go_on_row;
 mod computers_ssh_names;
 // The About page's switch that has Update press Return for the person (`build139_agent_update_follows`, t3).
 mod agent_update_return_row;
+// The choice `File icons`: Calm or Colour, after the shell icons (build148).
+mod file_icons_row;

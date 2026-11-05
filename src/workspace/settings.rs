@@ -225,6 +225,16 @@ impl Workspace {
         if self.appearance_chosen { ThemeChoice::from_word(self.kept_scheme()) } else { self.config.theme }
     }
 
+    /// The palette command `Use colour file icons`: the other of the two choices, saved like the choice of Settings, Appearance (`calm` takes
+    /// the key out of the file, as that choice does).
+    pub(super) fn toggle_file_icons(&mut self, cx: &mut Context<Self>) {
+        let to = match self.config.file_icons {
+            crate::config::FileIcons::Calm => crate::config::FileIcons::Colour,
+            crate::config::FileIcons::Colour => crate::config::FileIcons::Calm,
+        };
+        cx.emit(WorkspaceEvent::Setting(Pick::FileIcons(to)));
+    }
+
     /// The config was changed: what can be taken up while the window is open
     /// is. (The keys that are registered with the system, and what is read
     /// once when Cursio opens, are for the next time.)
@@ -289,6 +299,10 @@ impl Workspace {
         }
         if new.shell_icons != old.shell_icons {
             // The panes that have no agent are drawn as their program, or as one quiet prompt (`mark::head_tile`; the shell has set it).
+            cx.notify();
+        }
+        if new.file_icons != old.file_icons {
+            // The icons of the Files tree and the rows of the Changes list are drawn from this key as the frame is made (`file_icon_colour`).
             cx.notify();
         }
         if (new.font.size - old.font.size).abs() > f32::EPSILON {

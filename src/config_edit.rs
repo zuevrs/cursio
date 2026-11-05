@@ -492,6 +492,9 @@ pub enum Pick {
     /// Whether a Thread that stopped at its agent's limit says `continue` to itself when the limit resets (`limit_go_on`, build137 t3: off unless the
     /// file says on; the row `Go on when a limit resets` of the Notifications page).
     LimitGoOn(bool),
+    /// How the icon of a file is drawn in the Files tree and in the Changes list (`file_icons`, build148): `colour` writes the key, `calm` is the
+    /// way it was and takes the key out, so that a file that never said it has no line for it.
+    FileIcons(config::FileIcons),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -834,6 +837,9 @@ impl Pick {
             Pick::SmallJobModel(agent, Some(model)) if !model.trim().is_empty() => one("small_job_model", agent, Setting::Text(model.trim().to_string())),
             Pick::SmallJobModel(agent, _) => vec![Change::Unset { table: "small_job_model", key: agent }],
             Pick::LimitGoOn(on) => one("", "limit_go_on", Setting::Bool(*on)),
+            // `calm` is what a file that says nothing has, so it takes the key out and leaves no line of its own.
+            Pick::FileIcons(config::FileIcons::Calm) => vec![Change::Unset { table: "", key: "file_icons" }],
+            Pick::FileIcons(icons) => one("", "file_icons", Setting::Text(icons.word().to_string())),
         }
     }
 

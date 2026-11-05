@@ -453,6 +453,7 @@ impl Workspace {
                             this.update(cx, |this, cx| this.open_files_menu(path, dir, at, window, cx)).ok();
                         }),
                         width: rect.w,
+                        icons: self.config.file_icons,
                     };
                     let tree_box = div()
                         .id("files-tree-stop")

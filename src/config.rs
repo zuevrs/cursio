@@ -1544,6 +1544,28 @@ impl AgentIcons {
     }
 }
 
+/// How the icon of a file is drawn in the Files tree and in the Changes list (`file_icons`, `build148`): `calm` is the glyph of its kind in the
+/// quiet ink of the row, as it always was; `colour` tints it by what the file is (Rust, Markdown, a lock file ...), and a folder by its name
+/// when it is `src`, `docs`, `tests` or `assets` (`file_icon_colour.rs`). Only `colour` gives a row of the Changes list the glyph before its name.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum FileIcons {
+    #[default]
+    Calm,
+    #[serde(alias = "color")]
+    Colour,
+}
+
+impl FileIcons {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            FileIcons::Calm => "calm",
+            FileIcons::Colour => "colour",
+        }
+    }
+}
+
 /// When the icon of a tab shows its colour (`tab_icon_colour`, `build117` t3), where `agent_icons` says how colourful it is when it does:
 /// `always` is how it was, `active_panes` is the icon of the pane that has the keyboard in the tab in front and no other, `active_tabs`
 /// is every icon of the tab in front, and `never` is none. An icon that does not show its colour is the quiet tile with its picture in the
@@ -3155,6 +3177,9 @@ pub struct Config {
     /// How a pane with no agent in it is drawn on its tab and at the head of the pane (`build117`, t5; `mark::head_tile`): `drawn` unless the file
     /// says `plain`, which is one quiet prompt for every pane that has no agent.
     pub shell_icons: ShellIcons,
+    /// How the icon of a file is drawn in the Files tree and in the Changes list (`build148`; `file_icon_colour.rs`): `calm` unless the file says
+    /// `colour`. Nothing about either list moves in `calm`.
+    pub file_icons: FileIcons,
     /// Whether holding Cmd for a moment shows the numbers of the first nine tabs, in the strip and in the list (`build117`, t6; `workspace/tab_numbers.rs`):
     /// the number is the key that goes to the tab (`tabs::key_numbers`). Off unless the file says on: nothing is drawn on a tab for Cmd.
     pub tab_numbers: bool,
@@ -3362,6 +3387,7 @@ impl Default for Config {
             tab_icon_colour: TabIconColour::default(),
             tabs_fill: false,
             shell_icons: ShellIcons::default(),
+            file_icons: FileIcons::default(),
             tab_numbers: false,
             tab_bounce: false,
             interface_style: InterfaceStyle::Classic,
@@ -3936,6 +3962,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # it: cargo, node, git, an editor ...) or "plain" (one quiet prompt for all of them). An agent's own icon, and a picture or a
 # colour that was chosen for a pane, are left as they are.
 # shell_icons = "drawn"
+
+# How the icon of a file is drawn in the Files tree and in the Changes list: "calm" (the quiet grey of the row, as it always
+# was) or "colour" (tinted by what the file is: Rust, Python, Markdown, a lock file ..., and a folder called src, docs, tests
+# or assets). In "colour" the Changes list also shows the icon before each name; in "calm" it has none.
+# file_icons = "calm"
 
 # Whether holding Cmd for a moment (0.4 s) shows a number on the first nine tabs, in the strip and in the list at the side:
 # the number is the key that goes to the tab, Cmd 1 to Cmd 9 (the ninth is the last tab where there are more than nine). The
@@ -7660,3 +7691,6 @@ mod model_stars_tests;
 
 #[cfg(test)]
 mod limit_go_on_tests;
+
+#[cfg(test)]
+mod file_icons_tests;
