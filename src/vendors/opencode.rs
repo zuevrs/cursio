@@ -135,6 +135,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     refuses_programs: false,
     client_terminal: false,
     outer_session_env: &[],
+    draft_frame: None,
 };
 
 /// What the words of an OpenCode start line mean for its power (`power`). It is at least `Safe`: its plan agent has the edit tools off

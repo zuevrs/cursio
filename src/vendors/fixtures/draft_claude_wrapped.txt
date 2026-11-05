@@ -1,0 +1,9 @@
+● I read src/parser.rs. The second test fails on empty input because the
+  tokenizer returns an error where the test expects an empty list.
+
+────────────────────────────────────────────────────────────────────────────
+> now fix the tokenizer so an empty input gives an empty list and add a
+  test for it, then run the whole parser suite again and tell me what is
+  left
+────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ accept edits on (shift+tab to cycle)

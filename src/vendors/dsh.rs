@@ -151,6 +151,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     refuses_programs: true,
     client_terminal: false,
     outer_session_env: &[],
+    draft_frame: None,
 };
 
 /// The profile that is dsh's screen. dsh runs nothing bare (`dsh` alone ends with `error: --profile <name> is required`) and its own

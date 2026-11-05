@@ -131,6 +131,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     refuses_programs: false,
     client_terminal: false,
     outer_session_env: &[],
+    draft_frame: None,
 };
 
 impl VendorHooks for TenthHooks {

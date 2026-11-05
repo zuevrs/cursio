@@ -1,0 +1,9 @@
+› read src/parser.rs and say why the second test fails
+
+• The tokenizer returns an error for an empty input; the test expects an
+  empty list.
+
+› /mo
+
+  /model       choose what model and reasoning effort to use
+  /mention     mention a file

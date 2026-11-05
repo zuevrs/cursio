@@ -3,6 +3,7 @@
 use super::{FailureCause, McpCliSetup, McpConfigShape, SaidFailure, SessionFold, StoppedTurn, VendorAcpQuirks, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
 use super::settings_sheet::{FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file, word};
 use super::SettingsSheet;
+use super::draft_frame::{DraftFrame, Edge, Placeholder};
 use crate::codex_hooks;
 use crate::hooks::{Told, Verdict, run_for, text};
 use crate::install::{
@@ -138,6 +139,44 @@ pub const SPEC: VendorSpec = VendorSpec {
     refuses_programs: false,
     client_terminal: false,
     outer_session_env: &[],
+    draft_frame: Some(&DRAFT_FRAME),
+};
+
+/// How Codex's own screen draws what is typed and not sent (`draft_frame`, `build140` t1): no rule, a `›` before the first row (the older builds drew
+/// `▌`) and two columns of indent before the rest, a blank row, and then its hint lines (`? for shortcuts`, `⏎ send ...`, how much of the context is
+/// left; two rows at most). Its empty box shows one of a few lines of its own (`Explain this codebase`), which are never the person's words. A text
+/// that was pasted stands in the box as `[Pasted Content 1200 chars]`: the words are then not whole, and none are taken. Written from the screens kept
+/// in `fixtures/draft_codex_*.txt`, which were written by hand as the program draws them; the first look at a real one is the orchestrator's
+/// (`.par/ref/real_checks_owed.md`).
+pub const DRAFT_FRAME: DraftFrame = DraftFrame {
+    edge: Edge::Plain,
+    marks: &["\u{203a}", "\u{258c}"],
+    indent: 2,
+    foot: &["context left", "for shortcuts", "\u{23ce} send", "again to quit", "to edit previous"],
+    foot_rows: 2,
+    placeholders: &[
+        Placeholder::Line("Explain this codebase"),
+        Placeholder::Line("Summarize recent commits"),
+        Placeholder::Line("Implement {feature}"),
+        Placeholder::Line("Find and fix a bug in @filename"),
+        Placeholder::Line("Write tests for @filename"),
+        Placeholder::Line("Improve documentation in @filename"),
+        Placeholder::Line("Run /review on my current changes"),
+        Placeholder::Line("Use /skills to list available skills"),
+        Placeholder::Line("Ask Codex to do anything"),
+    ],
+    stands_for: &["[Pasted Content", "[Image #", "[image"],
+    elsewhere: &[
+        "esc to interrupt",
+        "to navigate",
+        "to scroll",
+        "enter to select",
+        "enter to confirm",
+        "esc to cancel",
+        "esc to go back",
+        "(esc)",
+        "would you like",
+    ],
 };
 
 /// What the words of a Codex start line mean for its power (`power`). Codex is at least `Safe`: its `read-only` mode "asks before edits or

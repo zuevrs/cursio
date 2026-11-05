@@ -1,0 +1,11 @@
+● I read src/parser.rs. The second test fails on empty input because the
+  tokenizer returns an error where the test expects an empty list.
+
+────────────────────────────────────────────────────────────────────────────
+> /mo
+────────────────────────────────────────────────────────────────────────────
+  /model                       Set the AI model for Claude Code
+  /mobile                      Show a QR code to download the Claude mobile app
+  /memory                      Edit Claude memory files
+  /mcp                         Manage MCP servers
+  /context                     Visualize current context usage

@@ -1,0 +1,284 @@
+//! The words that a person half typed on an agent's own screen, read from the text of that screen when the pane is switched to its Thread
+//! (`build140_switch_text_and_agent_faults` t1, research31b i02).
+//!
+//! Claude Code and Codex keep what is typed and not yet sent in a box at the foot of their screen. The card of each says how that box stands
+//! (`DraftFrame`, the last slice of the card), and `read` takes the words out of the text of the screen ONLY when the whole frame is there: the
+//! box shut as the card says, the mark of the agent at its first row, nothing but the agent's own hints under it, and none of the words that say
+//! the screen is at something else (a menu, a permission card, a turn that runs). A screen that is not that gives `None`: nothing is filled and
+//! nothing is said, never half a guess. The reader only READS. Nothing is ever typed into an agent: the pane is let go of by the switch and the
+//! words go to the field of the Thread that takes its place.
+//!
+//! The text of a screen is hostile input (an agent, or a command that an agent ran, draws what it likes): control characters and characters that
+//! change how text reads are taken out, a text that is longer than a person writes is refused, and a box that lies in the middle of the screen,
+//! that has other widths above and below, or whose first row is a numbered choice is not the box.
+
+use unicode_width::UnicodeWidthStr;
+
+/// How an agent shuts the box that holds the words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edge {
+    /// A rule above and a rule below, as wide as each other (Claude Code). The rows between may be drawn with a bar at each side.
+    Rules,
+    /// No rule: the box is the row that has the mark and the rows indented under it, up to the blank row after them (Codex), and the agent's
+    /// hint lines stand under that.
+    Plain,
+}
+
+/// What an empty box shows in place of words, which are never the person's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Placeholder {
+    /// One line of the agent's own, shown whole: Codex's `Explain this codebase`.
+    Line(&'static str),
+    /// Any text that begins and ends with these two: Claude Code's `Try "..."`, whose middle it changes at each start.
+    Wraps(&'static str, &'static str),
+}
+
+/// How an agent draws the box of what is typed and not sent, and what stands near it, so that a reader can take the words out of the text of the
+/// screen and can tell a screen that is not at its box from one that is. A card that has no frame (`None` in its slice) is never read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DraftFrame {
+    /// How the box is shut.
+    pub edge: Edge,
+    /// What begins the first row of the words, before one space: the agent's own mark.
+    pub marks: &'static [&'static str],
+    /// How many columns the rows under the first are indented by: the mark and its space.
+    pub indent: usize,
+    /// Words (in lower case) that the agent's own lines under the box have, where `edge` is `Plain`: a line under the box that has none of them is
+    /// not a foot, and the box is not recognised. Where `edge` is `Rules` the rows under the box may be anything, up to `foot_rows` of them.
+    pub foot: &'static [&'static str],
+    /// The most rows that stand under the box.
+    pub foot_rows: usize,
+    /// What the empty box shows in place of words.
+    pub placeholders: &'static [Placeholder],
+    /// What stands in the box for words that the screen does not show (a long text that was pasted, a picture): where one is there the words
+    /// are not whole, and none are taken.
+    pub stands_for: &'static [&'static str],
+    /// Words (in lower case) that the foot of the screen has when it is at something else: a menu, a permission card, a turn that runs. They add to
+    /// what `agent_sense::seen` reads, which is looked at first.
+    pub elsewhere: &'static [&'static str],
+}
+
+/// How many rows at the foot of the screen are looked at for the words of `DraftFrame::elsewhere`.
+const FOOT_LOOK: usize = 24;
+/// The most rows that a box has for the reader to take it: a text that is taller than a screen is held by the box in part.
+const MOST_ROWS: usize = 40;
+/// The most characters that are taken. A person who half typed more than this has a paste, and the screen does not hold it whole.
+const MOST_CHARS: usize = 8_000;
+/// The fewest glyphs of a rule (the corners of a box are not counted): a narrow pane still has more.
+const MIN_RULE: usize = 8;
+/// The bars that a box drawn with them has at each side.
+const BARS: [char; 3] = ['\u{2502}', '\u{2503}', '\u{2551}'];
+/// How far short of the width of the screen a row may stop and still be the end of a line that was wrapped (the agent keeps a margin at the right).
+const WRAP_SLACK: usize = 2;
+
+/// The box that was found: its rows as the screen has them (the bars at the sides taken off) and how wide the agent wraps its words.
+struct Found<'a> {
+    rows: Vec<&'a str>,
+    /// The columns that a row may take, the mark counted; 0 where it is not known, and no row is then taken for the end of a wrapped line.
+    width: usize,
+}
+
+/// The words in the box of the agent's own screen `screen` (what `Terminal::screen_text` gives, `columns` wide), when `frame` is there whole.
+/// Rows that the agent wrapped at the width of the box are one line again; rows that a person began with Return stay rows.
+pub fn read(frame: &DraftFrame, screen: &str, columns: usize) -> Option<String> {
+    // A screen that is at work or at a question is not at its box: the reading that the rail goes by is the first word, the card's is the second.
+    if crate::agent_sense::seen(screen).is_some() {
+        return None;
+    }
+    let rows: Vec<&str> = screen.lines().map(str::trim_end).collect();
+    let used = rows.iter().rposition(|row| !row.is_empty())? + 1;
+    let rows = &rows[..used];
+    let foot = rows[rows.len().saturating_sub(FOOT_LOOK)..].join("\n").to_lowercase();
+    if frame.elsewhere.iter().any(|words| foot.contains(words)) {
+        return None;
+    }
+    let found = match frame.edge {
+        Edge::Rules => ruled(frame, rows)?,
+        Edge::Plain => plain(frame, rows, columns)?,
+    };
+    let words = words_of(frame, &found)?;
+    let words: String = words.chars().filter(|&ch| keeps(ch)).collect();
+    let words = words.trim();
+    if words.is_empty() || words.chars().count() > MOST_CHARS {
+        return None;
+    }
+    if is_placeholder(frame, words) || frame.stands_for.iter().any(|token| words.contains(token)) {
+        return None;
+    }
+    Some(words.to_string())
+}
+
+/// What the field says once the words of the screen are added: the field's own stay as they were and the screen's follow on a new line. The words
+/// that the field already ends with are not added a second time (the same trip made twice).
+pub fn joined(field: &str, screen: &str) -> String {
+    if field.trim().is_empty() {
+        return screen.to_string();
+    }
+    if field.trim_end().ends_with(screen.trim()) {
+        return field.to_string();
+    }
+    let mut text = field.to_string();
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(screen);
+    text
+}
+
+/// A box shut between two rules. The bottom rule is among the last rows (the agent's own hint lines stand under it), the top rule is the nearest
+/// above it, and the two are as wide as each other.
+fn ruled<'a>(frame: &DraftFrame, rows: &[&'a str]) -> Option<Found<'a>> {
+    let from = rows.len().saturating_sub(frame.foot_rows + 1);
+    let bottom = (from..rows.len()).rev().find(|&at| rule_width(rows[at]).is_some())?;
+    let top = (bottom.saturating_sub(MOST_ROWS + 1)..bottom).rev().find(|&at| rule_width(rows[at]).is_some())?;
+    let width = rule_width(rows[top])?;
+    if rule_width(rows[bottom]) != Some(width) {
+        return None;
+    }
+    let inside = &rows[top + 1..bottom];
+    if inside.is_empty() {
+        return None;
+    }
+    // A box drawn with a bar at each side has all of its rows so, and they are taken off with the space inside each. The rule then has the two
+    // corners and a space is kept on each side of the words.
+    let barred = inside.iter().filter(|row| row.starts_with(BARS)).count();
+    if barred == 0 {
+        return Some(Found { rows: inside.to_vec(), width });
+    }
+    if barred != inside.len() {
+        return None;
+    }
+    let mut kept = Vec::with_capacity(inside.len());
+    for row in inside {
+        let after = row.strip_prefix(BARS)?;
+        let after = after.strip_prefix(' ').unwrap_or(after);
+        kept.push(after.trim_end().strip_suffix(BARS)?.trim_end());
+    }
+    Some(Found { rows: kept, width: width.saturating_sub(4) })
+}
+
+/// A box that no rule shuts: the hint lines of the agent under it, a blank row, and above that the row with the mark and the rows indented under it.
+fn plain<'a>(frame: &DraftFrame, rows: &[&'a str], columns: usize) -> Option<Found<'a>> {
+    let mut hints = 0;
+    while hints < frame.foot_rows && hints < rows.len() {
+        let row = rows[rows.len() - 1 - hints].to_lowercase();
+        if !frame.foot.iter().any(|words| row.contains(words)) {
+            break;
+        }
+        hints += 1;
+    }
+    if hints == 0 || hints + 2 > rows.len() {
+        return None;
+    }
+    // The blank row between the box and its hints.
+    let gap = rows.len() - hints - 1;
+    if !rows[gap].is_empty() {
+        return None;
+    }
+    let mut at = gap;
+    loop {
+        if at == 0 || gap - at > MOST_ROWS {
+            return None;
+        }
+        at -= 1;
+        let row = rows[at];
+        if after_mark(frame, row).is_some() {
+            break;
+        }
+        // A row between the box's first row and its end is indented under the mark and says something.
+        if row.is_empty() || !is_indented(frame, row) {
+            return None;
+        }
+    }
+    Some(Found { rows: rows[at..gap].to_vec(), width: columns })
+}
+
+/// What the row has after the mark that begins it (the empty box is the mark alone), and nothing where it does not begin with one.
+fn after_mark<'a>(frame: &DraftFrame, row: &'a str) -> Option<&'a str> {
+    frame.marks.iter().find_map(|mark| {
+        let rest = row.strip_prefix(mark)?;
+        if rest.is_empty() { Some("") } else { rest.strip_prefix(' ') }
+    })
+}
+
+fn is_indented(frame: &DraftFrame, row: &str) -> bool {
+    row.chars().take(frame.indent).filter(|&ch| ch == ' ').count() == frame.indent
+}
+
+/// The width of a rule, when the row is one: nothing but rule glyphs and the corners of a box, and at least `MIN_RULE` of the glyphs.
+fn rule_width(row: &str) -> Option<usize> {
+    let mut glyphs = 0;
+    let mut width = 0;
+    for ch in row.chars() {
+        match ch {
+            '\u{2500}' | '\u{2501}' | '\u{2550}' => glyphs += 1,
+            '\u{256d}' | '\u{256e}' | '\u{2570}' | '\u{256f}' | '\u{250c}' | '\u{2510}' | '\u{2514}' | '\u{2518}' => {}
+            _ => return None,
+        }
+        width += 1;
+    }
+    (glyphs >= MIN_RULE).then_some(width)
+}
+
+/// The words of the box: the first row after its mark, the rows under it without their indent, and each row that was only the end of the one
+/// before it (the agent wrapped it) joined to that one by a space.
+fn words_of(frame: &DraftFrame, found: &Found) -> Option<String> {
+    let (first, rest) = found.rows.split_first()?;
+    let first = after_mark(frame, first)?;
+    // A choice of a menu is a numbered row after a mark (`1. Yes`), never a person's words.
+    if is_numbered(first) {
+        return None;
+    }
+    let mut lines = vec![first];
+    for row in rest {
+        if row.is_empty() {
+            lines.push("");
+            continue;
+        }
+        if !is_indented(frame, row) {
+            return None;
+        }
+        lines.push(row.get(frame.indent..)?);
+    }
+    let mut text = String::new();
+    for (at, line) in lines.iter().enumerate() {
+        if at > 0 {
+            text.push(if wrapped(lines[at - 1], line, found.width, frame.indent) { ' ' } else { '\n' });
+        }
+        text.push_str(line);
+    }
+    Some(text)
+}
+
+/// Whether `line` is the rest of `before`, which the agent wrapped because the first word of `line` would not have fitted on it.
+fn wrapped(before: &str, line: &str, width: usize, indent: usize) -> bool {
+    if width == 0 || before.is_empty() || line.is_empty() || line.starts_with(' ') {
+        return false;
+    }
+    let word = line.split(' ').next().unwrap_or_default();
+    before.width() + 1 + word.width() > width.saturating_sub(indent + WRAP_SLACK)
+}
+
+fn is_numbered(text: &str) -> bool {
+    let digits = text.chars().take_while(char::is_ascii_digit).count();
+    (1..=2).contains(&digits) && text[digits..].starts_with(". ")
+}
+
+/// Whether the words are what the box shows when it is empty. A placeholder that the narrow screen wrapped is read as one line.
+fn is_placeholder(frame: &DraftFrame, words: &str) -> bool {
+    let one_line = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    frame.placeholders.iter().any(|placeholder| match *placeholder {
+        Placeholder::Line(line) => one_line == line,
+        Placeholder::Wraps(open, close) => {
+            one_line.len() >= open.len() + close.len() && one_line.starts_with(open) && one_line.ends_with(close)
+        }
+    })
+}
+
+/// Whether a character of the screen may go into the field: not a control character (a break between lines is the one the reader made), not
+/// a mark that turns the order of the text around or hides what it says.
+fn keeps(ch: char) -> bool {
+    ch == '\n'
+        || !(ch.is_control()
+            || matches!(ch, '\u{061c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{feff}'))
+}

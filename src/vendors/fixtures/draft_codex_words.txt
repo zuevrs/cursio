@@ -1,0 +1,8 @@
+› read src/parser.rs and say why the second test fails
+
+• The tokenizer returns an error for an empty input; the test expects an
+  empty list.
+
+› now fix the tokenizer so an empty input gives an empty list
+
+  ⏎ send   ⌃J newline   ⌃T transcript   ⌃C quit                100% context left

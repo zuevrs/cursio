@@ -28,6 +28,7 @@ pub mod launch_folder;
 pub mod outer_session;
 pub mod own_files;
 pub mod rpc_ui;
+pub mod draft_frame;
 #[cfg(test)]
 mod effort_look_tests;
 #[cfg(test)]
@@ -76,6 +77,9 @@ mod one_card_tests;
 // A mode of omp's own protocol is no power (fix187, t4): the two modes ask for the same and a Manager in either is the same Manager.
 #[cfg(test)]
 mod power_rpc_ui_tests;
+// The words that a person half typed on an agent's own screen (build140, t1).
+#[cfg(test)]
+mod draft_frame_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -348,6 +352,11 @@ pub struct VendorSpec {
     /// take itself for a nested session. Exact names only, never a folder an agent reads for itself (`config_env_vars`) and never a person's own
     /// `ANTHROPIC_*`. Empty where no agent of this card leaves such names that were seen.
     pub outer_session_env: &'static [&'static str],
+    /// How the agent's own screen draws the box that holds what is typed and not sent (`draft_frame::DraftFrame`, `build140` t1): where it starts and ends,
+    /// its mark, the rows that are no words (rules, hint lines, a placeholder) and what says the screen is not at its box. The switch to the Thread reads
+    /// the words out of the screen with it, and only where the whole frame is there. None where nobody has written the frame: nothing is read from
+    /// that agent's screen. Claude Code and Codex have one.
+    pub draft_frame: Option<&'static draft_frame::DraftFrame>,
 }
 
 /// How an agent takes the tool servers of a session.

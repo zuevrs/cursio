@@ -1,0 +1,10 @@
+› read src/parser.rs and say why the second test fails
+
+• The tokenizer returns an error for an empty input; the test expects an
+  empty list.
+
+› now fix the tokenizer so an empty input gives an empty list and add a
+  test for it, then run the whole parser suite again and tell me what is
+  left
+
+  ? for shortcuts                                              100% context left
