@@ -832,6 +832,41 @@ pub fn terminal_with_prompt(product: Product, command: &str, prompt: &str) -> St
     format!("{command} {flag}{word}")
 }
 
+/// The most bytes of a line that are typed into a fresh shell as they are. The line is typed when the shell's terminal is first seen without echo, and no
+/// later than 2.5 s after the start (`pty::wait_for_prompt`), so on a loaded Mac it often comes before the shell has read a byte of its startup files, and
+/// the terminal holds what is typed for it in a queue of 1,024 bytes. Measured with a shell that sleeps 3 s: a text on one line of 1,023 bytes reached the
+/// agent and one of 1,046 bytes never started it (the line is never completed); a text of several lines arrived whole at 1,000 bytes and was garbled now and
+/// then at 1,500 (`fix201`, `early_typing.py`). What is longer goes by a file.
+pub const MOST_TYPED_LINE: usize = 1_000;
+
+/// The line typed in a fresh shell to start `command` with the text of `file` as its first message: the shell reads the file and removes it in the same
+/// word, so the line is a hundred bytes however long the text is, and nothing is left in the folder once the agent has the text. The agent gets the text
+/// whole (a shell takes the output of `cat` as one word between double quotes, line breaks and all). None where the agent has no way to take a first
+/// message on its command line.
+pub fn start_line_from_file(command: &str, file: &Path) -> Option<String> {
+    let program = crate::agents::binary_of(command)?;
+    let name = Path::new(program).file_name()?.to_str()?;
+    let flag = crate::agents::first_words_flag(name)?;
+    let file = shell_word(&file.display().to_string());
+    Some(format!("{command} {flag}\"$(cat {file}; rm -f {file})\""))
+}
+
+/// `typed`, the line that starts `command` with `text` as its first message, when it is short enough to be typed as it is (`MOST_TYPED_LINE`); else a line that
+/// reads `text` from a file that is written in `dir` (`save`: a file only its owner reads, named `<time>-<why>-to-<agent>.md`). A file that cannot be
+/// written leaves `typed`: a line that may arrive changed is better than an agent that is not started.
+pub fn typed_or_from_file(command: &str, typed: String, text: &str, why: &str, dir: &Path, now: u64) -> String {
+    if typed.len() <= MOST_TYPED_LINE {
+        return typed;
+    }
+    let agent = crate::agents::binary_of(command).and_then(|program| Path::new(program).file_name().and_then(|name| name.to_str()));
+    // Nothing is written for an agent that has no way to take a first message: no line would read the file, and it would stay.
+    let from_file = agent
+        .filter(|agent| crate::agents::first_words_flag(agent).is_some())
+        .and_then(|agent| save(dir, why, agent, text, now).ok())
+        .and_then(|file| start_line_from_file(command, &file));
+    from_file.unwrap_or(typed)
+}
+
 /// The branch that the folder is on, read from the repository's HEAD file where it is (a worktree has a `.git` file that says where
 /// its own is), and none for a folder that is no repository or a HEAD that is on no branch. Git itself is not asked: this is read
 /// where a menu is opened.
@@ -1716,3 +1751,4 @@ mod own_screen_line_tests;
 
 #[cfg(test)]
 mod unresumable_tests;
+mod first_message_tests;

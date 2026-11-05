@@ -4,7 +4,7 @@
 //! dialog can show it whole before anything is sent; and the line that starts the agent with it is here too, as text.
 //!
 //! The agent that gets it is the person's own: the dialog starts it as a click on its card does, in a pane of its own, and the person reads and
-//! answers it there. Nothing here runs a program.
+//! answers it there. Nothing here runs a program; the one thing written is the file that a long brief goes by (`line_for`).
 
 use super::keys_cli::Block;
 use std::path::Path;
@@ -16,8 +16,8 @@ pub struct AgentChoice {
     pub command: String,
 }
 
-/// The most rows that the brief holds in its tables, over all the terminals together: it is typed into a shell as one argument, and a person's
-/// own keys are a few dozen. The rest are counted, and the agent is told to read the files.
+/// The most rows that the brief holds in its tables, over all the terminals together: it is the agent's first message, and a person's own keys
+/// are a few dozen. The rest are counted, and the agent is told to read the files.
 pub(crate) const MOST_ROWS: usize = 100;
 
 /// A text on one line: a control character (a newline in a path) is a space.
@@ -113,6 +113,14 @@ pub fn start_line(command: &str, brief: &str) -> Option<String> {
     let name = Path::new(program).file_name()?.to_str()?;
     let flag = crate::agents::first_words_flag(name)?;
     Some(format!("{command} {flag}{}", crate::handoff::shell_word(brief)))
+}
+
+/// The line that starts `command` with `brief` as its first message: the brief typed as it is when that line is short enough to be typed, and a line
+/// that reads it from a file written in `dir` when it is not (`handoff::typed_or_from_file`: a file only its owner reads, which the line removes as the
+/// shell reads it). None where the agent takes no first message on its command line.
+pub fn line_for(command: &str, brief: &str, dir: &Path, now: u64) -> Option<String> {
+    let typed = start_line(command, brief)?;
+    Some(crate::handoff::typed_or_from_file(command, typed, brief, "moving in", dir, now))
 }
 
 /// Whether `command` can be given the brief as its first message.

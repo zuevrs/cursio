@@ -27,9 +27,16 @@ impl Workspace {
 
     /// Starts `command` (an agent's own screen) in a new pane to the right of the one the person is in, with `brief` as its first message, as a
     /// click on its card would start it. The pane starts in the config's own folder where that is there, so that an agent that is let into the
-    /// folder it starts in can read and write the file it was asked about. A window with no tab gets the agent in a tab.
+    /// folder it starts in can read and write the file it was asked about. A window with no tab gets the agent in a tab. The brief is long, so
+    /// it goes to the agent by a file that Cursio writes (`keys_agent::line_for`), and the shell is typed a line of a hundred bytes; a window
+    /// of a Computer types it whole, because a file on this Mac is not there for a shell on another one.
     pub fn start_keys_agent(&mut self, command: &str, brief: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-        let Some(line) = keys_agent::start_line(command, brief) else {
+        let line = if self.machine.is_none() {
+            keys_agent::line_for(command, brief, &crate::config::data_dir().join("briefs"), crate::asked::unix_now())
+        } else {
+            keys_agent::start_line(command, brief)
+        };
+        let Some(line) = line else {
             return Err("That agent does not take a first message when it starts, so it cannot be handed this".to_string());
         };
         let folder = crate::config::config_path().parent().map(Path::to_path_buf).filter(|dir| dir.is_dir());
