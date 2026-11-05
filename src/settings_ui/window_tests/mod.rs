@@ -141,6 +141,11 @@ pub(super) fn settings_window(cx: &mut TestAppContext, page: Page, config: &Conf
                 "Courier".into(),
             ]);
             view.go(page, window, cx);
+            // The form of an Automation offers the agents that are here as chips (build140, t2): which ones is what the Agents page read from this
+            // Mac's PATH, so a test of that page says its own (`agents_are`), and none is the start of every other.
+            if matches!(page, Page::Schedules) {
+                view.catalogue_stand_in(Vec::new());
+            }
         })
     })
     .expect("the window is open");
@@ -252,6 +257,23 @@ pub(super) fn a_schedule() -> Config {
     Config::parse("[[schedule]]\nname = \"nightly\"\nwhen = \"daily 03:00\"\ncommand = \"make\"\nproject = \"~/app\"\n").unwrap()
 }
 
+/// The agents of the page are these, each as the state says, whatever this Mac has: the chips over the field of the agent in the form of an
+/// Automation offer them (`schedule_agents`). Nothing is read, written or run; a name is one of the catalogue's.
+pub(super) fn agents_are(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, states: &[(&str, crate::catalogue::State)]) {
+    let all = crate::catalogue::merged(&Config::default()).entries;
+    let agents: Vec<(crate::catalogue::Entry, crate::catalogue::State)> = states
+        .iter()
+        .map(|(name, state)| (all.iter().find(|entry| entry.name == *name).cloned().unwrap_or_else(|| panic!("{name} is in the catalogue")), state.clone()))
+        .collect();
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.catalogue_stand_in(agents);
+            cx.notify();
+        })
+    })
+    .expect("the window is open");
+}
+
 /// Three entries: one that is on, one that is off, and one that the reader of the config refused.
 pub(super) fn a_few_schedules() -> Config {
     Config::parse(concat!(
@@ -316,3 +338,5 @@ mod computers_words;
 mod about_updates;
 mod small_job_model;
 mod model_rows_row;
+// The chips of the form of an Automation in the window, and the line under the field of the agent (build140, t2).
+mod schedule_agents;

@@ -130,6 +130,28 @@ fn went(run: &Run, now: Unix) -> String {
     }
 }
 
+/// One schedule as `list --json` says it. Every schedule has every key (`cli_contract_tests/shapes/schedule-list.json`): `agent_known` is whether the
+/// agent word names an agent that a card knows, and `null` where the schedule starts a command and has no agent word, so that a script can tell a
+/// misspelled name before the night it fails.
+pub(crate) fn list_item(schedule: &ScheduleConfig, due: Option<Unix>, next: &str, last: Option<&Run>) -> serde_json::Value {
+    serde_json::json!({
+        "name": schedule.name,
+        "when": schedule.when,
+        "tz": schedule.tz,
+        "enabled": schedule.enabled,
+        "next": due,
+        "next_text": next,
+        "last": last,
+        "agent_known": schedule.agent_name().map(crate::schedule_agent_word::agent_known),
+    })
+}
+
+/// The lines under the table of `list` for the schedules whose agent word no card names: the same sentence that the form of an Automation says
+/// under its field (`schedule_agent_word::AGENT_UNKNOWN`), with the schedule and the word that it is about.
+pub(crate) fn unknown_agent_lines(list: &[ScheduleConfig]) -> Vec<String> {
+    list.iter().filter_map(|schedule| crate::schedule_agent_word::agent_listing_note(&schedule.name, schedule.agent_name()?)).collect()
+}
+
 fn list(rest: &[String]) -> Result<i32, String> {
     let args = Args::read(rest, &["--json"], &[])?;
     let config = read_config();
@@ -154,15 +176,7 @@ fn list(rest: &[String]) -> Result<i32, String> {
             next.clone(),
             last.map_or("-".to_string(), |run| went(run, now)),
         ]);
-        json.push(serde_json::json!({
-            "name": schedule.name,
-            "when": schedule.when,
-            "tz": schedule.tz,
-            "enabled": schedule.enabled,
-            "next": due,
-            "next_text": next,
-            "last": last,
-        }));
+        json.push(list_item(schedule, due, &next, last));
     }
     if args.flag(&["--json"]) {
         println!("{}", serde_json::to_string_pretty(&json).map_err(|error| error.to_string())?);
@@ -173,6 +187,13 @@ fn list(rest: &[String]) -> Result<i32, String> {
         return Ok(0);
     }
     print!("{}", table(&rows));
+    let unknown = unknown_agent_lines(&config.schedules.list);
+    if !unknown.is_empty() {
+        println!();
+        for line in unknown {
+            println!("{line}");
+        }
+    }
     if matches!(server::probe(), server::Probe::NotRunning) {
         println!("\nthe session server is not running: schedules start only while it does (any pane started in Cursio starts it)");
     }
@@ -367,3 +388,5 @@ mod tests {
 mod text_folding_tests;
 #[cfg(test)]
 mod words_tests;
+#[cfg(test)]
+mod agent_word_tests;

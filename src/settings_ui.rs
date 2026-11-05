@@ -82,6 +82,8 @@ mod small_job_model;
 pub(crate) mod switches;
 // The two cards of the row Interface style, a live miniature of the window in each (build119).
 mod style_cards;
+// The agents that are here, as chips over the field of the agent of an Automation (build140, t2).
+mod schedule_agents;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
 #[cfg(all(test, feature = "offscreen"))]

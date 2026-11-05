@@ -1,5 +1,6 @@
 [
   {
+    "agent_known": "bool",
     "enabled": "bool",
     "last": "any",
     "name": "string",

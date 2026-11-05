@@ -101,6 +101,7 @@ mod remote_update;
 mod transfer;
 mod runs;
 mod schedule;
+mod schedule_agent_word;
 mod schedule_cmd;
 mod scheduler;
 mod screen;

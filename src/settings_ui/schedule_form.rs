@@ -10,12 +10,17 @@
 //!
 //! The rules and the text sit in `Draft` and `check_when`, plain values with tests; the window code below them only
 //! draws a `Draft` and hands what was typed to them. So are the pills under the fields (`QUICK_TIMES`, `QUICK_AIMS`: one click
-//! writes a time, or what starts) and the templates of the empty page (`TEMPLATES`): each is data that makes a `Draft`.
+//! writes a time, or the command that is run) and the templates of the empty page (`TEMPLATES`): each is data that makes a `Draft`.
+//! The agents are chips over the field of the agent (`schedule_agents`: the agents that are here, the same list as the `+` menu has); a
+//! press writes the program that starts one, the word can be typed over for anything else, and a word that no card names is told under
+//! the field (`schedule_agent_word::agent_note`), as `cursio schedule list` tells it.
 
 use super::*;
+use super::schedule_agents::{self, AgentChip};
 use crate::config::{Overlap, ScheduleConfig};
 use crate::config_edit::ScheduleFields;
 use crate::schedule::{self, Spec};
+use crate::schedule_agent_word::agent_note;
 use crate::schedule_words::{unix_now, when_words};
 use crate::elapsed::span_fine;
 use crate::zone::Zone;
@@ -74,8 +79,8 @@ impl Aim {
         }
     }
 
-    /// Whether the form offers it as a pick for what it starts: agents under the field of an agent, commands under the field of a
-    /// command.
+    /// Whether the form offers it as a pick for what it starts: commands under the field of a command (an agent is offered as a chip over
+    /// the field of the agent, and a template that starts one is a card of the empty page).
     fn is_for(self, starts: &Starts) -> bool {
         matches!((self, starts), (Aim::Agent(_), Starts::Agent) | (Aim::Command(_), Starts::Command))
     }
@@ -207,14 +212,10 @@ const QUICK_TIMES: [(&str, &str, &str); 5] = [
     ("change", "On file change", "on file_changed \"src/**\""),
 ];
 
-/// What one click starts: the id that scripts know the pill by, and what is started. The pill says it as it is typed.
-const QUICK_AIMS: [(&str, Aim); 5] = [
-    ("claude", Aim::Agent("claude")),
-    ("codex", Aim::Agent("codex")),
-    ("omp", Aim::Agent("omp")),
-    ("cargo-test", Aim::Command("cargo test")),
-    ("git-status", Aim::Command("git status -sb")),
-];
+/// What one click runs: the id that scripts know the pill by, and the command. The pill says it as it is typed. The agents are not here: they
+/// are the chips over the field of the agent (`schedule_agents`), the ones that are on this computer, where these three words were a guess
+/// that `claude`, `codex` and `omp` are what a person has (build140, t2).
+const QUICK_AIMS: [(&str, Aim); 2] = [("cargo-test", Aim::Command("cargo test")), ("git-status", Aim::Command("git status -sb"))];
 
 /// A schedule to start from, for a page that has none: its card says what it is, and a click opens the form with it filled in.
 pub(super) struct Template {
@@ -471,6 +472,10 @@ impl ScheduleForm {
                 }
             }
         }
+        // What is under the field of the agent: a word that no card names (the line is drawn only for it).
+        if let Some(note) = agent_note(&draft.agent).filter(|_| draft.starts == Starts::Agent) {
+            out.push_str(&format!("    agent says: {note}\n"));
+        }
         out.push_str(&format!("    more options: {}\n", if self.more { "open" } else { "shut" }));
         out.push_str(&format!("    overlap asks: {OVERLAP_ASK} Skip | Wait\n"));
         if let Some(note) = &self.note {
@@ -707,6 +712,69 @@ impl SettingsView {
         .into_any_element()
     }
 
+    /// The agents that are here, as the form offers them over the field of the agent: the list of the `+` menu (`catalogue::picking_order`, read
+    /// as the Agents page has it), each with the program its card says starts it. Nothing for a form that runs a command, and nothing where no
+    /// agent is here: the field is all there is then, as it was.
+    fn schedule_agent_list(&self, draft: &Draft) -> Vec<AgentChip> {
+        if draft.starts != Starts::Agent {
+            return Vec::new();
+        }
+        let named = self.shown().default_chat_agent;
+        schedule_agents::chips(self.catalogue_entries(), named.as_deref(), &|entry| self.catalogue_state(&entry.id))
+    }
+
+    /// One agent that is here, as a chip over the field of the agent: its mark, its name and, fainter, where it stands (the words of the `+` menu).
+    /// A press writes the program that starts it into the field, as a pill writes a time, and the chip of the agent that is typed is picked. The
+    /// field stays: a word typed over it is as good, and what is none of the cards' is told under it.
+    fn schedule_agent_chip(&self, ix: usize, chip: &AgentChip, chosen: bool, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let word = chip.word;
+        let tile = 18.0;
+        let mark = widgets::brand_tile(tile, widgets::tile_corner(tile), crate::mark::auto_rgb(&chip.name), crate::chat_ui::agent_list::face_of(&chip.name), None, theme);
+        named(
+            Button::new(("schedule-form-agent-chip", ix))
+                .with_size(Size::Small)
+                .h(px(26.0))
+                .pl(px(4.0))
+                .pr(px(10.0))
+                .gap(px(6.0))
+                .flex_none()
+                .text_size(px(12.5))
+                .secondary()
+                .selected(chosen)
+                .child(mark)
+                .child(div().max_w(px(150.0)).truncate().child(SharedString::from(chip.name.clone())))
+                .child(div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(chip.state))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    let draft = this.schedules.form.draft(cx).aiming(Aim::Agent(word));
+                    this.schedules.form.note = None;
+                    this.schedules.form.fill(&draft, window, cx);
+                    cx.notify();
+                })),
+            move || format!("schedule-form-agent-chip-{word}"),
+        )
+        .into_any_element()
+    }
+
+    /// The chips of the open form, for tests and scripts: `agent chips: Claude Code (claude, Ready) | Codex (codex, Sign in, lit)`, the lit one being
+    /// the agent that is typed. Nothing while the form is shut, runs a command or has no agent to offer.
+    pub(super) fn describe_agent_chips(&self, cx: &gpui_kit::App) -> String {
+        let form = &self.schedules.form;
+        if !form.open {
+            return String::new();
+        }
+        let draft = form.draft(cx);
+        let chips = self.schedule_agent_list(&draft);
+        if chips.is_empty() {
+            return String::new();
+        }
+        let told: Vec<String> = chips
+            .iter()
+            .map(|chip| format!("{} ({}, {}{})", chip.name, chip.word, chip.state, if schedule_agents::is_chosen(&draft.agent, chip) { ", lit" } else { "" }))
+            .collect();
+        format!("    agent chips: {}\n", told.join(" | "))
+    }
+
     /// A field of the form with what it is called over it. The label stays when the field is filled, which the hint inside a field
     /// cannot do. The label is lined up with the words in the field, and scripts know it as `schedule-form-label-{key}`.
     fn schedule_labelled(&self, key: &'static str, label: &'static str, field: Stateful<Div>) -> Div {
@@ -729,11 +797,22 @@ impl SettingsView {
             let (name, chosen) = (format!("schedule-form-time-{id}"), draft.when.trim() == when);
             self.schedule_pill(("schedule-form-time", ix), name, label, chosen, move |draft| draft.at(when), cx)
         }));
-        // Only the picks of the kind that is chosen: agents under an agent's field, commands under a command's.
+        // Only the picks of the kind that is chosen: commands under a command's field. An agent has no pill under its field: the agents that are here
+        // are the chips over it.
+        let has_aims = QUICK_AIMS.iter().any(|(_, aim)| aim.is_for(&form.starts));
         let aims = pills().children(QUICK_AIMS.iter().enumerate().filter(|(_, (_, aim))| aim.is_for(&form.starts)).map(|(ix, &(id, aim))| {
             let (name, chosen) = (format!("schedule-form-aim-{id}"), draft.aims_at(aim));
             self.schedule_pill(("schedule-form-aim", ix), name, aim.words(), chosen, move |draft| draft.aiming(aim), cx)
         }));
+        // The agents that are here, over the field of the agent, and what is told of a word that none of the cards names under it.
+        let here = self.schedule_agent_list(&draft);
+        let chips = (!here.is_empty()).then(|| {
+            pills().children(here.iter().enumerate().map(|(ix, chip)| {
+                let chosen = schedule_agents::is_chosen(&draft.agent, chip);
+                self.schedule_agent_chip(ix, chip, chosen, cx)
+            }))
+        });
+        let unknown = agent_note(&draft.agent);
         let mono = SharedString::from(self.config.font.family.clone());
         let title = match &form.editing {
             Some(name) => format!("Change {name}"),
@@ -777,11 +856,35 @@ impl SettingsView {
             .child(self.schedule_chip("schedule-form-starts-agent", "An agent", form.starts == Starts::Agent, |this| this.schedules.form.starts = Starts::Agent, cx))
             .child(self.schedule_chip("schedule-form-starts-command", "A command", form.starts == Starts::Command, |this| this.schedules.form.starts = Starts::Command, cx));
         let what = match form.starts {
+            // The chips, the field with its label, and one line under it that keeps its height (as the line under the time does) so that the form
+            // does not jump as a word is typed: it says something only of a word that no card names, and that the word is run as a command.
             Starts::Agent => div()
                 .flex()
-                .items_start()
-                .gap(px(8.0))
-                .child(self.schedule_labelled("agent", "Agent", self.text_box("schedule-form-agent", &form.agent, false, window, cx)).flex_none().w(px(FORM_NAME))),
+                .flex_col()
+                .gap(px(controls::SM))
+                .children(chips)
+                .child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(px(8.0))
+                        .child(self.schedule_labelled("agent", "Agent", self.text_box("schedule-form-agent", &form.agent, false, window, cx)).flex_none().w(px(FORM_NAME))),
+                )
+                .child(
+                    div().flex_none().min_h(px(NOTE_HEIGHT)).when_some(unknown, |line, said| {
+                        line.child(named(
+                            div()
+                                .id("schedule-form-agent-note")
+                                .min_w_0()
+                                .px(px(controls::MD))
+                                .text_size(px(12.0))
+                                .line_height(px(17.0))
+                                .text_color(theme.text_dim)
+                                .child(said),
+                            || "schedule-form-agent-note".to_string(),
+                        ))
+                    }),
+                ),
             Starts::Command => div()
                 .flex()
                 .items_start()
@@ -870,7 +973,7 @@ impl SettingsView {
                 .child(checked)
                 .child(starts)
                 .child(what)
-                .child(aims)
+                .when(has_aims, |form| form.child(aims))
                 .child(div().flex().items_start().gap(px(8.0)).child(project))
                 .child(more)
                 .when(more_open, |form| form.child(options))
@@ -972,17 +1075,17 @@ mod tests {
         );
     }
 
-    /// An agent's field was offered `cargo test` and `git status -sb` among `claude`, `codex` and `omp`: a pill is of the kind chosen.
+    /// An agent's field was offered `cargo test` and `git status -sb` among `claude`, `codex` and `omp`: a pill is of the kind chosen. Mended to the
+    /// NEW fact of build140 (t2), not loosened: the agents are no pills any more but the chips of the ones that are here (`schedule_agents`), so
+    /// the pills of what starts are commands only, and an agent's field has none under it.
     #[test]
-    fn the_picks_of_what_to_start_are_those_of_the_kind_that_is_asked_for_and_each_kind_has_some() {
-        for starts in [Starts::Agent, Starts::Command] {
-            let picks: Vec<Aim> = QUICK_AIMS.iter().map(|&(_, aim)| aim).filter(|aim| aim.is_for(&starts)).collect();
-            assert!(picks.len() >= 2, "{starts:?} is offered some: {picks:?}");
-            assert!(
-                picks.iter().all(|aim| matches!((aim, &starts), (Aim::Agent(_), Starts::Agent) | (Aim::Command(_), Starts::Command))),
-                "{starts:?} is offered what is not its own: {picks:?}"
-            );
-        }
+    fn the_picks_of_what_to_start_are_those_of_the_kind_that_is_asked_for_and_the_agents_are_chips_not_picks() {
+        let commands: Vec<Aim> = QUICK_AIMS.iter().map(|&(_, aim)| aim).filter(|aim| aim.is_for(&Starts::Command)).collect();
+        assert!(commands.len() >= 2, "a command's field is offered some: {commands:?}");
+        assert!(commands.iter().all(|aim| matches!(aim, Aim::Command(_))), "a command's field is offered what is not its own: {commands:?}");
+        let agents: Vec<Aim> = QUICK_AIMS.iter().map(|&(_, aim)| aim).filter(|aim| aim.is_for(&Starts::Agent)).collect();
+        assert!(agents.is_empty(), "the field of an agent has no pill under it, its chips are over it: {agents:?}");
+        assert!(QUICK_AIMS.iter().all(|(_, aim)| matches!(aim, Aim::Command(_))), "no agent word is a guess in the table any more");
         // A pick of a kind makes a draft of that kind, so the pills that are shown after a click are the ones of what it chose.
         for (_, aim) in QUICK_AIMS {
             assert!(aim.is_for(&Draft::blank().aiming(aim).starts), "{aim:?}");
@@ -1071,7 +1174,8 @@ mod tests {
         let aims: std::collections::HashSet<&str> = QUICK_AIMS.iter().map(|(id, _)| *id).collect();
         assert_eq!(aims.len(), QUICK_AIMS.len());
         let said: Vec<&str> = QUICK_AIMS.iter().map(|(_, aim)| aim.words()).collect();
-        assert_eq!(said, ["claude", "codex", "omp", "cargo test", "git status -sb"]);
+        // Mended to the new fact (build140, t2): the words `claude`, `codex` and `omp` are the chips of the agents that are here, not pills.
+        assert_eq!(said, ["cargo test", "git status -sb"]);
     }
 
     #[test]
