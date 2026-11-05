@@ -194,8 +194,10 @@ impl Workspace {
             .as_deref()
             .and_then(|process| crate::vendors::by_binary(binary_of(process)))
             .and_then(|vendor| vendor.spec().draft_frame);
-        let held = match (frame, terminal.screen_at_rest()) {
-            (Some(frame), Some(screen)) => draft_frame::look(frame, &screen, usize::from(terminal.dimensions().0)),
+        // The screen comes with the place of the agent's cursor, as the window's own reading of a half typed line has it (fix203, t8): an agent that
+        // adds words of its own after the person's (omp) is read only where the cursor says which words are the person's, and is `Unknown` without it.
+        let held = match (frame, terminal.screen_and_cursor_at_rest()) {
+            (Some(frame), Some((screen, cursor))) => draft_frame::look_at(frame, &screen, usize::from(terminal.dimensions().0), Some(cursor)),
             _ => Held::Unknown,
         };
         Facts {
