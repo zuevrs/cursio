@@ -1,0 +1,413 @@
+//! What an agent left running (`build151`, t1): the programs that its commands started and that are still there when the command is over (a dev
+//! server, a watcher, a shell with a job in it). A Thread has a chip over its field, `Running 2`, only while there is one; its card names each
+//! program and its folder, says how long it has been there, shows the last lines of what it prints, and has a `Stop`.
+//!
+//! The agent is not asked. What is known without asking is what the system says of the processes under the program that the engine started
+//! (`procinfo`: its children, and what is in its group, which is where a job that lost its parent stays). Most of what is there is the agent's
+//! own machinery, which is not a thing it LEFT: the helper that `claude` starts, the servers of its plugins. What tells the two apart is when a
+//! process began. A command's call has a beginning and an end that the engine sees; a process that began while a command's call was open and
+//! is still there after it ended is what that command left (`Watch::look`); one that began when no command ran is the agent's own.
+//!
+//! Everything here is data in, data out: `Watch` is given the calls and the looks and answers with rows, so that a test makes both up and a
+//! real process is needed only for the two small functions at the end (`scan`, which reads the system, and `end`, which signals).
+
+use crate::procinfo;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::time::Duration;
+
+/// The most that one Thread lists. A build that starts forty compilers is not forty rows of a card.
+pub const MOST_ROWS: usize = 12;
+/// The most processes that one look reads: the tree under an agent that starts more than this is not a list to show.
+const MOST_SEEN: usize = 96;
+/// The lines of a program's output that a row keeps.
+pub const TAIL_LINES: usize = 5;
+/// How long a process must be seen to have been left behind before it is listed. The last child of a command that is still going out when the
+/// command's call ends is gone by the next look, and a chip that is there for one look and then not says nothing.
+pub const SETTLE: Duration = Duration::from_millis(1200);
+/// The wait between asking a program to end and offering the hard stop.
+pub const GRACE: Duration = Duration::from_secs(4);
+/// A process's start is told in whole seconds and a call's time is the engine's own, so a process that began this close outside a call
+/// is counted as that call's.
+const SLACK: Duration = Duration::from_secs(2);
+/// How many calls that have ended are remembered: a process is seen within a look or two of the end of its call.
+const SPANS_KEPT: usize = 64;
+/// How deep the folders of an output file's path or a program's name may be cut, for a row of a card at 300 points: the words are cut at the
+/// window's side; this is only the bound of what travels.
+const NAME_AT_MOST: usize = 80;
+/// A line of output longer than this is cut when it is kept.
+const LINE_AT_MOST: usize = 200;
+/// What is read of the end of an output file to find its last lines.
+const TAIL_BYTES: u64 = 8 * 1024;
+
+/// One process, as the system told it at one look. A test makes these up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Seen {
+    pub pid: i32,
+    /// The process that started it: how a program under a shell is told from the shell.
+    pub ppid: i32,
+    /// When it began, in whole seconds since 1970: with its number this names it, since a number is given to another program when one ends.
+    pub started: u64,
+    /// What a person calls it (`npm run dev`, `vite`, `server.js`).
+    pub name: String,
+    pub folder: Option<String>,
+    /// The last lines of what it prints, when it prints to a file (`npm run dev > dev.log`); none when its output goes to the agent.
+    pub tail: Vec<String>,
+}
+
+/// One look: when it was made, by the engine's clock and by the system's, and what the system said.
+pub struct Look<'a> {
+    /// The engine's own time (what `Engine::now` says).
+    pub at: Duration,
+    /// The system's time in whole seconds since 1970 at the same moment: what a process's start is read against.
+    pub unix: u64,
+    pub seen: &'a [Seen],
+    /// The numbers of programs that a pane runs. A program in a pane is in the rail already and is not left behind by anything, and what
+    /// runs under it is its own.
+    pub panes: &'a [i32],
+}
+
+/// A program that was left running, as a window is told of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Left {
+    pub pid: i32,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    /// When it began, in whole seconds since 1970; the window counts how long with its own clock. With `pid` it names the program.
+    pub since: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tail: Vec<String>,
+    #[serde(default, skip_serializing_if = "StopState::is_plain")]
+    pub stop: StopState,
+}
+
+/// How far a Stop has got with a program. The window never says which signal to send: the first press asks, and only a second press, after
+/// the wait, ends it with no asking, so a window that is wrong or hostile cannot skip the asking.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StopState {
+    /// Nothing was asked of it.
+    #[default]
+    Running,
+    /// It was asked to end a moment ago and is still there.
+    Asked,
+    /// It was asked and is still there after the wait: another press ends it with no asking.
+    Stuck,
+    /// The signal could not be sent, or it was sent and nothing came of it: what was said, in a person's words.
+    Failed { why: String },
+}
+
+impl StopState {
+    fn is_plain(&self) -> bool {
+        matches!(self, StopState::Running)
+    }
+}
+
+/// What a press of Stop makes the program of the engine do: the signal, to this process and to no other.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Do {
+    pub pid: i32,
+    /// When the process began, as it was listed: a number that has been given to another program since is not touched.
+    pub started: u64,
+    /// `SIGKILL` and not `SIGTERM`.
+    pub hard: bool,
+}
+
+type Key = (i32, u64);
+
+/// What has been done to a program with Stop.
+#[derive(Debug, Default)]
+struct Stopping {
+    asked_at: Option<Duration>,
+    hard_at: Option<Duration>,
+    failed: Option<String>,
+}
+
+impl Stopping {
+    fn state(&self, now: Duration) -> StopState {
+        if let Some(why) = &self.failed {
+            return StopState::Failed { why: why.clone() };
+        }
+        let waited = |at: Duration| now.saturating_sub(at) >= GRACE;
+        match (self.asked_at, self.hard_at) {
+            (_, Some(at)) if waited(at) => StopState::Failed { why: "it is still there".to_string() },
+            (_, Some(_)) => StopState::Asked,
+            (Some(at), None) if waited(at) => StopState::Stuck,
+            (Some(_), None) => StopState::Asked,
+            (None, None) => StopState::Running,
+        }
+    }
+}
+
+/// The calls of commands, and what they left.
+#[derive(Debug, Default)]
+pub struct Watch {
+    /// The commands that are being run, by the id of their call, and when each began.
+    open: BTreeMap<String, Duration>,
+    /// The commands that ended: when each began and when it ended.
+    spans: VecDeque<(Duration, Duration)>,
+    /// Processes that look left behind and that have been seen so for less than `SETTLE`: when each was first seen so.
+    candidates: BTreeMap<Key, Duration>,
+    /// Processes that were left behind. One is remembered until it ends, and a number that is given to another program is another key.
+    left: BTreeSet<Key>,
+    stops: BTreeMap<Key, Stopping>,
+    /// The rows of the last look, as the look made them (`rows` says how far a Stop has got).
+    base: Vec<Left>,
+}
+
+impl Watch {
+    /// The call `id` of a command began. A call that is told again is the same call.
+    pub fn began(&mut self, id: &str, at: Duration) {
+        self.open.entry(id.to_string()).or_insert(at);
+    }
+
+    /// The call `id` ended. A call that was not a command is not known and is nothing here.
+    pub fn ended(&mut self, id: &str, at: Duration) {
+        if let Some(from) = self.open.remove(id) {
+            self.spans.push_back((from, at.max(from)));
+            while self.spans.len() > SPANS_KEPT {
+                self.spans.pop_front();
+            }
+        }
+    }
+
+    /// Nothing runs for the agent any longer: the calls that never said they ended (a turn that was cut short) end now.
+    pub fn close_all(&mut self, at: Duration) {
+        let open: Vec<String> = self.open.keys().cloned().collect();
+        for id in open {
+            self.ended(&id, at);
+        }
+    }
+
+    /// Whether anything is listed: what a Thread that is let go of would take with it.
+    pub fn any(&self) -> bool {
+        !self.base.is_empty()
+    }
+
+    /// Whether a process that began at engine time `born` began while a command that has ended was being run.
+    fn in_a_span(&self, born: Duration) -> bool {
+        self.spans.iter().any(|&(from, to)| born + SLACK >= from && born <= to + SLACK)
+    }
+
+    /// The look: what the system says is under the agent now. A process that began while a command that has ended was being run, and is still
+    /// there after it, is left behind once it has been seen so for `SETTLE`; it is listed until it ends. What began when no command ran, or
+    /// during one that is still going, is not.
+    pub fn look(&mut self, look: &Look) {
+        let alive: BTreeSet<Key> = look.seen.iter().map(key_of).collect();
+        self.candidates.retain(|key, _| alive.contains(key));
+        self.left.retain(|key| alive.contains(key));
+        self.stops.retain(|key, _| alive.contains(key));
+        let by_pid: BTreeMap<i32, &Seen> = look.seen.iter().map(|seen| (seen.pid, seen)).collect();
+        for seen in look.seen {
+            let key = key_of(seen);
+            if self.left.contains(&key) || is_in_a_pane(seen, &by_pid, look.panes) {
+                continue;
+            }
+            let ago = Duration::from_secs(look.unix.saturating_sub(seen.started));
+            let born = look.at.saturating_sub(ago);
+            if !self.in_a_span(born) {
+                continue;
+            }
+            let first = *self.candidates.entry(key).or_insert(look.at);
+            if look.at.saturating_sub(first) >= SETTLE {
+                self.candidates.remove(&key);
+                self.left.insert(key);
+            }
+        }
+        self.base = self.rows_of(look, &by_pid);
+    }
+
+    /// The rows: one for each program that was left, and not one for what runs under it. A shell is not a row by itself (a shell that the
+    /// agent keeps for its commands is not what it left), and stands for what it has left in it.
+    fn rows_of(&self, look: &Look, by_pid: &BTreeMap<i32, &Seen>) -> Vec<Left> {
+        let listed = |seen: &Seen| self.left.contains(&key_of(seen)) && !is_in_a_pane(seen, by_pid, look.panes);
+        let listed_all: Vec<&Seen> = look.seen.iter().filter(|seen| listed(seen)).collect();
+        let children_of = |pid: i32| -> Vec<&Seen> { listed_all.iter().copied().filter(|seen| seen.ppid == pid).collect() };
+        let mut leads: Vec<&Seen> = Vec::new();
+        let mut stack: Vec<&Seen> = listed_all.iter().copied().filter(|seen| !listed_all.iter().any(|up| up.pid == seen.ppid)).collect();
+        // A shell is walked through, to the programs in it.
+        while let Some(seen) = stack.pop() {
+            if procinfo::is_shell(&seen.name) {
+                stack.extend(children_of(seen.pid));
+            } else {
+                leads.push(seen);
+            }
+        }
+        leads.sort_by_key(|seen| (seen.started, seen.pid));
+        leads.truncate(MOST_ROWS);
+        leads
+            .into_iter()
+            .map(|seen| {
+                let mut tail = seen.tail.clone();
+                // A program that prints nowhere that can be read (a pipe to the agent) may have a child that does.
+                let mut below = children_of(seen.pid);
+                while tail.is_empty() && !below.is_empty() {
+                    tail = below.iter().find(|child| !child.tail.is_empty()).map(|child| child.tail.clone()).unwrap_or_default();
+                    below = below.iter().flat_map(|child| children_of(child.pid)).collect();
+                }
+                Left { pid: seen.pid, name: seen.name.clone(), folder: seen.folder.clone(), since: seen.started, tail, stop: StopState::Running }
+            })
+            .collect()
+    }
+
+    /// The rows as they stand at engine time `now`: what the last look found, and how far a Stop has got with each.
+    pub fn rows(&self, now: Duration) -> Vec<Left> {
+        self.base
+            .iter()
+            .cloned()
+            .map(|mut left| {
+                if let Some(stopping) = self.stops.get(&(left.pid, left.since)) {
+                    left.stop = stopping.state(now);
+                }
+                left
+            })
+            .collect()
+    }
+
+    /// The person pressed Stop on the program `pid`. Only a program in the list is touched, and the first press asks it to end; a press while
+    /// that is waited for does nothing; a press after the wait, when it is still there, is the one that ends it with no asking.
+    pub fn stop(&mut self, pid: i32, now: Duration) -> Option<Do> {
+        let left = self.base.iter().find(|left| left.pid == pid)?;
+        let key = (left.pid, left.since);
+        let stopping = self.stops.entry(key).or_default();
+        match stopping.state(now) {
+            StopState::Asked => None,
+            StopState::Stuck => {
+                *stopping = Stopping { asked_at: stopping.asked_at, hard_at: Some(now), failed: None };
+                Some(Do { pid, started: key.1, hard: true })
+            }
+            StopState::Running | StopState::Failed { .. } => {
+                *stopping = Stopping { asked_at: Some(now), hard_at: None, failed: None };
+                Some(Do { pid, started: key.1, hard: false })
+            }
+        }
+    }
+
+    /// The signal of a Stop could not be sent.
+    pub fn failed(&mut self, pid: i32, why: String) {
+        if let Some(left) = self.base.iter().find(|left| left.pid == pid)
+            && let Some(stopping) = self.stops.get_mut(&(left.pid, left.since))
+        {
+            stopping.failed = Some(why);
+        }
+    }
+}
+
+fn key_of(seen: &Seen) -> Key {
+    (seen.pid, seen.started)
+}
+
+/// Whether the process is a pane's program or is under one.
+fn is_in_a_pane(seen: &Seen, by_pid: &BTreeMap<i32, &Seen>, panes: &[i32]) -> bool {
+    let mut at = Some(seen);
+    for _ in 0..16 {
+        let Some(here) = at else { return false };
+        if panes.contains(&here.pid) {
+            return true;
+        }
+        at = by_pid.get(&here.ppid).copied();
+    }
+    false
+}
+
+/// The processes under `root` (the program that the engine started): what it started, and what is in its group, which is where a job whose
+/// parent ended stays (the agent has a group of its own, `os_process::own_group`). `root` itself is not one of them.
+pub fn scan(root: i32) -> Vec<Seen> {
+    let mut pids: Vec<i32> = procinfo::child_tree(root).into_iter().filter_map(|pid| i32::try_from(pid).ok()).collect();
+    for member in procinfo::group_members(root) {
+        if member != root && !pids.contains(&member) {
+            pids.push(member);
+        }
+    }
+    pids.truncate(MOST_SEEN);
+    pids.into_iter().filter_map(read).collect()
+}
+
+/// One process, or none when it is gone, is not ours to read, or says nothing of what it is.
+fn read(pid: i32) -> Option<Seen> {
+    let started = procinfo::started_secs(pid)?;
+    let args = procinfo::process_args(pid)?;
+    let name = name_of(&args);
+    if name.is_empty() {
+        return None;
+    }
+    let folder = procinfo::cwd_of(pid).map(|path| path.display().to_string());
+    let tail = procinfo::output_file(pid).map(|path| last_lines(&path)).unwrap_or_default();
+    Some(Seen { pid, ppid: procinfo::parent_of(pid).unwrap_or(0), started, name, folder, tail })
+}
+
+/// What a person calls a program that started with `args`: its name, and for a runner that says nothing by itself (`npm`, `cargo`) what it was
+/// told to run (`npm run dev`). A word that holds a secret is not shown (`report::redact`).
+pub fn name_of(args: &[String]) -> String {
+    let program = procinfo::friendly_name(args, "");
+    let runner = matches!(
+        program.as_str(),
+        "npm" | "npx" | "yarn" | "pnpm" | "bun" | "cargo" | "make" | "uv" | "go" | "deno" | "just" | "docker" | "rake" | "mix" | "gradle"
+    );
+    let mut name = program.clone();
+    if runner {
+        let after = args.iter().skip_while(|arg| arg.rsplit('/').next() != Some(program.as_str())).skip(1);
+        for word in after.filter(|word| !word.starts_with('-')).take(2) {
+            name.push(' ');
+            name.push_str(word);
+        }
+    }
+    let name = crate::report::redact(&name);
+    crate::graphemes::head(&name, NAME_AT_MOST).to_string()
+}
+
+/// The last lines of the file that a program prints to: plain text (no colour codes), cut, with what looks like a secret taken out.
+fn last_lines(path: &std::path::Path) -> Vec<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut file) = std::fs::File::open(path) else { return Vec::new() };
+    let Ok(length) = file.metadata().map(|meta| meta.len()) else { return Vec::new() };
+    if file.seek(SeekFrom::Start(length.saturating_sub(TAIL_BYTES))).is_err() {
+        return Vec::new();
+    }
+    let mut bytes = Vec::new();
+    if file.take(TAIL_BYTES).read_to_end(&mut bytes).is_err() {
+        return Vec::new();
+    }
+    let text = crate::chat_tools::strip_ansi(&String::from_utf8_lossy(&bytes));
+    let mut lines: Vec<String> = text
+        .lines()
+        .map(|line| line.rsplit('\r').next().unwrap_or(line).trim_end())
+        .filter(|line| !line.is_empty())
+        .map(|line| crate::graphemes::head(&crate::report::redact(line), LINE_AT_MOST).to_string())
+        .collect();
+    // A file that is read from the middle begins with half a line.
+    if length > TAIL_BYTES && !lines.is_empty() {
+        lines.remove(0);
+    }
+    let from = lines.len().saturating_sub(TAIL_LINES);
+    lines.split_off(from)
+}
+
+/// The signal of a Stop: to the process that was listed and to no other. A number that has been given to another program since (it began at
+/// another second than the one listed) is not touched, and nor is one that is gone: both are what was asked for, nothing to do.
+pub fn end(stop: &Do) -> Result<(), String> {
+    if procinfo::started_secs(stop.pid) != Some(stop.started) {
+        return Ok(());
+    }
+    let sent = if stop.hard { crate::os_process::kill_hard(stop.pid) } else { crate::os_process::terminate(stop.pid) };
+    match sent {
+        Err(error) if is_gone(&error) => Ok(()),
+        Err(error) => Err(crate::io_words::why(&error)),
+        Ok(()) => Ok(()),
+    }
+}
+
+/// Whether a signal found no such process: it ended between the look and the press, which is what the press asked for.
+#[cfg(unix)]
+fn is_gone(error: &std::io::Error) -> bool {
+    error.raw_os_error() == Some(libc::ESRCH)
+}
+
+#[cfg(not(unix))]
+fn is_gone(_error: &std::io::Error) -> bool {
+    false
+}
+
+#[cfg(test)]
+mod tests;

@@ -21,6 +21,7 @@ mod client_terminal;
 mod text_only;
 mod own_files;
 mod change_hold;
+mod tray;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -85,6 +86,12 @@ pub enum Ev {
     /// The command of a terminal that the agent asked for (`client_terminal.rs`) is over, and what it printed last is in: the calls of `wait_for_exit`
     /// that were held for it are answered. It is a wake and no more: the next tick answers them too, where nobody listens for it.
     TerminalExited,
+    /// A look at the processes under the agent (`running::scan`, made from a thread of the program's own): what the system says is there, and the
+    /// system's clock in whole seconds since 1970 at the moment, so that when each began can be told from the engine's own time. What the agent's
+    /// commands left behind is told to the window from it (`tray.rs`).
+    Procs { unix: u64, seen: Vec<crate::running::Seen> },
+    /// The signal of a Stop (`Out::Stop`) could not be sent: the number, and why in a person's words.
+    StopFailed { pid: i32, why: String },
 }
 
 /// What the engine would have done.
@@ -114,6 +121,9 @@ pub enum Out {
     /// its bridge for a session that is gone back to, and the bridge wants the session's id): what the engine says to the agent after this,
     /// in the same list, is said to the new one.
     Wake { session: String },
+    /// Signal the program that the agent left running: this one and no other, if it is still the one that was listed (`running::end`). The engine
+    /// does not touch the system; the program of the pane does, and says if it could not (`Ev::StopFailed`).
+    Stop(crate::running::Do),
 }
 
 /// What a window is told of the conversation, and what is kept of it, to tell
@@ -166,6 +176,8 @@ pub(super) struct Telling {
     wakeable: Option<chat::Event>,
     /// Whether the agent takes a message into the turn that is at work (`Event::TakesInTurn`): told again to a window that comes later.
     takes_in_turn: Option<chat::Event>,
+    /// What the agent left running, as it was last told (`tray.rs`): a state of the Thread, told again to a window that comes later.
+    running: Option<chat::Event>,
 }
 
 /// How often a window is told that the program is there, which is how a window that comes later knows that it
@@ -843,6 +855,8 @@ pub struct Engine {
     terminals: client_terminal::Terminals,
     /// The models that answered a picture as readers of text only, and the send that carried one (`text_only.rs`, b797).
     text_only: text_only::TextOnly,
+    /// What the agent's commands left running (`tray.rs`, b869).
+    tray: tray::Tray,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -971,6 +985,7 @@ impl Engine {
             adapter: failed::Adapter::default(),
             terminals: client_terminal::Terminals::default(),
             text_only: text_only::TextOnly::default(),
+            tray: tray::Tray::default(),
         };
         // The card of the agent says which words stand in front of a title and name no kind (`kindless_title_words`, b782).
         let kindless = engine.vendor().map_or(&[][..], |card| card.acp_quirks.kindless_title_words());
@@ -1053,6 +1068,8 @@ impl Engine {
             // `keep_poll` above is all that there is to do for it.
             Ev::Kept => {}
             Ev::TerminalExited => self.answer_terminal_waiters(&mut out),
+            Ev::Procs { unix, seen } => self.procs(unix, seen, &mut out),
+            Ev::StopFailed { pid, why } => self.stop_failed(pid, why, &mut out),
         }
         self.route_tool_replies(&mut out);
         // What goes to the agent while the prompt is held for a snapshot goes behind the prompt (`keep.rs`).
@@ -1210,6 +1227,7 @@ impl Engine {
             chat::Event::Wakeable { .. } => self.chat.wakeable = Some(event.clone()),
             chat::Event::TakesInTurn { .. } => self.chat.takes_in_turn = Some(event.clone()),
             chat::Event::Asleep { .. } => self.chat.asleep = Some(event.clone()),
+            chat::Event::Running { .. } => self.chat.running = Some(event.clone()),
             chat::Event::Titled { .. } => self.chat.titled = Some(event.clone()),
             chat::Event::Quiet { key, quiet } => {
                 self.chat.quiet.retain(|(held, _)| held != key);
@@ -1298,6 +1316,7 @@ impl Engine {
         if self.replaying {
             self.replayed += 1;
         }
+        self.tray_draw(draw);
         let event = match draw {
             Draw::Said { text, fresh } => chat::Event::Said { text: text.clone(), fresh: *fresh },
             Draw::Thought(text) => chat::Event::Thought { text: text.clone() },
@@ -1398,6 +1417,9 @@ impl Engine {
         }
         if let Some(asleep) = self.chat.asleep.clone() {
             out.push(Out::Chat(asleep));
+        }
+        if let Some(running) = self.chat.running.clone() {
+            out.push(Out::Chat(running));
         }
         if let Some(titled) = self.chat.titled.clone() {
             out.push(Out::Chat(titled));
@@ -1564,6 +1586,7 @@ impl Engine {
             chat::Input::Attach { ask, files } => self.keep_answer_files(ask, &files, out),
             chat::Input::Sleep => self.sleep(out),
             chat::Input::Wake => self.wake(out),
+            chat::Input::StopRun { pid } => self.stop_run(pid, out),
         }
     }
 

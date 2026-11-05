@@ -536,6 +536,10 @@ pub enum Event {
     /// started): without this word a window never asks it to sleep. Like `Forkable`, it is said once for each connection and again to
     /// a window that comes later.
     Wakeable { can: bool },
+    /// What the agent left running (`build151`, t1): the programs that its commands started and that are still there, all of them each time (an
+    /// empty list says none). It is a state of the Thread and no part of the conversation: a window that comes later is told it again, and
+    /// `Reset` takes it away. See `running`.
+    Running { items: Vec<crate::running::Left> },
     /// The last things that were said in the session this Thread goes back to, read from the agent's own file by the program before the agent
     /// has started (`sessions::tail`, build89): the Thread shows them as rows at once, instead of the card that says it loads. They stand IN
     /// PLACE of the session's replay until the agent is up: what it tells of the session meanwhile is kept apart, and at `Hello { ready: true }`
@@ -916,6 +920,10 @@ pub enum Input {
     Sleep,
     /// Bring the agent back from its session now, as a message does (a press on the chip that says it is asleep).
     Wake,
+    /// Stop the program with this number that the agent left running (`Event::Running`). The first press asks it to end; a press after the wait, when
+    /// it is still there, ends it with no asking; a number that is not in the list is not touched, and the window never says which signal
+    /// (`running::Watch::stop`).
+    StopRun { pid: i32 },
 }
 
 /// An event as it is written on the screen, where only a window that knows of
@@ -1447,6 +1455,8 @@ pub struct ChatLog {
     /// The agent was let go of while the Thread was quiet (`Event::Asleep`): the rows stay, the session's id is kept, and the next message
     /// brings it back.
     pub asleep: bool,
+    /// What the agent left running, as the program last told it (`Event::Running`): the chip over the field counts it and its card lists it.
+    pub running: Vec<crate::running::Left>,
     /// The agent is being brought back from sleep: `ready` is false until it is up, and what it tells again of the session is not shown
     /// (the rows are here). `Hello { ready: true }` ends it.
     pub waking: bool,
@@ -1850,6 +1860,7 @@ impl ChatLog {
                 self.tree = Some(Tree { seq, turns: all, complete, error });
             }
             Event::Wakeable { can } => self.can_wake = can,
+            Event::Running { items } => self.running = items,
             Event::Preview { rows } => self.preview_with(rows),
             Event::Asleep { on } => {
                 self.asleep = on;
