@@ -574,3 +574,7 @@ fn a_task_whose_agent_has_a_thread_is_neither_told_it_has_none_nor_stopped_while
     assert!(gh.merges().is_empty(), "fixing is not merging");
     let _ = fs::remove_dir_all(&repo);
 }
+
+// The pane the loop asks and how it reads it, row by row (build143 t1).
+#[path = "seat_window_tests.rs"]
+mod seat;
