@@ -413,6 +413,10 @@ mod tab_bounce_tests;
 mod tab_stack;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_stack_tests;
+// The cards of that stack swinging past each other when the keyboard moves to another pane of the tab (`build147`, t5).
+mod tab_shuffle;
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_shuffle_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod idle_tabs_tests;
 // The number of a pane on the clipboard, as `cursio ps` prints it: the palette's command and the pane menu's line (`build105`, t5).

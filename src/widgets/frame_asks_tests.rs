@@ -307,6 +307,14 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "`busy` is false when no hop is on its way and a hop is over in 0.3 s; with the switch off, a stepped clock or no motion wanted no hop begins, so nothing asks",
     },
+    Row {
+        file: "src/workspace/tab_shuffle.rs",
+        calls: 1,
+        what: "the cards of a tab's stack swing past each other (9 points out, 2 up, turned 12 degrees, 0.32 s) when the keyboard moves to another pane of the tab (`mark::shuffle`)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`busy` is false when no swing is on its way and a swing is over in 0.32 s; with motion not wanted (reduced motion, a stepped clock) no swing begins, so nothing asks, and a stack that stands asks nothing",
+    },
 ];
 
 /// The calls in the text of a file. A comment may name a call (the doc of `widgets/shimmer.rs` does); only a line of code asks.

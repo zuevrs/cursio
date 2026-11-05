@@ -67,16 +67,27 @@ impl Workspace {
             )
             .into_any_element()
         };
-        let cards = stack::stack(shape, panes, |slot| match badges.get(slot.depth) {
-            Some(badge) if slot.depth == 0 => {
-                let tile = tab_pulse::tile_at(slot.place, badge.tint, badge.face.clone(), status, theme, ("tab-mark", tab_id), ix, colour_front)
-                    .when_some(number, |tile, number| tile.child(tab_numbers::chip(ix, number, press, theme)));
-                front_door(slot.place, badge, tile.into_any_element())
+        let cards = match self.shuffle_of(tab_id, badges) {
+            Some((from, to, part)) => {
+                let cards = self.shuffling_stack(shape, badges, &from, &to, part, status, colour_front, colour_behind);
+                match stack::slots(shape, panes).into_iter().find(|slot| slot.depth == 0).zip(badges.first()) {
+                    Some((slot, badge)) => {
+                        cards.child(div().absolute().left(px(slot.x)).top(px(slot.y)).child(front_door(slot.place, badge, div().into_any_element())))
+                    }
+                    None => cards,
+                }
             }
-            // A card behind is only the picture of its pane: the strip at its right is what is pressed (below).
-            Some(badge) => widgets::brand_card_in(slot.place, badge.tint, badge.face.clone(), None, colour_behind, theme).into_any_element(),
-            None => div().into_any_element(),
-        });
+            None => stack::stack(shape, panes, |slot| match badges.get(slot.depth) {
+                Some(badge) if slot.depth == 0 => {
+                    let tile = tab_pulse::tile_at(slot.place, badge.tint, badge.face.clone(), status, theme, ("tab-mark", tab_id), ix, colour_front)
+                        .when_some(number, |tile, number| tile.child(tab_numbers::chip(ix, number, press, theme)));
+                    front_door(slot.place, badge, tile.into_any_element())
+                }
+                // A card behind is only the picture of its pane: the strip at its right is what is pressed (below).
+                Some(badge) => widgets::brand_card_in(slot.place, badge.tint, badge.face.clone(), None, colour_behind, theme).into_any_element(),
+                None => div().into_any_element(),
+            }),
+        };
         let slivers = stack::slots(shape, panes).into_iter().filter_map(|slot| {
             let (x, y, w, h) = slot.sliver(shape)?;
             let badge = badges.get(slot.depth)?;
