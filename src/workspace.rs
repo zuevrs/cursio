@@ -630,6 +630,9 @@ mod agent_update_window_tests;
 // The commands a person keeps for a Project in the pane's Services card (`[[service]]`, build145 t5 and t6, R17).
 #[cfg(all(test, feature = "offscreen"))]
 mod own_services_window_tests;
+// A picture pasted into a Terminal pane whose agent no card knows is said once and not dropped in silence (`fix204` t5, b907).
+#[cfg(all(test, feature = "offscreen"))]
+mod paste_picture_note_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -916,6 +919,8 @@ struct Pane {
     omp_sheet: Option<crate::chat_ui::OmpDoor>,
     /// The settings sheet of an agent other than omp, while it is open over that agent's own screen in this pane (`omp_door`).
     agent_sheet: Option<crate::chat_ui::AgentDoor>,
+    /// Whether the pane has been told that a picture is not pasted into the program it runs (`paste_picture`): said once for the pane (b907).
+    picture_told: bool,
 }
 
 impl Pane {

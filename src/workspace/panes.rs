@@ -788,6 +788,7 @@ impl Workspace {
                 own_name: None,
                 omp_sheet: None,
                 agent_sheet: None,
+                picture_told: false,
             },
         );
         id
