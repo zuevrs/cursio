@@ -23,6 +23,8 @@ fn tabs_asked(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Tabs, gp
         cx.subscribe(view, move |_, event: &SettingsEvent, _| match event {
             SettingsEvent::StartChat(line) => heard.borrow_mut().push((line.clone(), true)),
             SettingsEvent::TypeInNewTab(line) => heard.borrow_mut().push((line.clone(), false)),
+            // Update asks the window for the agent by its card's key (build139): the window types the card's line and follows the tab.
+            SettingsEvent::UpdateAgent(key) => heard.borrow_mut().push((format!("update {key}"), false)),
             _ => {}
         })
     });
@@ -87,9 +89,10 @@ fn a_newer_agent_has_one_quiet_line_after_its_name_and_an_update_that_types_its_
     assert!(line.right() <= button.x && button.right() <= chevron.x, "the line, then the button, then the chevron: {line:?} {button:?} {chevron:?}");
     assert!(line.y < name.bottom(), "with room, the line is not on a second line: {name:?} {line:?}");
 
-    // The button types the agent's own line into a new tab and leaves Return to the person.
+    // The button asks the window to update the agent (build139; before it asked for the typed line itself, `claude update`, which the window now
+    // takes from the card by that key: `agent_update_window_tests.rs` has the tab that it types, never run, and follows).
     click(cx, handle, "catalogue-update-claude-code");
-    assert_eq!(*tabs.borrow(), [("claude update".to_string(), false)]);
+    assert_eq!(*tabs.borrow(), [("update claude".to_string(), false)]);
 }
 
 #[gpui_kit::test]

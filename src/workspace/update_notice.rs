@@ -11,7 +11,8 @@
 //! What the person is told is a LIST of `Newer` rows, one for each thing that has a newer version out: Cursio's own first (its button
 //! opens the page of the latest release), then each agent that is installed and has a newer one, in the order of the Agents page (its button
 //! TYPES the agent's own update line into a new Terminal tab and waits there, Return is the person's; an agent whose card has no verified
-//! line is told and has no button). A row is a `Newer` with its `Action`, and the three places below draw the same rows.
+//! line is told and has no button). The window follows that tab (`agent_update.rs`) and the row says what goes on in it. A row is a
+//! `Newer` with its `Action`, and the three places below draw the same rows.
 //!
 //! It is told in three places, one thing each, and never more than one of the card and the list at a time:
 //! - the CARD, under the bar at the right, which comes ONCE for a version of each thing (what it was drawn for is kept in `update.json`,
@@ -97,10 +98,12 @@ impl Action {
         }
     }
 
-    /// What the button does, in the words of the card's second line; none where there is no button.
-    fn does(&self) -> Option<String> {
+    /// What the button does, in the words of the card's second line; none where there is no button. `returns` is the switch that has Update
+    /// press Return (`agent_update_return`): the words say so for a line that is plain enough for it, and not for any other.
+    fn does(&self, returns: bool) -> Option<String> {
         match self {
             Action::OpenPage(_) => Some("opens the download page".to_string()),
+            Action::TypeLine { line, .. } if returns && update_check::follow::is_plain(line) => Some(format!("types `{line}` in a new tab and presses Return")),
             Action::TypeLine { line, .. } => Some(format!("types `{line}` in a new tab and waits for Return")),
             Action::Told { .. } => None,
         }
@@ -115,7 +118,7 @@ impl Action {
     }
 
     /// The card's key of the agent this row is about; none for the app's row.
-    fn agent(&self) -> Option<&'static str> {
+    pub(super) fn agent(&self) -> Option<&'static str> {
         match self {
             Action::OpenPage(_) => None,
             Action::TypeLine { key, .. } | Action::Told { key } => Some(key),
@@ -142,9 +145,16 @@ impl Newer {
         format!("{} {} is out", self.name, self.newest)
     }
 
-    /// The line under it: what runs, and what the button does (a row with no button says only what runs).
+    /// The line under it: what runs, and what the button does (a row with no button says only what runs), with the switch that has Update press
+    /// Return off, which is what the tests pin (the window asks `detail_with`).
+    #[cfg(test)]
     pub(super) fn detail(&self) -> String {
-        match (self.action.label(), self.action.does()) {
+        self.detail_with(false)
+    }
+
+    /// `detail` with the words of the switch that has Update press Return (`returns`).
+    fn detail_with(&self, returns: bool) -> String {
+        match (self.action.label(), self.action.does(returns)) {
             (Some(label), Some(does)) => format!("You have {}. {label} {does}.", self.installed),
             _ => format!("You have {}.", self.installed),
         }
@@ -165,18 +175,30 @@ pub(super) fn headline(rows: &[Newer]) -> String {
 }
 
 /// The line under it: one thing says what runs and what its button does, several say which are out (`Cursio 0.1.0-alpha.2, Claude Code 2.1.9`).
+#[cfg(test)]
 pub(super) fn detail(rows: &[Newer]) -> String {
+    detail_with(rows, false)
+}
+
+/// `detail` with the words of the switch that has Update press Return (`returns`: only one row speaks of what its button does).
+pub(super) fn detail_with(rows: &[Newer], returns: bool) -> String {
     match rows {
-        [one] => one.detail(),
+        [one] => one.detail_with(returns),
         _ => rows.iter().map(|row| format!("{} {}", row.name, row.newest)).collect::<Vec<_>>().join(", "),
     }
 }
 
 /// `detail` as the card draws it: where several are named, the words of each one (`Claude Code 2.1.9`) are held together by no-break spaces, so
 /// that a line of a narrow card breaks after a comma and never between a name and its version.
+#[cfg(test)]
 pub(super) fn detail_drawn(rows: &[Newer]) -> String {
+    detail_drawn_with(rows, false)
+}
+
+/// `detail_drawn` with the words of the switch that has Update press Return (`returns`).
+pub(super) fn detail_drawn_with(rows: &[Newer], returns: bool) -> String {
     match rows {
-        [_] => detail(rows),
+        [_] => detail_with(rows, returns),
         _ => rows.iter().map(|row| format!("{} {}", row.name, row.newest).replace(' ', "\u{a0}")).collect::<Vec<_>>().join(", "),
     }
 }
@@ -251,6 +273,12 @@ pub(super) struct Notice {
     pub(super) fetch: Option<Task<()>>,
     /// The program that makes sums, as `update_check_with` found it.
     pub(super) shasum: OsString,
+    /// The updates of agents that the window follows: for each, the tab that `Update` typed the line into and how far it has got
+    /// (`agent_update.rs`). The row of such an agent says so instead of its versions.
+    pub(super) follows: Vec<super::agent_update::Follow>,
+    /// The places that agents are searched in, as `update_check_with` was given them: where an update's end reads the agent's version again. A
+    /// window that was given none reads none (a test that gives none starts no program).
+    pub(super) dirs: Vec<PathBuf>,
 }
 
 impl Default for Notice {
@@ -276,6 +304,8 @@ impl Default for Notice {
             fetching: None,
             fetch: None,
             shasum: OsString::from("/usr/bin/shasum"),
+            follows: Vec::new(),
+            dirs: Vec::new(),
         }
     }
 }
@@ -352,6 +382,7 @@ impl Notice {
         self.record = Record::default();
         self.fetching = None;
         self.fetch = None;
+        self.follows.clear();
         self.standing = update_check::download::Standing::Nothing;
         if self.repo.is_some() {
             self.record.save(&self.path);
@@ -382,6 +413,7 @@ impl Workspace {
     ) {
         let Some(repo) = repo else { return };
         self.update.repo = Some(repo.clone());
+        self.update.dirs = agent_dirs.clone();
         self.update.path = path.clone();
         self.update.program = Some(program.clone());
         self.update.shasum = crate::agents::on_path("shasum").into_os_string();
@@ -560,7 +592,7 @@ impl Workspace {
         if rows.is_empty() {
             return None;
         }
-        let (word, tip) = (mark_word(rows.len()), widgets::tip_with(headline(rows), detail(rows), self.theme));
+        let (word, tip) = (mark_word(rows.len()), widgets::tip_with(headline(rows), detail_with(rows, self.config.agent_update_return()), self.theme));
         let theme = self.theme;
         let open = self.update.list;
         let alone = dot_alone(window_width);
@@ -612,6 +644,7 @@ impl Workspace {
         }
         self.update_card_done();
         self.update.list = true;
+        self.agent_update_listed();
         let focus = self.update.focus.get_or_insert_with(|| cx.focus_handle()).clone();
         window.focus(&focus, cx);
         cx.notify();
@@ -620,6 +653,7 @@ impl Workspace {
     /// The list is shut, and the keyboard goes back to the pane that had it.
     pub(super) fn close_update_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if std::mem::take(&mut self.update.list) {
+            self.agent_update_unlisted();
             self.focus_current(window, cx);
             cx.notify();
         }
@@ -639,12 +673,12 @@ impl Workspace {
 
     /// The button of a row: what its action does, and the card and the list are put away (the mark stays until the version that runs is
     /// the newest). An agent's button TYPES its update line into a new tab and does not press Return, so nothing runs until the person
-    /// does; and the row stays as it was, because nothing says that the update worked until the next look reads a new version.
+    /// does; the window follows that tab (`agent_update.rs`), and the row says what goes on there.
     pub(super) fn update_press(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(row) = self.update_rows().get(at).cloned() else { return };
         match &row.action {
             Action::OpenPage(url) => crate::links::open(url, cx),
-            Action::TypeLine { line, .. } => self.open_tab_with((*line).to_string(), false, window, cx),
+            Action::TypeLine { key, line } => self.agent_update(key, line, Some(row.installed.clone()), true, window, cx),
             // A row with no button has nothing to press.
             Action::Told { .. } => return,
         }
@@ -675,14 +709,22 @@ impl Workspace {
             .iter()
             .map(|row| match (row.action.agent(), word) {
                 (None, Some(word)) => format!("{} {} -> {} [{word}]", row.name, row.installed, row.newest),
+                (Some(key), _) => match self.agent_update_sentence(key) {
+                    Some(said) => format!("{} {} -> {} [{said}]", row.name, row.installed, row.newest),
+                    None => format!("{} {} -> {}", row.name, row.installed, row.newest),
+                },
                 _ => format!("{} {} -> {}", row.name, row.installed, row.newest),
             })
             .collect();
         Some(format!("update: {} ({shown})\n", named.join("; ")))
     }
 
-    /// The second line of a row in the list: the versions, and on Cursio's own row the one word of its download (`downloaded`).
+    /// The second line of a row in the list: the versions, and on Cursio's own row the one word of its download (`downloaded`); on an
+    /// agent's row whose update is followed, what goes on instead (`agent_update_sentence`).
     pub(super) fn update_versions_line(&self, row: &Newer) -> String {
+        if let Some(said) = row.action.agent().and_then(|key| self.agent_update_sentence(key)) {
+            return said;
+        }
         match (row.action.agent(), self.update_download_word()) {
             (None, Some(word)) => format!("{} \u{b7} {word}", row.versions()),
             _ => row.versions(),
@@ -692,7 +734,7 @@ impl Workspace {
     /// What the card says under its first line: what `detail_drawn` says, and where it is about Cursio alone, the one word of its download as a
     /// sentence of its own (`Downloaded.`).
     pub(super) fn update_card_detail(&self, card: &[Newer]) -> String {
-        let text = detail_drawn(card);
+        let text = detail_drawn_with(card, self.config.agent_update_return());
         match (card, self.update_download_word()) {
             ([one], Some(word)) if one.action.agent().is_none() => {
                 let mut letters = word.chars();
@@ -764,7 +806,7 @@ impl Workspace {
                 }
                 let key = row.action.key();
                 // The button of a row that has one: an agent whose card has no verified line is told and has none.
-                let press = row.action.label().map(|label| {
+                let press = row.action.label().filter(|_| self.agent_update_button(key)).map(|label| {
                     probe::named(
                         widgets::button(("update-list-update", at), label, widgets::Kind::Secondary, theme).on_click(cx.listener(
                             move |this, _: &ClickEvent, window, cx| {

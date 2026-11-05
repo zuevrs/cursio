@@ -616,6 +616,10 @@ mod model_rows_tests;
 mod limit_go_on;
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_go_on_window_tests;
+// The row of an agent's update follows the tab that `Update` typed its line into (`build139_agent_update_follows`, t1).
+mod agent_update;
+#[cfg(all(test, feature = "offscreen"))]
+mod agent_update_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

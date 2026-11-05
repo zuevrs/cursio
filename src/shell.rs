@@ -1345,6 +1345,14 @@ impl Shell {
                 let line = line.clone();
                 self.local().update(cx, |workspace, cx| workspace.open_tab_with(line, run, window, cx));
             }
+            SettingsEvent::UpdateAgent(key) => {
+                // The same tab as the notice's Update opens, in this Mac's window, and followed there; the settings are put away to let it be seen.
+                // This Mac's window is the one in front when it is the first of the list: only then is the tab seen, and only then may Return be
+                // pressed for the person (`agent_update_return`).
+                self.close_settings(window, cx);
+                let (key, seen) = (*key, self.active == 0);
+                self.local().update(cx, |workspace, cx| workspace.agent_update_by_key(key, seen, window, cx));
+            }
             SettingsEvent::Import => self.open_import(None, window, cx),
             SettingsEvent::CheckForUpdates => self.check_for_updates(cx),
             SettingsEvent::Plugin(what) => {

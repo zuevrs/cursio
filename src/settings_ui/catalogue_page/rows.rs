@@ -221,8 +221,8 @@ impl SettingsView {
         let update = newer
             .as_ref()
             .filter(|_| step.is_none() && working.is_none())
-            .and_then(|newer| newer.line)
-            .map(|line| self.update_button(&id, line, cx));
+            .and_then(|newer| newer.line.map(|_| newer.vendor.spec().key))
+            .map(|key| self.update_button(&id, key, cx));
         let head = self
             .list_row_to_press()
             .child(press)
@@ -288,13 +288,14 @@ impl SettingsView {
         }
     }
 
-    /// The Update of a row whose agent is newer: it TYPES the agent's own update line into a new tab, which the window opens (Settings is
-    /// put away to let it be seen), and does not press Return.
-    fn update_button(&self, id: &str, line: &'static str, cx: &mut Context<Self>) -> AnyElement {
+    /// The Update of a row whose agent is newer: it asks the window to update the agent whose card has `key`, as the notice's Update does. The window
+    /// TYPES the card's own update line into a new tab (Settings is put away to let it be seen) and follows the tab; Return is the person's unless
+    /// they switched `agent_update_return` on.
+    fn update_button(&self, id: &str, key: &'static str, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let name = format!("catalogue-update-{id}");
         let button = widgets::button(SharedString::from(name.clone()), "Update", Kind::Secondary, theme)
-            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::TypeInNewTab(line.to_string()))));
+            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::UpdateAgent(key))));
         named(button, move || name).into_any_element()
     }
 

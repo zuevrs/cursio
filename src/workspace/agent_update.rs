@@ -1,0 +1,221 @@
+//! The row of an agent's update follows the tab that `Update` typed its line into (build139_agent_update_follows; research31c, I01).
+//!
+//! `Update` on the row of an agent (`update_notice.rs`, and the Agents page of Settings) types the agent's own update line into a tab of its own, and
+//! Cursio never runs an installer that nobody looked at, so the line is left for the person to run: unless the person turned on `Press Return for
+//! me when I update an agent` (`agent_update_return`), which presses Return as well, in the tab that was just brought to the front and for a line
+//! of plain words only (`follow::is_plain`). What this adds is what comes AFTER: the window remembers the tab (its pane), reads what the pane says,
+//! and the row says what goes on in the words of `update_check/follow.rs`: nothing while the line waits for Return, `Updating...` while a program
+//! of it is in front of the tab's shell and while the agent's version is read again, then `Now on 2.1.9` or `Still on 2.1.3: it did not take` or
+//! `The version could not be read: ...`; and one sentence if the tab is closed or ten minutes pass with the line not over. The window never reads a
+//! clock of its own: the ten minutes are a task that GPUI's own timer ends, and the second reading of the version runs off the window's thread.
+//!
+//! The tab is heard through the one listening that every pane already has (`panes.rs`), with no listening of its own and no polling, and a
+//! tab that is closed tells the window itself (`drop_pane`). Only this Mac's window has rows of agents (`update_rows` is empty in a window of
+//! a Computer, whose agents are not looked at), so a follow has no computer to keep: the pane is a pane of this window.
+
+use super::*;
+use crate::layout::PaneId;
+use crate::terminal::TerminalEvent;
+use crate::update_check::follow::{self, Ending, Front, Seen, Stage};
+
+/// One update that the window follows: the agent whose card has this key, the tab that its line was typed into, the version the row showed when
+/// `Update` was pressed, how far it has got, and the tasks that are on their way in that stage (dropped with the follow, and replaced when the
+/// stage changes).
+pub(super) struct Follow {
+    pub(super) key: &'static str,
+    pub(super) pane: PaneId,
+    /// The version that ran when `Update` was pressed, as the row showed it; none where the record did not know it.
+    pub(super) before: Option<String>,
+    pub(super) stage: Stage,
+    /// Whether the list of the mark was open while this was over: the row has been seen, and the list's next closing lets it go.
+    pub(super) seen: bool,
+    /// The ten minutes of the stage (`Typed` and `Running`).
+    wait: Option<Task<()>>,
+    /// The second reading of the agent's version (`Reading`).
+    read: Option<Task<()>>,
+}
+
+impl Workspace {
+    /// `Update` was pressed on the row of the agent whose card has this key, and whose version was `before`: its update line is typed into a new
+    /// tab, in the folder of the tab that is open, and the tab is followed. One update of an agent is followed at a time, so a second press
+    /// follows the new tab and the first one is only a tab. Return is pressed with the line only where the person asked for it
+    /// (`agent_update_return`), in this Mac's window that is in front (`in_front`: a Computer's window, or a window behind another, shows
+    /// no tab to the person), and for a line that is plain words: the tab that runs it is the one that was just opened and selected.
+    pub(super) fn agent_update(
+        &mut self,
+        key: &'static str,
+        line: &'static str,
+        before: Option<String>,
+        in_front: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let folder = self.current_directory(cx).or_else(crate::procinfo::home);
+        let press = in_front && self.machine.is_none() && self.config.agent_update_return() && follow::is_plain(line);
+        self.open_tab(folder, Some(if press { format!("{line}\r") } else { line.to_string() }), window, cx);
+        let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
+        self.update.follows.retain(|follow| follow.key != key);
+        let wait = self.agent_update_wait(pane, cx);
+        self.update.follows.push(Follow { key, pane, before, stage: Stage::Typed, seen: false, wait: Some(wait), read: None });
+    }
+
+    /// The Agents page of Settings asks for the same Update as the notice's, by the card's key: the line is the card's (an agent whose card has none
+    /// is not updated here, whatever the page said), and the version it ran is the one the check found.
+    pub fn agent_update_by_key(&mut self, key: &str, in_front: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(spec) = crate::vendors::by_key(key).map(|vendor| vendor.spec()) else { return };
+        let Some(line) = spec.update_line else { return };
+        let before = self.update.record.agents.iter().find(|look| look.key == spec.key).map(|look| look.installed.clone());
+        self.agent_update(spec.key, line, before, in_front, window, cx);
+    }
+
+    /// The ten minutes (`follow::BOUND`) of one stage of the pane's update: when they are over the follow is told.
+    fn agent_update_wait(&self, pane: PaneId, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(follow::BOUND).await;
+            let _ = this.update(cx, |this, cx| this.agent_update_bound(pane, cx));
+        })
+    }
+
+    /// Ten minutes went by in a stage. A line that was never run (nobody pressed Return) leaves the row as it was; a line that runs says that
+    /// it did not end, and a tab that is gone says so. A version that is being read has its own bound (`agents::VERSION_WITHIN`).
+    fn agent_update_bound(&mut self, pane: PaneId, cx: &mut Context<Self>) {
+        let Some(at) = self.update.follows.iter().position(|follow| follow.pane == pane) else { return };
+        let gone = !self.panes.contains_key(&pane);
+        let next = match (&self.update.follows[at].stage, gone) {
+            (Stage::Over(_) | Stage::Reading, _) => return,
+            (_, true) => Some(Stage::Over(Ending::Closed)),
+            (Stage::Typed, false) => None,
+            (Stage::Running, false) => Some(Stage::Over(Ending::NotEnded)),
+        };
+        match next {
+            Some(stage) => self.agent_update_to(at, stage, cx),
+            None => {
+                self.update.follows.remove(at);
+            }
+        }
+        cx.notify();
+    }
+
+    /// A pane said something. Only the pane of a follow is looked at, and only three things it says count: the program in front changed, the
+    /// shell said that its command is over, and its own program ended.
+    pub(super) fn agent_update_heard(&mut self, pane: PaneId, event: &TerminalEvent, cx: &mut Context<Self>) {
+        let Some(at) = self.update.follows.iter().position(|follow| follow.pane == pane) else { return };
+        let seen = match event {
+            TerminalEvent::Title => self
+                .panes
+                .get(&pane)
+                .and_then(|pane| pane.terminal.read(cx).process.as_deref().map(|name| Seen::Front(Front::of(name)))),
+            TerminalEvent::CommandEnded => Some(Seen::Command),
+            TerminalEvent::Exited(_) => Some(Seen::Ended),
+            _ => None,
+        };
+        let Some(seen) = seen else { return };
+        let was = self.update.follows[at].stage.clone();
+        let stage = was.clone().after(seen);
+        if stage == was {
+            return;
+        }
+        self.agent_update_to(at, stage, cx);
+        cx.notify();
+    }
+
+    /// The follow at `at` goes to another stage, and what that stage waits for is begun: a program that is seen begins the ten minutes of the line
+    /// itself, the end of the line begins the second reading of the version, and the end of the reading is what the row says.
+    fn agent_update_to(&mut self, at: usize, stage: Stage, cx: &mut Context<Self>) {
+        let (pane, key) = (self.update.follows[at].pane, self.update.follows[at].key);
+        let (wait, read) = match &stage {
+            Stage::Running => (Some(self.agent_update_wait(pane, cx)), None),
+            Stage::Reading => match self.agent_update_read(pane, key, cx) {
+                Some(read) => (None, Some(read)),
+                // A card that is not known cannot be read (a key comes from a card, so this is not seen): the row says why and nothing waits.
+                None => return self.agent_update_to(at, Stage::Over(Ending::Unread { why: crate::update_check::agents::NO_WAY.to_string() }), cx),
+            },
+            _ => (None, None),
+        };
+        let listed = self.update.list;
+        let follow = &mut self.update.follows[at];
+        follow.seen = stage.is_over() && listed;
+        follow.stage = stage;
+        follow.wait = wait;
+        follow.read = read;
+    }
+
+    /// The agent's version is read again where the first check read it, off the window's thread; what it came to is told to the follow.
+    fn agent_update_read(&self, pane: PaneId, key: &'static str, cx: &mut Context<Self>) -> Option<Task<()>> {
+        let vendor = crate::vendors::by_key(key)?;
+        let dirs = self.update.dirs.clone();
+        Some(cx.spawn(async move |this, cx| {
+            let read = cx.background_executor().spawn(async move { crate::update_check::agents::read_again(vendor, &dirs) }).await;
+            let _ = this.update(cx, |this, cx| this.agent_update_read_done(pane, read, cx));
+        }))
+    }
+
+    /// The second reading of the version came back: the row says what it came to. A version that is another one is also what the window keeps
+    /// from now on (the row, and the file of the check, so that a start does not show an update that was made).
+    fn agent_update_read_done(&mut self, pane: PaneId, read: Result<String, String>, cx: &mut Context<Self>) {
+        let Some(at) = self.update.follows.iter().position(|follow| follow.pane == pane) else { return };
+        if self.update.follows[at].stage != Stage::Reading {
+            return;
+        }
+        let ending = follow::ending(self.update.follows[at].before.as_deref(), read);
+        if let Ending::Took { now } = &ending {
+            self.agent_update_took(self.update.follows[at].key, now);
+        }
+        self.agent_update_to(at, Stage::Over(ending), cx);
+        cx.notify();
+    }
+
+    /// The agent is on another version than the check found: its look in the record and its row say the new one, and the file is written. The row
+    /// stays in the list (with its sentence) until the person has seen it, and the rows are made again from the record after that.
+    fn agent_update_took(&mut self, key: &str, now: &str) {
+        if let Some(look) = self.update.record.agents.iter_mut().find(|look| look.key == key) {
+            look.installed = now.to_string();
+        }
+        for row in self.update.rows.iter_mut().filter(|row| row.action.agent() == Some(key)) {
+            row.installed = now.to_string();
+        }
+        if self.update.repo.is_some() {
+            self.update.record.save(&self.update.path);
+        }
+    }
+
+    /// A pane was closed: the follow of its tab says that the tab was closed, unless the line was over already. The closers of a pane draw the
+    /// window again, so this needs no frame of its own.
+    pub(super) fn agent_update_pane_gone(&mut self, id: PaneId) {
+        let Some(follow) = self.update.follows.iter_mut().find(|follow| follow.pane == id) else { return };
+        if !matches!(follow.stage, Stage::Typed | Stage::Running) {
+            return;
+        }
+        follow.stage = Stage::Over(Ending::Closed);
+        follow.wait = None;
+        follow.seen = false;
+    }
+
+    /// The list of the mark was opened: the rows that are over are seen by it.
+    pub(super) fn agent_update_listed(&mut self) {
+        for follow in self.update.follows.iter_mut().filter(|follow| follow.stage.is_over()) {
+            follow.seen = true;
+        }
+    }
+
+    /// The list of the mark was shut: what it showed of an update that is over has been seen, and the rows say what they said before. An
+    /// agent that is on a new version is gone from the list when it is on the newest.
+    pub(super) fn agent_update_unlisted(&mut self) {
+        let had = self.update.follows.iter().any(|follow| follow.seen && matches!(follow.stage, Stage::Over(Ending::Took { .. })));
+        self.update.follows.retain(|follow| !(follow.seen && follow.stage.is_over()));
+        if had {
+            let record = self.update.record.clone();
+            self.update.learn(record);
+        }
+    }
+
+    /// What the row of the agent with this key says instead of its versions while its update is followed; none where it says what it always did.
+    pub(super) fn agent_update_sentence(&self, key: &str) -> Option<String> {
+        self.update.follows.iter().find(|follow| follow.key == key)?.stage.sentence()
+    }
+
+    /// Whether the row of the agent with this key has its `Update` button: not while the line runs.
+    pub(super) fn agent_update_button(&self, key: &str) -> bool {
+        self.update.follows.iter().find(|follow| follow.key == key).is_none_or(|follow| follow.stage.has_button())
+    }
+}
