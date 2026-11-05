@@ -29,6 +29,9 @@ pub fn available() -> bool {
 
 /// The sheet: the whole window, in the ground, with the tab bar over four columns of the other parts.
 pub fn sheet(theme: &Theme) -> AnyElement {
+    if let Some(icons) = crate::assets::sheet::asked_for(theme) {
+        return icons;
+    }
     let theme = *theme;
     let ground = Hsla { a: 1.0, ..design::fill(&theme, Tone::Ground) };
     div()
