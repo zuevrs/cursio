@@ -82,3 +82,4 @@ mod waits_rule;
 mod head_starts;
 mod paste_file_rules;
 mod head_parts;
+mod model_name;

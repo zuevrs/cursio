@@ -216,6 +216,8 @@ mod soft_breaks;
 mod assign_card;
 // What Return and Command and Return do while the agent works (queue, or steer into the turn), and what the send button's tip says of them (`t1`, `build138_thread_send_models`).
 mod send_ways;
+// The name of a model in a row of its list, cut to the row's width at a whole cluster of letters (`fix204` t6, b920).
+mod model_name;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
 // that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a

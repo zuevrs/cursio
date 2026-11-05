@@ -58,6 +58,16 @@ fn gateway() -> Vec<chat::Setting> {
     vec![thirty_models(), levels_of("medium")]
 }
 
+/// A gateway of ten models, three of which have names that no row has room for: ninety letters, thirty families of emoji and three lines of Hebrew (b887, b920).
+fn long_names() -> Vec<chat::Setting> {
+    let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+    let hebrew = "\u{5de}\u{5d5}\u{5d3}\u{5dc} \u{5e9}\u{5e4}\u{5d4} \u{5d2}\u{5d3}\u{5d5}\u{5dc} \u{5de}\u{5d0}\u{5d5}\u{5d3} ".repeat(3);
+    let mut list: Vec<(String, String)> = (1..=7).map(|n| (format!("short{n}"), format!("Model {n}"))).collect();
+    list.extend([("long-a".to_string(), "m".repeat(90)), ("long-b".to_string(), family.repeat(30)), ("long-c".to_string(), hebrew)]);
+    let rows: Vec<(&str, &str, &str, &str)> = list.iter().map(|(value, name)| ("", value.as_str(), name.as_str(), "")).collect();
+    vec![models_of(&rows, "short1"), levels_of("medium")]
+}
+
 /// One list to open: what to call it, who the agent is, what it says of its settings, and the row of the first menu that opens it.
 struct Case {
     what: &'static str,
@@ -76,6 +86,8 @@ fn cases() -> Vec<Case> {
         Case { what: "Effort (7 levels)", who: "Claude", items: seven_levels(), row: "effort", least: 180.0 },
         // MENDED for `build72_omp_windows_2` q1: the gateway is OpenCode's, since omp's Model row opens its window and no list.
         Case { what: "Model (30)", who: "OpenCode", items: gateway(), row: "model", least: 340.0 },
+        // Rows with the star's place and names longer than the row (`fix204` t6, b887): the list is as wide as a list gets and stands inside the pane.
+        Case { what: "Model (long names)", who: "Claude", items: long_names(), row: "model", least: 340.0 },
     ]
 }
 

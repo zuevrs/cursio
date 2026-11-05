@@ -17,7 +17,7 @@ use std::rc::Rc;
 use model_search::Line;
 
 /// How big the place of a star is in the row of a model: the button of a row, so that a press has the size of any other small button.
-const STAR_BOX: f32 = crate::controls::ICON_BUTTON;
+pub(super) const STAR_BOX: f32 = crate::controls::ICON_BUTTON;
 
 /// The models that were starred for ONE agent, shared by the lists that a Thread's model menu makes: a list that is open draws the star of a row
 /// as it is now, so a press shows at once.
