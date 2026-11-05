@@ -185,9 +185,12 @@ impl Watch {
         !self.base.is_empty()
     }
 
-    /// Whether a process that began at engine time `born` began while a command that has ended was being run.
-    fn in_a_span(&self, born: Duration) -> bool {
-        self.spans.iter().any(|&(from, to)| born + SLACK >= from && born <= to + SLACK)
+    /// Whether a process that began `born` milliseconds from engine time zero (before it, when negative: it began before the engine did, and no call
+    /// of a command is there) began while a command that has ended was being run.
+    fn in_a_span(&self, born: i64) -> bool {
+        let ms = |at: Duration| i64::try_from(at.as_millis()).unwrap_or(i64::MAX);
+        let slack = ms(SLACK);
+        self.spans.iter().any(|&(from, to)| born.saturating_add(slack) >= ms(from) && born <= ms(to).saturating_add(slack))
     }
 
     /// The look: what the system says is under the agent now. A process that began while a command that has ended was being run, and is still
@@ -204,8 +207,8 @@ impl Watch {
             if self.left.contains(&key) || is_in_a_pane(seen, &by_pid, look.panes) {
                 continue;
             }
-            let ago = Duration::from_secs(look.unix.saturating_sub(seen.started));
-            let born = look.at.saturating_sub(ago);
+            let ago = i64::try_from(look.unix.saturating_sub(seen.started).saturating_mul(1000)).unwrap_or(i64::MAX);
+            let born = i64::try_from(look.at.as_millis()).unwrap_or(i64::MAX).saturating_sub(ago);
             if !self.in_a_span(born) {
                 continue;
             }
@@ -369,12 +372,14 @@ fn last_lines(path: &std::path::Path) -> Vec<String> {
     if file.take(TAIL_BYTES).read_to_end(&mut bytes).is_err() {
         return Vec::new();
     }
-    let text = crate::chat_tools::strip_ansi(&String::from_utf8_lossy(&bytes));
+    let text = String::from_utf8_lossy(&bytes);
+    // Line by line, since the plain text of a line has no break in it: what a progress bar wrote before a carriage return was written over by what follows
+    // it, and the escapes of a terminal are not words.
     let mut lines: Vec<String> = text
         .lines()
-        .map(|line| line.rsplit('\r').next().unwrap_or(line).trim_end())
+        .map(|line| crate::chat_tools::strip_ansi(line.rsplit('\r').next().unwrap_or(line)).trim_end().to_string())
         .filter(|line| !line.is_empty())
-        .map(|line| crate::graphemes::head(&crate::report::redact(line), LINE_AT_MOST).to_string())
+        .map(|line| crate::graphemes::head(&crate::report::redact(&line), LINE_AT_MOST).to_string())
         .collect();
     // A file that is read from the middle begins with half a line.
     if length > TAIL_BYTES && !lines.is_empty() {

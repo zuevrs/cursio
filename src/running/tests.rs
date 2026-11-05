@@ -300,6 +300,13 @@ fn a_scan_finds_what_stayed_in_the_group_after_its_parent_went() {
     let job: i32 = line.trim().parse().expect("a number");
     let leader_pid = leader.id() as i32;
     let _ = leader.wait();
+    // The job has said its number before it has become `sleep` (a fork is the shell until its exec), and a process in between cannot be read: it is read
+    // when it is the program (no program is started to wait).
+    let is_sleep = |pid: i32| crate::procinfo::process_args(pid).and_then(|args| args.first().cloned()).is_some_and(|first| first.ends_with("sleep"));
+    let deadline = std::time::Instant::now() + crate::testkit::slack_for(secs(10));
+    while !is_sleep(job) && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
     let found = scan(leader_pid);
     let _ = crate::os_process::kill_hard(job);
     assert!(found.iter().any(|seen| seen.pid == job), "the job is in the group of the shell that started it: {found:?}");
