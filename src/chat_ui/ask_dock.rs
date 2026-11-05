@@ -196,6 +196,11 @@ impl AskField {
         &self.text
     }
 
+    /// Whether the field is the line that hides what is typed.
+    pub(super) fn is_secret(&self) -> bool {
+        self.secret
+    }
+
     /// Takes the words as they are now, and says so when they are different.
     fn read_words(&mut self, now: &str, cx: &mut Context<Self>) {
         if now != self.text {

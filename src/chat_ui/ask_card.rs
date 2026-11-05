@@ -1678,6 +1678,8 @@ mod bidi_doors_tests;
 #[cfg(test)]
 mod said_once_tests;
 #[cfg(test)]
+mod secret_card_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 
