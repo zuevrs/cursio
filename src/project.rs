@@ -26,6 +26,8 @@ mod stop_tests;
 mod text_folding_tests;
 #[cfg(test)]
 mod own_services_tests;
+#[cfg(test)]
+mod merge_services_tests;
 
 pub const USAGE: &str = "\
 usage: cursio project [--pane PANE] [--json] [--machine NAME] VERB ...
