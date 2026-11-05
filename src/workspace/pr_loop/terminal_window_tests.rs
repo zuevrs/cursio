@@ -8,16 +8,16 @@ use super::*;
 use crate::wire::{AgentState, PaneStatus};
 use crate::workspace::pr_loop::terminal_agent;
 
-const CLAUDE_EMPTY: &str = include_str!("../../vendors/fixtures/draft_claude_empty.txt");
+pub(super) const CLAUDE_EMPTY: &str = include_str!("../../vendors/fixtures/draft_claude_empty.txt");
 const CLAUDE_PLACEHOLDER: &str = include_str!("../../vendors/fixtures/draft_claude_placeholder.txt");
-const CLAUDE_WORDS: &str = include_str!("../../vendors/fixtures/draft_claude_words.txt");
+pub(super) const CLAUDE_WORDS: &str = include_str!("../../vendors/fixtures/draft_claude_words.txt");
 const CLAUDE_PASTED: &str = include_str!("../../vendors/fixtures/draft_claude_pasted.txt");
-const CLAUDE_PERMISSION: &str = include_str!("../../vendors/fixtures/draft_claude_permission.txt");
+pub(super) const CLAUDE_PERMISSION: &str = include_str!("../../vendors/fixtures/draft_claude_permission.txt");
 const CODEX_PLACEHOLDER: &str = include_str!("../../vendors/fixtures/draft_codex_placeholder.txt");
 const CODEX_WORDS: &str = include_str!("../../vendors/fixtures/draft_codex_words.txt");
 
 /// A window with `program` in its one pane, started as `words` say (a made-up start line), and `screen` on it.
-fn agent_in_its_screen(cx: &mut TestAppContext, repo: &Path, program: &'static str, words: &[&str], screen: &str) -> Scene {
+pub(super) fn agent_in_its_screen(cx: &mut TestAppContext, repo: &Path, program: &'static str, words: &[&str], screen: &str) -> Scene {
     let scene = seated(cx, repo, Seat::Terminal(Some(program)));
     terminal_agent::set_test_words(PANE, Some(words));
     show(cx, &scene, screen);
@@ -30,7 +30,7 @@ fn claude_at_its_box(cx: &mut TestAppContext, repo: &Path) -> Scene {
 }
 
 /// What the pane's screen shows: a picture of it as the server sends one. The picture does not clear what was there, so it is put after a clear.
-fn show(cx: &mut TestAppContext, scene: &Scene, screen: &str) {
+pub(super) fn show(cx: &mut TestAppContext, scene: &Scene, screen: &str) {
     let picture = format!("\x1b[2J\x1b[H{}", screen.trim_end().replace('\n', "\r\n"));
     cx.update(|cx| {
         let terminal = scene.workspace.read(cx).panes[&PANE].terminal.clone();
@@ -41,13 +41,13 @@ fn show(cx: &mut TestAppContext, scene: &Scene, screen: &str) {
 }
 
 /// What the agent's hooks last said of how it is, as the rail reads it (none: they said nothing).
-fn hooks_say(cx: &mut TestAppContext, scene: &Scene, state: Option<AgentState>) {
+pub(super) fn hooks_say(cx: &mut TestAppContext, scene: &Scene, state: Option<AgentState>) {
     let said = state.map(|state| PaneStatus { state, message: None, serial: 1, task: None, activity: None, agent: None, subagents: Vec::new(), session: None, doing: None });
     cx.update(|cx| scene.workspace.update(cx, |ws, cx| ws.panes[&PANE].terminal.update(cx, |terminal, _| terminal.status = said)));
 }
 
 /// A key that a person pressed in the pane `ago` ago.
-fn key_pressed(cx: &mut TestAppContext, scene: &Scene, ago: Duration) {
+pub(super) fn key_pressed(cx: &mut TestAppContext, scene: &Scene, ago: Duration) {
     cx.update(|cx| scene.workspace.read(cx).panes[&PANE].terminal.read(cx).typed_for_test(ago));
 }
 
@@ -61,12 +61,12 @@ fn stands(cx: &mut TestAppContext, scene: &Scene, kept: Option<&Power>, own: Opt
     cx.update(|cx| scene.workspace.read(cx).loop_agent_of(Some(PANE), kept, own, cx))
 }
 
-fn typed(cx: &mut TestAppContext, scene: &Scene) -> Vec<Vec<u8>> {
+pub(super) fn typed(cx: &mut TestAppContext, scene: &Scene) -> Vec<Vec<u8>> {
     cx.update(|cx| scene.workspace.read(cx).panes[&PANE].terminal.read(cx).written_bytes())
 }
 
 /// The loop looks at the folder once more, as the timer or a poll would have it do.
-fn looks_again(cx: &mut TestAppContext, scene: &Scene, root: &Path) {
+pub(super) fn looks_again(cx: &mut TestAppContext, scene: &Scene, root: &Path) {
     cx.update(|cx| scene.workspace.update(cx, |ws, cx| ws.loop_look(root, cx)));
     cx.run_until_parked();
 }
