@@ -1,0 +1,129 @@
+//! `server_prompt::screen_prompt_match` (`fix203` t5): what `Server::explain` says of a pane's screen, on the 44 real screens and on the rows of a shell.
+//! The last row of a real screen is the agent's own foot (Claude Code's `⏵⏵ auto mode on`, Codex's status row), so the prompt of an agent is the first
+//! row of its box, which the cards' frames find (`draft_frame::prompt_row`); the old reading of the last row stays for a shell and for the older looks.
+
+use super::prompt::{screen_prompt_match, AT_REST};
+use crate::vendors::draft_frame;
+use crate::vendors::real_screens_tests::{Screen, SCREENS};
+use std::time::Duration;
+
+/// A pane that has just printed: an agent at work redraws its spinner and its clock, so nothing is a prompt on the strength of its box.
+const BUSY: Duration = Duration::from_millis(200);
+
+/// The glyphs that a spinner of braille turns through, as the old reading of `explain` had them.
+const SPINNER: &str = "\u{280b}\u{2819}\u{2839}\u{2838}\u{283c}\u{2834}\u{2826}\u{2827}\u{2807}\u{280f}";
+
+fn said(text: &str, columns: usize, quiet: Duration) -> Option<String> {
+    screen_prompt_match(text, text, columns, quiet)
+}
+
+fn said_of(screen: &Screen, quiet: Duration) -> Option<String> {
+    said(screen.text, screen.columns, quiet)
+}
+
+#[test]
+fn the_box_of_claude_code_codex_and_omp_is_a_prompt_in_every_state_but_work() {
+    let mut seen = 0;
+    for screen in SCREENS.iter().filter(|screen| matches!(screen.key, "claude" | "codex" | "omp") && screen.state != "working") {
+        let says = said_of(screen, AT_REST).unwrap_or_default();
+        let row = says.strip_prefix("prompt: ").unwrap_or_else(|| panic!("{}: {says:?}", screen.label()));
+        // The row of the mark, never one of the agent's own rows under the box, and the no-break space of Claude Code is a space.
+        assert!(draft_frame::marks().iter().any(|mark| row.starts_with(mark)), "{}: {row:?}", screen.label());
+        assert!(!row.contains('\u{a0}'), "{}: {row:?}", screen.label());
+        if let Some(first) = screen.typed.and_then(|typed| typed.split_whitespace().next()) {
+            assert!(row.contains(first), "{}: {row:?}", screen.label());
+        }
+        seen += 1;
+    }
+    // Claude Code and Codex: six looks at each of two sizes. omp: five (its `working` file is its answered screen, and goes with the others of that name).
+    assert_eq!(seen, 12 + 12 + 5);
+}
+
+#[test]
+fn a_screen_that_still_changes_is_not_at_its_prompt() {
+    for screen in SCREENS {
+        assert_eq!(said_of(screen, BUSY), None, "{}", screen.label());
+    }
+}
+
+#[test]
+fn codex_at_work_is_not_a_prompt_whatever_the_quiet() {
+    let mut seen = 0;
+    for screen in SCREENS.iter().filter(|screen| screen.key == "codex" && screen.state == "working") {
+        assert_eq!(said_of(screen, AT_REST), None, "{}", screen.label());
+        seen += 1;
+    }
+    assert_eq!(seen, 2);
+}
+
+#[test]
+fn claude_code_at_work_is_held_back_by_the_quiet_only() {
+    // Its screen at work says nothing of how to stop it (`vendors::readers_tests`, `KNOWN_GAPS`), so what keeps it from being a prompt is that it still
+    // prints. A capture of it with the line that stops it makes `seen` say Working, and this test then wants the first of the two lines to hold at rest too.
+    let mut seen = 0;
+    for screen in SCREENS.iter().filter(|screen| screen.key == "claude" && screen.state == "working") {
+        assert_eq!(said_of(screen, BUSY), None, "{}", screen.label());
+        assert!(said_of(screen, AT_REST).is_some_and(|says| says.starts_with("prompt: ")), "{}", screen.label());
+        seen += 1;
+    }
+    assert_eq!(seen, 2);
+}
+
+#[test]
+fn the_start_screen_of_codex_is_a_prompt_and_its_logo_of_braille_is_no_spinner() {
+    let mut logos = 0;
+    for screen in SCREENS.iter().filter(|screen| screen.key == "codex" && screen.state == "empty") {
+        // The logo of the 110 column screen is drawn with the glyphs that a spinner turns through: the old reading said `spinner` for it.
+        if screen.text.chars().any(|ch| SPINNER.contains(ch)) {
+            logos += 1;
+        }
+        let says = said_of(screen, AT_REST).unwrap_or_default();
+        assert!(says.starts_with("prompt: ") && says.ends_with("Ask Codex to do anything"), "{}: {says:?}", screen.label());
+        assert_eq!(said_of(screen, BUSY), None, "{}", screen.label());
+    }
+    assert_eq!(logos, 1);
+    // A spinner that turns is a glyph of its own in a row: the first, after a word, or after spaces. A glyph with a braille glyph beside it is a picture.
+    assert_eq!(said("\u{280b} Thinking\n", 80, BUSY).as_deref(), Some("spinner"));
+    assert_eq!(said("done\n  \u{2819} Working\n", 80, BUSY).as_deref(), Some("spinner"));
+    assert_eq!(said("Thinking \u{283c}\n", 80, BUSY).as_deref(), Some("spinner"));
+    assert_eq!(said("\u{28ff}\u{280b}\u{28ff}\n", 80, BUSY), None);
+    assert_eq!(said("\u{280b}\u{2819}\n", 80, BUSY), None);
+}
+
+#[test]
+fn agents_that_have_no_frame_are_not_read_as_a_prompt_by_their_box() {
+    // OpenCode's and Cursor Agent's boxes are not read (`real_screens_tests::OPENCODE_WHY`, `CURSOR_WHY`), so nothing of theirs says `prompt`.
+    let mut seen = 0;
+    for screen in SCREENS.iter().filter(|screen| matches!(screen.key, "opencode" | "cursor")) {
+        assert_eq!(said_of(screen, AT_REST), None, "{}", screen.label());
+        seen += 1;
+    }
+    assert_eq!(seen, 10);
+}
+
+#[test]
+fn every_mark_of_every_card_is_a_prompt_as_the_last_row_and_a_shell_keeps_its_own_signs() {
+    for mark in draft_frame::marks() {
+        let row = format!("{mark} fix the parser");
+        assert_eq!(said(&format!("a reply\n\n{row}\n"), 80, BUSY), Some(format!("prompt: {row}")), "{mark}");
+    }
+    // The marks of Codex's live box, of its sent messages and of its older look are among them, and Claude Code's plain `>` of its older look is not.
+    for mark in ["\u{bb}", "\u{203a}", "\u{258c}", "\u{276f}"] {
+        assert!(draft_frame::marks().contains(&mark), "{mark}");
+    }
+    assert!(!draft_frame::marks().contains(&">"));
+    assert_eq!(said("out\nuser@host:~/app$\n", 80, BUSY).as_deref(), Some("prompt: user@host:~/app$"));
+    assert_eq!(said("out\nhost %\n", 80, BUSY).as_deref(), Some("prompt: host %"));
+    assert_eq!(said("out\nirb>\n", 80, BUSY).as_deref(), Some("prompt: irb>"));
+    assert_eq!(said("out\nsome words\n", 80, BUSY), None);
+    assert_eq!(said("out\n> a quoted line\n", 80, BUSY), None);
+}
+
+#[test]
+fn a_choice_comes_before_the_rest_and_a_stop_comes_last() {
+    let menu = "Overwrite the file (yes/no)?\n";
+    assert_eq!(said(menu, 80, AT_REST).as_deref(), Some("menu: Overwrite the file (yes/no)?"));
+    assert_eq!(said("\u{23bf}  Interrupted by user\n\nsome words\n", 80, AT_REST).as_deref(), Some("interrupted prompt"));
+    // A screen with a spinner and a prompt row is at the spinner.
+    assert_eq!(said("\u{280b} Working\nuser@host:~$\n", 80, AT_REST).as_deref(), Some("spinner"));
+}

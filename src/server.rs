@@ -3959,31 +3959,8 @@ impl Server {
             let last_hook_age_secs = inner.last_status_at.map(|at| at.elapsed().as_secs_f64());
             let marked = snapshot::text_marked(&inner.term, 0);
             let screen = snapshot::text(&inner.term, 0);
-            let screen_prompt_match = if let Some(found) = menu::find(&marked) {
-                let q = found.question.unwrap_or_else(|| "choice".into());
-                Some(format!("menu: {q}"))
-            } else if screen.chars().any(|ch| "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏".contains(ch)) {
-                Some("spinner".to_string())
-            } else if let Some(prompt) = screen
-                .lines()
-                .rev()
-                .map(str::trim)
-                .find(|line| !line.is_empty())
-                .and_then(|last| {
-                    (last.starts_with('›')
-                        || last.starts_with('❯')
-                        || last.ends_with('$')
-                        || last.ends_with('%')
-                        || last.ends_with('>'))
-                    .then(|| format!("prompt: {last}"))
-                })
-            {
-                Some(prompt)
-            } else if stops_on(&screen) > 0 {
-                Some("interrupted prompt".to_string())
-            } else {
-                None
-            };
+            let silence = inner.silence();
+            let screen_prompt_match = prompt::screen_prompt_match(&marked, &screen, usize::from(inner.size.cols), silence);
             let active_turn = inner
                 .status
                 .as_ref()
@@ -4010,7 +3987,7 @@ impl Server {
                         None
                     }
                 });
-            let silence_secs = inner.silence().as_secs_f64();
+            let silence_secs = silence.as_secs_f64();
             drop(inner);
             let child_pids = if pane.pid != 0 {
                 procinfo::child_tree(pane.pid as i32)
@@ -6239,6 +6216,15 @@ mod idle_tests;
 /// A pane that nobody has looked at for a while lets its old history go, and has it back before anyone looks again.
 #[path = "server_light.rs"]
 mod light;
+
+/// What `explain` says of a pane's screen: a choice, a spinner, the prompt of a shell or of an agent's box, a turn that was stopped (`fix203` t5).
+#[path = "server_prompt.rs"]
+mod prompt;
+
+/// That reading on the screens that the agents really draw, and on the rows of a shell.
+#[cfg(test)]
+#[path = "server_prompt_tests.rs"]
+mod prompt_tests;
 
 /// A helper that has shown nothing for 15 minutes: its parent is told once for the quiet spell, and the windows say how long on its card.
 #[path = "server_quiet.rs"]
