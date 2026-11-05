@@ -12,12 +12,16 @@
 //! change how text reads are taken out, a text that is longer than a person writes is refused, and a box that lies in the middle of the screen,
 //! that has other widths above and below, or whose first row is a numbered choice is not the box.
 //!
+//! The text of a screen cannot say which of the words were typed when the agent adds words of its own after them in a dim colour (omp completes
+//! what is typed, and Claude Code may show the next message it expects in an empty box). The cursor can: it stands where the person's words end,
+//! and `read_at` cuts the box there (`at_cursor` says when that is done and when the cursor is not believed).
+//!
 //! What the agents really draw was looked at on 2026-11-05 (checks C103 and C104, `real_screens_tests`): Claude Code 2.1.295 puts a NO-BREAK space
 //! (U+00A0) after its `❯`, and Codex 0.166.0 begins its live box with `»` (a message that was already sent, higher up, still begins with `›`) and
 //! has a status row under it that none of the old foot words is in. The older looks (Codex's `›` box with `100% context left` under it, Claude Code's
 //! bars) are read as well: they are what a Computer over ssh may still run.
 
-use unicode_width::UnicodeWidthStr;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// How an agent shuts the box that holds the words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +62,10 @@ pub struct DraftFrame {
     pub status_row: bool,
     /// The most rows that stand under the box.
     pub foot_rows: usize,
+    /// Whether the agent draws words of its own after the person's, in a dim colour that the text of the screen does not keep (omp: the rest of a
+    /// word it completes, `half typed against` for `half typed again`). The words are then only the ones left of the cursor, so a box is read only
+    /// when the cursor is given and stands in the box where `at_cursor` believes it (`read_at`), and a reading without that gives nothing.
+    pub ghost: bool,
     /// What the empty box shows in place of words.
     pub placeholders: &'static [Placeholder],
     /// What stands in the box for words that the screen does not show (a long text that was pasted, a picture): where one is there the words
@@ -66,6 +74,15 @@ pub struct DraftFrame {
     /// Words (in lower case) that the foot of the screen has when it is at something else: a menu, a permission card, a turn that runs. They add to
     /// what `agent_sense::seen` reads, which is looked at first.
     pub elsewhere: &'static [&'static str],
+}
+
+/// Where the cursor of the agent's own screen stood when the screen was read, in cells counted from 0 at the top left of the screen (the screen
+/// that the text is of: a row is a line of the text). Whether the agent hides it does not matter: Claude Code hides its cursor and still puts it
+/// where the typing is, and Cursor Agent hides it and parks it at the left of a row under the box, which `at_cursor` does not believe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cursor {
+    pub column: usize,
+    pub row: usize,
 }
 
 /// How many rows at the foot of the screen are looked at for the words of `DraftFrame::elsewhere`.
@@ -87,6 +104,10 @@ const WRAP_SLACK: usize = 3;
 /// The box that was found: its rows as the screen has them (the bars at the sides taken off) and how wide the agent wraps its words.
 struct Found<'a> {
     rows: Vec<&'a str>,
+    /// The row of the screen that `rows[0]` is, counted from 0 at the top.
+    first_row: usize,
+    /// Whether the rows had a bar at each side that was taken off, which moves the columns of the screen from the columns of the rows.
+    barred: bool,
     /// The columns that a row may take, the mark counted; 0 where it is not known, and no row is then taken for the end of a wrapped line.
     width: usize,
 }
@@ -94,6 +115,12 @@ struct Found<'a> {
 /// The words in the box of the agent's own screen `screen` (what `Terminal::screen_text` gives, `columns` wide), when `frame` is there whole.
 /// Rows that the agent wrapped at the width of the box are one line again; rows that a person began with Return stay rows.
 pub fn read(frame: &DraftFrame, screen: &str, columns: usize) -> Option<String> {
+    read_at(frame, screen, columns, None)
+}
+
+/// `read` with the place of the agent's cursor on that screen, when it is known: the words of the row that the cursor is on end at the cursor, and
+/// the rows of the box under that row are not words (`at_cursor`). An agent whose card says `ghost` is read only when the cursor is believed.
+pub fn read_at(frame: &DraftFrame, screen: &str, columns: usize, cursor: Option<Cursor>) -> Option<String> {
     // A screen that is at work or at a question is not at its box: the reading that the rail goes by is the first word, the card's is the second.
     if crate::agent_sense::seen(screen).is_some() {
         return None;
@@ -105,10 +132,15 @@ pub fn read(frame: &DraftFrame, screen: &str, columns: usize) -> Option<String> 
     if frame.elsewhere.iter().any(|words| foot.contains(words)) {
         return None;
     }
-    let found = match frame.edge {
+    let mut found = match frame.edge {
         Edge::Rules => ruled(frame, rows)?,
         Edge::Plain => plain(frame, rows, columns)?,
     };
+    let believed = cursor.is_some_and(|cursor| at_cursor(frame, &mut found, cursor));
+    // An agent that adds words of its own is read only where its cursor says which words are the person's.
+    if frame.ghost && !believed {
+        return None;
+    }
     let words = words_of(frame, &found)?;
     let words: String = words.chars().filter(|&ch| keeps(ch)).collect();
     let words = words.trim();
@@ -156,7 +188,7 @@ fn ruled<'a>(frame: &DraftFrame, rows: &[&'a str]) -> Option<Found<'a>> {
     // corners and a space is kept on each side of the words.
     let barred = inside.iter().filter(|row| row.starts_with(BARS)).count();
     if barred == 0 {
-        return Some(Found { rows: inside.to_vec(), width });
+        return Some(Found { rows: inside.to_vec(), first_row: top + 1, barred: false, width });
     }
     if barred != inside.len() {
         return None;
@@ -167,7 +199,7 @@ fn ruled<'a>(frame: &DraftFrame, rows: &[&'a str]) -> Option<Found<'a>> {
         let after = after.strip_prefix(' ').unwrap_or(after);
         kept.push(after.trim_end().strip_suffix(BARS)?.trim_end());
     }
-    Some(Found { rows: kept, width: width.saturating_sub(4) })
+    Some(Found { rows: kept, first_row: top + 1, barred: true, width: width.saturating_sub(4) })
 }
 
 /// A box that no rule shuts: the agent's own rows under it (its status row and its hint line), ONE blank row, and above that the row with the mark and
@@ -210,7 +242,7 @@ fn plain<'a>(frame: &DraftFrame, rows: &[&'a str], columns: usize) -> Option<Fou
             return None;
         }
     }
-    Some(Found { rows: rows[at..gap].to_vec(), width: columns })
+    Some(Found { rows: rows[at..gap].to_vec(), first_row: at, barred: false, width: columns })
 }
 
 /// Whether `row`, one of the last rows of the screen, is one of the agent's own under its box: one of its words (`DraftFrame::foot`, in any case) or
@@ -255,6 +287,40 @@ fn rule_width(row: &str) -> Option<usize> {
         width += 1;
     }
     (glyphs >= MIN_RULE).then_some(width)
+}
+
+/// Cuts the box where the agent's cursor stands, so that words the agent added after the person's (a dim completion, a suggestion of the next message)
+/// are not words. The cursor is believed only where it stands in a row of the box, at or to the right of where the words of the row begin (the
+/// columns of the mark and its space are `indent`): a cursor left of that, on another row of the screen (Cursor Agent parks its own at the left of
+/// the row under its box), outside the screen, or in a box that has bars (the columns of its rows are not the screen's) changes nothing, and the
+/// reading of the text stands. Where it is believed, the row it is on ends at its column (whole characters only, by the cells they take), and the
+/// rows of the box under it are dropped: a cursor at the very start of the words (an empty box that shows a suggestion) leaves no words, a cursor
+/// in the middle of a word leaves the part of the word before it, and a person who moved it up leaves the words above it, never more than the
+/// person typed. It says whether the cursor was believed: an agent that has `ghost` is read only when it was.
+fn at_cursor(frame: &DraftFrame, found: &mut Found, cursor: Cursor) -> bool {
+    let Some(at) = cursor.row.checked_sub(found.first_row).filter(|&at| at < found.rows.len()) else {
+        return false;
+    };
+    if found.barred || cursor.column < frame.indent {
+        return false;
+    }
+    found.rows.truncate(at + 1);
+    found.rows[at] = cut_at(found.rows[at], cursor.column);
+    true
+}
+
+/// The part of `row` that lies left of the cell `column`: whole characters only, counted by the cells each takes on the screen (a wide character
+/// that would cross the column is left out, a mark that goes with a letter stays with it).
+fn cut_at(row: &str, column: usize) -> &str {
+    let mut cells = 0;
+    for (at, ch) in row.char_indices() {
+        let width = ch.width().unwrap_or(0);
+        if cells + width > column {
+            return &row[..at];
+        }
+        cells += width;
+    }
+    row
 }
 
 /// The words of the box: the first row after its mark, the rows under it without their indent, and each row that was only the end of the one

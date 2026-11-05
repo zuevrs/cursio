@@ -8,7 +8,7 @@
 //! matter (alternate screen, mouse, bracketed paste, application keys).
 
 use alacritty_terminal::event::EventListener;
-use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::grid::{Dimensions, Grid};
 use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::term::cell::{Cell, Flags, Hyperlink};
 use alacritty_terminal::term::{Term, TermMode};
@@ -530,6 +530,43 @@ fn row_marked<T: EventListener>(term: &Term<T>, line: i32) -> String {
     }
     out.truncate(out.trim_end().len());
     out
+}
+
+/// One row of the grid as the pane shows it: a wide character once, a control character (the mark of a tab) as a blank, the marks that go with a
+/// letter after it, and no blanks at the end. `line` is a line of the grid (0 is the first row of the live screen).
+pub(crate) fn row_text_of(grid: &Grid<Cell>, line: i32) -> String {
+    let row = &grid[Line(line)];
+    let mut text = String::new();
+    for column in 0..grid.columns() {
+        let cell = &row[Column(column)];
+        if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
+            continue;
+        }
+        // The mark of a tab is a blank on the screen, as it is shown.
+        text.push(if cell.c.is_control() { ' ' } else { cell.c });
+        if let Some(extra) = cell.zerowidth() {
+            text.extend(extra.iter());
+        }
+    }
+    text.trim_end().to_string()
+}
+
+/// The live screen of `term` as `Terminal::screen_text` shows it when nothing is scrolled or folded, and where the cursor stands on it (the cell it
+/// is at: a program that has just filled a row has it one cell past the row's last, where `input_needs_wrap` says so). Read under one hold of the
+/// grid by whoever calls it. A test that replays what a program printed through a bare emulator reads the screen with this, as the window does.
+pub(crate) fn live_screen<T: EventListener>(term: &Term<T>) -> (String, crate::vendors::draft_frame::Cursor) {
+    let grid = term.grid();
+    let mut text = String::new();
+    for line in 0..grid.screen_lines() as i32 {
+        text.push_str(&row_text_of(grid, line));
+        text.push('\n');
+    }
+    let point = grid.cursor.point;
+    let cursor = crate::vendors::draft_frame::Cursor {
+        column: point.column.0 + usize::from(grid.cursor.input_needs_wrap),
+        row: usize::try_from(point.line.0).unwrap_or(0),
+    };
+    (text, cursor)
 }
 
 /// What a terminal shows, as plain text: the screen when `lines` is 0, else

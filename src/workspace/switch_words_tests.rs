@@ -234,9 +234,9 @@ fn a_pane_that_is_scrolled_back_is_not_read(cx: &mut TestAppContext) {
     draws(cx, handle, &workspace, 580, CLAUDE_WORDS);
     with(cx, handle, &workspace, |ws, _, cx| {
         let terminal = ws.panes[&580].terminal.read(cx);
-        assert_eq!(terminal.screen_at_rest().as_deref().map(|screen| screen.contains("tokenizer")), Some(true), "at rest the screen is read");
+        assert_eq!(terminal.screen_and_cursor_at_rest().map(|(screen, _)| screen.contains("tokenizer")), Some(true), "at rest the screen is read");
         terminal.term.lock().scroll_display(Scroll::Delta(5));
-        assert!(terminal.screen_at_rest().is_none(), "scrolled back the screen on the pane is not the program's");
+        assert!(terminal.screen_and_cursor_at_rest().is_none(), "scrolled back the screen on the pane is not the program's");
     });
     let thread = show_thread(cx, handle, &workspace, 580, product, &root, &session_of(product));
     cx.update(|cx| assert_eq!(field_of(&workspace, thread, cx), (String::new(), Vec::new()), "nothing is filled from a screen that was scrolled back"));

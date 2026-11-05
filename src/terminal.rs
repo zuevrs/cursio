@@ -2517,20 +2517,7 @@ impl Terminal {
                     continue;
                 }
             };
-            let row = &grid[Line(line)];
-            let mut text = String::new();
-            for column in 0..grid.columns() {
-                let cell = &row[Column(column)];
-                if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
-                    continue;
-                }
-                // The mark of a tab is a blank on the screen, as it is shown.
-                text.push(if cell.c.is_control() { ' ' } else { cell.c });
-                if let Some(extra) = cell.zerowidth() {
-                    text.extend(extra.iter());
-                }
-            }
-            out.push_str(text.trim_end());
+            out.push_str(&crate::snapshot::row_text_of(grid, line));
             out.push('\n');
         }
         out
@@ -2538,10 +2525,12 @@ impl Terminal {
 
     /// The visible screen as plain text when the pane shows the live end of the program: nothing scrolled back and no block folded away. What
     /// the person sees then is what the program drew, row for row, which a reader of an agent's box needs (`vendors::draft_frame`). None where
-    /// the person has scrolled back or folded a block: the rows on the pane are not the program's screen.
-    pub fn screen_at_rest(&self) -> Option<String> {
-        let scrolled = self.term.lock().grid().display_offset() != 0;
-        (!scrolled && self.folds.is_empty()).then(|| self.screen_text())
+    /// the person has scrolled back or folded a block: the rows on the pane are not the program's screen. With it comes where the cursor of the
+    /// program stands on that screen, from ONE look at the grid (a repaint cannot come between the two), which ends the words of a box where the
+    /// person's end (`vendors::draft_frame::read_at`). Since fix203 (t8) this is the one way in: the screen alone was `screen_at_rest`.
+    pub fn screen_and_cursor_at_rest(&self) -> Option<(String, crate::vendors::draft_frame::Cursor)> {
+        let term = self.term.lock();
+        (term.grid().display_offset() == 0 && self.folds.is_empty()).then(|| crate::snapshot::live_screen(&term))
     }
 
     /// The last `lines` lines of what the terminal showed, with what scrolled off above the screen: what `@terminal` in a chat beside

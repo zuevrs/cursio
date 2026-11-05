@@ -2,7 +2,7 @@
 //! `real_screens_tests`). The older tests (`draft_frame_tests`) read screens that were written by hand, and stay as they are: an older look of an agent
 //! is still read, and a new fact is a new test beside them.
 
-use super::draft_frame::read;
+use super::draft_frame::{Cursor, DraftFrame, read, read_at};
 use super::real_screens_tests::{SCREENS, Screen, screens_of};
 use super::{claude as claude_card, codex as codex_card};
 
@@ -237,4 +237,127 @@ fn a_line_that_claude_code_wrapped_is_one_line_again_at_both_widths_and_a_short_
     // Two rows, the first of them short: a person pressed Return, and the rows stay two lines.
     let screen = claude_screen(70, "", &["\u{276f}\u{a0}one two", "  three four"]);
     assert_eq!(claude(&screen, 70).as_deref(), Some("one two\nthree four"));
+}
+
+// ---- the cursor: where it ends the words, and where it is not believed ---------------------------------------------------------------------
+
+/// The row of the screen that the first row of the box is on in `claude_screen`: the line of the answer, a blank row, the hint row, the top rule.
+const BOX_TOP: usize = 4;
+
+fn at(column: usize, row: usize) -> Option<Cursor> {
+    Some(Cursor { column, row })
+}
+
+/// Claude Code's card, a screen 110 wide with `box_rows` in the box, and the cursor where `cursor` says.
+fn claude_cursor(box_rows: &[&str], cursor: Option<Cursor>) -> Option<String> {
+    read_at(&claude_card::DRAFT_FRAME, &claude_screen(110, "", box_rows), 110, cursor)
+}
+
+#[test]
+fn a_cursor_at_the_end_of_the_words_leaves_them_whole() {
+    assert_eq!(claude_cursor(&["\u{276f} half typed words here"], at(23, BOX_TOP)).as_deref(), Some("half typed words here"));
+    let two = ["\u{276f} first line of two", "  second line of two"];
+    assert_eq!(claude_cursor(&two, at(20, BOX_TOP + 1)).as_deref(), Some("first line of two\nsecond line of two"));
+}
+
+#[test]
+fn a_cursor_in_the_middle_of_a_word_ends_the_words_there() {
+    // `\u{276f}` and a space, then `half ty` is nine cells: the part of the word before the cursor stays, and no more.
+    assert_eq!(claude_cursor(&["\u{276f} half typed words here"], at(9, BOX_TOP)).as_deref(), Some("half ty"));
+    assert_eq!(claude_cursor(&["\u{276f} half typed words here"], at(7, BOX_TOP)).as_deref(), Some("half"));
+}
+
+#[test]
+fn what_follows_the_cursor_is_a_suggestion_and_not_words() {
+    // The dim completion that omp draws (`half typed against` for `half typed again`), read here by Claude Code's card to show the rule alone.
+    assert_eq!(claude_cursor(&["\u{276f} half typed against"], at(18, BOX_TOP)).as_deref(), Some("half typed again"));
+    // The next message that an agent may show in an empty box: the cursor is at the first column of the words, so there are none.
+    assert_eq!(claude_cursor(&["\u{276f} run the tests again"], at(2, BOX_TOP)), None);
+    // A suggestion that the box wrapped onto a second row: the row under the cursor's is not words either.
+    assert_eq!(claude_cursor(&["\u{276f} run the tests and then fix what fails", "  in the parser"], at(2, BOX_TOP)), None);
+    // Without a cursor the text alone stands, which is what `read` always did.
+    assert_eq!(claude_cursor(&["\u{276f} half typed against"], None).as_deref(), Some("half typed against"));
+}
+
+#[test]
+fn a_cursor_left_of_the_words_changes_nothing() {
+    // On the mark, or on the space after it: the cursor does not stand where words stand, and the reading of the text stands.
+    for column in [0, 1] {
+        assert_eq!(claude_cursor(&["\u{276f} half typed words here"], at(column, BOX_TOP)).as_deref(), Some("half typed words here"), "{column}");
+    }
+}
+
+#[test]
+fn a_cursor_on_a_foot_row_changes_nothing() {
+    // The rows of `claude_screen`: the box is row 4, the lower rule row 5, a blank row 6, the foot row 7, and the hint row above the box is row 2.
+    for row in [2, 5, 6, 7] {
+        assert_eq!(claude_cursor(&["\u{276f} half typed words here"], at(10, row)).as_deref(), Some("half typed words here"), "row {row}");
+    }
+    // The same for Codex: the foot is the model row under the blank row.
+    let screen = codex_screen("", &["\u{bb} half typed words here"], &[MODEL_ROW]);
+    assert_eq!(read_at(&codex_card::DRAFT_FRAME, &screen, 110, at(10, 3)).as_deref(), Some("half typed words here"));
+    assert_eq!(read_at(&codex_card::DRAFT_FRAME, &screen, 110, at(10, 1)).as_deref(), Some("half typ"), "on the row of the box it is a cut");
+}
+
+#[test]
+fn a_cursor_on_a_blank_row_of_the_box_ends_the_words_above_it() {
+    let rows = ["\u{276f} one", "", "  two"];
+    assert_eq!(claude_cursor(&rows, at(2, BOX_TOP + 1)).as_deref(), Some("one"));
+    // On the row of the second paragraph the first is whole and the second is cut at the cursor.
+    assert_eq!(claude_cursor(&rows, at(4, BOX_TOP + 2)).as_deref(), Some("one\n\ntw"));
+    assert_eq!(claude_cursor(&rows, None).as_deref(), Some("one\n\ntwo"));
+}
+
+#[test]
+fn a_cursor_past_the_end_of_the_line_leaves_the_row_whole_and_drops_the_rows_under_it() {
+    let rows = ["\u{276f} first line", "  second line"];
+    assert_eq!(claude_cursor(&rows, at(60, BOX_TOP)).as_deref(), Some("first line"));
+    assert_eq!(claude_cursor(&rows, at(60, BOX_TOP + 1)).as_deref(), Some("first line\nsecond line"));
+    assert_eq!(claude_cursor(&["\u{276f} half typed words here"], at(109, BOX_TOP)).as_deref(), Some("half typed words here"));
+}
+
+#[test]
+fn a_cursor_outside_the_screen_changes_nothing() {
+    for cursor in [at(5, 500), at(5, 0), at(5, usize::MAX), at(usize::MAX, 500)] {
+        assert_eq!(claude_cursor(&["\u{276f} half typed words here"], cursor).as_deref(), Some("half typed words here"), "{cursor:?}");
+    }
+    // A column far to the right on the row of the box is past the end of the line, which is the case above and no cut.
+    assert_eq!(claude_cursor(&["\u{276f} half typed words here"], at(usize::MAX, BOX_TOP)).as_deref(), Some("half typed words here"));
+}
+
+#[test]
+fn a_cut_never_splits_a_wide_character_or_a_mark_that_goes_with_a_letter() {
+    // Cells: the mark 1, the space 1, then each of these characters 2. A cut at cell 5 would be in the middle of the second.
+    assert_eq!(claude_cursor(&["\u{276f} \u{65e5}\u{672c}\u{8a9e}"], at(5, BOX_TOP)).as_deref(), Some("\u{65e5}"));
+    assert_eq!(claude_cursor(&["\u{276f} \u{65e5}\u{672c}\u{8a9e}"], at(6, BOX_TOP)).as_deref(), Some("\u{65e5}\u{672c}"));
+    // A letter and the accent that goes with it are one: the accent has no cell of its own.
+    assert_eq!(claude_cursor(&["\u{276f} e\u{301}x"], at(3, BOX_TOP)).as_deref(), Some("e\u{301}"));
+}
+
+#[test]
+fn the_cursor_is_not_believed_in_a_box_drawn_with_bars_where_its_columns_are_not_the_screens() {
+    // The older look: a bar at each side and a space inside each. The row as the reader holds it has lost four cells at the left of the screen's.
+    let rule = |left: char, right: char| format!("{left}{}{right}", "\u{2500}".repeat(60));
+    let screen = format!("\u{23fa} done\n{}\n\u{2502} > half typed words here{}\u{2502}\n{}\n", rule('\u{256d}', '\u{256e}'), " ".repeat(38), rule('\u{2570}', '\u{256f}'));
+    let words = |cursor| read_at(&claude_card::DRAFT_FRAME, &screen, 62, cursor);
+    assert_eq!(words(None).as_deref(), Some("half typed words here"));
+    // A cursor at cell 6 would cut `> half typed...` after `> ha` if it were believed against the row that the bars were taken off.
+    assert_eq!(words(at(6, 2)).as_deref(), Some("half typed words here"));
+}
+
+#[test]
+fn a_card_that_says_ghost_is_read_only_where_the_cursor_is_believed() {
+    let ghost = DraftFrame { ghost: true, ..claude_card::DRAFT_FRAME };
+    let screen = claude_screen(110, "", &["\u{276f} half typed against"]);
+    let words = |cursor| read_at(&ghost, &screen, 110, cursor);
+    assert_eq!(words(at(18, BOX_TOP)).as_deref(), Some("half typed again"));
+    // No cursor, a cursor off the box, and a cursor left of the words: the text cannot say which words are the person's, so none are given.
+    assert_eq!(words(None), None);
+    assert_eq!(words(at(18, 7)), None);
+    assert_eq!(words(at(18, 500)), None);
+    assert_eq!(words(at(1, BOX_TOP)), None);
+    // At the first column of the words the box has no words of the person's.
+    assert_eq!(words(at(2, BOX_TOP)), None);
+    // The card of Claude Code itself is not `ghost`: its reading without a cursor is what it was.
+    assert!(!claude_card::DRAFT_FRAME.ghost && !codex_card::DRAFT_FRAME.ghost);
 }
