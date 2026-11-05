@@ -358,6 +358,7 @@ mod timeline;
 mod loadmeter;
 mod update_version;
 mod update_check;
+mod known_bad_file;
 #[cfg(feature = "gui")]
 mod acp_registry;
 mod lineage;

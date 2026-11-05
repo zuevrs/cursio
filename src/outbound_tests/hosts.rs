@@ -115,6 +115,9 @@ const HOSTS: &[(&str, &str)] = &[
         when a person says it), and words in a sentence or a catalogue entry that name a page a person may open"),
     ("registry.npmjs.org", "the newest version of an installed agent that is an npm package (`vendors/update_feed.rs`: Pi, Gemini CLI, OpenCode, omp; the same switch)"),
     ("downloads.claude.ai", "the newest version of Claude Code (`vendors/claude.rs`: a page whose body is the version; the same switch)"),
+    ("raw.githubusercontent.com", "the small file of agent versions that are known not to work (`known_bad_file.rs`: ONE file, `known_bad.json`, at the head of the repository that the \
+        check for the newest Cursio asks about; `curl` as that check does it, at most once an hour, in a release build only and where `check_updates` is not off; 64 KiB and 10 s at the \
+        most, https only; a list of words, nothing in it is run, installed or opened; a copy is kept in `known_bad.json` and a 404 lets it go)"),
     ("cdn.agentclientprotocol.com", "the list of agents of the official registry (`acp_registry.rs`: ONE request for `registry/v1/latest/registry.json`, made by `curl` only when a person \
         presses Open under `Find an agent` in Settings, Agents, never when the page opens; 1 MiB and 10 s at the most; a copy of a day is kept in `acp-registry.json` and read in its place; \
         nothing is downloaded, installed or run, and Add only fills a form; there is no setting, and deleting the copy forgets it)"),

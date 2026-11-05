@@ -1539,7 +1539,10 @@ mod versions;
 /// list of Agents does, so a person's window starts it at most once for each file). Only a card that has rows is asked about, so no other program is
 /// started for this; a program that says no version, or fails, is in no window.
 pub(crate) fn known_bad_with(spec: &crate::vendors::VendorSpec, dirs: &[PathBuf], within: Duration, kept: Option<&Path>) -> Option<&'static str> {
-    if spec.known_bad.is_empty() {
+    // The rows that the card has built in come first, and the file of known bad versions adds to them (`known_bad_file`): an agent that has neither is
+    // not asked for its version at all.
+    let more = crate::known_bad_file::rows_for(spec);
+    if spec.known_bad.is_empty() && more.is_empty() {
         return None;
     }
     let path = crate::agents::find(spec.tui_binary, dirs)?;
@@ -1553,7 +1556,13 @@ pub(crate) fn known_bad_with(spec: &crate::vendors::VendorSpec, dirs: &[PathBuf]
         versions.save();
     }
     let version = crate::update_check::agents::installed_in(&said?)?;
-    spec.known_bad.iter().find(|row| row.covers(&version)).map(|row| row.words)
+    spec.known_bad.iter().find(|row| row.covers(&version)).map(|row| row.words).or_else(|| crate::known_bad_file::words_in(&more, spec.id, &version))
+}
+
+/// Whether any version of the agent of `spec` is known not to work, in the rows of its card or in the file (`known_bad_file`): only an agent that has
+/// a row has its program asked for its version, for the Agents page and for the line of a silent start.
+pub(crate) fn has_known_bad(spec: &crate::vendors::VendorSpec) -> bool {
+    !spec.known_bad.is_empty() || !crate::known_bad_file::rows_for(spec).is_empty()
 }
 
 #[cfg(test)]
