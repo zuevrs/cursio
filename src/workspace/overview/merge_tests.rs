@@ -116,23 +116,57 @@ fn only_a_task_is_offered_merge_and_only_a_task_says_what_it_waits_for() {
     assert_eq!(buttons(&card(Some(&ready()), false)), ["Open"]);
     let pending = with_checks(&[("build", CheckState::Pending)]);
     assert_eq!(card(Some(&pending), false).told.as_deref(), Some("Fixed the parser, all tests pass."));
-    // A card that is not done is not a Merge card either: the words of the other columns are what they were.
-    let cached = Cached { counted: Some(Counted::default()), task: true, pr: Some(PrView::of(&pending)) };
+    // A card that is not in Done or in Review is not a Merge card either: the words of the other columns are what they were.
+    let in_column = |column: Column, pr: &Pr, files: usize| {
+        let cached = Cached { counted: Some(Counted { files, ..Counted::default() }), task: true, pr: Some(PrView::of(pr)) };
+        let input = Inputs {
+            repo: true,
+            branch: None,
+            cached: &cached,
+            asked: None,
+            doing: None,
+            last: Some("Fixed the parser, all tests pass."),
+            look: None,
+            note: None,
+            can_stop: false,
+            stop: None,
+        };
+        Glance::of(column, &input)
+    };
+    let working = in_column(Column::Working, &pending, 0);
+    assert_eq!(working.told.as_deref(), Some("Fixed the parser, all tests pass."));
+    assert!(!working.offer.acts().any(|act| act == Act::Merge));
+    // A task in Review. An open pull request puts a card there whether or not files are left (`placing.rs`), so the Review card is the one that
+    // a task with a pull request that waits or is ready has now (build144_board_follows_pr: this was the other half of this test, which said
+    // that a clean task in Review keeps its agent's words and has no Merge: that was true only because such a task lay in Done).
+    // Files left: they are committed first, so the card has its own words and Ship, and Merge only after them.
+    let left = in_column(Column::ReviewReady, &pending, 2);
+    assert_eq!(left.told.as_deref(), Some("Fixed the parser, all tests pass."));
+    assert_eq!(buttons(&left), ["Review", "Ship"]);
+    assert_eq!(buttons(&in_column(Column::ReviewReady, &ready(), 2)), ["Review", "Ship"], "files are committed before the merge");
+    // Nothing left: it says what its pull request waits for, as a task in Done does, and offers Merge once it is ready.
+    let waits = in_column(Column::ReviewReady, &pending, 0);
+    assert_eq!(waits.told.as_deref(), Some("Waiting for its check: it is still running"));
+    assert_eq!(buttons(&waits), ["Review", "Ship"]);
+    assert_eq!(buttons(&in_column(Column::ReviewReady, &ready(), 0)), ["Review", "Merge"]);
+    // A pull request that is red keeps the fix, which Merge never takes the place of.
+    let red = with_checks(&[("build", CheckState::Failed)]);
+    assert_eq!(buttons(&in_column(Column::ReviewReady, &red, 0)), ["Review", "Fix CI"]);
+    // A tab that is in no task has no Merge in Review either.
+    let cached = Cached { counted: Some(Counted::default()), task: false, pr: Some(PrView::of(&ready())) };
     let input = Inputs {
         repo: true,
         branch: None,
         cached: &cached,
         asked: None,
         doing: None,
-        last: Some("Fixed the parser, all tests pass."),
+        last: None,
         look: None,
         note: None,
         can_stop: false,
         stop: None,
     };
-    let review = Glance::of(Column::ReviewReady, &input);
-    assert_eq!(review.told.as_deref(), Some("Fixed the parser, all tests pass."));
-    assert!(!review.offer.acts().any(|act| act == Act::Merge));
+    assert_eq!(buttons(&Glance::of(Column::ReviewReady, &input)), ["Review", "Ship"]);
 }
 
 #[test]

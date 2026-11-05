@@ -5,8 +5,13 @@ use super::*;
 use crate::activity::Stand::{self, *};
 use Column::*;
 
+/// The tabs as the window places them: a tab that is only unread is in the first tray by its `column` and rests under Done by its
+/// `plain` (no window gives it the first tray's `plain`: a tab whose own state is that calls for the person by itself, build144).
 fn laid(tabs: &[(Column, Stand, Option<usize>)]) -> Laid {
-    let placed: Vec<Placed> = tabs.iter().map(|&(column, stand, head)| Placed { column, plain: column, stand, head, shell: false }).collect();
+    let placed: Vec<Placed> = tabs
+        .iter()
+        .map(|&(column, stand, head)| Placed { column, plain: if stand == Unread { IdleDone } else { column }, stand, head, shell: false })
+        .collect();
     lay_out(&placed)
 }
 

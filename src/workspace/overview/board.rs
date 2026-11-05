@@ -134,6 +134,9 @@ pub(super) struct Standing {
     /// How the pull request of the tab's task stands for a Merge (`merge.rs`): nothing is known of it, which is also what a tab with no
     /// pull request is, and is what `Default` is.
     pub(super) merge: merge::Merge,
+    /// Files in the folder differ from the last commit: what a card in Review has to commit before its pull request can be merged, so that
+    /// Ship comes before Merge (`placing.rs` puts a card with an open pull request in Review whether or not files are left).
+    pub(super) uncommitted: bool,
 }
 
 /// What a card that is pointed at offers: one quiet button and one that is the thing to do, and nothing else. Only the next step is
@@ -161,14 +164,20 @@ pub(super) fn offer(column: Column, standing: Standing) -> Offer {
     } else {
         None
     };
+    // Merge before Ship is for a task whose pull request is ready and whose folder has nothing left to commit: with files left, they go
+    // first. It is the button that a task in Done had while it waited to be merged (see the arm of `IdleDone` below), now that a card with
+    // an open pull request lies in Review (`placing.rs`).
+    let merge_ready = standing.task && !standing.uncommitted && standing.merge == merge::Merge::Ready;
     match column {
         Column::NeedsInput if standing.asking => Offer { quiet: Some(Act::Resume), main: Some(Act::Answer) },
-        Column::NeedsInput => Offer { quiet: Some(Act::Resume), main: None },
+        // A card that is here because its pull request fails or a review asks for changes (it asks nothing itself) has the fix that every
+        // other card of such a pull request has; one that failed or ended unseen has it too, for the pull request is as red under it.
+        Column::NeedsInput => Offer { quiet: Some(Act::Resume), main: fix },
         // Stop is the one thing to do for an agent at work, and the only one a card offers while it works.
         Column::Working => Offer { quiet: Some(Act::Resume), main: standing.can_stop.then_some(Act::Stop) },
         // Review opens the changes and Ship commits them: a folder with no repository has neither, and the buttons would lead nowhere.
         Column::ReviewReady if standing.no_repo => Offer { quiet: Some(Act::Resume), main: None },
-        Column::ReviewReady => Offer { quiet: Some(Act::Diff), main: fix.or(Some(Act::Ship)) },
+        Column::ReviewReady => Offer { quiet: Some(Act::Diff), main: fix.or(merge_ready.then_some(Act::Merge)).or(Some(Act::Ship)) },
         // Ship ends with the pull request. Once its checks have passed and it merges cleanly, the one thing to do for a task that is done is
         // Merge; before that the card has Open and its line says what is waited for; after the merge the card is Archive's again. A pull
         // request whose checks fail or whose review asks for changes keeps Fix CI and Fix review (`merge::merge_of` leaves those to them).
@@ -243,6 +252,8 @@ pub(super) struct PrView {
     pub(super) trouble: Option<String>,
     pub(super) url: String,
     pub(super) open: bool,
+    /// It is a draft: not yet for anyone to review, so it places its card nowhere (`placing.rs`).
+    pub(super) draft: bool,
     /// How it stands for a Merge, and what a task that is done says of it while it waits and once it is merged (`merge.rs`).
     pub(super) merge: merge::Merge,
     pub(super) merge_line: Option<String>,
@@ -267,6 +278,7 @@ impl PrView {
             trouble: trouble_of(pr),
             url: pr.url.clone(),
             open,
+            draft: pr.draft,
             merge: merge::merge_of(pr),
             merge_line: merge::line_of(pr),
         }
@@ -385,13 +397,13 @@ fn plain(text: Option<&str>) -> Option<String> {
 /// (`said_line`). What the rows of the List and the lanes of the Timeline say of a task is this, and never the filler, which would be
 /// the same on every one of them. A question comes first on a card that asks, and what failed comes first on a card of a run that
 /// failed in whichever tray it lies (it was seen, and a failure that was seen has not gone well); a pull request that is in trouble
-/// comes next on a card that is done, since that is what there is to do about it.
+/// comes next on a card that is done, since that is what there is to do about it, and on a card that is in the first tray for no other
+/// reason than that its pull request is (`placing.rs`): there is no question to put first on it.
 pub(super) fn told_line(column: Column, words: &Words) -> Option<String> {
     let (asked, doing, last, trouble) = (plain(words.asked), plain(words.doing), plain(words.last), plain(words.trouble));
     match column {
-        Column::NeedsInput => asked.or(last),
+        Column::NeedsInput | Column::ReviewReady | Column::IdleDone => asked.or(trouble).or(last),
         Column::Working => doing.or(last),
-        Column::ReviewReady | Column::IdleDone => asked.or(trouble).or(last),
     }
 }
 
@@ -460,6 +472,7 @@ impl Glance {
         let known = input.branch.filter(|_| repo).map(|branch| branch.dirty as usize);
         let counted = input.cached.counted.as_ref().filter(|_| repo);
         let pr = input.cached.pr.as_ref().filter(|_| repo);
+        let files = counted.map(|counted| counted.files).or(known).unwrap_or(0);
         let standing = Standing {
             ci_failed: pr.is_some_and(|pr| pr.ci_failed),
             sent_back: pr.is_some_and(|pr| pr.sent_back),
@@ -468,6 +481,7 @@ impl Glance {
             asking: input.look == Some(rail::Look::Waiting),
             can_stop: input.can_stop,
             merge: pr.map_or(merge::Merge::Unknown, |pr| pr.merge),
+            uncommitted: files > 0,
         };
         let words = Words {
             note: input.note,
@@ -475,9 +489,9 @@ impl Glance {
             doing: input.doing,
             last: input.last,
             look: input.look,
-            files: counted.map(|counted| counted.files).or(known).unwrap_or(0),
+            files,
             files_cut: counted.is_some_and(Counted::cut),
-            trouble: merge::trouble_of(column, standing.task, pr),
+            trouble: merge::trouble_of(column, standing.task, !standing.uncommitted, pr),
         };
         Glance {
             branch: input.branch.map(|branch| facts::cut_middle(&branch.name, BRANCH_CHARS)),
@@ -644,6 +658,14 @@ pub(super) fn ask_again(cache: &mut HashMap<PathBuf, Reading>, root: &Path) {
 /// The number of the pull request that was read for `branch` of the folder at `root` when it is merged.
 pub(super) fn merged_in(cache: &HashMap<PathBuf, Reading>, root: &Path, branch: Option<&str>) -> Option<u64> {
     cached(cache, root, branch).pr.filter(|pr| pr.merge == merge::Merge::Merged).map(|pr| pr.pill.number)
+}
+
+/// Whether the window can be seen is told to the watcher of every folder: none asks GitHub while it cannot (`Watcher::set_visible`), and the
+/// ask that waited is due again when it can. Told before each plan, so that it is a fact of the moment and not of the last time a frame ran.
+pub(super) fn show_to(cache: &mut HashMap<PathBuf, Reading>, visible: bool) {
+    for reading in cache.values_mut() {
+        reading.watcher.set_visible(visible);
+    }
 }
 
 /// The jobs that were out are gone (the Board was put away before they came back): the folders they were reading are due again.
@@ -853,6 +875,26 @@ impl Workspace {
         )
     }
 
+    /// Whether the Board's reading is in use: it is open in one of its forms, which is when `board_keep` reads and the facts it keeps are kept
+    /// up by the pace of `gitops::watcher`. Closed, nothing reads for it, and what it kept is a thing of the past that nothing refreshes.
+    pub(super) fn board_reads(&self) -> bool {
+        self.overview.as_ref().is_some_and(|overview| overview.mode.inbox())
+    }
+
+    /// The pull request that the Board has read for the tab at `ix`, whose facts are `found`, for where its card lies (`placing::place`): the one
+    /// that its card's pill is made of, and none for a folder with no git repository (`board_glance` leaves it out of the card as well).
+    /// None too whatever was read while the Board is not open (`board_reads`): the bar counts by what the agents do alone then, and no
+    /// timer is set to read a pull request for a number.
+    pub(super) fn board_pr_of(&self, ix: usize, found: &facts::Facts) -> Option<PrView> {
+        if !self.board_reads() {
+            return None;
+        }
+        let repo = found.branch.is_some() || self.card_in_repository(ix);
+        let root = self.card_root(ix).filter(|_| repo)?;
+        let branch = found.branch.as_ref().map(|branch| branch.name.as_str());
+        reads(self.machine.as_deref(), |cache| cached(cache, root, branch)).pr
+    }
+
     /// Whether the folder of the card of the tab at `ix` is in a git repository. A folder that was opened and has no git, and a tab that
     /// is in no project, have no changes to look over, nothing to ship and no pull request: their card says none of those and has
     /// none of those buttons (Open, Answer and Archive Task are about the tab, and stay).
@@ -863,7 +905,11 @@ impl Workspace {
     /// Starts the reading that the Board is due for, away from the window: the changes of each tab's folder and, for a branch that
     /// can have one, its pull request. Looked at before each frame while the Board is open, and starts nothing most times. A window
     /// that is of another computer has no folder here to count, so it asks only for the pull requests, of the Cursio there.
-    pub(super) fn board_keep(&mut self, cx: &mut Context<Self>) {
+    ///
+    /// `visible` is whether the window can be seen (`branch::seen`): the pull requests are asked of GitHub by the pace of `gitops::watcher`:
+    /// none while the window is hidden, at least 15 seconds apart while checks run, two minutes apart otherwise, and longer after a failure.
+    /// The one ask that is not held to it is the look that follows a merge a person made here (`merge.rs`), which goes at once.
+    pub(super) fn board_keep(&mut self, visible: bool, cx: &mut Context<Self>) {
         let Some(overview) = self.overview.as_ref().filter(|overview| overview.mode.inbox() && overview.closing.is_none()) else {
             return;
         };
@@ -887,7 +933,10 @@ impl Workspace {
             want.push((root.to_path_buf(), branch));
         }
         let now = Instant::now();
-        let due = reads(machine.as_deref(), |cache| plan(cache, &want, now, free));
+        let due = reads(machine.as_deref(), |cache| {
+            show_to(cache, visible);
+            plan(cache, &want, now, free)
+        });
         if !due.count.is_empty() {
             let roots = due.count;
             let work = cx.spawn(async move |this, cx| {
@@ -1244,15 +1293,26 @@ mod tests {
         assert_eq!(offered(Column::ReviewReady, failing), (Some(Act::Diff), Some(Act::FixCi)));
         assert_eq!(offered(Column::IdleDone, Standing { task: true, ..failing }), (Some(Act::Resume), Some(Act::FixCi)));
         assert_eq!(offered(Column::NeedsInput, Standing { asking: true, ..failing }), (Some(Act::Resume), Some(Act::Answer)), "what asks is answered first");
-        assert_eq!(offered(Column::NeedsInput, failing), (Some(Act::Resume), None));
+        // build144_board_follows_pr: a card that is in Needs you for its pull request (it asks nothing itself), or that failed or ended unseen under a
+        // red one, has the fix that the same pull request has in every other tray. It had only Open before, with a red pill over it.
+        assert_eq!(offered(Column::NeedsInput, failing), (Some(Act::Resume), Some(Act::FixCi)));
+        assert_eq!(offered(Column::NeedsInput, Standing { sent_back: true, ..plain }), (Some(Act::Resume), Some(Act::FixReview)));
         assert_eq!(offered(Column::Working, failing), (Some(Act::Resume), None));
         // A review that asks for changes has its own button, and a failed check comes before it.
         let sent_back = Standing { sent_back: true, ..plain };
         assert_eq!(offered(Column::ReviewReady, sent_back), (Some(Act::Diff), Some(Act::FixReview)));
         assert_eq!(offered(Column::ReviewReady, Standing { ci_failed: true, sent_back: true, ..plain }), (Some(Act::Diff), Some(Act::FixCi)));
+        // A task in Review, where an open pull request puts a card (`placing.rs`): Merge when it is ready and nothing is left to commit, and the
+        // fix and then the files before it. Ship is the one thing to do for every other card there.
+        let ready = Standing { task: true, merge: merge::Merge::Ready, ..plain };
+        assert_eq!(offered(Column::ReviewReady, ready), (Some(Act::Diff), Some(Act::Merge)));
+        assert_eq!(offered(Column::ReviewReady, Standing { uncommitted: true, ..ready }), (Some(Act::Diff), Some(Act::Ship)), "files are committed first");
+        assert_eq!(offered(Column::ReviewReady, Standing { ci_failed: true, ..ready }), (Some(Act::Diff), Some(Act::FixCi)));
+        assert_eq!(offered(Column::ReviewReady, Standing { task: false, ..ready }), (Some(Act::Diff), Some(Act::Ship)), "a tab in no task has no Merge");
+        assert_eq!(offered(Column::ReviewReady, Standing { merge: merge::Merge::Waiting, ..ready }), (Some(Act::Diff), Some(Act::Ship)));
         // Never more than two, and a card that is not at work always has its tab one click away.
         for column in Column::ALL {
-            for bits in 0..64u8 {
+            for bits in 0..128u8 {
                 for merge in [merge::Merge::Unknown, merge::Merge::Ready, merge::Merge::Waiting, merge::Merge::Blocked, merge::Merge::Merged] {
                     let standing = Standing {
                         ci_failed: bits & 1 != 0,
@@ -1262,15 +1322,24 @@ mod tests {
                         asking: bits & 16 != 0,
                         can_stop: bits & 32 != 0,
                         merge,
+                        uncommitted: bits & 64 != 0,
                     };
                     let given = offer(column, standing);
                     assert!(given.acts().count() <= 2, "{column:?} {standing:?}");
                     assert!(given.quiet.is_some(), "{column:?} {standing:?}");
                     assert!(given.main != Some(Act::Resume), "the quiet one is never offered twice: {column:?} {standing:?}");
                     assert_eq!(given.acts().any(|act| act == Act::Stop), column == Column::Working && standing.can_stop, "{column:?} {standing:?}");
-                    // Merge is for a task that is done, whose pull request is ready, and for nothing else.
-                    let wanted = column == Column::IdleDone && standing.task && merge == merge::Merge::Ready;
-                    assert_eq!(given.acts().any(|act| act == Act::Merge), wanted, "{column:?} {standing:?}");
+                    // Merge is for a task that is done, whose pull request is ready, and for a task in Review whose pull request is ready and whose
+                    // folder has nothing left to commit, with no fix to make and a repository to ship from; and for nothing else.
+                    let in_done = column == Column::IdleDone && standing.task && merge == merge::Merge::Ready;
+                    let in_review = column == Column::ReviewReady
+                        && standing.task
+                        && merge == merge::Merge::Ready
+                        && !standing.uncommitted
+                        && !standing.no_repo
+                        && !standing.ci_failed
+                        && !standing.sent_back;
+                    assert_eq!(given.acts().any(|act| act == Act::Merge), in_done || in_review, "{column:?} {standing:?}");
                 }
             }
         }

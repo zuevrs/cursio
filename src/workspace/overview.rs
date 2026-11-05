@@ -55,6 +55,8 @@ mod hjkl_tests;
 /// The card of a tab whose programs all ended: its picture veiled, what became of it in words, a Restart button, and a close button that shows (`b506`).
 #[cfg(all(test, feature = "offscreen"))]
 mod ended_tests;
+/// Where a card lies once the pull request of its branch is one of the facts: the one function that says it (`classify_tab` is its first step).
+mod placing;
 
 /// How wide a card is let be: the grid has as many columns as fit at the least, and the cards fill the width up to the
 /// most.
@@ -436,10 +438,16 @@ pub(super) fn lay_out(tabs: &[Placed]) -> Laid {
     // What asks or failed calls for the person wherever it is. A card that only wants a look (it ended unseen) calls too, unless the family
     // it is of has a card that asks or failed: that one calls for the person, and the others travel with it.
     let speaks = |ix: usize| matches!(tabs[ix].stand, crate::activity::Stand::NeedsYou | crate::activity::Stand::Failed);
+    // A card whose own state puts it in the first tray (`plain`: not a ring, which is how a card only wants a look) calls for the person by
+    // itself: one that asks or failed, and one whose pull request fails or has a review that asks for changes (`placing.rs`), which asks
+    // nothing of its agent and is no less a call for being in a family where another card asks.
     let calls: Vec<bool> = (0..count)
         .map(|ix| {
             let top = under[ix].unwrap_or(ix);
-            shown(ix) && (speaks(ix) || (tabs[ix].column == Column::NeedsInput && !speaks(top) && !kids[top].iter().any(|&kid| speaks(kid))))
+            shown(ix)
+                && (speaks(ix)
+                    || tabs[ix].plain == Column::NeedsInput
+                    || (tabs[ix].column == Column::NeedsInput && !speaks(top) && !kids[top].iter().any(|&kid| speaks(kid))))
         })
         .collect();
     // A family stands in the tray, and in the place of the order, of the member that most wants a look.
@@ -1264,7 +1272,7 @@ impl Workspace {
             overview.reveal(self.tabs.len() + 1);
         }
         // The Board reads, away from the window, what its cards say of the tabs' folders.
-        self.board_keep(cx);
+        self.board_keep(ship::branch::seen(window.is_visible()), cx);
     }
 
     /// The pictures of the panes of `tab` in a miniature of `picture`: the panes as they are split, a hairline between them (a tab with a zoomed
@@ -1309,14 +1317,16 @@ impl Workspace {
         self.column_of(ix, &looks, attention, cx)
     }
 
-    /// Which Kanban column the tab at `ix` belongs to, from what its panes look like (`tab_looks`).
+    /// Which Kanban column the tab at `ix` belongs to, from what its panes look like (`tab_looks`), what its folder holds and where its
+    /// pull request stands (`placing::place`).
     fn column_of(&self, ix: usize, looks: &[rail::Look], attention: bool, cx: &gpui_kit::App) -> Column {
-        classify_tab(looks, attention, self.dirty_files_of(ix, cx))
+        let found = self.tab_facts(ix, cx);
+        placing::place(looks, attention, self.dirty_files_in(ix, &found), self.board_pr_of(ix, &found).as_ref())
     }
 
-    /// How many uncommitted files the folder of the tab at `ix` has, which is what makes an agent that finished one for review.
-    fn dirty_files_of(&self, ix: usize, cx: &gpui_kit::App) -> usize {
-        let found = self.tab_facts(ix, cx);
+    /// How many uncommitted files the folder of the tab at `ix` has, which is what makes an agent that finished one for review, given what
+    /// the tab's facts say of it (`found`).
+    fn dirty_files_in(&self, ix: usize, found: &crate::facts::Facts) -> usize {
         let mut dirty = found.branch.as_ref().map_or(0, |b| b.dirty as usize);
         if dirty == 0
             && let Some(worktree) = self.tabs.get(ix).and_then(|tab| self.tab_project(tab)).map(|found| found.worktree())
@@ -1348,10 +1358,11 @@ impl Workspace {
                     shell: true,
                 },
                 Some((looks, attention)) => {
-                    let dirty = self.dirty_files_of(ix, cx);
+                    let found = self.tab_facts(ix, cx);
+                    let (dirty, pr) = (self.dirty_files_in(ix, &found), self.board_pr_of(ix, &found));
                     Placed {
-                        column: classify_tab(&looks, attention, dirty),
-                        plain: classify_tab(&looks, false, dirty),
+                        column: placing::place(&looks, attention, dirty, pr.as_ref()),
+                        plain: placing::place(&looks, false, dirty, pr.as_ref()),
                         stand: stand_of(&looks, attention),
                         head: heads[ix],
                         shell: false,
@@ -2375,8 +2386,12 @@ mod tests {
         assert_eq!(step_board(&by_col, 6, Way::Down), 2);
     }
 
+    /// A tab as the window places it: `plain` is where it would lie with no ring, so a tab that is only unread (its agent ended while the
+    /// person was away) is in the first tray by `column` and rests under Done by `plain`, as no window gives it `plain` of the first tray
+    /// (a tab whose own state is that calls for the person by itself: `lay_out`'s `calls`, build144).
     fn placed(column: Column, stand: crate::activity::Stand, head: Option<usize>) -> Placed {
-        Placed { column, plain: column, stand, head, shell: false }
+        let plain = if stand == crate::activity::Stand::Unread { Column::IdleDone } else { column };
+        Placed { column, plain, stand, head, shell: false }
     }
 
     /// 0 works alone. 1 works and began 2 (works), 3 (asks) and 4 (done). 5 is done alone.

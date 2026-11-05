@@ -108,7 +108,7 @@ fn probe_of(said: Result<Value, gitops::Error>) -> Result<Probe, gitops::Error> 
 /// Whether the window counts as seen. A scripted run (`CURSIO_SCRIPT`) always does: the harness draws its window itself and the system says
 /// it is not shown (no screen to show it on), so without this the chip over the field could never be drawn by a script; the draft's focus
 /// takes a scripted window as active for the same reason.
-fn seen(shown: bool) -> bool {
+pub(in crate::workspace) fn seen(shown: bool) -> bool {
     shown || std::env::var_os("CURSIO_SCRIPT").is_some()
 }
 
