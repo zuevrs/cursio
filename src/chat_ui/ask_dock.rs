@@ -15,6 +15,7 @@
 
 use super::ask_card::{self, Act, Always, Draft, Foot, Look, On, Press, Reply, Spec};
 use super::*;
+use gpui_kit::component::input::{Input as MaskedLine, InputState};
 use gpui_kit::{KeyDownEvent, Keystroke};
 use std::rc::Rc;
 
@@ -103,13 +104,19 @@ pub(super) enum AskFieldEvent {
 /// list: a text area with no frame and no fill (the row has the tone), one line high until the words need more, and a few lines at the most.
 pub(super) struct AskField {
     input: Entity<TextareaState>,
-    /// Where the keyboard is when it is in the field.
+    /// The line that takes a secret (`build151` t2, b871): one line whose letters are drawn as dots, with no copy and no cut, and whose value the screen
+    /// reader is never told (`InputState::masked`). It is the field instead of `input` while the card asks for a secret (`set_secret`); what is written in
+    /// the one that is not the field is wiped, never carried over to the other.
+    line: Entity<InputState>,
+    secret: bool,
+    /// Where the keyboard is when it is in the field: the focus of whichever of the two is the field now.
     pub focus: FocusHandle,
     /// The words as the last change left them, so that they can be read as a slice and without a window.
     text: String,
     /// What the field says while it is empty (the text area does not give it back).
     placeholder: String,
     _listening: Subscription,
+    _listening_line: Subscription,
 }
 
 impl EventEmitter<AskFieldEvent> for AskField {}
@@ -118,17 +125,70 @@ impl AskField {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, ask_card::FIELD_LINES).submit_on_enter(true).placeholder("Type your answer\u{2026}"));
         let focus = gpui_kit::Focusable::focus_handle(&input, cx);
-        let listening = cx.subscribe_in(&input, window, |this, input, event: &InputEvent, _, cx| match event {
-            InputEvent::Change => {
-                this.read_words(input.read(cx).value().as_ref(), cx);
-                cx.notify();
+        let listening = cx.subscribe_in(&input, window, |this, input, event: &InputEvent, _, cx| {
+            // What the line that is not the field says is not heard.
+            if this.secret {
+                return;
             }
-            // Return sends; Shift and Return begin another line.
-            InputEvent::PressEnter { shift: false, .. } => cx.emit(AskFieldEvent::Entered),
-            InputEvent::Focus => cx.emit(AskFieldEvent::Focused),
-            _ => {}
+            match event {
+                InputEvent::Change => {
+                    this.read_words(input.read(cx).value().as_ref(), cx);
+                    cx.notify();
+                }
+                // Return sends; Shift and Return begin another line.
+                InputEvent::PressEnter { shift: false, .. } => cx.emit(AskFieldEvent::Entered),
+                InputEvent::Focus => cx.emit(AskFieldEvent::Focused),
+                _ => {}
+            }
         });
-        AskField { input, focus, text: String::new(), placeholder: "Type your answer\u{2026}".to_string(), _listening: listening }
+        let line = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Type your answer\u{2026}"));
+        let listening_line = cx.subscribe_in(&line, window, |this, line, event: &InputEvent, _, cx| {
+            if !this.secret {
+                return;
+            }
+            match event {
+                InputEvent::Change => {
+                    this.read_words(line.read(cx).value().as_ref(), cx);
+                    cx.notify();
+                }
+                // One line: Return sends.
+                InputEvent::PressEnter { .. } => cx.emit(AskFieldEvent::Entered),
+                InputEvent::Focus => cx.emit(AskFieldEvent::Focused),
+                _ => {}
+            }
+        });
+        AskField {
+            input,
+            line,
+            secret: false,
+            focus,
+            text: String::new(),
+            placeholder: "Type your answer\u{2026}".to_string(),
+            _listening: listening,
+            _listening_line: listening_line,
+        }
+    }
+
+    /// Makes the field the line that takes a secret, or the plain one again, as the card that asks needs. What was written in the one that goes is wiped and
+    /// is not carried over to the other, and the keyboard goes with the field if it was in it.
+    pub(super) fn set_secret(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.secret == on {
+            return;
+        }
+        let had_the_keyboard = self.focus.is_focused(window);
+        self.secret = on;
+        self.text.clear();
+        if on {
+            self.input.update(cx, |input, cx| input.set_value(String::new(), window, cx));
+            self.focus = gpui_kit::Focusable::focus_handle(&self.line, cx);
+        } else {
+            self.line.update(cx, |line, cx| line.set_value(String::new(), window, cx));
+            self.focus = gpui_kit::Focusable::focus_handle(&self.input, cx);
+        }
+        if had_the_keyboard {
+            window.focus(&self.focus, cx);
+        }
+        cx.notify();
     }
 
     /// The words that are written.
@@ -148,7 +208,12 @@ impl AskField {
     /// given, or none at all for a question that comes new.
     pub(super) fn fill(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.text != words {
-            self.input.update(cx, |input, cx| input.set_value(words.to_string(), window, cx));
+            let words_now = words.to_string();
+            if self.secret {
+                self.line.update(cx, |line, cx| line.set_value(words_now, window, cx));
+            } else {
+                self.input.update(cx, |input, cx| input.set_value(words_now, window, cx));
+            }
             self.read_words(words, cx);
         }
         cx.notify();
@@ -159,9 +224,16 @@ impl AskField {
         if text.is_empty() {
             return;
         }
-        let text = text.to_string();
-        self.input.update(cx, |input, cx| input.replace(text, window, cx));
-        let now = self.input.read(cx).value();
+        let now = if self.secret {
+            // A secret is one line: the break that a copy brings at its end is not part of it.
+            let text = text.trim_end_matches(['\n', '\r']).to_string();
+            self.line.update(cx, |line, cx| line.replace(text, window, cx));
+            self.line.read(cx).value()
+        } else {
+            let text = text.to_string();
+            self.input.update(cx, |input, cx| input.replace(text, window, cx));
+            self.input.read(cx).value()
+        };
         self.read_words(now.as_ref(), cx);
         cx.notify();
     }
@@ -173,6 +245,7 @@ impl AskField {
         }
         self.placeholder = words.to_string();
         let words = words.to_string();
+        self.line.update(cx, |line, cx| line.set_placeholder(words.clone(), window, cx));
         self.input.update(cx, |input, cx| input.set_placeholder(words, window, cx));
         cx.notify();
     }
@@ -180,13 +253,30 @@ impl AskField {
 
 impl Render for AskField {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        if self.secret {
+            // The line is as high as one line of the text area, so that the row is the height of any other row for words; it has no padding of its own, so
+            // its dots begin where a label begins.
+            return div()
+                .w_full()
+                .min_w_0()
+                .h(px(ask_card::LINE_HEIGHT))
+                .flex()
+                .items_center()
+                .overflow_hidden()
+                .child(MaskedLine::new(&self.line).id("chat-ask-secret").appearance(false).bordered(false).focus_bordered(false).px_0().py_0().text_size(px(THREAD_ROW)))
+                .into_any_element();
+        }
         // The text area keeps a padding of its own at the left and the right of its words (`Size::XSmall`: 4 points, and none above and below);
         // it is let out over the row's padding by as much, so that the words begin where a label begins.
-        div().w_full().min_w_0().child(
-            div().mx(px(-ask_card::FIELD_PAD)).child(
-                Textarea::new(&self.input).xsmall().appearance(false).bordered(false).text_size(px(THREAD_ROW)).line_height(px(ask_card::LINE_HEIGHT)),
-            ),
-        )
+        div()
+            .w_full()
+            .min_w_0()
+            .child(
+                div().mx(px(-ask_card::FIELD_PAD)).child(
+                    Textarea::new(&self.input).xsmall().appearance(false).bordered(false).text_size(px(THREAD_ROW)).line_height(px(ask_card::LINE_HEIGHT)),
+                ),
+            )
+            .into_any_element()
     }
 }
 
@@ -364,7 +454,12 @@ impl ChatView {
         // ... and with the files that went with it, which the program kept for that question (a new one has none).
         self.ask.files = asked.as_ref().map_or_else(super::ask_files::AskFiles::default, |spec| super::ask_files::AskFiles::seeded(&spec.files));
         let words = asked.as_ref().and_then(|spec| spec.typed.clone()).unwrap_or_default();
-        self.ask.field.update(cx, |field, cx| field.fill(&words, window, cx));
+        // A card that asks for a secret has the line that hides it, and a card that is gone, or another, has the plain one: what was typed in the line is wiped.
+        let secret = asked.as_ref().is_some_and(|spec| spec.secret);
+        self.ask.field.update(cx, |field, cx| {
+            field.set_secret(secret, window, cx);
+            field.fill(&words, window, cx);
+        });
         match asked {
             Some(spec) if had_the_keyboard || (self.empty && self.focus.is_focused(window)) => {
                 let focus = self.ask_keyboard_place(&spec, cx);
@@ -458,7 +553,11 @@ impl ChatView {
         // The row for words has its field in it from the start: the agent's own words for the row are what it says until something is written.
         if spec.other.is_some() {
             let words = ask_card::field_words(&spec);
-            self.ask.field.update(cx, |field, cx| field.set_placeholder(&words, window, cx));
+            let secret = spec.secret;
+            self.ask.field.update(cx, |field, cx| {
+                field.set_secret(secret, window, cx);
+                field.set_placeholder(&words, window, cx);
+            });
         }
         let field = spec.other.is_some().then(|| self.ask.field.clone().into_any_element());
         let height = f32::from(crate::scale::viewport(window).height);

@@ -43,6 +43,8 @@ pub(super) const ROW_HEIGHT: f32 = controls::ROW;
 /// One line of what a row says: the label of a choice, and a line of the words that are written in the last row. A row is this and the
 /// padding above and below it.
 pub(super) const LINE_HEIGHT: f32 = ROW_HEIGHT - 10.0;
+/// What a card that asks for a secret says under its question: where the value goes, and that it goes nowhere else.
+pub(crate) const SECRET_NOTE: &str = "What you type goes to the agent and is kept nowhere else.";
 /// How many lines the words of the last row grow to before they scroll in it.
 pub(super) const FIELD_LINES: usize = 5;
 /// What the text area keeps of its own at the left and the right of its words; the row lets it out by as much, so that the words begin where
@@ -163,6 +165,9 @@ pub(crate) struct Spec {
     /// The card is the agent's permission that could not be told as buttons: a list of its offers in the agent's own words. A press on a
     /// row of it only selects and `Continue` lets the call go (`answers_by_pick`).
     pub permission_list: bool,
+    /// The line to write takes a secret (`Shape::secret`, `build151` t2): the card hides what is typed (`AskField::set_secret`), says in a note that it goes to the agent
+    /// and is kept nowhere else, and takes no words that were kept before (`typed`): a secret is never drawn, seeded or paged.
+    pub secret: bool,
 }
 
 impl Spec {
@@ -742,6 +747,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
         behind: shape.behind,
         foot: Foot::Pick,
         permission_list: false,
+        secret: false,
     };
     let rows_of = |spec: &mut Spec, leave: Option<usize>| {
         spec.rows = ask
@@ -822,6 +828,13 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
             spec.notes = notes;
             spec.code = ask.details.clone();
             rows_of(&mut spec, None);
+            // Only a line to write can be a secret: the words of the note are the card's own, said once under the question.
+            if shape.secret && spec.other.is_some() {
+                spec.secret = true;
+                spec.typed = None;
+                spec.picked.clear();
+                spec.notes.push(SECRET_NOTE.to_string());
+            }
         }
     }
     plain_spec(&mut spec);
@@ -1689,6 +1702,7 @@ mod tests {
             behind: 0,
             foot: Foot::Pick,
             permission_list: false,
+            secret: false,
         }
     }
 
