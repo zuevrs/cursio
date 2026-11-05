@@ -659,13 +659,14 @@ impl Workspace {
     }
 
     /// What a person had half typed in the box of the agent's own screen in pane `id`, when the card of the agent knows that box
-    /// (`VendorSpec::draft_frame`: Claude Code and Codex) and the screen is at it whole (`vendors::draft_frame::read`). None for any other agent, a
-    /// screen that shows a menu, a card or a turn, a pane that is scrolled back, and a box with no words of the person's in it.
+    /// (`VendorSpec::draft_frame`) and the screen is at it whole (`vendors::draft_frame::read_at`, with the place of the agent's cursor, which ends
+    /// the words where the person's end). None for any other agent, a screen that shows a menu, a card or a turn, a pane that is scrolled back, and a
+    /// box with no words of the person's in it.
     fn words_in_agents_box(&self, id: PaneId, product: sessions::Product, cx: &gpui_kit::App) -> Option<String> {
         let frame = product.spec().draft_frame?;
         let terminal = self.panes.get(&id)?.terminal.read(cx);
-        let screen = terminal.screen_at_rest()?;
-        crate::vendors::draft_frame::read(frame, &screen, usize::from(terminal.dimensions().0))
+        let (screen, cursor) = terminal.screen_and_cursor_at_rest()?;
+        crate::vendors::draft_frame::read_at(frame, &screen, usize::from(terminal.dimensions().0), Some(cursor))
     }
 
     /// `replace_pane` for a pane that is switched to the other form of its agent (and back from it): what is in the field of its Thread goes on

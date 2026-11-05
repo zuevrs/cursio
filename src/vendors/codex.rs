@@ -163,6 +163,7 @@ pub const DRAFT_FRAME: DraftFrame = DraftFrame {
     foot: &["context left", "for shortcuts", "\u{23ce} send", "again to quit", "to edit previous"],
     status_row: true,
     foot_rows: 2,
+    ghost: false,
     placeholders: &[
         Placeholder::Line("Explain this codebase"),
         Placeholder::Line("Summarize recent commits"),
