@@ -140,7 +140,7 @@ fn a_report_that_comes_first_and_the_hook_that_says_more_a_moment_later_leave_th
     assert_eq!(source(&pane), Some("osc7501"));
     let first = serial(&pane).expect("the report's word");
     hook_asks(&server, &pane, start + Duration::from_millis(60), "Bash: git push");
-    assert!(serial(&pane) > Some(first), "the hook's word is the newest and is applied");
+    assert_eq!(serial(&pane), Some(first), "the same change told twice is one word: the hook's call goes on the rail and no second word is made");
     assert_eq!(source(&pane), Some("hook"));
     assert_eq!(rail(&pane).map(|(state, line, ..)| (state, line)), Some((AgentState::Waiting, "Needs approval: Bash: git push".into())));
     // The program says the same thing again a moment later: nothing is added to what the hook said.
