@@ -381,6 +381,17 @@ const KIT: &[(&str, &str)] = &[
     ("icons/undo-2.svg", UNDO),
 ];
 
+/// TEMPORARY (the census of build136): the kit's own pictures that a run asks for, one path a line, in the file that `CURSIO_KIT_TRACE` names.
+#[cfg(feature = "offscreen")]
+fn trace_kit(path: &str) {
+    if let Ok(file) = std::env::var("CURSIO_KIT_TRACE") {
+        use std::io::Write as _;
+        if let Ok(mut out) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
+            let _ = writeln!(out, "{path}");
+        }
+    }
+}
+
 /// Our icons first, the component library's defaults for anything else.
 pub struct Assets;
 
@@ -401,6 +412,8 @@ impl AssetSource for Assets {
         if let Some((_, ours)) = KIT.iter().find(|(kit, _)| *kit == path) {
             return self.load(ours);
         }
+        #[cfg(feature = "offscreen")]
+        trace_kit(path);
         gpui_kit::assets::Assets.load(path)
     }
 
