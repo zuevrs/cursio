@@ -113,7 +113,10 @@ struct Found<'a> {
 }
 
 /// The words in the box of the agent's own screen `screen` (what `Terminal::screen_text` gives, `columns` wide), when `frame` is there whole.
-/// Rows that the agent wrapped at the width of the box are one line again; rows that a person began with Return stay rows.
+/// Rows that the agent wrapped at the width of the box are one line again; rows that a person began with Return stay rows. Only the tests read a
+/// screen with no cursor now (the window always has the cursor, `read_at`), so this is not in the program: a function the program never calls is a
+/// fault of the lint, and the tests of the first reader keep the way they were written.
+#[cfg(test)]
 pub fn read(frame: &DraftFrame, screen: &str, columns: usize) -> Option<String> {
     read_at(frame, screen, columns, None)
 }
