@@ -3107,12 +3107,12 @@ impl Server {
             inner.trail.clear();
         }
         let prev_own_state = inner.own_state;
+        // The same end told twice is one end: a Done after a Done, an Error after an Error, and a Done after an Error (a milder word never covers a
+        // worse one). An Error after a Done is NOT: it is a failure that came late (a program says `done` and then reports what failed), a new fact
+        // that replaces the Done, whichever door it came by (b919, `server_late_error_tests`).
         let same_end = matches!(
             (prev_own_state, said.state),
-            (
-                Some(AgentState::Done | AgentState::Error),
-                Some(AgentState::Done | AgentState::Error)
-            )
+            (Some(AgentState::Done), Some(AgentState::Done)) | (Some(AgentState::Error), Some(AgentState::Done | AgentState::Error))
         );
         let upgraded_end = same_end
             && better_end_message(
@@ -3122,7 +3122,8 @@ impl Server {
         // A program at work says so after every step it takes; once is news,
         // and so is every step that is a new one. A second Done/Error without
         // a Working in between is the same end from a second reporter (e.g.
-        // OpenCode's plugin OSC 777 plus cursio acp's hook report).
+        // OpenCode's plugin OSC 777 plus cursio acp's hook report), except
+        // an Error after a Done (`same_end`).
         let repeat = match (&inner.status, &status) {
             (None, None) => true,
             (Some(_), Some(_)) if same_end && !upgraded_end => true,
@@ -6493,6 +6494,11 @@ mod program_voice_pace_tests;
 #[cfg(test)]
 #[path = "server_program_status_probe_tests.rs"]
 mod program_voice_probe_tests;
+
+/// A failure that a program reports after its done replaces the done on the rail: the one-end rule is for one end told twice (b919).
+#[cfg(test)]
+#[path = "server_late_error_tests.rs"]
+mod late_error_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]

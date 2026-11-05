@@ -99,9 +99,11 @@ fn a_stand_in_program_that_says_its_states_is_read_on_the_rail_step_by_step() {
     say(&server, &pane, start + s(21), &format!("state=done:msg={}", b64("Upgraded 12 packages")));
     let (state, line, _, more) = rail(&pane).expect("done");
     assert_eq!((state, line.as_str(), more.as_deref()), (AgentState::Done, "Done", Some("Upgraded 12 packages")));
-    // The rail's own rule for the hooks, kept: a second end with no Working between is the same end told again, and the first stands.
+    // An error one second after the done is held back by the gap of the notices (two seconds), so the done stands for now. Mended with b919: it used to be
+    // said that the rail's one-end rule kept the done, but that rule no longer covers an error after a done: an error that comes after the gap with no
+    // Working between replaces the done (`server_late_error_tests`). The Working below takes the held word's place, as before.
     say(&server, &pane, start + s(22), &format!("state=error:msg={}", b64("tests failed")));
-    assert_eq!(rail(&pane).map(|(state, line, ..)| (state, line)), Some((AgentState::Done, "Done".into())), "an error that follows a done in one turn is the same end");
+    assert_eq!(rail(&pane).map(|(state, line, ..)| (state, line)), Some((AgentState::Done, "Done".into())), "an error inside the gap of a done is held, not told");
     say(&server, &pane, start + s(24), "state=working");
     say(&server, &pane, start + s(27), &format!("state=error:msg={}", b64("tests failed")));
     assert_eq!(rail(&pane).map(|(state, line, ..)| (state, line)), Some((AgentState::Error, "Failed: tests failed".into())));
