@@ -120,6 +120,20 @@ fn every_mark_of_every_card_is_a_prompt_as_the_last_row_and_a_shell_keeps_its_ow
 }
 
 #[test]
+fn the_row_that_is_a_prompt_is_clean_text_and_never_a_choice_of_a_menu() {
+    let rule = "\u{2500}".repeat(40);
+    // A row that an agent, or a command that it ran, filled with an escape and with a mark that turns the text round: both go, the rest stays.
+    let hostile = format!("{rule}\n\u{276f}\u{a0}fix\u{1b}[31m the\u{202e} parser\n{rule}\n  ? for shortcuts\n");
+    assert_eq!(draft_frame::prompt_row(&hostile, 80).as_deref(), Some("\u{276f} fix[31m the parser"));
+    // A numbered first row is a choice of a menu, as it is for the words, and a pair of rules with no mark between them is no box.
+    let choice = format!("{rule}\n\u{276f} 1. Yes\n  2. No\n{rule}\n  ? for shortcuts\n");
+    assert_eq!(draft_frame::prompt_row(&choice, 80), None);
+    let table = format!("{rule}\na table row\n{rule}\n  ? for shortcuts\n");
+    assert_eq!(draft_frame::prompt_row(&table, 80), None);
+    assert_eq!(draft_frame::prompt_row("", 80), None);
+}
+
+#[test]
 fn a_choice_comes_before_the_rest_and_a_stop_comes_last() {
     let menu = "Overwrite the file (yes/no)?\n";
     assert_eq!(said(menu, 80, AT_REST).as_deref(), Some("menu: Overwrite the file (yes/no)?"));
