@@ -224,7 +224,7 @@ fn long_arguments(tool: &Value) -> Value {
 }
 
 /// The tools that start work and then wait for it: what they say at the hold is that the work goes on, and never to call them again.
-const STARTS: [&str; 3] = ["agent_prompt", "agent_start", "worktree_new"];
+const STARTS: [&str; 4] = ["agent_prompt", "agent_start", "run", "worktree_new"];
 
 #[test]
 fn every_tool_that_can_outlive_the_hold_is_known_and_each_ends_in_the_words_of_its_kind() {
@@ -257,7 +257,7 @@ fn every_tool_that_can_outlive_the_hold_is_known_and_each_ends_in_the_words_of_i
     let expected_over = [
         "agent_prompt", "agent_start", "agent_stop", "browser_click", "browser_eval", "browser_history", "browser_open", "browser_press", "browser_screenshot",
         "browser_scroll", "browser_select", "browser_session", "browser_snapshot", "browser_tab", "browser_tabs", "browser_text", "browser_type", "browser_wait", "checks",
-        "git_commit", "git_diff", "git_push", "pane_wait", "pr_create", "screen_type", "worktree_archive", "worktree_new",
+        "git_commit", "git_diff", "git_push", "pane_wait", "pr_create", "run", "screen_type", "worktree_archive", "worktree_new",
     ];
     assert_eq!(over, expected_over, "the tools whose own limit is over the hold of {HOLD:?}");
     let unreached: Vec<&str> = unreached.iter().map(|(name, _)| name.as_str()).collect();

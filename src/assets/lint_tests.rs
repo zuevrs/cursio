@@ -31,6 +31,7 @@ const GEOMETRY: &[&str] = &["d", "cx", "cy", "r", "rx", "ry", "x", "y", "width",
 const FILLED: &[(&str, &str)] = &[
     ("square", "the stop: what the send button becomes while the agent works, a solid square"),
     ("pinned", "the pin that is pinned: the outline's own body, filled, so that the two states differ by more than a shade"),
+    ("star-filled", "the star that is on in the list of models: the outline's own body, filled, so that the two states differ by more than a shade"),
 ];
 
 /// The file that names a weight of its own on a shape, with its reason.
