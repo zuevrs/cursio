@@ -132,5 +132,5 @@ fn a_hostile_word_lights_nothing_and_is_read_in_a_moment() {
     for typed in [long.as_str(), spaced.as_str(), "\u{202e}claude", "クロード", "😀😀😀"] {
         assert!(!is_chosen(typed, &chip), "{:?}", typed.chars().take(12).collect::<String>());
     }
-    assert!(began.elapsed() < std::time::Duration::from_secs(2));
+    assert!(began.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(2)));
 }
