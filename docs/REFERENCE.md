@@ -259,6 +259,43 @@ The first line that fits puts a card in its place:
 
 The pull request is the one that the pill of the card shows. It is read only while the Board, the List or the Timeline is open: every two minutes, every 15 seconds while its checks run, less often after a failure, and not at all while the window is hidden. A card whose pull request has not been read, or could not be, lies where its agents and its folder put it. While none of the three is open nothing is asked of GitHub for it, and the number on that button counts from the agents and the folders alone, so a pull request that only the Board has read is not in that number until the Board is open. A card that moves because of its pull request glides as any other card does, and stands in its new place at once when motion is reduced.
 
+## What a program in a pane can say about itself
+
+A program in a pane says how it is with escape sequences. Cursio reads these, besides the ones every terminal acts on:
+
+| Sequence | What Cursio does with it |
+| --- | --- |
+| `OSC 7501` | The Program Status Protocol (Rex's, revision 0.4): the program says `idle`, `working`, `done`, `blocked` (on a permission, a question or a login) or `error`, with a line of its own, and the rail shows it as it shows the word of an agent's hooks. A program may ask whether it is heard and is answered |
+| `OSC 9;4` | How far the program has got: a bar on its pane and the percent in the rows. It says no state and no words |
+| `OSC 777` | A notice (`notify`), and the report of an agent's state in Warp's way (`warp://cli-agent`), which the rail takes as the word of a hook |
+| `OSC 99` | A notice, in Kitty's way |
+| `OSC 133` | The marks of the shell's prompts and commands. A new prompt (`A`) and the end of a command (`D`) also take back what a program said with `working` or `blocked` |
+| `OSC 52` | Text onto the clipboard, write only (`clipboard_osc52`) |
+
+A report of the Program Status Protocol is `ESC ] 7501 ; key=value : key=value ESC \`. The keys are `state` (`idle`, `working`, `done`, `blocked`, `error`, or `clear`, which takes records away), `kind` (`permission`, `question` or `auth`, for `blocked`), `msg` and `title` (text in base64), `id` (a path such as `build/test`: a record beneath the pane's own, and none is the pane's own), `app` and `progress`. A report replaces its record whole.
+
+What the rail says of it:
+
+| A program says | The rail says |
+| --- | --- |
+| `working` | `Working`, and the program's line when no hook has said what the agent does |
+| `blocked`, `kind=permission` | `Needs approval: ` and the line |
+| `blocked`, `kind=question` | `Needs you: ` and the line |
+| `blocked`, `kind=auth` | `Needs you: ` and the line, or `Sign in` when it gave none |
+| `done` | `Done`, and the line on the card under it |
+| `error` | `Failed: ` and the line |
+| `idle` | nothing in particular: it takes off `Working` and `Needs you`, and it leaves a `Done` or a `Failed` for the person to see |
+
+A line is a stranger's text. Cursio takes out what shows nothing and what turns a line round, makes it one line, cuts it to 160 characters and never reads it as markup, types it into anything or gives it to a model; the Manager of a helper that says it is told that the helper is done or asks, and never what the program said. A record beneath the pane's own never shows more than the pane's: when the pane's says `working` and one beneath it says `blocked`, that one is put on the pane's line as `title: line` and the dot stays the pane's. `app`, the pane's own `title` and `progress` are read and kept, and are not shown.
+
+`ESC ] 7501 ; ? ESC \` is answered with `ESC ] 7501 ; ? : states=idle,working,done,blocked,error : kinds=permission,question,auth ESC \`, written to the program's own input, and nothing of any report: four times at once and four times a second after for one pane. The limits are the spec's: the whole sequence is at most 4096 bytes, `msg` 2048 bytes (2732 as it is written) and `title` 192 (256), `id` 128 bytes in at most 8 segments of 32, `app` 32; a report that breaks one, or whose text holds a control character or is not valid base64, is dropped whole, and a pair that is malformed is skipped. A pane keeps 256 records and the one that was updated least recently goes first.
+
+`working` and `blocked` are taken back at the shell's next prompt (`OSC 133;A`), at the end of a command (`D`) and when the program ends, and every record at a full reset (`ESC c`); a soft reset (`CSI ! p`) takes none. `done` and `error` are kept until the next word. The rail lets go of every word of a pane, a hook's too, when the shell is in front of the pane again.
+
+A pane that has hooks and says this too has one word: the newest that Cursio applied wins, whoever said it. A report that says what a hook said within three seconds adds no word, and a hook that says what a report said within three seconds puts its words on the rail and makes no second word, so one change is one notice. However fast a program says things, the rail of its pane moves at most ten times a second and the pane makes at most one notice in two seconds; the newest word is told when the gap is over.
+
+Seen on 2026-11-05 with the real programs, not in Cursio's tests: Claude Code asks first and says nothing until it is answered (`app=claude-code`); omp and Codex say it without asking (`app=omp`, `app=codex`; Codex's permission has no line); OpenCode said nothing; pi was not tried.
+
 ## Shortcuts
 
 Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to record another in its place, `+` adds one, Esc leaves it as it is, and a key that another command has says which, and offers to take it from there. Reset puts one command back, Restore all defaults puts every one back. What is changed is written in the `[keys]` table of the config (the ids are listed at the end of this section), and the keys that are not changed stay as they are here. A key works by the character it types, not by where it is: ⇧⌘] is the key that types `]` with Shift, and on a keyboard that cannot type it as written (French, German, Turkish, Russian, Greek, Hebrew, Dvorak, Colemak) it is on the key that a Mac's own menus put it on.
