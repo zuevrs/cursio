@@ -377,7 +377,7 @@ fn last_lines(path: &std::path::Path) -> Vec<String> {
     // it, and the escapes of a terminal are not words.
     let mut lines: Vec<String> = text
         .lines()
-        .map(|line| crate::chat_tools::strip_ansi(line.rsplit('\r').next().unwrap_or(line)).trim_end().to_string())
+        .map(|line| plain(line.rsplit('\r').next().unwrap_or(line)).trim_end().to_string())
         .filter(|line| !line.is_empty())
         .map(|line| crate::graphemes::head(&crate::report::redact(&line), LINE_AT_MOST).to_string())
         .collect();
@@ -387,6 +387,44 @@ fn last_lines(path: &std::path::Path) -> Vec<String> {
     }
     let from = lines.len().saturating_sub(TAIL_LINES);
     lines.split_off(from)
+}
+
+/// What a line says without the escapes of the terminal that was to show it: colours, cursor moves and titles are not words. The Thread's rows
+/// of a command's output do the same (`chat_tools::strip_ansi`), which belongs to the window and is not in the build that has none.
+fn plain(line: &str) -> String {
+    let mut text = String::with_capacity(line.len());
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\u{1b}' => match chars.next() {
+                // A control sequence ends at the first byte of 0x40 to 0x7e after its parameters.
+                Some('[') => {
+                    for next in chars.by_ref() {
+                        if ('\u{40}'..='\u{7e}').contains(&next) {
+                            break;
+                        }
+                    }
+                }
+                // A command of the system ends at the bell or at the escape that begins the string terminator.
+                Some(']') => {
+                    while let Some(next) = chars.next() {
+                        if next == '\u{7}' {
+                            break;
+                        }
+                        if next == '\u{1b}' {
+                            chars.next_if_eq(&'\\');
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            },
+            '\t' => text.push(' '),
+            c if c.is_control() => {}
+            c => text.push(c),
+        }
+    }
+    text
 }
 
 /// The signal of a Stop: to the process that was listed and to no other. A number that has been given to another program since (it began at
