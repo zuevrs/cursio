@@ -415,21 +415,39 @@ pub(super) fn ended(how: How, theme: Theme) -> (&'static str, gpui_kit::Hsla) {
 /// name it says (`chat-head-4-claude-code`), which is what a script and a test read to tell whose turn it heads.
 pub(super) fn head_row(ix: usize, who: &str, theme: Theme) -> AnyElement {
     let name = if who.is_empty() { "Agent" } else { who };
+    let known = crate::probe::slug(name, || "agent".to_string());
+    head_of(who, theme, false, move || format!("chat-head-{ix}-{known}"))
+}
+
+/// The head of a prompt that another agent sent (`control::tagged`, read back by `control::untagged`), over the card of its words: the sender's face and its
+/// name, made as the head of an agent's turn is, so that the Thread of a helper says whose prompt it is reading and a person's own message has none. The
+/// sender is named as its pane is (`lead`), or `pane 2` where the pane has no name; the head says no more than the mark does (it does not say that the sender
+/// is a Manager, which the mark does not say). It stands at the right, over the card, as the card itself does. A script knows it as `chat-sender-4-lead`.
+pub(super) fn sender_head(ix: usize, sender: &crate::control::Sender<'_>, theme: Theme) -> AnyElement {
+    let who = sender.name.map_or_else(|| format!("pane {}", sender.pane), str::to_string);
+    let known = crate::probe::slug(&who, || "agent".to_string());
+    head_of(&who, theme, true, move || format!("chat-sender-{ix}-{known}"))
+}
+
+/// A face and a name on one line, the head of whoever speaks over the rows under it: at the left over an agent's turn, at the right (`right`) over the
+/// card of a prompt that another agent sent.
+fn head_of(who: &str, theme: Theme, right: bool, probe_name: impl FnOnce() -> String) -> AnyElement {
+    let name = if who.is_empty() { "Agent" } else { who };
     let face = match crate::mark::auto_logo(who) {
         Some(logo) => widgets::Face::Logo(logo),
         None => widgets::Face::Initials(crate::rail::monogram(who)),
     };
-    let known = crate::probe::slug(name, || "agent".to_string());
     named(
         div()
             .w_full()
             .h(px(20.0))
             .flex()
             .items_center()
+            .when(right, |this| this.justify_end())
             .gap(px(S2))
             .child(widgets::disc(16.0, crate::mark::auto_rgb(who), face, None, theme))
             .child(div().text_size(px(THREAD_META)).font_weight(FontWeight::MEDIUM).text_color(dim(theme)).child(SharedString::from(name.to_string()))),
-        move || format!("chat-head-{ix}-{known}"),
+        probe_name,
     )
     .into_any_element()
 }
@@ -890,6 +908,9 @@ pub(super) fn clock_words(at: SystemTime, offset: i64) -> String {
 /// and a second one cuts it again.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, cx: &App) -> AnyElement {
+    // A prompt that another agent sent carries its mark in front of its words (`control::tagged`): the head says who sent it, and the card has the words.
+    let sender = crate::control::untagged(text);
+    let text = sender.as_ref().map_or(text, |sender| sender.words);
     // Open for editing, the box is the one that edits (`edit_row`): in the message's own place and width.
     let editing = view
         .read_with(cx, |this, cx| {
@@ -1026,6 +1047,7 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
         .flex_col()
         .items_end()
         .gap(px(S2))
+        .children(sender.as_ref().map(|sender| sender_head(ix, sender, theme)))
         .when(!stand.cards.is_empty(), |this| this.child(div().w_full().pl(px(user_box::INSET)).flex().flex_wrap().justify_end().gap(px(S2)).children(cards)))
         .children(card)
         .children(alone)
