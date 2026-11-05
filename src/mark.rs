@@ -376,6 +376,12 @@ pub fn tile_at(
     }
 }
 
+/// Whether a tab of several panes is drawn as a stack of cards (the `tile` look of `agent_icons`) and not as one tile and a `+N`. The other three looks keep
+/// the one tile they always had: a person who chose one of them is not given a stack with it.
+pub fn stacked() -> bool {
+    crate::widgets::agent_icons() == AgentIcons::Tile
+}
+
 /// Whether the icon of a tab shows its colour (`tab_icon_colour`, `build117` t3): the ONE rule that the strip, the list of tabs and the
 /// overview ask. `front_tab` is whether the tab is the one in front, `front_pane` whether the icon is the one of the pane that has the
 /// keyboard in its tab. `active_tabs` is every icon of the tab in front; `active_panes` is only that pane's, so it is the narrower of the two.
