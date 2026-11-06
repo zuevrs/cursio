@@ -195,6 +195,8 @@ impl Engine {
         match text(update, "sessionUpdate") {
             Some("config_option_update") => {
                 self.learn_settings(update, out);
+                // omp has listed its models: a model that was asked for at the start is chosen now (`model_wait`).
+                self.models_came(out);
                 return;
             }
             Some("current_mode_update") => {

@@ -63,6 +63,13 @@ pub(super) struct FakeOmp {
     /// another folder than the one it works in is `cancelled` (C54), and one whose header says its own is opened.
     pub(super) reads_headers: bool,
     begun: u32,
+    /// What it lists for `get_available_models` and `get_available_commands` (fix209: none, as it always answered here).
+    pub(super) models: Vec<Value>,
+    pub(super) commands: Vec<Value>,
+    /// The commands whose answers it keeps back (fix209: omp that is slow to list its models or its commands), and the answers kept back, in the order that
+    /// they were asked for. `Wired::release_held` says them.
+    holds: Vec<&'static str>,
+    held: Vec<String>,
 }
 
 impl FakeOmp {
@@ -81,6 +88,10 @@ impl FakeOmp {
             files_in: None,
             reads_headers: false,
             begun: 0,
+            models: Vec::new(),
+            commands: Vec::new(),
+            holds: Vec::new(),
+            held: Vec::new(),
         };
         if let Some(asked) = asked {
             match omp.kept.iter().find(|one| one.id == asked || one.id.starts_with(&asked) || one.file == asked) {
@@ -143,6 +154,11 @@ impl FakeOmp {
         Some(OmpSession { id: id?, folder, file: path.to_string(), said })
     }
 
+    /// omp is slow to answer these commands: each answer is kept until `Wired::release_held`, and every other command is answered at once.
+    pub(super) fn hold(&mut self, kinds: &[&'static str]) {
+        self.holds.extend_from_slice(kinds);
+    }
+
     /// The `type` of every command that reached it.
     pub(super) fn types(&self) -> Vec<String> {
         self.got.iter().filter_map(|frame| frame["type"].as_str().map(str::to_string)).collect()
@@ -172,15 +188,22 @@ impl FakeOmp {
         self.got.push(frame.clone());
         let (id, kind) = (frame["id"].clone(), frame["type"].as_str().unwrap_or_default().to_string());
         let data = match kind.as_str() {
-            "get_available_models" => json!({"models": []}),
+            "get_available_models" => json!({"models": self.models}),
             "get_available_thinking_levels" => json!({"levels": ["low", "high"]}),
-            "get_available_commands" => json!({"commands": []}),
-            "get_state" => json!({
-                "sessionId": self.current.id,
-                "sessionFile": self.current.file,
-                "messageCount": self.current.said.len(),
-                "isStreaming": false,
-            }),
+            "get_available_commands" => json!({"commands": self.commands}),
+            "get_state" => {
+                let mut state = json!({
+                    "sessionId": self.current.id,
+                    "sessionFile": self.current.file,
+                    "messageCount": self.current.said.len(),
+                    "isStreaming": false,
+                });
+                // Where omp lists models, the first is the one it is in (the real `get_state` says its model).
+                if let Some(model) = self.models.first() {
+                    state["model"] = model.clone();
+                }
+                state
+            }
             "get_messages" => json!({
                 "messages": self.current.said.iter().map(|(role, words)| json!({"role": role, "content": words})).collect::<Vec<_>>(),
             }),
@@ -224,7 +247,12 @@ impl FakeOmp {
             }
             _ => json!({}),
         };
-        vec![Self::reply(&id, &kind, true, data)]
+        let reply = Self::reply(&id, &kind, true, data);
+        if self.holds.iter().any(|held| *held == kind) {
+            self.held.push(reply);
+            return Vec::new();
+        }
+        vec![reply]
     }
 }
 
@@ -294,6 +322,16 @@ impl Wired {
     /// What the window has been told, taken.
     pub(super) fn heard(&mut self) -> Vec<chat::Event> {
         self.talk.heard()
+    }
+
+    /// What omp kept back (`FakeOmp::hold`) is said now, in the order that it was asked for: the answers go through the bridge as they would have, late,
+    /// and what the engine says of them goes back through it.
+    pub(super) fn release_held(&mut self) {
+        for answer in std::mem::take(&mut self.omp.held) {
+            let (more, told) = self.bridge.from_rpc(&answer);
+            self.deliver(more, told);
+        }
+        self.run();
     }
 }
 

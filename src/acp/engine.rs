@@ -22,6 +22,7 @@ mod text_only;
 mod own_files;
 mod change_hold;
 mod tray;
+mod model_wait;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -832,6 +833,11 @@ pub struct Engine {
     switching: Option<String>,
     /// A side (`Options::side`) is waiting for the agent to take its read-only setting: nothing that is said is sent before it has (see `hold_for_side`).
     side_wait: bool,
+    /// Whether omp's bridge said, when it opened the session, that omp has not listed its models yet, until the update that brings the list (see
+    /// `model_wait`).
+    models_pending: bool,
+    /// A model that was asked for at the start (`--model`) and that the list does not hold yet: nothing that is said is sent before it is chosen (see `model_wait`).
+    model_wait: Option<model_wait::ModelWait>,
     /// A turn that failed in a way that may pass is sent again by itself, with a wait before each try (see `retry`).
     again: retry::Again,
     /// The agent is being brought back from sleep (`asleep.rs`): it is asked for the session that the Thread has, and what it tells of it is not
@@ -974,6 +980,8 @@ impl Engine {
             held: None,
             switching: None,
             side_wait: false,
+            models_pending: false,
+            model_wait: None,
             again: retry::Again::default(),
             waking: false,
             doorway: door::Doorway::default(),
@@ -1054,6 +1062,7 @@ impl Engine {
                 // Before the rest of the tick, which may end the run: what is told of a change is told before that.
                 self.take_back_unanswered(&mut out);
                 self.release_change_holds(&mut out);
+                self.model_wait_tick(&mut out);
                 self.expire_tool_asks(&mut out);
                 self.answer_terminal_waiters(&mut out);
                 self.tick(&mut out)

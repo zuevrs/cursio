@@ -3162,6 +3162,10 @@ pub struct OmpRpcBridge {
     next_req_seq: u64,
     next_elicit_id: u64,
     pending_session_open: Option<(Value, String)>,
+    /// Whether omp has answered `get_available_models`, with its list or with a refusal. A session that is opened before it has says so (`modelsPending`),
+    /// and the update that brings the list says that it is the list (`modelsListed`): a model that was asked for at the start waits for it (fix209,
+    /// `engine/model_wait.rs`).
+    models_answered: bool,
     /// The session that was open when another was asked for (`switch_session`): the one to be in again when omp will not switch.
     switching_from: Option<String>,
     /// A switch was refused: the `get_messages` that was asked for along with it is of the session that stays, and is not told as the other's.
@@ -3259,6 +3263,7 @@ impl OmpRpcBridge {
             next_req_seq: 1,
             next_elicit_id: 9_000,
             pending_session_open: None,
+            models_answered: false,
             switching_from: None,
             drop_replay: false,
             pending_prompt_acp_id: None,
@@ -4205,6 +4210,7 @@ impl OmpRpcBridge {
         }
         match resp.command.as_str() {
             "get_available_models" => {
+                self.models_answered = true;
                 if let Some(models) = resp.data.as_ref().and_then(|d| d.get("models")).and_then(Value::as_array) {
                     self.models = models.clone();
                     // What the catalog says of each model is not in the option list (`config_options` names a model by its value and its name):
@@ -4213,12 +4219,14 @@ impl OmpRpcBridge {
                     if !facts.is_empty() {
                         to_engine.push(session_update_notice(&self.session_id, json!({"sessionUpdate": "omp_model_facts", "models": facts})));
                     }
-                    if self.pending_session_open.is_none() {
-                        to_engine.push(session_update_notice(
-                            &self.session_id,
-                            json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options()}),
-                        ));
-                    }
+                }
+                // After the session is open the options say the list, and `modelsListed` says that this is all of it, also when omp had none to give: a model
+                // that was asked for at the start was waiting for this word (fix209).
+                if self.pending_session_open.is_none() {
+                    to_engine.push(session_update_notice(
+                        &self.session_id,
+                        json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options(), "modelsListed": true}),
+                    ));
                 }
             }
             // A sign-in or a sign-out that omp has done changes which providers have models to offer: the list that the window was told
@@ -4476,13 +4484,15 @@ impl OmpRpcBridge {
                     }
                 }
                 if let Some((acp_id, _)) = self.pending_session_open.take() {
-                    to_engine.push(Message::Response {
-                        id: acp_id,
-                        result: Ok(json!({
-                            "sessionId": self.session_id,
-                            "configOptions": self.config_options(),
-                        })),
+                    let mut opened = json!({
+                        "sessionId": self.session_id,
+                        "configOptions": self.config_options(),
                     });
+                    // omp has not listed its models yet: the engine is told, for it cannot know it from the options (`engine/model_wait.rs`).
+                    if !self.models_answered {
+                        opened["modelsPending"] = json!(true);
+                    }
+                    to_engine.push(Message::Response { id: acp_id, result: Ok(opened) });
                 }
             }
             "set_thinking_level"

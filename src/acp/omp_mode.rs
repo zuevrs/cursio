@@ -9,10 +9,8 @@
 //! program's own `--help` says whether THIS omp lists it, and an omp that does not is started as it always was. And what a Thread does when omp ends
 //! before its session began (`next_after_ended`): the next plainer way, each way once.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use crate::vendors::{VendorSpec, rpc_ui::RpcUi};
 
@@ -148,27 +146,22 @@ pub fn help_lists(help: &str, fact: &RpcUi) -> bool {
     false
 }
 
-/// The facts that were read from a program's `--help`, by the program's file as it is now (its path, size and time of change): the answer is
-/// kept for that file, and a program that is replaced (an update) is asked again.
-type Seen = Mutex<HashMap<(PathBuf, u64, Option<SystemTime>), bool>>;
+/// Where what was read from the `--help` of programs is kept: Cursio's own folder (`CURSIO_HOME` moves it), one file for the word of each mode.
+fn kept_in(fact: &RpcUi) -> PathBuf {
+    crate::config::data_dir().join(format!("program-help-{}.json", fact.word))
+}
 
-static SEEN: LazyLock<Seen> = LazyLock::new(|| Mutex::new(HashMap::new()));
-
-/// Whether the program at `path` lists the mode of `fact`, asking `help` for its text only when this file was not read before. A text that could not
-/// be read (the program does not run, or hangs) is no answer and is not kept: it says no, and the next start asks again.
-pub fn lists_once(seen: &Seen, path: &Path, fact: &RpcUi, help: impl FnOnce() -> Option<String>) -> bool {
-    let key = std::fs::metadata(path).ok().map(|meta| (path.to_path_buf(), meta.len(), meta.modified().ok()));
-    if let Some(key) = &key
-        && let Some(&known) = seen.lock().unwrap_or_else(|e| e.into_inner()).get(key)
-    {
-        return known;
-    }
-    let Some(text) = help() else { return false };
-    let lists = help_lists(&text, fact);
-    if let Some(key) = key {
-        seen.lock().unwrap_or_else(|e| e.into_inner()).insert(key, lists);
-    }
-    lists
+/// Whether the program at `path` lists the mode of `fact`, asking `help` for its text only when this file was not read before, by this process or by
+/// an earlier one: the fact is kept in `kept` for the file as it is now (its path, size and time of change; a program that is replaced, an update, is
+/// asked again, and so is one that was asked a day ago, as its `--version` is: `catalogue::said_once`). A text that could not be read (the program
+/// does not run, or hangs) is no answer and is not kept: it says no, and the next start asks again.
+///
+/// Every Thread is a process of its own (`cursio acp`), so what was kept in the memory of one died with it, and each start of omp ran `omp --help`
+/// first, a whole start of omp (a runtime that the system's security software looks at, a second or more on a loaded Mac), in line before the start
+/// that mattered: it is the one program that `cursio acp` runs before it spawns omp (fix209, item 5: what else holds a Thread in `Starting`).
+pub fn lists_kept(kept: &Path, path: &Path, fact: &RpcUi, help: impl FnOnce() -> Option<String>) -> bool {
+    let said = crate::catalogue::said_once(kept, path, || help().map(|text| help_lists(&text, fact).to_string()));
+    said.as_deref() == Some("true")
 }
 
 /// What `<program> --help` says, from the program itself (no model, no network: the help of omp is printed before anything else starts).
@@ -180,7 +173,7 @@ fn help_of(program: &Path) -> Option<String> {
 /// Whether the program that `program` names lists the mode of `fact` in its own help.
 fn program_lists(program: &str, fact: &RpcUi) -> bool {
     let path = crate::agents::on_path(program);
-    lists_once(&SEEN, &path, fact, || help_of(&path))
+    lists_kept(&kept_in(fact), &path, fact, || help_of(&path))
 }
 
 /// Whether `command` is a start of a side: the line has every word that the card adds to the line of a side (omp's `--no-tools --no-extensions`).

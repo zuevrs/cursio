@@ -50,6 +50,7 @@ mod omp_windows;
 mod roster_thousands;
 mod account_restart;
 mod start_stages;
+mod slow_start;
 mod bidi_words;
 mod side;
 mod retry_turns;

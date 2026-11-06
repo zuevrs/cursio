@@ -1559,6 +1559,17 @@ pub(crate) fn known_bad_with(spec: &crate::vendors::VendorSpec, dirs: &[PathBuf]
     spec.known_bad.iter().find(|row| row.covers(&version)).map(|row| row.words).or_else(|| crate::known_bad_file::words_in(&more, spec.id, &version))
 }
 
+/// What `ask` says of the program at `program`, kept in `file` while the program is the file it was (its path, size and time of change) and for a
+/// day at the most, as its `--version` is (`versions`): for a question that costs a start of the program too, and that a NEW process would otherwise
+/// put again and again (fix209: whether omp's own `--help` lists a mode, which every Thread of omp asked in its own process before it started omp).
+/// An `ask` that finds nothing keeps nothing; a file that cannot be read or written is no error, `ask` is run as it was before the file was thought of.
+pub(crate) fn said_once(file: &Path, program: &Path, ask: impl FnOnce() -> Option<String>) -> Option<String> {
+    let versions = versions::Versions::open(file);
+    let said = versions.version_of(program, ask);
+    versions.save();
+    said
+}
+
 /// Whether any version of the agent of `spec` is known not to work, in the rows of its card or in the file (`known_bad_file`): only an agent that has
 /// a row has its program asked for its version, for the Agents page and for the line of a silent start.
 pub(crate) fn has_known_bad(spec: &crate::vendors::VendorSpec) -> bool {

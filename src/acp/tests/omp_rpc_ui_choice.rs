@@ -2,9 +2,8 @@
 //! `--help` says whether THIS omp lists it, and the line of the Thread is made from the two. `default_acp_command` stays `omp --mode rpc` (it is what
 //! the config shows and what an old omp is started with). Pure: no program is run (the reader of `--help` is given to the function that asks it).
 
-use crate::acp::omp_mode::{self, choose, help_lists, lists_once};
+use crate::acp::omp_mode::{self, choose, help_lists, lists_kept};
 use crate::vendors::{VendorId, rpc_ui::RpcUi};
-use std::sync::Mutex;
 
 fn line(words: &str) -> Vec<String> {
     words.split_whitespace().map(str::to_string).collect()
@@ -117,11 +116,13 @@ fn a_line_that_is_not_the_plain_mode_of_a_program_of_the_card_is_left_as_it_is()
     }
 }
 
+// fix209 (item 5): the answer is kept in a FILE now, so that the next process has it (a Thread is a process of its own); this test was `lists_once` with a
+// map in memory, and says the same of the life of what is kept: once for a file, again for another file, never for a help that could not be read.
 #[test]
 fn the_help_of_a_file_is_read_once_and_again_when_the_file_is_not_the_same_or_could_not_be_read() {
     let fact = omp_fact();
-    let seen = Mutex::new(std::collections::HashMap::new());
     let dir = crate::testkit::scratch::fresh("omp-help-once");
+    let kept = dir.join("help.json");
     let program = dir.join("omp");
     std::fs::write(&program, b"#!/bin/sh\n").unwrap();
     let mut asked = 0;
@@ -129,13 +130,13 @@ fn the_help_of_a_file_is_read_once_and_again_when_the_file_is_not_the_same_or_co
         asked += 1;
         text.map(str::to_string)
     };
-    assert!(lists_once(&seen, &program, &fact, || ask(Some(HELP_WITH))));
-    assert!(lists_once(&seen, &program, &fact, || ask(Some(HELP_WITHOUT))), "the answer kept for the file is the one given");
+    assert!(lists_kept(&kept, &program, &fact, || ask(Some(HELP_WITH))));
+    assert!(lists_kept(&kept, &program, &fact, || ask(Some(HELP_WITHOUT))), "the answer kept for the file is the one given");
     assert_eq!(asked, 1, "the help of one file is asked once");
     // The file is replaced (an update): it is asked again, and the new answer is kept.
     std::fs::write(&program, b"#!/bin/sh\n# a newer omp\n").unwrap();
     let mut asked_again = 0;
-    assert!(!lists_once(&seen, &program, &fact, || {
+    assert!(!lists_kept(&kept, &program, &fact, || {
         asked_again += 1;
         Some(HELP_WITHOUT.to_string())
     }));
@@ -143,10 +144,32 @@ fn the_help_of_a_file_is_read_once_and_again_when_the_file_is_not_the_same_or_co
     // A help that could not be read is no answer: it says no, and nothing is kept.
     let other = dir.join("omp2");
     std::fs::write(&other, b"#!/bin/sh\n").unwrap();
-    assert!(!lists_once(&seen, &other, &fact, || None));
-    assert!(lists_once(&seen, &other, &fact, || Some(HELP_WITH.to_string())), "it is asked again, not remembered as no");
+    assert!(!lists_kept(&kept, &other, &fact, || None));
+    assert!(lists_kept(&kept, &other, &fact, || Some(HELP_WITH.to_string())), "it is asked again, not remembered as no");
     // A program that is not there cannot be told apart from another, so nothing is kept for it either.
     let missing = dir.join("not-there");
-    assert!(!lists_once(&seen, &missing, &fact, || Some(HELP_WITHOUT.to_string())));
-    assert!(lists_once(&seen, &missing, &fact, || Some(HELP_WITH.to_string())));
+    assert!(!lists_kept(&kept, &missing, &fact, || Some(HELP_WITHOUT.to_string())));
+    assert!(lists_kept(&kept, &missing, &fact, || Some(HELP_WITH.to_string())));
+}
+
+#[test]
+fn a_new_process_is_not_given_omps_help_to_read_again_while_omp_is_the_file_it_was() {
+    // Each Thread is a process of its own (`cursio acp`): the second start below has nothing in memory, only the file. Before fix209 it ran `omp --help` too,
+    // a whole start of omp in line before the start of omp that mattered.
+    let fact = omp_fact();
+    let dir = crate::testkit::scratch::fresh("omp-help-process");
+    let (kept, program) = (dir.join("help.json"), dir.join("omp"));
+    std::fs::write(&program, b"#!/bin/sh\n").unwrap();
+    assert!(lists_kept(&kept, &program, &fact, || Some(HELP_WITH.to_string())), "the first start reads the help");
+    assert!(kept.is_file(), "and keeps what it found in a file, not only in its memory");
+    assert!(lists_kept(&kept, &program, &fact, || panic!("the next start asked omp for its help again")));
+    // An omp that does not list the mode is kept as well: a start of an old omp does not ask either.
+    let old = dir.join("omp-old");
+    std::fs::write(&old, b"#!/bin/sh\n# old\n").unwrap();
+    assert!(!lists_kept(&kept, &old, &fact, || Some(HELP_WITHOUT.to_string())));
+    assert!(!lists_kept(&kept, &old, &fact, || panic!("an old omp's help was asked for again")));
+    // The file is Cursio's own, and one that cannot be read is no answer and no error: the help is read, and the file is made whole.
+    std::fs::write(&kept, b"{ not json").unwrap();
+    assert!(lists_kept(&kept, &program, &fact, || Some(HELP_WITH.to_string())));
+    assert!(lists_kept(&kept, &program, &fact, || panic!("the file was made whole, and is read")));
 }

@@ -6,7 +6,7 @@ impl Engine {
     /// What is done next, when nothing is being done.
     pub(super) fn next(&mut self, out: &mut Vec<Out>) {
         // A side that has not yet been given its read-only setting by the agent says nothing to it (`hold_for_side`): what waits, waits.
-        if self.side_wait {
+        if self.side_wait || self.model_wait.is_some() {
             return;
         }
         // The row of the turn that was just over is not told yet: what comes next goes when it is, so that the row is right under the turn's line.
@@ -1003,7 +1003,7 @@ impl Engine {
         // one in use: it is begun again first (`begin_turn`), and the note of the change is put above the words that wait for it (`ChatLog::tail`).
         let free = self.phase == Phase::Idle && self.queue.is_empty() && !self.waits_for_compaction() && !self.keep_waits();
         let moved = free && self.session.is_some() && self.account_moved().is_some();
-        let waits = !free || moved || self.side_wait;
+        let waits = !free || moved || self.side_wait || self.model_wait.is_some();
         self.window(out, chat::Event::User { text: line.clone(), queued: waits, files: files.clone() });
         let message = Saying { text: line, files, wake: false };
         if !waits {
