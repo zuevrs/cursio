@@ -232,6 +232,9 @@ mod files;
 mod files_list;
 #[cfg(feature = "gui")]
 mod findbar;
+// A window that is shown and draws nothing: looked at after a wake, a display change and a change to visible, and nudged (b945).
+#[cfg(feature = "gui")]
+mod frame_watch;
 #[cfg(feature = "gui")]
 mod guide;
 #[cfg(feature = "gui")]

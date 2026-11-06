@@ -228,6 +228,14 @@ const ROWS: &[Row] = &[
         reason: "`remember` is true once for a change of the height and false at the frame after, so a body that stands asks nothing",
     },
     Row {
+        file: "src/frame_watch.rs",
+        calls: 1,
+        what: "a probe frame: the window asks whether the display link still draws it, after a wake, a display change or a change to visible (b945), and once more after a nudge",
+        when: When::Change,
+        rate: Rate::Once,
+        reason: "one callback for each cause that may have left the link stopped, a few times a day at the most; it asks nothing while the window draws or stands still, there is no loop, and a scripted run has no watch",
+    },
+    Row {
         file: "src/workspace/card/usage_foot.rs",
         calls: 1,
         what: "the foot of the usage card was put somewhere else, or at another width",
