@@ -210,6 +210,8 @@ pub(super) struct Placing {
     next: Option<crate::chat_states::continue_with::NextSource>,
     /// How the words that send a person to the agent's own screen name the way (`ScreenWaySource`); none until the window has said: the button.
     screen_way: Option<ScreenWaySource>,
+    /// Whether the window has a computer open besides this Mac (see `DoorSource`); none until the window has said: there is none.
+    computers: Option<DoorSource>,
     marks: Rc<Marks>,
     /// A list of offers or a menu of the footer has brought the field down to the foot, and is still open (see `stand`).
     dropped: bool,
@@ -288,6 +290,12 @@ impl ChatView {
     /// the name opened, as the name in the head has none then.
     pub fn set_menu_source(&mut self, source: DoorSource) {
         self.placing.menu_open = Some(source);
+    }
+
+    /// The window tells how to ask whether another computer is open beside this Mac. In a Small pane the row over the field says `This Mac` only where
+    /// that tells one place from another (`room_row`).
+    pub fn set_computers_source(&mut self, source: DoorSource) {
+        self.placing.computers = Some(source);
     }
 
     /// The window tells where the list of agents of this Thread comes from: with it the first menu of the model's chip has the row `Agent`, and
@@ -534,29 +542,40 @@ impl ChatView {
     /// The row over the field: the folder and the branch, where it runs, and the agent. It is a row that wraps (in a pane as narrow as the
     /// phone's the agent is on a second line), left under the edge of the field, and 8 points over it, or over the line that stands on the card's top
     /// edge (the chips, fix206), where there is one: `lift` is how far that line reaches over the card, and the row keeps its 8 points clear of it.
+    ///
+    /// In a Small pane (a pane of 200 to 279 points, a Thread of 174 to 253) it is ONE line, the folder and the agent (the study's Q4, `build160_thread_narrow_rest`):
+    /// the branch is left out, and the place is said only where it tells one place from another, that is where the Thread runs on another computer or the
+    /// window has another computer open (`This Mac` beside no other is a word that says nothing). The parts cut their words to the line they are on
+    /// (`plain_words`, `agent_door`), as they do in a pane as narrow as the phone's.
     fn room_row(&self, lift: f32, cx: &mut Context<Self>) -> AnyElement {
         let facts = self.room_facts(cx);
         let theme = self.theme;
         let (ink, faint) = (dim(theme), theme.text_faint);
+        let small = self.narrow_class() <= narrow::Class::Small;
         let word = |text: String| div().min_w_0().truncate().child(SharedString::from(text)).into_any_element();
         let mut folder = vec![glyph(assets::FOLDER, crate::controls::ICON_SMALL, ink).into_any_element(), word(facts.folder.clone())];
-        if let Some(branch) = facts.branch.clone() {
-            folder.push(div().min_w_0().max_w(px(90.0)).truncate().text_color(faint).child(SharedString::from(branch)).into_any_element());
+        if let Some(branch) = facts.branch.clone().filter(|_| !small) {
+            folder.push(named(div().min_w_0().max_w(px(90.0)).truncate().text_color(faint).child(SharedString::from(branch)), || "chat-new-branch".to_string()).into_any_element());
         }
-        let (place_glyph, place) = match &facts.computer {
-            Some(name) => (assets::SERVER, name.clone()),
-            None => (assets::LAPTOP, facts.this_mac.clone()),
-        };
-        let place = vec![glyph(place_glyph, crate::controls::ICON_SMALL, ink).into_any_element(), word(place)];
+        let said = !small || facts.computer.is_some() || self.placing.computers.as_ref().is_some_and(|open| open(cx));
+        let place = said.then(|| {
+            // The Mac's own word is the one the person gave it (`this_mac`, b902), not a literal: main made it a name, build160 made the place a thing that
+            // a Small pane may leave out.
+            let (place_glyph, place) = match &facts.computer {
+                Some(name) => (assets::SERVER, name.clone()),
+                None => (assets::LAPTOP, facts.this_mac.clone()),
+            };
+            plain_words("chat-new-where", vec![glyph(place_glyph, crate::controls::ICON_SMALL, ink).into_any_element(), word(place)], ink)
+        });
         in_column(
             div()
                 .flex()
-                .flex_wrap()
+                .when(!small, |row| row.flex_wrap())
                 .items_center()
                 .gap(px(S1))
                 .pb(px(S2 + lift))
                 .child(plain_words("chat-new-folder", folder, ink))
-                .child(plain_words("chat-new-where", place, ink))
+                .children(place)
                 .child(self.agent_door(&facts, cx)),
         )
         .flex_none()

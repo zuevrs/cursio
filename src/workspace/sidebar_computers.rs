@@ -137,6 +137,12 @@ impl Workspace {
         true
     }
 
+    /// Whether the window has another computer open beside this Mac (the same count as the list's headings: one computer has none): what tells a Thread's
+    /// `This Mac` from another place, which a Thread in a Small pane says only then (`ChatView::set_computers_source`).
+    pub(in crate::workspace) fn has_other_computer(&self, cx: &gpui_kit::App) -> bool {
+        self.machines.read(cx).chips.len() > 1
+    }
+
     /// Whether the heading of this window's own computer is folded: only with more than one computer open is there a heading to fold.
     pub(super) fn computer_folded(&self, cx: &gpui_kit::App) -> bool {
         let machines = self.machines.read(cx);
