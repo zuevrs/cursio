@@ -51,3 +51,30 @@ fn what_connect_refuses_it_says_in_one_sentence_and_says_whether_the_name_was_ma
     // A user with no host after it is no name at all.
     assert!(machine_to_add("", "me@", &have).is_err());
 }
+
+/// A valid address has no limit of length, so a name made of one must have (b903): a 5,000-letter address made a 5,000-letter name, which then
+/// stood in the bar's chip, the list of tabs and the config. The name is cut between whole clusters and ends with an ellipsis, and where ssh
+/// goes is kept as it was typed.
+#[test]
+fn a_name_made_of_a_very_long_address_is_cut_and_says_so_and_the_address_stays_whole() {
+    use crate::settings_ui::computers::MADE_NAME_MOST;
+    let long = format!("me@{}", "a".repeat(5_000));
+    let (name, host) = machine_to_add("", &long, &[]).unwrap_or_else(|refused| panic!("a long address is a place: {}", refused.note));
+    assert_eq!(host, long, "where ssh goes is never cut");
+    assert_eq!(name.chars().count(), MADE_NAME_MOST, "{name}");
+    assert_eq!(name, format!("{}\u{2026}", "a".repeat(MADE_NAME_MOST - 1)));
+    // An address of numbers is kept whole while it is short, and cut as any other when it is not.
+    assert_eq!(name_from_host(&format!("me@{}", "7".repeat(MADE_NAME_MOST))), "7".repeat(MADE_NAME_MOST));
+    assert_eq!(name_from_host(&format!("me@{}", "7".repeat(5_000))), format!("{}\u{2026}", "7".repeat(MADE_NAME_MOST - 1)));
+    // The longest name that fits is not marked, and one letter more is.
+    assert_eq!(name_from_host(&"b".repeat(MADE_NAME_MOST)), "b".repeat(MADE_NAME_MOST));
+    assert_eq!(name_from_host(&"b".repeat(MADE_NAME_MOST + 1)), format!("{}\u{2026}", "b".repeat(MADE_NAME_MOST - 1)));
+    // A family of emoji is seven `char`s: the cut stands between families, never inside one.
+    let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}";
+    let made = name_from_host(&format!("me@{}", family.repeat(5_000)));
+    let kept = made.strip_suffix('\u{2026}').expect("the cut ends with an ellipsis");
+    assert!(!kept.is_empty() && kept.chars().count() < MADE_NAME_MOST && kept == family.repeat(kept.chars().count() / 7), "{made}");
+    // A name that was given is the person's own and is not touched.
+    let given = "g".repeat(MADE_NAME_MOST + 20);
+    assert_eq!(machine_to_add(&given, "me@10.0.0.7", &[]).ok(), Some((given, "me@10.0.0.7".to_string())));
+}

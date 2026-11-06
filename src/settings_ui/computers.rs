@@ -191,14 +191,25 @@ pub(super) fn machine_to_add(name: &str, host: &str, existing: &[MachineConfig])
     Ok((name, host.to_string()))
 }
 
+/// The longest name that is made from an address (b903): a name is read in a chip of the bar and in the heading of a computer in the list of
+/// tabs, and that heading cuts the name of this Mac at this many letters (`sidebar::this_mac_label`), so a made name stops where it does.
+/// An address has no such limit (a valid one may be 5,000 letters, and where ssh goes is never cut), and a name of that length was made of it.
+pub(super) const MADE_NAME_MOST: usize = crate::sidebar::THIS_MAC_NAME_MOST;
+
 /// What a computer is called when its name was left empty: where ssh goes, without the user and the domain (`me@devbox.example.com`
-/// is `devbox`). An address of numbers is kept whole.
+/// is `devbox`). An address of numbers is kept whole. A name over `MADE_NAME_MOST` is cut between whole clusters and ends with an ellipsis, as
+/// a tab's name does (`tabs::clean_name`), so that the cut says it is one and the person sees at once that the name was made short.
 pub(super) fn name_from_host(host: &str) -> String {
     let bare = host.trim().rsplit('@').next().unwrap_or("").trim();
-    if bare.chars().all(|c| c.is_ascii_digit() || c == '.' || c == ':') {
-        return bare.to_string();
+    let made = if bare.chars().all(|c| c.is_ascii_digit() || c == '.' || c == ':') {
+        bare
+    } else {
+        bare.split('.').next().unwrap_or(bare)
+    };
+    if crate::graphemes::head(made, MADE_NAME_MOST).len() == made.len() {
+        return made.to_string();
     }
-    bare.split('.').next().unwrap_or(bare).to_string()
+    format!("{}\u{2026}", crate::graphemes::head(made, MADE_NAME_MOST - 1).trim_end())
 }
 
 /// What is to be done to a computer when something outside the settings asks for it (the palette, a banner).

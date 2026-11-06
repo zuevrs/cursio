@@ -2179,15 +2179,11 @@ impl SettingsView {
                 self.add_agent(window, cx);
                 cx.stop_propagation();
             }
-            // The same for another computer.
+            // The same for another computer, except that its name is not needed: it is made from where ssh goes (`computers::machine_to_add`),
+            // so an empty name box is passed over and is never refused (it was, with "both are needed", which is false of the name).
             "enter" if in_machine => {
-                if self.machine_name.read(cx).text().trim().is_empty() {
-                    self.machine_note = Some("A name, and where ssh goes: both are needed".to_string());
-                    cx.notify();
-                } else {
-                    let focus = self.machine_host.read(cx).focus.clone();
-                    window.focus(&focus, cx);
-                }
+                let focus = self.machine_host.read(cx).focus.clone();
+                window.focus(&focus, cx);
                 cx.stop_propagation();
             }
             "enter" if in_host => {
