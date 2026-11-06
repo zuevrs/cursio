@@ -31,6 +31,8 @@ fn listed(pane: u32, said: Option<&str>) -> Listed {
             tone: facts::Tone::Calm,
             kid: false,
             said: said.map(str::to_string),
+            held: None,
+            how: None,
         },
         link: false,
     }

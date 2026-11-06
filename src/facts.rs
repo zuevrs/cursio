@@ -560,6 +560,11 @@ pub struct AgentLine {
     pub state: Option<AgentState>,
     /// The first sentence of what it said last (`first_sentence`, the words the tab's `Last` row has); none when it has said nothing.
     pub said: Option<String>,
+    /// For how many seconds it has stood as `state` says (`rail::Agent::for_secs`): the row says it after the word, from a minute.
+    pub held: Option<u64>,
+    /// The model it runs on and its level, in the agent's own words, where its Thread says them (`family::how_words`); none for an agent in a
+    /// terminal, which has no Thread to ask.
+    pub how: Option<String>,
 }
 
 /// What the window has of one pane, for the list of programs in the card of a tab (and, for its own panes alone, the pile of its row): the
@@ -603,6 +608,10 @@ pub struct ProgramRow<M> {
     /// What the agent in the pane said last, in one sentence (`AgentLine::said`): the row says it between the name and the folder, so
     /// that two agents in a tab are told apart by their own words. A program that is no agent has none.
     pub said: Option<String>,
+    /// For how many seconds the agent has stood as its word says (`AgentLine::held`): none for a program that is no agent and for one that ended.
+    pub held: Option<u64>,
+    /// What the agent runs on (`AgentLine::how`), said after the folder.
+    pub how: Option<String>,
 }
 
 /// Whether a pane has a row: its program ended, an agent runs in it, or the program in front is no shell. A shell at its prompt is
@@ -709,6 +718,9 @@ fn row_of<M: Clone>(line: &PaneLine<M>, kid: bool, home: Option<&Path>) -> Progr
         tone,
         kid,
         said: line.agent.as_ref().and_then(|agent| agent.said.as_deref()).map(str::trim).filter(|said| !said.is_empty()).map(str::to_string),
+        // How long it has stood so is the agent's: a program that ended is dated by nothing the row knows.
+        held: line.agent.as_ref().filter(|_| line.exited.is_none()).and_then(|agent| agent.held),
+        how: line.agent.as_ref().and_then(|agent| agent.how.clone()),
     }
 }
 
@@ -1782,7 +1794,7 @@ mod tests {
     }
 
     fn agent(pane: u32, name: &str, state: Option<AgentState>) -> PaneLine<u32> {
-        PaneLine { agent: Some(AgentLine { name: name.to_string(), state, said: None }), ..program(pane, "claude") }
+        PaneLine { agent: Some(AgentLine { name: name.to_string(), state, said: None, held: None, how: None }), ..program(pane, "claude") }
     }
 
     fn rows(lines: &[PaneLine<u32>]) -> Vec<ProgramRow<u32>> {

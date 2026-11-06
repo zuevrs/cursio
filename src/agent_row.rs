@@ -1,0 +1,355 @@
+//! The one row of an agent's panel (`build159_one_agent_row`; `research34`, Q6 of his A544a: "ONE row for every agent panel").
+//!
+//! Six panels said an agent in six ways: the card of a tab (a plain mark, the name over its folder, a word), the family card over the
+//! field (a dot, the name, its words, Open and Stop), the roster of subagents (a dot, a handle and `0 tools · 0 tokens`), the helpers of
+//! the rail's card (a name with no door), the Board's cards and the Agent list. The same agent was a tile in one, a dot in another and a
+//! name with two zeros in a third, and a person had to learn each. A row has ONE anatomy:
+//!
+//! ```text
+//! [mark]  Name   state word · age                          [Open] [Stop]
+//!         what it says now, one line
+//!         folder · branch · model · level
+//! ```
+//!
+//! `lines` is what a row SAYS, a function of its facts and of the room it has, so that one table pins it at three widths; `draw` is how
+//! it STANDS, the shape that the card of a tab had since `build147` (the mark and the right end stand in the middle of the lines, a row
+//! is `anatomy::ROW` high at the least and grows with its lines). The caller keeps what is its own: the mark (a tile, a plain glyph, a
+//! dot: the look of its place), the buttons, the probe names of its pieces and what a press does. Nothing here knows a pane.
+//!
+//! What gives way when the row is narrow is what stands BESIDE the name: the age first, then the word (the mark says how the agent
+//! stands, in its colour). What stands UNDER the name never gives way, it is cut at its end by the box.
+
+use crate::design::card as anatomy;
+use crate::facts::Tone;
+use crate::mark::Status;
+use crate::rail::Look;
+use crate::scale::px;
+use crate::theme::Theme;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{AnyElement, Div, FontWeight, Hsla, IntoElement, ParentElement, SharedString, Styled, div};
+
+/// The box of a row's mark, in points: the card's plain glyph and the 16 point tile both fit it.
+pub const MARK: f32 = 16.0;
+/// How far in a program that another one began stands (the branch glyph comes first).
+pub const KID: f32 = 10.0;
+/// The room (in points, what the words have: the row less its mark and its buttons) from which a row says the age after the word.
+pub const AGE_AT: f32 = 200.0;
+/// The room from which a row says its state word at all.
+pub const WORD_AT: f32 = 140.0;
+
+/// What a row is made of: the facts of ONE agent, or of a program, as a panel knows them. Every piece but the name may be unknown, and a
+/// piece that is unknown is not drawn (nothing is made up, no `0 tools`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    /// What it is called: its name, or for a subagent what it was asked to do.
+    pub name: String,
+    /// How it stands, in a word of `activity::state_word` (`Working`, `Needs you`, `Done`, `Failed`); none for a program that has no state.
+    pub word: Option<String>,
+    /// For how many seconds it has stood so. It is said from a minute: under that it is not news, and a row that nothing redraws is never
+    /// wrong by it (the state line of a tab is told the same way).
+    pub held: Option<u64>,
+    /// What it says or does now, one line: what an agent said last, what a subagent runs, why it failed.
+    pub says: Option<String>,
+    /// Where it is and what it runs on, each as it is known: the folder, the branch, the model with its level.
+    pub folder: Option<String>,
+    pub branch: Option<String>,
+    pub how: Option<String>,
+    /// How the word is set: the colour of what waits, of what failed, else the quiet one.
+    pub tone: Tone,
+    /// How the mark says it stands (`mark::Status`): when it is known its colour, `word_colour`, is the word's.
+    pub status: Option<Status>,
+    /// A program that another one began, as an agent began a helper: the branch glyph and an indent come first.
+    pub kid: bool,
+}
+
+impl Default for Row {
+    fn default() -> Row {
+        Row { name: String::new(), word: None, held: None, says: None, folder: None, branch: None, how: None, tone: Tone::Calm, status: None, kid: false }
+    }
+}
+
+impl Row {
+    /// The row of an agent that stands as `look` says, whose finish has not been looked at if `unseen`: the word of the look, its tone and the
+    /// mark it has in a tab. Every panel that has a look asks this, so the word and the colour of one state are the same in all of them.
+    pub fn standing(name: impl Into<String>, look: Look, unseen: bool) -> Row {
+        Row {
+            name: name.into(),
+            word: Some(look.word().to_string()),
+            tone: tone_of(look),
+            status: Status::of(look, unseen),
+            ..Row::default()
+        }
+    }
+}
+
+impl Row {
+    /// The row of a program of a tab (`facts::ProgramRow`): what the card of a tab has always said of it, and now its age and its model where its
+    /// agent is known to have them. `status` is how the mark of its pane says it stands, where the card draws one.
+    pub fn of_program<M>(row: &crate::facts::ProgramRow<M>, status: Option<Status>) -> Row {
+        Row {
+            name: row.name.clone(),
+            word: row.word.clone(),
+            held: row.held,
+            says: row.said.clone(),
+            folder: row.folder.clone(),
+            branch: None,
+            how: row.how.clone(),
+            tone: row.tone,
+            status,
+            kid: row.kid,
+        }
+    }
+}
+
+/// How a look sets its word: what asks in the colour of waiting and what failed in the colour of failing; the rest is quiet.
+pub fn tone_of(look: Look) -> Tone {
+    match look {
+        Look::Waiting => Tone::Waiting,
+        Look::Error => Tone::Failing,
+        Look::Working | Look::Done | Look::Idle => Tone::Calm,
+    }
+}
+
+/// How long an agent has been as it is, in the one ladder of the window (`elapsed::span`: `1m`, `4m`, `2h`), from a minute: none under it.
+pub fn age_words(held: u64) -> Option<String> {
+    (held >= 60).then(|| crate::elapsed::span(held))
+}
+
+/// What a row says, line by line, once the room is known (`lines`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lines {
+    pub name: String,
+    pub word: Option<String>,
+    pub age: Option<String>,
+    pub says: Option<String>,
+    /// `folder · branch · model`, whatever of it is known.
+    pub place: Option<String>,
+}
+
+impl Lines {
+    /// The row as its words read, a line for each: `Name  Word · age`, what it says, where it is. A panel of another shape (the Board's card)
+    /// that says the same facts reads the same, which is what its table pins.
+    pub fn text(&self) -> String {
+        let mut first = self.name.clone();
+        if let Some(word) = &self.word {
+            first.push_str("  ");
+            first.push_str(word);
+            if let Some(age) = &self.age {
+                first.push_str(" \u{b7} ");
+                first.push_str(age);
+            }
+        }
+        [Some(first), self.says.clone(), self.place.clone()].into_iter().flatten().collect::<Vec<_>>().join("\n")
+    }
+}
+
+/// What a row says in `room` points: the name and what it says and where it is always (a line under the name is cut at its end by its box),
+/// the state word from `WORD_AT` and the age after it from `AGE_AT`.
+pub fn lines(row: &Row, room: f32) -> Lines {
+    let word = row.word.clone().filter(|_| room >= WORD_AT);
+    let age = row.held.and_then(age_words).filter(|_| word.is_some() && room >= AGE_AT);
+    let place = [row.folder.as_deref(), row.branch.as_deref(), row.how.as_deref()]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .filter(|piece| !piece.is_empty())
+        .collect::<Vec<_>>();
+    Lines {
+        name: row.name.clone(),
+        word,
+        age,
+        says: row.says.clone().filter(|says| !says.trim().is_empty()),
+        place: (!place.is_empty()).then(|| place.join(" \u{b7} ")),
+    }
+}
+
+/// The ink of the words of a fact from its tone, the one place that says it: `calm` for what is quiet, `warn` for what changed and for what
+/// waits for the person, `danger` for what failed. These are words, read at 4.5 to 1, so what waits is not in `waiting`, the colour of its
+/// dot (which is made to be seen at 3 to 1); `look_rules` refuses it to `text_color`.
+pub fn tone_ink(tone: Tone, calm: Hsla, theme: &Theme) -> Hsla {
+    match tone {
+        Tone::Calm => calm,
+        Tone::Dirty => theme.warn,
+        Tone::Failing => theme.danger,
+        Tone::Waiting => theme.warn,
+    }
+}
+
+/// The ink of a row's state word: the colour of the words of its mark where it has one, else its tone's.
+pub fn word_ink(row: &Row, theme: &Theme) -> Hsla {
+    match row.status {
+        Some(status) => status.word_colour(*theme),
+        None => tone_ink(row.tone, crate::widgets::tip_hint(*theme), theme),
+    }
+}
+
+/// A mark at the corner of a panel, with nothing to see, that says how wide the panel is (in points of the design), so that the next frame draws
+/// its rows for that room (`lines`). A panel that was made wider or narrower asks for the frame at once through `changed`. Until it has been
+/// drawn once the room is none, and a caller takes a wide one: the first frame is the whole anatomy.
+pub fn width_mark(seen: &std::rc::Rc<std::cell::Cell<f32>>, changed: impl Fn(&mut gpui_kit::App) + Clone + 'static) -> AnyElement {
+    let seen = seen.clone();
+    gpui_kit::canvas(
+        move |bounds, _, cx| {
+            let wide = crate::scale::design(f32::from(bounds.size.width));
+            if (seen.get() - wide).abs() >= 1.0 {
+                seen.set(wide);
+                let changed = changed.clone();
+                cx.defer(move |cx| changed(cx));
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
+}
+
+/// The names a script knows the pieces of a row by; a piece with no name is not named. A caller keeps the names its panel always had.
+#[derive(Default)]
+pub struct Names {
+    pub word: Option<String>,
+    pub age: Option<String>,
+    pub says: Option<String>,
+    pub place: Option<String>,
+}
+
+/// What a row is drawn with that only its caller can make.
+pub struct Parts {
+    /// The mark, in a box of `MARK` that the caller makes (its look is the panel's: a tile, a plain glyph).
+    pub mark: AnyElement,
+    /// What stands at the right end when the row has no state word to say: the memory of a program.
+    pub tail: Option<AnyElement>,
+    /// The buttons at the right end, in the order they are given.
+    pub actions: Vec<AnyElement>,
+    pub names: Names,
+}
+
+/// A piece with its name, where it has one.
+fn named(piece: Div, name: Option<String>) -> Div {
+    match name {
+        Some(name) => crate::probe::named(piece, move || name),
+        None => piece,
+    }
+}
+
+/// The row, drawn: the mark, the lines (the name, what it says, where it is), the state word with its age, and the buttons, all in the middle
+/// of the height of the lines. `room` is what the words have (see `AGE_AT`). A row is `anatomy::ROW` high at the least and grows with its lines.
+pub fn draw(row: &Row, room: f32, theme: Theme, parts: Parts) -> Div {
+    let Parts { mark, tail, actions, names } = parts;
+    let said = lines(row, room);
+    let loud = matches!(row.tone, Tone::Failing | Tone::Waiting);
+    let ink = word_ink(row, &theme);
+    let says = said.says.map(|says| {
+        named(div().truncate().text_size(px(11.0)).line_height(px(13.0)).text_color(theme.text_dim).child(SharedString::from(says)), names.says)
+    });
+    let place = said.place.map(|place| {
+        named(div().truncate().text_size(px(11.0)).line_height(px(13.0)).text_color(theme.text_faint).child(SharedString::from(place)), names.place)
+    });
+    let words = div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .justify_center()
+        .child(div().truncate().text_size(px(12.0)).line_height(px(15.0)).text_color(theme.text).child(SharedString::from(said.name)))
+        .children(says)
+        .children(place);
+    // The word and its age are one piece at the right: the word in the colour of how the agent stands and, medium where it is loud, then
+    // how long it has been so, quiet.
+    let end = match said.word {
+        Some(word) => {
+            let word = named(
+                div().flex_none().text_size(px(11.5)).text_color(ink).when(loud, |this| this.font_weight(FontWeight::MEDIUM)).child(SharedString::from(word)),
+                names.word,
+            );
+            let age = said.age.map(|age| named(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(age)), names.age));
+            Some(div().flex_none().flex().items_center().gap(px(5.0)).child(word).children(age).into_any_element())
+        }
+        None => tail,
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .min_h(px(anatomy::ROW))
+        .rounded(px(6.0))
+        .when(row.kid, |this| {
+            this.pl(px(KID)).child(crate::workspace::glyph(crate::assets::GIT_BRANCH, crate::controls::ICON_SMALL, theme.text_faint))
+        })
+        .child(mark)
+        .child(words)
+        .children(end)
+        .children(actions)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(name: &str, word: Option<&str>, held: Option<u64>, says: Option<&str>, place: [Option<&str>; 3]) -> Row {
+        Row {
+            name: name.into(),
+            word: word.map(str::to_string),
+            held,
+            says: says.map(str::to_string),
+            folder: place[0].map(str::to_string),
+            branch: place[1].map(str::to_string),
+            how: place[2].map(str::to_string),
+            ..Row::default()
+        }
+    }
+
+    /// The three widths a row is drawn at in a window: a card of the Board or of a tab (room for everything), the Agents card of a Thread in a
+    /// pane of a medium width, and the same card in the narrowest pane, where Open and Stop leave the words 86 points.
+    const WIDE: f32 = 260.0;
+    const MEDIUM: f32 = 170.0;
+    const TIGHT: f32 = 86.0;
+
+    #[test]
+    fn the_row_at_three_widths() {
+        let working = row(
+            "builder",
+            Some("Working"),
+            Some(4 * 60),
+            Some("Reading src/lib.rs"),
+            [Some("~/code/cursio"), Some("main"), Some("Sonnet 5.5 \u{b7} high")],
+        );
+        let shell = row("zsh", None, None, None, [Some("~/code/cursio"), None, None]);
+        let fresh = row("scout", Some("Needs you"), Some(40), None, [None, None, Some("GPT-5.5")]);
+        let table = [
+            // The whole anatomy: the word and the age beside the name, what it says, then folder, branch and model.
+            (&working, WIDE, "builder  Working \u{b7} 4m\nReading src/lib.rs\n~/code/cursio \u{b7} main \u{b7} Sonnet 5.5 \u{b7} high"),
+            // The age gives way first: it is the last thing said and the least needed.
+            (&working, MEDIUM, "builder  Working\nReading src/lib.rs\n~/code/cursio \u{b7} main \u{b7} Sonnet 5.5 \u{b7} high"),
+            // Then the word: the mark stands for it. What is under the name is still there, cut at its end by the box.
+            (&working, TIGHT, "builder\nReading src/lib.rs\n~/code/cursio \u{b7} main \u{b7} Sonnet 5.5 \u{b7} high"),
+            // A program with no state has no word and no age at any width, and its folder is what it says.
+            (&shell, WIDE, "zsh\n~/code/cursio"),
+            (&shell, TIGHT, "zsh\n~/code/cursio"),
+            // Under a minute the age is not news; a piece that is unknown is not made up.
+            (&fresh, WIDE, "scout  Needs you\nGPT-5.5"),
+            (&fresh, TIGHT, "scout\nGPT-5.5"),
+        ];
+        for (row, room, text) in table {
+            assert_eq!(lines(row, room).text(), text, "{} at {room}", row.name);
+        }
+    }
+
+    #[test]
+    fn an_age_is_said_from_a_minute_in_the_ladder_of_the_window() {
+        assert_eq!([59, 60, 4 * 60, 80 * 60, 26 * 3600].map(age_words), [None, Some("1m".into()), Some("4m".into()), Some("1h".into()), Some("1d".into())]);
+    }
+
+    #[test]
+    fn a_look_gives_a_row_its_word_its_tone_and_its_mark() {
+        let asking = Row::standing("reviewer", Look::Waiting, false);
+        assert_eq!((asking.word.as_deref(), asking.tone, asking.status), (Some("Needs you"), Tone::Waiting, Some(Status::Needs)));
+        let failed = Row::standing("tests", Look::Error, true);
+        assert_eq!((failed.word.as_deref(), failed.tone, failed.status), (Some("Failed"), Tone::Failing, Some(Status::Failed)));
+        // What finished and was seen has no mark and the quiet word, as its tab has.
+        let done = Row::standing("builder", Look::Done, false);
+        assert_eq!((done.word.as_deref(), done.tone, done.status), (Some("Done"), Tone::Calm, None));
+    }
+}

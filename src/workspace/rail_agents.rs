@@ -4,6 +4,13 @@ use super::*;
 /// program to have drawn what follows the answer, short enough that a rail with nothing left to answer is not held open for it.
 const ASKS_AGAIN_AFTER: Duration = Duration::from_millis(600);
 
+/// What a pane runs on, as its own Thread says it: the model and its level (`family::how_words`). A pane that is a Terminal has no Thread and
+/// says nothing. Every panel that has a row for an agent says it from here (`agent_row`), so the rail's card, the Board, the card of a tab and
+/// the family card read the same words.
+pub(in crate::workspace) fn how_of(terminal: &Terminal) -> Option<String> {
+    terminal.chat().and_then(|log| crate::family::how_words(&crate::chat_options::footer(&log.who, &log.settings)))
+}
+
 impl Workspace {
     // ---- the rail ----------------------------------------------------------
 

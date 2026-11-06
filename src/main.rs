@@ -183,6 +183,8 @@ mod access;
 #[cfg(feature = "gui")]
 mod actions;
 #[cfg(feature = "gui")]
+mod agent_row;
+#[cfg(feature = "gui")]
 mod app;
 #[cfg(feature = "gui")]
 mod chat_checkpoint;
