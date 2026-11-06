@@ -894,7 +894,8 @@ impl Workspace {
     }
 
     /// Whether the head of the pane has the sign of Find: the pane shows a Thread that draws its list. While a session loads, or could not
-    /// be had, the list is not drawn and no bar would be (`ChatView::can_find`): the key is all there is then, as it was.
+    /// be had, or the pane is under 200 points and the Thread is given up, the list is not drawn and no bar would be (`ChatView::can_find`):
+    /// the key is all there is then, as it was.
     fn head_has_find(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
         self.panes.get(&id).is_some_and(|pane| pane.shows_chat() && pane.chat.as_ref().is_some_and(|chat| chat.read(cx).can_find(cx)))
     }
