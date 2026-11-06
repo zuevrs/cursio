@@ -1057,6 +1057,26 @@ pub enum RpcEvent {
     /// The advisor model gave the turn back. Read and not worded.
     #[serde(rename = "advisor_yielded")]
     AdvisorYielded,
+    /// A manual compaction began (omp 18.13.3: the RPC `compact`, omp's own `/compact`, an extension's `ctx.compact()`); `mode` names the way of
+    /// compacting when there is one. Told as a compaction that omp starts by itself is (`manual_compaction_as_auto`), unless it is the person's own.
+    #[serde(rename = "manual_compaction_start")]
+    ManualCompactionStart {
+        #[serde(default)]
+        mode: Option<String>,
+    },
+    /// The compaction that `manual_compaction_start` announced is over. omp gives a skipped one and an aborted one their words in `errorMessage`, and
+    /// they are no failure (`manual_compaction_as_auto`).
+    #[serde(rename = "manual_compaction_end")]
+    ManualCompactionEnd {
+        #[serde(default)]
+        result: Value,
+        #[serde(default)]
+        aborted: bool,
+        #[serde(default)]
+        skipped: Option<bool>,
+        #[serde(rename = "errorMessage", default)]
+        error_message: Option<String>,
+    },
 }
 
 /// A command `response` frame emitted by `omp --mode rpc` on stdout.
@@ -1703,6 +1723,27 @@ impl RetryNotice {
     }
 }
 
+/// A manual compaction (omp 18.13.3: the RPC `compact`, omp's own `/compact`, an extension's `ctx.compact()`) is told as one that omp starts by itself: the
+/// same notes, the same wait of what is typed meanwhile (`compaction.rs`), the same end. omp puts the words of a skipped end and of an aborted one in
+/// `errorMessage`, and they are no failure: only an end that is neither skipped nor aborted and has words is a compaction that failed.
+fn manual_compaction_as_auto(event: &RpcEvent) -> Option<RpcEvent> {
+    match event {
+        RpcEvent::ManualCompactionStart { mode } => Some(RpcEvent::AutoCompactionStart { reason: mode.clone().unwrap_or_default(), action: None }),
+        RpcEvent::ManualCompactionEnd { result, aborted, skipped, error_message } => {
+            let quiet = *aborted || *skipped == Some(true);
+            Some(RpcEvent::AutoCompactionEnd {
+                action: None,
+                result: result.clone(),
+                aborted: *aborted,
+                will_retry: false,
+                error_message: if quiet { None } else { error_message.clone() },
+                skipped: *skipped,
+            })
+        }
+        _ => None,
+    }
+}
+
 /// Pure translator from an `RpcEvent` to ACP `Message` frames (`session/update` notifications and `elicitation/create` requests).
 pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64) -> Vec<Message> {
     match event {
@@ -2011,6 +2052,9 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
             json!({"sessionUpdate": "btw_delta", "recordId": record_id, "delta": delta}),
         )],
         RpcEvent::BtwRecord { record } => vec![session_update_notice(session_id, json!({"sessionUpdate": "btw_record", "record": record}))],
+        RpcEvent::ManualCompactionStart { .. } | RpcEvent::ManualCompactionEnd { .. } => {
+            manual_compaction_as_auto(event).map(|auto| translate_event_to_acp(session_id, &auto, elicit_id)).unwrap_or_default()
+        }
         RpcEvent::ConfigUpdate { .. }
         | RpcEvent::ModelChanged { .. }
         | RpcEvent::ThinkingLevelChanged { .. } => Vec::new(),
@@ -2437,6 +2481,9 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
         | RpcEvent::SessionInfoUpdate { .. }
         | RpcEvent::BtwDelta { .. }
         | RpcEvent::BtwRecord { .. } => Vec::new(),
+        RpcEvent::ManualCompactionStart { .. } | RpcEvent::ManualCompactionEnd { .. } => {
+            manual_compaction_as_auto(event).map(|auto| translate_event_to_chat(&auto, ask_id)).unwrap_or_default()
+        }
         RpcEvent::RetryFallbackApplied { from, to, role, reason } => fallback_words(from, to, role, reason.as_deref())
             .map(|text| vec![chat::Event::Note { text, bad: false }])
             .unwrap_or_default(),
@@ -4186,6 +4233,11 @@ impl OmpRpcBridge {
                 }
                 if changed {
                     let mut update = json!({
+                    // The person's own `/compact` is told by what the bridge says when it sends the command and by the answer to it (`compact`): the events
+                    // that omp 18.13.3 puts around the same compaction would tell it twice.
+                    RpcEvent::ManualCompactionStart { .. } | RpcEvent::ManualCompactionEnd { .. } if self.pending_compact_acp_id.is_some() => {
+                        return (to_rpc, to_engine, None);
+                    }
                         "sessionUpdate": "subagent_progress",
                         "toolCallId": parent_call,
                         "progress": self.roster.agents(),
