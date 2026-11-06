@@ -43,6 +43,8 @@ impl Workspace {
             let screen_way = workspace.clone();
             // Whether another computer is open beside this Mac: what the row over the field of a Thread in a Small pane says of where it runs.
             let computers = workspace.clone();
+            // Whether this pane has a zoom to offer: the card of a Thread that has no room says `Zoom pane` only then (`chat_ui::give_up`).
+            let zoom = workspace.clone();
             chat.update(cx, |chat, cx| {
                 chat.set_terminal_source(std::rc::Rc::new(move |cx: &gpui_kit::App, lines| workspace.upgrade()?.read(cx).nearest_terminal(id, lines, cx)));
                 chat.set_family_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
@@ -71,6 +73,7 @@ impl Workspace {
                     screen_way.upgrade().map_or(crate::chat_offer::ScreenWay::Button, |workspace| workspace.read(cx).screen_way_of())
                 }));
                 chat.set_computers_source(std::rc::Rc::new(move |cx: &gpui_kit::App| computers.upgrade().is_some_and(|workspace| workspace.read(cx).has_other_computer(cx))));
+                chat.set_zoom_source(std::rc::Rc::new(move |cx: &gpui_kit::App| zoom.upgrade().is_some_and(|workspace| workspace.read(cx).zoom_state(id) == Some(false))));
                 chat.set_side_source(self.side_maker());
                 chat.set_machine(self.machine.clone(), cx);
                 chat.set_this_mac(&self.this_mac_label(), cx);
@@ -88,6 +91,11 @@ impl Workspace {
                 ChatEvent::HandOff(at) => this.open_head_door(id, *at, window, cx),
                 // A star in the list of models: written to the config, and told to the other Threads that are open.
                 ChatEvent::ModelStars { agent, values } => this.model_stars_changed(agent, values.clone(), cx),
+                // `Zoom pane` on the card of a Thread that has no room in its pane: the pane is given the whole of its tab.
+                ChatEvent::ZoomPane => {
+                    this.note_focus(id, cx);
+                    this.toggle_zoom(id, window, cx);
+                }
                 // A row of the list of agents: the Thread goes on with that agent in this pane (or, with the alt key, in a new tab).
                 ChatEvent::PickAgent { id: agent, alt } => {
                     this.note_focus(id, cx);

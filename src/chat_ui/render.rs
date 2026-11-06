@@ -97,6 +97,10 @@ impl ChatView {
             self.unread = 0;
         }
         let view = cx.entity().downgrade();
+        // A pane under 200 points has no room for the row, the field and the rows of the list: the Thread says so and offers `Zoom pane` (`give_up`).
+        if self.narrow_class() == narrow::Class::Tiny {
+            return self.give_up_view(&view, cx);
+        }
         let terminal = self.terminal.clone();
         let mono = self.mono.clone();
         let (covered, hides) = (self.states.read(cx).covers(cx), self.states.read(cx).hides_the_list(cx));
