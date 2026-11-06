@@ -118,7 +118,6 @@ mod tests {
     /// Where a phrase of `OURS` is still written by a place that has not been mended: the file, the phrase, how many literals say it, and why it
     /// stays. A row goes when its place is mended, and a row that is no longer true fails, so that the list only shrinks.
     const OWED: &[(&str, &str, usize, &str)] = &[
-        ("src/chat_ui/rich.rs", "Subagents {", 1, "the roster of the Agents card (item 7)"),
         ("src/chat_ui/turn.rs", "} at work", 1, "the status line of a group of tool calls (`explore \u{b7} 3 calls, 1 at work`) counts calls and not agents, and is not one of the study's places"),
     ];
 

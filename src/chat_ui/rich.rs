@@ -1814,7 +1814,7 @@ pub(super) fn subagents_roster(
         .py(px(S1 + 2.0))
         .cursor_pointer()
         .hover(|style| style.bg(theme.pill_hover))
-        .tooltip(widgets::tip("Subagents", None, None, theme))
+        .tooltip(widgets::tip(crate::words_running::AGENTS_WORKING.name, None, None, theme))
         .on_click(move |_: &ClickEvent, _, cx| {
             toggle.update(cx, |this, cx| this.toggle_subagents(cx)).ok();
         })
@@ -1825,7 +1825,8 @@ pub(super) fn subagents_roster(
                 .text_size(px(META))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme.text)
-                .child(SharedString::from(format!("Subagents {running_count}/{total} running"))),
+                // `Agents 1 of 2 working`: an agent works, and a count of agents says it in the table's words (`words_running`).
+                .child(SharedString::from(crate::words_running::AGENTS_WORKING.roster(running_count, total))),
         )
         .when_some(first_running, |this, sub| {
             this.child(

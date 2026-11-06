@@ -1,5 +1,5 @@
 //! The strips over the field, in a window (`build16_form_calm`): what two of them said twice is said once. How many subagents are at work
-//! is the head of the roster's word (`Subagents 1/2 running`; the roster is the card of the chip `Agents` since build125), and the working line
+//! is the head of the roster's word (`Agents 1 of 2 working`; the roster is the card of the chip `Agents` since build125), and the working line
 //! adds it only where the agent has no roster to say it.
 //!
 //! No agent runs: the Thread is told by hand.
