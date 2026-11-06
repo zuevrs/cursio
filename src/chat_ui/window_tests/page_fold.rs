@@ -186,6 +186,10 @@ impl Seen {
     fn pill_allowed(&self, cx: &mut TestAppContext) -> bool {
         cx.update(|cx| self.view.read(cx).pill_allowed())
     }
+
+    fn scrolled_up(&self, cx: &mut TestAppContext) -> bool {
+        cx.update(|cx| self.view.read(cx).list.read(cx).is_scrolled_up())
+    }
 }
 
 /// Where the box of the conversation is: its top and its bottom.
@@ -275,7 +279,9 @@ fn the_end_of_an_answer_that_is_longer_than_the_box_stays_at_the_foot_while_the_
     }
     seen.moment_passes(600, cx);
     assert!(seen.below(cx).is_some_and(|below| below <= 0.5), "a moment later the end is at the foot: {:?}", seen.below(cx));
-    assert!(!seen.pill_allowed(cx), "the reader is at the end of the answer: no way back to the latest is offered");
+    // The page is let go of, so `pill_allowed` (which is about a page that reads its end) has nothing to say: the reader is at the end of the answer
+    // for the kit when the list follows it, and then no pill is up.
+    assert!(!seen.scrolled_up(cx) && !crate::probe::all().contains("chat-latest"), "the reader is at the end of the answer: no way back to the latest is offered");
 }
 
 #[gpui_kit::test]

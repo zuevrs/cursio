@@ -271,7 +271,8 @@ fn the_follow_does_not_take_the_page_back_while_the_answer_fits_and_has_the_end_
         assert!(below.is_some_and(|below| below <= 0.5), "after {said} more sayings the end is {below:?} below the foot");
         assert!(seen.follows(cx), "after {said} more sayings the list does not follow its end");
     }
-    assert!(!seen.pill_allowed(cx), "the reader is at the end of the answer: no way back to the latest is offered");
+    // The page is let go of, so `pill_allowed` (which is about a page that reads its end) has nothing to say: the reader is at the end for the kit.
+    assert!(!seen.scrolled_up(cx), "the reader is at the end of the answer: no way back to the latest is offered");
     assert!(!crate::probe::all().contains("chat-latest"), "and no pill is up");
 }
 
@@ -490,12 +491,23 @@ fn a_thought_that_folds_nothing_when_the_answer_begins_does_not_take_the_page(cx
 #[gpui_kit::test]
 fn a_reader_who_scrolls_up_into_a_long_answer_finds_the_question_in_the_pinned_bar(cx: &mut TestAppContext) {
     let seen = window_of(cx, 900.0, 16);
-    sent_from_the_end(&seen, cx);
+    let message = sent_from_the_end(&seen, cx);
     for said in 0..60 {
         seen.says(30, said == 0, cx);
+        // The words of an answer that is being written come into view by the clock (`reveal`), a few at a time, and its task runs when the
+        // executor is let to: time goes by for them, as it does in a window.
+        seen.moment_passes(120, cx);
+        cx.run_until_parked();
     }
     seen.ends(cx);
+    for _ in 0..12 {
+        cx.run_until_parked();
+        seen.moment_passes(100, cx);
+    }
     assert!(seen.follows(cx) && !seen.holds(cx), "the answer was longer than the room: the list follows its end, and the page is let go of");
+    let answer = message + 1;
+    let tall = seen.bottom_of(answer, cx) - seen.top_of(answer, cx);
+    assert!(tall > list_box().1 - list_box().0 + 420.0, "the answer is longer than the box and a turn of the wheel: {tall} tall");
     seen.wheel(420.0, cx);
     assert!(!seen.follows(cx), "the reader went up: the end is not followed any more");
     let names = crate::probe::all();
