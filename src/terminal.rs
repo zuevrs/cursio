@@ -333,8 +333,8 @@ pub struct Terminal {
     /// (build81_thread_ready_start, `b7`). Nothing else sets it.
     pub pending_words: Vec<(String, Vec<String>)>,
     /// This pane's Thread is the Thread of an omp that died in the middle of a turn, opened again with `Resume Thread`: the Thread offers
-    /// `Continue where it stopped` (`chat_ui/continue_where.rs`) until something is said in it, and the press sends omp's own `/retry`
-    /// (`build156_when_things_go_away`, D5). Set by `Workspace::resume_thread_here` and by nothing else; `ChatView::sync` puts it down when a turn runs.
+    /// `Continue where it stopped` (`chat_ui/continue_where.rs`) until something is said in it, and the press sends the plain words
+    /// `Continue where you stopped.` (`build156_when_things_go_away`, D5; not omp's `/retry`, which runs again a failed turn only). Set by `Workspace::resume_thread_here` and by nothing else; `ChatView::sync` puts it down when a turn runs.
     pub continue_offer: bool,
     /// The window's own first message to the agent of this pane (the pointer to the brief of a switch of agent, `Workspace::replace_chat_in_pane`) has
     /// not gone yet. What a person said while the agent started waits for it, so that the agent reads the brief before the words that follow it

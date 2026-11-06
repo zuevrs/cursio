@@ -84,8 +84,8 @@ mod mermaid;
 pub(crate) mod agent_list;
 // The first message of a Thread that went on with another agent in its own pane, as a small folded card instead of a box of words.
 pub(crate) mod carried;
-// The quiet strip of a Thread opened again from an omp that died in the middle of a turn: `Continue where it stopped` sends omp's own `/retry`
-// (`build156_when_things_go_away`, D5).
+// The quiet strip of a Thread opened again from an omp that died in the middle of a turn: `Continue where it stopped` sends the plain words
+// `Continue where you stopped.` (`build156_when_things_go_away`, D5; not omp's `/retry`, which a real omp answered with `Nothing to retry.`, 2026-11-05).
 pub(crate) mod continue_where;
 // Which company made the model of a row, for the mark beside its name in the list of models (`build77_thread_first`).
 pub(crate) mod model_marks;
