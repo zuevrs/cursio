@@ -68,15 +68,47 @@ pub(super) fn margin(class: Class) -> f32 {
     }
 }
 
+/// What a part of the one-line row (`one_line`) is kept clear of the parts before it by, over the gap between them: the layout rounds a name's width up
+/// to a whole point and the measure that the choice is made on is the text system's, so a part that fits by less than this is left out, never kept to have its
+/// last letter cut by a fraction.
+pub(super) const ONE_LINE_SAFETY: f32 = 1.0;
+
+/// Which of the parts of the one line over the field of an empty Thread in a Small pane (`newroom::room_row`) stand in it, for a line `room` points wide
+/// (b972). `widths` are the parts as they are drawn whole, in the order that they matter, the agent first, which is the one door in the row; `gap` is what
+/// stands between two parts. The first part stands whatever its width: where the line is shorter than it the line cuts its name, for there is nothing that
+/// it could give way to. Each of the others stands only where it fits whole beside the parts that stand before it, and one that does not is left out and
+/// the next is tried. A name is read whole or is not there: with the parts left to shrink together a Thread of 174 points showed `a…` and `Claud…`, which
+/// said nothing.
+pub(super) fn one_line(room: f32, gap: f32, widths: &[f32]) -> Vec<bool> {
+    let mut used = 0.0;
+    widths
+        .iter()
+        .enumerate()
+        .map(|(at, wide)| {
+            let next = if at == 0 { *wide } else { used + gap + *wide };
+            let kept = at == 0 || next + ONE_LINE_SAFETY <= room;
+            if kept {
+                used = next;
+            }
+            kept
+        })
+        .collect()
+}
+
 impl ChatView {
     /// The margin of this Thread's column in the last frame (`margin` of `narrow_class`).
     pub(super) fn column_margin(&self) -> f32 {
         margin(self.narrow_class())
     }
 
+    /// How wide this Thread was in the last frame, in points of the design; none before a frame has measured it.
+    pub(super) fn thread_width(&self) -> Option<f32> {
+        self.rest.marks.pane_span().map(|(left, right)| crate::scale::design(right - left))
+    }
+
     /// The class of this Thread's pane in the last frame. A Thread that no frame has measured yet is `Wide`: it is drawn as it always was in the first
     /// frame, and narrows from the second (as the strip of `history_rail` does), so that a wide Thread never shows itself narrow for one frame.
     pub(super) fn narrow_class(&self) -> Class {
-        self.rest.marks.pane_span().map_or(Class::Wide, |(left, right)| class_of_thread(crate::scale::design(right - left)))
+        self.thread_width().map_or(Class::Wide, class_of_thread)
     }
 }

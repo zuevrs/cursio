@@ -260,6 +260,28 @@ fn corner_mark(said: impl FnOnce(gpui_kit::Bounds<gpui_kit::Pixels>) + 'static) 
     gpui_kit::canvas(move |bounds, _, _| said(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full().into_any_element()
 }
 
+/// How far the glyph and the words of a part of the row stand from its edge, at each side.
+const PART_SIDE: f32 = S2;
+/// How far the glyph or mark of a part stands from its words, and the caret of a door from the name before it.
+const PART_GAP: f32 = S1 + 2.0;
+/// The most that a part of the row is wide.
+const PART_MOST: f32 = 240.0;
+/// How wide the disc that is an agent's mark in the row is.
+const DISC: f32 = 16.0;
+
+/// How wide some words are in the row, in points of the design: set in the window's own font at the row's size, and rounded up to a whole point as the
+/// layout takes a line of text, so that a part that is said to fit by this measure is not cut by the layout (`narrow::one_line`).
+fn row_words(window: &Window, text: &str) -> f32 {
+    let run = window.text_style().to_run(text.len());
+    f32::from(window.text_system().shape_line(SharedString::from(text.to_string()), px(ROW), &[run], None).width).ceil() / crate::scale::factor()
+}
+
+/// How wide a part of the row is drawn whole: the marks that stand before its words (`lead`, as many points as they take with the gaps after them), the
+/// words (`words`, `row_words`) and what stands after them (`tail`, the caret of a door with its gap), with the room at the sides.
+fn part_width(lead: f32, words: f32, tail: f32) -> f32 {
+    (2.0 * PART_SIDE + lead + words + tail).min(PART_MOST)
+}
+
 /// The words of the row that are no door: a glyph, words, with nothing to press, no tip and no stop of the Tab key.
 fn plain_words(name: &'static str, parts: Vec<AnyElement>, ink: gpui_kit::Hsla) -> AnyElement {
     named(
@@ -269,11 +291,11 @@ fn plain_words(name: &'static str, parts: Vec<AnyElement>, ink: gpui_kit::Hsla) 
             // and the marks keep their size (`flex_none` in themselves), and the words are what gives.
             .flex_shrink_1()
             .min_w_0()
-            .max_w(px(240.0))
-            .px(px(S2))
+            .max_w(px(PART_MOST))
+            .px(px(PART_SIDE))
             .flex()
             .items_center()
-            .gap(px(S1 + 2.0))
+            .gap(px(PART_GAP))
             .text_size(px(ROW))
             .text_color(ink)
             .children(parts),
@@ -469,8 +491,8 @@ impl ChatView {
     /// What the root holds for the field in this frame, where it stands in the middle (`middle`) or at the foot: the block of the room with
     /// its spacer, or the composer alone. Where motion is wanted the field comes drawn from where it was drawn last (`slide`), with the
     /// list of offers or the menu that is open over it kept under the head while it moves; where it is not, the field is where it stands.
-    pub(super) fn field_placed(&self, middle: bool, composer: Div, hang: Option<AnyElement>, lift: f32, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let mut placed = if middle { self.in_the_middle(composer, hang, lift, cx) } else { vec![composer.into_any_element()] };
+    pub(super) fn field_placed(&self, middle: bool, composer: Div, hang: Option<AnyElement>, lift: f32, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let mut placed = if middle { self.in_the_middle(composer, hang, lift, window, cx) } else { vec![composer.into_any_element()] };
         if !widgets::moves() {
             self.placing.slide.borrow_mut().forget();
             self.placing.marks.slid.set(0.0);
@@ -507,10 +529,10 @@ impl ChatView {
         let mark = if facts.agentless {
             glyph(assets::BOT, crate::controls::ICON_SMALL, ink).into_any_element()
         } else {
-            widgets::disc(16.0, crate::mark::auto_rgb(who), agent_face(who), None, theme).into_any_element()
+            widgets::disc(DISC, crate::mark::auto_rgb(who), agent_face(who), None, theme).into_any_element()
         };
         let name = div().min_w_0().truncate().child(SharedString::from(who.to_string())).into_any_element();
-        let door = self.placing.door.as_ref().is_some_and(|door| door(cx));
+        let door = self.has_door(cx);
         if !door {
             return plain_words("chat-new-agent", vec![mark, name], ink);
         }
@@ -525,11 +547,11 @@ impl ChatView {
             // The door shrinks and cuts its name in a pane that is narrower than it: its arrow (a glyph that keeps its size) stays inside the pane.
             .flex_shrink_1()
             .min_w_0()
-            .max_w(px(240.0))
-            .px(px(S2))
+            .max_w(px(PART_MOST))
+            .px(px(PART_SIDE))
             .flex()
             .items_center()
-            .gap(px(S1 + 2.0))
+            .gap(px(PART_GAP))
             .rounded(px(design::R_CONTROL))
             .cursor_pointer()
             .text_size(px(ROW))
@@ -553,34 +575,59 @@ impl ChatView {
         named(element, || "chat-new-agent".to_string()).into_any_element()
     }
 
+    /// Whether the pane's head has a door for the agent (`DoorSource`): the agent in the row is a button then, and has a caret after its name.
+    fn has_door(&self, cx: &App) -> bool {
+        self.placing.door.as_ref().is_some_and(|door| door(cx))
+    }
+
+    /// How wide the agent in the row is drawn whole: its mark, its name and, where the head has a door for it, the caret after it (`agent_door`).
+    fn agent_width(&self, facts: &Facts, window: &Window, cx: &App) -> f32 {
+        let mark = if facts.agentless { crate::controls::ICON_SMALL } else { DISC };
+        let caret = if self.has_door(cx) { PART_GAP + crate::controls::ICON_SMALL } else { 0.0 };
+        part_width(mark + PART_GAP, row_words(window, &facts.who), caret)
+    }
+
     /// The row over the field: the folder and the branch, where it runs, and the agent. It is a row that wraps (in a pane as narrow as the
     /// phone's the agent is on a second line), left under the edge of the field, and 8 points over it, or over the line that stands on the card's top
     /// edge (the chips, fix206), where there is one: `lift` is how far that line reaches over the card, and the row keeps its 8 points clear of it.
     ///
     /// In a Small pane (a pane of 200 to 279 points, a Thread of 174 to 253) it is ONE line, the folder and the agent (the study's Q4, `build160_thread_narrow_rest`):
     /// the branch is left out, and the place is said only where it tells one place from another, that is where the Thread runs on another computer or the
-    /// window has another computer open (`This Mac` beside no other is a word that says nothing). The parts cut their words to the line they are on
-    /// (`plain_words`, `agent_door`), as they do in a pane as narrow as the phone's.
-    fn room_row(&self, lift: f32, cx: &mut Context<Self>) -> AnyElement {
+    /// window has another computer open (`This Mac` beside no other is a word that says nothing). The parts that stand in the line are the ones that fit it
+    /// whole, the agent first, then the place, then the folder (b972, `narrow::one_line`): the agent is the one door of the row and is cut by the line only
+    /// where it alone is longer than it, and the folder or the place is not there where it does not fit beside it, so that no name is cut to `a…`. The parts
+    /// that stand cut their words to the line they are on (`plain_words`, `agent_door`) all the same, as they do in a pane as narrow as the phone's.
+    fn room_row(&self, lift: f32, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let facts = self.room_facts(cx);
         let theme = self.theme;
         let (ink, faint) = (dim(theme), theme.text_faint);
         let small = self.narrow_class() <= narrow::Class::Small;
         let word = |text: String| div().min_w_0().truncate().child(SharedString::from(text)).into_any_element();
+        // The Mac's own word is the one the person gave it (`this_mac`, b902), not a literal: main made it a name, build160 made the place a thing that
+        // a Small pane may leave out.
+        let (place_glyph, place_words) = match &facts.computer {
+            Some(name) => (assets::SERVER, name.clone()),
+            None => (assets::LAPTOP, facts.this_mac.clone()),
+        };
+        let said = !small || facts.computer.is_some() || self.placing.computers.as_ref().is_some_and(|open| open(cx));
+        let (mut show_place, mut show_folder) = (said, true);
+        if small && let Some(wide) = self.thread_width() {
+            // In the order that they matter: the agent, the place where it is said, the folder.
+            let marks = crate::controls::ICON_SMALL + PART_GAP;
+            let mut widths = vec![self.agent_width(&facts, window, cx)];
+            if said {
+                widths.push(part_width(marks, row_words(window, &place_words), 0.0));
+            }
+            widths.push(part_width(marks, row_words(window, &facts.folder), 0.0));
+            let kept = narrow::one_line(wide - 2.0 * self.column_margin(), S1, &widths);
+            show_folder = kept[kept.len() - 1];
+            show_place = said && kept[1];
+        }
         let mut folder = vec![glyph(assets::FOLDER, crate::controls::ICON_SMALL, ink).into_any_element(), word(facts.folder.clone())];
         if let Some(branch) = facts.branch.clone().filter(|_| !small) {
             folder.push(named(div().min_w_0().max_w(px(90.0)).truncate().text_color(faint).child(SharedString::from(branch)), || "chat-new-branch".to_string()).into_any_element());
         }
-        let said = !small || facts.computer.is_some() || self.placing.computers.as_ref().is_some_and(|open| open(cx));
-        let place = said.then(|| {
-            // The Mac's own word is the one the person gave it (`this_mac`, b902), not a literal: main made it a name, build160 made the place a thing that
-            // a Small pane may leave out.
-            let (place_glyph, place) = match &facts.computer {
-                Some(name) => (assets::SERVER, name.clone()),
-                None => (assets::LAPTOP, facts.this_mac.clone()),
-            };
-            plain_words("chat-new-where", vec![glyph(place_glyph, crate::controls::ICON_SMALL, ink).into_any_element(), word(place)], ink)
-        });
+        let place = show_place.then(|| plain_words("chat-new-where", vec![glyph(place_glyph, crate::controls::ICON_SMALL, ink).into_any_element(), word(place_words)], ink));
         in_column(
             div()
                 .flex()
@@ -588,7 +635,7 @@ impl ChatView {
                 .items_center()
                 .gap(px(S1))
                 .pb(px(S2 + lift))
-                .child(plain_words("chat-new-folder", folder, ink))
+                .children(show_folder.then(|| plain_words("chat-new-folder", folder, ink)))
                 .children(place)
                 .child(self.agent_door(&facts, cx)),
         )
@@ -607,7 +654,7 @@ impl ChatView {
     /// (`hang`: the starters, or the line of the start), all one block in the middle of the pane, and as much room under it as over it (to a
     /// point, which is the one that `pad_for` says). What hangs takes no room of its own, so that the field does not move when the starters
     /// come or go (a list is open, or one was sent).
-    pub(super) fn in_the_middle(&self, composer: Div, hang: Option<AnyElement>, lift: f32, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn in_the_middle(&self, composer: Div, hang: Option<AnyElement>, lift: f32, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let marks = &self.placing.marks;
         let margin = self.column_margin();
         let pad = pad_for(marks.height.get(), marks.padded.get());
@@ -618,7 +665,7 @@ impl ChatView {
                 .relative()
                 .flex()
                 .flex_col()
-                .child(self.room_row(lift, cx))
+                .child(self.room_row(lift, window, cx))
                 .child(composer)
                 .children(hang.map(|hang| div().absolute().top(relative(1.0)).left_0().right_0().px(px(margin)).pt(px(S1)).child(in_column(div().child(hang))))),
             || "chat-state-room".to_string(),
