@@ -590,6 +590,24 @@ pub(super) fn model_line(agent: Option<&str>, how: Option<&str>) -> String {
     }
 }
 
+impl Face {
+    /// The facts of the card as the one row of an agent's panel states them (`agent_row`). The Board's cards keep their own shape (a card is not a row),
+    /// but the words are the row's, so the Board, the family bar over a Thread's field and the card of a tab say the same for the same facts: the
+    /// name, the state's word (a remark that the card says in its place wins), the sentence and what the agent runs on. The age is the foot's.
+    pub(super) fn row(&self) -> crate::agent_row::Row {
+        let mut row = match self.state {
+            Some(look) => crate::agent_row::Row::standing(self.title.clone(), look, false),
+            None => crate::agent_row::Row { name: self.title.clone(), ..crate::agent_row::Row::default() },
+        };
+        if self.word.is_some() {
+            row.word = self.word.clone();
+        }
+        row.says = Some(self.glance.said.clone()).filter(|said| !said.trim().is_empty());
+        row.how = self.how.clone();
+        row
+    }
+}
+
 /// What a card of the grid says of a tab's name and folder, with the Computer after them in the same quiet words when the tab is not on this Mac
 /// (`Workspace::card_host`): `folder · devbox`, or `devbox` alone for a tab with no folder.
 pub(super) fn host_label(label: (String, Option<String>), host: Option<String>) -> (String, Option<String>) {
@@ -930,6 +948,8 @@ impl Workspace {
         };
         let opened = grown > 0.0 || decides;
         let noted = face.glance.noted;
+        // What the card says of its agent is the row's (`Face::row`): the sentence under the title comes from it, as the family bar's rows say theirs.
+        let row = face.row();
         // A card that asks with offers has them as its buttons, in the open part; any other has the buttons of its own state.
         let buttons = (grown > 0.0 && !decides).then(|| self.inbox_buttons(&face, false, cx));
         let counts = card_counts(face.counts, column, face.glance.delta);
@@ -965,7 +985,7 @@ impl Workspace {
             .text_color(if noted { theme.warn } else { theme.text_dim })
             .line_clamp(if kid { 1 } else { 2 })
             .text_ellipsis()
-            .child(SharedString::from(face.glance.said.clone()));
+            .child(SharedString::from(row.says.clone().unwrap_or_default()));
         let foot = div()
             .h(px(FOOT_H))
             .flex_none()
@@ -1917,6 +1937,11 @@ mod shell_tabs_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "trays_says_tests.rs"]
 mod says_tests;
+
+/// The Board's card and the family bar over a Thread's field say the same words for the same facts (`agent_row`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "trays_row_tests.rs"]
+mod row_tests;
 
 /// The three lanes of the Board: which lane a card is in, the words of an empty one, how a lane scrolls to a card, and that each lane
 /// scrolls by itself and the keys go across the three.
