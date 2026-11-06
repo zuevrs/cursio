@@ -678,8 +678,8 @@ const NAME_SLACK: f32 = 7.0;
 pub(super) const NAME_LETTER: f32 = 7.4;
 /// The fewest letters of a name that are worth drawing: a name that is cut to fewer is one letter and an ellipsis (`C…`), which says nothing.
 pub(super) const NAME_LETTERS_LEAST: usize = 3;
-/// The word that says how many programs run in the pane (`12 running`: a pill of 20, 8 of room each side of the words).
-const RUNNING_WORD: f32 = 72.0;
+/// The word that says how many processes run in the pane (`12 processes`: a pill of 20, 8 of room each side of the words; it was 72 for `12 running`).
+const RUNNING_WORD: f32 = 84.0;
 /// The chip of a Thread whose agent was let go of (`Asleep`: a pill of 20, 8 of room each side of the word).
 const ASLEEP_WORD: f32 = 62.0;
 /// What the chip says when it is rested on: what happened, and what wakes it (the pane's menu has the same line, `Wake this Thread`).

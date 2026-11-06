@@ -118,7 +118,6 @@ mod tests {
     /// Where a phrase of `OURS` is still written by a place that has not been mended: the file, the phrase, how many literals say it, and why it
     /// stays. A row goes when its place is mended, and a row that is no longer true fails, so that the list only shrinks.
     const OWED: &[(&str, &str, usize, &str)] = &[
-        ("src/workspace/panes.rs", "{} running", 1, "the word of a pane's head, `2 running` (item 2 of the pack)"),
         ("src/workspace/pane_view.rs", "Programs in this pane", 1, "the tooltip of that word (item 3)"),
         ("src/workspace/proc_card.rs", "Running in this pane", 1, "the title of the card of a pane's processes (item 3)"),
         ("src/workspace/tab_facts.rs", "Programs: {", 1, "the card of a tab, `Programs: a / b` (item 4)"),

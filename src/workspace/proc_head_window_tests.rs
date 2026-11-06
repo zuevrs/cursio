@@ -26,8 +26,30 @@ fn the_head_says_how_many_rows_run_and_not_how_many_processes(cx: &mut TestAppCo
     // MENDED to the new fact (fix212 item 1): the card lists two rows, the agent's and the server's, and the word counts what is NOT the pane's own
     // agent, so the head says the server only (and holds the server's memory, not the agent's).
     assert_eq!(running.count, 1, "the program: the helpers are no rows, and the agent is the pane");
-    assert_eq!(running.words(), "1 running");
+    // MENDED to the new fact (build157, item 2): what runs in a pane is a process, and the head says `1 process`, not `1 running`.
+    assert_eq!(running.words(), "1 process");
     assert_eq!(running.memory, 40 * 1024 * 1024, "the server's memory and not the agent's");
+}
+
+#[gpui_kit::test]
+fn the_head_says_processes(cx: &mut TestAppContext) {
+    // build157, item 2 (the study `research34`): one word for what runs in a pane. The head said `1 running`, which is the word that the Board, the rail
+    // and the tab said of an AGENT at its turn; a program in a pane is a process, and the head counts it as one: `1 process`, `2 processes`.
+    let mut procs = thread_with_a_server();
+    procs.push(proc(202, SHELL, 30, &["node", "worker.js"]));
+    let (_guard, handle, workspace, pane) = a_pane_with(cx, procs);
+    drawn(cx, handle, "pane-proc-");
+    let running = cx.update(|cx| workspace.read(cx).pane_running(pane, 800.0, false, cx)).expect("two programs run");
+    assert_eq!((running.count, running.words().as_str()), (2, "2 processes"));
+    // One of them ends by itself and is no longer counted.
+    let rest: Vec<ProcStat> = {
+        let mut procs = thread_with_a_server();
+        procs.push(proc(202, SHELL, 30, &["node", "worker.js"]));
+        procs.into_iter().filter(|proc| proc.pid != 202).collect()
+    };
+    super::panes::set_pane_procs_for_test(pane, SHELL, rest);
+    let running = cx.update(|cx| workspace.read(cx).pane_running(pane, 800.0, false, cx)).expect("one program runs");
+    assert_eq!(running.words(), "1 process");
 }
 
 #[gpui_kit::test]
@@ -129,7 +151,8 @@ fn the_line_of_the_menu_says_the_same_number_as_the_head(cx: &mut TestAppContext
     let rows = cx.update(|cx| workspace.read(cx).header_menu_rows(pane, cx));
     let line = rows.iter().find(|(_, key, _, _)| key == "processes").unwrap_or_else(|| panic!("no Processes line: {rows:?}"));
     // MENDED to the new fact (fix212 item 1): the head's number leaves the pane's own agent out, and the line says the same number.
-    assert_eq!(line.0, "Processes \u{b7} 1 running");
+    // MENDED to the new fact (build157, item 2): the number is said as the head says it now, `1 process`.
+    assert_eq!(line.0, "Processes \u{b7} 1 process");
 }
 
 #[gpui_kit::test]

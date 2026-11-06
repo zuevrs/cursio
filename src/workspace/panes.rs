@@ -1683,9 +1683,10 @@ pub(super) struct Running {
 }
 
 impl Running {
-    /// The word of the head and the line of the menu (`2 running`).
+    /// The word of the head (`1 process`, `2 processes`): what runs in a pane is a process, and the table of the words says it
+    /// (`words_running`, `build157`; an agent works, a process runs, and the head used to say `running` of the one and the other).
     pub(super) fn words(&self) -> String {
-        format!("{} running", self.count)
+        crate::words_running::PROCESSES.count(self.count)
     }
 }
 
