@@ -90,7 +90,7 @@ impl Workspace {
         if !self.card_askers().is_empty()
             && let Some(told) = self.asked_shown(root)
         {
-            let at_work = self.resumed_at_work(cx);
+            let at_work = self.sessions_at_work(cx);
             rows.extend(told.rows.into_iter().filter(|said| !at_work.contains(&said.id.as_str())).map(Seen::Said));
         }
         // Stable: a file and an agent that tie have the file first.

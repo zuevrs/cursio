@@ -932,7 +932,7 @@ impl Workspace {
         } else {
             Some(card.heard.as_ref().filter(|heard| heard.root == root)?.id)
         };
-        let mut at_work: Vec<String> = self.resumed_at_work(cx).into_iter().map(str::to_string).collect();
+        let mut at_work: Vec<String> = self.sessions_at_work(cx).into_iter().map(str::to_string).collect();
         at_work.sort();
         let filter = self.session_filter(cx);
         let marks_version = card.marks_version;

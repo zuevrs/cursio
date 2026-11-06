@@ -648,6 +648,16 @@ impl Workspace {
         None
     }
 
+    /// The session that the program in `terminal` is in while it is at work: the one its agent said, or the one the pane was started to go back
+    /// to. A pane whose program is over (it exited, or a Thread's program is gone while the shell goes on) is in none: what it was in is an
+    /// earlier session again, and nothing holds it (fix216, A596).
+    pub(super) fn session_at_work(terminal: &crate::terminal::Terminal) -> Option<&str> {
+        if terminal.exited.is_some() || terminal.ended().is_some() {
+            return None;
+        }
+        terminal.session().map(str::trim).filter(|id| !id.is_empty())
+    }
+
     /// A chat as a window starts one, for a scripted run: a new pane whose shell is given `command` (`cursio acp ... -- agent`), in
     /// the place of the pane in front, as the palette starts an agent. A `cursio acp` that is typed by hand into a plain pane is no
     /// chat, on purpose (see `chat::Token`), so a script does not start one that way.
