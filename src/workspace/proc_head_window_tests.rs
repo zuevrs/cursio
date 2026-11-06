@@ -1,8 +1,9 @@
 //! What a pane says of what runs in it, in a window of GPUI's test platform: the word in its head, the line in its menu, and the card that
 //! its tab has when it is rested on. The processes are given (nothing is started), and the rows they make are `proc_rows`.
 
+use super::door_tests::quiet_workspace;
 use super::panes::{PaneHudPopover, pane_hud_popover};
-use super::popover_kit::{click, drawn};
+use super::popover_kit::{click, drawn, window};
 use super::proc_card_window_tests::{AGENT, SERVER, SHELL, a_pane_with, told};
 use super::proc_rows_tests::{proc, thread_with_a_server};
 use super::*;
@@ -233,4 +234,27 @@ fn an_agent_whose_pane_the_card_lists_already_is_not_said_twice(cx: &mut TestApp
     assert_eq!(all.iter().map(|(_, row)| row.pid).collect::<Vec<_>>(), [AGENT, SERVER]);
     let listed = cx.update(|cx| workspace.read(cx).tab_proc_rows(0, &[pane], cx));
     assert_eq!(listed.iter().map(|(_, row)| row.pid).collect::<Vec<_>>(), [SERVER], "its pane has a line already; the program of the person's has none");
+}
+
+#[gpui_kit::test]
+fn a_pane_of_another_computer_keeps_no_pid_for_what_runs_in_it_is_looked_for_under_a_process_of_this_mac(cx: &mut TestAppContext) {
+    // b979: the window reads what runs in a pane by the pid of its shell, which is a process HERE only for a pane of this Mac. `cached_pane_procs` and
+    // `programs_of` already refuse a number from another computer, and a Computer's head draws no word at all (`pane_running`); `attach_pane` noted the
+    // pid that a far server told for the panes it had at the connect all the same, and the sample of the tab's card (`tab_proc_rows`), the asleep
+    // watch and Stop then looked under whatever process of this Mac has that number. A pane of this Mac keeps its pid; a pane that is not here has none.
+    const HERE: PaneId = 66;
+    const FAR: PaneId = 67;
+    let (_guard, _handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        ws.attach_pane(&crate::wire::PaneInfo { pid: 4242, ..crate::wire::pane_info_for_test(HERE) }, window, cx);
+        ws.machine = Some("devbox".to_string());
+        ws.attach_pane(&crate::wire::PaneInfo { pid: 5151, ..crate::wire::pane_info_for_test(FAR) }, window, cx);
+        ws
+    });
+    assert_eq!(super::panes::pane_shell_pid(HERE), 4242, "a pane of this Mac has its shell's pid");
+    assert_eq!(super::panes::pane_shell_pid(FAR), 0, "a pane of another computer has none: its pid is a process there");
+    // Asked afresh, what the window finds under it is nothing, and so Stop has no pid to send a signal to.
+    assert!(cx.update(|cx| workspace.read(cx).settled_rows(FAR, true, cx)).is_empty());
+    super::panes::forget_pane_hud(HERE);
+    super::panes::forget_pane_hud(FAR);
 }
