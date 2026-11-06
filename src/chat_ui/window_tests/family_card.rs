@@ -11,6 +11,7 @@ use crate::agent_row;
 use crate::design::card as anatomy;
 use crate::family::{Bar, Kin};
 use crate::rail::Look;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -234,6 +235,66 @@ fn a_row_has_a_tile_and_an_age(cx: &mut TestAppContext) {
         assert!(!boxes.contains_key("chat-family-age-8"), "and a pane with no clock says none");
         // Open and Stop are where they were, at the right end of the row.
         assert!(right(boxes["chat-family-age-6"]) <= boxes["chat-family-open-6"].0 + 0.5, "the age is before Open");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn stop_all_asks_once(cx: &mut TestAppContext) {
+    use super::edit_and_revert::click_named;
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    let stopped: Rc<RefCell<Vec<u32>>> = Rc::default();
+    let log = stopped.clone();
+    cx.update(|cx| {
+        cx.subscribe(&view, move |_, event: &ChatEvent, _| {
+            if let ChatEvent::FamilyStop(pane) = event {
+                log.borrow_mut().push(*pane);
+            }
+        })
+        .detach()
+    });
+    cx.update_window(handle, |_, window, cx| {
+        size_to(window, cx, 900.0);
+        // One pane is live: its own Stop is the word, and the head has no `Stop all`.
+        tell(&view, one_agent(), cx);
+        let boxes = frames_with_card(window, cx, &view, "chat-foot-chip-agents");
+        assert!(!boxes.contains_key("chat-family-stop-all"), "one live pane has its own Stop: {:?}", boxes.keys().collect::<Vec<_>>());
+
+        // Two are live (the one that asks and the one at work): the head has the word, a row high, on the middle of the head and inside its padding,
+        // and the head is no taller for it.
+        tell(&view, three_agents(), cx);
+        let boxes = frames_of(window, cx);
+        the_card_is_made_of_the_anatomy(&boxes, "with Stop all");
+        let (pill, word) = (boxes["chat-family-pill"], boxes["chat-family-stop-all"]);
+        the_word_has_no_box_and_a_press_area_of_a_hit(word, "Stop all");
+        assert!(near(word.1 + word.3 / 2.0, pill.1 + pill.3 / 2.0), "the word is on the middle of the head: {word:?} in {pill:?}");
+        assert!(right(word) + anatomy::GAP <= right(pill) - anatomy::PAD + 0.5, "and inside its padding: {word:?} in {pill:?}");
+
+        // The first press asks and stops nothing, and it is no press on the head: the list stays open. The word is `Confirm` from then on.
+        click_named(window, cx, "chat-family-stop-all");
+        let boxes = frames_of(window, cx);
+        assert!(stopped.borrow().is_empty(), "the first press stops nothing: {:?}", stopped.borrow());
+        assert!(boxes.contains_key("chat-family-stop-confirm") && !boxes.contains_key("chat-family-stop-all"), "{:?}", boxes.keys().collect::<Vec<_>>());
+        assert!(boxes.contains_key("chat-family-list"), "a press on the word is not a press on the head, which would shut the list");
+
+        // A pane began to work since: what was asked about is not what is live, so the press that went before stops none of it and the word asks again.
+        let mut four = three_agents().kids;
+        four.push(kin(7, "tester", Look::Working, Some("Running the tests")));
+        tell(&view, Bar::new(four, None), cx);
+        let boxes = frames_of(window, cx);
+        assert!(boxes.contains_key("chat-family-stop-all") && !boxes.contains_key("chat-family-stop-confirm"), "it asks again: {:?}", boxes.keys().collect::<Vec<_>>());
+        tell(&view, three_agents(), cx);
+        let _ = frames_of(window, cx);
+
+        // The second press, on `Confirm`, stops each pane that is live, once, as the Stop of its row does; the next press asks again.
+        click_named(window, cx, "chat-family-stop-all");
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "chat-family-stop-confirm");
+        assert_eq!(*stopped.borrow(), [4, 6], "the panes that ask or work, each once; the one that failed is not stopped");
+        let boxes = frames_of(window, cx);
+        assert!(boxes.contains_key("chat-family-stop-all") && !boxes.contains_key("chat-family-stop-confirm"), "{:?}", boxes.keys().collect::<Vec<_>>());
+        click_named(window, cx, "chat-family-stop-all");
+        assert_eq!(*stopped.borrow(), [4, 6], "and the next press only asks");
     })
     .unwrap();
 }
