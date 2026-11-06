@@ -4,6 +4,7 @@
 //! The words, the paths, the places and the tree are `chat_tools`; here they become rows.
 
 use super::*;
+use crate::agent_row;
 use crate::chat_tools as tools;
 use crate::design::card as anatomy;
 use crate::design::{self, Tone};
@@ -1726,6 +1727,59 @@ pub(super) fn todos_drawer(
     named(card, || "chat-todos-drawer".to_string()).into_any_element()
 }
 
+/// What a row of the roster gives of its width to what stands at its right end, in points: the counts of its work in the font of code, the tool it runs now
+/// and its two buttons. The state word and the age give way to the name where the rest leaves them no room (`agent_row::lines`).
+const METRICS_ROOM: f32 = 150.0;
+const BADGE_ROOM: f32 = 80.0;
+const STEER_ROOM: f32 = 100.0;
+
+/// The handle of a subagent, as the agent that runs it names it: `explore#a0`, which tells its kind and which of them it is. It is in the tip of its row and
+/// in what Steer writes in the field, and it is no longer the name of the row.
+pub(super) fn subagent_handle(sub: &crate::acp::plan::Subagent) -> String {
+    format!("{}#{}", sub.agent, sub.id)
+}
+
+/// What a subagent was asked, as its row names it: the line that says what it is for, else the name of its task, else the first of what it was told, and
+/// its handle where none of these was said (a row with no name would be a blank).
+fn subagent_asked(sub: &crate::acp::plan::Subagent) -> String {
+    [&sub.description, &sub.task, &sub.assignment]
+        .into_iter()
+        .map(|words| words.trim())
+        .find(|words| !words.is_empty())
+        .map_or_else(|| subagent_handle(sub), str::to_string)
+}
+
+/// What the tip of a row says: the handle, and under it what the subagent was told where that is more than the name says.
+fn subagent_tip(sub: &crate::acp::plan::Subagent) -> (String, Option<String>) {
+    let name = subagent_asked(sub);
+    let more = [&sub.task, &sub.assignment].into_iter().map(|words| words.trim()).find(|words| !words.is_empty() && *words != name).map(str::to_string);
+    (subagent_handle(sub), more)
+}
+
+/// The row of a subagent in the one anatomy of an agent's panel (`agent_row`): what it was asked for its name; how it stands in one of the window's words
+/// (one that was stopped says `Stopped`) and, while it works and from a minute, for how long it has worked. One that is over has no clock: the time that
+/// its progress record keeps is how long it ran, which is not how long ago it ended.
+pub(super) fn subagent_row(sub: &crate::acp::plan::Subagent) -> agent_row::Row {
+    use crate::acp::plan::AgentStatus;
+    use crate::rail::Look;
+    let (look, word) = match sub.status {
+        AgentStatus::Pending | AgentStatus::Running => (Look::Working, "Working"),
+        AgentStatus::Completed => (Look::Done, "Done"),
+        AgentStatus::Failed => (Look::Error, "Failed"),
+        AgentStatus::Aborted => (Look::Idle, "Stopped"),
+    };
+    let mut row = agent_row::Row::standing(subagent_asked(sub), look, false);
+    row.word = Some(word.to_string());
+    row.held = sub.glance.as_ref().filter(|_| !sub.status.is_over()).map(|glance| glance.millis / 1000);
+    row
+}
+
+/// What the row of a subagent counts of its work (`3 tools \u{b7} 1,200 tokens`), and nothing where both are zero or the agent told nothing of them.
+pub(super) fn subagent_metrics(sub: &crate::acp::plan::Subagent) -> Option<String> {
+    let glance = sub.glance.as_ref().filter(|glance| glance.tool_count > 0 || glance.tokens > 0)?;
+    Some(metrics_words(glance.tool_count, glance.tokens))
+}
+
 /// Collapsible Subagents Roster bar/popover above the composer (`chat-subagents-pill` / `chat-subagents-roster`) for `ChatLog.subagents`.
 pub(super) fn subagents_roster(
     agents: &[crate::acp::plan::Subagent],
@@ -1734,6 +1788,7 @@ pub(super) fn subagents_roster(
     theme: Theme,
     mono: &SharedString,
     view: &WeakEntity<ChatView>,
+    seen: &std::rc::Rc<std::cell::Cell<f32>>,
 ) -> AnyElement {
     use crate::acp::plan::AgentStatus;
 
@@ -1789,8 +1844,13 @@ pub(super) fn subagents_roster(
     let roster_body = open.then(|| {
         let mono_font = mono.clone();
         let view = view.clone();
+        let room = match seen.get() {
+            wide if wide > 0.0 => wide,
+            _ => f32::MAX,
+        };
         let list = div()
             .id("chat-subagents-roster")
+            .relative()
             .w_full()
             .max_h(px(190.0))
             .overflow_y_scroll()
@@ -1800,6 +1860,13 @@ pub(super) fn subagents_roster(
             .px(px(S3))
             // Its room above is the card's gap, between the head and the list, and not a padding of its own on top of it.
             .pb(px(S2))
+            // How wide the card is, as the last frame measured it: the row says its state word and its age only where the words have room for them.
+            .child(agent_row::width_mark(seen, {
+                let again = view.clone();
+                move |cx| {
+                    again.update(cx, |_, cx| cx.notify()).ok();
+                }
+            }))
             .children(agents.iter().enumerate().map(|(ix, sub)| {
                 let is_running = !sub.status.is_over();
                 let status_dot: AnyElement = match sub.status {
@@ -1809,19 +1876,8 @@ pub(super) fn subagents_roster(
                     AgentStatus::Aborted => widgets::dot(theme.text_faint, 6.0).into_any_element(),
                 };
                 let id_for_row = sub.id.clone();
-                let handle = format!("{}#{}", sub.agent, sub.id);
-                let (tools_count, tokens_count, current_tool) = match &sub.glance {
-                    Some(g) => (g.tool_count, g.tokens, g.tool.clone()),
-                    None => (0, 0, None),
-                };
-                let summary_text = if !sub.description.is_empty() {
-                    sub.description.clone()
-                } else if !sub.task.is_empty() {
-                    sub.task.clone()
-                } else {
-                    sub.assignment.clone()
-                };
-                let metrics = metrics_words(tools_count, tokens_count);
+                let current_tool = sub.glance.as_ref().and_then(|glance| glance.tool.clone());
+                let metrics = subagent_metrics(sub);
                 let now_badge = current_tool.as_ref().filter(|s| !s.trim().is_empty()).map(|now| {
                     div()
                         .flex_none()
@@ -1890,33 +1946,35 @@ pub(super) fn subagents_roster(
                     );
                     div().flex_none().flex().items_center().gap(px(S1)).child(steer_btn).child(cancel_btn)
                 });
-                let row = div()
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(S2))
-                    .text_size(px(META))
-                    .child(div().w(px(14.0)).flex_none().flex().items_center().justify_center().child(status_dot))
-                    .child(
-                        div()
-                            .flex_none()
-                            .font_family(mono_font.clone())
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(if is_running { theme.text } else { dim })
-                            .child(SharedString::from(handle)),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(if is_running { theme.text } else { dim })
-                            .child(SharedString::from(summary_text)),
-                    )
-                    .child(div().flex_none().font_family(mono_font.clone()).text_color(dim).child(SharedString::from(metrics)))
-                    .children(now_badge)
-                    .children(actions);
-                named(row, move || format!("chat-subagent-row-{id_for_row}"))
+                // What the words have: the card less its sides, the mark, the gaps and what stands at the right end of the row.
+                let ends_room = metrics.as_ref().map_or(0.0, |_| METRICS_ROOM) + now_badge.as_ref().map_or(0.0, |_| BADGE_ROOM) + actions.as_ref().map_or(0.0, |_| STEER_ROOM);
+                let words_room = (room - 2.0 * S3 - agent_row::MARK - 2.0 * S2 - ends_room).max(0.0);
+                let mut ends: Vec<AnyElement> = Vec::new();
+                ends.extend(metrics.map(|metrics| {
+                    div().flex_none().font_family(mono_font.clone()).text_size(px(META)).text_color(dim).child(SharedString::from(metrics)).into_any_element()
+                }));
+                ends.extend(now_badge.map(IntoElement::into_any_element));
+                ends.extend(actions.map(IntoElement::into_any_element));
+                let mark = div().w(px(agent_row::MARK)).flex_none().flex().items_center().justify_center().child(status_dot).into_any_element();
+                let (handle, more) = subagent_tip(sub);
+                let line = agent_row::draw(
+                    &subagent_row(sub),
+                    words_room,
+                    theme,
+                    agent_row::Parts {
+                        mark,
+                        tail: None,
+                        actions: ends,
+                        names: agent_row::Names { word: Some(format!("chat-subagent-word-{id_for_row}")), age: Some(format!("chat-subagent-age-{id_for_row}")), ..Default::default() },
+                    },
+                )
+                .id(("chat-subagent-line", ix))
+                .w_full();
+                let line = match more {
+                    Some(more) => line.tooltip(widgets::tip_with(handle, more, theme)),
+                    None => line.tooltip(widgets::tip_of(handle, None, theme)),
+                };
+                named(line, move || format!("chat-subagent-row-{id_for_row}"))
             }));
         named(list, || "chat-subagents-roster".to_string())
     });

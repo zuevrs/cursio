@@ -208,7 +208,7 @@ impl ChatView {
             forget_named("chat-subagent-");
             return None;
         }
-        Some(rich::subagents_roster(&agents, true, self.can_steer_subagents(cx), self.theme, &self.mono, &cx.entity().downgrade()))
+        Some(rich::subagents_roster(&agents, true, self.can_steer_subagents(cx), self.theme, &self.mono, &cx.entity().downgrade(), &self.family_room()))
     }
 
     /// The lines that wait for their turn: those of the Thread, and after them what waits for the agent to come up (`held`); how many are the
