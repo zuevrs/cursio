@@ -41,7 +41,9 @@
 //! that a page has. The reader who takes the list from the end ends the move (`Frame::following`). A turn that is over before the time is gone has no answer left to
 //! grow into a room: the page lets go (`Why::Over`) and the list goes on following the end (`fix219_send_to_top_regressions`: a script's clock does not go by while a
 //! turn that answers at once is heard, and the move that was put to stand on the message at its very end, with a room worked out from rows that were still to change
-//! (the work folding into one line, a long answer's rows measured as stubs), left a blank list, a message scrolled out of sight and a first block of one line).
+//! (the work folding into one line, a long answer's rows measured as stubs), left a blank list, a message scrolled out of sight and a first block of one line). A message
+//! that the first chunk of the answer pushes out of sight while the turn still works is let go of too, after `BLIND` frames in which its row is not drawn (`Why::OutOfSight`,
+//! b952): the room that the move had would otherwise stand until the turn was over, with the end of the answer below the foot.
 //!
 //! The rule is written once, on `gives_a_page`. The rest of the window asks this module two things: whether a page holds (`holds`) and
 //! how much room the end has (`ChatView::page_room`, which `rest::ChatView::room_now` asks first).
@@ -497,6 +499,16 @@ impl Page {
         // frame of the move worked out for it alone, and then the move waits for a row that is never drawn.
         if held.worked && !frame.working {
             self.let_go(Why::Over);
+            return None;
+        }
+        // The row of the message is not drawn. The frame that lays it out is the one that measures it, so it may be a frame or two before it is, as it is for a page that
+        // holds (`frame`), but a row that stays out of sight is not coming: the first chunk of the answer is longer than the box, the follow put its end at the foot and the
+        // message is above the top (b952). The room of the frame before would stay for as long as the turn works, with the end of the answer below the foot of the box (the
+        // list does not follow it, and the latest lines are under the field) and a frame asked for every 16 ms, so the page lets go as it does there, after the same `BLIND`
+        // frames: the list goes on following the end, and the room goes the way the room of any page goes (`rest`).
+        held.blind = if frame.owner.is_some() { 0 } else { held.blind.saturating_add(1) };
+        if held.blind >= BLIND {
+            self.let_go(Why::OutOfSight);
             return None;
         }
         // The rows of the message and of the end are not both drawn yet (the frame that lays out the message is the one that measures it): the room that the
