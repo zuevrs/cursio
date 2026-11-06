@@ -1134,7 +1134,7 @@ fn commit_menu(theme: Theme, view: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &
 /// one on another, and Remote where the name is not known.
 pub(super) fn computer_words(local: bool, machine: Option<&str>) -> String {
     if local {
-        return "This Mac".to_string();
+        return crate::sidebar::THIS_MAC.to_string();
     }
     machine.map(str::trim).filter(|name| !name.is_empty()).unwrap_or("Remote").to_string()
 }

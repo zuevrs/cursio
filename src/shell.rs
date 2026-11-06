@@ -3978,7 +3978,7 @@ impl Shell {
                     .h_full()
                     .on_mouse_down(MouseButton::Left, workspace::drag_window),
             )
-            .child(machines::chips(&self.machines, theme, cx))
+            .child(machines::chips(&self.machines, theme, &crate::sidebar::this_mac_label(&self.config.this_mac_name), cx))
             .child(
                 div()
                     .flex_1()

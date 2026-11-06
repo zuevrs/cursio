@@ -964,6 +964,8 @@ pub struct ChatView {
     /// What the computer is called that the agent is on, as the settings name it, when it is not this one (the window says so with
     /// `set_machine`): the strip under the field names it.
     machine: Option<String>,
+    /// What this Mac is called where a Thread says where it runs (`set_this_mac`: the name from `this_mac_name`, as the list of tabs says it).
+    this_mac: String,
     /// What is offered for the word that is being written, if there is a word to complete.
     offering: Option<Offering>,
     /// The sheet of omp's settings over this thread, while it is open (see `omp_settings`).
@@ -1572,6 +1574,7 @@ impl ChatView {
             recall: Recall::default(),
             local,
             machine: None,
+            this_mac: crate::sidebar::THIS_MAC.to_string(),
             offering: None,
             omp_sheet: None,
             agent_sheet: None,

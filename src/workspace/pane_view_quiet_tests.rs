@@ -144,3 +144,33 @@ fn a_computers_chip_in_the_bar_is_as_wide_as_what_is_in_it(cx: &mut TestAppConte
         }
     }
 }
+
+/// b902: the chip of this Mac in the bar wears the word that the list of tabs wears for it (`this_mac_label`: `This Mac`, or the name that
+/// `this_mac_name` gives) and not the name that the system gives the machine, which is what the network says that day.
+#[gpui_kit::test]
+fn the_chip_of_this_mac_in_the_bar_wears_the_name_the_settings_give_it(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = quiet_window(cx, 1000.0);
+    cx.update(|cx| {
+        workspace.update(cx, |workspace, cx| {
+            workspace.machines.update(cx, |machines, _| {
+                machines.chips.push(Chip { name: "box".into(), host: Some("box.example.org".into()), status: Status::Ready, attention: 0 });
+            });
+            cx.notify();
+        });
+    });
+    let width_of_the_name = |cx: &mut TestAppContext, named: &str| {
+        cx.update(|cx| {
+            workspace.update(cx, |workspace, cx| {
+                workspace.config.this_mac_name = named.to_string();
+                cx.notify();
+            });
+        });
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+        spots(cx, handle, "bar-computer-")["bar-computer-name-0"][2]
+    };
+    let plain = width_of_the_name(cx, "");
+    assert_eq!(width_of_the_name(cx, "This Mac"), plain, "no name given is the word This Mac");
+    let named = width_of_the_name(cx, "Studio upstairs in the corner");
+    assert!(named > plain + 40.0, "the chip says the name that was given: {named} wide, against {plain} for This Mac");
+}

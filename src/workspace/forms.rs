@@ -70,6 +70,7 @@ impl Workspace {
                 }));
                 chat.set_side_source(self.side_maker());
                 chat.set_machine(self.machine.clone(), cx);
+                chat.set_this_mac(&self.this_mac_label(), cx);
                 chat.set_plugin_actions(super::plugins::composer_actions_of(&self.plugins), cx);
             });
             let focused = cx.subscribe_in(&chat, window, move |this, _, event: &ChatEvent, window, cx| match event {

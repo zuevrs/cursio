@@ -113,6 +113,15 @@ impl ChatView {
         }
     }
 
+    /// Says what this Mac is called (`sidebar::this_mac_label`: the name that the settings give it, `This Mac` while there is none), for the row over
+    /// the field of an empty Thread to say where the agent runs in the word that the list of tabs and the bar use.
+    pub fn set_this_mac(&mut self, name: &str, cx: &mut Context<Self>) {
+        if self.this_mac != name {
+            self.this_mac = name.to_string();
+            cx.notify();
+        }
+    }
+
     /// What the error rows say, for the `chat` step of a script (the words of a row are not among the probes): a line for each end of a turn
     /// that failed, with the one thing that the newest offers (the older ones have no button), and the line that counts the failures where the
     /// ends of the tries that were tried again are folded (see `chat::Fold`).

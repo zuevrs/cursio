@@ -186,6 +186,21 @@ fn the_row_says_the_folder_and_its_branch_and_where_it_runs_and_a_folder_with_no
     .unwrap();
 }
 
+/// b902: where a Thread runs on this Mac is said in the word that the list of tabs and the bar use for it: `This Mac`, or the name that the settings give it.
+#[gpui_kit::test]
+fn the_row_says_this_mac_in_the_word_the_list_of_tabs_uses_for_it(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = room_window(cx, "/w", Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        let plain = at(&drawn(window, cx, 900.0, 700.0), "chat-new-where").2;
+        assert_eq!(view.read(cx).room_facts(cx).this_mac, "This Mac", "until the window says otherwise it is the word that the list of tabs has");
+        view.update(cx, |view, cx| view.set_this_mac("Studio upstairs in the corner", cx));
+        let named = at(&drawn(window, cx, 900.0, 700.0), "chat-new-where").2;
+        assert_eq!(view.read(cx).room_facts(cx).this_mac, "Studio upstairs in the corner");
+        assert!(named > plain + 40.0, "the row says the name that was given: {named} wide, against {plain} for This Mac");
+    })
+    .unwrap();
+}
+
 #[gpui_kit::test]
 fn the_agent_in_the_row_is_plain_words_until_the_head_has_a_door_for_it_and_then_a_press_or_enter_asks_for_the_door_at_its_foot(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = room_window(cx, "/w", Vec::new());
