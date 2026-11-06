@@ -252,7 +252,8 @@ pub(super) fn said(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Stri
 }
 
 pub(super) fn type_schedule(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, field: &str, text: &str) {
-    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_schedule(field, text, window, cx))).expect("the window is open");
+    let typed = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_schedule(field, text, window, cx))).expect("the window is open");
+    assert!(typed, "the schedule form has no field called {field}");
 }
 
 pub(super) fn a_schedule() -> Config {
@@ -353,3 +354,5 @@ mod file_icons_row;
 mod schedule_once;
 // What the Agents page says of an update that the window follows, in the words of the notice's list (b918, b916).
 mod agents_update_said;
+// The step of a script that types into a field of the form of an Automation (b893): the field is replaced, no text empties it, a field the form has not is refused.
+mod automation_field_step;
