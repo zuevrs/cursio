@@ -57,6 +57,9 @@ pub(super) struct Roster {
     /// How wide the list was drawn the last time, in points of the design (`agent_row::width_mark`): what each row decides by whether it says its
     /// state word and its age beside the name. None before the first frame.
     room: std::rc::Rc<std::cell::Cell<f32>>,
+    /// The panes that `Stop all` asked about, from its first press until the person confirms or the panes that are live are not those any more: the head says
+    /// `Confirm` in its place meanwhile (`stop_all_press`).
+    asked: Option<Vec<u32>>,
 }
 
 /// The names of the controls of one row, which a script clicks.
@@ -125,6 +128,21 @@ impl ChatView {
 
     fn toggle_family(&mut self, cx: &mut Context<Self>) {
         self.family.shut = !self.family.shut;
+        self.family.asked = None;
+        cx.notify();
+    }
+
+    /// The press on `Stop all` asks, and stops nothing: the word is `Confirm` from then on. The press on `Confirm` stops every pane that was live when the
+    /// asking was done, each once, as the Stop of its row does (`ChatEvent::FamilyStop`), and the next press asks again. What was asked about is what is
+    /// live now (`family_bar` drops the asking when it is not): a press never stops a pane that it was not about.
+    fn stop_all_press(&mut self, live: Vec<u32>, cx: &mut Context<Self>) {
+        if self.family.asked.take().is_some_and(|asked| asked == live) {
+            for pane in live {
+                cx.emit(ChatEvent::FamilyStop(pane));
+            }
+        } else {
+            self.family.asked = Some(live);
+        }
         cx.notify();
     }
 
@@ -197,6 +215,7 @@ impl ChatView {
         self.family.shown = shown;
         if bar.is_empty() {
             self.family.fields.clear();
+            self.family.asked = None;
             forget_named("chat-family-");
             return None;
         }
@@ -271,7 +290,24 @@ impl ChatView {
                 }));
             named(list, || "chat-family-list".to_string())
         });
-        let head = head_of(&bar, open, theme, &view);
+        // `Stop all` is for two panes or more that are live, and for a card that has the room for it beside the words of the head. What it asked about is what
+        // is live now, or it asks again. The name of the word that is not drawn goes: a script's `ctl` clicks the middle of a control's last drawn box.
+        let live: Vec<u32> = bar.kids.iter().filter(|kin| matches!(kin.look, Look::Working | Look::Waiting)).map(|kin| kin.pane).collect();
+        if live.len() < 2 || self.family.asked.as_ref().is_some_and(|asked| *asked != live) {
+            self.family.asked = None;
+        }
+        let wide = self.family.room.get();
+        let confirming = self.family.asked.is_some();
+        let stop_all = (live.len() >= 2 && (wide == 0.0 || wide >= STOP_ALL_AT)).then(|| stop_all_button(confirming, live, theme, &view));
+        match (&stop_all, confirming) {
+            (None, _) => {
+                crate::probe::forget_exact("chat-family-stop-all");
+                crate::probe::forget_exact("chat-family-stop-confirm");
+            }
+            (Some(_), true) => crate::probe::forget_exact("chat-family-stop-all"),
+            (Some(_), false) => crate::probe::forget_exact("chat-family-stop-confirm"),
+        }
+        let head = head_of(&bar, open, theme, &view, stop_all);
         // A card of the anatomy of the calm way: the corner of a card that stands alone, the ground of the field it stands over, and the 7 per
         // cent ring of that ground (`anatomy::frame` is of a tone of the ladder, and the field's ground is no rung of it). The head and the
         // list are of one tone and no line stands between them: the head's own room says where one ends.
@@ -294,7 +330,7 @@ impl ChatView {
 
 /// The head: a branch, how many panes the chat started and how they stand, and the chevron that opens or shuts the list. With no pane
 /// started and a start refused, it is the refusal.
-fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>, stop_all: Option<AnyElement>) -> AnyElement {
     let toggle = view.clone();
     let dim = dim(theme);
     let refused_only = bar.kids.is_empty();
@@ -339,9 +375,33 @@ fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>) -> 
             || "chat-family-words".to_string(),
         ))
         .child(div().flex_1())
+        .children(stop_all)
         .children(bar.cost.words().filter(|_| !refused_only).map(|words| cost_chip(&bar.cost, words, dim, theme)))
         .when(!refused_only, |this| this.child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_UP }, 12.0, theme.text_faint)));
     named(head, || "chat-family-pill".to_string()).into_any_element()
+}
+
+/// The list's width, in points, from which the head has room for `Stop all` beside the words that say how many panes were started and how they stand: in
+/// a narrower pane the head keeps its words, and each row has its own Stop.
+const STOP_ALL_AT: f32 = 300.0;
+
+/// `Stop all` in the head of the card, and `Confirm` in its place after the first press (Cursor's tray says it so): one word for all the panes that are live,
+/// in the colour of what it does. It is a word of a row's height, as every word of the card is, and the head is no taller for it: the room of the head over and
+/// under its line is what the word's press area is made of. A press on it is not a press on the head, which would shut the list.
+fn stop_all_button(confirming: bool, live: Vec<u32>, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+    let press = view.clone();
+    let (label, name) = if confirming { ("Confirm", "chat-family-stop-confirm") } else { ("Stop all", "chat-family-stop-all") };
+    let word = widgets::button(name, label, widgets::Kind::Quiet, theme)
+        .px(px(anatomy::GAP))
+        .text_size(px(anatomy::SUB))
+        .text_color(legible(theme.danger, theme))
+        .tab_stop(false)
+        .my(px(-(anatomy::ROW - anatomy::HEAD_LINE) / 2.0))
+        .on_click(move |_: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            press.update(cx, |this, cx| this.stop_all_press(live.clone(), cx)).ok();
+        });
+    named(word, move || name.to_string()).into_any_element()
 }
 
 /// What the family cost, at the right end of the head before the chevron: `$1.20`, or `at least $0.54` when an agent of it does not tell. Quiet
