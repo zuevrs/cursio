@@ -61,7 +61,7 @@ fn the_list_has_the_agents_that_are_here_in_the_order_of_use_and_the_ones_that_a
     // one; the one that is not here is no row, it is in `more`, the fold. It was: the default, the ready ones, the sign-in, the found, the one that is not here.
     let entries = five_and_a_screen();
     let config = Config { default_chat_agent: Some("Beta".to_string()), ..Config::default() };
-    let list = agent_rows(&entries, config.default_chat_agent.as_deref(), None, "Alpha", &here(), &|_| None);
+    let list = agent_rows(&entries, config.default_chat_agent.as_deref(), None, "Alpha", &here(), &|_| None, &|_| 0);
     let ids = |rows: &[crate::chat_ui::agent_list::AgentRow]| rows.iter().map(|row| row.id.clone()).collect::<Vec<_>>();
     assert_eq!(ids(&list.rows), ["alpha", "beta", "gamma", "echo"], "the one in use, the default, the sign-in, the found one; an agent with only its own screen is not in it");
     assert_eq!(ids(&list.more), ["delta"], "the one that is not here is behind the fold, and is not a row");
@@ -79,12 +79,12 @@ fn the_list_has_the_agents_that_are_here_in_the_order_of_use_and_the_ones_that_a
 #[test]
 fn the_agent_used_last_in_the_folder_comes_after_the_default_and_before_the_rest() {
     let entries = five_and_a_screen();
-    let list = agent_rows(&entries, Some("Beta"), Some("echo"), "Alpha", &here(), &|_| None);
+    let list = agent_rows(&entries, Some("Beta"), Some("echo"), "Alpha", &here(), &|_| None, &|_| 0);
     let ids: Vec<&str> = list.rows.iter().map(|row| row.id.as_str()).collect();
     assert_eq!(ids, ["alpha", "beta", "echo", "gamma"], "in use, the default, the one used last (a found one before a sign-in), then the rest by how ready each is");
     // A last agent that is not here, or is not known, changes nothing.
     for last in [Some("delta"), Some("nobody"), Some("  "), None] {
-        let list = agent_rows(&entries, Some("Beta"), last, "Alpha", &here(), &|_| None);
+        let list = agent_rows(&entries, Some("Beta"), last, "Alpha", &here(), &|_| None, &|_| 0);
         assert_eq!(list.rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), ["alpha", "beta", "gamma", "echo"], "{last:?}");
     }
 }
@@ -94,7 +94,7 @@ fn a_default_that_is_not_here_has_no_place_at_the_head_of_what_can_be_chosen() {
     let entries = vec![entry("alpha", "Alpha", EntryKind::Acp, None), entry("delta", "Delta", EntryKind::Acp, Some("npm install -g delta"))];
     let config = Config { default_chat_agent: Some("Delta".to_string()), ..Config::default() };
     let state = states(&[("alpha", State::Found)]);
-    let list = agent_rows(&entries, config.default_chat_agent.as_deref(), None, "Alpha", &state, &|_| None);
+    let list = agent_rows(&entries, config.default_chat_agent.as_deref(), None, "Alpha", &state, &|_| None, &|_| 0);
     let ids: Vec<&str> = list.rows.iter().map(|row| row.id.as_str()).collect();
     assert_eq!(ids, ["alpha"]);
     assert_eq!(list.more.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), ["delta"], "the default that is not here is one of the ones that are not, in the fold");
@@ -105,7 +105,7 @@ fn a_default_that_is_not_here_has_no_place_at_the_head_of_what_can_be_chosen() {
 fn what_an_agent_has_told_of_its_plan_stands_in_its_tip_and_not_in_its_row() {
     let entries = vec![entry("alpha", "Alpha", EntryKind::Acp, None)];
     let state = states(&[("alpha", State::Ready)]);
-    let list = agent_rows(&entries, None, None, "Alpha", &state, &|_| Some("55% left".to_string()));
+    let list = agent_rows(&entries, None, None, "Alpha", &state, &|_| Some("55% left".to_string()), &|_| 0);
     assert!(list.rows[0].note.contains("55% left"), "{}", list.rows[0].note);
     assert_eq!(list.rows[0].word, "Ready", "the word at the right of the row is the one word, whatever is told");
 }
@@ -114,7 +114,7 @@ fn what_an_agent_has_told_of_its_plan_stands_in_its_tip_and_not_in_its_row() {
 fn a_failed_check_says_failed_in_the_row_and_why_in_the_tip() {
     let entries = vec![entry("alpha", "Alpha", EntryKind::Acp, None), entry("beta", "Beta", EntryKind::Acp, None)];
     let state = |entry: &Entry| if entry.id == "alpha" { State::Failed("it did not answer".to_string()) } else { State::Ready };
-    let list = agent_rows(&entries, None, None, "Beta", &state, &|_| None);
+    let list = agent_rows(&entries, None, None, "Beta", &state, &|_| None, &|_| 0);
     let alpha = list.rows.iter().find(|row| row.id == "alpha").expect("an agent whose check failed can still be started: it is a row");
     assert_eq!(alpha.word, "Failed");
     assert!(alpha.note.contains("it did not answer"), "{}", alpha.note);
@@ -124,7 +124,7 @@ fn a_failed_check_says_failed_in_the_row_and_why_in_the_tip() {
 fn the_agent_in_use_stays_a_ticked_row_when_it_is_no_longer_here() {
     let entries = vec![entry("alpha", "Alpha", EntryKind::Acp, Some("npm install -g alpha")), entry("beta", "Beta", EntryKind::Acp, None)];
     let state = states(&[("beta", State::Ready)]);
-    let list = agent_rows(&entries, None, None, "Alpha", &state, &|_| None);
+    let list = agent_rows(&entries, None, None, "Alpha", &state, &|_| None, &|_| 0);
     let alpha = list.rows.iter().find(|row| row.id == "alpha").expect("the Thread's own agent is a row, not hidden in the fold");
     assert!(alpha.in_use, "ticked");
     assert_eq!(alpha.word, "Not installed", "and it says what it is: the person uninstalled it under an open Thread");
@@ -134,7 +134,7 @@ fn the_agent_in_use_stays_a_ticked_row_when_it_is_no_longer_here() {
 #[test]
 fn a_list_with_no_agent_that_is_here_has_all_of_them_in_the_fold() {
     let entries = five_and_a_screen();
-    let list = agent_rows(&entries, None, None, "Nobody", &states(&[]), &|_| None);
+    let list = agent_rows(&entries, None, None, "Nobody", &states(&[]), &|_| None, &|_| 0);
     assert_eq!(list.rows.iter().map(|row| row.name.as_str()).collect::<Vec<_>>(), ["Nobody"], "the Thread's own name stands first, ticked");
     assert_eq!(list.more.len(), 5, "and every agent of the catalogue that has a Thread is in the fold");
 }
@@ -143,7 +143,7 @@ fn a_list_with_no_agent_that_is_here_has_all_of_them_in_the_fold() {
 fn a_thread_with_an_agent_that_is_not_in_the_catalogue_has_it_first_and_ticked() {
     let entries = vec![entry("alpha", "Alpha", EntryKind::Acp, None)];
     let state = states(&[("alpha", State::Ready)]);
-    let list = agent_rows(&entries, None, None, "My Own Thing", &state, &|_| None);
+    let list = agent_rows(&entries, None, None, "My Own Thing", &state, &|_| None, &|_| 0);
     assert_eq!(list.rows[0].name, "My Own Thing");
     assert!(list.rows[0].in_use && list.rows[0].id.is_empty(), "it stands first, ticked, and no choice of it is an agent of the catalogue");
     assert_eq!(list.current, "My Own Thing");
@@ -161,7 +161,7 @@ fn an_agent_is_the_one_a_conversation_names_by_its_name_its_id_or_as_the_same_pr
     }
     for (name, text) in hostile::texts() {
         assert!(!same_agent(&claude, &text), "{name}: a hostile name is no agent of the catalogue");
-        let list = agent_rows(std::slice::from_ref(&claude), None, None, &text, &states(&[("claude-code", State::Ready)]), &|_| None);
+        let list = agent_rows(std::slice::from_ref(&claude), None, None, &text, &states(&[("claude-code", State::Ready)]), &|_| None, &|_| 0);
         assert!(list.rows.iter().filter(|row| row.in_use).count() <= 1, "{name}: at most one row is in use");
     }
 }

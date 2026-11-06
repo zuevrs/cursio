@@ -88,3 +88,4 @@ mod model_name;
 mod ask_letter_ink;
 mod narrow_rules;
 mod roster_row;
+mod agent_open_count;
