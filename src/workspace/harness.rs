@@ -276,6 +276,19 @@ impl Workspace {
         self.session.sever();
     }
 
+    /// The step `procs` (b949): what the pane in front runs is the sample that `words` say (`proc_seed::parse`), from now on and as it stands,
+    /// so that the card of its programs, the word in its head and the card of its tab are drawn from the same words in every draw. Gives how
+    /// many programs it holds, or what is wrong with the words.
+    #[cfg(feature = "offscreen")]
+    pub fn seed_procs(&mut self, words: &str, cx: &mut Context<Self>) -> Result<usize, String> {
+        let procs = proc_seed::parse(words)?;
+        let id = self.tabs.get(self.active).map(|tab| tab.focused).ok_or_else(|| "no pane is in front".to_string())?;
+        let count = procs.len();
+        panes::pin_pane_procs(id, procs);
+        cx.notify();
+        Ok(count)
+    }
+
     pub fn screen_text(&self, cx: &gpui_kit::App) -> String {
         self.focused_pane()
             .map(|pane| pane.terminal.read(cx).screen_text())

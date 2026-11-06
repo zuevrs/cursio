@@ -109,6 +109,12 @@
 //!                     (`cursio acp ... -- agent`). The pane has a key of its own, which the conversation is heard by; a
 //!                     `cursio acp` that `type` puts into a plain pane has none and is no chat
 //! sever               cut the connection to the session server
+//! procs COMMAND | MEMORY [| FOLDER] ; ...   what the pane in front runs, GIVEN (an offscreen build; `procs none` is nothing): under the golden
+//!                     check the window never looks at the machine for a pane's programs, and a look at a real one gives a memory word that moves
+//!                     between two draws of one scene (`4 MB`, then `13 MB`). Each program is a command as it is typed, its memory (`528K`, `13M`,
+//!                     `1.5G`) and the folder it works in; the card, the head's word and the tab's card read the sample as they read a real one, and
+//!                     it is never looked at again (`workspace/proc_seed.rs`). It is given to the pane in front, so a Thread's is given after its
+//!                     `wait_for chat 30000 ready: yes`, and the next step draws it
 //! machine devbox      bring a machine of the config to the front
 //! letgo devbox        let go of a machine, as its chip's close button does
 //! machines /tmp/m.txt    the machines, which one is in front
@@ -1961,6 +1967,16 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                             workspace.read(cx).sever();
                         }
                     });
+                }
+                #[cfg(feature = "offscreen")]
+                "procs" => {
+                    let words = rest.trim().to_string();
+                    let seeded = window.update(cx, |_, _, cx| {
+                        front(&shell, cx).map(|workspace| workspace.update(cx, |workspace, cx| workspace.seed_procs(&words, cx)))
+                    });
+                    if let Ok(Some(Err(why))) = seeded {
+                        eprintln!("cursio: procs: {why}");
+                    }
                 }
                 "window" => {
                     if let Ok(area) =
