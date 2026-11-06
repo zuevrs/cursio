@@ -372,6 +372,12 @@ impl Page {
         self.holds() || self.room_left
     }
 
+    /// Whether the page that holds has put its message at its line (`Held::landed`). Until it has, the foot of the list is still moving (the field of a first message
+    /// goes from the middle of the pane to the bottom of it), and a room that took that move would leave the answer stranded under the box (fix225).
+    pub(super) fn landed(&self) -> bool {
+        self.held.as_ref().is_some_and(|held| held.landed)
+    }
+
     /// The room under the end is the one that a page gave, and stays as it was while the reader is up in the Thread, or it is not (see
     /// `reads_end`): said by `rest::room_now` in every frame that has no page.
     pub(super) fn leaves_room(&mut self, left: bool) {
