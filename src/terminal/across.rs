@@ -51,7 +51,7 @@ pub(super) struct Across {
 
 impl Across {
     /// The rows are put in a log that is made new, with each agent that said them, and the window's own notes that a file of the session gave wait in it.
-    pub(super) fn to_log(&mut self, seam: Option<String>) -> ChatLog {
+    pub(super) fn make_log(&mut self, seam: Option<String>) -> ChatLog {
         let mut log = ChatLog { seam, ..ChatLog::default() };
         for (item, by) in &self.above {
             log.put_by(item.clone(), by);
@@ -297,7 +297,7 @@ impl Terminal {
     // ---- t9: the window's own notes (b987) ----------------------------------------------------------------------------------------
 
     /// The pane goes back to `session`: the window's own notes of it that a file holds (`chat::kept_notes`) wait for the log, which is not made until the
-    /// program says something (`Across::to_log`). A log that is there has its own notes, and a file is not read over them.
+    /// program says something (`Across::make_log`). A log that is there has its own notes, and a file is not read over them.
     fn load_notes(&mut self, session: &str) {
         if self.chat.is_some() || self.across.notes_waiting.as_ref().is_some_and(|(held, _)| held == session) {
             return;

@@ -846,7 +846,7 @@ impl Terminal {
         // A refusal takes back the quiet line of the change it refused, and a cut of the rows takes the lines that stood after the cut: the file follows them (`b987`).
         let may_take_notes = matches!(&event, chat::Event::Note { bad: true, .. } | chat::Event::Truncated { .. });
         if self.chat.is_none() {
-            let log = self.across.to_log(self.pending_seam.take());
+            let log = self.across.make_log(self.pending_seam.take());
             self.chat = Some(log);
         }
         // A Thread that a window attached to is told `Reset`, `Hello` and only then its rows: the window's own notes of the session that a file holds wait for
