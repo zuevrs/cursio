@@ -202,3 +202,104 @@ fn the_card_of_a_thread_that_did_not_open_says_the_launcher_and_the_usual_cause_
         assert_eq!(plain.details, words, "{program}");
     }
 }
+
+// ---- build154, B1: an agent with no card of ours that a launcher fetches is told to the Thread as it is for an adapter that Cursio installs itself
+
+/// An agent that a person added from the registry (`npx -y @alpha/agent@1.2.3 --acp`): no card of Cursio's knows its package, so `adapters` puts
+/// nothing on the computer for it and `npx` fetches it when it starts; the Thread is given the name that the line of the agent carries (`--name`).
+fn added(program: &str) -> Options {
+    Options { command: vec![program.into(), "-y".into(), "@alpha/agent@1.2.3".into(), "--acp".into()], name: Some("Alpha Agent".into()), ..chatty() }
+}
+
+/// What the Thread was told of the seconds that go by while the agent is got ready, in the order it was told.
+fn preparing_told(talk: &Talk) -> Vec<(String, u32)> {
+    talk.chat.iter().filter_map(|event| if let chat::Event::Preparing { who, secs } = event { Some((who.clone(), *secs)) } else { None }).collect()
+}
+
+/// What a window that heard all of it holds: the log that the Thread is drawn from.
+fn window_of(talk: &Talk) -> chat::ChatLog {
+    let mut log = chat::ChatLog::default();
+    for event in &talk.chat {
+        log.apply(event.clone());
+    }
+    log
+}
+
+#[test]
+fn an_agent_that_a_launcher_fetches_and_that_has_no_card_is_told_to_the_thread_as_getting_ready_from_the_third_second() {
+    let mut talk = Talk::new(added("npx"));
+    talk.ev(Ev::Start);
+    // A start that answers within the second or two that `npx` takes when it has the package already says nothing of it.
+    talk.later(Duration::from_millis(2300));
+    talk.ev(Ev::Tick);
+    assert!(preparing_told(&talk).is_empty(), "{:?}", talk.chat);
+    // From the third second it is told, once for each second that goes by, whatever the number of ticks in it.
+    talk.later(Duration::from_millis(700));
+    talk.ev(Ev::Tick);
+    talk.ev(Ev::Tick);
+    assert_eq!(preparing_told(&talk), [("Alpha Agent".to_string(), 3)], "{:?}", talk.chat);
+    talk.later(Duration::from_secs(1));
+    talk.ev(Ev::Tick);
+    assert_eq!(preparing_told(&talk), [("Alpha Agent".to_string(), 3), ("Alpha Agent".to_string(), 4)], "{:?}", talk.chat);
+    // The window has the count, in the words that the Thread draws for the first install of an adapter.
+    let log = window_of(&talk);
+    assert_eq!(log.preparing, Some(("Alpha Agent".to_string(), 4)));
+    assert_eq!(crate::adapters::preparing_line(&log.who, 4), "Getting Alpha Agent ready (first time only)\u{2026} 4s");
+    // It is no row of the conversation, so the line `Starting NAME...` that it stands in the place of is not taken away by it.
+    assert!(!talk.chat.iter().any(|event| matches!(event, chat::Event::Note { .. } | chat::Event::Over)), "{:?}", talk.chat);
+    // The agent answers: no more is told of getting it ready, and the window's line of the count ends with the answer, not with the session.
+    talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1, "agentInfo": {"name": "alpha"}, "agentCapabilities": {}, "authMethods": []}}));
+    assert_eq!(window_of(&talk).preparing, None, "{:?}", talk.chat);
+    let told = preparing_told(&talk).len();
+    talk.later(Duration::from_secs(30));
+    talk.ev(Ev::Tick);
+    assert_eq!(preparing_told(&talk).len(), told, "{:?}", talk.chat);
+}
+
+#[test]
+fn the_other_starts_are_told_no_such_thing() {
+    // The adapter that a card names is made ready by `adapters` before the agent starts, and it tells its own seconds; a program on the disk fetches
+    // nothing; a pane that is no Thread has no window to tell (it has the screen's own line of a launcher that is past 30 s); and a package that
+    // follows the newest asks the registry at every start, so `first time only` is not true of it and it is told as before: nothing.
+    let unpinned = |package: &str| Options { command: vec!["npx".into(), "-y".into(), package.into(), "--acp".into()], name: Some("Alpha Agent".into()), ..chatty() };
+    for (name, options) in [
+        ("an adapter of a card", launched("npx")),
+        ("a program on the disk", Options { command: vec!["/opt/fake/agent".into(), "--acp".into()], name: Some("Alpha Agent".into()), ..chatty() }),
+        ("a terminal", Options { chat: false, ..added("npx") }),
+        ("a package with no version", unpinned("@alpha/agent")),
+        ("the newest", unpinned("@alpha/agent@latest")),
+        ("a range", unpinned("@alpha/agent@^1.2.0")),
+    ] {
+        let mut talk = Talk::new(options);
+        talk.ev(Ev::Start);
+        for _ in 0..6 {
+            talk.later(Duration::from_secs(1));
+            talk.ev(Ev::Tick);
+        }
+        assert!(preparing_told(&talk).is_empty(), "{name}: {:?}", talk.chat);
+    }
+}
+
+#[test]
+fn every_launcher_is_told_the_same_and_a_line_with_no_name_is_told_by_its_program() {
+    for program in ["npx", "bunx", "pnpx", "uvx", "pipx", "/opt/homebrew/bin/npx"] {
+        let mut talk = Talk::new(added(program));
+        talk.ev(Ev::Start);
+        talk.later(Duration::from_secs(4));
+        talk.ev(Ev::Tick);
+        assert_eq!(preparing_told(&talk), [("Alpha Agent".to_string(), 4)], "{program}: {:?}", talk.chat);
+    }
+    // The version of a Python package is named with two equal signs.
+    let mut talk = Talk::new(Options { command: vec!["uvx".into(), "kimi-cli==1.9.0".into(), "acp".into()], name: Some("Kimi".into()), ..chatty() });
+    talk.ev(Ev::Start);
+    talk.later(Duration::from_secs(4));
+    talk.ev(Ev::Tick);
+    assert_eq!(preparing_told(&talk), [("Kimi".to_string(), 4)], "{:?}", talk.chat);
+    // A line that was typed by hand (`cursio acp -- npx -y something@1.0.0`) has no name: the Thread calls the agent what the engine does till
+    // it says who it is, which is `Starting npx...` there already, and the count follows it.
+    let mut talk = Talk::new(Options { name: None, ..added("npx") });
+    talk.ev(Ev::Start);
+    talk.later(Duration::from_secs(4));
+    talk.ev(Ev::Tick);
+    assert_eq!(preparing_told(&talk), [("npx".to_string(), 4)], "{:?}", talk.chat);
+}

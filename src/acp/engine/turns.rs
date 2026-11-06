@@ -1098,6 +1098,7 @@ impl Engine {
             // Not kept: it is not of the conversation.
             out.push(Out::Chat(chat::Event::Beat));
         }
+        self.fetching_tick(out);
         match self.phase {
             Phase::Init(_) if self.now.saturating_sub(self.since) > self.start_within() => {
                 // What it printed first says why better than a question does: that it died on a stack trace, say. A launcher that printed
@@ -1188,6 +1189,31 @@ impl Engine {
         if self.launcher().is_some() { FETCHING_START_WITHIN } else { START_WITHIN }
     }
 
+    /// A launcher that fetches an agent with no card of ours (`npx -y @alpha/agent@1.2.3`, as one from the registry is added) is silent while it
+    /// does. The Thread says what it says for an adapter that Cursio puts on the computer itself (`adapters::preparing_line`), from the third
+    /// second of the wait and once for each second, and the log takes the line away when the agent answers (`ChatLog::apply`, `Takes`). It is no
+    /// row (`Event::Preparing` is kept for no one), so the `Starting NAME...` that it stands in the place of is not taken away by it. Told only
+    /// where a version is named: what is fetched at one version is fetched once, so `first time only` is true of it, and a package that follows
+    /// the newest asks the registry at every start and is told as before. An adapter of a card is told by `direct::prepare` before the engine
+    /// begins, a program on the disk fetches nothing, and a terminal has the screen's own line (`tick`).
+    fn fetching_tick(&mut self, out: &mut Vec<Out>) {
+        if !self.chat.on
+            || !matches!(self.phase, Phase::Init(_))
+            || self.launcher().is_none()
+            || !pinned(&self.opts.command)
+            || crate::adapters::adapter_for(&self.opts.command).is_some()
+        {
+            return;
+        }
+        let secs = u32::try_from(self.now.saturating_sub(self.since).as_secs()).unwrap_or(u32::MAX);
+        if secs < crate::adapters::COUNT_FROM || self.fetching_told == Some((self.since, secs)) {
+            return;
+        }
+        self.fetching_told = Some((self.since, secs));
+        let who = self.who.clone();
+        self.window(out, chat::Event::Preparing { who, secs });
+    }
+
     /// What an agent that was started, printed nothing and never answered is told by (`fix193`, b819): the words of its card where the card knows
     /// why that agent is silent (`silent_start_note`: OpenCode with no provider says nothing, not even an error, and the Thread's line of the wait
     /// already says so), and else the question that is true of every agent. The way to the agent's own screen is the failure's own button
@@ -1233,6 +1259,17 @@ impl Engine {
         let words = self.with_first_printed(words);
         self.fatal(words, out);
     }
+}
+
+/// Whether the package that a launcher is told to run is ONE version: `@alpha/agent@1.2.3` for `npx`, `kimi-cli==1.9.0` for `uvx`. The package is the
+/// first word after the program that does not begin with a dash, as `acp_registry::same_command` finds it; a name alone, `@latest` and a range
+/// (`@^1.2.0`) follow the newest, and a version that does not begin with a digit is one of those.
+fn pinned(command: &[String]) -> bool {
+    let Some(package) = command.iter().skip(1).find(|word| !word.starts_with('-')) else {
+        return false;
+    };
+    let version = crate::vendors::npm_spec::split(package).1.or_else(|| package.split_once("==").map(|(_, version)| version));
+    version.is_some_and(|version| version.starts_with(|ch: char| ch.is_ascii_digit()))
 }
 
 /// Matches a pasted answer from the parent's subagent bar (`Answer…` + `Send`) to an option index of a non-text `Pending` ask:
