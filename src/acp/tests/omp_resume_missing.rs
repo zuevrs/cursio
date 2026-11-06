@@ -138,6 +138,12 @@ fn a_switch_that_omp_answers_with_no_reason_is_said_in_words_too() {
     let mut bridge = crate::acp::omp_rpc::OmpRpcBridge::new();
     let load = json!({"jsonrpc": "2.0", "id": 7, "method": "session/load", "params": {"sessionId": "/home/p/.omp/agent/sessions/--work-project--/2026-11-02T10-00-00-000Z_beef.jsonl", "cwd": "/work/project", "mcpServers": []}}).to_string();
     let (to_omp, _) = bridge.from_engine(&load);
+    // Mended to the new fact (A3): the name of the file carries an id, so omp is asked who holds that session first (`get_session_lease`) and the switch is made
+    // when the answer says that nobody does.
+    assert!(!to_omp.iter().any(|line| line.contains("switch_session")), "the switch waits for the lease: {to_omp:?}");
+    let lease = to_omp.iter().filter_map(|line| serde_json::from_str::<Value>(line).ok()).find(|frame| frame["type"] == "get_session_lease").map(|frame| frame["id"].clone()).expect("the lease is asked for");
+    let free = json!({"id": lease, "type": "response", "command": "get_session_lease", "success": true, "data": {"held": [], "unknown": []}}).to_string();
+    let (to_omp, _) = bridge.from_rpc(&free);
     assert!(to_omp.iter().any(|line| line.contains("switch_session")), "a file of this folder is switched to: {to_omp:?}");
     let id = to_omp.iter().filter_map(|line| serde_json::from_str::<Value>(line).ok()).find(|frame| frame["type"] == "switch_session").map(|frame| frame["id"].clone()).expect("the switch has an id");
     let failed = json!({"id": id, "type": "response", "command": "switch_session", "success": false}).to_string();

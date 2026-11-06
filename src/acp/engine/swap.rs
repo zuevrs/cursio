@@ -80,19 +80,44 @@ impl Engine {
         });
         self.replayed = 0;
         self.opts.resume = Some(file);
+        self.retries = 0;
+        self.retry_at = None;
         self.new_session(out);
     }
 
     /// The agent opened the session that was asked for: the window is told the Thread of it, from the beginning.
     pub(super) fn swap_done(&mut self, out: &mut Vec<Out>) {
         if self.swap.take().is_some() {
+            self.retries = 0;
+            self.retry_at = None;
             self.window_resend(out);
         }
+    }
+
+    /// The agent could not open it. A session that another program HOLDS is waited for as the start of a Thread waits for one (`session_failed`): that program may be
+    /// on its way out, so the session is asked for again a few times, and the Thread says once that it waits. Any other failure is said at once.
+    pub(super) fn swap_not_opened(&mut self, failure: Failure, out: &mut Vec<Out>) {
+        if held_by_another(&failure) && self.retries < HELD_RETRIES {
+            self.retries += 1;
+            self.retry_at = Some(self.now + HELD_RETRY_AFTER);
+            if self.retries == 1 {
+                let words = "waiting for the program that has this session open to let go of it (it can take a minute)\u{2026}";
+                let shown = self.look.dim(words);
+                self.note(out, &shown);
+                // Told to the window at once and kept by nobody: `window` keeps what is said while a session is being opened for the Thread that comes, and
+                // this line is of the Thread that stays, which says why nothing happens. It goes away with that Thread when the other one is shown.
+                out.push(Out::Chat(chat::Event::Note { text: words.to_string(), bad: false }));
+            }
+            return;
+        }
+        self.swap_failed(failure, out);
     }
 
     /// The agent could not open it: the Thread is as it was, and says why.
     pub(super) fn swap_failed(&mut self, failure: Failure, out: &mut Vec<Out>) {
         let Some(before) = self.swap.take() else { return };
+        self.retries = 0;
+        self.retry_at = None;
         self.session = before.session;
         self.opts.resume = before.resume;
         self.forked = before.forked;
