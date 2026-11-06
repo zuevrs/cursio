@@ -1065,6 +1065,11 @@ mod forms_dsh_tests;
 #[path = "switch_unwritten_tests.rs"]
 mod switch_unwritten_tests;
 
+// `Resume Thread` of an omp that died in a turn offers `Continue where it stopped` in the Thread that takes its place (`build156`, D5).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "continue_where_resume_tests.rs"]
+mod continue_where_resume_tests;
+
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_draft_tests.rs"]
 mod switch_draft_tests;
