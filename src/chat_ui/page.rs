@@ -181,7 +181,7 @@ struct Held {
 /// is the last row, rises to its line in one move with nothing under it that moves by itself; then the list is put to stand on the message (`take_settle`) and
 /// the page holds as it does where there is no move. Where motion is not wanted (reduced motion, a script, a picture) the list is put there at once.
 struct Glide {
-    /// The clock of the first frame that was drawn with the move, and the room that there was under the end then.
+    /// The clock of the first frame in which the message was drawn, and how far under the top of the box it stood then: where the move begins.
     began: Option<(Instant, f32)>,
     /// The room that the last frame had: what a frame in which the rows are not drawn gives again, so that the room never falls back in the middle of the move.
     last: f32,
@@ -469,34 +469,39 @@ impl Page {
         }
     }
 
-    /// A frame of the move of the message to its line: the list follows the end, and the room under it is what the move says it is at this moment, from the
-    /// room that there was to the room that puts the message at its line (the box under `margin`, less the rows from the message to the end and the `S5` that
-    /// the list keeps under them: where the room ends is worked out in each frame, from the rows as they are). A reader who takes the list from the end (a
-    /// wheel up, the bar, a key, a jump, a click that selects) ends the move: it is his from there and the room stays as it is. When the time of the move is
-    /// gone the list is put to stand on the message in this very frame (`take_settle`) with the room that a page that holds has, which is where the move
-    /// ended, so nothing is seen to move at that frame.
+    /// A frame of the move of the message to its line: the list follows the end, and the MESSAGE is on a way of its own, from where it stood when it was first drawn
+    /// to its line, over `Tempo::LEAVE` and in its ease-out; the room under the end is worked out in each frame as the one that puts it there with the rows as they are
+    /// in this frame (the box under the line, less the rows from the message to the end and the `S5` that the list keeps under them), so what the rows under the
+    /// message grow by (the answer that begins, the arrival of the message's own row) is taken from the room as it comes, and the message does not move by it. A
+    /// reader who takes the list from the end (a wheel up, the bar, a key, a jump, a click that selects) ends the move: it is his from there and the room stays as it
+    /// is. When the time of the move is gone the list is put to stand on the message in this very frame (`take_settle`) with the room that a page that holds has,
+    /// which is where the move ended, so nothing is seen to move at that frame.
     fn glide_frame(&mut self, frame: &Frame) -> Option<f32> {
         let held = self.held.as_mut()?;
+        // The turn is at work in this frame: the page knows that it was, as it does in the frames of a page that holds (`frame`), whatever comes of the move
+        // (a turn that is over before the move is must be folded up and kept as one that ended after it).
+        held.worked |= frame.working;
         let glide = held.glide.as_mut()?;
         if !frame.following {
             self.let_go(Why::Scrolled);
             return None;
         }
-        let (began, from) = *glide.began.get_or_insert_with(|| {
-            glide.last = frame.rest_room;
-            (frame.now, frame.rest_room)
-        });
-        // The rows of the message and of the end are not both drawn yet (the frame that lays out the message is the one that measures it): the room stays.
+        // The rows of the message and of the end are not both drawn yet (the frame that lays out the message is the one that measures it): the room that the
+        // rest had stays, and after that the room of the frame before.
         let (Some((top, _)), Some(end)) = (frame.owner, frame.end) else {
+            if glide.began.is_none() {
+                glide.last = frame.rest_room;
+            }
             (held.room, held.items) = (glide.last, frame.items);
             return Some(glide.last);
         };
-        let to = ((frame.bottom - S5) - (frame.top + held.margin + (end - top))).max(0.0);
+        let (began, from) = *glide.began.get_or_insert((frame.now, top - frame.top));
         let done = frame.now.saturating_duration_since(began).as_secs_f32() / widgets::Tempo::LEAVE.time.as_secs_f32();
+        let line = if done < 1.0 { from + (held.margin - from) * widgets::Tempo::LEAVE.curve.at(done) } else { held.margin };
+        let to = ((frame.bottom - S5) - (frame.top + line + (end - top))).max(0.0);
         if done < 1.0 {
-            let room = from + (to - from) * widgets::Tempo::LEAVE.curve.at(done);
-            (glide.last, held.room, held.items) = (room, room, frame.items);
-            return Some(room);
+            (glide.last, held.room, held.items) = (to, to, frame.items);
+            return Some(to);
         }
         held.glide = None;
         (held.landed, held.blind) = (true, 0);
