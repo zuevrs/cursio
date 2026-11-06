@@ -38,7 +38,9 @@
 //! THE MOVE (`fix208_thread_send_to_top`, A579): where motion is wanted and the reader sent from a list that follows the end, the message does not jump to its
 //! line: the list goes on following the end while the room under it comes up from what it was to what the page needs (`Glide`, `Page::glide_frame`,
 //! `Tempo::LEAVE`), so the message rises as the room grows, and in the frame in which the time is gone the list is put to stand on it (`take_settle`) with the room
-//! that a page has. The reader who takes the list from the end ends the move (`Frame::following`). A turn that is over before the time is gone has no answer left to
+//! that a page has; the pace of the answer that is being written ends in that frame too (`ChatView::reveal_ends_at_settle`, `fix222`): that room was worked out from
+//! the answer as far as it was in view, and the next frame has it whole, to say whether it outgrows the room (`outgrown`). The reader who takes the list from the end
+//! ends the move (`Frame::following`). A turn that is over before the time is gone has no answer left to
 //! grow into a room: the page lets go (`Why::Over`) and the list goes on following the end (`fix219_send_to_top_regressions`: a script's clock does not go by while a
 //! turn that answers at once is heard, and the move that was put to stand on the message at its very end, with a room worked out from rows that were still to change
 //! (the work folding into one line, a long answer's rows measured as stubs), left a blank list, a message scrolled out of sight and a first block of one line). A message
@@ -456,6 +458,13 @@ impl Page {
     /// laid out. Asked by the frame once, after `room_now`.
     pub(super) fn take_settle(&mut self) -> Option<(usize, f32)> {
         self.settle.take()
+    }
+
+    /// Whether a page holds the list on its message and the move to its line is over: from the frame that `take_settle` says so in, and from the first
+    /// frame for a page that has no move. The reader is at the page and not at the end of the turn, in that frame already; the kit's `is_scrolled_up` says
+    /// so only from the layout that has the page's room (`ChatView::away_from_the_end`).
+    pub(super) fn settled(&self) -> bool {
+        self.held.as_ref().is_some_and(|held| held.glide.is_none())
     }
 
     /// Whether the page is waiting for the work of the turn to finish folding: a frame is asked for until it has (`ChatView::room_now`), so that

@@ -725,11 +725,11 @@ fn the_foot_is_followed(seen: &Seen, cx: &mut TestAppContext) -> Result<(), Stri
 /// that frame, the answer is taller than the box, and the page must hand the end to the follow: the foot of the answer at the foot of the box and no room under it
 /// (`chat-send-room`: the look had 324 points of blank under three lines and kept them while the turn was open). The same chunk 1.5 s after the message is the look
 /// that was right, and it stays so in the same test; so does the chunk drawn as a script that steps motion by hand draws it (a tick, a frame, a tick of 400 ms).
-/// RED on `c996369a8` in the variant that steps by hand (the page still holds 398 points of room, the end of the answer 326 points above the foot, after the tick of
-/// 400 ms and a frame: the move lands in that frame and the reader is first seen to be away in the next, so the reveal that the page waits for has no time to end);
-/// the variant of continuous frames and the late chunk are green. It is ignored until the page lets go without waiting for the reveal (the report of `fix221`).
+/// Was RED on `c996369a8` in the variant that steps by hand (the page still held 398 points of room, the end of the answer 326 points above the foot, after the tick of
+/// 400 ms and a frame: the move lands in that frame and the reader is first seen to be away in the next, so the reveal that the page waited for had no time to end); the
+/// variant of continuous frames and the late chunk were green. Green since `fix222`: the move that lands ends the pace of the answer in that very frame
+/// (`ChatView::reveal_ends_at_settle`), so that the next frame has the answer whole, sees that it is taller than the room, and the page lets go.
 #[gpui_kit::test]
-#[ignore = "fix221: red until a page that landed with a room from a partly revealed answer lets go without waiting for the reveal to end (stepped by hand)"]
 fn with_motion_an_answer_taller_than_the_box_in_the_same_breath_as_the_message_leaves_no_room_under_its_end(cx: &mut TestAppContext) {
     let _glide = Gliding::on();
     let mut failures = Vec::new();
@@ -762,4 +762,28 @@ fn with_motion_an_answer_taller_than_the_box_in_the_same_breath_as_the_message_l
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// `fix222`: the same breath, stepped by hand, with an answer that is SHORT (sixty words, a few lines in a pane of 700 or 1,100 points). The pace of the answer ends in the frame
+/// in which the move lands, whatever the clock of the reveal says (a run that steps by hand does not move it), and what the page does for an answer that fits does not change:
+/// it keeps the message at its line with the room under the answer, and the list does not follow the end. All that came is in view and nothing was cut.
+#[gpui_kit::test]
+fn with_motion_a_short_answer_in_the_same_breath_as_the_message_is_whole_at_the_landing_and_the_page_keeps_the_message_at_its_line(cx: &mut TestAppContext) {
+    let _glide = Gliding::on();
+    for (width, height) in [(700.0, 560.0), (1100.0, 560.0)] {
+        let seen = window_at(cx, width, height, 2);
+        let message = seen.sends_with_chunk("Please write a short answer", &"word ".repeat(60), cx);
+        for _ in 0..8 {
+            seen.ticks(16, cx);
+        }
+        seen.ticks(400, cx);
+        seen.frames(cx, 1);
+        let (held, follows, whole) = (seen.holds(cx), seen.follows(cx), cx.update(|cx| seen.view.read(cx).reveal.is_idle()));
+        assert!(held && !follows, "{width}x{height}: the page keeps the message at its line under a short answer (holds {held}, follows {follows})");
+        assert!(whole, "{width}x{height}: the pace of the answer is over: all that came is in view");
+        let line = line_of(&seen, message, cx);
+        assert!((line - BLOCK_GAP).abs() <= 1.5, "{width}x{height}: the message stands at its line: {line}");
+        let room = seen.room();
+        assert!(room.is_some_and(|(_, tall)| tall > 100.0), "{width}x{height}: the room is under the answer: {room:?}");
+    }
 }
