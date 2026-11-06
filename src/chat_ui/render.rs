@@ -10,8 +10,10 @@ pub(super) fn doing_parts(doing: &str) -> (&str, &str) {
     }
 }
 
-impl Render for ChatView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl ChatView {
+    /// The frame of the Thread. `Render::render` (`undrawable.rs`) asks for it inside the guard that catches a panic of the drawing: a Thread that cannot be
+    /// drawn is a card with Reload, and the window goes on (`build156_when_things_go_away`, D4).
+    pub(super) fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         // This draw gives the platform the field's input handler, so a letter no longer has to be put in by hand (`letter_on_words`).
         self.letters_by_hand = false;
@@ -184,6 +186,8 @@ impl Render for ChatView {
             // The last item that has a row (a message that waits and a question that waits have none: `list_slots::parked`, `waits`): the end of its last row is
             // where the conversation ends for the eye, and the line and the room under the end of the list belong to that row (as the box of the glide does, `glide::tail`).
             let drawn_item = last_drawn(&self.slots);
+            // The view's own handle for the guard of the rows, taken before `row_at` takes the other one.
+            let guard = view.clone();
             // The row at `at`, and whether it is the end of the last item that has a row.
             let row_at = move |at: usize, window: &mut Window, cx: &mut App| -> (AnyElement, bool) {
                 if built > 0 && at == 0 {
@@ -225,7 +229,8 @@ impl Render for ChatView {
             let moves = widgets::moves();
             MessageScroller::new("chat-list", self.list.clone(), move |at, window, cx| {
                 // The last row takes the height that a bar took from the foot of the list in this very frame from its room, so that no row moves (see `rest`).
-                let (row, ends) = row_at(at, window, cx);
+                // A row that cannot be made is caught here: the Thread says so in a card and the window goes on (`undrawable::guard_row`).
+                let (row, ends) = undrawable::guard_row(&guard, cx, |cx| row_at(at, window, cx));
                 let row = rest::under(row, if ends { row_marks.room_under(room, moves) } else { 0.0 });
                 if theme.pane_is_see_through() { cursor::below_stand(row, &foot) } else { row }
             })
@@ -600,11 +605,14 @@ impl Render for ChatView {
             Some(band) => band,
             None => field.into_any_element(),
         };
+        // An omp that died in the middle of a turn and was opened again: one quiet strip over the field with the way to go on (`continue_where.rs`, D5).
+        let continuing = self.continue_strip(asking.is_some(), cx);
         let composer = in_column(
             div()
                 .flex()
                 .flex_col()
                 .children(asking)
+                .children(continuing)
                 // What stands on the card: the line of the working line and the chips, which hold what the strips held, on its top edge and out of the flow, and the
                 // list of offers, which is as wide as the card and ends 8 points over the top of what is highest over it. The glide of the field
                 // (`newroom::slide`) takes the place of the field from this box. The card that a chip has open is before the field in the tree, so that its stops of
@@ -769,6 +777,10 @@ impl Render for ChatView {
                             this.ask_act(ask_card::Act::Row(at), window, cx);
                             cx.stop_propagation();
                         }
+                    }
+                    // Option-H hides the card of the question that waits, and shows it again (`ask_card::HIDE`); with no question it is the key of a letter.
+                    if keys.key == "h" && keys.modifiers.alt && !keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.shift && this.ask_toggle_shut(window, cx) {
+                        cx.stop_propagation();
                     }
                 }))
                 .child(

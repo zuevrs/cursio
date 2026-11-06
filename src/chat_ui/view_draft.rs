@@ -531,6 +531,8 @@ impl ChatView {
         // came before this one left waiting (`Try again`) is taken first, so that it goes the same way.
         self.adopt_pending_words(cx);
         self.flush_held(cx);
+        // The offer of `Continue where it stopped` is for the Thread as it came back, and is put down once a turn runs or a message is said in it.
+        self.settle_continue_offer(cx);
         // The box that edits his message holds only while its message is still one that can be edited (a turn that began, or a list that was
         // cut under it, closes it).
         if let Some(ix) = self.editing.as_ref().map(|edit| edit.ix) {

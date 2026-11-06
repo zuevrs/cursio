@@ -84,6 +84,9 @@ mod mermaid;
 pub(crate) mod agent_list;
 // The first message of a Thread that went on with another agent in its own pane, as a small folded card instead of a box of words.
 pub(crate) mod carried;
+// The quiet strip of a Thread opened again from an omp that died in the middle of a turn: `Continue where it stopped` sends omp's own `/retry`
+// (`build156_when_things_go_away`, D5).
+pub(crate) mod continue_where;
 // Which company made the model of a row, for the mark beside its name in the list of models (`build77_thread_first`).
 pub(crate) mod model_marks;
 mod model_menu;
@@ -146,6 +149,8 @@ mod list_slots;
 use list_slots::*;
 mod render;
 use render::*;
+// A Thread whose drawing broke: the card that stands in its place, with Reload and Open in Terminal (`build156_when_things_go_away`, D4).
+mod undrawable;
 mod view_draft;
 mod view_edit;
 mod view_find;
@@ -1106,6 +1111,9 @@ pub struct ChatView {
     /// The failed turn that `Try again` said once (the row of its footer) and how many rows the conversation had then: the button stays drawn
     /// until the agent takes the message up, and a second press before that is the same press (`retry`).
     retry_said: Option<(usize, usize)>,
+    /// Why the Thread could not be drawn, while it cannot: a panic of the frame or of a row was caught (`undrawable`), and the card with Reload
+    /// and Open in Terminal stands where the list and the field were until Reload draws it again. None while it draws.
+    undrawn: Option<undrawable::Undrawn>,
     /// How wide the list last drew a note, in points (0 until it has drawn one): what the cut of a note's line is measured against (`notes`).
     note_room: std::rc::Rc<std::cell::Cell<f32>>,
     /// Whether the thoughts of the agent have rows (the switch `Show thinking` of the settings: `view_thoughts`).
@@ -1634,6 +1642,7 @@ impl ChatView {
             stop_asked: false,
             stops_pressed: 0,
             retry_said: None,
+            undrawn: None,
             note_room: Default::default(),
             thought_rows,
             calls,
