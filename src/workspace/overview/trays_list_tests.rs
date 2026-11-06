@@ -394,6 +394,7 @@ mod window_tests {
         open(cx, &opened, ViewMode::List);
         let described = super::super::lanes_tests::described(cx, &opened);
         let head = |prefix: &str| described.lines().find(|line| line.starts_with(prefix)).unwrap_or_else(|| panic!("no `{prefix}` in:\n{described}")).to_string();
+        // MENDED to the new fact (build157, item 8): the head of the lane of an agent that works says Working.
         assert!(head("overview heads: ").starts_with("overview heads: Needs you 10 | Working 30 | Done 20"), "{described}");
         assert!(head("overview trays: ").starts_with("overview trays: Needs you ["), "{described}");
         assert_eq!(head("overview trays: ").matches(" | ").count(), 2, "three sections, and no fourth: {}", head("overview trays: "));

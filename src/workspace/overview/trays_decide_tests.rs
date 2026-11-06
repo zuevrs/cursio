@@ -54,6 +54,7 @@ fn agent_took_it(cx: &mut TestAppContext, (_, _, workspace): &Opened, pane: Pane
 fn the_thread_answers_itself(cx: &mut TestAppContext, pane: PaneId, at: usize, sent: usize, label: &str, ok: bool) {
     let opened = board_with_an_ask(cx, pane);
     let words = described(cx, &opened);
+    // MENDED to the new fact (build157, item 8): the lane that holds an agent at work is Working, here and in the next pin.
     assert!(words.lines().any(|line| line == "overview trays: Needs you [0] | Working [] | Done []"), "the card that asks is in the first lane: {words}");
     let said = pressed(cx, &opened, at);
     assert_eq!(said, [Input::Answer { ask: 1, choice: Some(sent) }], "the Thread answered as its own button `{label}` does");

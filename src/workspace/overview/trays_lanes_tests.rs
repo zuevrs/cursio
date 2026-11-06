@@ -226,6 +226,7 @@ fn in_a_window_an_empty_lane_is_a_line_high_and_the_overview_describes_the_words
         assert!((well[3] - empty).abs() < 0.5, "{}: an empty lane is {} high, the line and its air are {empty}", lane_column(lane).label(), well[3]);
     }
     let words = described(cx, &opened);
+    // MENDED to the new fact (build157, item 8): the lane is Working, its empty line says that no agent is, and the pins that follow say the lane too.
     assert!(words.contains("overview lane words: Working: No agent is working | Done: Nothing is done yet"), "{words}");
     assert!(words.contains("overview heads: Needs you 2 | Working 0 | Done 0"), "three heads, and the count of each: {words}");
     assert!(words.lines().any(|line| line.starts_with("overview trays: Needs you [0, 1] | Working [] | Done []")), "three lanes: {words}");
@@ -238,6 +239,7 @@ fn an_agent_that_finished_while_nobody_looked_stays_in_the_first_lane_and_one_th
     let opened = window_with(cx, (1440.0, 900.0), &[Agent::Unseen, Agent::Done, Agent::Works, Agent::Asks]);
     open(cx, &opened, ViewMode::Board);
     let words = described(cx, &opened);
+    // MENDED to the new fact (build157, item 8): the lane is Working, here and in the pin of the heads below.
     assert!(words.lines().any(|line| line == "overview trays: Needs you [3, 0] | Working [2] | Done [1]"), "{words}");
     assert!(words.contains("overview heads: Needs you 2 | Working 1 | Done 1"), "{words}");
 }

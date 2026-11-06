@@ -86,6 +86,7 @@ fn the_number_on_the_head_is_the_cards_that_call_for_the_person_and_the_head_say
 fn a_head_whose_cards_all_call_says_only_the_number_as_it_always_did() {
     let plain = laid(&[(NeedsInput, NeedsYou, None), (NeedsInput, Failed, None), (Working, Running, None)]);
     assert_eq!(head_as_drawn(NeedsInput, plain.head(0), plain.by_col[0].len()), "Needs you 2");
+    // MENDED to the new fact (build157, item 8): the head of the lane of an agent that works says Working.
     assert_eq!(head_as_drawn(Working, plain.head(1), plain.by_col[1].len()), "Working 1");
     assert_eq!(head_count(0, 0), "0");
     assert_eq!(head_count(14, 14), "14");
@@ -260,6 +261,7 @@ fn the_board_keeps_the_family_in_one_tray_and_each_card_of_it_says_how_it_stands
     let dump = described(cx, &opened);
     // The lanes: the family whole in the first, in its order (the head, then what asks, what failed, what finished), and the other two bare
     // (three lanes, build6_board_lanes: Review is no lane).
+    // MENDED to the new fact (build157, item 8): the lane is Working, here and in the pin of the heads below.
     assert!(dump.contains("overview trays: Needs you [0, 1, 2, 3] | Working [] | Done []"), "{dump}");
     // The head says how many of the four cards call for the person: the cards that ask or failed, and not the Manager at work or the child that finished.
     assert!(dump.contains("overview heads: Needs you 2 of 4 | Working 0 | Done 0"), "{dump}");
@@ -316,6 +318,7 @@ fn the_list_puts_each_row_under_its_own_state_and_says_whose_a_child_is(cx: &mut
     // left for a tray that says it is something else, and no heading is empty while a row of its state exists.
     // the List in wide rows (build6_board_decide): the List has the Board's three lanes for its three headings, as the Board has, and the one
     // that finished stands under Done; it had a heading Review of its own (four) and Review is no lane.
+    // MENDED to the new fact (build157, item 8): the lane is Working, here and in the pins that follow.
     assert!(dump.contains("overview trays: Needs you [1, 2] | Working [0] | Done [3]"), "{dump}");
     assert!(dump.contains("overview heads: Needs you 2 | Working 1 | Done 1"), "{dump}");
     assert!(dump.contains("overview hint: 2 tabs need you (badge 2)"), "{dump}");
