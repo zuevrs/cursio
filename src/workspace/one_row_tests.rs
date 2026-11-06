@@ -1,5 +1,5 @@
 //! A list that is put away leaves one row (`build149_one_row_chrome`, t2, his A570 «в рексе если табы вертикальные - есть кнопка скрыть и тогда шапки вообще нет»): the
-//! bar is not drawn, the heads of the panes are the one row at the top, the panes rise by the bar's height, and the head of the pane at the top left wears the room of the
+//! bar is not drawn, the heads of the panes are the one row at the top, the panes rise by the bar's height less the rim (`fix211b`), and the head of the pane at the top left wears the room of the
 //! window's buttons, the way back for the list and Sessions. The lines of the bar's one menu are lines of the `...` of that head. A list that is shown, tabs along the
 //! top, a window under 480 points and the browser's window keep the bar. The windows are GPUI's test platform.
 
@@ -104,7 +104,7 @@ fn names(seen: &BTreeMap<String, [f32; 4]>) -> Vec<&str> {
 const THE_BAR: [&str; 6] = ["palette", "files", "bar-more", "new-tab", "tab-strip", "strip-free"];
 
 #[gpui_kit::test]
-fn a_list_that_is_put_away_leaves_one_row_and_the_panes_rise_by_the_bars_height(cx: &mut TestAppContext) {
+fn a_list_that_is_put_away_leaves_one_row_and_the_panes_rise_by_the_bars_height_less_the_rim(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |_| {});
     let listed = boxes(cx, handle);
     let before = laid(cx, &workspace)[0].1;
@@ -113,19 +113,41 @@ fn a_list_that_is_put_away_leaves_one_row_and_the_panes_rise_by_the_bars_height(
     run(cx, handle, &workspace, Command::HideTabList);
     let gone = boxes(cx, handle);
     let after = laid(cx, &workspace)[0].1;
-    assert_eq!(after.y, 0.0, "the first head is at the window's top edge");
-    assert_eq!(after.h - before.h, BAR_HEIGHT, "the panes rose by exactly the bar's height and took it as room: {before:?} {after:?}");
-    assert_eq!(gone["pane-head-100"][1], PANE_EDGE, "the head is the row, inside the pane's border of one point: {:?}", gone["pane-head-100"]);
+    // Mended to the new fact by `fix211b` (rule 8; his A592, «криво окно лежит внутри приложения»): the cards keep the rim at the top as they keep it at the other three
+    // sides, so the first head is the row `INSET` below the window's top edge (it was at the edge), and the panes rose by the bar's height less that rim (they rose by all of it).
+    assert_eq!(after.y, INSET, "the first card is the rim below the window's top edge");
+    assert_eq!(after.h - before.h, BAR_HEIGHT - INSET, "the panes rose by the bar's height less the rim and took it as room: {before:?} {after:?}");
+    assert_eq!(gone["pane-head-100"][1], INSET + PANE_EDGE, "the head is the row, inside the pane's border of one point: {:?}", gone["pane-head-100"]);
     for name in THE_BAR {
         assert!(!gone.contains_key(name), "{name} is the bar's and the bar is not drawn: {:?}", names(&gone));
     }
     // What the bar named is the head's: the tab in front is the pane's name, and the list that brings the other tabs is a button away.
     assert!(gone.contains_key("side-show") && gone.contains_key("sessions"), "{:?}", names(&gone));
-    // The Files panel at the right rises with the panes: it is a card of the row too, so its head is in the row and not 44 points down.
+    // The Files panel at the right rises with the panes: it is a card of the row too, so its head is in the row (the rim and the head's height down, `fix211b`) and not 44 points down.
     cx.update(|cx| workspace.update(cx, |ws, _| ws.files.open = true));
     let with_files = boxes(cx, handle);
     let close = with_files.get("files-close").unwrap_or_else(|| panic!("the Files panel is drawn: {:?}", names(&with_files)));
-    assert!(close[1] + close[3] <= crate::design::pane_head().height + 1.0, "its head is in the one row: {close:?}");
+    assert!(close[1] + close[3] <= INSET + crate::design::pane_head().height + 1.0, "its head is in the one row: {close:?}");
+}
+
+/// His A592 (picture 20, «криво окно лежит внутри приложения»): in one row the cards touched the window's top edge and kept the rim of `INSET` at the left, the right and
+/// the bottom, so the window lay crooked inside the app. Now the first card is the window less the same rim on all four sides, what a tab asks the room of its panes of
+/// begins at the same top, and the window's buttons stand as much lower, in the middle of the first head's row; the middle of the bar's row is theirs again when it is back.
+#[gpui_kit::test]
+fn in_one_row_the_first_card_is_the_window_less_the_same_rim_on_all_four_sides_and_the_windows_buttons_stand_that_much_lower(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |_| {});
+    let lights = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).sidebar.one_row.lights.get());
+    boxes(cx, handle);
+    assert_eq!(lights(cx), BAR_HEIGHT / 2.0, "the bar: the window's buttons are where the window first put them");
+    run(cx, handle, &workspace, Command::HideTabList);
+    boxes(cx, handle);
+    assert_eq!(laid(cx, &workspace)[0].1, Rect::new(INSET, INSET, 1000.0 - 2.0 * INSET, 700.0 - 2.0 * INSET), "one row: the same rim on all four sides");
+    let area = cx.update_window(handle, |_, window, cx| workspace.read(cx).panes_area(window)).expect("the window is open");
+    assert_eq!(area.y, INSET, "the room that a tab is asked for (`panes_area`) begins at the same top");
+    assert_eq!(lights(cx), INSET + crate::design::pane_head().height / 2.0, "the window's buttons stand the rim lower: in the middle of the first head's row");
+    press(cx, handle, "side-show");
+    boxes(cx, handle);
+    assert_eq!(lights(cx), BAR_HEIGHT / 2.0, "the bar is back, and so is the middle of its row");
 }
 
 #[gpui_kit::test]
@@ -134,7 +156,8 @@ fn the_first_head_wears_the_room_of_the_windows_buttons_and_the_two_buttons_befo
     run(cx, handle, &workspace, Command::HideTabList);
     let seen = boxes(cx, handle);
     let (first, second) = (seen["pane-head-100"], seen["pane-head-101"]);
-    assert_eq!((first[1], second[1]), (PANE_EDGE, PANE_EDGE), "both heads are in the one row, at the window's top edge inside the panes' borders");
+    // Mended to the new fact by `fix211b` (rule 8): the row begins at the rim, `INSET` below the window's top edge, and not at the edge.
+    assert_eq!((first[1], second[1]), (INSET + PANE_EDGE, INSET + PANE_EDGE), "both heads are in the one row, the rim below the window's top edge inside the panes' borders");
     let (show, sessions, tile, other_tile) = (seen["side-show"], seen["sessions"], seen["pane-head-tile-100"], seen["pane-head-tile-101"]);
     assert_eq!(show[0], BAR_LEFT, "the first control stands clear of the window's buttons where the bar's first stood: {show:?}");
     assert!(show[0] + show[2] <= sessions[0] && sessions[0] + sessions[2] <= tile[0], "the way back, then Sessions, then the pane's own mark: {show:?} {sessions:?} {tile:?}");
@@ -152,7 +175,7 @@ fn the_way_back_brings_the_list_and_the_bar_and_the_panes_go_down_again(cx: &mut
     let before = laid(cx, &workspace)[0].1;
     run(cx, handle, &workspace, Command::HideTabList);
     boxes(cx, handle);
-    assert_eq!(laid(cx, &workspace)[0].1.y, 0.0);
+    assert_eq!(laid(cx, &workspace)[0].1.y, INSET, "one row: the rim below the window's top edge (`fix211b`; it was the edge)");
     press(cx, handle, "side-show");
     let back = boxes(cx, handle);
     assert!(!cx.update(|cx| workspace.read(cx).sidebar.away), "the button brings the list back");
@@ -192,7 +215,7 @@ fn the_bar_stays_for_a_shown_list_tabs_along_the_top_a_narrow_window_and_the_bro
     // The browser's window has the room of the panes and a head of its own: the bar stays while it is open.
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |ws| ws.sidebar.away = true);
     boxes(cx, handle);
-    assert_eq!(laid(cx, &workspace)[0].1.y, 0.0, "the list is away: one row");
+    assert_eq!(laid(cx, &workspace)[0].1.y, INSET, "the list is away: one row, the rim below the window's top edge (`fix211b`; it was the edge)");
     cx.update(|cx| workspace.update(cx, |ws, cx| {
         ws.browser.window_open = true;
         cx.notify();
@@ -257,10 +280,11 @@ fn the_sessions_panel_wears_the_corner_when_it_is_open_at_the_left_and_the_first
     let seen = boxes(cx, handle);
     let (show, sessions, project, head, tile) = (seen["side-show"], seen["sessions"], seen["sessions-project"], seen["pane-head-100"], seen["pane-head-tile-100"]);
     assert_eq!(show[0], BAR_LEFT, "the corner is the panel's head: {show:?}");
-    assert!(show[1] >= 0.0 && show[1] + show[3] <= crate::design::pane_head().height + 1.0, "in the one row: {show:?}");
+    // Mended to the new fact by `fix211b` (rule 8): the one row is the rim and the head's height down from the window's top edge, not the head's height.
+    assert!(show[1] >= INSET && show[1] + show[3] <= INSET + crate::design::pane_head().height + 1.0, "in the one row: {show:?}");
     assert!(show[0] + show[2] <= sessions[0] && sessions[0] + sessions[2] <= project[0], "the way back, Sessions, then the project of the panel: {show:?} {sessions:?} {project:?}");
     assert!(head[0] > show[0] + show[2] && tile[0] - head[0] == crate::design::pane_head().left, "the pane's head is beside the panel and has only its own padding: {head:?} {tile:?}");
-    assert_eq!(laid(cx, &workspace)[0].1.y, 0.0);
+    assert_eq!(laid(cx, &workspace)[0].1.y, INSET);
 }
 
 #[gpui_kit::test]
