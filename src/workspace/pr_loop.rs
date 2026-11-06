@@ -752,8 +752,8 @@ pub(super) fn line_for_conflict(base: &str, branch: &str, tries: u8) -> String {
 
 // ---- what is kept for one pull request ------------------------------------------------------
 
-/// What the loop keeps for one pull request: the switches, the tries, what stopped it, and the power of the agent as it was when a switch
-/// was turned on. It is the unit of the file of `store`.
+/// What the loop keeps for one pull request: the switches, the tries, what stopped it, and the power of the agent (and, for one in a Terminal pane,
+/// which agent it is) as it was when a switch was turned on. It is the unit of the file of `store`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Record {
     pub switches: Switches,
@@ -766,6 +766,11 @@ pub(super) struct Record {
     pub merge_stop: Option<Reason>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub power: Option<Power>,
+    /// Which agent of a card the loop was turned on for, as the key of its card, when that agent was in a Terminal pane and its start words or its
+    /// program named one: the Task's own agent is the one asked, and another agent that stands in the same folder and branch is not (b882). None for a
+    /// Thread (its name is in `power`) and where nothing could be read: the loop then compares nothing, as it did before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
 }
 
 impl Record {

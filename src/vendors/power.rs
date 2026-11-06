@@ -519,6 +519,12 @@ pub fn level_of(argv: &[String]) -> Option<Level> {
     reading_of(argv, None).map(|reading| reading.level)
 }
 
+/// Which agent of a card the words of a start line name: the first of those `level_of` reads. `None` where they name none. It is how two panes are told to
+/// hold the same agent or not (the loop of a pull request asks the agent it was turned on for and no other, `workspace::pr_loop`, b882).
+pub fn agent_of(argv: &[String]) -> Option<VendorId> {
+    spell(argv).found.first().map(|found| found.vendor)
+}
+
 /// What a Manager may do NOW: the mode its Thread is in, where its card has a row for it that says a level, and else the words it was started with
 /// (`level_of`) (build76, the owner's answer "Да: по текущему режиму, а где он неизвестен, по словам запуска"). `mode` is the id the Thread said, and
 /// none where the server has heard none. `None` where the words name no agent of a card: a Manager that cannot be read, which no mode can make readable.

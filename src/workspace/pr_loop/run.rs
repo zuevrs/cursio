@@ -262,7 +262,9 @@ impl Workspace {
     /// The pane that owns the branch of a folder, whose agent is asked. It is a pane in this folder, on the pull request's own branch, that
     /// holds a Thread or, for a Task whose agent was started in its own screen, a Terminal pane with an agent in it (`terminal_agent`: a shell in
     /// front is never one). The pane the loop was given stays while it fits, and what a Task later gains does not take it away. Else a Thread
-    /// comes first, the focused one and then the lowest by number, and a Terminal agent after it, chosen the same way.
+    /// comes first, the focused one and then the lowest by number, and a Terminal agent after it, chosen the same way. Where the loop was turned on
+    /// for a Terminal agent (`Record::agent`), only a pane that holds THAT agent fits: another agent in the same folder and branch is not the Task's
+    /// (b882). A pane whose agent cannot be read is not turned away for it.
     fn loop_pane(&mut self, root: &Path, branch: Option<&str>, cx: &gpui_kit::App) -> Option<PaneId> {
         let here = |this: &Self, id: PaneId| {
             this.panes.get(&id).is_some_and(|pane| {
@@ -270,7 +272,12 @@ impl Workspace {
             })
         };
         let thread = |this: &Self, id: PaneId| here(this, id) && this.panes.get(&id).is_some_and(|pane| pane.chat.is_some());
-        let terminal = |this: &Self, id: PaneId| here(this, id) && this.loop_terminal_agent_in(id, cx);
+        let kept_agent = self.files.card.ship.folders.get(root).and_then(|folder| folder.looking.record.agent.clone());
+        let terminal = |this: &Self, id: PaneId| {
+            here(this, id)
+                && this.loop_terminal_agent_in(id, cx)
+                && kept_agent.as_deref().is_none_or(|kept| this.loop_terminal_agent_key(id, cx).is_none_or(|now| now == kept))
+        };
         let lowest = |this: &Self, fits: &dyn Fn(&Self, PaneId) -> bool| this.panes.keys().copied().filter(|id| fits(this, *id)).min();
         let given = self.files.card.ship.folders.get(root).and_then(|folder| folder.looking.pane);
         let focused = self.tabs.get(self.active).map(|tab| tab.focused);
@@ -333,6 +340,10 @@ impl Workspace {
             return;
         }
         self.loop_load(root, &pr);
+        // Turning a switch on is the person's choice of the agent again: what the record kept of an earlier choice is not held against the panes now.
+        if on && let Some(looking) = self.loop_mut(root) {
+            looking.record.agent = None;
+        }
         let branch = self.files.card.ship.folders.get(root).and_then(|folder| folder.branch.clone());
         let pane = self.loop_pane(root, branch.as_deref(), cx);
         let power = pane.and_then(|id| self.loop_power_of(id, cx));
@@ -340,6 +351,7 @@ impl Workspace {
         // reach of. The line under the switches says which. What the loop remembers of how the pane was seated tells an agent that left its Pane
         // from a Task that never had one.
         let terminal_seat = pane.is_some_and(|id| self.panes.get(&id).is_some_and(|pane| pane.chat.is_none()));
+        let agent = pane.filter(|_| terminal_seat).and_then(|id| self.loop_terminal_agent_key(id, cx));
         let remembered = self.files.card.ship.folders.get(root).and_then(|folder| folder.looking.seated);
         let no_agent = match pane {
             None if remembered == Some(Seated::Terminal) => Some(Reason::AgentLeft),
@@ -351,6 +363,7 @@ impl Workspace {
         looking.record.turn(which, on);
         if on {
             looking.record.power = power;
+            looking.record.agent = agent;
             if which == Which::Fix
                 && let Some(reason) = no_agent
             {

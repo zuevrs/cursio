@@ -194,6 +194,35 @@ fn of_two_terminal_agents_of_the_branch_the_lowest_pane_is_asked_and_it_stays_wh
     let _ = fs::remove_dir_all(&repo);
 }
 
+/// b882: the loop asked ANY agent in a Terminal pane of the branch's folder once the Task's own agent was gone, so a second agent that somebody started
+/// in the same folder (Codex beside the Task's Claude Code) was told the Task's checks. The loop keeps which agent it was turned on for (`Record::agent`)
+/// and asks only a pane that holds that agent.
+#[gpui_kit::test]
+fn another_agent_in_the_same_folder_is_not_the_agent_of_the_task_when_the_tasks_own_has_left(cx: &mut TestAppContext) {
+    let (gh, repo) = (StandIn::new("seat_other_agent"), project("seat_other_agent"));
+    // The Task's agent is Claude Code in pane `PANE`, which holds the focus; pane 72 is Codex in the same folder, on the same branch.
+    let scene = seated_in(cx, vec![(PANE, Seat::Terminal(Some("claude")), repo.clone()), (72, Seat::Terminal(Some("codex")), repo.clone())]);
+    terminal_agent::set_test_words(PANE, Some(&["claude"]));
+    terminal_agent::set_test_words(72, Some(&["codex"]));
+    let (root, _) = fix_turned_on(cx, &scene, number_of(26));
+    assert_eq!(asked(cx, &scene, &root), (Some(PANE), Some(Seated::Terminal)), "the focused agent is the one asked, and the loop keeps which agent it is");
+    assert_eq!(record_of(cx, &scene, &root).agent.as_deref(), Some("claude"));
+
+    // Claude Code ends and the shell of its pane is in front again: the Task's agent has left, and the Codex of the other pane is not it.
+    cx.update(|cx| scene.workspace.update(cx, |ws, cx| ws.panes[&PANE].terminal.update(cx, |terminal, _| terminal.process = Some("zsh".to_string()))));
+    look_again(cx, &scene, &root);
+
+    assert_eq!(asked(cx, &scene, &root), (None, Some(Seated::Terminal)), "no pane is asked: the other agent is not the Task's, and the loop says the agent left");
+    assert_eq!(said(&view_of_loop(cx, &scene, &root)), "Stopped: the agent is not in its Pane any more");
+    for id in [PANE, 72] {
+        assert!(typed_into(cx, &scene, id).is_empty(), "nothing is typed into pane {id}");
+    }
+    assert!(gh.merges().is_empty(), "fixing is not merging");
+    terminal_agent::set_test_words(PANE, None);
+    terminal_agent::set_test_words(72, None);
+    let _ = fs::remove_dir_all(&repo);
+}
+
 #[gpui_kit::test]
 fn the_focused_terminal_agent_is_asked_when_none_was_given_as_a_focused_thread_is(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("seat_focused"), project("seat_focused"));

@@ -277,6 +277,18 @@ fn a_manager_is_read_from_the_words_its_process_was_started_with() {
     assert_eq!(level(&[]), None);
 }
 
+/// b882: which agent the words name, so that two panes can be told to hold the same agent or not.
+#[test]
+fn the_agent_that_the_words_of_a_start_name_is_the_first_of_a_card_and_none_where_they_name_none() {
+    let agent = |line: &str| agent_of(&words(line));
+    assert_eq!(agent("claude --model opus"), Some(VendorId::Claude));
+    assert_eq!(agent("node /usr/local/bin/codex --model gpt-5"), Some(VendorId::Codex), "a script of the agent that a runtime runs is the agent's");
+    assert_eq!(agent("cursor-agent --force"), Some(VendorId::Cursor));
+    assert_eq!(agent("zsh"), None);
+    assert_eq!(agent("aider --yes-always"), None);
+    assert_eq!(agent(""), None);
+}
+
 const MANAGER: &str = "the Manager (pane 7)";
 
 fn refused(asked_line: &str, manager: Option<&[&str]>) -> Result<(), String> {

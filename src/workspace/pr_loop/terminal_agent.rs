@@ -156,6 +156,15 @@ impl Workspace {
         power_of_level(crate::vendors::power::level_of(&words)?)
     }
 
+    /// Which agent of a card runs in this Terminal pane, as the key of its card (`VendorSpec::key`): by the program the pane shows where that is an
+    /// agent's, else by the words the agent under its shell was started with (a script that a runtime runs shows the runtime). None where neither names
+    /// one: the loop then compares nothing, which is what it did before it kept the agent (b882).
+    pub(super) fn loop_terminal_agent_key(&self, id: PaneId, cx: &gpui_kit::App) -> Option<String> {
+        let by_program = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).process.as_deref().and_then(|process| crate::vendors::by_binary(binary_of(process))));
+        let vendor = by_program.or_else(|| crate::vendors::power::agent_of(&self.loop_words_of(id)?))?;
+        Some(vendor.spec().key.to_string())
+    }
+
     /// Whether an agent is in this Terminal pane now: the question the server asks (`server::is_agent_pane`) with the facts the window has, and
     /// never a pane that has a Thread, an ended program, a lost computer or a shell in front. The cheap facts come first; the process table is
     /// read only for a pane whose program is not an agent's by name and has said nothing.
