@@ -15,11 +15,12 @@ fn the_field_says_the_words_of_the_width_of_its_thread(cx: &mut TestAppContext) 
             Vec::new()
         };
         let (_guard, handle, _terminal, view) = slash_window(cx, said);
-        let wide = if commands { "Ask anything, @ for files, / for commands" } else { "Ask anything, @ for files" };
+        let files = "Ask anything, @ for files";
+        let wide = if commands { "Ask anything, @ for files, / for commands" } else { files };
         cx.update_window(handle, |_, window, cx| {
-            // One width of each class that works, and the way back: the words follow the pane as it is dragged, and none is left over from a
-            // width that it no longer has.
-            for (width, words) in [(520.0f32, wide), (300.0, "Ask anything, @ for files"), (200.0, "Ask anything"), (300.0, "Ask anything, @ for files"), (520.0, wide)] {
+            // One width of each class that works, both sides of the edge between Medium and Small (a Thread of 254 points stands in a pane of 280),
+            // and the way back: the words follow the pane as it is dragged, and none is left over from a width that it no longer has.
+            for (width, words) in [(520.0f32, wide), (300.0, files), (260.0, files), (250.0, "Ask anything"), (200.0, "Ask anything"), (260.0, files), (520.0, wide)] {
                 window.resize(gpui_kit::size(px(width), px(600.0)));
                 window.bounds_changed(cx);
                 // The width is read from the frame before, and the words follow it a frame later.

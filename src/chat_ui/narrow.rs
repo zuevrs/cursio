@@ -6,36 +6,40 @@
 //! to change for a narrow Thread asks `class` and nothing else: the numbers are here and in no other file, so that a Thread is never Small for the
 //! field's words and Medium for its margin.
 //!
-//! The width is the Thread's own, as the last frame drew it (`Marks::pane_span`): the pane's body less the 12 points that a Thread keeps at each side,
-//! which is the width that the pictures are named by (`golden_chat_footer_row_200` is a window of 250 points). It is not the window's: a window may
-//! hold a rail, a list of tabs and other panes beside it.
+//! The width is the PANE's, the one the layout hands out (`MIN_PANE`) and the study's pictures are counted by (`golden_chat_footer_row_200` is a pane
+//! of 226 points, `golden_chat_footer_row_300` one of 326). A Thread is `AROUND` narrower than its pane, and a part that only has the Thread's own
+//! width, as the last frame drew it (`Marks::pane_span`), asks `class_of_thread`. It is never the window's: a window may hold a rail, a list of
+//! tabs and other panes beside the pane.
 
 use super::*;
 
-/// The narrowest Thread that is `Wide`. MonoCode and Zeron keep 420 points for their chat, and from 420 the empty Thread's row over the field is one
+/// The narrowest pane that is `Wide`. MonoCode and Zeron keep 420 points for their chat, and from 420 the empty Thread's row over the field is one
 /// line (the study's table, `tables.md` 4.1). A `Wide` Thread is as the Thread always was.
 pub(super) const WIDE_FROM: f32 = 420.0;
-/// The narrowest Thread that is `Medium` (`golden_chat_footer_row_300` is of this class and is right as it is). Under it the Thread says
+/// The narrowest pane that is `Medium` (`golden_chat_footer_row_300` is of this class and is right as it is). Under it the Thread says
 /// less: the words of the field, the branch of the row over it.
 pub(super) const MEDIUM_FROM: f32 = 280.0;
-/// The narrowest Thread that is `Small`. The bar of the field is 160 points wide by itself (`slots`) and the column keeps about 48 points of
-/// margins, so a Thread under this has no room to work: it gives up (a later item of the pack).
+/// The narrowest pane that is `Small`. The bar of the field is 160 points wide by itself (`slots`) and the pane keeps 26 round the Thread
+/// (`AROUND`), so a Thread in a pane under this has no room to work: it gives up (a later item of the pack).
 pub(super) const SMALL_FROM: f32 = 200.0;
+/// What a pane keeps round a Thread, in points: its border (1 at each side) and the 12 that its body keeps at each side of a Thread
+/// (`pane_view`: `side`, 12 for a Thread and the terminal's own padding for a terminal).
+pub(super) const AROUND: f32 = 26.0;
 
 /// How much room a Thread has, from the most to the least.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Class {
-    /// Under 200 points: the Thread cannot work in it and gives up.
+    /// A pane under 200 points: the Thread cannot work in it and gives up.
     Tiny,
-    /// 200 to 279 points: the Thread works, with the fewest words.
+    /// A pane of 200 to 279 points: the Thread works, with the fewest words.
     Small,
-    /// 280 to 419 points: the Thread as it always was, with fewer words in the field.
+    /// A pane of 280 to 419 points: the Thread as it always was, with fewer words in the field.
     Medium,
-    /// 420 points and over: the Thread as it always was.
+    /// A pane of 420 points and over: the Thread as it always was.
     Wide,
 }
 
-/// The class of a Thread `width` points wide (design points: the width as the window measured it, taken through `scale::design`).
+/// The class of a pane `width` points wide (design points: the width as the window measured it, taken through `scale::design`).
 pub(super) fn class(width: f32) -> Class {
     if width >= WIDE_FROM {
         Class::Wide
@@ -48,10 +52,15 @@ pub(super) fn class(width: f32) -> Class {
     }
 }
 
+/// The class of the pane that holds a Thread `width` points wide: the pane is `AROUND` wider than the Thread that stands in it.
+pub(super) fn class_of_thread(width: f32) -> Class {
+    class(width + AROUND)
+}
+
 impl ChatView {
-    /// The class of this Thread in the last frame. A Thread that no frame has measured yet is `Wide`: it is drawn as it always was in the first
+    /// The class of this Thread's pane in the last frame. A Thread that no frame has measured yet is `Wide`: it is drawn as it always was in the first
     /// frame, and narrows from the second (as the strip of `history_rail` does), so that a wide Thread never shows itself narrow for one frame.
     pub(super) fn narrow_class(&self) -> Class {
-        self.rest.marks.pane_span().map_or(Class::Wide, |(left, right)| class(crate::scale::design(right - left)))
+        self.rest.marks.pane_span().map_or(Class::Wide, |(left, right)| class_of_thread(crate::scale::design(right - left)))
     }
 }
