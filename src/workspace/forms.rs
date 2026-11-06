@@ -625,8 +625,8 @@ impl Workspace {
         }
     }
 
-    /// Another pane of this window (any tab, Terminal or Thread form) that has `session` open, and the name of its tab as the strip
-    /// calls it.
+    /// Another pane of this window (any tab, Terminal or Thread form) that has `session` open and has not ended (`session_at_work`), and the
+    /// name of its tab as the strip calls it.
     pub(super) fn holder_of_session(&self, for_pane: PaneId, session: &str, cx: &gpui_kit::App) -> Option<crate::chat_states::Holder> {
         let wanted = session.trim();
         if wanted.is_empty() {
@@ -638,7 +638,7 @@ impl Workspace {
                 if leaf == for_pane {
                     continue;
                 }
-                if self.panes.get(&leaf).is_some_and(|pane| pane.terminal.read(cx).session() == Some(wanted)) {
+                if self.panes.get(&leaf).is_some_and(|pane| Self::session_at_work(pane.terminal.read(cx)) == Some(wanted)) {
                     let name = titles.get(ix).cloned().unwrap_or_else(|| self.tab_label(ix, cx).0);
                     let tab = if name.trim().is_empty() { format!("Tab {}", ix + 1) } else { name };
                     return Some(crate::chat_states::Holder { pane: leaf, tab });

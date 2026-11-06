@@ -7,6 +7,7 @@ use super::session_archive_tests::panel;
 use super::*;
 use crate::sessions::Product;
 use crate::vendors::dsh::TestHome;
+use crate::workspace::door_tests::tab_of;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::sync::Arc;
 
@@ -101,4 +102,72 @@ fn a_session_of_another_agent_is_gone_back_to_in_its_screen_here_and_there_whate
     assert_eq!(typed(cx, handle, &view, &past, false), [screen.clone(), screen.clone()]);
     is_far(cx, &view);
     assert_eq!(typed(cx, handle, &view, &past, false), [screen.clone(), screen]);
+}
+
+/// The tabs of the window, the one in front, and the pane that has the keyboard in it.
+fn where_it_is(cx: &mut TestAppContext, view: &Entity<Workspace>) -> (usize, usize, PaneId) {
+    cx.update(|cx| {
+        let ws = view.read(cx);
+        (ws.tabs.len(), ws.active, ws.tabs[ws.active].focused)
+    })
+}
+
+/// The panel's window with a second tab, `held`, whose pane 2 is in the session `ID` (its agent's screen was started to go back to it, as a row of
+/// the panel does), and the first tab in front.
+fn a_window_whose_second_tab_holds_the_session(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+    let (guard, handle, view) = panel(cx, 244.0, Vec::new());
+    handle
+        .update(cx, |_, window, cx| {
+            view.update(cx, |ws, cx| {
+                tab_of(ws, &[2], "held", window, cx);
+                ws.panes[&2].terminal.update(cx, |terminal, _| terminal.resumes(ID.to_string()));
+                ws.active = 0;
+            })
+        })
+        .expect("the window is open");
+    assert_eq!(where_it_is(cx, &view), (2, 0, 1), "the first tab is in front, with the pane that is in no session");
+    (guard, handle, view)
+}
+
+/// A session that a pane of this window is in is not gone back to a second time (fix216, A596): two panes in one session make each other wait, as the
+/// one search says (`open_found_words`). Every way back from the panel ends in `resume_session` or `resume_asked`, and both bring that pane to the front
+/// and open no tab; a session that no pane is in still opens one, and so does the one whose pane has ended.
+#[gpui_kit::test]
+fn a_session_that_a_pane_is_in_is_brought_to_the_front_and_not_opened_a_second_time(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = a_window_whose_second_tab_holds_the_session(cx);
+    let past = session_of(Product::Claude);
+    let said = crate::asked::Said { agent: "Cursor Agent".to_string(), id: ID.to_string(), cwd: std::env::temp_dir().to_string_lossy().into_owned(), title: None, at: None };
+    let go = |cx: &mut TestAppContext, how: &dyn Fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
+        handle.update(cx, |_, window, cx| view.update(cx, |ws, cx| how(ws, window, cx))).expect("the window is open");
+    };
+    let in_front = |cx: &mut TestAppContext, tab: usize| {
+        go(cx, &|ws, window, cx| {
+            ws.active = tab;
+            ws.focus_current(window, cx);
+        });
+    };
+
+    // The row's own way, as the screen and as the Thread, and the way of an agent that keeps no file of its own: the held pane, and no new tab.
+    in_front(cx, 0);
+    go(cx, &|ws, window, cx| ws.resume_session(&past, false, window, cx));
+    assert_eq!(where_it_is(cx, &view), (2, 1, 2), "the screen: the pane that holds the session is in front, and no tab was added");
+    in_front(cx, 0);
+    go(cx, &|ws, window, cx| ws.resume_session(&past, true, window, cx));
+    assert_eq!(where_it_is(cx, &view), (2, 1, 2), "the Thread: the same pane, and no tab was added");
+    in_front(cx, 0);
+    go(cx, &|ws, window, cx| ws.resume_asked(&said, window, cx));
+    assert_eq!(where_it_is(cx, &view), (2, 1, 2), "an agent's own list: the same pane, and no tab was added");
+
+    // A session that nothing holds is gone back to as it was: a tab of its own, in front.
+    in_front(cx, 0);
+    let mut other = session_of(Product::Claude);
+    other.id = "d0000003-bbbb-4ccc-8ddd-000000000003".to_string();
+    go(cx, &|ws, window, cx| ws.resume_session(&other, false, window, cx));
+    assert_eq!(cx.update(|cx| view.read(cx).tabs.len()), 3, "another session opens a tab");
+
+    // The program of the holder has ended: nothing is in the session now, and its row opens it again.
+    cx.update(|cx| view.read(cx).panes[&2].terminal.clone().update(cx, |terminal, _| terminal.exited = Some(0)));
+    in_front(cx, 0);
+    go(cx, &|ws, window, cx| ws.resume_session(&past, false, window, cx));
+    assert_eq!(cx.update(|cx| view.read(cx).tabs.len()), 4, "a pane that has ended holds nothing: the session opens in a tab of its own");
 }

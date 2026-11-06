@@ -1612,9 +1612,20 @@ impl Workspace {
         }));
     }
 
+    /// Brings the pane of this window that is in `session` to the front, as the one search does, and says whether there was one: two programs in
+    /// one session make each other wait, so a session that a pane holds is not gone back to a second time (fix216, A596).
+    fn reveal_holder(&mut self, session: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(holder) = self.holder_of_session(PaneId::MAX, session, cx) else { return false };
+        self.reveal(holder.pane, window, cx)
+    }
+
     /// Goes back to a session that an agent had: a tab in the folder it was
-    /// in, which says to the agent to carry on from it.
+    /// in, which says to the agent to carry on from it. A session that a pane
+    /// is in has that pane brought to the front and no tab of its own.
     pub(super) fn resume_session(&mut self, past: &sessions::Past, as_chat: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.reveal_holder(&past.id, window, cx) {
+            return;
+        }
         // As a chat: the agent is run by `cursio acp`, which shows what was said in the session as a conversation. The pane is in
         // that session from the start (`pane_resumes`), whatever the agent says of it.
         let local = self.machine.is_none();
@@ -1645,6 +1656,9 @@ impl Workspace {
     /// Goes back to a session that an agent said it had, as a chat with that agent: a tab in the folder it was in, where
     /// `cursio acp` starts the agent and asks it for the session (`session/load`, or `session/resume` where that is all it can).
     fn resume_asked(&mut self, said: &asked::Said, window: &mut Window, cx: &mut Context<Self>) {
+        if self.reveal_holder(&said.id, window, cx) {
+            return;
+        }
         let askers = self.card_askers();
         let Some(command) = askers
             .iter()
