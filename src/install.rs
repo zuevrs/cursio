@@ -307,8 +307,17 @@ std::thread_local! {
 }
 
 /// Waits for the turn to change the files in the folder of `file`: the file itself need not be there, nor the folder (then it is
-/// nobody's turn and the check in `rewrite_with` is all there is). The turn of a folder that this thread has is not waited for again.
+/// nobody's turn and the check in `rewrite_with` is all there is). The turn of a folder that this thread has is not waited for again. A hold that
+/// gave up after `HOLD_WAIT` goes on with no turn, and says so once in the window's log (b959).
 pub(crate) fn hold(file: &Path) -> Held {
+    hold_for(file, HOLD_WAIT, crate::window_log::note)
+}
+
+/// `hold`, with the time to wait and the way to say that the wait ended with no turn given. A writer that goes on with no turn may write over what the one
+/// that has it changed (a record of the usage of a Thread was lost so, when many were written at once: the lock is asked for every 2 ms and is not given in
+/// the order that it was asked for), and nothing said that it had: `say` is told it, once, in words that name no file and no folder of a person's. A fair
+/// queue for the turn is a larger change, and is not made here.
+fn hold_for(file: &Path, wait: std::time::Duration, say: impl FnOnce(&str)) -> Held {
     use std::os::unix::fs::MetadataExt as _;
     let Some(folder) = file.parent() else {
         return Held::made(None, None, false);
@@ -318,7 +327,14 @@ pub(crate) fn hold(file: &Path) -> Held {
     if id.is_some_and(|id| HELD_HERE.with(|held| held.borrow().contains(&id))) {
         return Held::made(None, None, true);
     }
-    let turn = hold_within(folder, HOLD_WAIT);
+    let turn = match take_turn(folder, wait) {
+        Taken::Had(turn) => Some(turn),
+        Taken::GaveUp => {
+            say(&gave_up_words(wait));
+            None
+        }
+        Taken::NoTurn => None,
+    };
     // Listed only when it was got: a hold that gave up has no turn to be asked for again.
     let listed = id.filter(|_| turn.is_some());
     if let Some(id) = listed {
@@ -327,22 +343,54 @@ pub(crate) fn hold(file: &Path) -> Held {
     Held::made(turn, listed, false)
 }
 
-/// The turn, or nothing when `wait` has gone by and another still has it, or when the folder cannot be locked at all (some network
-/// disks): a writer that waits for ever on one that hung is worse than one that goes on.
-fn hold_within(folder: &Path, wait: std::time::Duration) -> Option<std::fs::File> {
+/// What the log says of a hold that gave up. It names no file and no folder: the log is read by a person and may be sent in a report.
+fn gave_up_words(wait: std::time::Duration) -> String {
+    format!(
+        "a change to a file waited {:.1} s for its turn and went on without it: another program held the folder, so it may have written over what that program changed",
+        wait.as_secs_f32()
+    )
+}
+
+/// How a wait for the turn of a folder ended.
+enum Taken {
+    /// The turn: it is this one's for as long as the file is open.
+    Had(std::fs::File),
+    /// The wait was over and another still had the turn.
+    GaveUp,
+    /// There was no turn to wait for: the folder cannot be opened, or cannot be locked at all (some network disks).
+    NoTurn,
+}
+
+fn take_turn(folder: &Path, wait: std::time::Duration) -> Taken {
     use std::os::fd::AsRawFd as _;
-    let handle = std::fs::File::open(folder).ok()?;
+    let Ok(handle) = std::fs::File::open(folder) else {
+        return Taken::NoTurn;
+    };
     let started = std::time::Instant::now();
     loop {
         // SAFETY: the descriptor is owned by `handle`, which is there for the whole call.
         if unsafe { libc::flock(handle.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-            return Some(handle);
+            return Taken::Had(handle);
         }
         let busy = matches!(std::io::Error::last_os_error().raw_os_error(), Some(libc::EWOULDBLOCK | libc::EINTR));
-        if !busy || started.elapsed() >= wait {
-            return None;
+        if !busy {
+            return Taken::NoTurn;
+        }
+        if started.elapsed() >= wait {
+            return Taken::GaveUp;
         }
         std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+/// The turn, or nothing when `wait` has gone by and another still has it, or when the folder cannot be locked at all (some network
+/// disks): a writer that waits for ever on one that hung is worse than one that goes on. The writers take `hold`, which says when it gave up; the
+/// tests that need the turn without that ask for it so.
+#[cfg(test)]
+fn hold_within(folder: &Path, wait: std::time::Duration) -> Option<std::fs::File> {
+    match take_turn(folder, wait) {
+        Taken::Had(turn) => Some(turn),
+        Taken::GaveUp | Taken::NoTurn => None,
     }
 }
 
