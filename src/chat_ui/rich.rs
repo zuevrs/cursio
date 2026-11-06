@@ -99,7 +99,7 @@ pub(super) fn plain_row(tool: &Tool, (ix, root): (usize, usize), theme: Theme, m
     let object = object_el(&Object::Words(said), &look);
     let chips = change_counts(lines).map(|counts| row_counts(counts, theme, mono).into_any_element()).into_iter().collect();
     let (kept, left) = counted(tool, lines);
-    let all = Some((opens_to_more(lines, &tool.whole, cut), all_words(kept, left)));
+    let all = Some((opens_to_more(lines, &tool.whole, cut), all_words(kept, left), cut));
     let parts = Parts { verb, object, chips, usual: turn::opens(&tool.details).then_some(false), line: None };
     let whole = tool.whole.clone();
     frame(
@@ -440,7 +440,7 @@ pub(super) fn chevron(open: bool, moving: Option<motion::Moving>, key: (&'static
 }
 
 /// The header, the card, and the way to all of it: what every row of a tool is, as `tool_row` sets them.
-fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement>, all: Option<(bool, String)>, cx: &App) -> AnyElement {
+fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement>, all: Option<(bool, String, usize)>, cx: &App) -> AnyElement {
     let mut parts = parts;
     if let Some(words) = attempted_words(&look.tool.kind, look.state) {
         parts.verb = words.to_string();
@@ -526,7 +526,10 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
     let header = named(header, move || format!("chat-tool-{ix}"));
     // The card hangs out to the left by the room that the header has round its picture, so that what it opens to is in line with it.
     let mut card = div().relative().flex().flex_col().ml(px(-S2)).child(header);
-    let all_open = all.as_ref().is_some_and(|(can, _)| *can) && look.view.read_with(cx, |this, _| this.is_open(&format!("all-{ix}"), false)).unwrap_or(false);
+    // The way to all of the lines is open while the person has it so, and while the find looks at a match that only the lines past the cut say
+    // (`found_deep`; the third word is how many lines the card shows at rest): a match that is counted and lit has to be seen.
+    let (can, words, shown) = all.unwrap_or((false, String::new(), 0));
+    let all_open = can && look.view.read_with(cx, |this, _| this.is_open(&format!("all-{ix}"), false) || this.found_deep(ix, look.tool, shown)).unwrap_or(false);
     if open || moving.is_some() {
         if let Some(body) = body(all_open) {
             let content = named(div().w_full().px(px(S2)).py(px(S1)).child(body), move || format!("chat-tool-body-{ix}"));
@@ -538,7 +541,6 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
     } else {
         forget_named(&format!("chat-tool-body-{ix}"));
     }
-    let (can, words) = all.unwrap_or((false, String::new()));
     let words = if all_open { "Show less".to_string() } else { words };
     card.children(all_control(ix, root, open && can, all_open, words, theme, look.view)).into_any_element()
 }
@@ -580,7 +582,7 @@ fn command(look: &Look, cx: &App) -> AnyElement {
     let lines = lines_of(&tool.details);
     let object = shell_el(&if more { format!("{line} \u{2026}") } else { line }, look.theme, look.mono);
     let (kept, left) = counted(tool, lines);
-    let all = Some((opens_to_more(lines, &tool.whole, MOST_DETAIL), all_words(kept, left)));
+    let all = Some((opens_to_more(lines, &tool.whole, MOST_DETAIL), all_words(kept, left), MOST_DETAIL));
     let (details, whole) = (plain(lines), plain(&tool.whole));
     let parts = Parts { verb, object, chips: Vec::new(), usual: turn::opens(&tool.details).then_some(false), line: tail_under(look) };
     let ix = look.ix;
@@ -641,7 +643,7 @@ fn read(look: &Look, cx: &App) -> AnyElement {
     // A file when the title says one; what is not one (`agent_start docs`) is words, in one run.
     let object = object_el(&object_of(&said, None), look);
     let (kept, left) = counted(tool, lines);
-    let all = Some((opens_to_more(lines, &tool.whole, HEAD), all_words(kept, left)));
+    let all = Some((opens_to_more(lines, &tool.whole, HEAD), all_words(kept, left), HEAD));
     let lang = read_lang(tool);
     let parts = Parts { verb, object, chips, usual: turn::opens(&tool.details).then_some(false), line: None };
     let whole = tool.whole.clone();
@@ -684,7 +686,7 @@ fn change(look: &Look, cx: &App) -> AnyElement {
     }
     let cut = if edits { CUT_DIFF } else { MOST_DETAIL };
     let (kept, left) = counted(tool, lines);
-    let all = Some((opens_to_more(lines, &tool.whole, cut), all_words(kept, left)));
+    let all = Some((opens_to_more(lines, &tool.whole, cut), all_words(kept, left), cut));
     // An edit is a line (the file, `+18 −3`) that is shut: the diff is one press away and the end-of-turn line is where the changes of the
     // turn are looked at together.
     let parts = Parts { verb, object, chips, usual: turn::opens(&tool.details).then_some(false), line: None };
@@ -854,7 +856,7 @@ fn search(look: &Look, cx: &App) -> AnyElement {
     }
     let object = code_el(&said, look.theme, look.mono);
     let can_all = found.len() > PLACES;
-    let all = Some((can_all, if left > 0 { format!("Show {} of {}", found.len().min(MOST_PLACES), found.len() + left) } else { format!("Show all {}", found.len()) }));
+    let all = Some((can_all, if left > 0 { format!("Show {} of {}", found.len().min(MOST_PLACES), found.len() + left) } else { format!("Show all {}", found.len()) }, PLACES));
     let parts = Parts { verb, object, chips, usual: turn::opens(&tool.details).then_some(false), line: None };
     let (theme, mono) = (look.theme, look.mono.clone());
     frame(
@@ -938,7 +940,7 @@ fn fetch(look: &Look, cx: &App) -> AnyElement {
         chips.push(chip(tools::size_words(bytes), dim(theme), None));
     }
     let (kept, left) = counted(tool, lines);
-    let all = Some((opens_to_more(lines, &tool.whole, HEAD), all_words(kept, left)));
+    let all = Some((opens_to_more(lines, &tool.whole, HEAD), all_words(kept, left), HEAD));
     let parts = Parts { verb, object, chips, usual: (turn::opens(&tool.details) || page.is_some()).then_some(false), line: None };
     let (whole, ix) = (tool.whole.clone(), look.ix);
     frame(
@@ -1059,7 +1061,7 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
         ),
     };
     let (kept, left) = counted(tool, lines);
-    let all = Some((opens_to_more(lines, &tool.whole, MOST_DETAIL), all_words(kept, left)));
+    let all = Some((opens_to_more(lines, &tool.whole, MOST_DETAIL), all_words(kept, left), MOST_DETAIL));
     // A row that says `Asking you` always opens, to the names it hides, also when the call has printed nothing yet.
     let parts = Parts { verb, object, chips: Vec::new(), usual: (names.is_some() || turn::opens(&tool.details)).then_some(false), line: None };
     let whole = tool.whole.clone();

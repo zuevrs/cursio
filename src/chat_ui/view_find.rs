@@ -268,13 +268,13 @@ impl ChatView {
     /// Changes what the find holds, and shows what that comes to: the rows that were opened for the match that is left are shut, those for
     /// the match that comes are opened and the list goes to it, when `scroll` says that the person asked for it.
     pub(super) fn find_update(&mut self, scroll: bool, cx: &mut Context<Self>, change: impl FnOnce(&mut find::Find, &[Item])) {
-        let was = self.find.item();
+        let (was, was_asked) = (self.find.item(), self.find.query().to_string());
         if let Some(log) = self.terminal.read(cx).chat() {
             change(&mut self.find, &log.items);
             self.find_told = log.told;
         }
         let now = self.find.item();
-        self.find_rows(was, now, cx);
+        self.find_rows(was, now, was_asked != self.find.query(), cx);
         if let Some(ix) = now.filter(|_| scroll) {
             self.reveal(ix, cx);
         }
@@ -282,12 +282,14 @@ impl ChatView {
     }
 
     /// The row of a match is shown whole while it is the one looked at (`found_open`, `found_in_run`): when the match moves from `was` to
-    /// `now`, the rows that this changes are measured again, which are those of the line of work that each is in.
-    pub(super) fn find_rows(&mut self, was: Option<usize>, now: Option<usize>, cx: &mut Context<Self>) {
-        if was == now {
+    /// `now`, the rows that this changes are measured again, which are those of the line of work that each is in. A match that stays where it
+    /// is can be shown to another depth when the words are another (`found_deep`), so its row is measured again too when `asked_again`.
+    pub(super) fn find_rows(&mut self, was: Option<usize>, now: Option<usize>, asked_again: bool, cx: &mut Context<Self>) {
+        if was == now && !asked_again {
             return;
         }
-        for ix in [was, now].into_iter().flatten() {
+        let places = if was == now { [now, None] } else { [was, now] };
+        for ix in places.into_iter().flatten() {
             let (first, count) = match self.slots.get(ix).map(|slot| slot.shown) {
                 Some(Shown::Run(count)) => (ix, count),
                 Some(Shown::Inside(first)) => (first, if let Some(Shown::Run(count)) = self.slots.get(first).map(|slot| slot.shown) { count } else { 1 }),
@@ -306,6 +308,14 @@ impl ChatView {
     pub(super) fn found_open(&self, key: &str) -> bool {
         let number = ["tool-", "thought-", "plan-", "user-"].iter().find_map(|prefix| key.strip_prefix(prefix)).and_then(|number| number.parse::<usize>().ok());
         number.is_some() && number == self.find.item()
+    }
+
+    /// Whether the call `tool`, the item `ix`, is the match that the find looks at and only the lines that its card does not show at rest say
+    /// the words (`Find::is_deep`; `shown` is how many of the lines it printed the card shows): the way to all of them is open for as long
+    /// as it is the match, as the row is (`found_open`), so that what was found can be seen. A press on it still counts for after the find
+    /// has gone on.
+    pub(super) fn found_deep(&self, ix: usize, tool: &crate::chat::Tool, shown: usize) -> bool {
+        self.find.is_open() && self.find.is_deep(ix, tool, shown)
     }
 
     /// Whether the rows of the run of work that begins at `first` have the match that the find looks at in them.

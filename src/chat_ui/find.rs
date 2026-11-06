@@ -276,6 +276,24 @@ impl Find {
         Some(if self.item() == Some(ix) { Hit::Current } else { Hit::Other })
     }
 
+    /// Whether the match that is looked at is the call `tool` at `ix`, and its words are only in the lines that the card does not show at rest.
+    /// A card shows what the call is called, what it was given and its first `shown` lines; the Find reads the rest of what it printed too, so
+    /// a match can be counted and lit and have nothing in it that can be seen until the card is opened to all of its lines. A match that the
+    /// card shows is no reason to open it further. A word of more than one line is no word of any one line, so it is never deep.
+    pub fn is_deep(&self, ix: usize, tool: &crate::chat::Tool, shown: usize) -> bool {
+        if self.item() != Some(ix) {
+            return false;
+        }
+        let needle = crate::fold::lower(&self.query);
+        if needle.contains('\n') || blank(&needle) {
+            return false;
+        }
+        let at_rest = contains_folded(&tool.title, &needle)
+            || tool.args.as_deref().is_some_and(|args| contains_folded(args, &needle))
+            || tool.details.iter().take(shown).filter_map(printed).any(|text| contains_folded(text, &needle));
+        !at_rest
+    }
+
     /// Something is asked and no item says it.
     pub fn nothing_found(&self) -> bool {
         !blank(&self.query) && self.matches.is_empty()
