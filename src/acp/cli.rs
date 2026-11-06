@@ -260,6 +260,24 @@ fn agent_env(program: &str, set: impl Fn(&str) -> bool) -> Vec<(&'static str, &'
     table.iter().filter(|(name, _)| !set(name)).copied().collect()
 }
 
+/// The name that the adapter of Claude Code reads for the program it runs as Claude Code (`@agentclientprotocol/claude-agent-acp` 0.99.0, `acp-agent.js`:
+/// `claudeCliPath`, and the `query` option `pathToClaudeCodeExecutable`). Where it is not set the adapter runs the native `claude` that its own SDK carries.
+const CLAUDE_EXECUTABLE: &str = "CLAUDE_CODE_EXECUTABLE";
+
+/// What a Claude Code adapter is told besides what it inherits (fix215): to run the person's own `claude`, the one they start in a terminal, so that a Thread
+/// and the agent's own screen are one program (a session that one wrote is resumed by the other, and `claude --version` is what the Thread is). Only for the
+/// adapter that the card of Claude Code knows by its line (`acp_vendor`: the package, the program on the PATH, a path to it), never for another agent's;
+/// only where the person set no `CLAUDE_CODE_EXECUTABLE` (`own` says whether the name is in their environment: an empty one is theirs too); and only where the
+/// card's terminal program is found in `dirs` as `agent start` finds it (`agents::find`). Where none is found nothing is added and the adapter runs the
+/// one it carries, as it did.
+pub(super) fn own_program_env(command: &[String], omp_rpc: bool, own: &dyn Fn(&str) -> bool, dirs: &[PathBuf]) -> Option<(&'static str, PathBuf)> {
+    let card = crate::vendors::acp_vendor(command, "", omp_rpc).filter(|card| card.id == crate::vendors::VendorId::Claude)?;
+    if own(CLAUDE_EXECUTABLE) {
+        return None;
+    }
+    Some((CLAUDE_EXECUTABLE, crate::agents::find(card.tui_binary, dirs)?))
+}
+
 /// Whether `exe`, the program that runs, may be given to a Codex adapter as its `codex` (`CODEX_PATH`): the relay is `<exe> app-server`,
 /// which the subcommand makes, not the name. It is Cursio's own name, `cursio`, or on a Computer that Cursio updated the file of a
 /// build, or on a Mac Computer the link `current` that `current_exe` says there (`remote_update::is_cursio_path`, the rule of every
@@ -535,6 +553,10 @@ pub(super) fn start_agent_logged(
     // agent's: a Claude Code started under it takes itself for a nested session (b856). A folder an agent reads for itself, and the account put
     // below, are not among the names.
     crate::vendors::outer_session::forget(&mut cmd);
+    // A Claude Code adapter runs the person's own `claude` where it is found and they named none (fix215): the Thread and the agent's own screen are one program.
+    if let Some((name, program)) = own_program_env(command, omp_rpc, own, &crate::agents::search_dirs()) {
+        cmd.env(name, program);
+    }
     // The account in use is put in the environment of the agent, once, here: what the person set in theirs is theirs. What was put is kept for
     // the engine, which looks at the store when a turn begins and begins the agent again when the account in use is not this one.
     let account = account_env_in(accounts, command, own).map(|(var, dir)| {
