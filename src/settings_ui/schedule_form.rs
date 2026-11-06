@@ -1039,10 +1039,11 @@ impl SettingsView {
 
 }
 
-#[cfg(all(test, feature = "offscreen"))]
 impl SettingsView {
-    /// Sets a field of the form to what is typed: `name`, `when`, `project`, `agent`, `prompt` or `command`.
-    pub(super) fn type_schedule(&mut self, which: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+    /// Types into a field of the form of an Automation as a script does (the step `settingsautomation`, b893) and as the window tests do: `name`, `when`, `project`,
+    /// `agent`, `prompt` or `command`. What was in the field is replaced, so no text empties it. False for a field that the form has not, and nothing is typed: a
+    /// typo in a scene is a line on stderr, not a panic that takes the app down.
+    pub fn type_schedule(&mut self, which: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let form = &self.schedules.form;
         let field = match which {
             "name" => &form.name,
@@ -1051,12 +1052,13 @@ impl SettingsView {
             "agent" => &form.agent,
             "prompt" => &form.prompt,
             "command" => &form.command,
-            other => panic!("the schedule form has no field called {other}"),
+            _ => return false,
         };
         field.update(cx, |field, cx| {
             field.clear(window, cx);
             field.type_text(text, window, cx);
         });
+        true
     }
 }
 
