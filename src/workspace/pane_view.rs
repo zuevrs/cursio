@@ -2365,18 +2365,20 @@ mod tests {
 
     #[test]
     fn the_word_of_what_runs_outlasts_the_folder_and_goes_before_the_words_of_a_pane_that_needs_a_person() {
-        // A short name, a folder, and something that runs: at 360 the head keeps both, with the switch.
+        // MENDED to the new fact (build157, item 2): the word is `12 processes`, 12 points wider than `12 running` (`RUNNING_WORD` 84, it was 72),
+        // so the head keeps what it kept at 360 from 372.
+        // A short name, a folder, and something that runs: at 372 the head keeps both, with the switch.
         let short = HeaderChips { heading_chars: 3, form: true, folder_chars: 16, running: true, ..Default::default() };
-        let fit = header_fit(360.0, short);
+        let fit = header_fit(372.0, short);
         assert_eq!((fit.running, fit.folder, fit.form), (ChipFit::Full, ChipFit::Full, ChipFit::Full));
         // A longer name takes room, and the folder is what goes: what runs is kept.
         let long = HeaderChips { heading_chars: 12, ..short };
-        let fit = header_fit(360.0, long);
+        let fit = header_fit(372.0, long);
         assert_eq!((fit.running, fit.folder, fit.form), (ChipFit::Full, ChipFit::Hidden, ChipFit::Full));
         // A pane with nothing running has no word, and its head is the head it was.
         let none = HeaderChips { running: false, ..long };
-        assert_eq!(header_fit(360.0, none).running, ChipFit::Hidden);
-        assert_eq!(header_fit(360.0, none).folder, ChipFit::Full, "without the word the folder has its room, as it had");
+        assert_eq!(header_fit(372.0, none).running, ChipFit::Hidden);
+        assert_eq!(header_fit(372.0, none).folder, ChipFit::Full, "without the word the folder has its room, as it had");
         // The word goes before the words of the chip that says a pane needs the person.
         let asks = HeaderChips { state_chars: Some(9), ..long };
         let gone = |pick: fn(&HeaderFit) -> ChipFit| (100..1000).rev().find(|width| pick(&header_fit(*width as f32, asks)) == ChipFit::Hidden).unwrap();
@@ -2788,7 +2790,9 @@ mod tests {
             // Mended to the new fact (`build133` t4, rule 8): the buttons stand 4 apart, not 2 (`design::rhythm::BETWEEN_BUTTONS`), so a head with
             // company (six buttons, five gaps) needs 10 points more and one alone in its tab (four buttons, three gaps) 6, and a button of a plugin
             // takes 28 where it took 26.
-            ("every chip a head has", 1456, 1540),
+            // Mended to the new fact (build157, item 2): the word of what runs is `12 processes`, 12 points wider than `12 running` was, and the head
+            // that has every chip is the one that has it.
+            ("every chip a head has", 1468, 1552),
             ("omp in a repository", 585, 669),
             ("a thread that waits for a person", 476, 560),
             ("claude code in a repository", 641, 725),
