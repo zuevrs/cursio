@@ -386,13 +386,16 @@ fn the_lines_stay_when_the_agent_is_ready_again_and_when_a_window_is_made_over_t
     // window's own is part of it (`/model`'s are not either). MENDED to the new fact by b968: this said that they are gone, a gap that the typed command's
     // line had too, and that a mend would have to change this test. They stay now (`chat::carried_notes`: each is kept with the number of the person's
     // messages that stood before it and put back where the replay has said as many). The replay begins with the rows gone and the agent not up yet, so
-    // nothing is told at the `Reset`; the lines of a Thread that has no message come back when the agent is up, as the engine says it after the `Reset`.
+    // nothing is told at the `Reset`, and the engine says the agent is up BEFORE the rows (`Engine::window_resend`): the two lines stood after the
+    // turn, so they wait for the replay to tell it, and come back after its end.
     cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Reset], cx)));
     assert_eq!(lines(cx, &terminal), Vec::<String>::new(), "the replay has not said that the agent is up: the lines are on their way back");
     let up_again = Event::Hello { who: "Claude".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) };
     let frame_again = Event::Settings { items: engine_now(cx, &terminal) };
     cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[up_again, frame_again], cx)));
-    assert_eq!(lines(cx, &terminal), wanted, "a replay from the start gives the window's lines back, in their order, when the agent is up");
+    assert_eq!(lines(cx, &terminal), Vec::<String>::new(), "the agent is up, but the turn that the lines stood after has not been told yet");
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&one_turn(), cx)));
+    assert_eq!(lines(cx, &terminal), wanted, "a replay from the start gives the window's lines back, in their order, after the turn that they stood after");
     let replayed = seen(cx, handle);
     assert_eq!(note_rows(&replayed).len(), 2, "and they are drawn: {:?}", names_with(&replayed, "chat-note-"));
 }
