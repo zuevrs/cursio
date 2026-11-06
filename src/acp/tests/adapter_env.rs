@@ -1,16 +1,21 @@
-//! What the program of a Claude Code adapter is started with, by NAME (build154, B4). Tern gives its Claude row a `CLAUDE_CODE_EXECUTABLE`, so that its
-//! Thread runs the `claude` that is on the Mac. The question here is what Cursio hands the same adapter, and the answer is pinned: the environment it came
-//! with, less the names of an outer session (b856) and the key of this pane, and nothing added by Cursio's own choice. So `CLAUDE_CODE_EXECUTABLE` is the
-//! person's alone: where they set none, the adapter (`@agentclientprotocol/claude-agent-acp` 0.99.0, `acp-agent.js`: `claudeCliPath`, and the `query`
-//! option `pathToClaudeCodeExecutable`) runs the native `claude` that its own SDK carries, which is not the one the person starts in a terminal, and it
-//! hands its whole environment on to that program (`env: { ...process.env, ... }`), so what the person set to steer Claude Code reaches it too.
+//! What the program of a Claude Code adapter is started with, by NAME (build154, B4; mended to a new fact by fix215, 2026-11-06). Tern gives its Claude row a
+//! `CLAUDE_CODE_EXECUTABLE`, so that its Thread runs the `claude` that is on the Mac. The question here is what Cursio hands the same adapter, and the answer is
+//! pinned: the environment it came with, less the names of an outer session (b856) and the key of this pane, and ONE name added by Cursio's own choice since
+//! fix215 (his order A549 (3): a Thread and the agent's own screen run the same program, so that a session one wrote is resumed by the other):
+//! `CLAUDE_CODE_EXECUTABLE`, the person's own `claude`, where they set none and one is found as `agent start` finds it. It was the person's alone before: where
+//! they set none, the adapter (`@agentclientprotocol/claude-agent-acp` 0.99.0, `acp-agent.js`: `claudeCliPath`, and the `query` option `pathToClaudeCodeExecutable`)
+//! runs the native `claude` that its own SDK carries, which is not the one the person starts in a terminal, and that is still what runs where no `claude` is
+//! found. Where the person set the name, theirs is left as it is, and the adapter hands its whole environment on to that program (`env: { ...process.env, ... }`),
+//! so what the person set to steer Claude Code reaches it too.
 //!
-//! A test names variables and never prints a value, and none changes the environment of the process that runs it: the test starts itself again as a
-//! program of its own with the names in the environment it gives that one, and the second run looks at what the program it starts sees (as
-//! `acp::cli::tests` does for b856). A stand-in program prints its own names, never a real adapter.
+//! A test names variables and never prints a value (the one value that is read is the path of the stand-in `claude` that a test of fix215 made itself), and none
+//! changes the environment of the process that runs it: the test starts itself again as a program of its own with the names in the environment it gives that
+//! one, and the second run looks at what the program it starts sees (as `acp::cli::tests` does for b856). A stand-in program prints its own names, never a
+//! real adapter.
 
 use super::*;
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Instant;
@@ -19,7 +24,8 @@ const CHILD: &str = "CURSIO_ADAPTER_ENV_TEST_CHILD";
 const THIS: &str = "acp::tests::adapter_env::the_program_of_a_claude_adapter_gets_the_environment_it_came_with_less_a_sessions_names_and_nothing_of_cursios_choosing";
 
 /// What the adapter reads to decide WHICH Claude Code runs and how it thinks and routes (`acp-agent.js` 0.99.0: 676 and 9017, 8864, 8866, 2002 to 2018).
-/// Each is the person's, and each must reach the adapter as they set it.
+/// Each is the person's, and each must reach the adapter as they set it (since fix215 Cursio also gives `CLAUDE_CODE_EXECUTABLE` a value where they set none
+/// and their own `claude` is found: the tests below say when).
 const READ_BY_THE_ADAPTER: [&str; 5] =
     ["CLAUDE_CODE_EXECUTABLE", "MAX_THINKING_TOKENS", "CLAUDE_CODE_THINKING_DISPLAY", "CLAUDE_MODEL_CONFIG", "ANTHROPIC_BASE_URL"];
 
@@ -67,9 +73,11 @@ fn the_program_of_a_claude_adapter_gets_the_environment_it_came_with_less_a_sess
         let theirs: BTreeSet<&String> = theirs.iter().filter(kept).collect();
         let mine: BTreeSet<&String> = mine.iter().filter(kept).collect();
         let added: Vec<&&String> = theirs.difference(&mine).collect();
+        // Every one of the five is set here, `CLAUDE_CODE_EXECUTABLE` too. The one name that Cursio gives a value by its own choice, since fix215 (2026-11-06),
+        // is that one where the person set none and their `claude` is found (the test below says so): here it has nothing to give, so nothing is added.
         assert!(
             added.is_empty(),
-            "Cursio put {added:?} in the environment of the adapter's program: a name that picks the `claude` it runs or how it thinks is a decision, and this test says it was made"
+            "Cursio put {added:?} in the environment of the adapter's program: it adds `CLAUDE_CODE_EXECUTABLE` only where the person set none (fix215), and a name that picks the `claude` it runs or how it thinks is a decision, and this test says it was made"
         );
         let gone: BTreeSet<&str> = mine.difference(&theirs).map(|name| name.as_str()).collect();
         assert_eq!(gone, taken_out(), "what the adapter's program lost on the way is the key of the pane and the names of an outer session, and no other");
@@ -87,4 +95,107 @@ fn the_program_of_a_claude_adapter_gets_the_environment_it_came_with_less_a_sess
     let out = child.wait_with_output().unwrap();
     let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && said.contains("1 passed; 0 failed"), "the second run:\n{said}");
+}
+
+const OWN_CHILD: &str = "CURSIO_ADAPTER_OWN_CLAUDE_TEST_FOLDER";
+const OWN_THIS: &str = "acp::tests::adapter_env::a_claude_adapter_is_started_with_the_persons_own_claude_where_one_is_found_and_they_set_none";
+
+/// What `CLAUDE_CODE_EXECUTABLE` is in the environment of the program that `line` starts, as that program says it: `executable=VALUE`, or `executable=unset`
+/// where the name is not there at all (an empty value is a value). The program is `sh`, which prints it and ends; `line` is the words after it that make it
+/// the adapter of one agent or of another for the card (`vendors::acp_vendor`) and for nothing else. `own` is what the person set in their environment.
+fn executable_the_adapter_sees(line: &[&str], own: &dyn Fn(&str) -> bool) -> String {
+    let script = r#"printf 'executable=%s\n' "${CLAUDE_CODE_EXECUTABLE-unset}""#;
+    let command: Vec<String> = ["sh", "-c", script].into_iter().chain(line.iter().copied()).map(str::to_string).collect();
+    let cwd = std::env::temp_dir();
+    let accounts = crate::testkit::scratch::fresh("adapter-own-claude-accounts");
+    let start = cli::Start { command: &command, cwd: &cwd, omp_rpc: false, accounts: &accounts, own, direct: false };
+    let (tx, rx) = mpsc::channel::<Ev>();
+    let backlog = Arc::new(cli::Backlog::new(cli::MOST_QUEUED));
+    let agent = cli::start_agent_logged(&start, &tx, &backlog, None).unwrap();
+    let mut said: Vec<String> = Vec::new();
+    while let Ok(ev) = rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(20))) {
+        match ev {
+            Ev::Noise(text) => said.push(text),
+            Ev::Gone(_) => break,
+            _ => {}
+        }
+    }
+    drop(agent);
+    assert_eq!(said.len(), 1, "the stand-in says one line: {said:?}");
+    said.remove(0)
+}
+
+/// fix215 (2026-11-06): where the person set no `CLAUDE_CODE_EXECUTABLE` and their own `claude` is found as `agent start` finds it, the adapter of Claude Code
+/// is started with that program, so that a Thread and the agent's own screen run the same one (his order A549 (3)); in every other case it is as it was.
+/// The lookup is the real one (`agents::search_dirs`): the test starts itself again with a PATH of its own that holds a stand-in `claude`, and `CURSIO_PATH_ONLY`
+/// so that no `claude` that the Mac under it has is on the way. The stand-in is never run.
+#[test]
+fn a_claude_adapter_is_started_with_the_persons_own_claude_where_one_is_found_and_they_set_none() {
+    if let Some(folder) = std::env::var_os(OWN_CHILD).map(PathBuf::from) {
+        let found = folder.join("claude");
+        let none_set = |_: &str| false;
+        // The package that the line of a Thread names (`npx -y @agentclientprotocol/claude-agent-acp@0.99.0`) makes it the adapter of Claude Code.
+        let the_adapter = ["@agentclientprotocol/claude-agent-acp@0.99.0"];
+        assert_eq!(
+            executable_the_adapter_sees(&the_adapter, &none_set),
+            format!("executable={}", found.display()),
+            "the person set none and their `claude` is on the lookup's path: the adapter is told to run it"
+        );
+        // What the person set is theirs and reaches the adapter as it is (the test above says so for the names): nothing is put in its place.
+        let set = |name: &str| name == "CLAUDE_CODE_EXECUTABLE";
+        assert_eq!(executable_the_adapter_sees(&the_adapter, &set), "executable=unset", "the person set one: Cursio puts none beside it or over it");
+        // Another agent's adapter has no use for it, however its line is worded.
+        assert_eq!(executable_the_adapter_sees(&["gemini"], &none_set), "executable=unset", "an adapter of another agent is never given it");
+        // No `claude` found: the adapter runs the one that its own SDK carries, as it did.
+        std::fs::remove_file(&found).unwrap();
+        assert_eq!(executable_the_adapter_sees(&the_adapter, &none_set), "executable=unset", "no `claude` is found: nothing is added");
+        return;
+    }
+    let folder = crate::testkit::scratch::fresh("adapter-own-claude");
+    crate::testkit::stage::executable(&folder.join("claude"), "#!/bin/sh\nexit 0\n");
+    let path = std::env::join_paths([folder.as_path(), Path::new("/usr/bin"), Path::new("/bin")]).unwrap();
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    command
+        .args(["--test-threads", "1", "--exact", OWN_THIS])
+        .env(OWN_CHILD, &folder)
+        .env("PATH", path)
+        .env("CURSIO_PATH_ONLY", "1")
+        .env_remove("CLAUDE_CODE_EXECUTABLE")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let child = crate::catalogue::spawn_until(&mut command, Instant::now() + crate::testkit::slack_for(Duration::from_secs(10))).expect("this test binary starts again");
+    let out = child.wait_with_output().unwrap();
+    let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success() && said.contains("1 passed; 0 failed"), "the second run:\n{said}");
+}
+
+/// The decision alone (`cli::own_program_env`), with no program started: for the lines that name the adapter of Claude Code, and for the own line of every other
+/// card, so that a card that is added or reworded cannot take the person's `claude` in by a word of its line.
+#[test]
+fn only_a_claude_code_adapter_is_told_the_program_and_only_where_the_person_set_none_and_one_is_found() {
+    let folder = crate::testkit::scratch::fresh("adapter-own-claude-decision");
+    let claude = crate::testkit::stage::executable(&folder.join("claude"), "#!/bin/sh\nexit 0\n");
+    let words = |line: &str| -> Vec<String> { line.split_whitespace().map(str::to_string).collect() };
+    let none_set = |_: &str| false;
+    let told = |line: &str, own: &dyn Fn(&str) -> bool, places: &[PathBuf]| cli::own_program_env(&words(line), false, own, places);
+    let line = crate::vendors::VendorId::Claude.spec().default_acp_command.expect("Claude Code has a line for a Thread");
+    let want = Some(("CLAUDE_CODE_EXECUTABLE", claude));
+    // The line of the card, as a Thread starts it, and the other ways to name the same adapter: the older package, the program on the PATH, a path to it.
+    for line in [line, "npx -y @zed-industries/claude-code-acp", "claude-agent-acp", "/opt/homebrew/bin/claude-agent-acp"] {
+        assert_eq!(told(line, &none_set, std::slice::from_ref(&folder)), want, "{line}");
+    }
+    // The person set it (the name is in their environment: what it holds, an empty value too, is theirs): none is put beside it.
+    assert_eq!(told(line, &|name| name == "CLAUDE_CODE_EXECUTABLE", std::slice::from_ref(&folder)), None);
+    // No `claude` in the places that are looked in, or none that can be run: nothing is added.
+    assert_eq!(told(line, &none_set, &[]), None);
+    let not_a_program = crate::testkit::scratch::fresh("adapter-own-claude-not-a-program");
+    crate::testkit::stage::with_mode(&not_a_program.join("claude"), "#!/bin/sh\nexit 0\n", 0o644);
+    assert_eq!(told(line, &none_set, &[not_a_program]), None, "a file that cannot be run is not the program");
+    // Every other card's own line, with a `claude` there to be found: none of them is told it.
+    for vendor in crate::vendors::all().iter().filter(|vendor| **vendor != crate::vendors::VendorId::Claude) {
+        let spec = vendor.spec();
+        let own_line = spec.default_acp_command.unwrap_or(spec.tui_binary);
+        assert_eq!(told(own_line, &none_set, std::slice::from_ref(&folder)), None, "{}: {own_line}", spec.key);
+    }
 }
