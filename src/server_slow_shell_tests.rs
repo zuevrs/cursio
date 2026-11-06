@@ -59,7 +59,7 @@ fn real_shell() -> Option<&'static str> {
 /// it, with its echo on, and the shell in front of it), and then is a real interactive shell. Its first lines let it end at once when it is not run
 /// on a terminal, which is how `first_run` pays the system's first look at a new program (macOS holds it back for 0.2 s) before the test starts
 /// its clock.
-fn slow_shell(name: &str, seconds: u64) -> Option<String> {
+pub(super) fn slow_shell(name: &str, seconds: u64) -> Option<String> {
     let shell = real_shell()?;
     let dir = scratch::fresh(&format!("slow-shell-{name}"));
     let path = stage::executable(&dir.join("slowshell"), format!("#!/bin/sh\n[ -t 0 ] || exit 0\nsleep {seconds}\nexec {shell}\n"));
@@ -68,7 +68,7 @@ fn slow_shell(name: &str, seconds: u64) -> Option<String> {
 }
 
 /// Runs `launch` with panes that this thread starts given `shell` in place of the user's.
-fn with_shell<T>(shell: &str, launch: impl FnOnce() -> T) -> T {
+pub(super) fn with_shell<T>(shell: &str, launch: impl FnOnce() -> T) -> T {
     TEST_SHELL.with(|slot| *slot.borrow_mut() = Some(shell.to_string()));
     let out = launch();
     TEST_SHELL.with(|slot| *slot.borrow_mut() = None);
