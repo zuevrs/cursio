@@ -2087,10 +2087,10 @@ impl Render for Workspace {
             if files_width > 0.0 { files_width + GAP } else { 0.0 },
         );
         let bar_h = self.bar_height();
-        // A list that is put away leaves one row: the bar is not drawn and the cards (the panes and the panels beside them) begin at the window's top edge, so the
-        // heads of the panes are the row (`one_row.rs`).
+        // A list that is put away leaves one row: the bar is not drawn and the cards (the panes and the panels beside them) begin the rim's `INSET` below the
+        // window's top edge, as they keep it at the other three, so the heads of the panes are the row (`one_row.rs`).
         let one_row = self.one_row(f32::from(viewport.width));
-        let top = if one_row { 0.0 } else { bar_h };
+        let top = self.cards_top(f32::from(viewport.width));
         let area = Rect::new(
             left + INSET + beside_left,
             top,

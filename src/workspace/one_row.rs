@@ -1,6 +1,8 @@
 //! One row at the top while the list of the tabs is put away (`build149_one_row_chrome`, the owner's A570: «в рексе если табы вертикальные - есть кнопка скрыть
 //! и тогда шапки вообще нет»). With the tabs in a list at the side and the list put away the window had two rows over the panes: the bar (44 points that held
-//! almost nothing) and the heads of the panes. Now the bar is not drawn: the heads are the one row, the panes rise by the bar's height, and the head of the pane
+//! almost nothing) and the heads of the panes. Now the bar is not drawn: the heads are the one row, the panes rise by the bar's height less the rim of `INSET` that
+//! stays above them as it stays at the left, the right and the bottom (the owner's A592, «криво окно лежит внутри приложения»: a rim of 12 and a card's corner of
+//! `R_PANEL` 14 make the system window's own corner of 26, so the four outer corners of a card are alike), and the head of the pane
 //! at the top left wears what the bar had first: the room of the window's buttons, the way back for the list (`side-show`) and Sessions. What else the bar held
 //! stays reachable: the search, a new tab and the files have their keys and lines in the menus, the folder and the branch are in the head's words, and the lines of
 //! the bar's one menu (the browser, the automations, the computers, Customize View, the settings, and the buttons that the calm set or the person hid) are lines of
@@ -40,13 +42,14 @@ pub(super) struct Corner {
 /// What the window keeps of the one row between frames.
 pub(super) struct OneRowState {
     pub(super) frame: std::cell::RefCell<Option<OneRow>>,
-    /// The height of the row that the window's buttons were last centred in: the bar's, until the first time they are moved.
-    lights: Cell<f32>,
+    /// How far from the window's top edge the middle of the row is that the window's buttons were last centred in, in design points: the bar's, until the first time
+    /// they are moved. It is the place and not the row's height that is remembered, so that a switch between the bar and one row moves them (`put_the_lights`).
+    pub(super) lights: Cell<f32>,
 }
 
 impl Default for OneRowState {
     fn default() -> Self {
-        OneRowState { frame: Default::default(), lights: Cell::new(BAR_HEIGHT) }
+        OneRowState { frame: Default::default(), lights: Cell::new(BAR_HEIGHT / 2.0) }
     }
 }
 
@@ -82,9 +85,10 @@ impl Workspace {
         self.list_put_away(window_width) && !self.browser.window_open
     }
 
-    /// Where the cards (the panes and the panels beside them) begin from the top: under the bar, or at the window's edge in one row.
+    /// Where the cards (the panes and the panels beside them) begin from the top: under the bar, or in one row the rim's `INSET` below the window's edge, the same rim
+    /// that they keep at the left, the right and the bottom.
     pub(super) fn cards_top(&self, window_width: f32) -> f32 {
-        if self.one_row(window_width) { 0.0 } else { self.bar_height() }
+        if self.one_row(window_width) { INSET } else { self.bar_height() }
     }
 
     /// What the head of this pane wears when it is the one at the top left of a window in one row.
@@ -146,7 +150,7 @@ impl Workspace {
     pub(super) fn note_one_row(&self, one_row: bool, sessions_at_left: bool, panes: &[(PaneId, Rect)], top: f32, window: &Window) {
         if !one_row {
             self.sidebar.one_row.frame.replace(None);
-            self.put_the_lights(BAR_HEIGHT, window);
+            self.put_the_lights(BAR_HEIGHT / 2.0, window);
             return;
         }
         // The bar's controls are not drawn: a script that looks for one by its name finds nothing (the corner draws its own `sessions` after this).
@@ -167,18 +171,22 @@ impl Workspace {
         };
         self.sidebar.one_row.frame.replace(Some(frame));
         self.bar_away.replace(self.one_row_away());
-        self.put_the_lights(if sessions_at_left { HEADER_HEIGHT } else { head.height }, window);
+        // The row begins where the cards do (`top`: the rim's `INSET` below the window's edge), so its middle is that far lower than the bar's was.
+        let row = if sessions_at_left { HEADER_HEIGHT } else { head.height };
+        self.put_the_lights(top + row / 2.0, window);
     }
 
-    /// The window's buttons are put in the middle of the row they stand in: the bar's height when there is a bar, the head's when the head is the row. Only when that
-    /// changes (the platform moves the native buttons), so a window that never goes to one row never asks.
-    fn put_the_lights(&self, row: f32, window: &Window) {
-        if (self.sidebar.one_row.lights.get() - row).abs() < 0.01 {
+    /// The window's buttons are put in the middle of the row they stand in: `middle` is how far that is from the window's top edge, in design points, half the bar's
+    /// height when there is a bar, the cards' top and half the head's when the head is the row. Only when that changes (the platform moves the native buttons), so a
+    /// window that never goes to one row never asks. The place is what is kept and not the row's height, so that a switch between the bar and one row moves them
+    /// whatever the two heights are.
+    fn put_the_lights(&self, middle: f32, window: &Window) {
+        if (self.sidebar.one_row.lights.get() - middle).abs() < 0.01 {
             return;
         }
-        self.sidebar.one_row.lights.set(row);
+        self.sidebar.one_row.lights.set(middle);
         // The same rule as the window's first placing (`app.rs`: their top is five points above the row's middle), in the real points the row has now.
-        window.set_traffic_light_position(gpui_kit::point(crate::scale::raw(18.0), crate::scale::raw(crate::scale::lens(row) / 2.0 - 5.0)));
+        window.set_traffic_light_position(gpui_kit::point(crate::scale::raw(18.0), crate::scale::raw(crate::scale::lens(middle) - 5.0)));
     }
 
     /// The lines of the bar's one menu that the head of this pane carries in its `...`: only the first head of a window in one row, since it has no bar to have them.
