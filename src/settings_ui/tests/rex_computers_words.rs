@@ -109,3 +109,28 @@ fn an_address_of_5000_characters_that_was_added_is_still_one_short_line() {
     let refused = machine_to_add("", "me@n.example", &have).expect_err("it is there");
     assert!(refused.note.starts_with("Already added as nnnn") && refused.note.chars().count() <= ONE_LINE, "{}", refused.note);
 }
+
+/// b961: a name that is TYPED is cut as the one made from an address is (b903): over `THIS_MAC_NAME_MOST` letters it is cut between whole
+/// clusters and ends with an ellipsis, so the chip of the bar and the heading of the list of tabs never carry a name of 5,000 letters.
+#[test]
+fn a_name_that_is_typed_is_cut_at_the_most_a_heading_shows_and_says_it_was_cut() {
+    let most = crate::sidebar::THIS_MAC_NAME_MOST;
+    let added = |typed: &str, have: &[MachineConfig]| machine_to_add(typed, "me@devbox", have).ok();
+    let kept = |name: String| Some((name, "me@devbox".to_string()));
+    // At the count the name is whole; one over is cut, and the cut with its ellipsis is the count.
+    assert_eq!(added(&"n".repeat(most), &[]), kept("n".repeat(most)));
+    assert_eq!(added(&"n".repeat(most + 1), &[]), kept(format!("{}\u{2026}", "n".repeat(most - 1))));
+    // 5,000 letters are one short name, and the place that ssh goes to is not cut.
+    assert_eq!(added(&"n".repeat(5_000), &[]), kept(format!("{}\u{2026}", "n".repeat(most - 1))));
+    let huge = format!("me@{}", "h".repeat(5_000));
+    assert_eq!(machine_to_add(&"n".repeat(5_000), &huge, &[]).ok().map(|(_, host)| host), Some(huge));
+    // Emoji: a family is seven `char`s and a name of 39 holds five of them whole (35); a sixth would be 42, so it is never cut through.
+    assert_eq!(added(&FAMILY.repeat(10), &[]), kept(format!("{}\u{2026}", FAMILY.repeat(5))));
+    // The cut leaves no space before the ellipsis.
+    assert_eq!(added(&format!("{} tail of the name", "d".repeat(most - 2)), &[]), kept(format!("{}\u{2026}", "d".repeat(most - 2))));
+    // What is compared with the names on the list is the name that is kept: a second long name that starts as the first did is the same name.
+    let have = [machine(&format!("{}\u{2026}", "n".repeat(most - 1)), "me@other")];
+    let refused = machine_to_add(&"n".repeat(60), "me@devbox", &have).expect_err("the kept name is taken");
+    assert_eq!(refused.note, NAME_TAKEN);
+    assert!(!refused.name_made, "the name was typed, so Name it stays as it was");
+}
