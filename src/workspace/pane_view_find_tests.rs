@@ -24,13 +24,18 @@ fn find_window(cx: &mut TestAppContext, width: f32, ids: &[PaneId]) -> (crate::p
         ws.focus_current(window, cx);
         ws
     });
+    resize(cx, handle, width);
+    (guard, handle, workspace)
+}
+
+/// The window is `width` points wide (and 700 high) and drawn once: what a person's drag of the window's edge does.
+fn resize(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32) {
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(700.0)));
         window.bounds_changed(cx);
         window.render_frame(cx);
     })
     .expect("the window is open");
-    (guard, handle, workspace)
 }
 
 /// What the agent says of a session that is ready: a first question and its answer, so that the Thread has a list to find in.
@@ -177,6 +182,29 @@ fn a_pane_too_narrow_for_the_sign_has_a_line_in_its_head_menu_with_the_key_that_
 }
 
 #[gpui_kit::test]
+fn a_thread_given_up_for_want_of_room_has_no_find_line_in_its_head_menu_and_has_it_again_when_the_pane_is_widened(cx: &mut TestAppContext) {
+    // b990: under 200 points the Thread is the card `Needs more room` and draws neither its list nor its bar (`chat_ui::give_up`), so the line
+    // `Find in this Thread` opened a bar that was never drawn. Two panes in 380 points are 190 each; in 440 they are 220, where the Thread works.
+    let (_guard, handle, workspace) = find_window(cx, 380.0, &[91, 92]);
+    hear(cx, handle, &workspace, 91, &a_thread(91));
+    assert!(drawn(cx, handle, "chat-give-up").contains(&"chat-give-up".to_string()), "the Thread of a pane of 190 points is the card that says it has no room");
+    assert!(!menu_has_the_line(cx, &workspace, 91), "no line for a bar that cannot be drawn");
+    // The menu that is opened has none either, whatever way it is asked for.
+    let at = gpui_kit::point(gpui_kit::px(100.0), gpui_kit::px(120.0));
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_head_menu(91, at, window, cx))).expect("the window is open");
+    let menu = drawn(cx, handle, "pane-menu-");
+    assert!(!menu.is_empty() && !menu.contains(&"pane-menu-find-in-thread".to_string()), "the menu is open and has no line for Find: {menu:?}");
+    // The pane is widened to 220 points: the card is gone, the Thread has its list again, and the line is back.
+    cx.update(|cx| workspace.update(cx, |ws, cx| {
+        ws.pane_menu = None;
+        cx.notify();
+    }));
+    resize(cx, handle, 440.0);
+    assert!(drawn(cx, handle, "chat-give-up").is_empty(), "at 220 points the Thread works");
+    assert!(menu_has_the_line(cx, &workspace, 91), "and the line for Find is in the menu again");
+}
+
+#[gpui_kit::test]
 fn a_press_on_the_sign_opens_the_bar_as_command_f_does_escape_shuts_it_and_the_key_opens_it_again(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = find_window(cx, 860.0, &[91]);
     hear(cx, handle, &workspace, 91, &a_thread(91));
@@ -221,8 +249,9 @@ fn the_sign_of_a_pane_that_has_not_the_keyboard_opens_the_bar_of_its_own_thread(
 
 #[gpui_kit::test]
 fn a_thread_that_loads_its_session_has_no_sign_and_no_line_and_gets_one_of_them_when_its_list_is_there(cx: &mut TestAppContext) {
-    // 1500 points: the head has room for the sign. 380 points, two panes: the Thread's is 190 wide, and has the line in its menu.
-    for (width, panes) in [(1500.0, &[91][..]), (380.0, &[91, 92][..])] {
+    // 1500 points: the head has room for the sign. 440 points, two panes: the Thread's is 220 wide, and has the line in its menu. MENDED to the new fact (b990):
+    // this stood at 380 points, a pane of 190, which the Thread gives up (`Needs more room`): it has no bar to open there and so no line for it either.
+    for (width, panes) in [(1500.0, &[91][..]), (440.0, &[91, 92][..])] {
         let (_guard, handle, workspace) = find_window(cx, width, panes);
         // The pane went back to a session and the agent has not said that it is ready: the Thread draws what is loading, and no list.
         cx.update(|cx| {

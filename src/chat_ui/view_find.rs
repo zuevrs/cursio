@@ -194,9 +194,11 @@ impl ChatView {
     }
 
     /// Whether this Thread draws the list that the find looks in. While a session is asked for, when it could not be had and when its
-    /// program is not installed (`hides_the_list`) neither the list nor the bar is drawn, so the head of the pane has no sign of Find then.
+    /// program is not installed (`hides_the_list`) neither the list nor the bar is drawn, and in a pane under 200 points the Thread is given up
+    /// for the card `Needs more room` (`give_up`), which draws neither either, so the head of the pane has no sign of Find then and its menu no
+    /// line for it. The key is not asked (`find_by_key`): it does what it did.
     pub(crate) fn can_find(&self, cx: &App) -> bool {
-        !self.states.read(cx).hides_the_list(cx)
+        !self.states.read(cx).hides_the_list(cx) && self.narrow_class() != narrow::Class::Tiny
     }
 
     /// Whether the bar is open and the keyboard is in its field: what a press on the sign in the head of the pane, or the key, has done.
