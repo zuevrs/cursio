@@ -956,6 +956,36 @@ fn an_agent_that_left_its_pane_or_whose_power_cannot_be_read_is_never_sent_to_an
     assert_eq!(serde_json::from_str::<Reason>("\"AgentGone\"").unwrap(), Reason::AgentGone);
 }
 
+/// b969: a person who ends the agent of a Task's Terminal pane and starts another in the same pane read "the agent is not in its Pane any more" until the
+/// switch was turned off and on. The stop of an agent that left is worded for the two things that can be true of the pane, and no other stop is touched.
+#[test]
+fn only_the_stop_of_an_agent_that_left_is_worded_again_for_a_pane_that_has_another_agent_in_it() {
+    let others = [
+        Reason::Merged,
+        Reason::Closed,
+        Reason::Cap,
+        Reason::Same("build".to_string()),
+        Reason::NoPush,
+        Reason::AgentGone,
+        Reason::Power,
+        Reason::SendRefused("it is not at its prompt".to_string()),
+        Reason::MergeRefused("a review is required".to_string()),
+        Reason::AgentInTerminal,
+        Reason::PowerUnread,
+    ];
+    for reason in &others {
+        for stands in [false, true] {
+            assert_eq!(reason.words_where(stands), reason.words(), "{reason:?} {stands}");
+        }
+    }
+    assert_eq!(Reason::AgentLeft.words_where(false), "Stopped: the agent is not in its Pane any more", "nothing stands in the pane: the agent left");
+    assert_eq!(
+        Reason::AgentLeft.words_where(true),
+        "Stopped: another agent stands in its Pane now (turn the switch off and on to give it the loop)",
+        "another agent stands there: the old sentence is not true, and the way to give it the loop is said"
+    );
+}
+
 /// A pull request whose loop was stopped by b859 for an agent in a Terminal pane (`this Task's agent is in a Terminal pane, not a Thread`) is looked
 /// after now, so that stop is not kept when the file is read: a switch that was on is on, and nothing else of the record changes.
 #[test]

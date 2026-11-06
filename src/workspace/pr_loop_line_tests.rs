@@ -172,6 +172,8 @@ fn every_sentence_the_loop_says_fits_the_rows_of_the_panels_line() {
     for reason in stops {
         said.extend(line(&Step::Stop(reason), &tries).map(|line| line.words));
     }
+    // The stop of an agent that left, as the view says it where another agent stands in the pane now (b969).
+    said.push(Reason::AgentLeft.words_where(true));
     said.extend(line(&Step::SendConflict, &tries).map(|line| line.words));
     assert!(said.len() > 20, "every one of them was said: {}", said.len());
     for words in &said {

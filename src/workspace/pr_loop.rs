@@ -404,6 +404,17 @@ impl Reason {
         }
     }
 
+    /// `words`, for a loop that knows whether an agent stands in the pane that it looks after (what its last look found). A stop for an agent that
+    /// LEFT its Pane keeps saying that, while the pane is empty or has a shell in front; where another agent has been started in the same pane (a person
+    /// who ends Claude and starts Codex there), "the agent is not in its Pane any more" is no longer true, and what the person can do is the one thing
+    /// that gives the new agent the loop: the stop is kept because what the loop fixed at the switch was the first agent's power, not this one's (b969).
+    pub(super) fn words_where(&self, an_agent_stands: bool) -> String {
+        match self {
+            Reason::AgentLeft if an_agent_stands => "Stopped: another agent stands in its Pane now (turn the switch off and on to give it the loop)".to_string(),
+            _ => self.words(),
+        }
+    }
+
     /// The colour of the dot that goes with it: done where it is merged, quiet where it is closed, red where the checks still fail, and amber
     /// where something is for the person to settle.
     pub(super) fn tone(&self) -> BranchTone {
