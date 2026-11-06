@@ -1845,7 +1845,12 @@ impl ChatLog {
                     self.quiet.sort_by_key(|(held, _)| *held);
                 }
             }
-            Event::Takes { image } => self.no_images = !image,
+            // What the engine tells the moment `initialize` is answered: the agent that a launcher was fetching is up, and the line that counted
+            // its seconds ends (`Engine::fetching_tick`; the `Hello` that ends the first install of an adapter came before them, not after).
+            Event::Takes { image } => {
+                self.no_images = !image;
+                self.preparing = None;
+            }
             Event::ModelFacts { models, append } => {
                 if append {
                     self.model_facts.extend(models);
@@ -3478,6 +3483,19 @@ mod tests {
         assert_eq!(named.who, "claude");
         log.apply(Event::Hello { who: "Claude Code".into(), cwd: "/".into(), ready: false, session: None });
         assert_eq!(log.preparing, None, "the first Hello ends the install");
+    }
+
+    /// build154, B1: the seconds of a launcher that fetches an agent with no card are told by the engine AFTER the `Hello` that began the Thread, so
+    /// that `Hello` cannot end them. The answer to `initialize` does, by the `Takes` that is the first thing the engine tells after it: without it
+    /// the line would stand at its last second, a count that no one updates, until the session is up.
+    #[test]
+    fn the_answer_to_initialize_ends_the_seconds_of_a_launcher_that_were_told_after_the_hello() {
+        let mut log = ChatLog::default();
+        log.apply(Event::Hello { who: "Alpha Agent".into(), cwd: "/".into(), ready: false, session: None });
+        log.apply(Event::Preparing { who: "Alpha Agent".into(), secs: 5 });
+        assert_eq!(log.preparing, Some(("Alpha Agent".to_string(), 5)));
+        log.apply(Event::Takes { image: true });
+        assert_eq!(log.preparing, None);
     }
 
     #[test]

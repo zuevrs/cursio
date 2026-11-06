@@ -822,6 +822,9 @@ pub struct Engine {
     still_starting_said: bool,
     /// Whether the terminal's own screen was told that a launcher is still at work, past the window of a program on the disk (see `tick`): once.
     fetching_said: bool,
+    /// The whole second of the wait for `initialize` that the Thread was last told of, for an agent that a launcher fetches and that has no card
+    /// (`fetching_tick`), with the clock that second was counted from: a start that is begun again counts from its own.
+    fetching_told: Option<(Duration, u32)>,
     /// A session that is being opened in this Thread (`Input::OpenSession`): what the Thread was, to be put back when it cannot be opened. While
     /// it is held the window is told nothing (`window`).
     swap: Option<swap::Swap>,
@@ -975,6 +978,7 @@ impl Engine {
             last_usage: None,
             still_starting_said: false,
             fetching_said: false,
+            fetching_told: None,
             swap: None,
             account: None,
             held: None,
@@ -1258,6 +1262,9 @@ impl Engine {
             // A link is opened once, by the windows that are there when the user says yes: not by one that catches up later.
             // The preview is told once, to the window that is there, by `cursio acp` before the engine has begun: a window that comes later is told the session.
             chat::Event::Reset | chat::Event::Login { .. } | chat::Event::OpenUrl { .. } | chat::Event::Preview { .. } => {}
+            // The seconds of a launcher that fetches the agent are a live count and no part of the conversation (`fetching_tick`): a window that
+            // comes later is told the next second, and has no use for the one that was.
+            chat::Event::Preparing { .. } => {}
             chat::Event::Done { .. } | chat::Event::Over => {
                 self.chat.working = None;
                 self.chat.retrying = None;
