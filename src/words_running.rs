@@ -113,6 +113,8 @@ mod tests {
         ("Still running", Find::Part, "`PROCESSES.still_running`"),
         ("Stop anyway", Find::Part, "`PROCESSES.stop_anyway`"),
         ("It did not stop:", Find::Part, "`PROCESSES.did_not_stop`"),
+        ("Force quit", Find::Part, "`PROCESSES.stop_anyway`"),
+        ("Did not stop", Find::Whole, "`PROCESSES.still_running`"),
     ];
 
     /// Where a phrase of `OURS` is still written by a place that has not been mended: the file, the phrase, how many literals say it, and why it

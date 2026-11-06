@@ -6,7 +6,7 @@
 //!
 //! `rows_of` is a pure function of a sample of the processes (`project::pane_process_stats`) and a few facts of the pane, so that a
 //! table of trees tests it. What a person sees changes with time as well (a program that ended says Done for a few seconds, one that
-//! was told to stop says Stopping until it is gone), and that is what `Roster` keeps between one look and the next.
+//! was told to stop says Asked to stop until it is gone), and that is what `Roster` keeps between one look and the next.
 
 use crate::project::ProcStat;
 use crate::vendors::{self, VendorId};
@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 /// How long a program that ended by itself stays in the list, saying Done.
 pub(super) const DONE_FOR: Duration = Duration::from_secs(6);
-/// How long a program is given to go after it was told to stop. After it, its row says that it did not stop and offers Force quit.
+/// How long a program is given to go after it was told to stop. After it, its row says Still running and offers Stop anyway.
 pub(super) const STOP_WAIT: Duration = Duration::from_secs(3);
 /// How many programs that ended are kept in the list at most.
 const DONE_MOST: usize = 4;
@@ -27,7 +27,7 @@ pub(super) enum RowKind {
 }
 
 /// How a row stands. A program that runs is Running; one that ended by itself says Done for a few seconds (`DONE_FOR`); one that was told
-/// to stop says Stopping until it is gone, and DidNotStop when it is still there after `STOP_WAIT`.
+/// to stop says Asked to stop until it is gone, and DidNotStop (Still running) when it is still there after `STOP_WAIT`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RowState {
     Running,
@@ -37,13 +37,14 @@ pub(super) enum RowState {
 }
 
 impl RowState {
-    /// What a row says of how it stands, where it has nothing to press: the same words in the card of the pane and in the card of its tab.
+    /// What a row says of how it stands, where it has nothing to press: the same words in the card of the pane, in the card of its tab and in the
+    /// foot of a Thread (`words_running`: `Asked to stop`, `Still running`).
     pub(super) fn words(self) -> &'static str {
         match self {
             RowState::Running => "Running",
             RowState::Done => "Done",
-            RowState::Stopping => "Stopping",
-            RowState::DidNotStop => "Did not stop",
+            RowState::Stopping => crate::words_running::PROCESSES.asked,
+            RowState::DidNotStop => crate::words_running::PROCESSES.still_running,
         }
     }
 }
@@ -64,7 +65,7 @@ pub(super) struct ProcRow {
     pub kind: RowKind,
     /// The process that the row is: what Stop is told to first.
     pub pid: u32,
-    /// Every process the row stands for, `pid` first: what Stop and Force quit tell to end.
+    /// Every process the row stands for, `pid` first: what Stop and Stop anyway tell to end.
     pub members: Vec<u32>,
     /// Cursio's helper program is among them, and its memory is in `memory`.
     pub helper: bool,
@@ -369,7 +370,7 @@ pub(super) fn rows_of(procs: &[ProcStat], pane: &PaneFacts) -> Vec<ProcRow> {
 }
 
 /// What the window remembers of the rows of one pane between one look and the next, which is what turns a list of what runs into what a
-/// person sees happen: a program that ended by itself says Done for `DONE_FOR`, one that was told to stop says Stopping until it is gone
+/// person sees happen: a program that ended by itself says Done for `DONE_FOR`, one that was told to stop says Asked to stop until it is gone
 /// (and then is not there, as it was asked), and says that it did not stop when it is still there `STOP_WAIT` after.
 #[derive(Debug, Default)]
 pub(super) struct Roster {
@@ -384,7 +385,7 @@ pub(super) struct Roster {
 }
 
 impl Roster {
-    /// The program with this pid was told to stop (again, when it is Force quit: the wait begins anew).
+    /// The program with this pid was told to stop (again, when it is Stop anyway: the wait begins anew).
     pub(super) fn told_to_stop(&mut self, pid: u32, now: Instant) {
         self.told.retain(|(told, _)| *told != pid);
         self.told.push((pid, now));

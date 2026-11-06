@@ -1,12 +1,13 @@
 //! The window side of the rows of what runs in a pane (`proc_rows`): the one row that the card of the pane, and the hover card of its tab,
 //! draw alike; the Stop that is a word on the row; what the window remembers between frames (what ended, what was told to stop); and
-//! what Stop does: it tells the program (all that the row stands for) to end, the row says Stopping until it is gone, and when it is
-//! still there after three seconds it says so and offers Force quit. An agent's own row asks once before it stops.
+//! what Stop does: it tells the program (all that the row stands for) to end, the row says Asked to stop until it is gone, and when it is
+//! still there after three seconds it says Still running and offers Stop anyway, the words of the foot of a Thread. An agent's own row asks once before it stops.
 
 use super::proc_rows::{ProcRow, RowKind, RowState, Roster, STOP_WAIT};
 use super::*;
 use crate::design;
 use crate::proc_list::{self, Lead, Names, ROW_HEIGHT, Said, word_button};
+use crate::words_running::PROCESSES;
 use std::cell::{Cell, RefCell};
 
 /// How wide the card of a pane's programs is, at most.
@@ -17,7 +18,7 @@ pub(super) const CARD_WIDTH: f32 = 320.0;
 /// and the Thread has its Stop); a Terminal's are the ones that were started in the pane.
 pub(super) fn head_words(thread: bool) -> (&'static str, &'static str) {
     let line = if thread { "Started by the agent. Stop asks one to end." } else { "Started in this pane. Stop asks one to end." };
-    (crate::words_running::PROCESSES.in_this_pane, line)
+    (PROCESSES.in_this_pane, line)
 }
 /// How often a program that was told to stop is looked at, to see whether it is gone.
 const STOP_POLL: Duration = Duration::from_millis(200);
@@ -151,8 +152,8 @@ fn confirm_button(id: impl Into<ElementId>, label: &'static str, theme: Theme) -
 }
 
 impl Workspace {
-    /// The rows of what runs in a pane as a person sees them now: what the last sample has, each as it stands (Running, Stopping, Did not
-    /// stop), and after them what ended by itself a moment ago, saying Done. `force` asks for a new sample.
+    /// The rows of what runs in a pane as a person sees them now: what the last sample has, each as it stands (Running, Asked to stop, Still
+    /// running), and after them what ended by itself a moment ago, saying Done. `force` asks for a new sample.
     pub(super) fn settled_rows(&self, id: PaneId, force: bool, cx: &gpui_kit::App) -> Vec<ProcRow> {
         let rows = self.pane_rows(id, force, cx);
         let now = widgets::now();
@@ -186,7 +187,7 @@ impl Workspace {
     }
 
     /// The rows of the card of a pane (`pane-proc-popover-{id}`), a row each, with what is pressed on each: Stop, which an agent's row
-    /// asks about first; Stopping while it goes; Force quit when it did not.
+    /// asks about first; Asked to stop while it goes; Stop anyway when it did not.
     pub(super) fn proc_card_rows(&self, id: PaneId, rows: Vec<ProcRow>, cx: &Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let theme = self.theme;
         let asking = asking();
@@ -205,7 +206,7 @@ impl Workspace {
                             .gap(px(design::SM))
                             .child(memory_text(&row, theme))
                             .child(probe::named(
-                                word_button(("pane-proc-stop-btn", key), "Stop", theme.text, theme).on_mouse_down(
+                                word_button(("pane-proc-stop-btn", key), PROCESSES.stop, theme.text, theme).on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                                         cx.stop_propagation();
@@ -218,7 +219,7 @@ impl Workspace {
                     ),
                     RowState::DidNotStop => Some(
                         probe::named(
-                            word_button(("pane-proc-force-btn", key), "Force quit", theme.danger, theme).on_mouse_down(
+                            word_button(("pane-proc-force-btn", key), PROCESSES.stop_anyway, theme.danger, theme).on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                                     cx.stop_propagation();
@@ -253,7 +254,7 @@ impl Workspace {
             move || format!("pane-proc-cancel-{id}-{pid}"),
         );
         let stop = probe::named(
-            confirm_button(("pane-proc-confirm-btn", key), "Stop", theme).on_mouse_down(
+            confirm_button(("pane-proc-confirm-btn", key), PROCESSES.stop, theme).on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
@@ -331,15 +332,15 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Force quit was pressed on the row of a program that did not stop.
+    /// Stop anyway was pressed on the row of a program that did not stop.
     fn press_force(&mut self, id: PaneId, pid: u32, cx: &mut Context<Self>) {
         if let Some(row) = self.settled_rows(id, false, cx).into_iter().find(|row| row.pid == pid && row.state == RowState::DidNotStop) {
             self.stop_row(id, &row, true, cx);
         }
     }
 
-    /// Tells everything that the row stands for to end: with `SIGTERM`, and with `SIGKILL` for Force quit, which a program cannot ignore. The
-    /// row says Stopping from then on and is watched until the program is gone; if the system refuses, the pane says why and the row stays as it was.
+    /// Tells everything that the row stands for to end: with `SIGTERM`, and with `SIGKILL` for Stop anyway, which a program cannot ignore. The
+    /// row says Asked to stop from then on and is watched until the program is gone; if the system refuses, the pane says why and the row stays as it was.
     pub(super) fn stop_row(&mut self, id: PaneId, row: &ProcRow, force: bool, cx: &mut Context<Self>) {
         ASKING.set(None);
         let shell_pid = panes::pane_shell_pid(id);

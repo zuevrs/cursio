@@ -208,7 +208,7 @@ fn the_card_of_a_tab_lists_what_runs_in_it_in_the_same_rows_and_has_no_stop(cx: 
     let shown = drawn(cx, card, "tab-card-proc");
     assert!(shown.contains(&"tab-card-procs-0".to_string()), "the list: {shown:?}");
     assert_eq!(shown.iter().filter(|name| name.starts_with("tab-card-proc-0-")).count(), 2, "a row for the agent and one for the program: {shown:?}");
-    // Read only: not a Stop among them, nor a Force quit, nor a question.
+    // Read only: not a Stop among them, nor a Stop anyway, nor a question.
     let names = drawn(cx, card, "pane-proc-");
     assert!(names.is_empty(), "the card of a tab does not stop anything: {names:?}");
     assert!(told().is_empty());

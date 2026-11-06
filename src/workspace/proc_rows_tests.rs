@@ -304,7 +304,7 @@ fn a_program_that_is_still_there_three_seconds_after_it_was_told_to_stop_says_so
     assert_eq!(almost[1].state, RowState::Stopping);
     let late = roster.settle(server_and_build(), t0 + STOP_WAIT);
     assert_eq!(states(&late), [(201, RowState::Running), (202, RowState::DidNotStop)]);
-    // Force quit tells it again, and the wait begins anew.
+    // Stop anyway tells it again, and the wait begins anew.
     roster.told_to_stop(202, t0 + STOP_WAIT);
     assert_eq!(roster.settle(server_and_build(), t0 + STOP_WAIT + Duration::from_secs(1))[1].state, RowState::Stopping);
     assert_eq!(roster.settle(server_and_build(), t0 + STOP_WAIT + STOP_WAIT)[1].state, RowState::DidNotStop);
@@ -332,8 +332,10 @@ fn not_more_than_a_few_ended_programs_are_kept_in_the_list() {
 
 #[test]
 fn a_row_says_how_it_stands_in_the_same_words_everywhere() {
+    // MENDED to the new fact (build157, item 9): ONE set of stop words for the card of a pane and the foot of a Thread, and it is the foot's
+    // (`running_card` pins the same two: `Asked to stop`, `Still running`).
     assert_eq!(
         [RowState::Running, RowState::Done, RowState::Stopping, RowState::DidNotStop].map(RowState::words),
-        ["Running", "Done", "Stopping", "Did not stop"]
+        ["Running", "Done", "Asked to stop", "Still running"]
     );
 }

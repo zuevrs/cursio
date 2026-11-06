@@ -69,7 +69,7 @@ fn a_program_that_ignores_the_ask_goes_only_when_it_is_forced() {
     assert!(is_running(child.id()));
     stop_processes(std::process::id(), &[child.id()], true).expect("the program is forced");
     let status = child.wait().expect("it ends");
-    assert_eq!(status.signal(), Some(libc::SIGKILL), "Force quit is the signal that cannot be ignored");
+    assert_eq!(status.signal(), Some(libc::SIGKILL), "Stop anyway is the signal that cannot be ignored");
     assert!(!is_running(child.id()));
 }
 
