@@ -156,7 +156,7 @@ impl SettingsView {
             return;
         }
         let page = &self.catalogue.profiles;
-        let text = |field: &Entity<Field>| said(&field.read(cx).text());
+        let text = |field: &Entity<Field>| said(field.read(cx).text());
         let Some(card) = page.agent else { return };
         let profile = ProfileConfig {
             name: text(&page.name).unwrap_or_default(),
