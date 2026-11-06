@@ -3,14 +3,17 @@
 //! with it, a press at a time, through the real input path. What the rows are made of is `proc_rows_tests`.
 
 use super::door_tests::{quiet_workspace, tab_of};
-use super::popover_kit::{click, drawn, spots, window};
+use super::popover_kit::{click, drawn, open_chip, press_chip, spots, window};
 use super::proc_card::{Reach, set_reach_for_test};
 use super::proc_rows::{DONE_FOR, STOP_WAIT};
 use super::proc_rows_tests::thread_with_a_server;
+use super::proc_thread_window_tests::{BUILD, THREAD, a_thread_that_runs, the_agent_with_a_build, the_build_left};
 use super::*;
 use crate::project::ProcStat;
+use crate::running::StopState;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 /// The shell of the stand-in pane: the parent of what `thread_with_a_server` has.
@@ -208,4 +211,79 @@ fn a_program_that_ends_by_itself_says_done_and_goes_after_a_few_seconds(cx: &mut
     pass(cx, DONE_FOR + Duration::from_secs(1));
     let shown = names_of(cx, handle, "pane-proc-");
     assert!(!shown.iter().any(|name| name.contains(&format!("-{pane}-{SERVER}"))), "a few seconds later it is gone: {shown:?}");
+}
+
+/// Where a part of a row stands, from the top left corner of its row (two cards are not as wide, so their rows are laid side by side by their own
+/// corners): how far in and down it begins, and how big it is.
+fn from_the_row(boxes: &BTreeMap<String, [f32; 4]>, row: &str, part: &str) -> Option<[f32; 4]> {
+    let (row, part) = (boxes.get(row)?, boxes.get(part)?);
+    Some([part[0] - row[0], part[1] - row[1], part[2], part[3]])
+}
+
+/// The same for what a row has at its end: how far its right edge is from the right edge of the row.
+fn from_the_end(boxes: &BTreeMap<String, [f32; 4]>, row: &str, part: &str) -> Option<[f32; 4]> {
+    let (row, part) = (boxes.get(row)?, boxes.get(part)?);
+    Some([(row[0] + row[2]) - (part[0] + part[2]), part[1] - row[1], part[2], part[3]])
+}
+
+/// What the agent of the Thread tells of the build it left running, with what its watch says of a Stop.
+fn the_agent_tells(cx: &mut TestAppContext, workspace: &Entity<Workspace>, stop: StopState) {
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&THREAD].terminal.clone();
+        let mut left = the_build_left();
+        left.stop = stop;
+        terminal.update(cx, |terminal, cx| terminal.hears(&[crate::chat::Event::Running { items: vec![left] }], cx));
+    });
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn the_foot_card_and_the_head_card_list_the_same_rows(cx: &mut TestAppContext) {
+    // build157, Pack 1 item 5 (the study `research34`): a Thread's foot (`Running 1`, from what the agent told) and the head of a Terminal pane (from the
+    // window's own sample of its processes) both list a program that runs. They were two functions that drew two rows, the name at another size, the folder
+    // at another, the Stop in another box and the words of a Stop in another place. Here ONE build is listed by both cards (the head's is the one that a row
+    // of the tab's card opens in a Thread), and each part of its row has to stand where the same part of the other's does.
+    let _clock = widgets::step_clock_in_test();
+    let procs = the_agent_with_a_build();
+    reach_the_stand_in(&procs);
+    let (_guard, handle, workspace) = a_thread_that_runs(cx, procs);
+    the_agent_tells(cx, &workspace, StopState::Running);
+    let (foot_row, head_row) = (format!("chat-running-row-{BUILD}"), format!("pane-proc-row-{THREAD}-{BUILD}"));
+    let foot_part = |part: &str| format!("chat-running-{part}-{BUILD}");
+    let head_part = |part: &str| format!("pane-proc-{part}-{THREAD}-{BUILD}");
+    let alike = |a: [f32; 4], b: [f32; 4], what: &str, widths: bool| {
+        let same = a[..2].iter().zip(&b[..2]).all(|(x, y)| (x - y).abs() <= 0.5) && (a[3] - b[3]).abs() <= 0.5 && (!widths || (a[2] - b[2]).abs() <= 0.5);
+        assert!(same, "{what} stands in one place in both cards (from the row, as [x, y, width, height]): the foot's {a:?}, the head's {b:?}");
+    };
+
+    // The card at the foot, as a press on its chip opens it; it is shut again before the other is open.
+    open_chip(cx, handle, "chat-foot-chip-running", "chat-running-");
+    let foot = spots(cx, handle, "chat-running-");
+    press_chip(cx, handle, "chat-foot-chip-running");
+    // The card at the head.
+    cx.update(|cx| workspace.update(cx, |ws, cx| ws.open_pane_proc_popover(THREAD, cx)));
+    let head = spots(cx, handle, "pane-proc-");
+
+    for part in ["name", "facts"] {
+        let (a, b) = (from_the_row(&foot, &foot_row, &foot_part(part)), from_the_row(&head, &head_row, &head_part(part)));
+        let (Some(a), Some(b)) = (a, b) else { panic!("the {part} of a row is named in both cards: the foot's {a:?}, the head's {b:?}") };
+        alike(a, b, &format!("the {part}"), false);
+    }
+    let (stop_in_foot, stop_in_head) = (from_the_end(&foot, &foot_row, &foot_part("stop")), from_the_end(&head, &head_row, &head_part("stop")));
+    let (Some(a), Some(b)) = (stop_in_foot, stop_in_head) else { panic!("both rows have a Stop: the foot's {stop_in_foot:?}, the head's {stop_in_head:?}") };
+    alike(a, b, "the Stop", true);
+
+    // What a Stop has come to: the head's is pressed and says what it did to the program, the foot is told what its watch says of it.
+    click(cx, handle, "pane-proc-", &head_part("stop"));
+    assert_eq!(told(), [(SHELL, vec![BUILD], false)], "the press told the program once");
+    let head = spots(cx, handle, "pane-proc-");
+    cx.update(|cx| workspace.update(cx, |ws, cx| ws.toggle_pane_proc_popover(THREAD, cx)));
+    the_agent_tells(cx, &workspace, StopState::Asked);
+    open_chip(cx, handle, "chat-foot-chip-running", "chat-running-");
+    let foot = spots(cx, handle, "chat-running-");
+    let (a, b) = (from_the_row(&foot, &foot_row, &foot_part("state")), from_the_row(&head, &head_row, &head_part("state")));
+    let (Some(a), Some(b)) = (a, b) else { panic!("what a Stop has come to is named in both cards: the foot's {a:?}, the head's {b:?}") };
+    alike(a, b, "the words of how a Stop stands", false);
+    let (name, facts) = (from_the_row(&foot, &foot_row, &foot_part("name")).unwrap(), from_the_row(&foot, &foot_row, &foot_part("facts")).unwrap());
+    assert!(a[1] >= facts[1] + facts[3] - 0.5 && a[0] >= name[0] - 0.5, "and they are under the name and its facts, in line with the name: {a:?} {name:?} {facts:?}");
 }

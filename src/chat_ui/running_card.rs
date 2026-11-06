@@ -7,9 +7,9 @@
 //! card says that it was asked; if it is still there after the wait the word is `Still running` and the button is `Stop anyway`, which is the press that
 //! ends it with no asking; a signal that could not be sent says why. The window never says which signal: it says only which program (`Input::StopRun`).
 
-use super::family_bar::word_button;
 use super::*;
 use crate::design::card as anatomy;
+use crate::proc_list;
 use crate::running::{Left, StopState};
 
 /// How many of a program's last lines of output the card shows under it (the program keeps a few more: `running::TAIL_LINES`).
@@ -95,56 +95,34 @@ fn stop_words(stop: &StopState, theme: Theme) -> (Option<String>, gpui_kit::Hsla
     }
 }
 
-/// One program: its name and its button, under them the folder and how long, then its last lines, then what a Stop has come to where one was pressed.
+/// One program as the row that the card of a Terminal pane's head draws too (`proc_list::row`): its name and its button, under them the folder and
+/// how long, then its last lines, then what a Stop has come to where one was pressed. The parts keep the names they had (`chat-running-name-{pid}`).
 fn left_row(left: &Left, now: u64, home: Option<&str>, mono: &SharedString, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let pid = left.pid;
     let (said, ink, button) = stop_words(&left.stop, theme);
     let press = view.clone();
-    let button = button.map(|(label, ink)| {
-        word_button("chat-running-stop", pid as u32, label, ink, theme, move |_, cx| {
-            press.update(cx, |this, cx| this.running_stop(pid, cx)).ok();
-        })
+    let end = button.map(|(label, ink)| {
+        named(
+            proc_list::word_button(("chat-running-stop-btn", pid as usize), label, ink, theme).on_click(move |_: &ClickEvent, _, cx| {
+                press.update(cx, |this, cx| this.running_stop(pid, cx)).ok();
+            }),
+            move || format!("chat-running-stop-{pid}"),
+        )
+        .into_any_element()
     });
-    let head = div()
-        .w_full()
-        .min_h(px(anatomy::ROW))
-        .flex()
-        .items_center()
-        .gap(px(anatomy::GAP))
-        .child(named(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_size(px(anatomy::SUB))
-                .line_height(px(anatomy::SUB_LINE))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme.text)
-                .child(SharedString::from(left.name.clone())),
-            move || format!("chat-running-name-{pid}"),
-        ))
-        .children(button.map(|button| div().flex_none().child(button)));
-    let facts = {
-        let how = how_long(now, left.since);
-        let words = match left.folder.as_deref().map(|folder| folder_words(folder, home)) {
-            Some(folder) => format!("{folder} \u{b7} {how}"),
-            None => how,
-        };
-        named(anatomy::sub(dim(theme)).truncate().child(SharedString::from(words)), move || format!("chat-running-facts-{pid}"))
-    };
     let shown = left.tail.len().saturating_sub(SHOWN_LINES);
-    let tail = (!left.tail.is_empty()).then(|| {
-        let lines = left.tail[shown..].iter().map(|line| {
-            div().w_full().min_w_0().truncate().text_size(px(anatomy::SUB)).line_height(px(anatomy::SUB_LINE)).text_color(theme.text_faint).font_family(mono.clone()).child(SharedString::from(line.clone()))
-        });
-        named(div().w_full().min_w_0().flex().flex_col().children(lines), move || format!("chat-running-tail-{pid}"))
-    });
-    let state = said.map(|words| named(anatomy::sub(ink).child(SharedString::from(words)), move || format!("chat-running-state-{pid}")));
-    named(
-        div().w_full().min_w_0().flex().flex_col().child(head).child(facts).children(tail).children(state),
-        move || format!("chat-running-row-{pid}"),
-    )
-    .into_any_element()
+    let item = proc_list::Row {
+        pid: pid as u32,
+        name: left.name.clone(),
+        lead: proc_list::Lead::Program,
+        folder: left.folder.as_deref().map(|folder| folder_words(folder, home)),
+        since: Some(how_long(now, left.since)),
+        tail: left.tail[shown..].to_vec(),
+        said: said.map(|words| proc_list::Said { words, ink }),
+        helper: false,
+    };
+    let names = proc_list::Names { prefix: "chat-running", scope: String::new() };
+    proc_list::row(&item, dim(theme), theme, ("chat-running-item", pid as usize), Some(&names), Some(mono), end).into_any_element()
 }
 
 #[cfg(test)]

@@ -273,6 +273,8 @@ mod panel;
 #[cfg(feature = "gui")]
 mod probe;
 #[cfg(feature = "gui")]
+mod proc_list;
+#[cfg(feature = "gui")]
 mod progress_bar;
 #[cfg(feature = "gui")]
 mod quick_entry;
