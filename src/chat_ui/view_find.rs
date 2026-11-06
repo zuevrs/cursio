@@ -352,12 +352,24 @@ impl ChatView {
                 move || id.to_string(),
             )
         };
+        // In a Small pane (a Thread of 174 to 253 points) the bar has no room for its sign nor for the two arrows: the field, how many rows say the words and the way
+        // to shut it stay (Enter, Shift and Enter, Up and Down go through the matches as they did; `build160_thread_narrow_rest` item 9).
+        let small = self.narrow_class() <= narrow::Class::Small;
+        let sign = (!small).then(|| glyph(assets::SEARCH, crate::controls::ICON, theme.text_faint));
+        let arrows: Vec<_> = if small {
+            Vec::new()
+        } else {
+            vec![
+                button("chat-find-prev", assets::CHEVRON_UP, "Previous match", "Shift Enter", Box::new(cx.listener(|this, _: &ClickEvent, _, cx| this.find_step(false, cx)))),
+                button("chat-find-next", assets::CHEVRON_DOWN, "Next match", "Enter", Box::new(cx.listener(|this, _: &ClickEvent, _, cx| this.find_step(true, cx)))),
+            ]
+        };
         let bar = div()
             .id("chat-find-bar")
             .w_full()
             .max_w(px(COLUMN))
             .h(px(FIND_BAR))
-            .px(px(S3))
+            .px(px(if small { S2 } else { S3 }))
             .flex()
             .items_center()
             .gap(px(S2))
@@ -378,23 +390,10 @@ impl ChatView {
                 }
                 cx.stop_propagation();
             }))
-            .child(glyph(assets::SEARCH, crate::controls::ICON, theme.text_faint))
+            .children(sign)
             .child(named(div().flex_1().min_w_0().child(self.find_field.clone()), || "chat-find-input".to_string()))
             .child(named(count, || "chat-find-count".to_string()))
-            .child(button(
-                "chat-find-prev",
-                assets::CHEVRON_UP,
-                "Previous match",
-                "Shift Enter",
-                Box::new(cx.listener(|this, _: &ClickEvent, _, cx| this.find_step(false, cx))),
-            ))
-            .child(button(
-                "chat-find-next",
-                assets::CHEVRON_DOWN,
-                "Next match",
-                "Enter",
-                Box::new(cx.listener(|this, _: &ClickEvent, _, cx| this.find_step(true, cx))),
-            ))
+            .children(arrows)
             .child(button(
                 "chat-find-close",
                 assets::CLOSE,

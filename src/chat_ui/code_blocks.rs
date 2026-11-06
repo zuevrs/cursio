@@ -882,9 +882,18 @@ fn table_cell() -> StyleRefinement {
 /// C1). Such a table is set the way the library has for cells that must not wrap: `white-space: nowrap` on the cell and a table that scrolls
 /// sideways (the horizontal overflow of `table`), so a table that fits is drawn as it was and one that does not is read by moving it. A table
 /// with a sentence in a cell, or none, is set as it always was: a sentence has to wrap.
-pub(crate) fn prose_style_for(theme: Theme, words: &str) -> TextViewStyle {
+///
+/// In a Thread in a pane of the class `Small` or under it (`narrow`, `narrow::Class`) a table with a sentence in a cell scrolls sideways too: the library's own way
+/// for a table that is wider than its pane, where its columns keep a floor of up to 160 points so that each reads. The columns of such a table shared the 170
+/// points that a Small pane has, the longest word of a cell was broken in the middle and the last column was cut off (`build160_thread_narrow_rest` item 9).
+pub(crate) fn prose_style_for(theme: Theme, words: &str, narrow: bool) -> TextViewStyle {
     if !table_rows::all_cells_short(words) {
-        return prose_style(theme);
+        if !narrow {
+            return prose_style(theme);
+        }
+        let mut table = StyleRefinement::default();
+        table.overflow.x = Some(gpui_kit::Overflow::Scroll);
+        return prose_style(theme).table(table);
     }
     let mut table = StyleRefinement::default();
     table.overflow.x = Some(gpui_kit::Overflow::Scroll);
@@ -934,15 +943,17 @@ pub(super) fn shared_block_view(
     motion: Option<&TextViewMotion>,
 ) -> AnyElement {
     let id = part_id(ix, at);
+    // A table in a Small pane (or a narrower one) is set to scroll sideways (`prose_style_in`); the view is read here, where the rows of the list are made.
+    let narrow = view.read_with(cx, |this, _| this.narrow_class() <= narrow::Class::Small).unwrap_or(false);
     match block {
-        SharedBlock::Prose(words) => prose_view_moving(("said", id), words.clone(), theme, view, motion),
+        SharedBlock::Prose(words) => prose_view_moving(("said", id), words.clone(), theme, view, motion, narrow),
         SharedBlock::Heading(level, words) => div()
             .w_full()
             .when(at > 0, |this| this.mt(px(S2)))
             .text_size(px(heading_size(*level)))
             .font_weight(FontWeight::SEMIBOLD)
             .line_height(relative(1.3))
-            .child(prose_view_moving(("said-head", id), words.clone(), theme, view, motion))
+            .child(prose_view_moving(("said-head", id), words.clone(), theme, view, motion, narrow))
             .into_any_element(),
         SharedBlock::Quote(words) => div()
             .w_full()
@@ -950,9 +961,9 @@ pub(super) fn shared_block_view(
             .border_l_2()
             .border_color(mix(pane(theme), theme.text, 0.3))
             .text_color(dim(theme))
-            .child(prose_view_moving(("said-quote", id), words.clone(), theme, view, motion))
+            .child(prose_view_moving(("said-quote", id), words.clone(), theme, view, motion, narrow))
             .into_any_element(),
-        SharedBlock::List(bullets) => shared_list_view(bullets, id, theme, view, motion),
+        SharedBlock::List(bullets) => shared_list_view(bullets, id, theme, view, motion, narrow),
         SharedBlock::Code { lang, code } => match visual::Visual::of_fence(lang) {
             Some(kind) => visual::card(kind, lang, code, id, open_block, theme, mono, view, cx),
             None => code_view(lang, code, id, theme, mono, view, cx),
@@ -1107,21 +1118,21 @@ pub(super) fn prose_view_shared(id: (&'static str, usize), words: SharedString, 
 /// The same, in the colour `ink` when there is one (the library sets the words of a view that has a style of its own in the text colour of
 /// the theme, whatever colour the box round it has: a quiet or a red line needs the colour on the view).
 pub(super) fn prose_view_inked(id: (&'static str, usize), words: SharedString, theme: Theme, ink: Option<gpui_kit::Hsla>, door: &WeakEntity<ChatView>) -> AnyElement {
-    prose_view_with(id, words, theme, ink, None, door)
+    prose_view_with(id, words, theme, ink, None, door, false)
 }
 
 /// The same, for the words of the answer: when `motion` is one, the library fades in the words that an update adds to them (`reveal::fade`).
-pub(super) fn prose_view_moving(id: (&'static str, usize), words: SharedString, theme: Theme, door: &WeakEntity<ChatView>, motion: Option<&TextViewMotion>) -> AnyElement {
-    prose_view_with(id, words, theme, None, motion, door)
+pub(super) fn prose_view_moving(id: (&'static str, usize), words: SharedString, theme: Theme, door: &WeakEntity<ChatView>, motion: Option<&TextViewMotion>, narrow: bool) -> AnyElement {
+    prose_view_with(id, words, theme, None, motion, door, narrow)
 }
 
-fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme, ink: Option<gpui_kit::Hsla>, motion: Option<&TextViewMotion>, door: &WeakEntity<ChatView>) -> AnyElement {
+fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme, ink: Option<gpui_kit::Hsla>, motion: Option<&TextViewMotion>, door: &WeakEntity<ChatView>, narrow: bool) -> AnyElement {
     let ix = id.1;
     let door = door.clone();
     let motion = motion.cloned();
     let build = move |view_id: gpui_kit::ElementId, words: SharedString| {
         let door = door.clone();
-        let style = prose_style_for(theme, &words);
+        let style = prose_style_for(theme, &words, narrow);
         let view = TextView::markdown(view_id, words)
             .style(style)
             .when_some(ink, |view, ink| view.text_color(ink))
@@ -1174,7 +1185,7 @@ pub(crate) fn in_pieces(id: (&'static str, usize), words: &str, view: impl Fn(gp
 }
 
 /// A list: each item stands in from the text by its depth, its marker is quiet, and the items are a little apart.
-pub(super) fn shared_list_view(bullets: &[SharedBullet], id: usize, theme: Theme, door: &WeakEntity<ChatView>, motion: Option<&TextViewMotion>) -> AnyElement {
+pub(super) fn shared_list_view(bullets: &[SharedBullet], id: usize, theme: Theme, door: &WeakEntity<ChatView>, motion: Option<&TextViewMotion>, narrow: bool) -> AnyElement {
     div()
         .w_full()
         .flex()
@@ -1188,7 +1199,7 @@ pub(super) fn shared_list_view(bullets: &[SharedBullet], id: usize, theme: Theme
                 .pl(px(S2 + bullet.depth as f32 * S4))
                 // The box of a task is read as a word of the item, in the colour of its words, and the other markers are quiet.
                 .child(div().min_w(px(S4)).flex_none().text_color(if is_task_box(&bullet.marker) { theme.text } else { theme.text_faint }).child(bullet.marker.clone()))
-                .child(div().flex_1().min_w_0().child(prose_view_moving(("said-item", item_id(id, at)), bullet.text.clone(), theme, door, motion)))
+                .child(div().flex_1().min_w_0().child(prose_view_moving(("said-item", item_id(id, at)), bullet.text.clone(), theme, door, motion, narrow)))
         }))
         .into_any_element()
 }

@@ -351,6 +351,32 @@ fn a_door_never_leaves_its_pane_at_200(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_starter_never_leaves_its_pane_at_200(cx: &mut TestAppContext) {
+    // The longest starter, `Review uncommitted changes`, is 170 points wide. It is a chip in a row that wraps, and a chip that is wider than the line it stands on does
+    // not shrink in such a row, so in a pane of 200 (a Thread of 174: a line of 158, less the 12 that the starters stand in) it hung out of the Thread and the pane cut
+    // it. A chip is as wide as its line at most now and cuts its words (`build160_thread_narrow_rest`, item 9).
+    let cwd = a_folder("starters", "alpha", None);
+    let (_guard, handle, _terminal, _view) = room_window(cx, &cwd, Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        for width in [174.0f32, 190.0] {
+            let boxes = drawn(window, cx, width, 600.0);
+            let margin = crate::chat_ui::narrow::margin(crate::chat_ui::narrow::class_of_thread(width));
+            for name in CHIPS {
+                let (left, _, wide, _) = at(&boxes, name);
+                assert!(
+                    left >= margin - 0.5 && left + wide <= width - margin + 0.5,
+                    "{width}: `{name}` stands from {left} to {} and the column ends at {}: {:?}",
+                    left + wide,
+                    width - margin,
+                    names_of(&boxes)
+                );
+            }
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn the_room_row_is_one_line_in_a_small_pane(cx: &mut TestAppContext) {
     // The row at its longest: a folder with a long name and a branch, the place, and an agent whose head has a door. In a Small pane (a Thread of 174 to 253
     // points, a pane of 200 to 279) it is the folder and the agent on ONE line, with no branch (the study's Q4, build160 item 6); each part cuts its words to

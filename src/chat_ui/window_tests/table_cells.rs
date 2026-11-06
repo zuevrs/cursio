@@ -63,3 +63,16 @@ fn a_table_with_a_sentence_in_a_cell_still_wraps_where_the_pane_is_narrow(cx: &m
     let narrow = tall_at(cx, handle, 410.0);
     assert!(narrow > one_line + 20.0, "the sentences wrap at 410, as they did: {narrow} high against {one_line} where they fit");
 }
+
+#[gpui_kit::test]
+fn a_table_with_sentences_scrolls_in_a_small_pane_and_is_not_squeezed(cx: &mut TestAppContext) {
+    // build160 item 9: in a Small pane (a Thread of 174 to 253 points) the columns of a table with a sentence in a cell shared the 170 points that are left and wrapped to
+    // a thin strip, the longest word of a cell broken in the middle and the last column cut off. The library's way for a table wider than its pane is to keep a floor
+    // for each column and scroll sideways: the same table is then no taller than at a Wide width, where the columns have room to wrap in.
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, answer(NOTES));
+    let wide = tall_at(cx, handle, 410.0);
+    for width in [200.0f32, 226.0, 253.0] {
+        let small = tall_at(cx, handle, width);
+        assert!(small <= wide + 0.5, "at {width} (a Small pane) the table is {small} high, and {wide} at 410: the sentences were squeezed to a thin strip");
+    }
+}

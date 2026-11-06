@@ -97,3 +97,41 @@ fn a_thread_under_200_shows_the_card_and_zoom_works(cx: &mut TestAppContext) {
     })
     .unwrap();
 }
+
+/// A Thread with a question and an answer that says the same word twice: the find has something to count.
+fn said_twice() -> Vec<Event> {
+    vec![
+        Event::User { text: "fix the build".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "The build is fixed; the build was red for an hour.".into(), fresh: true },
+        Event::Done { how: crate::chat::How::Fine, words: "done".into(), secs: 3 },
+    ]
+}
+
+#[gpui_kit::test]
+fn the_find_bar_keeps_its_field_and_its_close_in_a_small_pane(cx: &mut TestAppContext) {
+    // build160 item 9: the bar was a sign, the field, the count and three buttons in a row of 24 points of air at each end, which is more than a Thread of 174 to 253
+    // points has: the field was squeezed to nothing and the buttons stood out of the bar. In a Small pane the sign and the two arrows are left out (Enter and
+    // Shift and Enter go through the matches); from a Medium pane the bar is as it was.
+    let (_guard, handle, _terminal, view) = slash_window(cx, said_twice());
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.open_find(window, cx);
+            view.find_type("build", window, cx);
+        });
+        for width in [174.0f32, 200.0, 226.0, 253.0] {
+            let boxes = drawn(window, cx, width, 600.0);
+            let (bar, input, count, close) = (at(&boxes, "chat-find-bar"), at(&boxes, "chat-find-input"), at(&boxes, "chat-find-count"), at(&boxes, "chat-find-close"));
+            assert!(input.2 >= 48.0, "{width}: the field has room to type in: {input:?}");
+            for (what, part) in [("field", input), ("count", count), ("close", close)] {
+                assert!(part.0 >= bar.0 - 0.5 && part.0 + part.2 <= bar.0 + bar.2 + 0.5, "{width}: the {what} stands inside the bar: {part:?} {bar:?}");
+            }
+            for name in ["chat-find-prev", "chat-find-next"] {
+                assert!(!boxes.contains_key(name), "{width}: no room for `{name}`: {:?}", boxes.keys().filter(|name| name.starts_with("chat-find")).collect::<Vec<_>>());
+            }
+        }
+        let medium = drawn(window, cx, 300.0, 600.0);
+        assert!(medium.contains_key("chat-find-prev") && medium.contains_key("chat-find-next"), "a Medium pane has the arrows: {:?}", medium.keys().filter(|name| name.starts_with("chat-find")).collect::<Vec<_>>());
+        assert!(at(&medium, "chat-find-input").2 >= 48.0, "and a field to type in: {:?}", at(&medium, "chat-find-input"));
+    })
+    .unwrap();
+}

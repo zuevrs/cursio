@@ -1431,6 +1431,9 @@ impl States {
             .compact()
             .with_size(Size::XSmall)
             .h(px(crate::controls::HIT))
+            // A chip is as wide as its line at most (the button cuts its label with an ellipsis): in a row that wraps, a chip wider than the line does not shrink, and in a
+            // pane of 200 points the longest starter hung out of the Thread (`build160_thread_narrow_rest`, item 9).
+            .max_w_full()
             .px(px(S3))
             .rounded(px(crate::controls::RADIUS))
             .text_size(px(META))
