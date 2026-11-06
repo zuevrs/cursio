@@ -22,12 +22,12 @@ const SECOND: PaneId = 9951;
 const THIRD: PaneId = 9952;
 
 /// A computer over ssh as the list has it.
-fn remote(name: &str, status: Status) -> Chip {
+pub(in crate::workspace) fn remote(name: &str, status: Status) -> Chip {
     Chip { name: name.to_string().into(), host: Some(format!("{name}.example.org").into()), status, attention: 0 }
 }
 
 /// A tab of the computer `machine` as its window tells it: its number there is its place, and it is grouped under `project`.
-fn told(machine: &str, tab: u64, title: &str, look: Look, project: Option<&str>) -> Row {
+pub(in crate::workspace) fn told(machine: &str, tab: u64, title: &str, look: Look, project: Option<&str>) -> Row {
     model::as_far(Row {
         tab,
         place: tab as usize,
@@ -56,7 +56,7 @@ fn told(machine: &str, tab: u64, title: &str, look: Look, project: Option<&str>)
 }
 
 /// A computer is opened beside this Mac and its window tells these rows.
-fn add(cx: &mut TestAppContext, view: &Entity<Workspace>, name: &str, status: Status, rows: Vec<Row>) {
+pub(in crate::workspace) fn add(cx: &mut TestAppContext, view: &Entity<Workspace>, name: &str, status: Status, rows: Vec<Row>) {
     cx.update(|cx| {
         let machines = view.read(cx).machines.clone();
         machines.update(cx, |machines, cx| {
@@ -436,4 +436,68 @@ fn a_row_of_another_computer_has_the_line_of_its_thread_with_the_choice_and_the_
     assert!(!seen.keys().any(|name| name.starts_with("side-far-model-")), "the eye's row has its own second line: {:?}", seen.keys());
     assert_eq!(seen["side-far-tab-1-0"][3], two, "the eye's row is the eye's height and no taller");
     assert!(!seen.contains_key("side-far-tab-1-1"), "{:?}", seen.keys());
+}
+
+/// A key that is pressed in the list: where the keyboard is, and the frames after it.
+fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keystroke: &str) {
+    cx.update_window(handle, |_, window, cx| {
+        window.press(keystroke, cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    cx.run_until_parked();
+}
+
+/// b900: the keys go down the rows of EVERY computer as the list draws them, not only down this window's own rows. This Mac's two tabs stand first, then studio's two:
+/// the third number and the ninth (the last row, as in a browser) go to rows of studio and ask the shell for them as a press on the row does, the second is still a tab of
+/// this window; Next Tab from the last tab of this window goes on into studio and Previous Tab from the first goes round to the last row of the list; and the arrow keys
+/// walk the same rows, the row of the other computer that they picked has the ring, and Return presses it.
+#[gpui_kit::test]
+fn the_number_keys_next_tab_and_the_arrow_keys_go_down_the_rows_of_every_computer_as_the_list_draws_them(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _clock) = open(cx, &[(FRONT, "mine"), (SECOND, "second")], false);
+    add(cx, &view, "studio", Status::Ready, vec![told("studio", 7, "api", Look::Working, None), told("studio", 9, "web", Look::Waiting, None)]);
+    let (asked, _listening) = listen(cx, &view);
+    spots(cx, handle, "side-");
+    let run = |cx: &mut TestAppContext, what: &dyn Fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
+        cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| what(ws, window, cx))).expect("the window is open");
+    };
+    let last = |asked: &Asked| asked.borrow().last().cloned().unwrap_or_default();
+    run(cx, &|ws, window, cx| ws.on_select_tab(&crate::actions::SelectTab(2), window, cx));
+    assert_eq!(*asked.borrow(), ["open 1 tab 7"], "the third row of the list is the first row of studio");
+    run(cx, &|ws, window, cx| ws.on_select_tab(&crate::actions::SelectTab(8), window, cx));
+    assert_eq!(*asked.borrow(), ["open 1 tab 7", "open 1 tab 9"], "the last number goes to the last row of the list");
+    run(cx, &|ws, window, cx| ws.on_select_tab(&crate::actions::SelectTab(1), window, cx));
+    assert_eq!(view.read_with(cx, |ws, _| ws.active), 1, "the second row is a tab of this window: it is gone to");
+    assert_eq!(asked.borrow().len(), 2, "and the shell is asked for nothing");
+    run(cx, &|ws, window, cx| ws.step_tab(1, window, cx));
+    assert_eq!(last(&asked), "open 1 tab 7", "Next Tab from the last tab of this window goes on into studio");
+    run(cx, &|ws, window, cx| {
+        ws.select_tab_at(0, window, cx);
+        ws.step_tab(-1, window, cx);
+    });
+    assert_eq!(last(&asked), "open 1 tab 9", "Previous Tab from the first goes round to the last row of the list");
+
+    // The arrow keys: the keyboard is on the row of the tab in front (what F6 gives it), and Down walks on from the last tab of this window into studio's rows.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |ws, cx| ws.card_stop_handle("side-tab-0", cx).focus(window, cx));
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    let picked = |cx: &mut TestAppContext| view.read_with(cx, |ws, _| (ws.areas.pick().and_then(|id| ws.tabs.iter().position(|tab| tab.id == id)), ws.areas.far_pick()));
+    press(cx, handle, "down");
+    assert_eq!(picked(cx), (Some(1), None), "the first Down picks the second tab of this window");
+    press(cx, handle, "down");
+    assert_eq!(picked(cx), (None, Some((1, 7))), "the next picks the first row of studio");
+    press(cx, handle, "down");
+    assert_eq!(picked(cx), (None, Some((1, 9))));
+    assert!(spots(cx, handle, "side-far-ring-").contains_key("side-far-ring-1-9"), "the row of the other computer that is picked has the ring");
+    press(cx, handle, "up");
+    assert_eq!(picked(cx), (None, Some((1, 7))));
+    assert!(!spots(cx, handle, "side-far-ring-").contains_key("side-far-ring-1-9"), "and the ring went with the pick");
+    let before = asked.borrow().len();
+    press(cx, handle, "enter");
+    assert_eq!(asked.borrow().len(), before + 1, "Return presses the row, once");
+    assert_eq!(last(&asked), "open 1 tab 7");
+    assert_eq!(picked(cx), (None, None), "and the pick is let go");
 }

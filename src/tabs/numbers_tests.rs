@@ -10,8 +10,9 @@ fn a_key_goes_to_the_tab_in_its_place_and_the_ninth_to_the_last() {
     assert_eq!(tab_for_key(&shown, 3), Some(9));
     assert_eq!(tab_for_key(&shown, 4), None, "there is no fifth");
     assert_eq!(tab_for_key(&shown, 8), Some(9), "the highest key goes to the last tab, however few there are");
-    assert_eq!(tab_for_key(&[], 0), None);
-    assert_eq!(tab_for_key(&[], 8), None);
+    // b900: the keys go to any `Copy` place (the list counts the rows of other computers too), so an empty list says what it is a list of.
+    assert_eq!(tab_for_key::<usize>(&[], 0), None);
+    assert_eq!(tab_for_key::<usize>(&[], 8), None);
     let twelve: Vec<usize> = (0..12).collect();
     assert_eq!(tab_for_key(&twelve, 7), Some(7));
     assert_eq!(tab_for_key(&twelve, 8), Some(11), "the ninth key is the last of twelve, not the ninth");
@@ -19,7 +20,7 @@ fn a_key_goes_to_the_tab_in_its_place_and_the_ninth_to_the_last() {
 
 #[test]
 fn up_to_nine_tabs_every_tab_wears_its_place_and_beyond_nine_the_first_eight_and_the_last_do() {
-    assert_eq!(key_numbers(&[]), []);
+    assert_eq!(key_numbers::<usize>(&[]), []);
     assert_eq!(key_numbers(&[5]), [(5, 1)]);
     assert_eq!(key_numbers(&[3, 1, 2]), [(3, 1), (1, 2), (2, 3)], "the order is the one the keys count in");
     let nine: Vec<usize> = (0..9).collect();

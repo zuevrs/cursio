@@ -435,6 +435,13 @@ impl Workspace {
         if self.tabs.is_empty() {
             return;
         }
+        // With another computer beside this one "next" is the row below whichever computer it is under (b900).
+        if let Some(stops) = self.listed_stops(window, cx) {
+            if let Some(stop) = crate::sidebar::step(&stops, crate::sidebar::Stop::Own(self.active), delta) {
+                self.go_to_stop(stop, window, cx);
+            }
+            return;
+        }
         // With the tabs in the sidebar "next" is the row below: the list is by project, and has no tab folded away.
         if let Some(order) = self.listed_tabs(window, cx) {
             if let Some(ix) = crate::sidebar::step(&order, self.active, delta) {

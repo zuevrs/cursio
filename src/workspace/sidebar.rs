@@ -1463,7 +1463,7 @@ impl Workspace {
     /// Scrolls the list to the row that an arrow key picked, once for each pick (a person who scrolled the list keeps it where it was left):
     /// `at` is where the row stands from the top of the list and how tall it is, `view` is how tall the list is.
     fn reveal_pick_row(&self, at: Option<(f32, f32)>, view: f32) {
-        let pick = self.areas.pick();
+        let pick = self.areas.picked_key();
         if self.areas.shown_pick.replace(pick) == pick {
             return;
         }
@@ -1532,8 +1532,19 @@ impl Workspace {
             let (sections, front_away) = self.sidebar_sections_counted(&rows, cx);
             // What the list draws for each computer that is not in front: its own rows under its heading (`computers.rs`).
             let fars: Vec<Option<computers::Far>> = (0..count).map(|ix| (count > 1 && ix != front).then(|| self.far_of(ix, cx))).collect();
-            // While Cmd is held the rows that a key goes to wear its number: the keys count down the list as it stands (`listed_tabs`).
-            let numbers = self.tab_numbers_for(|| model::top_to_bottom(&rows, &sections), window);
+            // While Cmd is held the rows that a key goes to wear its number: the keys count down the list as it stands (`listed_tabs`), and with another
+            // computer open every computer's rows, in the order of the headings (`listed_stops`, b900).
+            let numbers: HashMap<model::Stop, u8> = if count > 1 {
+                self.stop_numbers_for(
+                    || {
+                        let far: Vec<Vec<u64>> = fars.iter().map(|far| far.as_ref().map_or_else(Vec::new, computers::Far::drawn_tabs)).collect();
+                        model::drawn_order(front, &model::top_to_bottom(&rows, &sections), &far)
+                    },
+                    window,
+                )
+            } else {
+                self.tab_numbers_for(|| model::top_to_bottom(&rows, &sections), window).into_iter().map(|(place, number)| (model::Stop::Own(place), number)).collect()
+            };
             // A hop that is in the air asks for the next frame (`tab_bounce`).
             self.keep_hopping(window);
 
@@ -1544,13 +1555,28 @@ impl Workspace {
             // The same for the row that an arrow key picked (`focus_areas.rs`).
             let mut pick_at: Option<(f32, f32)> = None;
             let picked_tab = self.areas.pick();
+            let far_picked = self.areas.far_pick();
             for (machine, far) in fars.iter().enumerate() {
                 if count > 1 {
                     want += MACHINE + if machine == 0 { 2.0 } else { 14.0 };
                 }
                 if machine != front {
                     // The rows of a computer that is not in front stand under its heading too, and the list is as long as all of them.
-                    want += far.as_ref().map_or(0.0, computers::Far::height);
+                    match far {
+                        // The row of this computer that an arrow key picked is one to scroll to (b900).
+                        Some(far) if far_picked.is_some_and(|(computer, _)| computer == machine) => {
+                            for item in far.items() {
+                                let height = far.height_of(&item);
+                                if let (computers::FarItem::Row(at), Some((_, tab))) = (&item, far_picked) {
+                                    if far.tab_at(*at) == tab {
+                                        pick_at = Some((want - LIST_END, height));
+                                    }
+                                }
+                                want += height;
+                            }
+                        }
+                        _ => want += far.as_ref().map_or(0.0, computers::Far::height),
+                    }
                     continue;
                 }
                 if sections.is_empty() && front_away == 0 {
@@ -1634,7 +1660,7 @@ impl Workspace {
                             let h = far.height_of(&item);
                             if row_in_view(y, h, view_top, view_height) {
                                 flush_spacer(&mut list, &mut spacer);
-                                list.push(self.side_far_item(machine, far, &item, window, cx));
+                                list.push(self.side_far_item(machine, far, &item, &numbers, window, cx));
                             } else {
                                 spacer += h;
                             }
@@ -1695,7 +1721,7 @@ impl Workspace {
                                 let look = looks.get(rows[*at].place).copied().unwrap_or_default();
                                 // A tab that lists its busy panes has its name on one line: the second line is what the lines under it say.
                                 let two = activity && model::each_of(&rows[*at]).is_empty();
-                                let number = numbers.get(&rows[*at].place).copied();
+                                let number = numbers.get(&model::Stop::Own(rows[*at].place)).copied();
                                 list.push(self.side_row(&rows[*at], two, afters[*at].as_deref(), look, number, window, cx));
                             } else {
                                 spacer += height;
@@ -2536,7 +2562,7 @@ mod computers;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "sidebar_computers_tests.rs"]
-mod computers_tests;
+pub(in crate::workspace) mod computers_tests;
 
 #[cfg(test)]
 #[path = "sidebar_ink_tests.rs"]

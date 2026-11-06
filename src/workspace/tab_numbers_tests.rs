@@ -381,3 +381,30 @@ fn a_tab_that_closes_while_the_numbers_are_up_gives_its_number_to_the_next(cx: &
     assert_eq!(map(cx, &scene), BTreeMap::from([(0, 1), (1, 2)]), "two tabs, one and two");
     assert_eq!(shown(cx, &scene), [0, 1], "and two numbers drawn");
 }
+
+/// b900: with another computer open beside this one the rows of both wear the numbers while Cmd is held, counted down the whole list as it is drawn (this Mac's two tabs
+/// have 1 and 2, the two rows of studio 3 and 4), and they are the numbers that the keys go by (`listed_stops`).
+#[gpui_kit::test]
+fn with_another_computer_open_its_rows_wear_the_numbers_after_the_rows_of_this_one(cx: &mut TestAppContext) {
+    use super::sidebar::computers_tests::{add, told};
+    use crate::machines::Status;
+    use crate::rail::Look;
+    let scene = open(cx, true, 2, 1000.0, TabsLayout::Vertical);
+    add(cx, &scene.view, "studio", Status::Ready, vec![told("studio", 7, "api", Look::Working, None), told("studio", 9, "web", Look::Idle, None)]);
+    mods(cx, &scene, cmd());
+    pass(cx, &scene, 600);
+    assert_eq!(
+        drawn(cx, scene.handle, "tab-number-"),
+        ["tab-number-0", "tab-number-1", "tab-number-far-1-7", "tab-number-far-1-9"],
+        "a chip on every row of the list, the rows of the other computer too"
+    );
+    let numbers: Vec<u8> = cx
+        .update_window(scene.handle, |_, window, cx| {
+            let ws = scene.view.read(cx);
+            let stops = ws.listed_stops(window, cx).expect("two computers are open");
+            let numbers = ws.stop_numbers_for(|| stops.clone(), window);
+            stops.iter().map(|stop| numbers[stop]).collect()
+        })
+        .expect("the window is open");
+    assert_eq!(numbers, [1, 2, 3, 4], "counted down the list as it is drawn");
+}

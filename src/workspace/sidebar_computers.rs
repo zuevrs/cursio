@@ -85,6 +85,22 @@ impl Far {
         self.items().iter().map(|item| self.height_of(item)).sum()
     }
 
+    /// The tab numbers (the number each has in its own window) of the rows it draws, top to bottom: what the keys of the list step through.
+    pub(super) fn drawn_tabs(&self) -> Vec<u64> {
+        self.items()
+            .into_iter()
+            .filter_map(|item| match item {
+                FarItem::Row(at) => Some(self.rows[at].tab),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The tab number, in its own window, of the row at this place of `rows`.
+    pub(super) fn tab_at(&self, at: usize) -> u64 {
+        self.rows[at].tab
+    }
+
     pub(super) fn away(&self) -> usize {
         self.away
     }
@@ -188,6 +204,30 @@ impl Workspace {
         Far { afters: Self::sidebar_after_words(&rows), rows, sections, folded, away, veiled, reached, activity, with_model }
     }
 
+    /// The places of the keys down the list as it is drawn when another computer is open beside this one: the rows of each computer under its heading,
+    /// in the order of the headings (`model::drawn_order`, b900). None when the list is not what shows the tabs, and none with one computer, whose keys
+    /// count `listed_tabs` as they always did.
+    pub(in crate::workspace) fn listed_stops(&self, window: &Window, cx: &gpui_kit::App) -> Option<Vec<model::Stop>> {
+        let own = self.listed_tabs(window, cx)?;
+        let (count, front) = {
+            let machines = self.machines.read(cx);
+            (machines.chips.len(), machines.active)
+        };
+        if count < 2 {
+            return None;
+        }
+        let far: Vec<Vec<u64>> = (0..count).map(|ix| if ix == front { Vec::new() } else { self.far_of(ix, cx).drawn_tabs() }).collect();
+        Some(model::drawn_order(front, &own, &far))
+    }
+
+    /// A place of the keys is gone to: a tab of this window comes to the front, a row of another computer is pressed as the pointer would press it.
+    pub(in crate::workspace) fn go_to_stop(&mut self, stop: model::Stop, window: &mut Window, cx: &mut Context<Self>) {
+        match stop {
+            model::Stop::Own(ix) => self.select_tab_at(ix, window, cx),
+            model::Stop::Far { computer, tab } => self.far_row_pressed(computer, tab, cx),
+        }
+    }
+
     /// The heading of the computer at `ix` was pressed: a computer that is not in front is gone to, as it always was, and the one in front folds.
     pub(super) fn machine_heading_pressed(&mut self, ix: usize, cx: &mut Context<Self>) {
         let front = self.machines.read(cx).active == ix;
@@ -201,16 +241,24 @@ impl Workspace {
 
     /// A row of the computer at `ix` was pressed: that computer comes to the front and the tab is gone to. While its link is down the press goes no
     /// further than the computer, as the press on its heading does.
-    pub(super) fn far_row_pressed(&mut self, ix: usize, tab: u64, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn far_row_pressed(&mut self, ix: usize, tab: u64, cx: &mut Context<Self>) {
         let veiled = self.machines.read(cx).chips.get(ix).is_some_and(|chip| matches!(chip.status, Status::Reconnecting(_) | Status::Stuck(_)));
         self.machines.update(cx, |machines, cx| if veiled { machines.select(ix, cx) } else { machines.open_tab(ix, tab, cx) });
     }
 
     /// One thing under the heading of the computer at `ix`.
-    pub(super) fn side_far_item(&self, ix: usize, far: &Far, item: &FarItem, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(super) fn side_far_item(
+        &self,
+        ix: usize,
+        far: &Far,
+        item: &FarItem,
+        numbers: &HashMap<model::Stop, u8>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
         match item {
             FarItem::Heading(n, name) => self.side_far_heading(ix, *n, name, far),
-            FarItem::Row(at) => self.side_far_row(ix, far, *at, window, cx),
+            FarItem::Row(at) => self.side_far_row(ix, far, *at, numbers, window, cx),
             FarItem::Quiet => self.side_far_quiet(ix, far),
         }
     }
@@ -264,7 +312,7 @@ impl Workspace {
     /// Thread. It has nothing at the right, takes no close, no drag and no menu (those are the
     /// window's own, of its own tabs), and is lit when pointed at. A press goes through the shell (`far_row_pressed`); a veiled row is drawn faint
     /// and says so to a script by a mark of no size (`side-far-veiled-IX-PLACE`).
-    fn side_far_row(&self, ix: usize, far: &Far, at: usize, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn side_far_row(&self, ix: usize, far: &Far, at: usize, numbers: &HashMap<model::Stop, u8>, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let row = &far.rows[at];
         let (tab, place) = (row.tab, row.place);
@@ -272,6 +320,10 @@ impl Workspace {
         let unique = ((ix as u64) << 32) | (tab & 0xffff_ffff);
         let status = mark::Status::of(row.look, row.unread).or_else(|| row.idle.status().filter(|_| far.activity));
         let tone = second_line_ink(status, theme);
+        // While Cmd is held the row that a number key goes to wears the number, as the rows of this computer do (`listed_stops`, b900).
+        let chip = numbers.get(&model::Stop::Far { computer: ix, tab }).map(|number| {
+            tab_numbers::chip_named(format!("tab-number-far-{ix}-{place}"), (1 << 62) | unique, *number, self.sidebar.numbers.press(), theme)
+        });
         let title = name_and_rest::name_and_rest(
             13.0,
             controls::SM,
@@ -322,12 +374,20 @@ impl Workspace {
             .rounded(px(design::R_CONTROL))
             .cursor_pointer();
         let body = controls::lit_on(body, ElementId::from(("side-far-tab", unique)), false, design::R_CONTROL, Tone::Ground, &theme, window, cx);
+        // The row that the keyboard has picked has the ring, as the rows of this computer do (`rail_ring_on`, b900).
+        let ringed = self.rail_far_ring_on(ix, tab, window, cx);
         let body = body
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.far_row_pressed(ix, tab, cx)))
+            .when(ringed, |this| {
+                this.child(probe::named(
+                    div().absolute().top_0().left_0().size_full().rounded(px(design::R_CONTROL)).shadow(design::focus_ring(&theme)),
+                    move || format!("side-far-ring-{ix}-{place}"),
+                ))
+            })
             .when(far.veiled, |this| {
                 this.opacity(controls::DISABLED).child(probe::named(div().absolute().size(px(0.0)), move || format!("side-far-veiled-{ix}-{place}")))
             })
-            .child(side_mark(&Row { tab: unique, ..row.clone() }, status, None, 0.0, theme))
+            .child(side_mark(&Row { tab: unique, ..row.clone() }, status, chip, 0.0, theme))
             .child(words);
         div().mx(px(SIDE)).flex_none().child(probe::named(body, move || format!("side-far-tab-{ix}-{place}"))).into_any_element()
     }
