@@ -96,6 +96,19 @@ fn an_agent_alone_in_a_terminal_pane_has_no_chip(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_agents_own_memory_does_not_make_the_chip_heavy(cx: &mut TestAppContext) {
+    // The chip is in the colour of a warning when what it counts is heavy: a core kept busy for five seconds, or a gigabyte held. An agent that
+    // holds a gigabyte and a half (they do) is not what it counts, so the dev server beside it, which is light, leaves the chip quiet; a server
+    // that holds a gigabyte itself is what makes it a warning. The CPU of the same split is `panes::tests` (the shares are told by process).
+    for (what, server_mb, heavy) in [("a light server beside a heavy agent", 40, false), ("a server that is itself heavy", 1100, true)] {
+        let procs = vec![proc(300, SHELL, 1500, &["omp"]), proc(SERVER, SHELL, server_mb, &["node", "server.js"])];
+        let (_guard, _handle, workspace, pane) = a_pane_with(cx, procs);
+        let running = cx.update(|cx| workspace.read(cx).pane_running(pane, 800.0, false, cx)).expect("the server runs");
+        assert_eq!((running.count, running.heavy), (1, heavy), "{what}: {running:?}");
+    }
+}
+
+#[gpui_kit::test]
 fn the_word_in_the_head_opens_the_card_of_the_pane_and_a_second_press_shuts_it(cx: &mut TestAppContext) {
     let (_guard, handle, _workspace, pane) = a_pane_with(cx, thread_with_a_server());
     assert!(!drawn(cx, handle, "pane-proc-").contains(&format!("pane-proc-popover-{pane}")), "shut at first");
