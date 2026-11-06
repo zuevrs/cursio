@@ -7772,7 +7772,10 @@ mod thread_sleep_tests;
 mod keep_awake_tests;
 // Agent profiles, `[[profile]]` (build150, t2).
 mod profile;
-pub use profile::{MOST_PROFILES, MOST_PROFILE_NAME, MOST_PROFILE_WHEN, MOST_PROFILE_WORD, ProfileConfig};
+pub use profile::ProfileConfig;
+// The limits of a profile's words are read by the settings card, which a headless build has not.
+#[cfg(feature = "gui")]
+pub use profile::{MOST_PROFILES, MOST_PROFILE_NAME, MOST_PROFILE_WHEN, MOST_PROFILE_WORD};
 #[cfg(test)]
 mod profile_tests;
 pub mod project;

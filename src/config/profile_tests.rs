@@ -1,6 +1,7 @@
 //! `[[profile]]` (build150, t2): the words of a profile as the file says them, what is left out and told, and what a card says of the power of
 //! its mode. What the Settings card, the `+` menu, `agent list` and `agent start --profile` do with them is tested where they are.
 
+use super::profile::{MOST_PROFILE_NAME, MOST_PROFILE_WHEN, MOST_PROFILES};
 use super::*;
 use crate::vendors::{VendorId, power::Level};
 
