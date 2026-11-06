@@ -82,3 +82,60 @@ fn with_one_computer_there_is_no_heading_named_or_not(cx: &mut TestAppContext) {
         assert!(seen.is_empty(), "{named:?}: one computer has no heading, as it never had: {:?}", seen.keys().collect::<Vec<_>>());
     }
 }
+
+/// b963: the name that the settings give this Mac reaches a Thread that is already open (`apply_config` tells each one, b902), and not only the Threads that are made
+/// after it: the place that the room row of an empty Thread names (`chat-new-where`) wears it, and goes back to `This Mac` when the name is taken away.
+#[gpui_kit::test]
+fn a_thread_that_is_open_says_this_mac_in_the_name_the_settings_give_it_when_they_change(cx: &mut TestAppContext) {
+    const THREAD: PaneId = 61;
+    const ROOT: &str = "/tmp/this-mac-thread-tests";
+    let claude = crate::sessions::Product::Claude.name().to_string();
+    let stand_in = format!("\"$CURSIO_BIN\" acp --name \"{claude}\" -- /bin/sh");
+    let (_guard, handle, workspace) = window(cx, move |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        ws.config.agents.push(crate::config::AgentConfig { name: claude.clone(), command: stand_in.clone() });
+        tab_of(&mut ws, &[THREAD], "thread", window, cx);
+        ws.active = 0;
+        ws.panes[&THREAD].terminal.update(cx, |terminal, cx| {
+            terminal.started_as(&stand_in);
+            terminal.cwd = Some(std::path::PathBuf::from(ROOT));
+            let told = [
+                crate::chat::Event::Reset,
+                crate::chat::Event::Hello { who: claude.clone(), cwd: ROOT.into(), ready: true, session: Some("this-mac-thread".into()) },
+            ];
+            terminal.hears(&told, cx);
+        });
+        ws
+    });
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(gpui_kit::px(1320.0), gpui_kit::px(836.0)));
+            window.bounds_changed(cx);
+            window.render_frame(cx);
+            window.render_frame(cx);
+        })
+        .expect("the window is open");
+        let time = std::time::Duration::from_millis(600);
+        cx.executor().advance_clock(time);
+        crate::widgets::advance_clock(time);
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+    };
+    let place_of = |cx: &mut TestAppContext, named: &str| {
+        cx.update(|cx| {
+            workspace.update(cx, |ws, cx| {
+                let mut config = ws.config.clone();
+                config.this_mac_name = named.to_string();
+                ws.apply_config(&config, cx);
+            })
+        });
+        draw(cx);
+        let seen = spots(cx, handle, "chat-new-where");
+        seen.get("chat-new-where").map(|spot| spot[2]).unwrap_or_else(|| panic!("the room row of the open Thread names its place: {:?}", seen.keys().collect::<Vec<_>>()))
+    };
+    let plain = place_of(cx, "");
+    let named = place_of(cx, "Studio upstairs in the corner");
+    assert!(named > plain + 40.0, "the open Thread says the name that was given: {named} wide, against {plain} for This Mac");
+    let back = place_of(cx, "");
+    assert!((back - plain).abs() <= 0.5, "the open Thread says This Mac again when the name is taken away: {back} wide, against {plain}");
+}
