@@ -194,6 +194,7 @@ mod element_chip;
 mod chip_kind_once;
 mod media_row;
 mod paste_chip;
+mod paste_screenshot_folder;
 mod retry_line;
 mod selection_bar_keys;
 mod selection_bar_esc_field;
