@@ -62,6 +62,11 @@ pub(super) struct FakeOmp {
     /// Whether it reads the folder of a session from the header of its file (omp 18.14.0 does): a `switch_session` to a real file whose header says
     /// another folder than the one it works in is `cancelled` (C54), and one whose header says its own is opened.
     pub(super) reads_headers: bool,
+    /// The words that `get_messages` fails with, where a test says it: `success: false` and these as `error`. A session whose messages are over what
+    /// protocol 1 sends in one frame (1 MiB, the `maxFrameBytes` of omp's `ready` frame) fails with `TRANSPORT_LIMIT`, the words that omp's own program
+    /// holds for it (read from omp 18.16.0 with `strings`, not run). The frame is made here, in the shape of every failed response of the recorded
+    /// wires (`id`, `type`, `command`, `success`, `error`); no recorded wire holds one for `get_messages`.
+    pub(super) messages_fail: Option<String>,
     begun: u32,
     /// What it lists for `get_available_models` and `get_available_commands` (fix209: none, as it always answered here).
     pub(super) models: Vec<Value>,
@@ -71,6 +76,9 @@ pub(super) struct FakeOmp {
     holds: Vec<&'static str>,
     held: Vec<String>,
 }
+
+/// What omp 18.16.0 answers in place of a frame that is over the 1 MiB of protocol 1 (the text of its program, read with `strings`).
+pub(super) const TRANSPORT_LIMIT: &str = "RPC response exceeded the transport limit";
 
 impl FakeOmp {
     /// omp started with `argv` in `folder`: in the session that `--resume` names, or in a new empty one.
@@ -87,6 +95,7 @@ impl FakeOmp {
             cancels: false,
             files_in: None,
             reads_headers: false,
+            messages_fail: None,
             begun: 0,
             models: Vec::new(),
             commands: Vec::new(),
@@ -203,6 +212,9 @@ impl FakeOmp {
                     state["model"] = model.clone();
                 }
                 state
+            }
+            "get_messages" if self.messages_fail.is_some() => {
+                return vec![json!({"id": id, "type": "response", "command": kind, "success": false, "error": self.messages_fail}).to_string()];
             }
             "get_messages" => json!({
                 "messages": self.current.said.iter().map(|(role, words)| json!({"role": role, "content": words})).collect::<Vec<_>>(),

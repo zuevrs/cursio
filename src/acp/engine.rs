@@ -753,6 +753,9 @@ pub struct Engine {
     replaying: bool,
     /// How many things of it were told again (see `chat::Event::Resumed`).
     replayed: u64,
+    /// The words of the bridge when the agent could not tell the session that it went back to (`omp_replay_failed`): the preview stands and the
+    /// Thread says why, once the agent is up (`session_ready`).
+    replay_failed: Option<String>,
     /// The preview of the session that was asked for, as `cursio acp` told it before the agent started (`preview`): the engine takes it back at
     /// once when the agent can only go on from the session and will not replay it.
     preview: Option<std::sync::Arc<super::preview::Gate>>,
@@ -947,6 +950,7 @@ impl Engine {
             can_embed: false,
             replaying: false,
             replayed: 0,
+            replay_failed: None,
             preview: None,
             first_printed: Vec::new(),
             stays: false,
@@ -1261,7 +1265,7 @@ impl Engine {
             }
             // A link is opened once, by the windows that are there when the user says yes: not by one that catches up later.
             // The preview is told once, to the window that is there, by `cursio acp` before the engine has begun: a window that comes later is told the session.
-            chat::Event::Reset | chat::Event::Login { .. } | chat::Event::OpenUrl { .. } | chat::Event::Preview { .. } => {}
+            chat::Event::Reset | chat::Event::Login { .. } | chat::Event::OpenUrl { .. } | chat::Event::Preview { .. } | chat::Event::PreviewKept => {}
             // The seconds of a launcher that fetches the agent are a live count and no part of the conversation (`fetching_tick`): a window that
             // comes later is told the next second, and has no use for the one that was.
             chat::Event::Preparing { .. } => {}

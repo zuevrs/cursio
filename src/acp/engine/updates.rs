@@ -471,6 +471,12 @@ impl Engine {
                 }
                 return;
             }
+            Some("omp_replay_failed") => {
+                // omp could not send the messages of the session it went back to (`omp_rpc::replay_failed_words`): it is told once the agent is up
+                // (`session_ready`), where the preview's rows stay and a note says why. A note told now would be taken back with the others of the start.
+                self.replay_failed = text(update, "why").map(str::to_string);
+                return;
+            }
             Some("omp_tree") => {
                 // The turns of the session's tree (`omp_tree`), told in groups that each fit in one event; a reading that failed is one
                 // event with the reason and no turns.

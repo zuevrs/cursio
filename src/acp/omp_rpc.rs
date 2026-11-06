@@ -1074,6 +1074,20 @@ pub fn left_out_words() -> String {
     format!("\u{2026} a message of more than {} MiB from omp is left out", MAX_RPC_LINE_BYTES >> 20)
 }
 
+/// What a Thread says when omp would not send the messages of the session that it went back to (a failed `get_messages`). In protocol 1 omp sends
+/// no frame over `maxFrameBytes`, 1 MiB (its `ready` frame says so), and a longer answer is replaced by `success: false` with the words that
+/// `TRANSPORT_LIMIT` holds; the messages of a long session are over it, and that is the failure that comes in practice, so it is said in plain words
+/// and with the reason. Another failure says omp's own words (the agent's text: cut, and without the characters that turn a line round).
+pub fn replay_failed_words(error: Option<&str>) -> String {
+    const TRANSPORT_LIMIT: &str = "exceeded the transport limit";
+    let head = "omp could not send the earlier messages of this session";
+    match error.map(str::trim).filter(|error| !error.is_empty()) {
+        Some(error) if error.contains(TRANSPORT_LIMIT) => format!("{head}: they are over the 1 MiB that omp sends in one answer. omp remembers them, and this Thread goes on from them"),
+        Some(error) => format!("{head}: {}", crate::wire::without_turning(crate::graphemes::head(error, 200))),
+        None => head.to_string(),
+    }
+}
+
 /// What a Thread says of an address that omp, or an extension of it, asks the window to open: the address is the agent's text and a person
 /// reads this line, so it is said without the characters that turn a line round (`wire::without_turning`, fix107 s5, CVE-2021-42574).
 pub fn open_url_words(url: &str) -> String {
@@ -4294,6 +4308,14 @@ impl OmpRpcBridge {
             }
             "get_messages" => {
                 let stale = std::mem::take(&mut self.drop_replay);
+                // The answer that omp could not give is told to the engine, and was dropped without a word before (A1): a session whose messages are
+                // over 1 MiB comes back as nothing, and the Thread above it was empty and said nothing of why.
+                if !resp.success && !stale {
+                    to_engine.push(session_update_notice(
+                        &self.session_id,
+                        json!({"sessionUpdate": "omp_replay_failed", "why": replay_failed_words(resp.error.as_deref())}),
+                    ));
+                }
                 if resp.success
                     && !stale
                     && let Some(messages) = resp.data.as_ref().and_then(|d| d.get("messages")).and_then(Value::as_array)
