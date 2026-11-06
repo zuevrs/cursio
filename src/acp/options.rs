@@ -88,6 +88,21 @@ pub fn take_parsed_model() -> Option<String> {
     PARSED_MODEL.with(|cell| cell.borrow_mut().take())
 }
 
+thread_local! {
+    /// The effort and the mode that a start by a profile asks for (`--effort`, `--mode`, `profiles.rs`), kept as the model is: beside the options, so that
+    /// no list of `Options` that a test writes out has to grow. The engine takes each once its session is up (`apply_initial_choice`).
+    static PARSED_CHOICES: std::cell::RefCell<(Option<String>, Option<String>)> = const { std::cell::RefCell::new((None, None)) };
+}
+
+pub fn remember_parsed_choices(effort: Option<String>, mode: Option<String>) {
+    PARSED_CHOICES.with(|cell| *cell.borrow_mut() = (effort, mode));
+}
+
+/// The effort and the mode asked for, and none from then on.
+pub fn take_parsed_choices() -> (Option<String>, Option<String>) {
+    PARSED_CHOICES.with(|cell| std::mem::take(&mut *cell.borrow_mut()))
+}
+
 #[cfg(test)]
 impl Options {
     /// Returns the granular `ToolScope` for this session (`none`, `read`, `panes`, `browser`, `git`, `all`, or
@@ -142,6 +157,15 @@ usage: cursio acp [options] -- AGENT [ARGS…]
                       gave it) and go on in that, with what was said in it shown;
                       the first stays as it was; for the agents that say they can
                       (`session/fork`)
+  --model MODEL       the model it starts with, if the agent offers it (a start
+                      that is refused says what the agent does offer)
+  --effort LEVEL      the effort it starts with, as the agent words its levels:
+                      asked after the model, refused with the list it offers
+  --mode MODE         the mode it starts in (`plan`, `acceptEdits`, as the agent
+                      writes the id), asked after the effort and refused the same
+                      way; what the mode lets it do is part of what a Manager's
+                      helper asks for. A profile (`agent start --profile`) is
+                      these three
   --side ID=VALUE     with --fork: a side, a question asked beside a thread. The
                       fork only reads: the setting ID (`mode`) is changed to
                       VALUE (the agent's mode that changes nothing) before
@@ -190,6 +214,9 @@ pub fn folder_line(cwd: &Path) -> Option<String> {
 pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize) -> Result<Options, String> {
     super::tools::remember_parsed_scope(None);
     remember_parsed_model(None);
+    remember_parsed_choices(None, None);
+    let (mut effort_asked, mut mode_asked): (Option<String>, Option<String>) = (None, None);
+    let mut dashed = false;
     let mut options = Options {
         command: Vec::new(),
         // None where this was run in a folder that is gone: `folder_line` says so.
@@ -224,6 +251,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
         match arg.as_str() {
             "--" => {
                 options.command = rest.by_ref().cloned().collect();
+                dashed = true;
                 break;
             }
             "--cwd" => {
@@ -253,6 +281,20 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
                     return Err("--model wants a model".to_string());
                 }
                 remember_parsed_model(Some(trimmed.to_string()));
+            }
+            "--effort" | "--mode" => {
+                let flag = if arg == "--effort" { "--effort" } else { "--mode" };
+                let given = value(flag)?;
+                // The word is kept exactly as it was said: what a Manager's helper is held to (`vendors::power` reads `--mode` from the line, word for
+                // word, in the card) is what is asked of the agent, so a spelling that the one reads and the other does not is no way round it.
+                if given.is_empty() || given.trim() != given || given.chars().any(char::is_control) {
+                    return Err(format!("{flag} wants the word as the agent writes it, with no space around it"));
+                }
+                if flag == "--effort" {
+                    effort_asked = Some(given);
+                } else {
+                    mode_asked = Some(given);
+                }
             }
             "--resume" => {
                 let id = value("--resume")?;
@@ -312,5 +354,11 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
     if options.side.is_some() && (options.fork.is_none() || options.prompt.is_some() || options.once || options.list) {
         return Err("--side is a fork that is asked later: it wants --fork, and takes no --prompt, --once or --list".to_string());
     }
+    // The two are Cursio's own words, and the power reading of a line (`vendors::power`) finds the agent that they are for after the `--`: with no `--`
+    // the agent begins at the first word that is none of Cursio's, and no reading could tell which agent a mode is of.
+    if (effort_asked.is_some() || mode_asked.is_some()) && !dashed {
+        return Err("--effort and --mode are Cursio's own words: the agent follows a `--`".to_string());
+    }
+    remember_parsed_choices(effort_asked, mode_asked);
     Ok(options)
 }

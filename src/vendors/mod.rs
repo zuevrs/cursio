@@ -48,6 +48,8 @@ mod version_args_tests;
 #[cfg(test)]
 mod power_mode_tests;
 #[cfg(test)]
+mod power_profile_tests;
+#[cfg(test)]
 mod power_now_tests;
 #[cfg(test)]
 mod power_mode_words_tests;

@@ -26,6 +26,7 @@ mod mcp_library;
 mod turns;
 mod perf_thread;
 mod model_start;
+mod profile_start;
 mod loaded_history;
 mod swap_session;
 mod omp_switch;
