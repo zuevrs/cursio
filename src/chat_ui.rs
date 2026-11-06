@@ -224,6 +224,8 @@ mod assign_card;
 mod send_ways;
 // The name of a model in a row of its list, cut to the row's width at a whole cluster of letters (`fix204` t6, b920).
 mod model_name;
+// How narrow the Thread's pane is, said once (`class`): the parts of the Thread that change for a narrow pane ask it (`build158_thread_narrow_rules`).
+mod narrow;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
 // that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a
