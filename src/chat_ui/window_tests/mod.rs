@@ -228,6 +228,7 @@ mod effort_menu_keys;
 mod effort_menu_looks;
 mod effort_menu_reset;
 mod model_menu_narrow_lists;
+mod model_menu_under_300;
 mod field_while_looked_up;
 mod recall_files;
 mod queue_files;

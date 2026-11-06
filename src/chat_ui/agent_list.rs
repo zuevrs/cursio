@@ -22,6 +22,12 @@ pub(crate) const WIDTH: f32 = 280.0;
 /// How wide what is in a row of it is: the menu pads its rows by 4 pt and a row pads what is in it by 8 pt, each side, and the menu keeps a column of 18 pt
 /// on the left, for the tick of the agent in use, in front of every row (the foot stood 3 points past the panel's edge without it).
 const INNER: f32 = WIDTH - 24.0 - 18.0;
+
+/// How wide what is in a row is in a list that is `width` wide (`INNER` for the list at its own `WIDTH`): the list is narrower in a pane under 300 points
+/// (`model_menu::room_of`).
+fn inner_of(width: f32) -> f32 {
+    width - (WIDTH - INNER)
+}
 /// How tall a row of an agent that is here is: one line, as the rows of the model's menu are.
 const ROW: f32 = MENU_ROW;
 /// How tall a row of an agent that is not here is: its name over the line that installs it.
@@ -166,7 +172,7 @@ pub(crate) fn face_of(name: &str) -> widgets::Face {
 
 /// An agent that is here: its tile and its name, and at the right the one word that says where it stands. The pointer resting on the row says the command
 /// that starts it, and under it what else is known (`AgentRow::note`).
-fn agent_row(ix: usize, row: &AgentRow, theme: Theme) -> AnyElement {
+fn agent_row(ix: usize, row: &AgentRow, theme: Theme, inner: f32) -> AnyElement {
     let slug = crate::probe::slug(&row.name, || "agent".to_string());
     let word = (!row.word.is_empty()).then(|| div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(row.word.clone())));
     // How many panes run it now, quiet and before the word: the same size and ink as the word, so that the two read as one line of facts.
@@ -206,7 +212,7 @@ fn agent_row(ix: usize, row: &AgentRow, theme: Theme) -> AnyElement {
         div()
             .id(("agent-list-row", ix))
             // As wide as what is in a row may be and no wider: a name that is longer ends in an ellipsis, and does not make the row wider than its card.
-            .w(px(INNER))
+            .w(px(inner))
             .h(px(row.height()))
             .flex()
             .items_center()
@@ -221,7 +227,7 @@ fn agent_row(ix: usize, row: &AgentRow, theme: Theme) -> AnyElement {
 }
 
 /// An agent that is not here, in the fold: its tile and its name in the dimmer ink over the line that installs it. A press copies the line.
-fn not_here_row(ix: usize, row: &AgentRow, theme: Theme) -> AnyElement {
+fn not_here_row(ix: usize, row: &AgentRow, theme: Theme, inner: f32) -> AnyElement {
     let slug = crate::probe::slug(&row.name, || "agent".to_string());
     let words = div()
         .flex_1()
@@ -232,7 +238,7 @@ fn not_here_row(ix: usize, row: &AgentRow, theme: Theme) -> AnyElement {
         .child(div().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(row.not_here_line())));
     named(
         div()
-            .w(px(INNER))
+            .w(px(inner))
             .h(px(ROW_MORE))
             .flex()
             .items_center()
@@ -246,12 +252,12 @@ fn not_here_row(ix: usize, row: &AgentRow, theme: Theme) -> AnyElement {
 
 /// The folded row `More agents (N)`: a chevron that says which way it goes, in the column of the marks. It is a row that is not to be chosen (the menu
 /// would put the list away at a choice); its own press opens and shuts the fold. It is named for a script (`chat-agent-more`).
-fn more_row(count: usize, open: bool, toggle: impl Fn(&mut Window, &mut App) + 'static, theme: Theme) -> AnyElement {
+fn more_row(count: usize, open: bool, toggle: impl Fn(&mut Window, &mut App) + 'static, theme: Theme, inner: f32) -> AnyElement {
     let words = format!("More agents ({count})");
     named(
         div()
             .id("chat-agent-more")
-            .w(px(INNER))
+            .w(px(inner))
             .h(px(ROW))
             .flex()
             .items_center()
@@ -273,7 +279,7 @@ fn more_row(count: usize, open: bool, toggle: impl Fn(&mut Window, &mut App) + '
 
 /// The row `Terminal` of an empty Thread: the mark that a shell has in the head of a pane (`>_` on the shell's grey) and its name over a quiet second
 /// line, with the key of New Terminal at its right edge. It is named for a script (`chat-agent-terminal`).
-fn terminal_row(theme: Theme) -> AnyElement {
+fn terminal_row(theme: Theme, inner: f32) -> AnyElement {
     let shell = crate::mark::head_tile(None, None);
     let words = div()
         .flex_1()
@@ -284,7 +290,7 @@ fn terminal_row(theme: Theme) -> AnyElement {
         .child(div().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(TERMINAL_NOTE));
     named(
         div()
-            .w(px(INNER))
+            .w(px(inner))
             .h(px(ROW_MORE))
             .flex()
             .items_center()
@@ -315,6 +321,8 @@ struct Fill {
     theme: Theme,
     /// The menu that the items are in: the fold makes them again on it (`PopupMenu::rebuild`).
     menu: WeakEntity<PopupMenu>,
+    /// How wide the list is: `WIDTH`, or less in a pane under 300 points.
+    width: f32,
     /// Whether the fold is open. A list that has no agent here has it open, and nothing to fold.
     open: Cell<bool>,
 }
@@ -323,18 +331,19 @@ impl Fill {
     /// The items of the list on `menu`: the head, the row `Terminal` for an empty Thread, the agents that are here, the fold and what is in it, the foot.
     fn items(self: &Rc<Self>, mut menu: PopupMenu) -> PopupMenu {
         let (list, theme) = (&self.list, self.theme);
+        let inner = inner_of(self.width);
         // `agent-list` is the head of the list: the scripts know it by it.
         menu = menu.item(PopupMenuItem::element(move |_, _| named(heading("Agent", theme), || "agent-list".to_string())).disabled(true));
         // A Thread that has said nothing can be a shell instead: the row comes first, so that the first thing a key lights is what a person who wanted a
         // Terminal came for, and the agents follow as they always did.
         if list.terminal {
             let pick = self.pick.clone();
-            menu = menu.item(PopupMenuItem::element(move |_, _| terminal_row(theme)).on_click(move |_, window, cx| pick(TERMINAL, window.modifiers().alt, window, cx)));
+            menu = menu.item(PopupMenuItem::element(move |_, _| terminal_row(theme, inner)).on_click(move |_, window, cx| pick(TERMINAL, window.modifiers().alt, window, cx)));
         }
         for (ix, row) in list.rows.iter().enumerate() {
             let (id, shown, pick) = (row.id.clone(), row.clone(), self.pick.clone());
             menu = menu.item(
-                PopupMenuItem::element(move |_, _| agent_row(ix, &shown, theme))
+                PopupMenuItem::element(move |_, _| agent_row(ix, &shown, theme, inner))
                     .checked(row.in_use)
                     .on_click(move |_, window, cx| pick(&id, window.modifiers().alt, window, cx)),
             );
@@ -342,7 +351,7 @@ impl Fill {
         if list.rows.is_empty() && !list.more.is_empty() {
             menu = menu.item(
                 PopupMenuItem::element(move |_, _| {
-                    named(div().w(px(INNER)).pb(px(design::XS)).text_size(px(11.5)).line_height(relative(1.4)).text_color(theme.text_dim).child(NONE_HERE), || "agent-list-none".to_string())
+                    named(div().w(px(inner)).pb(px(design::XS)).text_size(px(11.5)).line_height(relative(1.4)).text_color(theme.text_dim).child(NONE_HERE), || "agent-list-none".to_string())
                 })
                 .disabled(true),
             );
@@ -356,12 +365,12 @@ impl Fill {
                 let again = this.clone();
                 this.menu.update(cx, |menu, cx| menu.rebuild(window, cx, move |menu, _, _| again.items(menu))).ok();
             };
-            menu = menu.item(PopupMenuItem::element(move |_, _| more_row(count, open, toggle.clone(), theme)).disabled(true));
+            menu = menu.item(PopupMenuItem::element(move |_, _| more_row(count, open, toggle.clone(), theme, inner)).disabled(true));
         }
         if open {
             for (ix, row) in list.more.iter().enumerate() {
                 let (id, shown, pick) = (row.id.clone(), row.clone(), self.pick.clone());
-                menu = menu.item(PopupMenuItem::element(move |_, _| not_here_row(ix, &shown, theme)).on_click(move |_, window, cx| pick(&id, window.modifiers().alt, window, cx)));
+                menu = menu.item(PopupMenuItem::element(move |_, _| not_here_row(ix, &shown, theme, inner)).on_click(move |_, window, cx| pick(&id, window.modifiers().alt, window, cx)));
             }
         }
         if list.carries {
@@ -370,7 +379,7 @@ impl Fill {
             menu = menu.item(
                 PopupMenuItem::element(move |_, _| {
                     named(
-                        div().w(px(INNER)).pb(px(design::XS)).text_size(px(11.5)).line_height(relative(1.4)).text_color(theme.text_dim).child(SharedString::from(words.clone())),
+                        div().w(px(inner)).pb(px(design::XS)).text_size(px(11.5)).line_height(relative(1.4)).text_color(theme.text_dim).child(SharedString::from(words.clone())),
                         || "agent-list-foot".to_string(),
                     )
                 })
@@ -386,10 +395,15 @@ impl Fill {
 /// chosen, which is what keeps a press on the fold from putting the list away. `this` is the menu that is being filled, which the fold fills again
 /// when it opens or shuts.
 pub(crate) fn fill_menu(menu: PopupMenu, list: &AgentList, pick: PickAgent, this: WeakEntity<PopupMenu>, theme: Theme) -> PopupMenu {
+    fill_menu_in(menu, list, pick, this, theme, WIDTH)
+}
+
+/// The same, `width` points wide: `WIDTH`, or the room of a pane under 300 points (`model_menu::room_of`), where the rows cut their words to it.
+pub(crate) fn fill_menu_in(menu: PopupMenu, list: &AgentList, pick: PickAgent, this: WeakEntity<PopupMenu>, theme: Theme, width: f32) -> PopupMenu {
     // Fixed, so that a long line wraps and does not widen the list; and it scrolls where the window cannot hold it (the catalogue is thirty agents and
     // more: the library's own height is half of the window, 450 points at most).
-    let menu = menu.min_w(px(WIDTH)).max_w(px(WIDTH)).scrollable(true);
-    let fill = Rc::new(Fill { list: list.clone(), pick, theme, menu: this, open: Cell::new(false) });
+    let menu = menu.min_w(px(width)).max_w(px(width)).scrollable(true);
+    let fill = Rc::new(Fill { list: list.clone(), pick, theme, menu: this, width, open: Cell::new(false) });
     fill.items(menu)
 }
 

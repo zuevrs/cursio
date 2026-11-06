@@ -154,6 +154,13 @@ const EDGE: f32 = 4.0;
 /// How wide the first menu is, whatever the agent says in it: the value of a row (a model's name) is cut with an ellipsis at the end, so
 /// that the menu does not widen and narrow as the model is changed, and the lists beside it are always in the same place.
 const PANEL: f32 = 264.0;
+/// A Thread narrower than this has no room for the menu at the width it has: under it the menu, the block of the levels and the lists beside it are made as wide
+/// as the pane's room (`room_of`, `build160_thread_narrow_rest` item 8); from here up they keep the widths and the places that `fix84_menu_narrow` and
+/// `build43_effort_in_menu` gave them.
+const NARROW: f32 = 300.0;
+/// The least that the room of a pane under `NARROW` is taken to be: a pane that is measured at less (a sliver, or a frame that is not laid out yet) does not squeeze
+/// the menu to nothing.
+const SQUEEZED: f32 = 120.0;
 /// How far a list stands from the first menu when it stands beside it.
 const GAP_SIDE: f32 = 2.0;
 /// How far the rows stand inside the first menu (its padding): a list that begins at the menu's left edge begins this far left of its row.
@@ -174,6 +181,7 @@ fn list_items(
     live: &LiveTheme,
     view: &WeakEntity<ChatView>,
     stars: Option<&model_stars::StarList>,
+    most: f32,
 ) -> PopupMenu {
     use model_search::Line;
     let lines = match part {
@@ -211,7 +219,7 @@ fn list_items(
                       id_note: Option<&str>,
                       starred: Option<&model_stars::StarList>| {
         place += 1;
-        side_item(view, what, id, value, title, tip, current, thinks, lead, id_note, live.clone(), place - 1, starred)
+        side_item(view, what, id, value, title, tip, current, thinks, lead, id_note, live.clone(), place - 1, starred, most)
     };
     for line in &lines {
         let item = match line {
@@ -253,6 +261,7 @@ fn side_item(
     live: LiveTheme,
     place: usize,
     stars: Option<&model_stars::StarList>,
+    most: f32,
 ) -> PopupMenuItem {
     let (view, id, value) = (view.clone(), id.to_string(), value.to_string());
     let called = Called { what, title: title.to_string() };
@@ -264,7 +273,7 @@ fn side_item(
     let star = stars.map(|stars| (stars.clone(), value.clone(), title.clone(), view.clone()));
     let (row_id, row_value) = (id.clone(), value.clone());
     PopupMenuItem::element(move |window, cx| {
-        let room = name_room(!matches!(lead, model_marks::Lead::Nothing), thinks, star.is_some(), note.as_ref().map(|(words, _)| name_width(window, words)));
+        let room = name_room(most, !matches!(lead, model_marks::Lead::Nothing), thinks, star.is_some(), note.as_ref().map(|(words, _)| name_width(window, words)));
         let cut = model_name::shown(&title, room, &|text| name_width(window, text));
         let tip = model_name::tip_for(&cut, &title, tip.as_deref());
         let row = choice_row_marked(&row_id, &row_value, &cut.text, tip.as_deref(), thinks, lead, quiet.clone())(window, cx);
@@ -290,16 +299,37 @@ fn name_width(window: &Window, text: &str) -> f32 {
     f32::from(window.text_system().shape_line(SharedString::from(text.to_string()), px(MENU_WORDS), &[run], None).width)
 }
 
-/// How many points the name has in a row of a list, at most (b920): a list is as wide as a list gets once a name is too long for it (`MODEL_MENU_MAX`), less what
-/// stands round the name in the row: the library's padding of the list and of its item, the place of the check and the gap after it, the mark of the company, the
-/// brain, the id after the name and the star's place, each with the gap that follows it. A list that the pane makes narrower is cut by the row's own `truncate`.
-fn name_room(lead: bool, thinks: bool, star: bool, id: Option<f32>) -> f32 {
+/// How wide the menu, or a list beside it, may be in a pane whose sides are `pane` (`Marks::pane_span`): the pane less the margin that is kept from each of its
+/// edges, where the pane is under `NARROW`. None for any other pane, and for one that no frame has measured yet: no limit.
+fn room_of(pane: Option<(f32, f32)>) -> Option<f32> {
+    let width = pane.map(|(left, right)| right - left)?;
+    (width < NARROW).then(|| (width - 2.0 * EDGE).max(SQUEEZED))
+}
+
+/// `width`, kept within `room` where there is one.
+fn within(width: f32, room: Option<f32>) -> f32 {
+    room.map_or(width, |room| width.min(room))
+}
+
+/// A list that a row below the second hairline builds (`How::List`, which says how wide it asks to be) as it is, or, in a pane that has a `room`, as wide as that room at most:
+/// the Mode list, the other settings', the context's and what is left each ask for 260 to 330 points of their own.
+fn squeezed(list: SideList, width: f32, room: Option<f32>) -> SideList {
+    match room {
+        Some(room) => Rc::new(move |menu, window, cx| list(menu, window, cx).min_w(px(width.min(room))).max_w(px(room))),
+        None => list,
+    }
+}
+
+/// How many points the name has in a row of a list, at most (b920): a list is as wide as a list gets once a name is too long for it (`most`, `MODEL_MENU_MAX`, or the
+/// room of a pane under 300: `room_of`), less what stands round the name in the row: the library's padding of the list and of its item, the place of the check and
+/// the gap after it, the mark of the company, the brain, the id after the name and the star's place, each with the gap that follows it.
+fn name_room(most: f32, lead: bool, thinks: bool, star: bool, id: Option<f32>) -> f32 {
     // The library's list edges (4 each side), its item's padding (8 each side), the check's place (12) and the gap after it (4).
     const LIBRARY: f32 = 2.0 * 4.0 + 2.0 * 8.0 + 12.0 + 4.0;
     // What a row's own children are set apart by (`choice_row_marked`), and how far from the next a name is kept so that a stroke never touches an edge.
     const GAP: f32 = S2 - 2.0;
     const SAFETY: f32 = 4.0;
-    let mut room = MODEL_MENU_MAX - LIBRARY - SAFETY;
+    let mut room = most - LIBRARY - SAFETY;
     if lead {
         room -= crate::controls::ICON_SMALL + GAP;
     }
@@ -340,16 +370,19 @@ pub(super) fn list_menu(
     let control = Arc::new(control.clone());
     let view = view.clone();
     move |menu, window, cx| {
+        // In a pane under 300 points the list is as wide as the pane's room, and its rows cut their words to it (`room_of`).
+        let room = room_of(view.upgrade().and_then(|chat| chat.read(cx).rest.marks.pane_span()));
+        let (least, most) = (within(least_width(part, &control), room), within(MODEL_MENU_MAX, room));
         if part != Part::Model {
-            let menu = menu.min_w(px(least_width(part, &control))).max_w(px(MODEL_MENU_MAX)).max_h(px(360.0)).scrollable(true);
-            return list_items(menu, part, &control, "", &live, &view, None);
+            let menu = menu.min_w(px(least)).max_w(px(most)).max_h(px(360.0)).scrollable(true);
+            return list_items(menu, part, &control, "", &live, &view, None, most);
         }
-        let menu = menu.min_w(px(least_width(part, &control))).max_w(px(MODEL_MENU_MAX)).max_h(px(360.0)).scrollable(true);
+        let menu = menu.min_w(px(least)).max_w(px(most)).max_h(px(360.0)).scrollable(true);
         // The stars of the agent that this Thread is with, read once as the list is made: the rows are drawn from the same shared list, so a press shows at once.
         let stars = view.upgrade().and_then(|chat| chat.read(cx).stars_here(cx));
         let fill = {
             let (control, live, view) = (control.clone(), live.clone(), view.clone());
-            move |menu: PopupMenu, query: &str| list_items(menu, part, &control, query, &live, &view, stars.as_ref())
+            move |menu: PopupMenu, query: &str| list_items(menu, part, &control, query, &live, &view, stars.as_ref(), most)
         };
         if control.searchable { model_search::with_field(menu, window, cx, live.clone(), view.clone(), fill) } else { fill(menu, "") }
     }
@@ -368,7 +401,9 @@ fn agent_side(source: AgentsSource, live: LiveTheme, view: &WeakEntity<ChatView>
             })
         };
         let menu = menu.max_h(px(360.0)).scrollable(true);
-        agent_list::fill_menu(menu, &list, pick, cx.entity().downgrade(), live.get())
+        // In a pane under 300 points the list is as wide as the pane's room (`room_of`), and the rows cut their words to it.
+        let room = room_of(view.upgrade().and_then(|chat| chat.read(cx).rest.marks.pane_span()));
+        agent_list::fill_menu_in(menu, &list, pick, cx.entity().downgrade(), live.get(), within(agent_list::WIDTH, room))
     })
 }
 
@@ -568,6 +603,8 @@ impl ModelMenu {
             cx.notify();
             return;
         }
+        // The room of a pane under 300 points (`room_of`): the lists of the rows below the second hairline build their own widths, so each is kept within it here.
+        let room = room_of(self.view.upgrade().and_then(|view| view.read(cx).rest.marks.pane_span()));
         let build: SideList = match (self.part_at(at), self.extra_at(at)) {
             (Some(Part::Agent), _) => match &self.agents {
                 Some(source) => agent_side(source.clone(), self.live.clone(), &self.view),
@@ -578,7 +615,7 @@ impl ModelMenu {
                 }
             },
             (Some(part), _) => Rc::new(list_menu(part, &self.control, self.live.clone(), &self.view)),
-            (None, Some(Extra { how: How::List(menu, _), .. })) => menu.clone(),
+            (None, Some(Extra { how: How::List(menu, width), .. })) => squeezed(menu.clone(), *width, room),
             _ => {
                 self.close_side(window, cx);
                 cx.notify();
@@ -840,13 +877,15 @@ impl Render for ModelMenu {
         // The rows have the corners and the wash of the library's own, so that this menu and the lists beside it read as one.
         let radius = cx.theme().radius.min(gpui_kit::px(8.0));
         let wash = design::wash(&theme);
-        let list_place = match &self.side {
-            Some(side) => self.side_place(self.list_width(side.at), window),
-            None => Place::Beside(Anchor::TopLeft, px(0.0)),
-        };
         // The menu stands inside the PANE, which is less than the window where a rail, a panel or another pane is beside it (`inside`). A pane that no
         // frame has drawn yet is no limit: the library keeps the menu inside the window.
         let pane = self.view.upgrade().and_then(|view| view.read(cx).rest.marks.pane_span());
+        // In a pane under 300 points the menu, its block of the levels and the lists beside it are made as wide as the pane's room (`room_of`).
+        let room = room_of(pane);
+        let list_place = match &self.side {
+            Some(side) => self.side_place(within(self.list_width(side.at), room), window),
+            None => Place::Beside(Anchor::TopLeft, px(0.0)),
+        };
         let menu = cx.entity();
         // What each row says, the parts first and then the rows below the second hairline, with the rule that goes before it.
         struct Shown {
@@ -982,7 +1021,11 @@ impl Render for ModelMenu {
             );
         }
         // The panel is as wide as the block needs (it is as wide as the card was, and the air of the panel at each side of it) where there is one.
-        let panel = if self.block.is_some() { px(effort_card::CARD_W) + gpui_kit::px(8.0) } else { px(PANEL) };
+        let panel = within(if self.block.is_some() { effort_card::CARD_W + 8.0 } else { PANEL }, room);
+        if let Some(block) = &self.block {
+            block.update(cx, |block, _| block.set_width(panel - 8.0));
+        }
+        let panel = px(panel);
         let menu = named(
             div()
                 .id("chat-model-menu")

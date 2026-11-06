@@ -22,7 +22,7 @@ const REACH: f32 = 4.0;
 const WIDTHS: [f32; 7] = [300.0, 360.0, 410.0, 480.0, 500.0, 560.0, 690.0];
 
 /// An agent that says it has a choice of the window, of its model, of its mode and of how much it thinks (four levels: the block under the rows).
-fn every_row() -> Vec<chat::Setting> {
+pub(super) fn every_row() -> Vec<chat::Setting> {
     fixtures::learned(&json!({
         "sessionId": "narrow-s1",
         "configOptions": [
@@ -69,16 +69,16 @@ fn long_names() -> Vec<chat::Setting> {
 }
 
 /// One list to open: what to call it, who the agent is, what it says of its settings, and the row of the first menu that opens it.
-struct Case {
-    what: &'static str,
-    who: &'static str,
-    items: Vec<chat::Setting>,
-    row: &'static str,
+pub(super) struct Case {
+    pub(super) what: &'static str,
+    pub(super) who: &'static str,
+    pub(super) items: Vec<chat::Setting>,
+    pub(super) row: &'static str,
     /// How wide the list is at least (`model_menu::least_width`): what the menu asks the window for.
-    least: f32,
+    pub(super) least: f32,
 }
 
-fn cases() -> Vec<Case> {
+pub(super) fn cases() -> Vec<Case> {
     vec![
         Case { what: "Context", who: "Claude", items: every_row(), row: "context", least: 180.0 },
         Case { what: "Model (3)", who: "Claude", items: every_row(), row: "model", least: 260.0 },
@@ -103,11 +103,11 @@ fn a_turn() -> Vec<Event> {
 /// The pane that a list is opened in: how far its left edge is from the window's, how wide and how high it is, and how far its right edge is from the
 /// window's. The window is as wide as the three together.
 #[derive(Clone, Copy, Debug)]
-struct Pane {
-    left: f32,
-    width: f32,
-    right: f32,
-    height: f32,
+pub(super) struct Pane {
+    pub(super) left: f32,
+    pub(super) width: f32,
+    pub(super) right: f32,
+    pub(super) height: f32,
 }
 
 impl Pane {
@@ -123,10 +123,10 @@ impl Pane {
 
 /// What one list drew: the first menu, the lit row and the list.
 #[derive(Clone, Copy, Debug)]
-struct Seen {
-    menu: Rect,
-    row: Rect,
-    list: Rect,
+pub(super) struct Seen {
+    pub(super) menu: Rect,
+    pub(super) row: Rect,
+    pub(super) list: Rect,
 }
 
 /// A Thread as the pane of the app holds it: with room beside it that is not the pane's (a rail at the left, a panel or the window's margin at the right),
@@ -172,9 +172,16 @@ fn in_a_pane(cx: &mut TestAppContext, (left, right): (f32, f32), said: Vec<Event
 }
 
 /// The first menu of `case` in `pane`, its row pressed, and what is drawn. None where the agent has no such row.
-fn open_list(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, case: &Case, pane: Pane) -> Option<Seen> {
+pub(super) fn open_list(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, case: &Case, pane: Pane) -> Option<Seen> {
+    let boxes = list_boxes(cx, handle, terminal, view, case, pane);
+    let (menu, row, list) = (boxes.get("chat-model-menu")?, boxes.get(&format!("chat-model-row-{}", case.row))?, boxes.get("chat-model-side")?);
+    Some(Seen { menu: *menu, row: *row, list: *list })
+}
+
+/// Every box that is drawn with the first menu of `case` in `pane` and its row pressed (`open_list` reads three of them).
+pub(super) fn list_boxes(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, case: &Case, pane: Pane) -> Boxes {
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
-    let boxes = cx
+    cx
         .update_window(handle, |_, window, cx| {
             window.resize(gpui_kit::size(px(pane.window()), px(pane.height)));
             window.bounds_changed(cx);
@@ -194,9 +201,7 @@ fn open_list(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity
             click_on(window, cx, &row);
             drawn_again(window, cx)
         })
-        .unwrap();
-    let (menu, row, list) = (boxes.get("chat-model-menu")?, boxes.get(&format!("chat-model-row-{}", case.row))?, boxes.get("chat-model-side")?);
-    Some(Seen { menu: *menu, row: *row, list: *list })
+        .unwrap()
 }
 
 /// How much two boxes have in common in width and in height (they lie over one another when both are above half a point).
