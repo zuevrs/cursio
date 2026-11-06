@@ -128,7 +128,8 @@ pub struct Lines {
 
 impl Lines {
     /// The row as its words read, a line for each: `Name  Word · age`, what it says, where it is. A panel of another shape (the Board's card)
-    /// that says the same facts reads the same, which is what its table pins.
+    /// that says the same facts reads the same, which is what its table pins: only the tables ask for it.
+    #[cfg(test)]
     pub fn text(&self) -> String {
         let mut first = self.name.clone();
         if let Some(word) = &self.word {
