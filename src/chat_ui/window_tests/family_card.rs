@@ -270,13 +270,17 @@ fn stop_all_asks_once(cx: &mut TestAppContext) {
         assert!(near(word.1 + word.3 / 2.0, pill.1 + pill.3 / 2.0), "the word is on the middle of the head: {word:?} in {pill:?}");
         assert!(right(word) + anatomy::GAP <= right(pill) - anatomy::PAD + 0.5, "and inside its padding: {word:?} in {pill:?}");
 
-        // The first press asks and stops nothing, and it is no press on the head: the list stays open. The word is `Confirm` from then on.
+        // The first press asks, and it is no press on the head: the list stays open. The word is `Confirm` from then on.
         click_named(window, cx, "chat-family-stop-all");
         let boxes = frames_of(window, cx);
-        assert!(stopped.borrow().is_empty(), "the first press stops nothing: {:?}", stopped.borrow());
         assert!(boxes.contains_key("chat-family-stop-confirm") && !boxes.contains_key("chat-family-stop-all"), "{:?}", boxes.keys().collect::<Vec<_>>());
         assert!(boxes.contains_key("chat-family-list"), "a press on the word is not a press on the head, which would shut the list");
+    })
+    .unwrap();
+    // What a press says to the window is heard when the turn of the window ends, so each answer is read between two of them.
+    assert!(stopped.borrow().is_empty(), "the first press stops nothing: {:?}", stopped.borrow());
 
+    cx.update_window(handle, |_, window, cx| {
         // A pane began to work since: what was asked about is not what is live, so the press that went before stops none of it and the word asks again.
         let mut four = three_agents().kids;
         four.push(kin(7, "tester", Look::Working, Some("Running the tests")));
@@ -286,15 +290,20 @@ fn stop_all_asks_once(cx: &mut TestAppContext) {
         tell(&view, three_agents(), cx);
         let _ = frames_of(window, cx);
 
-        // The second press, on `Confirm`, stops each pane that is live, once, as the Stop of its row does; the next press asks again.
+        // The second press, on `Confirm`, stops each pane that is live, once, as the Stop of its row does.
         click_named(window, cx, "chat-family-stop-all");
         let _ = frames_of(window, cx);
         click_named(window, cx, "chat-family-stop-confirm");
-        assert_eq!(*stopped.borrow(), [4, 6], "the panes that ask or work, each once; the one that failed is not stopped");
+    })
+    .unwrap();
+    assert_eq!(*stopped.borrow(), [4, 6], "the panes that ask or work, each once; the one that failed is not stopped");
+
+    cx.update_window(handle, |_, window, cx| {
+        // The word is `Stop all` again, and the next press only asks.
         let boxes = frames_of(window, cx);
         assert!(boxes.contains_key("chat-family-stop-all") && !boxes.contains_key("chat-family-stop-confirm"), "{:?}", boxes.keys().collect::<Vec<_>>());
         click_named(window, cx, "chat-family-stop-all");
-        assert_eq!(*stopped.borrow(), [4, 6], "and the next press only asks");
     })
     .unwrap();
+    assert_eq!(*stopped.borrow(), [4, 6], "and the next press only asks");
 }
