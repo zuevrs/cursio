@@ -255,6 +255,98 @@ fn the_first_message_of_an_empty_thread_goes_to_the_top_of_the_list(cx: &mut Tes
     assert!((line - BLOCK_GAP).abs() <= 1.0, "the first message stands a gap under the top of the list: {line}");
 }
 
+// THE QUESTION THAT IS ANSWERED (b981): the card of a question stands over the field and takes its height from the box of the list; when it is answered it goes, and the
+// box is that much taller in one frame. The room that a page keeps under the end was worked out for the box of the frame before, and a box that grew by more than the
+// reserve of the page left the content shorter than the box: the list followed the end from the next frame on, the message stood above its line for a moment and the
+// page was let go.
+
+/// The card of a question that is tall: a few lines of what it is about and four ways to answer.
+fn a_tall_question() -> Event {
+    Event::Ask {
+        id: 7,
+        what: AskKind::Question,
+        title: "Which parser?".into(),
+        details: vec![
+            Detail::File("src/lib.rs".into()),
+            Detail::Same("pub fn parse(input: &str) -> Vec<&str> {".into()),
+            Detail::Removed("    let parts = input.split(',');".into()),
+            Detail::Same("    parts.collect()".into()),
+        ],
+        offers: vec!["Hand-written".into(), "nom".into(), "pest".into(), "winnow".into()],
+        shape: chat::Shape::default(),
+    }
+}
+
+impl Seen {
+    /// The agent asks, the window shows the card, and the Thread rests under it.
+    fn is_asked(&self, ask: Event, cx: &mut TestAppContext) {
+        self.hears(&[ask], cx);
+        cx.update_window(self.handle, |_, window, cx| self.view.update(cx, |view, cx| view.ask_sync(window, cx))).unwrap();
+        self.frames(cx, 3);
+        self.moment_passes(400, cx);
+    }
+
+    /// What the window is told of the answer (the card goes, and what the agent says after it, when it says it in one breath), in ONE frame as a window draws it, and the
+    /// two frames that the marks of the window ask for after it.
+    fn is_told(&self, told: Vec<Event>, cx: &mut TestAppContext) {
+        cx.update_window(self.handle, |_, window, cx| {
+            self.terminal.update(cx, |terminal, cx| terminal.hears(&told, cx));
+            self.view.update(cx, |view, cx| {
+                view.sync(cx);
+                view.ask_sync(window, cx);
+            });
+            window.render_frame(cx);
+        })
+        .unwrap();
+        self.frames(cx, 2);
+    }
+}
+
+fn skipped() -> Event {
+    Event::Answered { id: 7, label: Some("Skipped".into()), ok: true }
+}
+
+#[gpui_kit::test]
+fn a_box_that_grows_by_more_than_the_reserve_when_a_question_is_answered_leaves_the_message_at_its_line(cx: &mut TestAppContext) {
+    let _glide = Gliding::on();
+    let seen = window_of(cx, 780.0, 0);
+    let message = seen.sends("pick one", cx);
+    assert!(seen.holds(cx) && !seen.follows(cx), "the message was sent from the end: the page holds");
+    seen.is_asked(a_tall_question(), cx);
+    assert!(seen.holds(cx), "the page holds under the card of the question");
+    let (line, box_was) = (line_of(&seen, message, cx), list_box());
+    seen.is_told(vec![skipped(), Event::Said { text: "You did not answer.".into(), fresh: true }], cx);
+    let box_is = list_box();
+    assert!(
+        (box_is.1 - box_is.0) - (box_was.1 - box_was.0) > page::RESERVE + 100.0,
+        "the card was tall: the box grew by more than the page keeps in reserve, {box_was:?} to {box_is:?}"
+    );
+    let line_is = line_of(&seen, message, cx);
+    assert!((line_is - line).abs() <= 1.0, "the message stands where it stood: {line} before, {line_is} in the frames after the answer");
+    assert!(seen.holds(cx) && !seen.follows(cx), "the page holds and the list does not follow the end");
+    assert!(seen.room().is_some(), "the room under the end is the page's still");
+}
+
+#[gpui_kit::test]
+fn the_page_holds_when_the_answer_to_a_question_is_a_line_of_its_own(cx: &mut TestAppContext) {
+    let _glide = Gliding::on();
+    // A Thread with older turns, so that the message is at the top of the list because of the page, with the turns above it: a page that is let go puts it where it stands.
+    let seen = window_of(cx, 700.0, 2);
+    let message = seen.sends("pick one", cx);
+    assert!(seen.holds(cx), "the message was sent from the end: the page holds");
+    seen.is_asked(Event::Ask { id: 7, what: AskKind::Question, title: "Which parser?".into(), details: vec![], offers: vec!["Hand-written".into(), "nom".into()], shape: chat::Shape::default() }, cx);
+    let line = line_of(&seen, message, cx);
+    // The answer is a row of its own where the question had none, and it is the last row: its end is not drawn in the frame that lays it out.
+    seen.is_told(vec![skipped()], cx);
+    assert!(seen.holds(cx), "the question that was answered is a row that came, not an answer that outgrew the room");
+    let line_is = line_of(&seen, message, cx);
+    assert!((line_is - line).abs() <= 1.0, "the message stands where it stood: {line} before, {line_is} after");
+    // What the agent says after it comes into the room under it, as it does after any message.
+    seen.says(20, true, cx);
+    assert!((line_of(&seen, message, cx) - line).abs() <= 1.0, "and it does not move when the agent goes on: {}", line_of(&seen, message, cx));
+    assert!(seen.holds(cx) && !seen.follows(cx));
+}
+
 #[gpui_kit::test]
 fn a_message_sent_from_scrolled_up_is_still_sent_to_the_end_as_it_was(cx: &mut TestAppContext) {
     let seen = window_of(cx, 900.0, 16);
