@@ -38,7 +38,8 @@ fn the_card_and_the_head_read_the_sample_a_script_gives_and_every_look_gives_it_
     assert_eq!(rows, said(&[("omp", "48 MB"), ("npm run dev", "13 MB"), ("cargo build", "528 KB")]), "the card: a row for each, with its memory word");
     // The head counts what is not the pane's own agent, and holds the memory of that.
     let running = cx.update(|cx| workspace.read(cx).pane_running(pane, 800.0, false, cx)).expect("two programs run");
-    assert_eq!(running.words(), "2 running");
+    // The head's word is `processes` (the one word of fix216 and build157); this test was written beside the old word `running`.
+    assert_eq!(running.words(), "2 processes");
     assert_eq!(running.memory, 13 * MB + 528 * KB);
 
     // Another look at it, and the look that opening the card forces, say the same words: nothing is looked at, so nothing moves between draws.
