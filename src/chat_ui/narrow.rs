@@ -76,23 +76,34 @@ pub(super) const ONE_LINE_SAFETY: f32 = 1.0;
 /// Which of the parts of the one line over the field of an empty Thread in a Small pane (`newroom::room_row`) stand in it, for a line `room` points wide
 /// (b972). `widths` are the parts as they are drawn whole, in the order that they matter, the agent first, which is the one door in the row; `gap` is what
 /// stands between two parts. The first part stands whatever its width: where the line is shorter than it the line cuts its name, for there is nothing that
-/// it could give way to. Each of the others stands only where it fits whole beside the parts that stand before it, and one that does not is left out and
-/// the next is tried. A name is read whole or is not there: with the parts left to shrink together a Thread of 174 points showed `a…` and `Claud…`, which
-/// said nothing.
+/// it could give way to. Each of the others stands only where it fits whole beside the parts that stand before it, and where one does not it and every part
+/// after it are left out, so that a part never stands where one that matters more is not there. A name is read whole or is not there: with the parts left to
+/// shrink together a Thread of 174 points showed `a…` and `Claud…`, which said nothing. A wider line never has fewer of the parts than a narrower one (b996): when a
+/// part that did not fit was left out and the next was tried, the place came in at some width and sent out the folder that a narrower line had kept.
 pub(super) fn one_line(room: f32, gap: f32, widths: &[f32]) -> Vec<bool> {
     let mut used = 0.0;
+    let mut out = false;
     widths
         .iter()
         .enumerate()
         .map(|(at, wide)| {
             let next = if at == 0 { *wide } else { used + gap + *wide };
-            let kept = at == 0 || next + ONE_LINE_SAFETY <= room;
+            let kept = !out && (at == 0 || next + ONE_LINE_SAFETY <= room);
             if kept {
                 used = next;
+            } else {
+                out = true;
             }
             kept
         })
         .collect()
+}
+
+/// Which of the parts of the row over the field stand in a Thread `thread` points wide, where that Thread is `Small` or narrower (`one_line` for the line that
+/// the column leaves it: the Thread's width less the margin at each side). It is the one place that says it, for the row (`newroom::room_row`) and for the
+/// test that walks the widths and holds that a wider Thread never has fewer of the parts than a narrower one (b996).
+pub(super) fn row_parts(thread: f32, gap: f32, widths: &[f32]) -> Vec<bool> {
+    one_line(thread - 2.0 * margin(class_of_thread(thread)), gap, widths)
 }
 
 impl ChatView {

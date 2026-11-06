@@ -593,9 +593,10 @@ impl ChatView {
     ///
     /// In a Small pane (a pane of 200 to 279 points, a Thread of 174 to 253) it is ONE line, the folder and the agent (the study's Q4, `build160_thread_narrow_rest`):
     /// the branch is left out, and the place is said only where it tells one place from another, that is where the Thread runs on another computer or the
-    /// window has another computer open (`This Mac` beside no other is a word that says nothing). The parts that stand in the line are the ones that fit it
+    /// window has another computer open (`This Mac` beside no other is a word that says nothing). The parts that stand in the line are the first of them that fit it
     /// whole, the agent first, then the place, then the folder (b972, `narrow::one_line`): the agent is the one door of the row and is cut by the line only
-    /// where it alone is longer than it, and the folder or the place is not there where it does not fit beside it, so that no name is cut to `a…`. The parts
+    /// where it alone is longer than it, and the folder or the place is not there where it does not fit beside it, so that no name is cut to `a…`; and a part
+    /// that does not fit takes the parts after it with it, so that a pane that is wider never has fewer of them (b996). The parts
     /// that stand cut their words to the line they are on (`plain_words`, `agent_door`) all the same, as they do in a pane as narrow as the phone's.
     fn room_row(&self, lift: f32, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let facts = self.room_facts(cx);
@@ -619,7 +620,7 @@ impl ChatView {
                 widths.push(part_width(marks, row_words(window, &place_words), 0.0));
             }
             widths.push(part_width(marks, row_words(window, &facts.folder), 0.0));
-            let kept = narrow::one_line(wide - 2.0 * self.column_margin(), S1, &widths);
+            let kept = narrow::row_parts(wide, S1, &widths);
             show_folder = kept[kept.len() - 1];
             show_place = said && kept[1];
         }
