@@ -946,13 +946,10 @@ fn label(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
 
 /// What an agent's helpers (its subagents) are doing: a row for each in the one anatomy of an agent's panel (`agent_row`: the name, how it stands in a word, what
 /// it does), the ones at work first, and at the end of each row its Open. A helper that the agent reported has no pane of its own, so its Open shows the pane of
-/// its manager, where its helpers are told of: what the card's own Open, in the well of the reply, does.
+/// its manager, where its helpers are told of: what the card's own Open, in the well of the reply, does. The head counts the agents that work (`Agents · 2 working`)
+/// in the words of the table (`words_running`), in sentence case as every head of the card is.
 fn helpers_of(agent: &Agent, tone: Hsla, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Div {
-    let at_work = agent.helpers_at_work();
-    let title = match at_work {
-        0 => format!("SUBAGENTS \u{b7} {} done", agent.helpers().len()),
-        n => format!("SUBAGENTS \u{b7} {n} at work"),
-    };
+    let title = crate::words_running::AGENTS_WORKING.helpers_head(agent.helpers().len(), agent.helpers_at_work());
     let (shown, left) = rail::helpers_listed(agent);
     let mut block = div().flex_none().flex().flex_col().child(label(title, theme).mb(px(4.0)));
     for (ix, sub) in shown.into_iter().enumerate() {
@@ -1318,7 +1315,7 @@ fn prose(text: String, theme: Theme, tone: Hsla) -> gpui_kit::Div {
 /// What the agent was asked to do: a title, and the words in the quieter voice.
 fn asked(text: String, theme: Theme) -> gpui_kit::Div {
     let lines = rail::lines_of(&text, rail::TASK_LINES);
-    div().flex_none().flex().flex_col().gap(px(rail::LABEL_GAP as f32)).child(label("ASKED", theme)).child(
+    div().flex_none().flex().flex_col().gap(px(rail::LABEL_GAP as f32)).child(label("Asked", theme)).child(
         div()
             .w_full()
             .h(px(LINE as f32 * lines as f32))
@@ -1449,14 +1446,20 @@ fn screen_view(lines: &[String], mono: SharedString, theme: Theme) -> gpui_kit::
         )
 }
 
+/// The head over the other asks that wait for the user: where this one stands among them (`2 of 5`), or how many wait besides it. In sentence case,
+/// as the other heads of the card are; it was `WAITING FOR YOU` in capitals.
+fn waiting_head(place: Option<(usize, usize)>, others: usize) -> String {
+    match place {
+        Some((nth, of)) => format!("Waiting for you \u{b7} {nth} of {of}"),
+        None => format!("Waiting for you \u{b7} {others}"),
+    }
+}
+
 /// The other asks that wait for the user, in the order of the queue: a line each, and a click opens its card.
 fn stack_view(stack: &rail::Stack, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Div {
     let shown = stack.others.len().min(rail::STACK_SHOWN);
     let left = stack.others.len() - shown;
-    let title = match stack.place {
-        Some((nth, of)) => format!("WAITING FOR YOU \u{b7} {nth} of {of}"),
-        None => format!("WAITING FOR YOU \u{b7} {}", stack.others.len()),
-    };
+    let title = waiting_head(stack.place, stack.others.len());
     let mut block = div().flex_none().flex().flex_col().child(label(title, theme).mb(px(rail::LABEL_GAP as f32)));
     for (ix, row) in stack.others.iter().take(shown).enumerate() {
         use crate::waiting::Kind as Asks;

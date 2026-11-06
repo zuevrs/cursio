@@ -246,7 +246,7 @@ pub struct Outside {
 }
 
 impl Agent {
-    /// The helpers it reported for itself, which the card lists under SUBAGENTS. The server notes a pane that it began as a helper
+    /// The helpers it reported for itself, which the card lists under `Agents`. The server notes a pane that it began as a helper
     /// too (`pane-N`), and that pane has its row among the panes under the slot: it is there once, not twice.
     pub fn helpers(&self) -> Vec<&Subagent> {
         self.subagents.iter().filter(|sub| !is_kid_note(&self.key, sub)).collect()
