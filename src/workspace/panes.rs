@@ -1054,23 +1054,21 @@ impl Workspace {
 
     // ---- what runs in a pane (the services and the programs), and the selection HUD -
 
-    /// What runs in a pane (a dev server, a build: the rows of `proc_rows`, which Cursio's own helpers are not among), when the pane is on
-    /// this computer and wide enough to say it. The head of the pane has it as a word (`2 running`) and its menu as a line. A Terminal pane's own
-    /// agent is not counted: it is what the pane is, nobody can act on it from the head, and its row stays the card's (`is_the_pane_itself`). A
-    /// Thread has no agent among its rows to begin with, and one that its agent started is a program as any is.
+    /// What runs in a Terminal pane (a dev server, a build: the rows of `proc_rows`, which Cursio's own helpers are not among), when the pane is
+    /// on this computer and wide enough to say it. The head of the pane has it as a word (`2 running`) and its menu as a line. The pane's own
+    /// agent is not counted: it is what the pane is, nobody can act on it from the head, and its row stays the card's (`is_the_pane_itself`).
+    /// A Thread has NONE (`build157`, item 4 of the pack of the study `research34`): what its agent left running is counted by the chip at the
+    /// Thread's foot, which tells it as the agent does and has the Stop of each (`chat_ui::running_card`), and a second word in the head said
+    /// it twice in two sets of words. The card of the tab still lists a Thread's processes, and a press on one of its rows opens the head's card.
     pub(super) fn pane_running(&self, id: PaneId, pane_width: f32, dead: bool, cx: &gpui_kit::App) -> Option<Running> {
         if dead || pane_width < 240.0 || self.machine.is_some() {
             return None;
         }
-        let terminal = self.panes.get(&id).filter(|pane| !pane.shows_chat());
+        let pane = self.panes.get(&id).filter(|pane| !pane.shows_chat())?;
         // What is in front when the pane's tile says it is an agent's: where the agent runs behind another program, that program is the agent's row.
-        let agent_in_front =
-            terminal.filter(|pane| self.pane_runs_agent(pane, cx)).and_then(|pane| pane.terminal.read(cx).process.clone());
-        let rows: Vec<proc_rows::ProcRow> = self
-            .settled_rows(id, false, cx)
-            .into_iter()
-            .filter(|row| row.runs() && !(terminal.is_some() && row.is_the_pane_itself(agent_in_front.as_deref())))
-            .collect();
+        let agent_in_front = Some(pane).filter(|pane| self.pane_runs_agent(pane, cx)).and_then(|pane| pane.terminal.read(cx).process.clone());
+        let rows: Vec<proc_rows::ProcRow> =
+            self.settled_rows(id, false, cx).into_iter().filter(|row| row.runs() && !row.is_the_pane_itself(agent_in_front.as_deref())).collect();
         if rows.is_empty() {
             return None;
         }

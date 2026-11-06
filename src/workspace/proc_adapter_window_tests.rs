@@ -1,6 +1,7 @@
 //! The head of a Thread whose agent runs through an adapter (`fix176_thread_across_agents`, t5), in a window of GPUI's test platform: an idle Thread has
-//! no word `N running`, no line in its menu and no row to stop, however its adapter's processes are called, and a build that the agent started
-//! through a shell is the one thing that the word counts. The table of trees is `proc_rows_agent_tests`; the processes are given (nothing is started).
+//! no word, no line in its menu and no row to stop, however its adapter's processes are called, and a build that the agent started through a shell
+//! is the one row that its card has (the head of a Thread has no word for it since `build157`, item 4: the chip at its foot counts it). The table of
+//! trees is `proc_rows_agent_tests`; the processes are given (nothing is started).
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{drawn, window};
@@ -71,11 +72,12 @@ fn an_idle_thread_of_an_adapter_has_no_word_no_line_and_no_row(cx: &mut TestAppC
 
 #[gpui_kit::test]
 fn a_build_that_the_agent_started_through_a_shell_is_the_one_thing_that_runs(cx: &mut TestAppContext) {
+    // MENDED to the new fact (build157, item 4): the head of a Thread said `1 running` for the build; the head of a Thread has no word now (its
+    // foot has the chip), and what is kept is that the build, and not the agent that started it, is the one row that a card has.
     let (_guard, handle, workspace) = a_claude_thread_that_runs(cx, claude_with_a_build());
     let shown = drawn(cx, handle, "pane-proc-");
-    assert!(shown.contains(&format!("pane-proc-{THREAD}")), "the word is in the head: {shown:?}");
-    let running = cx.update(|cx| workspace.read(cx).pane_running(THREAD, 800.0, false, cx)).expect("a build runs");
-    assert_eq!((running.count, running.words().as_str()), (1, "1 running"), "the build, and not the agent that started it");
+    assert!(!shown.contains(&format!("pane-proc-{THREAD}")), "no word in the head: {shown:?}");
+    assert_eq!(cx.update(|cx| workspace.read(cx).pane_running(THREAD, 800.0, false, cx)), None, "the head counts nothing");
     let rows = cx.update(|cx| workspace.read(cx).settled_rows(THREAD, false, cx));
     assert_eq!(rows.iter().map(|row| row.pid).collect::<Vec<_>>(), [600], "the card has the build's shell, which Stop ends with the build");
 }
