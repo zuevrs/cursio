@@ -587,7 +587,11 @@ impl Workspace {
         if let Some(pane) = self.panes.get_mut(&id) {
             pane.own_name = tabs::non_empty(info.name.as_deref()).map(str::to_string);
         }
-        note_pane_shell_pid(id, info.pid);
+        // The pid is a process of the computer that the server is on: a pane of another computer keeps none here, as `cached_pane_procs`, `programs_of`
+        // and `pane_running` also refuse it, or what runs in the pane would be looked for under whatever process of this Mac has that number (b979).
+        if self.machine.is_none() {
+            note_pane_shell_pid(id, info.pid);
+        }
         if let Some(parent) = info.parent.or_else(|| self.session.parent_pane(id)).filter(|&parent| parent != id) {
             self.session.note_parent_pane(id, parent);
             rail::set_parent(&(self.machine.clone(), id), Some((self.machine.clone(), parent)));
