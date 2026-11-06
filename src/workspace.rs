@@ -674,6 +674,9 @@ mod pane_hud_key_tests;
 // The front mark of a row of the vertical list is the pane its title names, and its pile stands clear of the title (b991).
 #[cfg(all(test, feature = "offscreen"))]
 mod list_front_mark_tests;
+// The quiet `+N` of a tab of more than three agents in the vertical list and the overview (b992).
+#[cfg(all(test, feature = "offscreen"))]
+mod stack_count_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

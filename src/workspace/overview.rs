@@ -1632,10 +1632,20 @@ impl Workspace {
             // for its own pane (the one in front is the keyboard's).
             let behind = self.tab_in_colour(ix, false);
             (!badges.is_empty()).then(|| {
-                mark::stack::stack(mark::stack::STRIP, badges.len(), |slot| match badges.get(slot.depth) {
+                let cards = mark::stack::stack(mark::stack::STRIP, badges.len(), |slot| match badges.get(slot.depth) {
                     Some(badge) => widgets::brand_card_in(slot.place, badge.tint, badge.face.clone(), None, if slot.depth == 0 { colour } else { behind }, theme).into_any_element(),
                     None => div().into_any_element(),
-                })
+                });
+                // The `+N` for the panes that the cards do not stand for, after the stack as the strip says it (`tab_stack::more_label`, b992); a tab of three or fewer has none.
+                match mark::stack::more_words(badges.len()) {
+                    Some(words) => div()
+                        .flex()
+                        .items_center()
+                        .gap(px(controls::XS))
+                        .child(cards)
+                        .child(probe::named(super::tab_stack::more_label(words, theme), move || format!("overview-more-{ix}"))),
+                    None => cards,
+                }
             })
         } else {
             badges.into_iter().next().map(|badge| widgets::brand_tile_in(20.0, design::R_SMALL, badge.tint, badge.face, None, colour, theme))
