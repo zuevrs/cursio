@@ -3,7 +3,7 @@
 //! newest sessions and `All sessions`, six rows more. A press on a session goes back to it as the panel's row does, a right press has the panel's
 //! menu, and the keys walk on from the last tab into the rows. The panel at the left is not touched and stands beside the column.
 
-use super::session_archive_tests::{key, past, settle, ROOT};
+use super::session_archive_tests::{described as panel_says, key, past, settle, ROOT};
 use super::*;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit::{click, spots, window};
@@ -310,6 +310,48 @@ fn the_panel_at_the_left_stands_beside_the_column_and_lists_all_the_sessions(cx:
     assert_eq!(rows.len(), 8, "the panel lists all eight: {rows:?}");
     let (column_box, panel_row) = (at["side-earlier-head"], at["session-earlier-0"]);
     assert!(panel_row[0] >= column_box[0] + column_box[2] - 0.5, "the panel stands to the right of the column: {column_box:?} {panel_row:?}");
+}
+
+/// A session that a pane of this window is in is the Running list's row and no earlier one (fix216, A596): the file of a Thread that has been quiet for
+/// `sessions::LIVE` is listed as an earlier session of its own, and a press on that row started a second program on the same file. The group in the column
+/// and the Sessions panel at the left both leave it out while the pane has not ended, and have it again when the pane has.
+#[gpui_kit::test]
+fn a_session_that_a_pane_is_in_is_no_earlier_row_until_the_pane_has_ended(cx: &mut TestAppContext) {
+    let list = sessions_of("held", 3);
+    let (_guard, handle, view) = column_and_panel(cx, 240.0, true, true, list.clone());
+    settle(cx, handle);
+    let says = |cx: &mut TestAppContext| (described(cx, &view), panel_says(cx, &view));
+    let (column, panel) = says(cx);
+    assert!(column.contains("earlier: open | 3 sessions"), "{column}");
+    assert!(column.contains("Session held 1") && panel.contains("Session held 1"), "{column}{panel}");
+
+    // A Thread that was begun in this window and has been quiet since: the pane says which session it is in.
+    cx.update(|cx| {
+        let terminal = view.read(cx).panes[&2].terminal.clone();
+        let hello = crate::chat::Event::Hello { who: "Claude Code".into(), cwd: ROOT.into(), ready: true, session: Some(list[1].id.clone()) };
+        terminal.update(cx, |terminal, cx| terminal.hears(&[crate::chat::Event::Reset, hello], cx));
+    });
+    cx.run_until_parked();
+    settle(cx, handle);
+    let (column, panel) = says(cx);
+    assert!(column.contains("earlier: open | 2 sessions"), "the group lists the two the pane is not in: {column}");
+    assert!(!column.contains("Session held 1"), "{column}");
+    assert!(panel.contains("sessions listed: 2 ") && !panel.contains("Session held 1"), "the panel's list is the same: {panel}");
+    assert!(column.contains("Session held 0") && column.contains("Session held 2") && panel.contains("Session held 0") && panel.contains("Session held 2"));
+
+    // The program of the pane is over: nothing is in the session, and its row is back.
+    cx.update(|cx| {
+        let terminal = view.read(cx).panes[&2].terminal.clone();
+        terminal.update(cx, |terminal, cx| {
+            terminal.exited = Some(0);
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    settle(cx, handle);
+    let (column, panel) = says(cx);
+    assert!(column.contains("earlier: open | 3 sessions") && column.contains("Session held 1"), "{column}");
+    assert!(panel.contains("sessions listed: 3 ") && panel.contains("Session held 1"), "{panel}");
 }
 
 /// The age that a session of the group says is read on the clock that the Sessions panel's rows read (`sessions::wall_now`), which a scripted run freezes, and

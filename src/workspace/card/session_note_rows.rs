@@ -170,13 +170,14 @@ impl Workspace {
         Some(session_marks::key_of(agent, id))
     }
 
-    /// Whether the pane in front was gone back to from the list and is at work: the list shows such a session as an agent that runs and no more
-    /// among the earlier ones (`resumed_at_work`), so it has no row for a note until it has ended.
+    /// Whether the pane in front is in a session that is at work: the list shows such a session as an agent that runs and no more among the
+    /// earlier ones (`sessions_at_work`: the session of any pane that has not ended, and the ones gone back to from the list), so it has no row
+    /// for a note until the pane has ended.
     fn focused_session_at_work(&self, cx: &gpui_kit::App) -> bool {
         let Some(pane) = self.tabs.get(self.active).and_then(|tab| self.panes.get(&tab.focused)) else {
             return false;
         };
-        let at_work = self.resumed_at_work(cx);
+        let at_work = self.sessions_at_work(cx);
         pane.terminal.read(cx).session().map(str::trim).is_some_and(|id| at_work.contains(&id))
     }
 

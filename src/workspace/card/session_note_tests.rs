@@ -47,6 +47,18 @@ fn type_into_the_field(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &
     cx.run_until_parked();
 }
 
+/// The program of the pane in front is over: the session it was in is held by none, and its row is back among the earlier ones (fix216, A596).
+fn end_the_pane(cx: &mut TestAppContext, view: &Entity<Workspace>) {
+    cx.update(|cx| {
+        view.update(cx, |ws, cx| {
+            let pane = ws.tabs[ws.active].focused;
+            ws.panes[&pane].terminal.update(cx, |terminal, _| terminal.exited = Some(0));
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+}
+
 /// A pane whose agent said which session it is: gone back to from the list, and told its name.
 fn give_session(cx: &mut TestAppContext, view: &Entity<Workspace>, id: &str) {
     cx.update(|cx| {
@@ -393,6 +405,10 @@ fn the_palettes_session_note_writes_the_note_of_the_session_in_the_pane_in_front
     assert!(offered(cx), "the pane has a session now");
     assert_eq!(cx.update(|cx| view.read(cx).focused_session_key(cx)), Some(key(&list[0])));
 
+    // MENDED to the new fact (fix216, A596): a pane that is in a session is at work in it, so the session has no row among the earlier ones and no
+    // note to write until the pane has ended (before, only a session gone back to from the list was held back). The program of this pane ends first.
+    end_the_pane(cx, &view);
+    settle(cx, handle);
     cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.session_note_command(window, cx))).expect("the window is open");
     cx.run_until_parked();
     assert!(is_noting(cx, &view), "the field is open in the row of that session");
@@ -432,7 +448,10 @@ fn the_palettes_session_note_says_when_the_session_is_running_in_its_pane_and_ha
     assert!(!is_noting(cx, &view), "a running session has no row to write in");
     assert_eq!(told.borrow().last().map(String::as_str), Some("This session is running in its pane: its row takes a note when it has ended"));
 
-    // A session that the list does not have, and no pane went back to: the agent has not written it down.
+    // A session that the list does not have, and that no pane is at work in: the agent has not written it down.
+    // MENDED to the new fact (fix216, A596): the pane in front is in a session, so it is at work in it and the message above is what it says (before,
+    // only a session gone back to from the list was held back). The program of this pane ends first, so that its new session is held by none.
+    end_the_pane(cx, &view);
     give_session(cx, &view, "note-run-2");
     run(cx);
     assert!(!is_noting(cx, &view));

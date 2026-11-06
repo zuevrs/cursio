@@ -1786,23 +1786,28 @@ impl Workspace {
         earlier.trouble.clone()
     }
 
-    /// The sessions of the project that are over: what was read of them, less the ones that were gone back
-    /// to from here and are in a pane that is still there.
+    /// The sessions of the project that are over: what was read of them, less the ones that are at work in a pane
+    /// of this window (`sessions_at_work`).
     fn earlier_now(&self, root: &Path, cx: &gpui_kit::App) -> Option<Vec<&sessions::Past>> {
         let earlier = self.files.card.earlier.as_ref().filter(|earlier| earlier.root == root && earlier.all == self.session_all())?;
-        let at_work = self.resumed_at_work(cx);
+        let at_work = self.sessions_at_work(cx);
         Some(earlier.list.iter().filter(|past| !at_work.contains(&past.id.as_str())).collect())
     }
 
-    /// The ids of the sessions that were gone back to from here and are in a pane that is still there.
-    fn resumed_at_work(&self, cx: &gpui_kit::App) -> Vec<&str> {
-        self.files
+    /// The ids of the sessions that are at work in a pane of this window: the one each pane that has not ended is in (what its agent said, or what
+    /// the pane was started to go back to: `session_at_work`), and the ones gone back to from here that are in a pane that is still there. Such a
+    /// session is the Running list's row and no earlier one, whether or not its file has been written lately: the file of a Thread that has been
+    /// quiet for `sessions::LIVE` is no longer going on, and a press on the row of its own session started a second program on it (fix216, A596).
+    fn sessions_at_work<'a>(&'a self, cx: &'a gpui_kit::App) -> Vec<&'a str> {
+        let gone_back = self
+            .files
             .card
             .resumed
             .iter()
             .filter(|(_, pane)| self.panes.get(pane).is_some_and(|pane| pane.terminal.read(cx).exited.is_none()))
-            .map(|(id, _)| id.as_str())
-            .collect()
+            .map(|(id, _)| id.as_str());
+        let held = self.panes.values().filter_map(|pane| Self::session_at_work(pane.terminal.read(cx)));
+        gone_back.chain(held).collect()
     }
 
     /// What the agents said they had in the project, as the list shows it (see `asked::shown`): none while they have not
@@ -1828,7 +1833,7 @@ impl Workspace {
         // On this computer, or over there: the agents that are asked are the ones of the computer the project is on, and their
         // sessions meet the files' by id and by time all the same.
         if !self.card_askers().is_empty() {
-            let at_work = self.resumed_at_work(cx);
+            let at_work = self.sessions_at_work(cx);
             for said in self.asked_shown(root)?.rows {
                 if !at_work.contains(&said.id.as_str()) {
                     rows.push(Seen::Said(said));
