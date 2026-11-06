@@ -41,6 +41,7 @@ pub(crate) mod tests;
 mod tools;
 #[cfg(test)]
 mod trace_tests;
+mod traffic;
 mod transcript;
 mod wire;
 #[cfg(feature = "gui")]

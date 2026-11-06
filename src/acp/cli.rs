@@ -501,6 +501,17 @@ pub(super) struct Start<'a> {
 }
 
 pub(super) fn start_agent_in(start: &Start, tx: &mpsc::Sender<Ev>, backlog: &Arc<Backlog>) -> std::io::Result<Agent> {
+    start_agent_logged(start, tx, backlog, super::traffic::Traffic::asked_for())
+}
+
+/// `start_agent_in`, with the record that the lines of the agent's three pipes are written to (`traffic`: none unless the person asked for one).
+pub(super) fn start_agent_logged(
+    start: &Start,
+    tx: &mpsc::Sender<Ev>,
+    backlog: &Arc<Backlog>,
+    traffic: Option<&'static super::traffic::Traffic>,
+) -> std::io::Result<Agent> {
+    use super::traffic::Way;
     let Start { command, cwd, omp_rpc, accounts, own, direct } = *start;
     // What runs. The agent is still known by the line that was given (the account it takes, what the bridge is told of it), not by the
     // `node` that stands in its place.
@@ -570,7 +581,7 @@ pub(super) fn start_agent_in(start: &Start, tx: &mpsc::Sender<Ev>, backlog: &Arc
     let mut child = match crate::catalogue::spawn_until(&mut cmd, std::time::Instant::now() + std::time::Duration::from_millis(500)) {
         Ok(child) => child,
         // `node` or the file went away since the look: the line that was given runs, as it did before.
-        Err(_) if bin_dir.is_some() => return start_agent_in(&Start { direct: false, ..*start }, tx, backlog),
+        Err(_) if bin_dir.is_some() => return start_agent_logged(&Start { direct: false, ..*start }, tx, backlog, traffic),
         Err(error) => return Err(error),
     };
     let pid = child.id() as i32;
@@ -611,6 +622,9 @@ pub(super) fn start_agent_in(start: &Start, tx: &mpsc::Sender<Ev>, backlog: &Arc
             };
             let mut wrote = Ok(());
             for out_line in out_lines {
+                if let Some(traffic) = traffic {
+                    traffic.line(Way::To, &out_line);
+                }
                 wrote = stdin.write_all(format!("{out_line}\n").as_bytes()).and_then(|()| stdin.flush());
                 if wrote.is_err() {
                     break;
@@ -632,13 +646,21 @@ pub(super) fn start_agent_in(start: &Start, tx: &mpsc::Sender<Ev>, backlog: &Arc
 
     let (log_tx, log_retired, log_backlog) = (tx.clone(), retired.clone(), backlog.clone());
     let log = std::thread::spawn(move || {
-        each_line(errors, MOST_TALK, |line, _| log_retired.load(Ordering::Acquire) || log_backlog.send(&log_tx, Ev::Log(line), &log_retired));
+        each_line(errors, MOST_TALK, |line, _| {
+            if let Some(traffic) = traffic {
+                traffic.line(Way::Error, &line);
+            }
+            log_retired.load(Ordering::Acquire) || log_backlog.send(&log_tx, Ev::Log(line), &log_retired)
+        });
     });
     let (says_tx, says_retired, says_backlog, says_bridge, says_to) = (tx.clone(), retired.clone(), backlog.clone(), bridge, to.replies());
     let (mute_tx, mute_retired) = (tx.clone(), retired.clone());
     let says = std::thread::spawn(move || {
         // Once it is let go of, what it says is emptied and not heard (an agent whose pipe is full is stuck, not gone).
         each_line(from_agent, MOST_MESSAGE, |line, long| {
+            if let Some(traffic) = traffic {
+                traffic.line(Way::From, &line);
+            }
             if says_retired.load(Ordering::Acquire) {
                 return true;
             }
