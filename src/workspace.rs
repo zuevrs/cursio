@@ -76,6 +76,8 @@ mod drop_preview;
 mod tab_gap;
 mod park;
 mod empty_window;
+// What the window with no tab keeps beside its card: the bar's buttons that have a door there, and the button that gives the closed tab back (`build156`, D1 to D3).
+mod empty_window_bar;
 mod tab_pulse;
 mod focus_cue;
 // The line over the field of a Thread that offers the next step of git and GitHub, from the window's side (`g1`, `build95_git_where_the_thread_is`).
@@ -205,6 +207,8 @@ mod park_tests;
 mod park_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod empty_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod empty_window_bar_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod rest_asks_window_tests;
 #[cfg(all(test, feature = "offscreen"))]

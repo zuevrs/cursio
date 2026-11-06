@@ -1,0 +1,111 @@
+//! The window with no tab keeps more than its card (`build156_when_things_go_away`, D1 to D3; the owner's A574 «и когда табов нет - есть страница с предложением
+//! создать», after Tern, which says `Every tab closed.` and keeps its whole top bar, and Rex, which keeps its list's head over `No Sessions`).
+//!
+//! D1: the first thing the window says is what happened, in Tern's words, and a quiet button gives the tab that was closed back (the key and the palette's line of the
+//! same name were the only way; a person who has just closed the last tab looks for a button). D2: the bar stays. Its buttons that have a door in a window with no
+//! tab are the Sessions button (the one search, narrowed to the sessions: the panel of them is not drawn here, and a button that toggled it would show nothing), the
+//! plus (a new tab, and the list of the tabs that were closed under a right press) and the search; what the person hid stays hidden. The buttons that open what this
+//! window does not draw are not in it, so none of them is a click that does nothing: the Board and a new task (sheets that are made from a tab's folder), the files
+//! (the panel of a pane's folder), the one menu (the browser, the automations and the like) and the layout of the strip and of the list (there is neither). D3: the
+//! first head of the panes that carried the way back for a list that was put away (`one_row.rs`, build149) is not here with no pane, and the bar is the window's own;
+//! a tab that comes back takes the row again, with none of this bar's names left.
+
+use super::*;
+
+/// The sentence that the window says first, in Tern's words: what happened, before what to do.
+pub(super) const EVERY_TAB_CLOSED: &str = "Every tab closed.";
+
+/// The quiet button that gives the tab that was closed back, in the words of the palette's line and the menu's (`Command::ReopenClosedTab`).
+pub(super) const REOPEN: &str = "Reopen closed tab";
+
+impl Workspace {
+    /// The bar of the window with no tab, `bar_h` high, from the traffic lights to the right edge: Sessions, the plus, the free part to take the window by, and the
+    /// search. It is the same row that the bar of a window with tabs has (`render_bar`: its room at the left, its gap, its buttons), with the buttons that have a door
+    /// here, and a button that the person hid (`chrome_buttons`) is hidden here too.
+    pub(super) fn empty_bar(&self, bar_h: f32, window: &Window, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let theme = self.theme;
+        let hidden = self.config.bar_buttons();
+        let pad_left = left_room(window.is_fullscreen(), crate::scale::factor());
+        // A menu that is open (the closed tabs under the plus) keeps the tips of the buttons from standing over it, as in the bar of a window with tabs.
+        let tips = self.sidebar.menu.is_none();
+        let sessions = (!hidden.has("sessions")).then(|| {
+            probe::named(
+                controls::bar_button("sessions", assets::HISTORY, theme)
+                    .when(tips, |button| button.tooltip(widgets::tip("Sessions", None, Some("\u{21e7}\u{2318}S".to_string()), theme)))
+                    // The panel of the sessions is not drawn in this window: the same sessions are the rows of the one search.
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.run_command(Command::GoToSession, window, cx))),
+                || "sessions".to_string(),
+            )
+        });
+        let plus = (!hidden.has("new-tab")).then(|| {
+            probe::named(
+                controls::bar_button("new-tab", assets::PLUS, theme)
+                    .when(tips, |button| button.tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), Some("\u{2318}T".to_string()), theme)))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.run_command(Command::NewTab, window, cx)))
+                    // The way back for a tab that was closed, with the mouse: the list of them, to pick one from (it says so in a line that does nothing when there is none).
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.open_closed_menu(event.position, window, cx);
+                        }),
+                    ),
+                || "new-tab".to_string(),
+            )
+        });
+        let search = (!hidden.has("palette")).then(|| {
+            probe::named(
+                controls::bar_button("palette", assets::SEARCH, theme)
+                    .when(tips, |button| button.tooltip(widgets::tip("Search", None, Some("\u{2318}P".to_string()), theme)))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_palette(window, cx))),
+                || "palette".to_string(),
+            )
+        });
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .h(px(bar_h))
+            .pl(px(pad_left))
+            .pr(px(INSET))
+            .flex()
+            .items_center()
+            .gap(px(crate::design::rhythm::BETWEEN_THINGS))
+            // The window has no title bar of its own to drag it by: the traffic lights' room and the free part of the bar do the job, as they do with tabs.
+            .when(!window.is_fullscreen(), |this| {
+                this.child(div().absolute().top_0().left_0().w(px(pad_left - 8.0)).h_full().on_mouse_down(MouseButton::Left, drag_window))
+            })
+            .children(sessions)
+            .children(plus)
+            .child(probe::named(
+                div()
+                    .id("empty-bar-free")
+                    .flex_1()
+                    .h_full()
+                    .on_mouse_down(MouseButton::Left, drag_window)
+                    // The free part of the bar is where the window is dressed: a right press opens Customize View, as it does with tabs.
+                    .on_mouse_down(MouseButton::Right, self.customize_on_right_press(cx)),
+                || "empty-bar-free".to_string(),
+            ))
+            .children(search)
+    }
+
+    /// The quiet button that brings the tab that was closed back, under the two that make a new one, with the key of the line of the same name. A window that
+    /// remembers no closed tab (the list is empty: a window that was quit empty and opened again, or one whose list was used up) has none: a button that has nothing
+    /// to give back would be a click that says `No tab was closed lately` over a window that could have shown the way on.
+    pub(super) fn empty_reopen(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        if self.closed.is_empty() {
+            return None;
+        }
+        Some(
+            probe::named(
+                widgets::button("empty-reopen", REOPEN, widgets::Kind::Quiet, self.theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.run_command(Command::ReopenClosedTab, window, cx)))
+                    .child(div().ml(px(6.0)).opacity(0.7).child("\u{21e7}\u{2318}T")),
+                || "empty-reopen".into(),
+            )
+            .into_any_element(),
+        )
+    }
+}
