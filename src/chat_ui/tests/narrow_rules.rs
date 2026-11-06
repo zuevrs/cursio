@@ -1,7 +1,7 @@
 //! The one rule that says how narrow a Thread is (`narrow::class`) and what the parts of the Thread that ask it say.
 
 use crate::chat_ui::cards::hint_words;
-use crate::chat_ui::narrow::{class, Class};
+use crate::chat_ui::narrow::{class, class_of_thread, Class, AROUND};
 
 #[test]
 fn the_class_by_width() {
@@ -37,6 +37,32 @@ fn the_class_by_width() {
     assert_eq!(class(crate::layout::MIN_PANE), Class::Tiny);
 }
 
+#[test]
+fn a_thread_is_counted_by_the_pane_that_holds_it() {
+    // A Thread is `AROUND` (26: the pane's border and the 12 of its body at each side) narrower than its pane, and the study's table counts the pane: the
+    // Thread of `golden_chat_footer_row_200` is 200 points in a pane of 226, the one of `_300` is 300 in 326, and the window of `golden_pane_head_find_300`
+    // (324 points) holds a pane of 300 and a Thread of 274, which is Medium, so the words of its field stay as they were.
+    assert_eq!(AROUND, 26.0);
+    let table = [
+        (200.0, Class::Small),
+        (300.0, Class::Medium),
+        (274.0, Class::Medium),
+        (116.0, Class::Tiny),
+        (173.9, Class::Tiny),
+        (174.0, Class::Small),
+        (253.9, Class::Small),
+        (254.0, Class::Medium),
+        (393.9, Class::Medium),
+        (394.0, Class::Wide),
+        (470.0, Class::Wide),
+    ];
+    for (thread, expected) in table {
+        assert_eq!(class_of_thread(thread), expected, "a Thread of {thread} points, in a pane of {}", thread + AROUND);
+    }
+    // The narrowest pane that the layout makes holds a Thread of 116 points, which is the picture 18 of the study.
+    assert_eq!(class_of_thread(crate::layout::MIN_PANE - AROUND), class(crate::layout::MIN_PANE));
+}
+
 /// How wide the words of the field are in the system font at the Thread's size (`PROSE`, 15 points), measured with CoreText on the mini
 /// (`NSFont.systemFont(ofSize: 15)`): the font that the field sets them in (`Ask anything, @ for files` is 165 points, as the picture
 /// `golden_chat_footer_row_200` draws it). The test platform of the window tests measures every letter alike, so the table is here and the
@@ -59,9 +85,10 @@ fn room(width: f32) -> f32 {
 fn the_placeholder_is_never_cut_mid_letter() {
     for commands in [false, true] {
         for files in [false, true] {
-            // From the narrowest Thread that works (Small, from 200) to one far wider than the column.
-            for width in (200..=1200).map(|n| n as f32) {
-                let words = hint_words(commands, files, class(width));
+            // From the narrowest Thread whose field has room for the fewest words (`Ask anything`: 141, in a pane of 167) to one far wider than the
+            // column. Under 141 even those are cut: that is a Thread that gives up (a later item of the pack), not one that says less.
+            for width in (141..=1200).map(|n| n as f32) {
+                let words = hint_words(commands, files, class_of_thread(width));
                 let wide = WIDTHS
                     .iter()
                     .find(|(known, _)| *known == words)
@@ -79,8 +106,8 @@ fn the_placeholder_is_never_cut_mid_letter() {
 
 #[test]
 fn the_field_says_less_as_the_thread_narrows() {
-    // (commands, files, class): what the field says. Wide is what it always said; Medium keeps the files and drops the commands, which no
-    // Thread under about 330 points has room for; Small and Tiny say only what the field is for.
+    // (commands, files, class): what the field says. Wide is what it always said; Medium keeps the files and drops the commands (the whole words need
+    // a Thread of about 332 points, and a Medium pane holds Threads from 254); Small and Tiny say only what the field is for.
     let table = [
         (true, true, Class::Wide, "Ask anything, @ for files, / for commands"),
         (false, true, Class::Wide, "Ask anything, @ for files"),

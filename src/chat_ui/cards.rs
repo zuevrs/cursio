@@ -813,9 +813,9 @@ pub(super) fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<Fa
 
 /// What the field says before anything is written in it: what it is for, and what can be asked for while writing (the files of the
 /// project, where the agent is on this computer; the commands that the agent has). A narrow Thread says less, so that the words are whole
-/// and never end in the middle of a letter at the card's edge (`build158`): a `Wide` one says all of them, a `Medium` one the files and not the
-/// commands (the longest words are 280 points and a Thread under about 330 has less room than that), and a `Small` or `Tiny` one only what
-/// the field is for.
+/// and never end in the middle of a letter at the card's edge (`build158`): the class is the pane's, so a `Wide` one says all of them (its Thread is
+/// 394 points or more), a `Medium` one the files and not the commands (the longest words are 280 points and need a Thread of about 332, and a
+/// Medium pane holds Threads from 254), and a `Small` or `Tiny` one only what the field is for.
 pub(super) fn hint_words(commands: bool, files: bool, class: Class) -> String {
     let mut words = "Ask anything".to_string();
     if files && class >= Class::Medium {
