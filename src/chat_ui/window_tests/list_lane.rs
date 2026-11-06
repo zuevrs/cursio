@@ -30,11 +30,11 @@ fn the_scrollbar_is_over_the_cards_it_passes(cx: &mut TestAppContext) {
         view.update(cx, |view, cx| view.toggle("tool-1", 1, cx));
         for width in [410.0f32, 560.0, 900.0] {
             let boxes = drawn_at(window, cx, width);
-            let cards: Vec<(&String, &(f32, f32, f32, f32))> = boxes
+            let cards = boxes
                 .iter()
                 .filter(|(name, _)| ["chat-tool-body-", "chat-code-", "chat-said-", "msg-box-"].iter().any(|prefix| name.starts_with(prefix)))
                 .filter(|(name, _)| !["copy", "more", "less"].iter().any(|word| name.contains(&format!("chat-code-{word}-"))))
-                .collect();
+                .collect::<Vec<_>>();
             assert!(cards.len() >= 4, "the card of the read, the block of code, the answer and his message are drawn at {width}: {:?}", boxes.keys().collect::<Vec<_>>());
             for (name, place) in cards {
                 assert!(place.0 + place.2 <= width - THUMB_LANE + 0.01, "at {width} {name} reaches the lane of the bar: it ends at {} and the lane begins at {}", place.0 + place.2, width - THUMB_LANE);
