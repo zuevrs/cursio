@@ -347,6 +347,37 @@ fn the_page_holds_when_the_answer_to_a_question_is_a_line_of_its_own(cx: &mut Te
     assert!(seen.holds(cx) && !seen.follows(cx));
 }
 
+// THE WHOLE ANSWER IN ONE BREATH WITH THE END OF THE TURN (fix225, `chat_newline_gui.sh` steps 1 and 2c): the first message of an empty Thread has the field leave the middle of the
+// pane for the foot in the frame that its page begins in, and the box is that much taller. b981's room that takes the move of the foot in the same frame gave a page that had
+// not landed yet (the row of its message was not drawn) the whole new box, so the content stood taller than the box, the list was off its end when the answer came and the
+// turn was over in the same breath: the page was let go of (`Why::Over`: nothing is left to hand the end over for) with the list at the top of an answer taller than the box,
+// and the Latest pill came up for a reader who watched the turn from the end.
+
+#[gpui_kit::test]
+fn a_whole_answer_that_ends_the_turn_in_one_breath_leaves_the_reader_of_a_first_thread_at_its_end(cx: &mut TestAppContext) {
+    let seen = window_of(cx, 900.0, 0);
+    let words = "Tell me about the loader";
+    cx.update_window(seen.handle, |_, window, cx| {
+        seen.view.update(cx, |view, cx| {
+            view.composer.update(cx, |input, cx| input.set_value(words, window, cx));
+            view.empty = false;
+            view.send(window, cx);
+        });
+    })
+    .unwrap();
+    seen.hears(&[Event::User { text: words.into(), queued: false, files: Vec::new() }, Event::Started], cx);
+    // The ONE frame in which the page begins and the field leaves the middle; the whole answer and the end of the turn are heard before the next.
+    seen.frames(cx, 1);
+    seen.hears(&[Event::Said { text: burst(600), fresh: true }, Event::Done { how: How::Fine, words: "done".into(), secs: 1 }], cx);
+    seen.frames(cx, 3);
+    cx.run_until_parked();
+    seen.moment_passes(1500, cx);
+    assert!(!seen.holds(cx), "the turn is over: no page holds");
+    assert!(seen.follows(cx), "the list is at the end of the answer, which is taller than the box");
+    assert!(!crate::probe::all().contains("chat-latest"), "the reader watched the turn from the end: no way back to the latest is offered");
+}
+
+
 #[gpui_kit::test]
 fn a_message_sent_from_scrolled_up_is_still_sent_to_the_end_as_it_was(cx: &mut TestAppContext) {
     let seen = window_of(cx, 900.0, 16);
