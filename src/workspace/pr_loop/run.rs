@@ -59,6 +59,10 @@ pub(in crate::workspace) struct Looking {
     /// The pane whose agent is asked: the branch's own Thread, or, where it has none, a Terminal pane with an agent in it (build143); chosen when
     /// a switch is turned on, and by the same rule again where it is gone.
     pane: Option<PaneId>,
+    /// Whether some agent stands in a pane of this Task at the last look, whichever agent it is. `pane` cannot tell it since b882: the loop's pane is
+    /// only one that holds the agent the loop was turned on for, so a Codex that stands where Claude was has no `pane`, and the stop of an agent that
+    /// left must still say that another stands there (b969).
+    another: bool,
     /// How that pane was seated when the loop last found one. It stays when the pane goes, so that what is said is what became of it: a Thread
     /// that is gone, or an agent that left its Pane.
     seated: Option<Seated>,
@@ -93,13 +97,13 @@ impl Looking {
     }
 
     /// What the view says of it. A stop that is kept shows over what the decision says, unless the pull request is done. Whether an agent stands in the
-    /// pane is what the last look found (`pane` is set at every look, and is none where it found none; `loop_stop` takes it away where the door of a send
-    /// found a shell): the stop of an agent that left its Pane says so while the pane has none, and says that another stands there where one has been
-    /// started in it (b969).
+    /// pane is what the last look found (`another` is set at every look, and is false where it found none; `loop_stop` takes it away where the door of a
+    /// send found a shell): the stop of an agent that left its Pane says so while the Task has none, and says that another stands there where one has
+    /// been started in it (b969).
     pub(in crate::workspace) fn view(&self) -> LoopView {
         let done = matches!(self.step, Some(Step::Stop(Reason::Merged | Reason::Closed)));
         let line = match (&self.step, self.record.shown_stop()) {
-            (_, Some(reason)) if !done => Some(Line { words: reason.words_where(self.pane.is_some()), tone: reason.tone() }),
+            (_, Some(reason)) if !done => Some(Line { words: reason.words_where(self.another), tone: reason.tone() }),
             (Some(step), _) => line(step, &self.record.tries),
             (None, _) => None,
         };
@@ -291,8 +295,12 @@ impl Workspace {
             .or_else(|| focused.filter(|id| terminal(self, *id)))
             .or_else(|| lowest(self, &terminal));
         let seat = found.map(|id| if self.panes.get(&id).is_some_and(|pane| pane.chat.is_some()) { Seated::Thread } else { Seated::Terminal });
+        // Whether ANY agent stands in a pane of this Task, not only the one the loop was turned on for: what the line of a stop for an agent that left says.
+        let anyone = |this: &Self, id: PaneId| here(this, id) && (this.panes.get(&id).is_some_and(|pane| pane.chat.is_some()) || this.loop_terminal_agent_in(id, cx));
+        let another = found.is_some() || lowest(self, &anyone).is_some();
         if let Some(looking) = self.loop_mut(root) {
             looking.pane = found;
+            looking.another = another;
             if seat.is_some() {
                 looking.seated = seat;
             }
@@ -511,6 +519,7 @@ impl Workspace {
             // between that look and the send, and the line must say that the agent is not there, not that another stands in its place (b969).
             if matches!(reason, Reason::AgentLeft) {
                 looking.pane = None;
+                looking.another = false;
             }
             if keeps && looking.record.fix_stop.is_none() {
                 looking.record.fix_stop = Some(reason.clone());
