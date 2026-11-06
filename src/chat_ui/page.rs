@@ -35,6 +35,11 @@
 //!   until the lowest row has stood still for `STILL` frames and the time of the move has gone by, and only then is it worked out from
 //!   the end again, which is how a turn that has no fold to wait for was always done.
 //!
+//! THE MOVE (`fix208_thread_send_to_top`, A579): where motion is wanted and the reader sent from a list that follows the end, the message does not jump to its
+//! line: the list goes on following the end while the room under it comes up from what it was to what the page needs (`Glide`, `Page::glide_frame`,
+//! `Tempo::LEAVE`), so the message rises as the room grows, and in the frame in which the time is gone the list is put to stand on it (`take_settle`) with the room
+//! that a page has. The reader who takes the list from the end ends the move (`Frame::following`).
+//!
 //! The rule is written once, on `gives_a_page`. The rest of the window asks this module two things: whether a page holds (`holds`) and
 //! how much room the end has (`ChatView::page_room`, which `rest::ChatView::room_now` asks first).
 
@@ -167,6 +172,19 @@ struct Held {
     folding: Option<Folding>,
     /// The fold of the work of this turn is over, or there was none: it is not waited for again.
     folded: bool,
+    /// The message is on its way to its line (`Glide`): none where it is there, or was put there at once.
+    glide: Option<Glide>,
+}
+
+/// The move of a message to its line (`fix208_thread_send_to_top`, the owner's A579: "it goes up, as in Cursor"), where motion is wanted: the list goes on
+/// following the end while the room under it comes up from what it was to what the page needs, over `Tempo::LEAVE` and in its ease-out, so the message, which
+/// is the last row, rises to its line in one move with nothing under it that moves by itself; then the list is put to stand on the message (`take_settle`) and
+/// the page holds as it does where there is no move. Where motion is not wanted (reduced motion, a script, a picture) the list is put there at once.
+struct Glide {
+    /// The clock of the first frame that was drawn with the move, and the room that there was under the end then.
+    began: Option<(Instant, f32)>,
+    /// The room that the last frame had: what a frame in which the rows are not drawn gives again, so that the room never falls back in the middle of the move.
+    last: f32,
 }
 
 /// What the page waits for after the turn of a message whose work folds: the clock of the frame that saw the turn over, where the lowest row
@@ -249,6 +267,8 @@ pub(super) struct Page {
     followed: bool,
     /// The page let go for `followed` in this frame, and the list is to be put to the end before it is laid out (`take_hand_over`).
     hand_over: bool,
+    /// The move of the message to its line ended in this frame: the item and its margin, for the list to be put to stand on it (`take_settle`).
+    settle: Option<(usize, f32)>,
     #[cfg(test)]
     why: Option<Why>,
 }
@@ -275,6 +295,10 @@ pub(super) struct Frame {
     /// step where it is not).
     pub(super) now: Instant,
     pub(super) moves: bool,
+    /// The list follows the end in this frame (a move of the message to its line is the reader's to take away: he does it by taking the list from the end),
+    /// and the room that the rest had under the end in the frame before (where a move begins).
+    pub(super) following: bool,
+    pub(super) rest_room: f32,
 }
 
 impl Page {
@@ -380,7 +404,28 @@ impl Page {
             items: 0,
             folding: None,
             folded: false,
+            glide: None,
         });
+    }
+
+    /// The message `owner` came from the end of a list that follows it, and motion is wanted: the page holds, and the message goes up to its line as a move
+    /// (`Glide`, `glide_frame`) and not at once.
+    pub(super) fn begin_gliding(&mut self, owner: usize, text: &str, margin: f32) {
+        self.begin(owner, text, margin);
+        if let Some(held) = self.held.as_mut() {
+            held.glide = Some(Glide { began: None, last: 0.0 });
+        }
+    }
+
+    /// Whether the message is on its way to its line: a frame is asked for until it is there (`ChatView::room_now`).
+    pub(super) fn gliding(&self) -> bool {
+        self.held.as_ref().is_some_and(|held| held.glide.is_some())
+    }
+
+    /// The move is over in this frame: the list is to be put to stand on the item `.0`, `.1` points under the top (`ChatView::reveal_inset`), before it is
+    /// laid out. Asked by the frame once, after `room_now`.
+    pub(super) fn take_settle(&mut self) -> Option<(usize, f32)> {
+        self.settle.take()
     }
 
     /// Whether the page is waiting for the work of the turn to finish folding: a frame is asked for until it has (`ChatView::room_now`), so that
@@ -415,12 +460,50 @@ impl Page {
     }
 
     fn let_go(&mut self, _why: Why) {
+        self.settle = None;
         if self.held.take().is_some() {
             #[cfg(test)]
             {
                 self.why = Some(_why);
             }
         }
+    }
+
+    /// A frame of the move of the message to its line: the list follows the end, and the room under it is what the move says it is at this moment, from the
+    /// room that there was to the room that puts the message at its line (the box under `margin`, less the rows from the message to the end and the `S5` that
+    /// the list keeps under them: where the room ends is worked out in each frame, from the rows as they are). A reader who takes the list from the end (a
+    /// wheel up, the bar, a key, a jump, a click that selects) ends the move: it is his from there and the room stays as it is. When the time of the move is
+    /// gone the list is put to stand on the message in this very frame (`take_settle`) with the room that a page that holds has, which is where the move
+    /// ended, so nothing is seen to move at that frame.
+    fn glide_frame(&mut self, frame: &Frame) -> Option<f32> {
+        let held = self.held.as_mut()?;
+        let glide = held.glide.as_mut()?;
+        if !frame.following {
+            self.let_go(Why::Scrolled);
+            return None;
+        }
+        let (began, from) = *glide.began.get_or_insert_with(|| {
+            glide.last = frame.rest_room;
+            (frame.now, frame.rest_room)
+        });
+        // The rows of the message and of the end are not both drawn yet (the frame that lays out the message is the one that measures it): the room stays.
+        let (Some((top, _)), Some(end)) = (frame.owner, frame.end) else {
+            (held.room, held.items) = (glide.last, frame.items);
+            return Some(glide.last);
+        };
+        let to = ((frame.bottom - S5) - (frame.top + held.margin + (end - top))).max(0.0);
+        let done = frame.now.saturating_duration_since(began).as_secs_f32() / widgets::Tempo::LEAVE.time.as_secs_f32();
+        if done < 1.0 {
+            let room = from + (to - from) * widgets::Tempo::LEAVE.curve.at(done);
+            (glide.last, held.room, held.items) = (room, room, frame.items);
+            return Some(room);
+        }
+        held.glide = None;
+        (held.landed, held.blind) = (true, 0);
+        self.settle = Some((held.owner, held.margin));
+        let room = to + RESERVE;
+        (held.room, held.items) = (room, frame.items);
+        Some(room)
     }
 
     /// The frame of the list that is being made: the room that the page wants under the end, or none when it holds no more (it let go in
@@ -432,6 +515,9 @@ impl Page {
         if held.owner >= frame.items {
             self.let_go(Why::Switched);
             return None;
+        }
+        if held.glide.is_some() {
+            return self.glide_frame(frame);
         }
         match frame.owner {
             Some((top, _)) => {
@@ -500,9 +586,34 @@ pub(super) fn work_folds(calls: Calls, after: &[Slot]) -> bool {
     calls == Calls::Every && after.iter().any(|slot| slot.shut && matches!(slot.shown, Shown::Run(_) | Shown::Inside(_)))
 }
 
+/// Whether a message that is sent from the end goes up to its line as a move: where motion is wanted. A test of the window leaves it off, as a script does
+/// (`widgets::moves` is true in a unit test, which cannot tell it from a window with motion, and every older pin of the page is of the list that is put there at
+/// once); a test of the move turns it on with `glide_in_test` and gives it back when it ends.
+fn glides() -> bool {
+    #[cfg(test)]
+    {
+        GLIDE_IN_TEST.with(|on| on.get())
+    }
+    #[cfg(not(test))]
+    {
+        widgets::moves()
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static GLIDE_IN_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Turn the move of the message to its line on (or off again) for the test that is running (see `glides`).
+#[cfg(test)]
+pub(super) fn glide_in_test(on: bool) {
+    GLIDE_IN_TEST.with(|cell| cell.set(on));
+}
+
 impl ChatView {
     /// The room that a page that holds wants under the end of the list in this frame; none while there is no page (see `Page::frame`).
-    pub(super) fn page_room(&mut self, working: bool, now: Instant, window: &Window) -> Option<f32> {
+    pub(super) fn page_room(&mut self, working: bool, now: Instant, following: bool, rest_room: f32, window: &Window) -> Option<f32> {
         if !self.rest.page.holds() {
             return None;
         }
@@ -526,6 +637,8 @@ impl ChatView {
                 low: spans.rows().last().map(|(ix, _, bottom)| (*ix, *bottom)),
                 now,
                 moves: widgets::moves(),
+                following,
+                rest_room,
             }
         };
         self.rest.page.frame(&frame)
@@ -559,10 +672,15 @@ impl ChatView {
         self.new_page
     }
 
-    /// The list is put to stand on the message `at`, at the top, and the page holds.
+    /// The list is put to stand on the message `at`, at the top, and the page holds: at once, or where motion is wanted and the list follows the end (the
+    /// reader sent from it) as a move of the message up to its line (`Glide`).
     pub(super) fn page_begins(&mut self, at: usize, text: &str, cx: &mut Context<Self>) {
         let (left, right) = self.rest.marks.pane_span().unwrap_or((0.0, f32::MAX));
         let margin = margin_for(crate::scale::design(right - left));
+        if glides() && self.list.read(cx).is_following_tail() {
+            self.rest.page.begin_gliding(at, text, margin);
+            return;
+        }
         self.reveal_inset(at, S4 - margin, cx);
         self.rest.page.begin(at, text, margin);
     }

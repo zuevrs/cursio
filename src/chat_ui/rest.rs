@@ -329,7 +329,7 @@ impl ChatView {
     /// the file). A reader who is up in the conversation (`scrolled_up`) keeps the room that there is after the turn is over, until he is
     /// back at the end: the room that goes would take the list from under him, and move what he reads by all it is. While the room is on
     /// its way a frame is asked for, unless the clock is stepped by hand.
-    pub(super) fn room_now(&mut self, working: bool, scrolled_up: bool, window: &mut Window) -> f32 {
+    pub(super) fn room_now(&mut self, working: bool, scrolled_up: bool, following: bool, window: &mut Window) -> f32 {
         let now = clock();
         let marks = self.rest.marks.clone();
         // What the foot of the list did in the frame before (a bar that came over the field or went): the rows of that frame took it from the room under
@@ -338,11 +338,16 @@ impl ChatView {
         marks.keeps.set(false);
         // A page that holds has the room, worked out from where the rows were drawn; the room of the rest is told where it is, so that it
         // goes on from there when the page lets go.
-        let paged = self.page_room(working, now, window);
+        let from = self.rest.room.at(now);
+        let paged = self.page_room(working, now, following, from, window);
         marks.paged.set(paged.is_some());
         if let Some(room) = paged {
             self.rest.room.keep(room);
             marks.to.set(Some(room));
+            // The message is on its way to its line: a frame is asked for until it is there (`Page::glide_frame`).
+            if self.rest.page.gliding() && !widgets::step_mode() {
+                window.request_animation_frame();
+            }
             // While the work of the turn folds the page waits for the rows to stand still: a frame has to come after they do.
             if self.rest.page.folding() && !widgets::step_mode() {
                 window.request_animation_frame();

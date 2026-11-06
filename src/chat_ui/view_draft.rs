@@ -728,7 +728,9 @@ impl ChatView {
         } else {
             motion::unread_after(self.unread, arrived, scrolled_up && !goes)
         };
-        let at_end = !scrolled_up;
+        // The reader who sent this message sent it from the end: what the agent says with it, in the same breath, is not news that he was away from (the page
+        // of the message before it may still hold the list, which is `scrolled_up` for the kit until this message has its own).
+        let at_end = !scrolled_up || page_for.is_some();
         let window_active = cx.active_window().is_some() || std::env::var_os("CURSIO_SCRIPT").is_some();
         let mark = if shrank && !taken_back {
             log.items.len()

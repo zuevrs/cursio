@@ -398,3 +398,141 @@ fn the_end_of_a_followed_turn_leaves_the_view_at_the_end_with_no_room(cx: &mut T
     assert!(seen.room().is_none(), "no room comes up under the end when the turn is over: {:?}", seen.room());
     assert!(seen.follows(cx), "the reader is at the end of the Thread, as he was");
 }
+
+// THE MOVE (`page::glides`): where motion is wanted a message sent from the end of a Thread that follows it rises to its line in about 200 ms, and a window test
+// leaves it off, as a script does (every pin above is of the list that is put there at once), unless it asks for it.
+
+/// The move of the message to its line is on for the test that holds it, and is given back when the test ends, also when an assertion fails.
+struct Gliding;
+
+impl Gliding {
+    fn on() -> Self {
+        crate::chat_ui::page::glide_in_test(true);
+        Self
+    }
+}
+
+impl Drop for Gliding {
+    fn drop(&mut self) {
+        crate::chat_ui::page::glide_in_test(false);
+    }
+}
+
+/// The message is sent and the window is looked at every 16 ms for the next 400: how far under the top of the list the message stands at each look
+/// (the first look is the moment of the send), and whether the room under the end is drawn at it.
+fn glide_of(seen: &Seen, words: &str, cx: &mut TestAppContext) -> (usize, Vec<f32>, Vec<bool>) {
+    let message = seen.sends_now(words, cx);
+    let mut lines = vec![line_of(seen, message, cx)];
+    let mut rooms = vec![seen.room().is_some()];
+    for _ in 0..25 {
+        seen.moment_passes(16, cx);
+        lines.push(line_of(seen, message, cx));
+        rooms.push(seen.room().is_some());
+    }
+    (message, lines, rooms)
+}
+
+#[gpui_kit::test]
+fn with_motion_the_message_rises_from_the_end_to_its_line_in_one_move_and_never_falls_back(cx: &mut TestAppContext) {
+    let _glide = Gliding::on();
+    let seen = window_of(cx, 900.0, 16);
+    let (_, lines, rooms) = glide_of(&seen, "Please do the next thing", cx);
+    assert!(lines[0] > 150.0, "the message is low in the box at the moment of the send, where the end of the Thread was: {}", lines[0]);
+    assert!(lines.windows(2).all(|pair| pair[1] <= pair[0] + 0.5), "it only goes up: {lines:?}");
+    assert!((lines[lines.len() - 1] - BLOCK_GAP).abs() <= 1.5, "and it rests at its line: {lines:?}");
+    // 200 ms of the move at a look every 16 ms: it is at its line by the 15th look (240 ms), whatever the curve.
+    assert!((lines[15] - BLOCK_GAP).abs() <= 1.5, "the move takes about 200 ms: at 240 ms it is at {}: {lines:?}", lines[15]);
+    let travel = lines[0] - BLOCK_GAP;
+    assert!(lines[0] - lines[3] > travel * 0.5, "it is quick to leave and slow to come to its line (outStrong): {lines:?}");
+    // No jump where the move gives the list to the page: the last steps are small.
+    assert!(lines[12..].windows(2).all(|pair| (pair[1] - pair[0]).abs() <= 2.0), "the end of the move is smooth: {lines:?}");
+    assert!(rooms[2..].iter().all(|drawn| *drawn), "the room under the end is drawn in every frame of the move: {rooms:?}");
+    assert!(seen.holds(cx) && !seen.follows(cx), "after the move the page holds the list at the message, and the list does not follow the end any more");
+}
+
+#[gpui_kit::test]
+fn with_motion_a_message_in_a_low_pane_and_in_a_short_thread_comes_to_its_line_too(cx: &mut TestAppContext) {
+    let _glide = Gliding::on();
+    for (height, turns) in [(600.0, 16), (900.0, 2)] {
+        let seen = window_of(cx, height, turns);
+        let (_, lines, _) = glide_of(&seen, "Please do the next thing", cx);
+        assert!(lines.windows(2).all(|pair| pair[1] <= pair[0] + 0.5), "a pane of {height}, {turns} turns: it only goes up: {lines:?}");
+        assert!((lines[lines.len() - 1] - BLOCK_GAP).abs() <= 1.5, "a pane of {height}, {turns} turns: it rests at its line: {lines:?}");
+        assert!((lines[15] - BLOCK_GAP).abs() <= 1.5, "a pane of {height}, {turns} turns: it is there by 240 ms: {lines:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn with_motion_the_first_message_of_an_empty_thread_stays_at_its_line_all_the_while(cx: &mut TestAppContext) {
+    let _glide = Gliding::on();
+    let seen = window_of(cx, 900.0, 0);
+    let (_, lines, _) = glide_of(&seen, "The first words of this Thread", cx);
+    assert!(lines.iter().all(|line| (line - BLOCK_GAP).abs() <= 1.5), "the first message does not move: it is at its line from the first look to the last: {lines:?}");
+}
+
+#[gpui_kit::test]
+fn with_motion_an_answer_that_begins_in_the_middle_of_the_move_does_not_stop_it(cx: &mut TestAppContext) {
+    let _glide = Gliding::on();
+    let seen = window_of(cx, 900.0, 16);
+    let message = seen.sends_now("Please do the next thing", cx);
+    seen.moment_passes(48, cx);
+    let before = line_of(&seen, message, cx);
+    seen.says(24, true, cx);
+    let mut lines = vec![before, line_of(&seen, message, cx)];
+    for _ in 0..20 {
+        seen.moment_passes(16, cx);
+        lines.push(line_of(&seen, message, cx));
+    }
+    assert!(lines.windows(2).all(|pair| pair[1] <= pair[0] + 0.5), "it only goes up while the answer begins under it: {lines:?}");
+    assert!((lines[lines.len() - 1] - BLOCK_GAP).abs() <= 1.5, "and it comes to its line: {lines:?}");
+    assert!(seen.holds(cx) && !seen.follows(cx));
+}
+
+#[gpui_kit::test]
+fn a_wheel_up_in_the_middle_of_the_move_ends_it_and_nothing_moves_by_itself_after_it(cx: &mut TestAppContext) {
+    let _glide = Gliding::on();
+    let seen = window_of(cx, 900.0, 16);
+    let message = seen.sends_now("Please do the next thing", cx);
+    seen.moment_passes(32, cx);
+    assert!(seen.holds(cx), "the move is on its way");
+    seen.wheel(60.0, cx);
+    assert!(!seen.holds(cx), "the reader took the list from the end: the page let go");
+    assert!(!seen.follows(cx), "and the list does not follow the end");
+    let line = line_of(&seen, message, cx);
+    let (_, room) = seen.room().expect("the room stays as it was");
+    seen.moment_passes(400, cx);
+    assert!((line_of(&seen, message, cx) - line).abs() <= 0.5, "nothing moved by itself after the wheel: {line} and {}", line_of(&seen, message, cx));
+    assert!((seen.room().expect("the room is still there").1 - room).abs() <= 0.5, "the room stayed as it was");
+}
+
+#[gpui_kit::test]
+fn an_answer_that_comes_in_the_same_breath_as_the_message_is_no_news_the_reader_was_away_from(cx: &mut TestAppContext) {
+    let seen = window_of(cx, 900.0, 2);
+    for round in 0..2 {
+        seen.sends(&format!("Earlier message {round}"), cx);
+        seen.says(12, true, cx);
+        seen.ends(cx);
+    }
+    // The third message: the agent answers at once, in the same breath as the message is told (the pictures of the stand-in agent do).
+    cx.update_window(seen.handle, |_, window, cx| {
+        seen.view.update(cx, |view, cx| {
+            view.composer.update(cx, |input, cx| input.set_value("And this one", window, cx));
+            view.empty = false;
+            view.send(window, cx);
+        });
+    })
+    .unwrap();
+    seen.hears(
+        &[
+            Event::User { text: "And this one".into(), queued: false, files: Vec::new() },
+            Event::Started,
+            Event::Said { text: "Done. Nothing else changed.".into(), fresh: true },
+            Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+        ],
+        cx,
+    );
+    seen.frames(cx, 3);
+    cx.run_until_parked();
+    seen.moment_passes(400, cx);
+    assert!(crate::probe::drawn_of("chat-new-line").is_none(), "no New line is drawn: the reader sent the message from the end of the Thread");
+}
