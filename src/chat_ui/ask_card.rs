@@ -2470,6 +2470,31 @@ mod tests {
         assert!(draft.picks.is_empty() && draft.other);
     }
 
+    // omp 18.13.1 mended its own screens (Tern and the TUI), where a note that was written right after picking an answer landed on the answer of the NEXT
+    // question. This card has no such hazard and this keeps it so: the words beside a pick are the draft of ONE question and go with it, what is kept for
+    // that question is its own, and the card of the next one comes with none of them.
+    #[test]
+    fn an_ask_note_stays_with_the_answer_just_picked() {
+        let first = paged_spec(0);
+        let mut draft = Draft::default();
+        draft.press(&first, 1);
+        assert_eq!(draft.press(&first, 3), Press::Typing);
+        // The question is left for the next with the pick and its note kept for it, and nothing else.
+        assert_eq!(draft.given(&first, " because of the cache "), (vec![1], Some("because of the cache".to_string())));
+        // The next question comes with none of them: no pick, no row for words, nothing to send. What is written there is its own.
+        let second = paged_spec(1);
+        let mut next = Draft::seeded(&second, 1);
+        assert_eq!((next.picks.clone(), next.other, next.reply(&second, "")), (Vec::new(), false, None));
+        next.press(&second, 2);
+        assert_eq!(next.reply(&second, ""), Some(Reply::One(2)), "the second answer has no note: it was the first's");
+        // Back at the first, the pick and its note are there as they were left.
+        let mut kept = paged_spec(0);
+        kept.picked = vec![1];
+        kept.typed = Some("because of the cache".to_string());
+        let back = Draft::seeded(&kept, 2);
+        assert_eq!(back.reply(&kept, "because of the cache"), Some(Reply::Many(vec![1], Some("because of the cache".to_string()))));
+    }
+
     #[test]
     fn a_question_that_is_gone_back_to_comes_with_what_was_kept_of_it() {
         let mut set = Spec { multi: true, ..paged_spec(1) };
