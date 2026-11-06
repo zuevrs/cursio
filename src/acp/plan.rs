@@ -259,6 +259,15 @@ pub struct Glance {
     pub intent: Option<String>,
 }
 
+impl Glance {
+    /// The counts of its work that are worth telling, `(tools, tokens)`: both when either is more than zero, and nothing when both are zero (`0 tools, 0 tokens`
+    /// said nothing, b941). It is the ONE rule of the row that the window draws (`rich::subagent_metrics`) and of the line that a script reads
+    /// (`describe_agents`), so that the two cannot part again (b989).
+    pub fn counted(&self) -> Option<(u64, u64)> {
+        (self.tool_count > 0 || self.tokens > 0).then_some((self.tool_count, self.tokens))
+    }
+}
+
 fn glance_of(record: &Value) -> Option<Glance> {
     let tool = words(record, "currentTool", 80).or_else(|| {
         record
@@ -558,8 +567,9 @@ pub fn describe_agents(agents: &[Subagent]) -> Vec<String> {
             AgentStatus::Aborted => "aborted",
         };
         let doing = agent.glance.as_ref().map_or(String::new(), |glance| {
-            let counts = (glance.tool_count > 0 || glance.tokens > 0)
-                .then(|| format!("{} tools, {} tokens", crate::diff::thousands(glance.tool_count as usize), crate::diff::thousands(glance.tokens as usize)));
+            let counts = glance
+                .counted()
+                .map(|(tools, tokens)| format!("{} tools, {} tokens", crate::diff::thousands(tools as usize), crate::diff::thousands(tokens as usize)));
             let told: Vec<String> = counts.into_iter().chain(glance.tool.as_ref().map(|tool| format!("at {tool}"))).collect();
             if told.is_empty() { String::new() } else { format!(" ({})", told.join(", ")) }
         });
