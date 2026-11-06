@@ -2694,6 +2694,17 @@ impl Server {
         self.start(Some(client), spec, None)
     }
 
+    /// What the window that asked for `pane` is told of it as the pane is seated, before the program in it can print a word: `info_reply`. A chat
+    /// pane's key is in it, and for every pane its pid, which the window reads what runs in the pane by (`Session::shell_pid`). The server speaks of a
+    /// pane again only when its foreground program, its folder, its ports or its password change (`watch_panes`), so a shell that stood at its prompt
+    /// with programs in the background was never told to the window that made it, and the head of the pane had no word for them while a program in
+    /// front had (b950). A pane that nobody asked for (`launch`) has no window to tell: the windows learn of it as they always did.
+    fn tell_the_maker(client: Option<&Arc<Client>>, pane: &Pane) {
+        if let Some(client) = client {
+            client.reply(&pane.info_reply(&lock(&pane.inner)));
+        }
+    }
+
     /// Starts a pane. The window that asked for it hears what it prints; a
     /// pane that nobody asked for is looked at by none, until one does.
     fn start(
@@ -2836,11 +2847,9 @@ impl Server {
         if pane.is_manager() {
             self.tell_everyone(&Reply::Manager { pane: spec.pane, on: true });
         }
-        // The window that asked for a chat pane is told its key before the program in it can print a word: the reader
+        // The window that asked for the pane is told what the server knows of it before the program in it can print a word: the reader
         // thread, which sends what it prints, starts below.
-        if let (Some(client), Some(_)) = (client, &pane.chat) {
-            client.reply(&pane.info_reply(&lock(&pane.inner)));
-        }
+        Self::tell_the_maker(client, &pane);
         // A pane that takes the place of one that ended starts with the lines that one had, and a word that they are
         // over: they come before the shell's own output, which is read only from here on.
         let revived = carried.or_else(|| {
@@ -6568,6 +6577,11 @@ mod program_voice_probe_tests;
 #[cfg(test)]
 #[path = "server_late_error_tests.rs"]
 mod late_error_tests;
+
+/// The window that made a pane is told its pid as the pane is seated, a plain shell's too, which the head reads what runs in the pane by (b950).
+#[cfg(test)]
+#[path = "server_maker_tests.rs"]
+mod maker_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]
