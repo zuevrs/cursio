@@ -868,10 +868,10 @@ pub(super) fn other_menu(
             chat_options::OtherKind::Values if !control.rows.is_empty() => {
                 menu = menu.item(PopupMenuItem::label(SharedString::from(control.name.clone())));
                 if let Some(note) = &control.note {
-                    menu = menu.item(head_note(&control.id, note, live.clone()));
+                    menu = menu.item(head_note(&control.id, note, room, live.clone()));
                 }
                 for row in &control.rows {
-                    menu = menu.item(value_item(&view, &control.id, &row.value, &row.title, row.note.as_deref().unwrap_or(""), row.current, live.clone()));
+                    menu = menu.item(value_item(&view, &control.id, &row.value, &row.title, row.note.as_deref().unwrap_or(""), row.current, room, live.clone()));
                 }
             }
             chat_options::OtherKind::Values => {}
@@ -881,16 +881,18 @@ pub(super) fn other_menu(
 }
 
 /// What an option is for, under its name at the head of its menu: small, in the faint colour, as long as it is on as many lines, and no
-/// row (it cannot be chosen). It is told how wide it may be, as the notes of the other menus are (`note_item`). Named
-/// `chat-menu-{id}-note`.
-pub(super) fn head_note(id: &str, note: &str, live: LiveTheme) -> PopupMenuItem {
+/// row (it cannot be chosen). It is told how wide it may be, as the notes of the other menus are (`note_item`): the menu's widest, or the pane's `room`
+/// in a pane under 300 points (`menu_room`). Named `chat-menu-{id}-note`.
+pub(super) fn head_note(id: &str, note: &str, room: Option<f32>, live: LiveTheme) -> PopupMenuItem {
     let (key, note) = (format!("chat-menu-{id}-note"), SharedString::from(note.to_string()));
     PopupMenuItem::element(move |_, _| {
         let theme = live.get();
+        // The least width of text that wraps is all of its words as one line, clamped by the widest the note may be: the list puts a `flex_1()` with `min-width: auto` round an
+        // element row, so the note floored the list at its widest, 276 points, in a Thread of 226. Told the room's width it is never wider than the list (b995).
         let words = div()
             .w_full()
             .min_w_0()
-            .max_w(px(OTHER_MENU_MAX - MENU_ROW_AROUND))
+            .max_w(px(model_menu::within(OTHER_MENU_MAX, room) - MENU_ROW_AROUND))
             .text_size(px(META))
             .line_height(px(MENU_SMALL_LINE))
             .text_color(theme.text_faint)
@@ -1063,12 +1065,15 @@ pub(super) fn mode_row_element(id: &str, row: &chat_options::ModeRow, live: Live
 }
 
 /// A value in the menu of a setting that has none of its own: its words, and in small print under them what the agent says it means (one
-/// line, cut short where it is long: it never runs against the edge of the menu), a check where it is the one in use, and
-/// `chat-setting-{id}-{value}` for a script to choose it by. A click asks the agent to change the setting `id` to it.
-pub(super) fn value_item(view: &WeakEntity<ChatView>, id: &str, value: &str, title: &str, note: &str, current: bool, live: LiveTheme) -> PopupMenuItem {
+/// line, cut short where it is long: it never runs against the edge of the menu, see `value_note`), a check where it is the one in use, and
+/// `chat-setting-{id}-{value}` for a script to choose it by. A click asks the agent to change the setting `id` to it. `room` is the pane's room
+/// for a menu in a pane under 300 points (`menu_room`), none for any other.
+pub(super) fn value_item(view: &WeakEntity<ChatView>, id: &str, value: &str, title: &str, note: &str, current: bool, room: Option<f32>, live: LiveTheme) -> PopupMenuItem {
     let key = format!("chat-setting-{}-{}", id, crate::probe::slug(value, || "value".to_string()));
     let (view, id, value) = (view.clone(), id.to_string(), value.to_string());
-    let (title, note) = (title.to_string(), note.to_string());
+    // A note that says what the title says is no note; the one that is, is cut once here and not at every frame.
+    let note = (!note.is_empty() && note != title).then(|| value_note(note, room));
+    let title = title.to_string();
     PopupMenuItem::element(move |_, _| {
         let theme = live.get();
         let column = div()
@@ -1078,8 +1083,8 @@ pub(super) fn value_item(view: &WeakEntity<ChatView>, id: &str, value: &str, tit
             .gap(px(1.0))
             .text_color(theme.text)
             .child(div().text_size(px(12.5)).text_color(theme.text).truncate().child(SharedString::from(title.clone())))
-            .when(!note.is_empty() && note != title, |this| {
-                this.child(div().w_full().min_w_0().text_size(px(11.0)).text_color(theme.text_dim).truncate().child(SharedString::from(short(&note, MENU_NOTE_WORDS))))
+            .when_some(note.clone(), |this, note| {
+                this.child(div().w_full().min_w_0().text_size(px(11.0)).text_color(theme.text_dim).truncate().child(SharedString::from(note)))
             });
         named(column, {
             let key = key.clone();
@@ -1091,6 +1096,17 @@ pub(super) fn value_item(view: &WeakEntity<ChatView>, id: &str, value: &str, tit
         // The values of the other settings (the sandbox, the approval ...) leave no note in the Thread: only the model, how much it thinks, its window and the mode do.
         view.update(cx, |this, cx| this.set(id.clone(), value.clone(), None, cx)).ok();
     })
+}
+
+/// What a value's note says under its words in the list of an option (`value_item`): on ONE line, cut with an ellipsis between whole clusters where it is long
+/// (`short`: `MENU_NOTE_WORDS` letters), and in a pane under 300 points cut again to what the room of the pane holds beside the padding of a row and the place of its
+/// check (`newroom::menus::on_one_line`): a line that does not wrap is as wide as it is and the list could not hold it in a room that is narrower (b995).
+pub(super) fn value_note(note: &str, room: Option<f32>) -> String {
+    let note = short(note, MENU_NOTE_WORDS);
+    match room {
+        Some(room) => newroom::menus::on_one_line(&note, model_menu::within(OTHER_MENU_MAX, Some(room)) - MENU_ROW_AROUND),
+        None => note,
+    }
 }
 
 /// A value in the list of the model, of how much it thinks or of the window, on ONE line: its name at 12.5, a brain after it where the
