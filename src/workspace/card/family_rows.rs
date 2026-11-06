@@ -330,13 +330,17 @@ impl Workspace {
 
     /// What a row of a family says under its name, the whole width of the row (under the state at its end too): what the head started
     /// (which is also what folds and opens them), or, for a pane that another began, who began it when that is not the head and what it
-    /// does or asks. A row that is alone has none.
+    /// does or asks. A row that is alone has none, unless the list says the model under a Thread (`list_rows = "with_model"`): then it has that line.
     pub(super) fn running_second(&self, ix: usize, title: &str, line: &Line, cx: &mut Context<Self>) -> Second {
         let theme = self.theme;
         // A manager that has its feed under its row has the fold line there (`feed_section`), as the line that says how its panes stand:
         // under its name it has nothing, and the row is the one line it is for any other agent.
         let (said, room) = match &line.role {
-            Role::Alone => (None, 0.0),
+            // A row that is alone has only the line of its model, for `list_rows = "with_model"` (a Thread: the tab list's own words for it).
+            Role::Alone => match self.running_model_words(&line.agent, cx) {
+                Some(words) => (Some(self.running_model_line(ix, words)), self.session_model_room()),
+                None => (None, 0.0),
+            },
             Role::Head { .. } if self.feed_holds_the_fold(&line.agent, cx) => (None, 0.0),
             Role::Head { kids, folded } => (Some(self.started_line(ix, &line.agent, kids, *folded, cx)), FOLD_ROOM),
             Role::Kid { via, .. } => (
@@ -358,6 +362,22 @@ impl Workspace {
                 taller: room + NOTE_ROOM,
             },
         }
+    }
+
+    /// The line under the name of a row at work that is alone, for `list_rows = "with_model"` (b885): the agent and the model of its Thread, in the quiet ink and
+    /// the size of the line that an earlier session of this panel has (`session_row`).
+    fn running_model_line(&self, ix: usize, words: String) -> gpui_kit::AnyElement {
+        probe::named(
+            div().w_full().min_w_0().truncate().text_size(px(11.0)).line_height(px(15.0)).text_color(self.theme.text_faint).child(SharedString::from(words)),
+            move || format!("session-running-model-{ix}"),
+        )
+        .into_any_element()
+    }
+
+    /// How much taller than one line the row of `line` is for the line of its model: the room of it when the row has one, and none for a row of a family,
+    /// whose second line is its own. A row keeps it while its name is typed, as a tab's row of the list does (`side_model_line`).
+    pub(super) fn running_model_room(&self, line: &Line, cx: &gpui_kit::App) -> f32 {
+        if matches!(line.role, Role::Alone) && self.running_model_words(&line.agent, cx).is_some() { self.session_model_room() } else { 0.0 }
     }
 
     /// The line that says a start was refused: in the colour of what went wrong, and a click goes to what changes it (Settings, Agents).

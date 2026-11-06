@@ -3,6 +3,11 @@
 //! The words are `model_line`'s; this says which Thread speaks for a row of the vertical tabs, what an earlier session of the Sessions panel is told by, how
 //! much room the line takes, and what the palette command writes. With the choice at its default (`title`) every function here answers with nothing and no
 //! room before it reads a pane, so the lists are drawn as they were.
+//!
+//! The line is under a Thread wherever the list names one (b885): a tab's row, a row of the Sessions panel at work (`running_model_words`), an earlier
+//! session of the panel and of the list's group `Earlier` (`session_model_words`), and a tab of another computer, which that computer's window tells
+//! (`tab_model_line`, `Workspace::far_tabs`). A row that already says something of its own under its name keeps it: the eye's state line, the facts
+//! a person asked for, the lines of the busy panes, the fold line of a manager's family.
 
 use super::*;
 use crate::model_line;
@@ -21,16 +26,43 @@ impl Workspace {
         if !crate::facts::line(&row.facts, self.config.list_facts(), room).is_empty() {
             return None;
         }
-        let tab = self.tabs.get(row.place).filter(|tab| tab.id == row.tab)?;
-        // The Thread that speaks for the tab is the pane that has the keyboard when that is one, and else the first of the others in the order they stand.
+        self.tab_model_line(row.place, row.tab, cx)
+    }
+
+    /// What the Thread that speaks for the tab at `place` says of its agent and model (`id` is the tab's own number: a place that moved since is no
+    /// answer), whatever the list does with it: the row of this window's own list draws it when nothing else stands under its name (`side_model_line`),
+    /// and the row that another window's list draws for this tab carries it (`far_tabs`, `Row::model`). None for the default choice and for a tab that
+    /// holds no Thread. The Thread that speaks is the pane that has the keyboard when that is one, and else the first of the others in the order they stand.
+    pub(super) fn tab_model_line(&self, place: usize, id: u64, cx: &gpui_kit::App) -> Option<String> {
+        if !self.config.list_rows.shows_model() {
+            return None;
+        }
+        let tab = self.tabs.get(place).filter(|tab| tab.id == id)?;
         let leaves = self.float.panes(tab);
         let thread = std::iter::once(tab.focused)
             .chain(leaves.iter().copied())
             .find(|id| self.panes.get(id).is_some_and(|pane| pane.terminal.read(cx).chat().is_some()))?;
-        let terminal = self.panes.get(&thread)?.terminal.read(cx);
+        self.pane_model_line(thread, cx)
+    }
+
+    /// The same words for one pane: its Thread's agent and model, none for a pane that is a Terminal and for the default choice.
+    fn pane_model_line(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<String> {
+        if !self.config.list_rows.shows_model() {
+            return None;
+        }
+        let terminal = self.panes.get(&pane)?.terminal.read(cx);
         let log = terminal.chat()?;
         let footer = crate::chat_options::footer(&log.who, &log.settings);
         model_line::line(&log.who, model_line::live_model(&footer).as_deref())
+    }
+
+    /// The line under the name of an agent at work in the Sessions panel (`running_row`): the words of the tab list's own row for the same Thread. None for an agent
+    /// in a Terminal (its screen says what it says), for one that is on another computer (its pane is not here to ask) and for the default choice.
+    pub(in crate::workspace) fn running_model_words(&self, agent: &rail::Agent, cx: &gpui_kit::App) -> Option<String> {
+        if agent.key.0 != self.machine {
+            return None;
+        }
+        self.pane_model_line(agent.key.1, cx)
     }
 
     /// How much taller than one line a row of the Sessions panel's earlier sessions is: the room of the line, for every row, with the choice on, and none

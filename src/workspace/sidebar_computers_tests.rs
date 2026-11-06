@@ -51,6 +51,7 @@ fn told(machine: &str, tab: u64, title: &str, look: Look, project: Option<&str>)
         idle: model::Idle::Nothing,
         each: Vec::new(),
         colour: true,
+        model: None,
     })
 }
 
@@ -401,4 +402,38 @@ fn what_a_window_tells_again_unchanged_draws_nothing_again_and_a_closed_computer
     assert!(machines.read_with(cx, |machines, _| !machines.is_folded("studio") && machines.tabs_of("studio").is_empty()), "what was known of a closed computer is gone with it");
     machines.update(cx, |machines, cx| machines.toggle_fold(9, cx));
     assert!(machines.read_with(cx, |machines, _| !machines.is_folded("here")), "a place that is not there folds nothing");
+}
+
+/// b885: a row of another computer that knows the model of its Thread has it as a second line with `list_rows = "with_model"` and the eye off, and then it is as
+/// tall as the eye's row; a row that has no Thread is what it was, the default choice draws what it always drew, and the eye's own second line is not replaced.
+#[gpui_kit::test]
+fn a_row_of_another_computer_has_the_line_of_its_thread_with_the_choice_and_the_eye_off(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _clock) = open(cx, &[(FRONT, "mine")], false);
+    let thread = Row { model: Some("Claude Code, Sonnet 4.5".to_string()), ..told("studio", 0, "api", Look::Working, None) };
+    add(cx, &view, "studio", Status::Ready, vec![thread, told("studio", 1, "web", Look::Idle, None)]);
+    let (one, two) = (row_height(false, false), row_height(true, false));
+    // The default choice: a line a row, whatever the computer knows of its Thread.
+    let seen = spots(cx, handle, "side-far-");
+    assert_eq!((seen["side-far-tab-1-0"][3], seen["side-far-tab-1-1"][3]), (one, one));
+    assert!(!seen.keys().any(|name| name.starts_with("side-far-model-")), "no line: {:?}", seen.keys());
+    // With the choice the Thread's row has its line and the room of it, and the row under it stands lower by that; the other row is as it was.
+    view.update(cx, |ws, cx| {
+        ws.config.list_rows = crate::config::ListRows::WithModel;
+        cx.notify();
+    });
+    let seen = spots(cx, handle, "side-far-");
+    assert_eq!((seen["side-far-tab-1-0"][3], seen["side-far-tab-1-1"][3]), (two, one));
+    let (line, row) = (seen["side-far-model-1-0"], seen["side-far-tab-1-0"]);
+    assert!(line[1] >= row[1] && line[1] + line[3] <= row[1] + row[3], "the line {line:?} is inside its row {row:?}");
+    assert!(!seen.contains_key("side-far-model-1-1"), "a tab that holds no Thread has no line");
+    assert_eq!(top(&seen, "side-far-tab-1-1") - top(&seen, "side-far-tab-1-0"), two, "the next row stands under the taller one");
+    // With the eye on the row says how its agent stands and no more: the line is not a third, and the quiet tab is left out by the eye as it was.
+    view.update(cx, |ws, cx| {
+        ws.sidebar.activity = true;
+        cx.notify();
+    });
+    let seen = spots(cx, handle, "side-far-");
+    assert!(!seen.keys().any(|name| name.starts_with("side-far-model-")), "the eye's row has its own second line: {:?}", seen.keys());
+    assert_eq!(seen["side-far-tab-1-0"][3], two, "the eye's row is the eye's height and no taller");
+    assert!(!seen.contains_key("side-far-tab-1-1"), "{:?}", seen.keys());
 }

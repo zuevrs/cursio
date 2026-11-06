@@ -2012,9 +2012,10 @@ impl Workspace {
         let field = tab_id.and_then(|id| self.naming_field(&NameFor::Tab(id), cx));
         let naming = field.is_some();
         let group: SharedString = format!("running-row-{ix}").into();
-        // A row of a family says more under its name (not while the tab is being named: the field is the whole of the row then).
+        // A row of a family says more under its name (not while the tab is being named: the field is the whole of the row then, and the row keeps the
+        // room of its model's line, as the list's rows do).
         let family_rows::Second { element: second, taller } =
-            if naming { family_rows::Second { element: None, taller: 0.0 } } else { self.running_second(ix, &title, line, cx) };
+            if naming { family_rows::Second { element: None, taller: self.running_model_room(line, cx) } } else { self.running_second(ix, &title, line, cx) };
         let words = match field {
             Some(field) => field,
             None => {
