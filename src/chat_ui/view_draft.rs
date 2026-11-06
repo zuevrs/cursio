@@ -592,7 +592,7 @@ impl ChatView {
             return;
         }
         let told = log.told;
-        let away = self.list.read(cx).is_scrolled_up();
+        let away = self.away_from_the_end(cx);
         self.reveal.advance(log, &self.said_blocks, away, reveal::allowed(), reveal::clock(cx));
         // Whom it is with, and where the head of an agent is wanted: ONE rule, read off the log each time (`heads::of`), so that a Thread has the same
         // heads however it came to be. A list that only grew (another agent began to speak) has the new place drawn from here on; one that changed any

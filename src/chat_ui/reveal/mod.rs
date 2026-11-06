@@ -13,6 +13,11 @@
 //!   was restored with the session, a message of the user and a thought are shown as they always were.
 //! - When the turn ends, something else follows the answer (a tool, a plan), the reader scrolls away from the end or motion is turned off, what
 //!   is left comes into view within a hundred milliseconds and a step, and the pace lets go.
+//! - When the message that the reader sent comes to its line and the list is put on it (the move of the page lands, `page`), the reader is away from
+//!   the end from that frame on, and what is left comes into view at once, in that frame (`reveal_ends_at_settle`, `fix222`): the room that the page
+//!   keeps under the end was worked out from the answer as far as it was in view, and the next frame has to see the answer whole to say whether it is
+//!   taller than the box. A wait of a hundred milliseconds of a clock that a run stepped by hand does not move kept the first words of a long answer,
+//!   and under them the room that was worked out for those words alone.
 //!
 //! What it does to the rest of the window:
 //! - Selection is of what the text view draws, which is what is in view: what has not come into view cannot be selected. The Copy under an
@@ -180,6 +185,15 @@ impl Reveal {
     pub(super) fn waiting(&self) -> usize {
         self.active.as_ref().map_or(0, |active| active.gov.waiting())
     }
+
+    /// The page put the list on the message that was sent: what is left of the answer that is being written comes into view at the next look, whatever
+    /// the time is (`Governor::end_at_once`), and the pace lets go in that look. Whether an answer was being paced, which is whether the rows are to be
+    /// made again.
+    pub(super) fn end_at_once(&mut self) -> bool {
+        let Some(active) = self.active.as_mut() else { return false };
+        active.gov.end_at_once();
+        true
+    }
 }
 
 impl ChatView {
@@ -189,7 +203,7 @@ impl ChatView {
         if self.reveal.is_idle() {
             return;
         }
-        let away = self.list.read(cx).is_scrolled_up();
+        let away = self.away_from_the_end(cx);
         let now = clock(cx);
         let Some(log) = self.terminal.read(cx).chat() else { return };
         let outcome = self.reveal.advance(log, &self.said_blocks, away, allowed(), now);
@@ -198,5 +212,22 @@ impl ChatView {
             self.sync(cx);
         }
         self.reveal.sleep_until(outcome.next, outcome.now, cx);
+    }
+
+    /// Whether the reader is somewhere else than the end of the list, for the pace: the list is scrolled up, or the page holds it on the message that was
+    /// sent. The kit's `is_scrolled_up` knows the second only from the layout that has the page's room under the end, and the frame in which the move
+    /// lands is not that one: the list was put on the message in it, and the pace must not begin again from what the rows were last made for.
+    pub(super) fn away_from_the_end(&self, cx: &App) -> bool {
+        self.list.read(cx).is_scrolled_up() || self.rest.page.settled()
+    }
+
+    /// The move of the message that was sent landed in this frame (`Page::take_settle`): the pace of the answer that is being written ends at once and
+    /// its rows are made again of all that came, before the rows are laid out. The room that the page took was worked out from the answer as far as it
+    /// was in view; whole, the answer says in the next frame whether it is taller than the room (`Page::frame`, `outgrown`), and the list follows its end
+    /// if it is, as it does where the first chunk comes after the move (`fix222`).
+    pub(super) fn reveal_ends_at_settle(&mut self, cx: &mut Context<Self>) {
+        if self.reveal.end_at_once() {
+            self.reveal_frame(cx);
+        }
     }
 }

@@ -150,6 +150,9 @@ impl ChatView {
         let room = self.room_now(working, up, following, window);
         // The message that was sent has come to its line (the move of `page`): the list is put to stand on it before the rows are laid out.
         if let Some((owner, margin)) = self.rest.page.take_settle() {
+            // The room of this frame was worked out from the answer as far as it was in view: what is left of it comes into view now, so that the next
+            // frame sees the whole answer and says whether it outgrows the room (`reveal_ends_at_settle`). The list is put on the message after it.
+            self.reveal_ends_at_settle(cx);
             self.reveal_inset(owner, S4 - margin, cx);
         }
         // The page gave the end to the follow in this frame (the answer outgrew the room under it): the list is put to the end, and follows it,
