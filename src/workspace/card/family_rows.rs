@@ -644,6 +644,7 @@ mod tests {
             subagents: Vec::new(),
             mark: Default::default(),
             outside: None,
+            how: None,
             gone: None,
         }
     }

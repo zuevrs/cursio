@@ -19,6 +19,7 @@ fn agent_called(name: &str) -> rail::Agent {
         subagents: Vec::new(),
         mark: crate::mark::Mark::default(),
         outside: None,
+        how: None,
         gone: None,
     }
 }

@@ -132,6 +132,7 @@ pub fn entry(machine: Option<&str>, rows: &[Row], now: i64, newest: i64) -> Opti
         subagents: Vec::new(),
         mark: crate::mark::Mark::default(),
         outside: None,
+        how: None,
         gone: None,
     })
 }

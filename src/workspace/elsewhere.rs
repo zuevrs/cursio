@@ -170,6 +170,7 @@ impl Workspace {
                             .and_then(|id| crate::sessions::Product::named(&row.agent).and_then(|product| product.resume(id))),
                         quiet_secs: quiet,
                     }),
+                    how: None,
                     gone: None,
                 }
             })

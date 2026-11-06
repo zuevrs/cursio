@@ -155,6 +155,7 @@ fn the_foot_of_a_computer_that_cannot_be_reached_is_at_the_right_with_try_again_
     let _turn = one_at_a_time();
     rail::clear_slot_controls();
     let gone = plain_card(Agent {
+        how: None,
         gone: Some(rail::Gone { last_seen_secs: Some(90), agents: 2, waiting: 1, why: None, stuck: false }),
         ..agent(rail::UNREACHABLE, Look::Idle)
     });
