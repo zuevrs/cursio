@@ -154,11 +154,14 @@ fn session_line(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: Pa
 fn a_pane_in_the_agents_own_screen_gives_its_session_id_and_one_with_none_known_has_no_line(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = three_panes(cx);
     cx.update(|cx| {
-        let ws = workspace.read(cx);
         // Pane 41 was started to go back to a session, as a row of the Sessions panel does; pane 42's agent said which session it is in; pane 43 has none.
-        ws.panes[&41].terminal.clone().update(cx, |terminal, _| terminal.resumes("screen-41".to_string()));
-        ws.panes[&42].terminal.clone().update(cx, |terminal, _| terminal.agent_says_session("screen-42"));
-        assert!(ws.panes.values().all(|pane| !pane.shows_chat()), "all three are the agent's own screen or a shell, none shows a Thread");
+        let (back_to_session, said_session) = {
+            let ws = workspace.read(cx);
+            (ws.panes[&41].terminal.clone(), ws.panes[&42].terminal.clone())
+        };
+        back_to_session.update(cx, |terminal, _| terminal.resumes("screen-41".to_string()));
+        said_session.update(cx, |terminal, _| terminal.agent_says_session("screen-42"));
+        assert!(workspace.read(cx).panes.values().all(|pane| !pane.shows_chat()), "all three are the agent's own screen or a shell, none shows a Thread");
     });
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
