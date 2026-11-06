@@ -1,0 +1,417 @@
+//! `Profiles`: named ways to start an agent (`[[profile]]`, build150 t2, research31d R10), a card of Settings, Agents under the list of agents. A profile is
+//! a name, one of the nine agents, a model, an effort, a mode and ONE line that says when to use it. The `+` menu of the tab strip lists them (a press starts
+//! that agent with that model, effort and mode), and a Manager reads them in `agent_list` and starts a helper by the name.
+//!
+//! The card only keeps the file: Add writes one `[[profile]]` (only the words that were given), Remove takes it out, and nothing is started, asked of an
+//! agent or installed here. The nine cards of `vendors/` are the only list of agents: a profile names one of them in a row of buttons and never adds an agent.
+//! A profile whose agent is not here is listed GREYED with the first way to install it that the list above has; one that names no agent (a file written by
+//! hand) says so and cannot be started from. How much power a mode gives is the agent's card's and is not said here: a helper that a Manager starts by a profile
+//! is held to the Manager's power by the server (`server_power`), whatever the card shows.
+
+use super::*;
+use crate::config::{MOST_PROFILE_NAME, MOST_PROFILE_WHEN, MOST_PROFILE_WORD, MOST_PROFILES, ProfileConfig};
+use crate::vendors::{self, VendorId};
+
+/// What the card is called: its title for a search, and what it says of itself.
+pub(in crate::settings_ui) const PROFILES: &str = "Profiles";
+pub(in crate::settings_ui) const PROFILES_ABOUT: &str = "A name for one way to start an agent: the agent, a model, an effort and a mode, and one line that says when to use it. The + menu of the tab strip lists them, and a Manager can start a helper by the name.";
+pub(in crate::settings_ui) const PROFILES_WORDS: &str =
+    "profiles profile named preset presets way start agent model effort mode when to use helper manager plus menu new thread add remove review plan edit";
+
+/// How a profile stands: it can be started from, or why it cannot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::settings_ui) enum Standing {
+    Ready,
+    /// The agent that it names is no card of Cursio's.
+    NoSuchAgent,
+    /// The agent is one of the nine and its program is not on this computer.
+    NotHere,
+}
+
+/// What the card remembers between frames: the form of a new profile.
+pub(in crate::settings_ui) struct Profiles {
+    adding: bool,
+    /// The agent chosen in the form, one of the nine.
+    agent: Option<VendorId>,
+    name: Entity<Field>,
+    model: Entity<Field>,
+    effort: Entity<Field>,
+    mode: Entity<Field>,
+    when: Entity<Field>,
+    /// What the last try to add said was wrong.
+    note: Option<String>,
+}
+
+impl Profiles {
+    pub(in crate::settings_ui) fn new(theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Profiles {
+        let name = field("A name, like Review", theme, window, cx);
+        // The Add button is lit when the form is right, so the page is drawn again as the name is typed.
+        cx.subscribe(&name, |_, _, _: &FieldEvent, cx| cx.notify()).detach();
+        Profiles {
+            adding: false,
+            agent: None,
+            name,
+            model: field("A model, like opus (left out: the agent's own)", theme, window, cx),
+            effort: field("An effort, like high (left out: the agent's own)", theme, window, cx),
+            mode: field("A mode, like plan (left out: the agent's own)", theme, window, cx),
+            when: field("When to use it, in one line", theme, window, cx),
+            note: None,
+        }
+    }
+
+    /// The fields of the form, in the order that Tab goes through them.
+    pub(in crate::settings_ui) fn fields(&self) -> [&Entity<Field>; 5] {
+        [&self.name, &self.model, &self.effort, &self.mode, &self.when]
+    }
+}
+
+/// A word of the form as it is kept: trimmed and on one line, none when nothing is left.
+fn said(text: &str) -> Option<String> {
+    let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!one_line.is_empty()).then_some(one_line)
+}
+
+impl SettingsView {
+    /// The profile as the file has it, how it stands on this computer: the page's own look at what is here (`seen`), the one that the list above
+    /// is drawn from, and never a second look at the disk.
+    pub(in crate::settings_ui) fn profile_standing(&self, profile: &ProfileConfig) -> Standing {
+        let Some(card) = profile.card() else { return Standing::NoSuchAgent };
+        let here = self
+            .catalogue
+            .merged
+            .entries
+            .iter()
+            .find(|entry| vendors::by_name(&entry.name) == Some(card))
+            .is_some_and(|entry| self.catalogue.seen.get(&entry.id).is_some_and(|state| *state != State::NotFound));
+        if here { Standing::Ready } else { Standing::NotHere }
+    }
+
+    /// What is wrong with the form as it stands, in a line, or nothing when it can be added.
+    fn profile_problem(&self, cx: &App) -> Option<String> {
+        let page = &self.catalogue.profiles;
+        let text = |field: &Entity<Field>| field.read(cx).text().to_string();
+        let name = said(&text(&page.name)).unwrap_or_default();
+        if name.is_empty() {
+            return Some("Give it a name".to_string());
+        }
+        if name.chars().count() > MOST_PROFILE_NAME {
+            return Some(format!("A name is at most {MOST_PROFILE_NAME} letters"));
+        }
+        if ProfileConfig::find(&self.config.profiles, &name).is_some() {
+            return Some(format!("A profile called {name} is there already"));
+        }
+        if page.agent.is_none() {
+            return Some("Choose the agent it starts".to_string());
+        }
+        if self.config.profiles.len() >= MOST_PROFILES {
+            return Some(format!("There are {MOST_PROFILES} profiles: take one away first"));
+        }
+        for (field, what) in [(&page.model, "A model"), (&page.effort, "An effort"), (&page.mode, "A mode")] {
+            if said(&text(field)).is_some_and(|word| word.chars().count() > MOST_PROFILE_WORD) {
+                return Some(format!("{what} is at most {MOST_PROFILE_WORD} letters"));
+            }
+        }
+        if said(&text(&page.when)).is_some_and(|word| word.chars().count() > MOST_PROFILE_WHEN) {
+            return Some(format!("The line that says when to use it is at most {MOST_PROFILE_WHEN} letters"));
+        }
+        None
+    }
+
+    /// The problem that the form shows: what the last try said, and nothing while a person is still typing.
+    fn profile_shown_problem(&self) -> Option<String> {
+        self.catalogue.profiles.note.clone()
+    }
+
+    fn profile_open_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.catalogue.profiles.adding = true;
+        self.catalogue.profiles.note = None;
+        let focus = self.catalogue.profiles.name.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    fn profile_close_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.catalogue.profiles.adding = false;
+        self.catalogue.profiles.agent = None;
+        self.catalogue.profiles.note = None;
+        for field in self.catalogue.profiles.fields() {
+            field.update(cx, |field, cx| field.clear(window, cx));
+        }
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    /// A button of the row of agents in the form: the agent that the profile starts.
+    pub(in crate::settings_ui) fn profile_choose_agent(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.catalogue.profiles.agent = vendors::by_key(key);
+        self.catalogue.profiles.note = None;
+        cx.notify();
+    }
+
+    /// Add: what was typed is checked, and a profile that is right is written to the config as a `[[profile]]` with the words that were given.
+    pub(in crate::settings_ui) fn profile_submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(why) = self.profile_problem(cx) {
+            self.catalogue.profiles.note = Some(why);
+            cx.notify();
+            return;
+        }
+        let page = &self.catalogue.profiles;
+        let text = |field: &Entity<Field>| said(&field.read(cx).text());
+        let Some(card) = page.agent else { return };
+        let profile = ProfileConfig {
+            name: text(&page.name).unwrap_or_default(),
+            agent: card.spec().key.to_string(),
+            model: text(&page.model),
+            effort: text(&page.effort),
+            mode: text(&page.mode),
+            when_to_use: text(&page.when),
+        };
+        self.profile_close_form(window, cx);
+        self.config.profiles.push(profile.clone());
+        self.pick(
+            Pick::AddProfile {
+                name: profile.name,
+                agent: profile.agent,
+                model: profile.model,
+                effort: profile.effort,
+                mode: profile.mode,
+                when_to_use: profile.when_to_use,
+            },
+            cx,
+        );
+    }
+
+    /// Remove takes the profile out of the file, and out of the `+` menu at once.
+    pub(in crate::settings_ui) fn profile_remove(&mut self, name: &str, cx: &mut Context<Self>) {
+        self.config.profiles.retain(|profile| profile.name != name);
+        self.pick(Pick::ForgetProfile(name.to_string()), cx);
+        cx.notify();
+    }
+
+    /// Whether the keyboard is in a field of the form.
+    pub(super) fn profile_has_keyboard(&self, window: &Window, cx: &App) -> bool {
+        self.catalogue.profiles.adding && self.catalogue.profiles.fields().into_iter().any(|field| field.read(cx).focus.is_focused(window))
+    }
+
+    /// Escape in a field of the form empties it; with nothing in it, it is for the settings.
+    pub(super) fn profile_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let typed = self.catalogue.profiles.fields().into_iter().find(|field| field.read(cx).focus.is_focused(window) && !field.read(cx).text().is_empty()).cloned();
+        let Some(field) = typed else { return false };
+        field.update(cx, |field, cx| field.clear(window, cx));
+        self.catalogue.profiles.note = None;
+        true
+    }
+
+    /// Tab goes to the next field of the form, and Shift-Tab to the one before it.
+    pub(super) fn profile_tab(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let fields = self.catalogue.profiles.fields();
+        let at = fields.iter().position(|field| field.read(cx).focus.is_focused(window)).unwrap_or(0);
+        let to = fields[if back { (at + fields.len() - 1) % fields.len() } else { (at + 1) % fields.len() }];
+        let focus = to.read(cx).focus.clone();
+        window.focus(&focus, cx);
+    }
+
+    /// Types into a field of the form: `name`, `model`, `effort`, `mode` or `when` (the script step `settingscatalogue profile-name TEXT`).
+    pub fn type_profile(&mut self, which: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let page = &self.catalogue.profiles;
+        let field = match which {
+            "model" => &page.model,
+            "effort" => &page.effort,
+            "mode" => &page.mode,
+            "when" => &page.when,
+            _ => &page.name,
+        };
+        field.update(cx, |field, cx| field.type_text(text, window, cx));
+        self.catalogue.profiles.note = None;
+        cx.notify();
+    }
+
+    // ---- what is drawn ---------------------------------------------------------------------------
+
+    /// The whole card: a head row with the one button that opens the form, a row for each profile (greyed where it cannot be started from), and the
+    /// form while it is open.
+    pub(super) fn profiles_card(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let page = &self.catalogue.profiles;
+        let stacked = f32::from(crate::scale::viewport(window).width) < 480.0;
+        let words = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .child(div().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(PROFILES))
+            .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(PROFILES_ABOUT));
+        let add = named(
+            widgets::button("agents-profile-add", "Add a profile\u{2026}", Kind::Secondary, theme)
+                .disabled(page.adding)
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.profile_open_form(window, cx))),
+            || "agents-profile-add".to_string(),
+        );
+        let head = self.list_row().when(stacked, |row| row.flex_col().items_start()).child(words).child(add);
+        let mut rows = vec![head];
+        for profile in &self.config.profiles {
+            rows.push(self.profile_row(profile, stacked, cx));
+        }
+        if page.adding {
+            rows.push(self.profile_form(window, cx));
+        }
+        div().flex_none().child(named(self.list_card(rows), || "agents-profiles".to_string()))
+    }
+
+    /// One profile in one row: its name, what it starts, when to use it, and why it cannot be started from, where that is so.
+    fn profile_row(&self, profile: &ProfileConfig, stacked: bool, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let slug = catalogue::slug(&profile.name);
+        let standing = self.profile_standing(profile);
+        let ink = if standing == Standing::Ready { theme.text } else { theme.text_dim };
+        let one_line = || div().overflow_hidden().whitespace_nowrap().text_ellipsis();
+        let mut words = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .child(named(
+                one_line().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(ink).child(SharedString::from(profile.name.clone())),
+                {
+                    let slug = slug.clone();
+                    move || format!("agents-profile-name-{slug}")
+                },
+            ))
+            .child(named(one_line().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(profile.summary())), {
+                let slug = slug.clone();
+                move || format!("agents-profile-agent-{slug}")
+            }));
+        if let Some(when) = &profile.when_to_use {
+            words = words.child(named(one_line().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(when.clone())), {
+                let slug = slug.clone();
+                move || format!("agents-profile-when-{slug}")
+            }));
+        }
+        if let Some(why) = self.profile_grey_words(profile, &standing) {
+            words = words.child(named(one_line().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(why)), {
+                let slug = slug.clone();
+                move || format!("agents-profile-grey-{slug}")
+            }));
+        }
+        let name = profile.name.clone();
+        let remove = self.catalogue_button("agents-profile-remove", &slug, "Remove", Kind::Quiet, cx, move |this, _, _, cx| this.profile_remove(&name, cx));
+        let row = self.list_row().when(stacked, |row| row.flex_col().items_start()).child(words).child(div().flex_none().child(remove));
+        div().flex_none().child(named(row, move || format!("agents-profile-row-{slug}")))
+    }
+
+    /// Why a profile is grey, in a line: no agent of that name, or the agent is not here and how to put it here.
+    pub(in crate::settings_ui) fn profile_grey_words(&self, profile: &ProfileConfig, standing: &Standing) -> Option<String> {
+        match standing {
+            Standing::Ready => None,
+            Standing::NoSuchAgent => Some(format!("No agent is called {}: the nine are in the list above", profile.agent)),
+            Standing::NotHere => {
+                let card = profile.card()?;
+                let hint = self
+                    .catalogue
+                    .merged
+                    .entries
+                    .iter()
+                    .find(|entry| vendors::by_name(&entry.name) == Some(card))
+                    .and_then(|entry| entry.how_to_install.first())
+                    .map(|hint| format!(": {}", hint.command))
+                    .unwrap_or_default();
+                Some(format!("{} is not installed here. To install it{hint}", card.spec().display_name))
+            }
+        }
+    }
+
+    /// The form of a new profile: the row of the nine agents, the words, and Add and Cancel.
+    fn profile_form(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let page = &self.catalogue.profiles;
+        let ready = self.profile_problem(cx).is_none();
+        let shown = self.profile_shown_problem();
+        let chips = vendors::all().iter().map(|vendor| {
+            let spec = vendor.spec();
+            let key = spec.key;
+            let chosen = page.agent == Some(*vendor);
+            named(
+                widgets::button(SharedString::from(format!("agents-profile-choose-{key}")), spec.display_name, if chosen { Kind::Primary } else { Kind::Secondary }, theme)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.profile_choose_agent(key, cx))),
+                move || format!("agents-profile-choose-{key}"),
+            )
+        }).collect::<Vec<_>>();
+        let name = self.text_box("agents-profile-name", &page.name, false, window, cx).flex_none().w(px(FORM_NAME));
+        let model = self.text_box("agents-profile-model", &page.model, false, window, cx).flex_1();
+        let effort = self.text_box("agents-profile-effort", &page.effort, false, window, cx).flex_1();
+        let mode = self.text_box("agents-profile-mode", &page.mode, false, window, cx).flex_1();
+        let when = self.text_box("agents-profile-when", &page.when, false, window, cx).flex_1();
+        div()
+            .flex_none()
+            .px(px(controls::MD))
+            .py(px(controls::SM))
+            .flex()
+            .flex_col()
+            .gap(px(controls::SM))
+            .child(div().flex().flex_wrap().items_center().gap(px(6.0)).children(chips))
+            .child(div().flex().items_center().gap(px(8.0)).child(name).child(model))
+            .child(div().flex().items_center().gap(px(8.0)).child(effort).child(mode))
+            .child(div().flex().items_center().gap(px(8.0)).child(when).child(named(
+                widgets::button("agents-profile-save", "Add", if ready { Kind::Primary } else { Kind::Secondary }, theme)
+                    .disabled(!ready)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.profile_submit(window, cx))),
+                || "agents-profile-save".to_string(),
+            )))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.0))
+                    .child(
+                        named(
+                            div().flex_1().min_w_0().min_h(px(NOTE_HEIGHT)).px(px(2.0)).text_size(px(12.0)).text_color(theme.danger).when_some(shown, |row, note| row.child(SharedString::from(note))),
+                            || "agents-profile-note".to_string(),
+                        ),
+                    )
+                    .child(named(
+                        widgets::button("agents-profile-cancel", "Cancel", Kind::Quiet, theme)
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.profile_close_form(window, cx))),
+                        || "agents-profile-cancel".to_string(),
+                    )),
+            )
+    }
+
+    /// What the card says, for the scripts and for the tests: the profiles in order, how each stands, and the form.
+    pub(super) fn profiles_describe(&self, cx: &App) -> String {
+        let page = &self.catalogue.profiles;
+        let mut out = format!("  profiles: {}\n", self.config.profiles.len());
+        for profile in &self.config.profiles {
+            let stands = match self.profile_standing(profile) {
+                Standing::Ready => "ready",
+                Standing::NoSuchAgent => "no such agent",
+                Standing::NotHere => "not here",
+            };
+            out.push_str(&format!(
+                "  profile {}: {} [{stands}] when: {}\n",
+                profile.name,
+                profile.summary(),
+                profile.when_to_use.as_deref().unwrap_or("-")
+            ));
+        }
+        if page.adding {
+            let typed = |field: &Entity<Field>| field.read(cx).text().to_string();
+            out.push_str(&format!(
+                "  profile form: agent {}, name {:?}, model {:?}, effort {:?}, mode {:?}, when {:?}, {}\n",
+                page.agent.map_or("none", |card| card.spec().key),
+                typed(&page.name),
+                typed(&page.model),
+                typed(&page.effort),
+                typed(&page.mode),
+                typed(&page.when),
+                match self.profile_problem(cx) {
+                    Some(why) => format!("not ready ({why})"),
+                    None => "ready".to_string(),
+                }
+            ));
+        }
+        out
+    }
+}

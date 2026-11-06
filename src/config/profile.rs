@@ -58,6 +58,15 @@ impl ProfileConfig {
         }
     }
 
+    /// What the profile starts, in one line for a menu or a row: the agent's name, and the model, the effort and the mode that were said, with a dot
+    /// between. An agent that is no card is said as it was written.
+    pub fn summary(&self) -> String {
+        let agent = self.card().map_or_else(|| self.agent.clone(), |card| card.spec().display_name.to_string());
+        let mut words = vec![agent];
+        words.extend([&self.model, &self.effort, &self.mode].into_iter().flatten().cloned());
+        words.join(" \u{b7} ")
+    }
+
     /// The name as it is told apart: trimmed, in lower case.
     pub fn name_key(name: &str) -> String {
         name.trim().to_lowercase()

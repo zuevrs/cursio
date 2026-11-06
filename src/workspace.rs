@@ -3,6 +3,7 @@
 
 mod actions;
 mod agent_switch;
+mod profile_tab;
 mod attention;
 mod bar;
 mod bar_menu;

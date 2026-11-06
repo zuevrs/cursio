@@ -3883,6 +3883,7 @@ impl SettingsView {
                 let more = Some(ADVANCED_AGENTS);
                 let mut entries = vec![
                     (catalogue_page::AGENT_LIST, String::new(), catalogue_page::AGENT_LIST_WORDS, None),
+                    (catalogue_page::profiles_card::PROFILES, String::new(), catalogue_page::profiles_card::PROFILES_WORDS, None),
                     (catalogue_page::find::FIND_AGENT, String::new(), catalogue_page::find::FIND_AGENT_WORDS, None),
                     (
                         teach_page::REMOTE_CONTROL,
