@@ -243,7 +243,7 @@ pub enum Command {
     TogglePromptBar,
     /// The sheet of the frame's parts in their states, over the window (listed only while a script runs or `CURSIO_DESIGN` is set).
     DesignGallery,
-    /// Copy the session identifier of the chat in the pane in front.
+    /// Copy the session identifier of the pane in front: the Thread's, or the one the agent in the pane's own screen is in.
     CopySessionId,
     /// The quick-entry bar over every window: words to an agent, an answer to what one asks, or a new chat, without Cursio coming forward.
     QuickEntry,

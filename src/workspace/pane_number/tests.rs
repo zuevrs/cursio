@@ -142,6 +142,51 @@ fn every_pane_has_the_line_in_its_head_menu_and_the_other_menu_has_none(cx: &mut
     assert!(thread.iter().any(|key| key == "copy-session-id"), "the Thread keeps its own line: {thread:?}");
 }
 
+/// What the line `Copy session ID` of the head menu of a pane would copy, or none where the menu has no such line.
+fn session_line(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) -> Option<HeaderMenuDo> {
+    cx.update(|cx| workspace.read(cx).header_menu_rows(pane, cx).into_iter().find(|(_, key, _, _)| key == "copy-session-id").map(|(_, _, what, _)| what))
+}
+
+/// A pane in the agent's own screen gives its session number as a Thread does (fix216, A596: the Thread could, the screen could not). The session is the one
+/// the agent said by its hooks, or else the one the pane was started to go back to (`omp --resume ID`); a pane with no session known has no line, and the
+/// palette's command is listed and copies for the panes that have one.
+#[gpui_kit::test]
+fn a_pane_in_the_agents_own_screen_gives_its_session_id_and_one_with_none_known_has_no_line(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = three_panes(cx);
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        // Pane 41 was started to go back to a session, as a row of the Sessions panel does; pane 42's agent said which session it is in; pane 43 has none.
+        ws.panes[&41].terminal.clone().update(cx, |terminal, _| terminal.resumes("screen-41".to_string()));
+        ws.panes[&42].terminal.clone().update(cx, |terminal, _| terminal.agent_says_session("screen-42"));
+        assert!(ws.panes.values().all(|pane| !pane.shows_chat()), "all three are the agent's own screen or a shell, none shows a Thread");
+    });
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+
+    assert_eq!(session_line(cx, &workspace, 41), Some(HeaderMenuDo::CopySessionId("screen-41".to_string())), "the pane that was started to go back to a session");
+    assert_eq!(session_line(cx, &workspace, 42), Some(HeaderMenuDo::CopySessionId("screen-42".to_string())), "the pane whose agent said its session");
+    assert_eq!(session_line(cx, &workspace, 43), None, "no session known, no line");
+
+    // The line copies that session and says so on the pane; a line of a pane with none puts nothing on the clipboard.
+    put(cx, "what I copied");
+    let what = session_line(cx, &workspace, 42).expect("the line");
+    choose(cx, handle, &workspace, 42, what);
+    assert_eq!(clipboard(cx).as_deref(), Some("screen-42"));
+    assert_eq!(note_of(cx, &workspace, 42).as_deref(), Some("Session ID copied"));
+
+    // The palette's command is for the pane that has the keyboard: listed and doing it where it has a session, not listed and doing nothing where it has none.
+    let listed = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).palette_entries(cx).iter().any(|entry| entry.choice == Choice::Command(Command::CopySessionId)));
+    put(cx, "what I copied");
+    assert!(listed(cx), "pane 41 has the keyboard and a session");
+    run(cx, handle, &workspace, Command::CopySessionId);
+    assert_eq!(clipboard(cx).as_deref(), Some("screen-41"));
+    put(cx, "what I copied");
+    cx.update(|cx| workspace.update(cx, |ws, _| ws.tabs[ws.active].focused = 43));
+    assert!(!listed(cx), "pane 43 has none to copy");
+    run(cx, handle, &workspace, Command::CopySessionId);
+    assert_eq!(clipboard(cx).as_deref(), Some("what I copied"));
+}
+
 #[gpui_kit::test]
 fn a_big_pane_number_is_copied_whole(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = window(cx, |window, cx| {
