@@ -318,10 +318,10 @@ pub fn command(args: &[String]) -> i32 {
 }
 
 /// How much of what is said to an agent may be waiting to be written to it, in bytes. The largest thing said to an agent is a
-/// prompt with a picture in it (at most `MOST_IMAGE`, and a third more as base64), which an agent that reads takes at once; this is
-/// twice that, and what the other direction is bounded by (`MOST_QUEUED`). Past it the agent has not read for as long as it takes
-/// to answer a hundred thousand of its requests (one that floods them is answered each time), and one that is only busy has taken
-/// some of it by then.
+/// prompt with pictures in it (each at most `MOST_IMAGE`, together at most `dialect::MOST_PICTURE_BYTES`, and a third more as base64),
+/// which an agent that reads takes at once; this is half as much again as that, and what the other direction is bounded by
+/// (`MOST_QUEUED`). Past it the agent has not read for as long as it takes to answer a hundred thousand of its requests (one that
+/// floods them is answered each time), and one that is only busy has taken some of it by then.
 pub(super) const MOST_WAITING: usize = 16 << 20;
 
 /// What each line said to an agent costs besides its text: its end, and what holds it while it waits.

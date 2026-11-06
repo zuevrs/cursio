@@ -149,3 +149,79 @@ fn the_screen_of_the_pane_says_a_picture_of_the_session_in_a_word_and_not_by_the
     assert_eq!(screen.matches("[image]").count(), 2, "one for the picture that went with words and one for the message of a picture alone: {screen:?}");
     assert!(!screen.contains("file://") && !screen.contains("cursio-images"), "no address of a file is drawn: {screen:?}");
 }
+
+// ---- build154, B2: how many pictures, and how many bytes of them, one message holds
+
+/// `count` files that are named as pictures, each of `size` bytes (a file that is only a length: the engine looks at the name and the size), in a
+/// folder of this run's own, in the order they are attached.
+fn shots(folder: &str, count: usize, size: u64) -> Vec<String> {
+    let dir = crate::testkit::scratch::fresh(folder);
+    (0..count)
+        .map(|at| {
+            let path = dir.join(format!("shot-{at}.png"));
+            std::fs::File::create(&path).unwrap().set_len(size).unwrap();
+            path.to_string_lossy().into_owned()
+        })
+        .collect()
+}
+
+/// The kind of each block of a prompt, in order.
+fn kinds(prompt: &Value) -> Vec<String> {
+    prompt.as_array().expect("blocks").iter().map(|block| block["type"].as_str().unwrap_or("?").to_string()).collect()
+}
+
+/// What `dialect::MOST_PICTURES` and `dialect::MOST_PICTURE_BYTES` say, written out here so that a change of either breaks this test and is read.
+const MOST_PICTURES: usize = 8;
+const MOST_PICTURE_BYTES: u64 = 8 << 20;
+
+#[test]
+fn the_pictures_of_a_message_past_the_most_that_it_holds_go_as_links_and_none_is_left_out() {
+    let files = shots("acp-pictures-count", MOST_PICTURES + 3, 10);
+    let mut talk = up_taking(true);
+    talk.says(chat::Input::Say { text: "all of them".into(), files });
+    let told = talk.heard();
+    let sent = prompts(&talk);
+    let kinds = kinds(&sent[0]);
+    // The words, then the pictures that fit, in the order they were attached, then the rest as what a file that goes by its address is.
+    assert_eq!(kinds.len(), 1 + MOST_PICTURES + 3, "every file is in the prompt: {kinds:?}");
+    assert_eq!(kinds[0], "text", "{kinds:?}");
+    assert!(kinds[1..=MOST_PICTURES].iter().all(|kind| kind == "image"), "{kinds:?}");
+    assert!(kinds[MOST_PICTURES + 1..].iter().all(|kind| kind != "image"), "the ones past the most are not inside the message: {kinds:?}");
+    // Each of those is the file's own address (its name is in what the agent is told), so the agent can read it with its tools.
+    for (at, block) in sent[0].as_array().unwrap()[MOST_PICTURES + 1..].iter().enumerate() {
+        assert!(block.to_string().contains(&format!("shot-{}.png", MOST_PICTURES + at)), "{block}");
+    }
+    // Nothing was left out, so the window says nothing of it.
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Note { bad: true, .. })), "{told:?}");
+}
+
+#[test]
+fn the_pictures_of_a_message_go_inside_only_while_their_bytes_together_are_within_the_most() {
+    // Four pictures of 4 MiB: each is under what one picture may be, together they are 16 MiB. Two make 8 MiB, which is the most, and the third would make 12.
+    let files = shots("acp-pictures-bytes", 4, 4 << 20);
+    assert!(4 << 20 < crate::acp::wire::MOST_IMAGE && 2 * (4 << 20) <= MOST_PICTURE_BYTES && 3 * (4 << 20) > MOST_PICTURE_BYTES);
+    let mut talk = up_taking(true);
+    talk.says(chat::Input::Say { text: String::new(), files });
+    talk.heard();
+    let kinds = kinds(&prompts(&talk)[0]);
+    assert_eq!(kinds.len(), 4, "{kinds:?}");
+    assert_eq!(kinds.iter().filter(|kind| *kind == "image").count(), 2, "{kinds:?}");
+    assert!(kinds[..2].iter().all(|kind| kind == "image"), "the first two, in the order they were attached: {kinds:?}");
+}
+
+#[test]
+fn a_message_of_as_many_pictures_as_it_holds_and_the_files_that_are_no_pictures_go_as_they_did() {
+    let dir = crate::testkit::scratch::fresh("acp-pictures-exact");
+    let mut files = shots("acp-pictures-exact-shots", MOST_PICTURES, 10);
+    for name in ["notes.md", "more.md"] {
+        std::fs::write(dir.join(name), "a few words").unwrap();
+        files.push(dir.join(name).to_string_lossy().into_owned());
+    }
+    let mut talk = up_taking(true);
+    talk.says(chat::Input::Say { text: "look".into(), files });
+    talk.heard();
+    let kinds = kinds(&prompts(&talk)[0]);
+    assert_eq!(kinds.iter().filter(|kind| *kind == "image").count(), MOST_PICTURES, "{kinds:?}");
+    assert_eq!(kinds.len(), 1 + MOST_PICTURES + 2, "the words, the pictures and the two files, which no count of pictures touches: {kinds:?}");
+    assert!(kinds[1 + MOST_PICTURES..].iter().all(|kind| kind != "image"), "{kinds:?}");
+}
