@@ -193,6 +193,8 @@ pub(super) struct Facts {
     pub(super) branch: Option<String>,
     /// The name of the Computer the Thread runs on, or none for this Mac.
     pub(super) computer: Option<String>,
+    /// What this Mac is called, for the Thread that runs here (`ChatView::set_this_mac`).
+    pub(super) this_mac: String,
 }
 
 /// What the view keeps of the room between frames.
@@ -471,7 +473,7 @@ impl ChatView {
         let on_disk = self.branch_folder(cx);
         let branch = self.cached_branch.as_ref().and_then(|(cwd, branch)| (self.local && *cwd == on_disk).then(|| branch.clone()).flatten());
         let who = if agentless { "Choose an agent".to_string() } else if who.is_empty() { "The agent".to_string() } else { who };
-        Facts { who, agentless, folder: folder_of(&path), branch, computer: self.machine.clone() }
+        Facts { who, agentless, folder: folder_of(&path), branch, computer: self.machine.clone(), this_mac: self.this_mac.clone() }
     }
 
     /// The agent in the row: its mark and its name, and where the pane's head has a door for it, the door itself (a caret, a tip, a stop of
@@ -543,7 +545,7 @@ impl ChatView {
         }
         let (place_glyph, place) = match &facts.computer {
             Some(name) => (assets::SERVER, name.clone()),
-            None => (assets::LAPTOP, "This Mac".to_string()),
+            None => (assets::LAPTOP, facts.this_mac.clone()),
         };
         let place = vec![glyph(place_glyph, crate::controls::ICON_SMALL, ink).into_any_element(), word(place)];
         in_column(

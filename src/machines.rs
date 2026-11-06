@@ -99,6 +99,14 @@ impl Chip {
     pub fn is_remote(&self) -> bool {
         self.host.is_some()
     }
+
+    /// What the chip is called where a person reads it: a computer over ssh by its name, and this Mac by `this_mac`, the word that the list of
+    /// tabs and the Computers page use for it (`sidebar::this_mac_label`: the name from `this_mac_name`, `This Mac` while there is none), so that
+    /// the bar, the palette and the list say one word. `name` stays what scripts and the tabs of a computer find the chip by, and is the system's
+    /// own name for this Mac, which is what the network says that day.
+    pub fn shown(&self, this_mac: &str) -> SharedString {
+        if self.is_remote() { self.name.clone() } else { SharedString::from(this_mac.to_string()) }
+    }
 }
 
 /// A machine the config knows, whether or not it is open.
@@ -898,14 +906,15 @@ pub fn again_button(
 pub const WORDS_FROM: f32 = 940.0;
 
 /// The machines as chips, each with its words (`chips_in`): what the shell's own bar draws, which has the room.
-pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoElement + use<> {
-    chips_in(machines, theme, true, cx)
+pub fn chips(machines: &Entity<Machines>, theme: Theme, this_mac: &str, cx: &App) -> impl IntoElement + use<> {
+    chips_in(machines, theme, true, this_mac, cx)
 }
 
 /// The machines as chips. With only this Mac there is one, which says whose
 /// shells these are; with more, they are what to click to go from one to
-/// another. `words` is whether there is room for what a chip says of a computer that is not well (`WORDS_FROM`).
-pub fn chips_in(machines: &Entity<Machines>, theme: Theme, words: bool, cx: &App) -> impl IntoElement + use<> {
+/// another. `words` is whether there is room for what a chip says of a computer that is not well (`WORDS_FROM`). `this_mac` is what this Mac is
+/// called (`Chip::shown`).
+pub fn chips_in(machines: &Entity<Machines>, theme: Theme, words: bool, this_mac: &str, cx: &App) -> impl IntoElement + use<> {
     // The button of a computer that is back is not where it was, and a chip that is gone leaves no box behind.
     crate::probe::forget_named("machine-reconnect-");
     crate::probe::forget_named("bar-computer-");
@@ -964,7 +973,7 @@ pub fn chips_in(machines: &Entity<Machines>, theme: Theme, words: bool, cx: &App
                         .text_ellipsis()
                         .text_size(px(12.5))
                         .text_color(theme.text_dim)
-                        .child(chip.name.clone()),
+                        .child(chip.shown(this_mac)),
                     move || format!("bar-computer-name-{ix}"),
                 ))
                 .children(marker)

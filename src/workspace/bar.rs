@@ -336,7 +336,7 @@ impl Workspace {
         let (host, pinned_row, strip_row, has_pins, no_room, hidden, more_before, more_after) = if draw_strip {
             // The machines are told apart only when there is more than one: with this Mac alone a chip would say its name to nobody.
             let host = (self.machines.read(cx).chips.len() > 1)
-                .then(|| machines::chips_in(&self.machines, theme, window_width >= machines::WORDS_FROM, cx));
+                .then(|| machines::chips_in(&self.machines, theme, window_width >= machines::WORDS_FROM, &self.this_mac_label(), cx));
             // When there are more tabs than the strip shows, they are of one width, so that it shows whole tabs, and not a piece of
             // one at its edge.
             let room = self.strip_room();

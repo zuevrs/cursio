@@ -1489,13 +1489,15 @@ impl Entry {
     }
 
     /// A machine that is open (to go to) or one that is only known (to
-    /// connect to).
-    pub fn machine(name: &str, host: Option<&str>, open: bool) -> Entry {
+    /// connect to). `name` is what the machine is found by and `shown` what the row calls it: they differ for this Mac, which the window calls
+    /// what the list of tabs does (`Chip::shown`), and its own name stays a word that finds the row.
+    pub fn machine(name: &str, shown: &str, host: Option<&str>, open: bool) -> Entry {
+        let own = if name == shown { String::new() } else { format!(" {name}") };
         Entry {
             choice: Choice::Machine(name.to_string()),
-            title: format!("{} {name}", if open { "Switch to" } else { "Connect to" }),
+            title: format!("{} {shown}", if open { "Switch to" } else { "Connect to" }),
             detail: Some(host.unwrap_or("this Mac").to_string()),
-            keywords: "machine computer remote ssh server host".to_string(),
+            keywords: format!("machine computer remote ssh server host{own}"),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -4850,7 +4852,7 @@ mod tests {
         assert_eq!(drawn.as_deref(), Some("Thread & Terminal  \u{b7}  claude"));
         assert!(ranges.is_empty());
         // What is not an agent is drawn with the words it has and the marks in them.
-        let machine = Entry::machine("box", Some("me@box.example.org"), true);
+        let machine = Entry::machine("box", "box", Some("me@box.example.org"), true);
         let (drawn, ranges) = drawn_detail(&machine, &[0, 1]);
         assert_eq!(drawn.as_deref(), Some("me@box.example.org"));
         assert_eq!((ranges.len(), ranges[0].clone()), (1, 0..2));

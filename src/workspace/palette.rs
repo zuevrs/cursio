@@ -628,13 +628,14 @@ impl Workspace {
         // The switches of the Terminal and Notifications pages: `set bell`.
         entries.extend(self.setting_rows());
         let machines = self.machines.read(cx);
+        let this_mac = self.this_mac_label();
         for (ix, chip) in machines.chips.iter().enumerate() {
             if ix != machines.active {
-                entries.push(Entry::machine(&chip.name, chip.host.as_deref(), true));
+                entries.push(Entry::machine(&chip.name, &chip.shown(&this_mac), chip.host.as_deref(), true));
             }
         }
         for known in machines.unopened() {
-            entries.push(Entry::machine(&known.name, Some(&known.host), false));
+            entries.push(Entry::machine(&known.name, &known.name, Some(&known.host), false));
         }
         // The computers that ssh knows by a name, and Cursio has not been to; the ones that only its known_hosts
         // remembers are fewer, and say so.
@@ -963,6 +964,33 @@ mod tests {
         cx.update(|cx| workspace.update(cx, |ws, _| ws.machine = Some("elsewhere".to_string())));
         let there = cx.update_window(handle, |_, _, cx| workspace.read(cx).palette_entries(cx)).expect("the window is open");
         assert_eq!(row_of(&there), None);
+    }
+
+    /// b902: the row that goes back to this Mac says what the list of tabs and the Computers page call it (`this_mac_label`: `This Mac`, or the name
+    /// that `this_mac_name` gives) and not the name that the system gives the machine; the row still goes to the computer by its own name.
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn the_row_that_goes_back_to_this_mac_says_the_word_the_list_of_tabs_says(cx: &mut gpui_kit::TestAppContext) {
+        let (_guard, handle, workspace) = super::super::popover_kit::window(cx, super::super::door_tests::quiet_workspace);
+        let own = cx.update(|cx| {
+            workspace.update(cx, |ws, cx| {
+                ws.machines.update(cx, |machines, cx| {
+                    let chip = crate::machines::Chip { name: "box".into(), host: Some("box.example.org".into()), status: crate::machines::Status::Ready, attention: 0 };
+                    let ix = machines.push(chip, cx);
+                    machines.set_active(ix, cx);
+                });
+                ws.machines.read(cx).chips[0].name.to_string()
+            })
+        });
+        let row_of_this_mac = |cx: &mut gpui_kit::TestAppContext, named: &str| {
+            cx.update(|cx| workspace.update(cx, |ws, _| ws.config.this_mac_name = named.to_string()));
+            let entries = cx.update_window(handle, |_, _, cx| workspace.read(cx).palette_entries(cx)).expect("the window is open");
+            let rows: Vec<Entry> = entries.into_iter().filter(|entry| entry.choice == Choice::Machine(own.clone())).collect();
+            assert_eq!(rows.len(), 1, "one row goes back to this Mac: {:?}", rows.iter().map(|row| &row.title).collect::<Vec<_>>());
+            rows[0].title.clone()
+        };
+        assert_eq!(row_of_this_mac(cx, ""), "Switch to This Mac", "with no name given it is the word of the list of tabs");
+        assert_eq!(row_of_this_mac(cx, "  Studio "), "Switch to Studio", "and with one given it is that, as the list of tabs cuts it");
     }
 
     #[cfg(feature = "offscreen")]

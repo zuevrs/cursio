@@ -260,7 +260,14 @@ impl Workspace {
             cx.notify();
         }
         if new.this_mac_name != old.this_mac_name {
-            // The heading of this Mac in the list of tabs is its name (`this_mac_label`): it is drawn again.
+            // The heading of this Mac in the list of tabs is its name (`this_mac_label`): it is drawn again, and the Threads that say where they run
+            // say it in the same word.
+            let label = crate::sidebar::this_mac_label(&new.this_mac_name);
+            for pane in self.panes.values() {
+                if let Some(chat) = &pane.chat {
+                    chat.update(cx, |chat, cx| chat.set_this_mac(&label, cx));
+                }
+            }
             cx.notify();
         }
         if new.pane_style != old.pane_style {
