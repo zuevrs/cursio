@@ -4,15 +4,28 @@
 //! heartbeat asks a computer that has been quiet for `quiet`, and cuts the line when it has no answer within `answer` (`watch`): on a slow line
 //! the frame is long in coming, the question waits behind it, and a line that was bringing the picture all the time was cut like a silent one,
 //! looked for again, and sent the picture again from its first byte, for ever. The pace of a far computer is 15 s and 10 s (`Pace::FAR`); here
-//! it is 0.3 s and 0.3 s, and the line brings 4,000 bytes in a second (`Filter::Slow`), so that a picture of ten thousand bytes is 2.5 s in
-//! coming: the same thing as a history of 100,000 rows over a line that brings a few hundred thousand a second, a hundred times faster.
+//! it is 0.3 s and 0.3 s (three times that on a runner, `pace`), and the line brings 4,000 bytes in a second (`Filter::Slow`), so that a picture of
+//! ten thousand bytes is 2.5 s in coming: the same thing as a history of 100,000 rows over a line that brings a few hundred thousand a second, a
+//! hundred times faster.
 //! Nothing here starts a real agent or a pseudo-terminal: the pane is the server's test pane, which has no program.
 
 use super::hostile_kit::*;
 use super::*;
 
-/// The pace of these tests: a line that is silent for 0.3 s is asked, and cut when it has not answered in 0.3 s more.
+/// The pace of these tests on a quiet Mac: a line that is silent for 0.3 s is asked, and cut when it has not answered in 0.3 s more.
 const QUIET: Duration = Duration::from_millis(300);
+
+/// What the line takes to bring the picture of `far_with_a_picture`: about ten thousand bytes at 4,000 a second.
+const PICTURE_TIME: Duration = Duration::from_millis(2_500);
+
+/// The pace of the tests that wait for the whole picture: `QUIET` times the slack of the machine that runs them (`testkit::slack`: 1 on a gate, 3 in CI), but
+/// under half of `PICTURE_TIME`, so that the quiet and the answer together stay shorter than the picture is in coming and the fault that these tests pin still
+/// shows (a question that waits behind a frame that is longer in coming than they are). What it measures is the heartbeat against the picture and not against the
+/// pauses of a machine: a thread that the system has put in the background wakes 150 ms after the 10 ms it asked, and a heartbeat of 0.3 s is then about the width
+/// of its own pauses (b983: with the line cut in four or five tries in ten seconds, as before b469, and no fault in the code).
+fn pace() -> Duration {
+    crate::testkit::slack_below(QUIET, PICTURE_TIME / 2)
+}
 
 /// The line that the pane's last row says, which is the last thing that a picture of it has.
 const LAST: &str = "THE LAST LINE";
@@ -44,10 +57,23 @@ fn a_line_that_brings_a_kilobyte_a_second_is_alive_and_a_drip_is_not() {
     assert!(!brings_enough(0, Duration::ZERO));
 }
 
+#[test]
+fn a_slow_line_whose_thread_wakes_late_brings_the_bytes_of_the_time_that_passed_and_keeps_its_speed() {
+    // A wake on time brings the hundredth of a second that it asked for, and one that is 150 ms late brings the 160 ms that it slept: the speed is the clock's.
+    assert_eq!(slow_piece(4_000, Duration::from_millis(10)), 40);
+    assert_eq!(slow_piece(4_000, Duration::from_millis(160)), 640);
+    // Over ten wakes that were late by whatever the machine made of them the line has brought what its speed says for the time they took.
+    let waits = [10_u64, 160, 35, 200, 10, 10, 90, 250, 5, 220];
+    let brought: usize = waits.iter().map(|ms| slow_piece(4_000, Duration::from_millis(*ms))).sum();
+    assert_eq!(brought, 4_000 * waits.iter().sum::<u64>() as usize / 1_000, "the bytes of the wakes are the speed times the time they took");
+    // A line that has waited for nothing still goes on.
+    assert_eq!(slow_piece(4_000, Duration::ZERO), 1);
+}
+
 /// One try at the slow picture: what it found wrong, in words, or nothing.
 fn slow_picture_once() -> Result<(), String> {
     let (far, _inputs) = far_with_a_picture(Filter::Slow(4_000));
-    let session = far.session(QUIET, QUIET).expect("a real server of this build");
+    let session = far.session(pace(), pace()).expect("a real server of this build");
     let mut news = session.news();
     let (sink, _told) = pane_of(&session, 7);
     let began = Instant::now();
@@ -82,7 +108,9 @@ fn a_snapshot_that_is_slow_to_come_is_waited_for_and_the_line_is_not_cut() {
     // again from its first byte, for ever (5 connections in 10 s). What a loaded machine adds is a pause of the thread that counts the bytes, or of
     // the server's, that is longer than the heartbeat's 0.3 s: run 41088504840 of CI on our own runner (nice 10, beside six workers) failed this one
     // test of 13,177 once, with that very message. So a try that is cut is made again, up to three times, each with a server of its own, and the test
-    // fails only when every try is cut, as the fault would cut it.
+    // fails only when every try is cut, as the fault would cut it. What the tries were not enough for, on a runner whose timers wake late (a Mac's background
+    // thread: 150 ms after the 10 ms it asked), is a heartbeat of 0.3 s as wide as its own pauses over a line that brought a sixteenth of its speed: both are the
+    // machine's and not the code's, so the pace is the slack's (`pace`) and the line holds its speed on the clock (`slow_piece`), b983.
     let mut found = Vec::new();
     for _ in 0..3 {
         match slow_picture_once() {
@@ -137,9 +165,10 @@ fn the_first_screen_of_a_far_pane_is_told_by_its_sink_and_how_long_the_wait_for_
     // of `build97_p3_threads_browser_computers`). What it needs is this: the sink knows the moment the picture is whole, and not before. The wait is
     // measured as the person has it, from the window's ask to the picture: over this line (4,000 bytes a second, ten thousand bytes of picture) 3.3 s
     // on the mini (2026-10-31, the printed `t5 measured`), eight times what a pane waits before it says so, and over a fast line a few milliseconds,
-    // which the pane never says anything for.
+    // which the pane never says anything for. The pace is the slack's (`pace`) and the line's speed is its own on the clock (`slow_piece`): what is measured is the
+    // wait for the picture, and a loaded machine that wakes its threads late is neither a cut line nor a slow one (b983).
     let (far, _inputs) = far_with_a_picture(Filter::Slow(4_000));
-    let session = far.session(QUIET, QUIET).expect("a real server of this build");
+    let session = far.session(pace(), pace()).expect("a real server of this build");
     let (sink, _told) = pane_of(&session, 7);
     assert!(!sink.has_first_screen(), "a pane that has asked for nothing has no screen");
     let began = Instant::now();

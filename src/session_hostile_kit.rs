@@ -243,7 +243,9 @@ pub(super) enum Filter {
     /// The window is hung up on after this many bytes: a line that drops in the middle of a frame.
     CutAfter(usize),
     /// About this many bytes in a second and no more, from the first byte to the last: a line that is slow and goes on, as a throttled pipe
-    /// is. The valve stops it within a hundredth of a second, and what was not passed waits behind it.
+    /// is. The valve stops it within a hundredth of a second, and what was not passed waits behind it. The speed is counted on the clock
+    /// and not on the pauses of the thread that passes the bytes (`slow_piece`): a loaded machine wakes that thread late, and a line whose
+    /// speed fell with the machine's would be a drip, which the window rightly cuts as a silent one (b983).
     Slow(usize),
 }
 
@@ -400,15 +402,18 @@ fn pass_down(mut from: UnixStream, mut to: UnixStream, filter: Filter, valve: Ar
                 result
             }
             Filter::Slow(rate) => {
-                let slice = (*rate / 100).max(1);
                 let mut result = Ok(());
+                // The first piece of what is waiting is a hundredth of a second of the line, the ones after it as much as the time that really passed.
+                let mut slice = (*rate / 100).max(1);
                 while !queue.is_empty() && !valve.load(Ordering::SeqCst) {
                     let piece: Vec<u8> = queue.drain(..queue.len().min(slice)).collect();
                     result = hand(&piece);
                     if result.is_err() {
                         break;
                     }
+                    let passed_at = Instant::now();
                     std::thread::sleep(Duration::from_millis(10));
+                    slice = slow_piece(*rate, passed_at.elapsed());
                 }
                 result
             }
@@ -418,6 +423,14 @@ fn pass_down(mut from: UnixStream, mut to: UnixStream, filter: Filter, valve: Ar
         }
     }
     let _ = to.shutdown(std::net::Shutdown::Both);
+}
+
+/// How many bytes a line of `rate` bytes a second brings in `waited`, the time that really passed since its last piece (at least one byte, so that a
+/// line that is waiting goes on). The pause that a thread asks for is no measure of it: a thread of a loaded Mac, or one that the system has put in
+/// the background, is woken 150 ms after the 10 ms it asked, and a piece of a hundredth of a second every 160 ms is a drip of a sixteenth of the speed
+/// (b983). Counted so, the line brings `rate` on average from its first byte to its last, whatever the machine does with its sleeps.
+pub(super) fn slow_piece(rate: usize, waited: Duration) -> usize {
+    usize::try_from(rate as u128 * waited.as_micros() / 1_000_000).unwrap_or(usize::MAX).max(1)
 }
 
 /// The most that a window's own thread waits for in any of its calls on a session (it asks what the link is, types, asks for something and
