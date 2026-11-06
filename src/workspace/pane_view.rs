@@ -151,7 +151,7 @@ pub(super) enum HeaderMenuDo {
     /// The buttons of the head that had no room (`Buttons::Folded`): split the pane beside, split it under.
     SplitRight,
     SplitDown,
-    /// Copies the session identifier of the chat in the pane.
+    /// Copies the session identifier of the pane: the Thread's, or the one the agent in the pane's own screen is in.
     CopySessionId(String),
     /// A button that a plugin put in the head and that had no room (`Piece::Plugins`): the plugin's command runs for this pane.
     Plugin { plugin: String, action: String },
@@ -184,6 +184,8 @@ pub(super) fn button_rows(buttons: Buttons) -> Vec<(String, String, HeaderMenuDo
     }
 }
 
+/// The Thread's own session number: none for a pane that is in the form of the agent's own screen, and none where the Thread has not been told one
+/// (`pane_session_id` is what the menu line and the palette's command give, and falls back to the screen's).
 pub(super) fn chat_session_id(shows_chat: bool, log: Option<&crate::chat::ChatLog>) -> Option<String> {
     if !shows_chat {
         return None;
@@ -192,6 +194,14 @@ pub(super) fn chat_session_id(shows_chat: bool, log: Option<&crate::chat::ChatLo
         .map(str::trim)
         .filter(|session| !session.is_empty())
         .map(ToOwned::to_owned)
+}
+
+/// The session number that `Copy session ID` gives for a pane: the Thread's own where the pane shows one, else the session that the agent in the
+/// pane's own screen is in (the one it said through its hooks, or the one the pane was started to go back to, `Terminal::session`). None where
+/// nothing is known. The Thread could give its number and the screen could not (fix216, A596).
+pub(super) fn pane_session_id(shows_chat: bool, terminal: &crate::terminal::Terminal) -> Option<String> {
+    chat_session_id(shows_chat, terminal.chat())
+        .or_else(|| terminal.session().map(str::trim).filter(|session| !session.is_empty()).map(ToOwned::to_owned))
 }
 
 /// How a pane stands, as the colour of the words of its state chip: the words are said only where the colour of the tile's dot is
@@ -853,7 +863,7 @@ impl Workspace {
                 false,
             ));
         }
-        if let Some(session_id) = chat_session_id(shows_chat, pane.terminal.read(cx).chat()) {
+        if let Some(session_id) = pane_session_id(shows_chat, pane.terminal.read(cx)) {
             rows.push((
                 "Copy session ID".to_string(),
                 "copy-session-id".to_string(),

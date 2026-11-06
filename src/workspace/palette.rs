@@ -594,7 +594,7 @@ impl Workspace {
                     Command::OpenScrollbackInEditor => front.is_some_and(|tab| self.scrollback_door_listed(tab.focused, &editors)),
                     Command::CopySessionId => front
                         .and_then(|tab| self.panes.get(&tab.focused))
-                        .is_some_and(|pane| super::pane_view::chat_session_id(pane.shows_chat(), pane.terminal.read(cx).chat()).is_some()),
+                        .is_some_and(|pane| super::pane_view::pane_session_id(pane.shows_chat(), pane.terminal.read(cx)).is_some()),
                     // Any pane has a number: the one `cursio ps` prints for it. A window with no tab has no pane.
                     Command::CopyPaneNumber => front.is_some_and(|tab| self.panes.contains_key(&tab.focused)),
                     // A manager is an agent that the person marked: the mark is offered for an agent that has none, and its taking away
