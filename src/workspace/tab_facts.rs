@@ -1091,8 +1091,8 @@ impl Workspace {
 
     /// What each tab says of itself, one line each, for scripts: the line as the sidebar draws it at a width of 80, and then
     /// the rows of the card, then what each agent of its list said last (`Said:`, the name and the sentence, in the order of the rows),
-    /// and last the programs that the card lists: a row each, what stands under another with a `>` before it
-    /// (`facts::programs_plain`), and the count of those it leaves out.
+    /// and last what runs in the tab, under the one word for it (`Processes`, `words_running`): a row each, what stands under another with a
+    /// `>` before it (`facts::programs_plain`), and the count of those it leaves out.
     pub fn facts_report(&self, cx: &gpui_kit::App) -> String {
         let now = unix_now();
         (0..self.tabs.len())
@@ -1109,11 +1109,17 @@ impl Workspace {
                 let said: Vec<String> = rows.iter().filter_map(|row| row.said.as_ref().map(|said| format!("{} \"{said}\"", row.name))).collect();
                 let mut card: Vec<String> = tab_card_rows(&found, &listed, now).into_iter().map(|row| format!("{}: {}", row.label, row.value)).collect();
                 card.extend((!said.is_empty()).then(|| format!("Said: {}", said.join(" / "))));
-                card.extend((!programs.is_empty()).then(|| format!("Programs: {}", programs.join(" / "))));
+                card.extend(processes_part(&programs));
                 format!("tab {ix}: {line} || {}\n", card.join(" | "))
             })
             .collect()
     }
+}
+
+/// The last part of a tab's line in `facts_report`: what runs in the tab, under the word that every place says it with (`Processes`), and none
+/// when nothing runs. It said `Programs:`, a word of its own for what a pane's head, its menu and its card call processes.
+fn processes_part(programs: &[String]) -> Option<String> {
+    (!programs.is_empty()).then(|| format!("{}: {}", crate::words_running::PROCESSES.name, programs.join(" / ")))
 }
 
 #[cfg(test)]
@@ -1181,6 +1187,14 @@ mod tests {
         assert!(has_picture(&screen("\x1b[?1049h\x1b[2J\x1b[Homp  working on the parser")));
         // When it ends it gives the screen back, and the prompt is words again.
         assert!(!has_picture(&screen("\x1b[?1049h\x1b[?1049l$ ")));
+    }
+
+    #[test]
+    fn what_runs_in_a_tab_is_told_under_processes_in_the_report() {
+        // build157, item 4: the word of the report's last part is the one the pane says, `Processes`, and no longer `Programs`.
+        let runs = ["omp".to_string(), "cargo test".to_string(), "+ 2 more".to_string()];
+        assert_eq!(processes_part(&runs).as_deref(), Some("Processes: omp / cargo test / + 2 more"));
+        assert_eq!(processes_part(&[]), None, "a tab with nothing running has no such part");
     }
 
     #[test]
