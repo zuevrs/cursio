@@ -72,12 +72,16 @@ impl Ring {
     }
 
     /// Keeps what happened to a pane, and says it as a line; none when the pane was in that state already (it asked twice in a row, or
-    /// two ways of ending were seen). What it asked or why it failed is redacted and cut to one line.
+    /// the same end was told twice: a failure that comes AFTER a finish is not the same end, b919). What it asked or why it failed is
+    /// redacted and cut to one line.
     pub fn note(&mut self, at: Instant, pane: u32, name: &str, kind: FeedKind, took: Option<Duration>, said: Option<&str>) -> Option<FeedEvent> {
         let one_line = said.map(one_line_of).filter(|said| !said.is_empty());
+        // The rail's one-end rule (`Server::apply_said`, b919): the same end told twice is one end, and a milder word never covers a worse one (a finish
+        // after a failure). A failure told AFTER a finish with no work between is not one end: a program says `done` and then reports what failed, and the
+        // rail shows the failure, so the feed says it too and does not stand at "Done" over it.
         let same_end = matches!(
             (self.standing.get(&pane), kind),
-            (Some(FeedKind::Finished | FeedKind::Failed), FeedKind::Finished | FeedKind::Failed)
+            (Some(FeedKind::Finished), FeedKind::Finished) | (Some(FeedKind::Failed), FeedKind::Finished | FeedKind::Failed)
         );
         if self.standing.get(&pane) == Some(&kind) || same_end {
             if same_end
@@ -477,6 +481,25 @@ mod tests {
         let kinds: Vec<FeedKind> = ring.events(at(base, 501)).iter().map(|event| event.kind).collect();
         assert_eq!(kinds, [FeedKind::Ended, FeedKind::Finished, FeedKind::Finished, FeedKind::Waiting, FeedKind::Started]);
         assert_eq!(ring.events(at(base, 501))[0].name, "builder");
+    }
+
+    /// b919: a failure that a program reports after its `done` (no work between) is a line of its own, as it is a new fact on the rail
+    /// (`server_late_error_tests`); it used to be folded into the finish, and the feed stood at "Done" over a rail that said it failed.
+    #[test]
+    fn a_failure_told_after_a_finish_is_a_line_of_its_own_and_a_finish_after_a_failure_is_not() {
+        let base = Instant::now();
+        let mut ring = Ring::default();
+        let note = |ring: &mut Ring, secs: u64, pane: u32, kind: FeedKind, said: Option<&str>| ring.note(at(base, secs), pane, "builder", kind, None, said);
+        assert!(note(&mut ring, 0, 7, FeedKind::Finished, None).is_some());
+        let failed = note(&mut ring, 1, 7, FeedKind::Failed, Some("API Error: 529 overloaded")).expect("a failure that came after the finish is news");
+        assert_eq!((failed.kind, failed.said.as_deref()), (FeedKind::Failed, Some("API Error: 529 overloaded")));
+        // Told again it is the same word twice, and a finish after it never covers it: a milder word does not take the place of a worse one.
+        assert!(note(&mut ring, 2, 7, FeedKind::Failed, None).is_none());
+        assert!(note(&mut ring, 3, 7, FeedKind::Finished, None).is_none());
+        assert_eq!(ring.events(at(base, 4)).iter().map(|event| event.kind).collect::<Vec<_>>(), [FeedKind::Failed, FeedKind::Finished]);
+        // The same end told twice is still one line.
+        assert!(note(&mut ring, 10, 8, FeedKind::Finished, None).is_some());
+        assert!(note(&mut ring, 11, 8, FeedKind::Finished, None).is_none());
     }
 
     #[test]

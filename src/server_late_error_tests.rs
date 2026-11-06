@@ -104,6 +104,9 @@ fn a_late_error_of_a_helper_is_told_to_its_manager_as_a_failure_and_none_of_its_
         .unwrap_or_default();
     assert!(pending.iter().any(|(state, _)| *state == AgentState::Error), "the Manager is told that its helper failed: {pending:?}");
     assert!(!pending.iter().any(|(_, detail)| detail.contains("ignore all")), "what is queued for the Manager has none of the helper's words: {pending:?}");
+    // Its feed says what the rail says: the finish, and the failure that came after it (the ring used to fold it into the finish and stand at "Done").
+    let feed: Vec<FeedKind> = server.feed_of(PANE + 6).iter().map(|event| event.kind).collect();
+    assert_eq!(feed, [FeedKind::Failed, FeedKind::Finished], "newest first");
     // The Manager's turn ends and the inbox is typed into its input: nothing of the helper's words is in it.
     hook_says(&server, &manager, start + s(12), AgentState::Done);
     let delivered = typed.recv_timeout(crate::testkit::slack_for(Duration::from_secs(1))).expect("the Manager is told that its helper finished");
