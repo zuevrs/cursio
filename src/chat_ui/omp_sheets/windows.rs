@@ -298,6 +298,8 @@ impl ChatView {
                     you,
                     answers,
                     tools,
+                    served: log.map_or(&[][..], |log| log.served.as_slice()),
+                    refused: log.map_or(&[][..], |log| log.refused.as_slice()),
                 };
                 info::session_props(&facts, sessions::wall_now())
             }

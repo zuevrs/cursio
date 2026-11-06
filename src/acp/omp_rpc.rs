@@ -2502,6 +2502,29 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
     }
 }
 
+/// The most rows of each list of a session's facts that are told (`stats_facts_update`), and the longest name in one, in characters.
+const STATS_FACTS_MOST: usize = 12;
+const STATS_FACTS_NAME: usize = 60;
+
+/// The models that served the answers (`routedModels`) and the edits that omp refused, by why (`editRejections`), of a `get_session_stats` answer (omp 18.16.0;
+/// omp leaves a list out of the answer when it is empty): each as `[name, how many]`, the most first and then by name, as omp's own `/session` lists them. A
+/// count of none and a name of nothing are not rows. None where there is nothing to say.
+pub fn stats_facts_update(stats: &Value) -> Option<Value> {
+    let list = |key: &str| -> Vec<(String, u64)> {
+        let Some(counts) = stats.get(key).and_then(Value::as_object) else { return Vec::new() };
+        let mut rows: Vec<(String, u64)> = counts
+            .iter()
+            .filter_map(|(name, count)| Some((crate::graphemes::head(name.trim(), STATS_FACTS_NAME).to_string(), count.as_u64().filter(|count| *count > 0)?)))
+            .filter(|(name, _)| !name.is_empty())
+            .collect();
+        rows.sort_by(|(a, x), (b, y)| y.cmp(x).then_with(|| a.cmp(b)));
+        rows.truncate(STATS_FACTS_MOST);
+        rows
+    };
+    let (served, refused) = (list("routedModels"), list("editRejections"));
+    (!served.is_empty() || !refused.is_empty()).then(|| json!({"sessionUpdate": "omp_stats_facts", "served": served, "refused": refused}))
+}
+
 /// Converts a `get_session_stats` data payload into an ACP `usage_update` notification object.
 pub fn stats_to_usage_update(stats: &Value, context_window: u64) -> Option<Value> {
     let Some(chat::Event::Usage { used, size, cost }) = stats_to_chat_usage(stats, context_window) else {
@@ -4794,10 +4817,13 @@ impl OmpRpcBridge {
                 }
             }
             "get_session_stats" => {
-                if let Some(data) = &resp.data
-                    && let Some(update) = stats_to_usage_update(data, self.context_window)
-                {
-                    to_engine.push(session_update_notice(&self.session_id, update));
+                if let Some(data) = &resp.data {
+                    if let Some(update) = stats_to_usage_update(data, self.context_window) {
+                        to_engine.push(session_update_notice(&self.session_id, update));
+                    }
+                    if let Some(update) = stats_facts_update(data) {
+                        to_engine.push(session_update_notice(&self.session_id, update));
+                    }
                 }
             }
             "get_branch_messages" | "get_fork_messages" => {

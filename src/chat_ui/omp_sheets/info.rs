@@ -155,6 +155,22 @@ pub(super) struct SessionFacts<'a> {
     pub you: usize,
     pub answers: usize,
     pub tools: usize,
+    /// The models that served the answers and the edits that omp refused, by why, as omp counted them (`Event::Stats`): nothing where it has not said.
+    pub served: &'a [(String, u64)],
+    pub refused: &'a [(String, u64)],
+}
+
+/// The models that served the answers, as omp's own `/session` says them: each name, with `\u{d7}N` where it served more than once, the most first.
+fn served_words(served: &[(String, u64)]) -> String {
+    let names: Vec<String> = served.iter().map(|(name, count)| if *count > 1 { format!("{name} \u{d7}{count}") } else { name.clone() }).collect();
+    names.join(", ")
+}
+
+/// The edits that omp refused, as omp's own `/session` says them: how many in all, and how many for each why (its `errorKind`, with the underscores as spaces).
+fn refused_words(refused: &[(String, u64)]) -> String {
+    let total: u64 = refused.iter().map(|(_, count)| count).sum();
+    let why: Vec<String> = refused.iter().map(|(kind, count)| format!("{} {count}", kind.replace('_', " "))).collect();
+    format!("{total} ({})", why.join(", "))
 }
 
 /// `/session`: the ids, the file, the folder and the counts of this session, with a button for the id and one for the path.
@@ -189,6 +205,12 @@ pub(super) fn session_props(facts: &SessionFacts, now: SystemTime) -> Props {
     rows.push(line("Your messages", &facts.you.to_string(), false));
     rows.push(line("Answers", &facts.answers.to_string(), false));
     rows.push(line("Tool calls", &facts.tools.to_string(), false));
+    if !facts.served.is_empty() {
+        rows.push(line("Served by", &served_words(facts.served), false));
+    }
+    if !facts.refused.is_empty() {
+        rows.push(line("Edits refused", &refused_words(facts.refused), false));
+    }
     let copy_id = Action {
         what: Do::Copy(0),
         label: "Copy session ID".to_string(),
@@ -309,7 +331,7 @@ mod tests {
     }
 
     fn facts<'a>(id: Option<&'a str>, file: &'a FileFact) -> SessionFacts<'a> {
-        SessionFacts { id, title: Some("Fix the build"), folder: "/w", file, you: 3, answers: 3, tools: 5 }
+        SessionFacts { id, title: Some("Fix the build"), folder: "/w", file, you: 3, answers: 3, tools: 5, served: &[], refused: &[] }
     }
 
     /// The table as `name: value` lines.
@@ -341,6 +363,25 @@ mod tests {
         assert_eq!(buttons, [("Copy session ID".to_string(), false), ("Copy file path".to_string(), false), ("Ask omp".to_string(), false), ("Close".to_string(), false)]);
         assert!(props.no_search && props.layout == Layout::Info && props.note.is_empty());
         assert!(props.items[0].mono && props.items[2].mono && props.items[3].mono && !props.items[1].mono, "ids and paths are in the figures' letters");
+    }
+
+    #[test]
+    fn session_window_lists_refused_edits_and_routed_models() {
+        let found = FileFact::Found { path: "/h/sessions/--w--/2026_live-0001.jsonl".into(), bytes: 12_288, written: None };
+        let served = [("openai/gpt-5".to_string(), 3), ("anthropic/claude-sonnet-4-5".to_string(), 1)];
+        let refused = [("unseen_lines".to_string(), 2), ("stale_tag".to_string(), 1)];
+        let props = session_props(&SessionFacts { served: &served, refused: &refused, ..facts(Some("live-0001"), &found) }, now());
+        let rows = said(&props);
+        // After the counts, in omp's own words: the models that served (with how often when more than once) and the edits it refused, by why.
+        assert_eq!(
+            rows[rows.len() - 2..],
+            ["Served by: openai/gpt-5 \u{d7}3, anthropic/claude-sonnet-4-5", "Edits refused: 3 (unseen lines 2, stale tag 1)"],
+            "{rows:?}"
+        );
+        // A session that was served by none that omp names and refused no edit has the rows that it had.
+        let bare = said(&session_props(&facts(Some("live-0001"), &found), now()));
+        assert!(!bare.iter().any(|row| row.starts_with("Served by") || row.starts_with("Edits refused")), "{bare:?}");
+        assert_eq!(bare.len() + 2, rows.len());
     }
 
     #[test]

@@ -748,6 +748,7 @@ mod omp_surface;
 mod omp_lease;
 mod hostile_results;
 mod omp_manual_compaction;
+mod omp_stats_facts;
 mod omp_fork_copy;
 mod instruction_files;
 mod plan_body;
