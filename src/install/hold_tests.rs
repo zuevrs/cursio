@@ -89,6 +89,29 @@ fn a_hold_that_gave_up_waiting_says_so_once_and_one_that_had_the_turn_or_had_non
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// b989: the same, through the real way out: `hold_for` with `window_log::note`, which the test above replaces by a closure so that nothing is written. A hold that
+/// gave up writes ONE line into the window's log and one that had the turn writes none. The log is the test home of this process, which every other test writes
+/// into as well, so the lines are counted by their words, and the wait of 0.3 s is one that no other test here gives.
+#[test]
+fn a_hold_that_gave_up_writes_one_line_into_the_window_log_and_one_that_had_the_turn_writes_none() {
+    let dir = folder("log-line");
+    let file = dir.join("thread-usage.json");
+    // The log's own folder is made by the first line that is written into it, and a line for a folder that is not there is dropped.
+    std::fs::create_dir_all(crate::window_log::path().parent().expect("the log has a folder")).unwrap();
+    let lines = || {
+        let log = std::fs::read_to_string(crate::window_log::path()).unwrap_or_default();
+        log.lines().filter(|line| line.contains("waited 0.3 s for its turn and went on without it")).count()
+    };
+    let before = lines();
+    let other = hold_within(&dir, Duration::from_secs(1)).expect("the first one has the turn");
+    drop(hold_for(&file, Duration::from_millis(300), crate::window_log::note));
+    assert_eq!(lines() - before, 1, "a hold that gave up wrote {} lines into the log, and not one", lines() - before);
+    drop(other);
+    drop(hold_for(&file, Duration::from_millis(300), crate::window_log::note));
+    assert_eq!(lines() - before, 1, "a hold that had the turn wrote a line as well");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn folders_that_are_not_the_same_are_not_the_same_turn() {
     let (a, b) = (folder("a"), folder("b"));

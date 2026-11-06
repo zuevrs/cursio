@@ -1776,8 +1776,8 @@ pub(super) fn subagent_row(sub: &crate::acp::plan::Subagent) -> agent_row::Row {
 
 /// What the row of a subagent counts of its work (`3 tools \u{b7} 1,200 tokens`), and nothing where both are zero or the agent told nothing of them.
 pub(super) fn subagent_metrics(sub: &crate::acp::plan::Subagent) -> Option<String> {
-    let glance = sub.glance.as_ref().filter(|glance| glance.tool_count > 0 || glance.tokens > 0)?;
-    Some(metrics_words(glance.tool_count, glance.tokens))
+    let (tools, tokens) = sub.glance.as_ref()?.counted()?;
+    Some(metrics_words(tools, tokens))
 }
 
 /// Collapsible Subagents Roster bar/popover above the composer (`chat-subagents-pill` / `chat-subagents-roster`) for `ChatLog.subagents`.

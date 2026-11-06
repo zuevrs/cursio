@@ -41,3 +41,18 @@ fn a_subagent_row_has_no_zero_counts() {
     let tasked = Subagent { description: String::new(), task: "Map the rail".into(), assignment: "Read src/rail.rs".into(), ..sub(AgentStatus::Running, None) };
     assert_eq!(rich::subagent_row(&tasked).name, "Map the rail", "the name of its task before the first of what it was told");
 }
+
+/// b989: the zero-count rule is ONE rule (`Glance::counted`). The row that the window draws (`subagent_metrics`) and the line that a script reads
+/// (`describe_agents`) tell counts for the same glances, and tell the same words: the row writes the middle dot where the line writes a comma.
+#[test]
+fn the_row_and_the_line_of_a_script_tell_the_counts_of_a_subagent_by_the_same_rule_and_in_the_same_words() {
+    for (tools, tokens) in [(0, 0), (0, 700), (4, 0), (12, 3_400), (1_200, 1_234_567)] {
+        let agent = sub(AgentStatus::Running, glance(tools, tokens, 0));
+        let line = crate::acp::plan::describe_agents(std::slice::from_ref(&agent)).pop().expect("a line for the subagent");
+        match rich::subagent_metrics(&agent) {
+            None => assert!(!line.contains(" tools,") && !line.contains(" tokens"), "({tools}, {tokens}): the row says nothing and the line says {line:?}"),
+            Some(row) => assert!(line.contains(&row.replace(" \u{b7} ", ", ")), "({tools}, {tokens}): the row says {row:?} and the line says {line:?}"),
+        }
+        assert_eq!(rich::subagent_metrics(&agent).is_some(), tools > 0 || tokens > 0, "({tools}, {tokens}): only both zero is nothing");
+    }
+}
