@@ -55,11 +55,16 @@ const SCENES: [(&str, Panes); 7] = [
     ("todos", &[("840x700", BIG)]),
 ];
 
-#[gpui_kit::test]
-fn one_event_from_the_exact_end_moves_every_row_by_what_the_hand_moved(cx: &mut TestAppContext) {
+/// The scenes of `SCENES` that each piece of the rule takes, so that the pieces between them are all of them (`the_pieces_of_the_rule_hold_every_scene_of_the_scan`).
+const PIECES: [&[&str]; 4] = [&["rec_short", "rec_short_new"], &["rec_long", "find"], &["tools_thought", "todos"], &["at_work"]];
+
+/// The rule for the scenes `taken`, every pane that the scan drew each in and four hands from the exact end. The 36 frames of each scan are the proof (what moves
+/// after the frame that heard the event is what it looks for) and the window of each is opened and settled in the stepped clock's own time, so none is cut: the
+/// rule is a test for each of `PIECES`, which the gate deals out, and not one test that holds all eleven panes (it took 20 seconds alone).
+fn one_event_moves_the_rows_by_what_the_hand_moved_in(cx: &mut TestAppContext, taken: &[&str]) {
     let mut faults: Vec<String> = Vec::new();
     let mut first_told = String::new();
-    for (name, panes) in SCENES {
+    for (name, panes) in SCENES.iter().filter(|(name, _)| taken.contains(name)) {
         for (label, pane) in panes.iter() {
             let opened = scene_named(name).open(cx, *pane);
             for hand in [Wheel::Pixels(2.0), Wheel::Pixels(8.0), Wheel::Pixels(40.0), Wheel::Notch] {
@@ -88,6 +93,35 @@ fn one_event_from_the_exact_end_moves_every_row_by_what_the_hand_moved(cx: &mut 
         TODOS_ROOM,
         faults.join("\n"),
     );
+}
+
+#[gpui_kit::test]
+fn one_event_from_the_exact_end_moves_every_row_by_what_the_hand_moved_part_1_of_4(cx: &mut TestAppContext) {
+    one_event_moves_the_rows_by_what_the_hand_moved_in(cx, PIECES[0]);
+}
+
+#[gpui_kit::test]
+fn one_event_from_the_exact_end_moves_every_row_by_what_the_hand_moved_part_2_of_4(cx: &mut TestAppContext) {
+    one_event_moves_the_rows_by_what_the_hand_moved_in(cx, PIECES[1]);
+}
+
+#[gpui_kit::test]
+fn one_event_from_the_exact_end_moves_every_row_by_what_the_hand_moved_part_3_of_4(cx: &mut TestAppContext) {
+    one_event_moves_the_rows_by_what_the_hand_moved_in(cx, PIECES[2]);
+}
+
+#[gpui_kit::test]
+fn one_event_from_the_exact_end_moves_every_row_by_what_the_hand_moved_part_4_of_4(cx: &mut TestAppContext) {
+    one_event_moves_the_rows_by_what_the_hand_moved_in(cx, PIECES[3]);
+}
+
+#[test]
+fn the_pieces_of_the_rule_hold_every_scene_of_the_scan() {
+    let mut taken: Vec<&str> = PIECES.iter().flat_map(|piece| piece.iter().copied()).collect();
+    let mut scenes: Vec<&str> = SCENES.iter().map(|(name, _)| *name).collect();
+    taken.sort_unstable();
+    scenes.sort_unstable();
+    assert_eq!(taken, scenes, "each scene of the scan is in one piece of the rule, and in no more");
 }
 
 #[gpui_kit::test]

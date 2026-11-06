@@ -122,27 +122,49 @@ fn the_way_back_to_the_latest_is_one_move_in_one_frame_to_the_end(cx: &mut TestA
     assert!(faults.is_empty(), "the way back to the latest is not one move:\n{}", faults.join("\n"));
 }
 
-#[gpui_kit::test]
-fn a_message_that_is_sent_goes_up_in_one_move_in_a_wide_pane(cx: &mut TestAppContext) {
+/// What a message that is sent does to the list, for one scene in one pane: from the end and from a place above it. The 36 frames after the send are the proof
+/// (a second move comes some frames after the first) and the eases before it take the time of the stepped clock, so none of them is cut: the test is a piece
+/// for each scene and pane (`sent_from!`), which the gate deals out, and not one test that holds them all.
+fn a_message_goes_up_in_one_move(cx: &mut TestAppContext, scene: &str, pane: (f32, f32)) {
     let mut faults: Vec<String> = Vec::new();
-    for (scene, pane) in [("tools_thought", BIG), ("at_work", BIG), ("at_work", SMALL), ("rec_short", BIG), ("rec_long", BIG), ("rec_long", SMALL)] {
+    // The reader sends from the end, and from a place above it: the message goes to the end all the same.
+    for start in [Start::End, Start::Above(300.0)] {
         // One window at a time: a window holds the lock of the process until it is dropped, and a second `open` under it waits for ever.
-        // The reader sends from the end, and from a place above it: the message goes to the end all the same.
-        for start in [Start::End, Start::Above(300.0)] {
-            let opened = scene_named(scene).open(cx, pane);
-            opened.put(cx, start);
-            let scan = opened.scan_of(cx, |opened, cx| opened.send(cx, "A question that sends the page up"));
-            say(scene, pane, &format!("send from {}", start.label()), &scan);
-            // What is held is the turn at work in the wide pane, whose readout is believed: one run of frames that go one way. A pane under 700
-            // points has a second, later move, the room that the line which says what the agent does takes when it comes (`live_line::ROOM`, a
-            // design of its own): it is in the table and not held here. The other scenes are in the table too, their readout is not believed.
-            let moved = Move::of(&scan);
-            if scene == "at_work" && pane == BIG && (moved.runs.len() != 1 || moved.bounces()) {
-                faults.push(format!("{scene} {}x{}, send from {}: the rows moved in runs {:?}{}", pane.0, pane.1, start.label(), moved.runs, if moved.bounces() { " and bounced" } else { "" }));
-            }
+        let opened = scene_named(scene).open(cx, pane);
+        opened.put(cx, start);
+        let scan = opened.scan_of(cx, |opened, cx| opened.send(cx, "A question that sends the page up"));
+        say(scene, pane, &format!("send from {}", start.label()), &scan);
+        // What is held is the turn at work in the wide pane, whose readout is believed: one run of frames that go one way. A pane under 700
+        // points has a second, later move, the room that the line which says what the agent does takes when it comes (`live_line::ROOM`, a
+        // design of its own): it is in the table and not held here. The other scenes are in the table too, their readout is not believed.
+        let moved = Move::of(&scan);
+        if scene == "at_work" && pane == BIG && (moved.runs.len() != 1 || moved.bounces()) {
+            faults.push(format!("{scene} {}x{}, send from {}: the rows moved in runs {:?}{}", pane.0, pane.1, start.label(), moved.runs, if moved.bounces() { " and bounced" } else { "" }));
         }
     }
     assert!(faults.is_empty(), "a message that is sent did not go up in one move:\n{}", faults.join("\n"));
+}
+
+/// The scenes and panes that a sent message is tried in, each a test of its own.
+macro_rules! sent_from {
+    ($($name:ident: $scene:literal, $pane:expr;)+) => {
+        $(
+            #[gpui_kit::test]
+            fn $name(cx: &mut TestAppContext) {
+                a_message_goes_up_in_one_move(cx, $scene, $pane);
+            }
+        )+
+    };
+}
+
+// The twelve windows of the one test that these were took 31 seconds alone, the longest of the gate's window tests but one.
+sent_from! {
+    a_message_that_is_sent_goes_up_in_one_move_in_a_wide_pane_tools_thought_big: "tools_thought", BIG;
+    a_message_that_is_sent_goes_up_in_one_move_in_a_wide_pane_at_work_big: "at_work", BIG;
+    a_message_that_is_sent_goes_up_in_one_move_in_a_wide_pane_at_work_small: "at_work", SMALL;
+    a_message_that_is_sent_goes_up_in_one_move_in_a_wide_pane_rec_short_big: "rec_short", BIG;
+    a_message_that_is_sent_goes_up_in_one_move_in_a_wide_pane_rec_long_big: "rec_long", BIG;
+    a_message_that_is_sent_goes_up_in_one_move_in_a_wide_pane_rec_long_small: "rec_long", SMALL;
 }
 
 #[gpui_kit::test]

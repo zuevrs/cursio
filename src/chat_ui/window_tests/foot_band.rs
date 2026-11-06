@@ -172,23 +172,33 @@ fn describe(readings: &[(Vec<Event>, Reading)]) -> String {
 /// the bound had the row's air of 8 points (`AIR`) and the distance was read to the top of the row of chips; the row is on the card's edge now, takes no air and is no
 /// place to read to, and the end of the Thread is as far from the card as it was from the row. In a tall pane the room is the rest's, so the proof is that it is the
 /// same room that a window opened in the same state has: no old place of the list is kept. The list follows its end in both, after every step.
-#[gpui_kit::test]
-fn the_end_of_the_thread_is_no_further_from_the_card_than_the_line_after_any_change_of_the_foot_and_never_depends_on_what_came_before(cx: &mut TestAppContext) {
-    for height in [600.0, 836.0] {
-        let readings = go_through(cx, height);
-        println!("a pane {height} points tall:\n{}", describe(&readings));
-        let tall = height >= crate::chat_ui::rest::TALL;
-        let most = ROOM + S5;
-        for (_, r) in &readings {
-            assert!(r.follows, "{height}: {}: the list follows its end", r.label);
-            if !tall {
-                assert!(r.gap <= most + 1.0, "{height}: {}: the end of the Thread is {:.1} points over the card, and the line and the list's own room are {most}", r.label, r.gap);
-            }
-        }
-        for (said, r) in &readings {
-            let now = opened_in(cx, said.clone(), r.height);
-            println!("{height}: fresh {}: gap {:.1} (history {:.1})", r.label, now.gap, r.gap);
-            assert!((now.gap - r.gap).abs() <= 2.0, "{height}: {}: {:.1} points after what came before and {:.1} in a window opened in that state", r.label, r.gap, now.gap);
+fn the_end_of_the_thread_is_no_further_from_the_card_in_a_pane(cx: &mut TestAppContext, height: f32) {
+    let readings = go_through(cx, height);
+    println!("a pane {height} points tall:\n{}", describe(&readings));
+    let tall = height >= crate::chat_ui::rest::TALL;
+    let most = ROOM + S5;
+    for (_, r) in &readings {
+        assert!(r.follows, "{height}: {}: the list follows its end", r.label);
+        if !tall {
+            assert!(r.gap <= most + 1.0, "{height}: {}: the end of the Thread is {:.1} points over the card, and the line and the list's own room are {most}", r.label, r.gap);
         }
     }
+    for (said, r) in &readings {
+        let now = opened_in(cx, said.clone(), r.height);
+        println!("{height}: fresh {}: gap {:.1} (history {:.1})", r.label, now.gap, r.gap);
+        assert!((now.gap - r.gap).abs() <= 2.0, "{height}: {}: {:.1} points after what came before and {:.1} in a window opened in that state", r.label, r.gap, now.gap);
+    }
+}
+
+// One test for each of the two panes: the line comes after its own 300 ms and what moves (the room that the Thread rests on, the end that is followed) settles
+// in the time of the stepped clock, which is what each reading waits for, so no wait is cut; the pane of 600 and the pane of 836 each took 12 seconds alone
+// (both in one test, 25) and are dealt apart.
+#[gpui_kit::test]
+fn the_end_of_the_thread_is_no_further_from_the_card_than_the_line_after_any_change_of_the_foot_and_never_depends_on_what_came_before_in_a_pane_that_is_not_tall(cx: &mut TestAppContext) {
+    the_end_of_the_thread_is_no_further_from_the_card_in_a_pane(cx, 600.0);
+}
+
+#[gpui_kit::test]
+fn the_end_of_the_thread_is_no_further_from_the_card_than_the_line_after_any_change_of_the_foot_and_never_depends_on_what_came_before_in_a_tall_pane(cx: &mut TestAppContext) {
+    the_end_of_the_thread_is_no_further_from_the_card_in_a_pane(cx, 836.0);
 }
