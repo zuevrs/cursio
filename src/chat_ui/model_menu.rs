@@ -173,6 +173,7 @@ pub(super) const REST: Duration = Duration::from_millis(140);
 
 /// What a list lists for what is typed in its field, as the rows of a library menu. The rows that are chosen are numbered from the first
 /// (`chat-model-side-row-N`), whatever is among them (a label of a group, Fast mode); a row is also `chat-setting-{id}-{value}`.
+#[allow(clippy::too_many_arguments)]
 fn list_items(
     mut menu: PopupMenu,
     part: Part,
