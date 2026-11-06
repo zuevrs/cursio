@@ -79,3 +79,15 @@ fn the_tooltip_of_a_cut_name_says_the_whole_name_and_then_what_the_row_said_befo
     assert_eq!(tip_for(&whole, "Sonnet 4.5", None), None, "a name that is whole needs no tooltip");
     assert_eq!(tip_for(&whole, "Sonnet 4.5", Some("Fast and cheap")).as_deref(), Some("Fast and cheap"), "and the row's own is as it was");
 }
+
+/// b886: Claude Code names its default model `Default (recommended)`. A row that has room for the name says it as the agent does, and a narrow row cuts it with
+/// the ellipsis, its tooltip saying the whole name: the name is never changed to `Default` where it fits.
+#[test]
+fn the_default_model_of_claude_code_is_named_as_the_agent_names_it_where_the_row_has_room() {
+    let name = "Default (recommended)";
+    let roomy = shown(name, 220.0, &ten_a_char);
+    assert_eq!((roomy.text.as_str(), roomy.whole), (name, true));
+    let narrow = shown(name, 100.0, &ten_a_char);
+    assert_eq!((narrow.text.as_str(), narrow.whole), ("Default\u{2026}", false), "the bracket that the cut leaves at the end is not kept");
+    assert_eq!(tip_for(&narrow, name, None).as_deref(), Some(name));
+}

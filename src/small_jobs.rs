@@ -141,6 +141,15 @@ mod tests {
         assert_eq!(not_used_words("small-jobs-test-try", "Codex", "mini"), None);
     }
 
+    /// b886: the name that Claude Code gives its default model fits a chip, so the chip says it as the agent does, not as `Default`; before a Thread of the agent
+    /// has said its names, the chip says the id as it is.
+    #[test]
+    fn a_chip_keeps_the_agents_own_name_for_its_default_model_where_it_fits() {
+        seen("small-jobs-test-default", vec![("default".to_string(), "Default (recommended)".to_string())]);
+        assert_eq!(chip_words("small-jobs-test-default", "default"), "Default (recommended)");
+        assert_eq!(chip_words("small-jobs-test-default-unseen", "default"), "default");
+    }
+
     #[test]
     fn a_chip_says_the_name_that_the_agent_gave_and_cuts_a_long_one_whole() {
         seen("small-jobs-test-chip", vec![("claude-haiku-4-5-20251001".to_string(), "Haiku 4.5".to_string())]);

@@ -117,6 +117,9 @@ mod tests {
         let chip = listed.model.as_ref().expect("Claude Code lists models").chip.clone();
         assert_eq!(live_model(&listed), Some(chip.clone()));
         assert_eq!(line("Claude Code", live_model(&listed).as_deref()), Some(format!("Claude Code, {chip}")));
+        // b886: Claude Code names its default model `Default (recommended)` and the line keeps the agent's own words; the row cuts what is too long for it
+        // (`truncate`), never a name that fits.
+        assert_eq!(line("Claude Code", live_model(&listed).as_deref()).as_deref(), Some("Claude Code, Default (recommended)"));
         // No setting of a model: the chip is the agent's own name, which is no model.
         let bare = chat_options::footer("Claude Code", &[]);
         assert_eq!(bare.model.as_ref().map(|model| model.chip.as_str()), Some("Claude Code"), "the chip of a Thread with no model is the agent's name");
