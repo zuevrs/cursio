@@ -280,6 +280,9 @@ fn modified_or_plain(name: &str, lower: &str, application_cursor: bool) -> Optio
     for prefix in ["alt-", "meta-", "opt-", "a-", "m-"] {
         // The case of what follows matters: the prefix is not all there is.
         if lower.starts_with(prefix) {
+            if let Some(bytes) = alt_named(&lower[prefix.len()..]) {
+                return Some(bytes);
+            }
             let mut bytes = vec![0x1b];
             bytes.extend(key_bytes(&name[prefix.len()..], application_cursor)?);
             return Some(bytes);
@@ -291,6 +294,40 @@ fn modified_or_plain(name: &str, lower: &str, application_cursor: bool) -> Optio
         (Some(only), None) => Some(only.to_string().into_bytes()),
         _ => None,
     }
+}
+
+/// What a key that is no character sends with Alt held, as the terminal's own keyboard sends it (`keys::legacy`, xterm's modifier 3: `CSI 1;3 A`,
+/// `CSI 3;3 ~`), and not an Escape in front of what the key sends alone, which a program reads as Escape and then the key. Left and right are the
+/// word jumps of a Mac (`Esc b`, `Esc f`). Enter, Tab, Backspace, Escape and a character are an Escape in front of their own bytes there too, so
+/// they are not here.
+fn alt_named(key: &str) -> Option<Vec<u8>> {
+    let letter = |last: char| format!("\x1b[1;3{last}").into_bytes();
+    let tilde = |code: &str| format!("\x1b[{code};3~").into_bytes();
+    Some(match key {
+        "up" => letter('A'),
+        "down" => letter('B'),
+        "right" => b"\x1bf".to_vec(),
+        "left" => b"\x1bb".to_vec(),
+        "home" => letter('H'),
+        "end" => letter('F'),
+        "delete" | "del" => tilde("3"),
+        "insert" => tilde("2"),
+        "pageup" | "pgup" => tilde("5"),
+        "pagedown" | "pgdn" => tilde("6"),
+        "f1" => letter('P'),
+        "f2" => letter('Q'),
+        "f3" => letter('R'),
+        "f4" => letter('S'),
+        "f5" => tilde("15"),
+        "f6" => tilde("17"),
+        "f7" => tilde("18"),
+        "f8" => tilde("19"),
+        "f9" => tilde("20"),
+        "f10" => tilde("21"),
+        "f11" => tilde("23"),
+        "f12" => tilde("24"),
+        _ => return None,
+    })
 }
 
 // ---- finding a pane ----------------------------------------------------------------
@@ -4142,7 +4179,13 @@ mod tests {
         assert_eq!(plain("ctrl-space"), [0]);
         assert_eq!(plain("alt-x"), b"\x1bx");
         assert_eq!(plain("alt-enter"), b"\x1b\r");
-        assert_eq!(plain("alt-up"), b"\x1b\x1b[A");
+        // b901, mended to the new fact: a key that is no character sends xterm's modifier 3 with Alt held, as the terminal's own keyboard does (the
+        // line here said an Escape in front of the arrow, `ESC ESC [ A`, which a program reads as Escape and then Up).
+        assert_eq!(plain("alt-up"), b"\x1b[1;3A");
+        assert_eq!(plain("Alt-F5"), b"\x1b[15;3~");
+        assert_eq!(plain("meta-delete"), b"\x1b[3;3~");
+        assert_eq!(plain("alt-left"), b"\x1bb");
+        assert_eq!(plain("alt-right"), b"\x1bf");
         // A character is itself, and keeps its case.
         assert_eq!(plain("y"), b"y");
         assert_eq!(plain("Y"), b"Y");

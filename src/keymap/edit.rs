@@ -358,6 +358,35 @@ pub fn clashes(keys: &KeysConfig) -> Vec<(&'static Row, &'static Row, Chord)> {
     found
 }
 
+/// An entry that types a key (`send.rs`) and a command that have the same chord where a Terminal pane has the keyboard: the entry's id, the command
+/// and the key. The entry is bound in the `Terminal` context, so the commands of the whole window and of the Terminal are met and those of a Thread
+/// (cmd-k opens the palette there) are not; an entry whose key is no key binds nothing and clashes with nothing.
+pub fn send_clashes(keys: &KeysConfig) -> Vec<(&str, &'static Row, Chord)> {
+    let mut found: Vec<(&str, &'static Row, Chord)> = Vec::new();
+    for (id, words) in &keys.rows {
+        if super::send::key_of(id).is_none_or(|key| !super::send::is_key(key)) {
+            continue;
+        }
+        let mut mine: Vec<Chord> = Vec::new();
+        for chord in words.iter().filter_map(|word| Chord::parse(word)).map(|chord| same_key(&chord)) {
+            if !mine.contains(&chord) {
+                mine.push(chord);
+            }
+        }
+        for row in ROWS.iter().filter(|row| row.contexts().any(|context| overlap(context, "Terminal"))) {
+            for token in tokens_of(row, keys) {
+                if let Token::Chord(chord) = token
+                    && mine.contains(&same_key(&chord))
+                    && !found.iter().any(|(entry, held, key)| *entry == id.as_str() && held.id == row.id && *key == same_key(&chord))
+                {
+                    found.push((id.as_str(), row, same_key(&chord)));
+                }
+            }
+        }
+    }
+    found
+}
+
 /// The command that already has `chord` after the prefix, other than `row`. A key after the prefix is heard wherever the prefix is, so no place
 /// is asked.
 pub fn chain_taken_by(keys: &KeysConfig, row: &Row, chord: &Chord) -> Option<&'static Row> {
@@ -478,6 +507,9 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
     }
     for (first, second, chord) in clashes(keys) {
         out.push(format!("{} and {} both have {}: only one of them runs", first.words, second.words, chord.glyphs()));
+    }
+    for (id, row, chord) in send_clashes(keys) {
+        out.push(format!("keys.{id} and {} both have {}: in a terminal pane the entry is heard first", row.words, chord.glyphs()));
     }
     let prefix = super::chains::prefix_of(keys);
     for row in ROWS.iter().filter(|row| row.rebindable) {

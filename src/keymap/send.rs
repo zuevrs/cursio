@@ -5,7 +5,7 @@
 //! ```toml
 //! [keys]
 //! send-ctrl-u = "cmd-shift-u"
-//! send-f5 = ["cmd-r", "ctrl-alt-r"]
+//! send-f5 = ["alt-cmd-r", "ctrl-alt-r"]
 //! ```
 //!
 //! Only a Terminal pane hears it (the bindings live in the `Terminal` context): the field of a Thread is not a terminal, so a Thread is sent nothing.
@@ -18,8 +18,8 @@ use crate::actions::SendKey;
 use crate::config::KeysConfig;
 use gpui_kit::KeyBinding;
 
-/// What the id of such an entry begins with.
-pub const PREFIX: &str = "send-";
+/// What the id of such an entry begins with: the editor's own word for it, since it leaves these entries when every command's keys are put back.
+pub const PREFIX: &str = crate::config_edit::SEND_PREFIX;
 
 /// The context the bindings live in: a terminal pane, and no other.
 const CONTEXT: &str = "Terminal";

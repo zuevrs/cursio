@@ -132,13 +132,18 @@ pub enum Change {
     /// Takes `key` out of `[table]` (the top of the file when the table is empty), with the comment that stands over it; a table that has
     /// nothing left goes with it. A key that is not there is left as it is.
     Unset { table: &'static str, key: &'static str },
-    /// Takes the whole table `[table]` out, whatever is in it.
-    Clear(&'static str),
     /// Sets `key` in `[table]` to `value` only where the file says that key already, in place, with what is said around it left as it is; a
     /// file that does not say it is left as it is, so that the default of the key is what answers. The row `Dock badge counts` moves the
     /// two cells that a file says along with it this way.
     SetIfWritten { table: &'static str, key: &'static str, value: Setting },
+    /// Takes every key out of `[table]` except the ones whose name begins with `keep`, with the comment that stands over each; a table that
+    /// has nothing left goes with it. The row `Restore all defaults` takes `[keys]` out this way and leaves the entries that type a key.
+    ClearExcept { table: &'static str, keep: &'static str },
 }
+
+/// What the id of an entry of `[keys]` that types a key begins with (`keymap::send`): it names a key and no command, so putting every command's keys
+/// back leaves it as it is.
+pub const SEND_PREFIX: &str = "send-";
 
 /// The shortcuts that work from anywhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -359,7 +364,8 @@ pub enum Pick {
     /// The chords of these commands, each by the command's id: the list it has now (an empty list is no key at all), or none for a
     /// command that goes back to the chords Cursio gives it, whose line is taken out of `[keys]`.
     Keys(Vec<(&'static str, Option<Vec<String>>)>),
-    /// Every command back to the keys Cursio gives it: `[keys]` is taken out of the file.
+    /// Every command back to the keys Cursio gives it: `[keys]` is taken out of the file, but for the entries that type a key (`send-ctrl-u`),
+    /// which no command has to go back to.
     KeysRestore,
     /// The key that opens a chain of two (`keymap_prefix`), or none to turn chains off.
     KeymapPrefix(Option<String>),
@@ -774,7 +780,7 @@ impl Pick {
                     None => Change::Unset { table: "keys", key: id },
                 })
                 .collect(),
-            Pick::KeysRestore => vec![Change::Clear("keys")],
+            Pick::KeysRestore => vec![Change::ClearExcept { table: "keys", keep: SEND_PREFIX }],
             Pick::KeymapPrefix(Some(key)) => one("", "keymap_prefix", Setting::Text(key.clone())),
             Pick::KeymapPrefix(None) => vec![Change::Unset { table: "", key: "keymap_prefix" }],
             Pick::AgentsNameTabs(on) => one("", "agents_name_tabs", Setting::Bool(*on)),
@@ -1573,8 +1579,23 @@ pub fn apply(text: &str, changes: &[Change]) -> Result<String, String> {
             Change::SetForProject { folder, table, key, value } => set_for_project(&mut doc, folder, table, key, value.value())?,
             Change::ResetForProject { folder, table, key } => reset_for_project(&mut doc, folder, table, key)?,
             Change::Unset { table, key } => unset(&mut doc, table, key),
-            Change::Clear(table) => {
-                doc.as_table_mut().remove(table);
+            Change::ClearExcept { table, keep } => {
+                let gone: Option<Vec<String>> = doc
+                    .as_table()
+                    .get(table)
+                    .and_then(Item::as_table_like)
+                    .map(|inner| inner.iter().map(|(key, _)| key.to_string()).filter(|key| !key.starts_with(keep)).collect());
+                match gone {
+                    // Not there, or not a table (`keys = 3`): there is nothing in it to keep, and what is there goes whole.
+                    None => {
+                        doc.as_table_mut().remove(table);
+                    }
+                    Some(gone) => {
+                        for key in gone {
+                            unset(&mut doc, table, &key);
+                        }
+                    }
+                }
             }
             Change::SetIfWritten { table, key, value } => {
                 let written = doc.as_table().get(table).and_then(Item::as_table_like).is_some_and(|inner| inner.get(key).is_some());

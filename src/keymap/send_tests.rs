@@ -96,6 +96,29 @@ fn a_word_that_is_no_chord_is_told_like_every_bad_line_of_the_table() {
 
 #[test]
 fn good_entries_are_told_nothing() {
-    let said = problems(&keys(&[("send-ctrl-u", &["cmd-shift-u"]), ("send-f5", &["cmd-r", "ctrl-alt-r"]), ("send-shift-tab", &[])]));
+    // b901: the second chord of `send-f5` was cmd-r, which is Command history's: that entry is not good (the test below), so the chord is a free one.
+    let said = problems(&keys(&[("send-ctrl-u", &["cmd-shift-u"]), ("send-f5", &["alt-cmd-r", "ctrl-alt-r"]), ("send-shift-tab", &[])]));
     assert!(said.is_empty(), "{said:?}");
+}
+
+/// b901: a chord that an entry and a command both have is told like two commands that have one, as far as a Terminal pane goes: the entry is bound
+/// in the `Terminal` context, so the window's own commands and the Terminal's are met and a command of a Thread is not.
+#[test]
+fn an_entry_and_a_command_that_have_one_chord_are_told_where_a_terminal_pane_hears_both() {
+    // Command history is the window's, Clear screen is the Terminal's: each one's key is the entry's too.
+    let said = problems(&keys(&[("send-f5", &["cmd-r"])]));
+    assert_eq!(said, ["keys.send-f5 and Command history both have \u{2318}R: in a terminal pane the entry is heard first"], "{said:?}");
+    let said = problems(&keys(&[("send-ctrl-l", &["ctrl-alt-r", "cmd-k"])]));
+    assert_eq!(said, ["keys.send-ctrl-l and Clear screen both have \u{2318}K: in a terminal pane the entry is heard first"], "{said:?}");
+    // A command that was given the chord in the file has it as the table's does, and an entry that is left out binds nothing to clash with.
+    let given = KeysConfig {
+        rows: [("find".to_string(), vec!["alt-cmd-r".to_string()]), ("send-f5".to_string(), vec!["alt-cmd-r".to_string()])].into_iter().collect(),
+        ..KeysConfig::default()
+    };
+    let said = problems(&given);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].starts_with("keys.send-f5 and Find both have"), "{said:?}");
+    assert!(!problems(&keys(&[("send-foo", &["cmd-r"])])).iter().any(|line| line.contains("both have")), "an entry that is no key is left out");
+    // The key of a Thread's own (Quote the selection, Add to prompt: cmd-l) is never heard with a Terminal pane.
+    assert!(problems(&keys(&[("send-a", &["cmd-l"])])).is_empty());
 }
