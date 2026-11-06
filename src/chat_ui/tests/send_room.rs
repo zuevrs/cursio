@@ -46,7 +46,7 @@ fn a_pane_of_300_points_or_less_stands_the_message_a_small_gap_under_the_top() {
     for width in [300.5, 410.0, 860.0, 1600.0] {
         assert_eq!(margin_for(width), S4, "a pane {width} points wide");
     }
-    assert!(S1 < S4);
+    const { assert!(S1 < S4) };
 }
 
 #[test]
