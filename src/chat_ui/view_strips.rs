@@ -440,7 +440,7 @@ impl ChatView {
                     )
                 })
                 // How many subagents are at work is said once (`build16_form_calm`): by the head of the roster over the field, which says
-                // `Subagents 1/2 running` and what the first is doing, where the agent has told its roster; here only where it has not.
+                // `Agents 1 of 2 working` and what the first is doing, where the agent has told its roster; here only where it has not.
                 .children(chat_tools::running_words(if self.render_summary.told == log.told && self.render_summary.len == log.items.len() {
                     self.render_summary.running_subagents
                 } else {
