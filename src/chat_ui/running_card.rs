@@ -11,6 +11,7 @@ use super::*;
 use crate::design::card as anatomy;
 use crate::proc_list;
 use crate::running::{Left, StopState};
+use crate::words_running::PROCESSES;
 
 /// How many of a program's last lines of output the card shows under it (the program keeps a few more: `running::TAIL_LINES`).
 const SHOWN_LINES: usize = 3;
@@ -84,14 +85,15 @@ impl ChatView {
     }
 }
 
-/// What a row says of a Stop that was pressed: the words, the colour of them, and the button that is left, if one is (its label and ink).
+/// What a row says of a Stop that was pressed: the words, the colour of them, and the button that is left, if one is (its label and ink). The words
+/// are the table's (`words_running::PROCESSES`), the same for every card of processes.
 fn stop_words(stop: &StopState, theme: Theme) -> (Option<String>, gpui_kit::Hsla, Option<(&'static str, gpui_kit::Hsla)>) {
     let danger = legible(theme.danger, theme);
     match stop {
-        StopState::Running => (None, dim(theme), Some(("Stop", danger))),
-        StopState::Asked => (Some("Asked to stop".to_string()), dim(theme), None),
-        StopState::Stuck => (Some("Still running".to_string()), legible(theme.warn, theme), Some(("Stop anyway", danger))),
-        StopState::Failed { why } => (Some(format!("It did not stop: {why}")), danger, Some(("Try again", danger))),
+        StopState::Running => (None, dim(theme), Some((PROCESSES.stop, danger))),
+        StopState::Asked => (Some(PROCESSES.asked.to_string()), dim(theme), None),
+        StopState::Stuck => (Some(PROCESSES.still_running.to_string()), legible(theme.warn, theme), Some((PROCESSES.stop_anyway, danger))),
+        StopState::Failed { why } => (Some(PROCESSES.did_not_stop(why)), danger, Some((PROCESSES.try_again, danger))),
     }
 }
 

@@ -76,6 +76,7 @@ const UI: &[&str] = &[
     "src/quick_entry_ui.rs",
     "src/rail_ui/",
     "src/proc_list.rs",
+    "src/words_running.rs",
     "src/app.rs",
     "src/catalogue.rs",
     "src/io_words.rs",
