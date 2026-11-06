@@ -692,7 +692,7 @@ pub fn of_project(groups: &[Option<&Path>], pinned: &[bool], root: &Path) -> Vec
 }
 
 /// What the tooltip of a folded chip says: the names of its tabs, or, when an agent in them asks something of the user, is
-/// at work or stopped with an error, how many of each.
+/// working or stopped with an error, how many of each (`2 working`: an agent works, and the table says the word, `words_running`).
 pub fn fold_tip(names: &[String], asking: usize, working: usize, failed: usize) -> String {
     if asking + working + failed == 0 {
         return names.join(", ");
@@ -702,7 +702,7 @@ pub fn fold_tip(names: &[String], asking: usize, working: usize, failed: usize) 
         said.push(format!("{asking} ask something of you"));
     }
     if working > 0 {
-        said.push(format!("{working} at work"));
+        said.push(crate::words_running::AGENTS_WORKING.count(working));
     }
     if failed > 0 {
         said.push(format!("{failed} stopped with an error"));
@@ -1535,8 +1535,9 @@ mod tests {
         let names = vec!["alpha".to_string(), "alpha 2".to_string()];
         assert_eq!(fold_tip(&names, 0, 0, 0), "alpha, alpha 2");
         assert_eq!(fold_tip(&names, 1, 0, 0), "2 tabs, 1 ask something of you");
-        assert_eq!(fold_tip(&names, 0, 2, 0), "2 tabs, 2 at work");
-        assert_eq!(fold_tip(&names, 1, 1, 1), "2 tabs, 1 ask something of you, 1 at work, 1 stopped with an error");
+        // MENDED to the new fact (build157, item 6): an agent that does its turn is `working`, as everywhere else, and no longer `at work`.
+        assert_eq!(fold_tip(&names, 0, 2, 0), "2 tabs, 2 working");
+        assert_eq!(fold_tip(&names, 1, 1, 1), "2 tabs, 1 ask something of you, 1 working, 1 stopped with an error");
     }
 
     #[test]
