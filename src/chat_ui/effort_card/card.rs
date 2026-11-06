@@ -178,6 +178,8 @@ pub struct EffortCard {
     held_at: Option<Instant>,
     let_go_at: Option<Instant>,
     pace: Pace,
+    /// How wide the card is made: `CARD_W`, or what the menu has room for in a pane under 300 points (`set_width`).
+    width: f32,
     _events: Subscription,
     _watch: Subscription,
 }
@@ -230,6 +232,7 @@ impl EffortCard {
             held_at: None,
             let_go_at: None,
             pace: Pace::default(),
+            width: CARD_W,
             _events,
             _watch,
         }
@@ -240,6 +243,12 @@ impl EffortCard {
     pub fn hold(&mut self, cx: &mut Context<Self>) {
         self.keys = true;
         cx.notify();
+    }
+
+    /// The menu says how wide the card may be: `CARD_W` where the pane has room for it, less in a pane under 300 points (`model_menu::room_of`). The track, the
+    /// words that stand under it and the lines of the agent's note follow. The card is drawn after the menu in the same frame, so nothing is asked for.
+    pub fn set_width(&mut self, width: f32) {
+        self.width = width;
     }
 
     /// Asks the agent for the stop at `index`, when it is not the one it has, the way a press on a row does (`ChatView::set`). The handle goes
@@ -608,15 +617,16 @@ impl Render for EffortCard {
         let track = div().w_full().rounded(px(design::R_CONTROL)).when(ring, |track| track.shadow(design::focus_ring(&theme))).child(body);
 
         // ---- under the track: `Recommended` under the agent's own default, and what the agent says of the lit level (or why it refused)
+        let wide = self.width;
         let recommended = stops.default.map(|index| {
-            let x = paint::x_of(stops.place(index), CARD_W - 2.0 * CARD_PAD - 2.0);
+            let x = paint::x_of(stops.place(index), wide - 2.0 * CARD_PAD - 2.0);
             let words = named(div().whitespace_nowrap().text_size(px(META)).text_color(theme.text_dim).child("Recommended"), || "chat-effort-recommended".to_string());
             let row = div().relative().w_full().h(px(16.0));
             // Under the stop, and where that is near an end of the track (the first stop is Claude's Default) at that end, so that the words
             // never stand out of the card: a box of no width at the stop, which the words are centred on, is where they are in between.
             if x < RECOMMENDED_NEAR {
                 row.child(div().absolute().top_0().left_0().child(words))
-            } else if x > CARD_W - 2.0 * CARD_PAD - 2.0 - RECOMMENDED_NEAR {
+            } else if x > wide - 2.0 * CARD_PAD - 2.0 - RECOMMENDED_NEAR {
                 row.child(div().absolute().top_0().right_0().child(words))
             } else {
                 row.child(div().absolute().top_0().left(px(x)).w_0().flex().justify_center().child(words))
@@ -629,7 +639,7 @@ impl Render for EffortCard {
         // a level with short words or none as on one with long words, and the track never moves under the hand; where no level has words nothing is kept.
         let tips: Vec<SharedString> = stops.stops.iter().filter_map(|stop| stop.tip.clone()).map(SharedString::from).collect();
         let tip_of = |words: SharedString| {
-            div().w(px(CARD_W - 2.0 * CARD_PAD)).text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(theme.text_dim).line_clamp(TIP_LINES).text_ellipsis().child(words)
+            div().w(px(wide - 2.0 * CARD_PAD)).text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(theme.text_dim).line_clamp(TIP_LINES).text_ellipsis().child(words)
         };
         let tip = (!tips.is_empty()).then(|| {
             let lit = stop.tip.clone().map(SharedString::from);
@@ -692,7 +702,7 @@ impl Render for EffortCard {
                 }))
                 .role(gpui_kit::Role::Group)
                 .aria_label(SharedString::from(said))
-                .w(px(CARD_W))
+                .w(px(wide))
                 .p(px(CARD_PAD))
                 .flex()
                 .flex_col()
