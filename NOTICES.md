@@ -39,7 +39,7 @@ The looks that come with Cursio are written out in `src/theme/schemes.rs`, each 
 - Ayu Light: [Ayu](https://github.com/ayu-theme/ayu-colors) (MIT licence).
 - Monokai: the colours of Wimer Hazenberg's Monokai as the [Base16](https://github.com/chriskempson/base16) scheme in [tinted-theming/schemes](https://github.com/tinted-theming/schemes) has them (MIT licence, for both: Base16 is by Chris Kempson, the schemes are kept by Tinted Theming).
 - GitHub Dark: the colours of GitHub's [Primer](https://github.com/primer/github-vscode-theme) (MIT licence).
-- Material: the dark palette of Material Theme by Mattia Astorino (Apache License 2.0), as the last open copy of its repository, [antfu/vsc-material-theme](https://github.com/antfu/vsc-material-theme), has it, named for it. (The project's first address, `material-theme/vsc-material-theme`, now leads to another repository with no licence file.)
+- Slate (its id in the settings file is `material`): the dark palette of Material Theme by Mattia Astorino (Apache License 2.0), as the last open copy of its repository, [antfu/vsc-material-theme](https://github.com/antfu/vsc-material-theme), has it. The look is shown as Slate, and the name Material Theme is not used for it. (The project's first address, `material-theme/vsc-material-theme`, now leads to another repository with no licence file.)
 
 ## Files in the source that are not in the app
 

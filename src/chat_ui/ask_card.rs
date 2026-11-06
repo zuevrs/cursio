@@ -1102,7 +1102,7 @@ fn letter_of(theme: Theme, at: usize, picked: bool) -> Div {
 }
 
 /// The ink and the fill of the cap of a letter. A letter is words, so it is read at 4.5 to 1: the faintest grey of a dark look reads 4.35 to 1
-/// on a step lit of the card (Monokai, Material, Cursio Dark: `build155`, C6), and it is moved towards the text by as little as makes it so
+/// on a step lit of the card (Monokai, Slate, Cursio Dark: `build155`, C6), and it is moved towards the text by as little as makes it so
 /// (`legible_on`), where the look's own grey is left as it is when it reads (the light looks).
 pub(super) fn letter_colours(theme: Theme, picked: bool) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
     if picked {
