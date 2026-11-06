@@ -194,10 +194,12 @@ struct Glide {
     items: Option<usize>,
 }
 
-/// What the page waits for after the turn of a message whose work folds: the clock of the frame that saw the turn over, where the lowest row
-/// ended in the frame before, and for how many frames in a row it has ended there.
+/// What the page waits for after the turn of a message whose work folds: the clock of the frame that saw the turn over, the clock of the frame that was asked
+/// before this one (the rows that a frame is told of were drawn in it), where the lowest row ended in the frame before, and for how many frames in a row it has
+/// ended there.
 struct Folding {
     since: Instant,
+    drawn: Instant,
     low: Option<(usize, f32)>,
     still: u8,
 }
@@ -232,7 +234,10 @@ impl Held {
     /// the lowest row that was drawn has ended in the same place for `STILL` frames and the time of the move (`fold_time`) has gone by on
     /// the clock that the move reads: only then is the room worked out again from where the end is (`frame`), or the page let go of when the
     /// answer is longer than the box. The clock is waited for as well as the rows because a clock that is stepped by hand does not move
-    /// between the frames that a script draws, and the rows stand still at the very beginning of a move.
+    /// between the frames that a script draws, and the rows stand still at the very beginning of a move. The rows that a frame is told of were
+    /// drawn in the frame before it, so the time of the move has gone by for them when it had gone by at the clock of THAT frame (`Folding::drawn`),
+    /// not at the clock of the frame that asks: a frame that came late has a clock far past a move that its rows were drawn at the start of
+    /// (b953), and the page waits one frame more, which is the first whose rows were drawn after the time.
     fn fold_room(&mut self, frame: &Frame) -> Fold {
         if self.folded {
             return Fold::Never;
@@ -241,7 +246,7 @@ impl Held {
             if !frame.folds {
                 return Fold::Never;
             }
-            self.folding = Some(Folding { since: frame.now, low: None, still: 0 });
+            self.folding = Some(Folding { since: frame.now, drawn: frame.now, low: None, still: 0 });
         }
         let Some(folding) = self.folding.as_mut() else {
             return Fold::Never;
@@ -249,8 +254,10 @@ impl Held {
         let stands = folding.low.zip(frame.low).is_some_and(|(before, now)| before.0 == now.0 && (before.1 - now.1).abs() <= STAND);
         folding.still = if stands { folding.still.saturating_add(1) } else { 0 };
         folding.low = frame.low;
+        let drawn = std::mem::replace(&mut folding.drawn, frame.now);
         let waited = frame.now.saturating_duration_since(folding.since);
-        let settled = folding.still >= STILL && (!frame.moves || waited >= fold_time());
+        let time_gone = drawn.saturating_duration_since(folding.since) >= fold_time();
+        let settled = folding.still >= STILL && (!frame.moves || time_gone);
         // A move that has not stood still by now (a row that grows on its own, a frame that is never drawn) is not waited for for ever.
         if !settled && waited < GIVE_UP {
             return Fold::Waiting(frame.bottom - frame.top);
