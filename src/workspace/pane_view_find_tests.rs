@@ -141,8 +141,10 @@ fn the_head_of_a_terminal_has_no_sign_of_find_and_no_line_for_it_at_any_width(cx
 
 #[gpui_kit::test]
 fn a_pane_too_narrow_for_the_sign_has_a_line_in_its_head_menu_with_the_key_that_does_what_the_sign_does(cx: &mut TestAppContext) {
-    // The Thread is the first of two panes in a window of 380 points: 190 wide, which is under every head's table.
-    let (_guard, handle, workspace) = find_window(cx, 380.0, &[91, 92]);
+    // The Thread is the first of two panes in a window of 440 points: 220 wide, which is under every head's table (229) and over the 200 points
+    // under which a Thread gives up (build160 item 7: the pane says `Needs more room` and draws neither list nor bar, so no bar can open there; the
+    // test stood at 190 before it, and a press on the line in such a pane is the fault b990 files).
+    let (_guard, handle, workspace) = find_window(cx, 440.0, &[91, 92]);
     hear(cx, handle, &workspace, 91, &a_thread(91));
     let heads = spots(cx, handle, "pane-");
     assert!(heads["pane-head-91"][2] < 229.0, "the head is under the narrowest the table has a sign for: {:?}", heads["pane-head-91"]);

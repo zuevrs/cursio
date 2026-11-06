@@ -74,7 +74,12 @@ fn a_name_made_of_a_very_long_address_is_cut_and_says_so_and_the_address_stays_w
     let made = name_from_host(&format!("me@{}", family.repeat(5_000)));
     let kept = made.strip_suffix('\u{2026}').expect("the cut ends with an ellipsis");
     assert!(!kept.is_empty() && kept.chars().count() < MADE_NAME_MOST && kept == family.repeat(kept.chars().count() / 7), "{made}");
-    // A name that was given is the person's own and is not touched.
+    // A name that was given is the person's own as long as a heading can show it; a longer one is cut as a made name is, between whole clusters and
+    // with an ellipsis, and where ssh goes is kept as it was typed (b961 decided this on purpose, after b903 had the typed name untouched: the two
+    // met at the merge of r197, and this pin is mended to the newer fact).
+    let fits = "g".repeat(MADE_NAME_MOST);
+    assert_eq!(machine_to_add(&fits, "me@10.0.0.7", &[]).ok(), Some((fits, "me@10.0.0.7".to_string())));
     let given = "g".repeat(MADE_NAME_MOST + 20);
-    assert_eq!(machine_to_add(&given, "me@10.0.0.7", &[]).ok(), Some((given, "me@10.0.0.7".to_string())));
+    let cut = format!("{}\u{2026}", "g".repeat(MADE_NAME_MOST - 1));
+    assert_eq!(machine_to_add(&given, "me@10.0.0.7", &[]).ok(), Some((cut, "me@10.0.0.7".to_string())));
 }
