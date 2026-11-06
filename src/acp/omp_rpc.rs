@@ -632,6 +632,10 @@ pub enum ExtensionUiRequest {
         placeholder: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         timeout: Option<u64>,
+        /// The answer is a secret (a key, a password): omp 18.13.2 says so in the frame, and a host is to show the field masked and keep the
+        /// answer out of everything it records. The shape is read from omp 18.16.0's own text with `strings`, not from a recorded wire.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        secret: bool,
     },
     #[serde(rename = "editor")]
     Editor {
@@ -1337,10 +1341,14 @@ pub fn extension_ui_to_elicitation(session_id: &str, request_id: Value, req: &Ex
             };
             (prompt, json!({"type": "boolean"}))
         }
-        ExtensionUiRequest::Input { title, placeholder, .. } => {
+        ExtensionUiRequest::Input { title, placeholder, secret, .. } => {
             let mut prop = json!({"type": "string"});
             if let Some(ph) = placeholder.as_deref().filter(|s| !s.is_empty()) {
                 prop["description"] = json!(ph);
+            }
+            // JSON Schema's own word for a value that is given and never shown again: the form is masked and its answer kept out of the Thread.
+            if *secret {
+                prop["writeOnly"] = json!(true);
             }
             (title.clone(), prop)
         }
@@ -2264,7 +2272,7 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
                     shape: chat::Shape::default(),
                 }]
             }
-            ExtensionUiRequest::Input { title, placeholder, .. } => vec![chat::Event::Ask {
+            ExtensionUiRequest::Input { title, placeholder, secret, .. } => vec![chat::Event::Ask {
                 id: ask_id,
                 what: AskKind::Question,
                 title: title.clone(),
@@ -2273,6 +2281,7 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
                 shape: chat::Shape {
                     free: Some(placeholder.clone().unwrap_or_else(|| title.clone())),
                     head: placeholder.clone(),
+                    secret: *secret,
                     ..chat::Shape::default()
                 },
             }],
