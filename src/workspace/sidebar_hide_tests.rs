@@ -21,7 +21,17 @@ use std::time::Duration;
 /// The window lock of a test of this file. `open` turns the process's flag for motion to "asked for less" (nothing glides unless a test asks for it),
 /// and the flag outlives the test's app: the next window test in the same process that does not ask, the hop of a tab or the glide of a split,
 /// would find motion gone. So the lock puts the flag back when the test ends, well or not, before it lets the window go.
-struct Held(#[allow(dead_code)] crate::probe::WindowGuard);
+///
+/// It also pins the motion clock (b943): the drawer's glide and its 400 ms are counted on `widgets::now()`, which without the pin is the wall clock plus
+/// what the test moves, so a first frame that took seconds at the gate's load finished a glide that the test meant to look at half way. With the pin the
+/// clock moves only by `pass` and `settle`, and how fast the machine is changes nothing. The window lock goes before the pin does, as in the tests of
+/// `split_motion_window_tests`.
+struct Held {
+    #[allow(dead_code)]
+    lock: crate::probe::WindowGuard,
+    #[allow(dead_code)]
+    clock: crate::widgets::TestStepClockGuard,
+}
 
 impl Held {
     fn put_motion_back(&self) {
@@ -39,7 +49,8 @@ type Scene = (Held, AnyWindowHandle, Entity<Workspace>);
 
 /// A window `width` points wide with two tabs, the tabs in the strip or in the list as `layout` says and the hiding as `hide` says.
 fn open(cx: &mut TestAppContext, width: f32, layout: TabsLayout, hide: TabsHide) -> Scene {
-    let guard = Held(crate::probe::lock_window());
+    let clock = crate::widgets::step_clock_in_test();
+    let guard = Held { lock: crate::probe::lock_window(), clock };
     let options = gpui_kit::WindowOptions {
         window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
             gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)),
@@ -742,7 +753,7 @@ fn the_drawer_glides_in_over_200_ms_and_out_again_and_the_panes_do_not_move(cx: 
     draw(cx, handle);
     let begin = panes_begin(cx, &workspace);
     edit(cx, &workspace, |ws, cx| ws.bring_the_drawer(cx));
-    // The first frames after the ask show next to nothing of it (the window may draw one by itself, a few wall-clock milliseconds apart).
+    // The first frames after the ask show next to nothing of it (the window may draw one by itself, but the clock is the test's: it adds no time).
     draw(cx, handle);
     let first = spots(cx, handle, "").get("tabs-drawer").map(|drawer| drawer[0]);
     assert!(first.is_none_or(|x| x <= -model::WIDTH * 0.9), "the glide has hardly begun to show anything: {first:?}");
@@ -759,6 +770,33 @@ fn the_drawer_glides_in_over_200_ms_and_out_again_and_the_panes_do_not_move(cx: 
     pass(cx, handle, 150);
     assert!(!spots(cx, handle, "").contains_key("tabs-drawer"), "gone");
     assert!(motion(cx, false));
+}
+
+#[gpui_kit::test]
+fn a_slow_machine_changes_nothing_for_the_glide_or_the_400_ms_because_the_clock_is_the_one_the_test_steps(cx: &mut TestAppContext) {
+    // b943: at the gate's load the first frame took seconds, and a drawer that counted the wall clock as well as the test's had glided all the way in
+    // (and a pointer had been away from it for over 400 ms) before the test looked half way. Here the wall clock goes on for longer than each of
+    // them lasts while the test's clock stands still, which is what a slow frame is: where they are must not depend on it.
+    let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, TabsHide::Auto);
+    assert!(motion(cx, true), "motion is wanted in this test");
+    draw(cx, handle);
+    edit(cx, &workspace, |ws, cx| ws.bring_the_drawer(cx));
+    draw(cx, handle);
+    std::thread::sleep(crate::widgets::MOTION + Duration::from_millis(50));
+    pass(cx, handle, 100);
+    let x = spots(cx, handle, "")["tabs-drawer"][0];
+    assert!(x < 0.0 && x > -model::WIDTH, "half way in after 100 ms of the test's clock, whatever the wall's: {x}");
+    type_key(cx, handle, "escape");
+    pass(cx, handle, 300);
+    assert!(!up(cx, &workspace), "put away");
+    point_at(cx, handle, AT_THE_EDGE, MIDDLE);
+    assert!(up(cx, &workspace));
+    point_at(cx, handle, OVER_THE_PANES, MIDDLE);
+    std::thread::sleep(LEAVE + Duration::from_millis(50));
+    pass(cx, handle, 100);
+    assert!(up(cx, &workspace), "100 ms of the test's clock after the pointer left: the 400 ms are not over, whatever the wall's");
+    pass(cx, handle, 350);
+    assert!(!up(cx, &workspace), "450 ms after: gone");
 }
 
 #[gpui_kit::test]
