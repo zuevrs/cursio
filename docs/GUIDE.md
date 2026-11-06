@@ -137,7 +137,7 @@ Once a day, when Cursio starts, it asks which version of Cursio is the newest an
 
 ## When something is wrong
 
-`cursio doctor` says what is set up for Cursio and what is not, and what to run for the rest. `cursio hooks look` says how each agent stands. `cursio report` writes a file for you to read, with the secrets taken out, and sends nothing. The README says where to report a fault.
+`cursio doctor` says what is set up for Cursio and what is not, and what to run for the rest. `cursio hooks look` says how each agent stands. `cursio report` writes a file for you to read, with the secrets taken out, and sends nothing. To show what an agent and Cursio said to each other, give Cursio the environment variable `CURSIO_ACP_LOG=/path/to/file` and start a new Thread: each line that went either way is added to that file as one JSON object, with keys, tokens and your home folder taken out, cut at 16 KiB a line and 16 MiB for the file; only you can read the file, nothing sends it, and `cursio report` neither reads nor attaches it. The README says where to report a fault.
 
 ## Where Cursio keeps things
 
