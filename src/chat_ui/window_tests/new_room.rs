@@ -303,6 +303,32 @@ fn every_named_control_of_the_empty_room_is_24_points_each_way_to_hit_in_a_wide_
 }
 
 #[gpui_kit::test]
+fn a_door_never_leaves_its_pane_at_140(cx: &mut TestAppContext) {
+    // The row at its longest: a folder with a long name and a branch, the place, and an agent whose head has a door (a caret after its name). Each part
+    // was `flex_none` with a width of its own, so in a pane narrower than the part it hung out of the pane and took the door's caret with it.
+    let cwd = a_folder("narrow", "a-rather-long-folder-name", Some("a-long-branch-name"));
+    let (_guard, handle, _terminal, view) = room_window(cx, &cwd, Vec::new());
+    view.update(cx, |view, _| view.set_door_source(Rc::new(|_| true)));
+    cx.update_window(handle, |_, window, cx| {
+        // 140 points is the narrowest pane that the layout makes (`layout::MIN_PANE`), and 116 the Thread in it: a pane keeps 12 points at each side of one.
+        for width in [140.0f32, 116.0] {
+            let boxes = drawn(window, cx, width, 600.0);
+            for name in ["chat-new-folder", "chat-new-where", "chat-new-agent"] {
+                let (left, _, wide, _) = at(&boxes, name);
+                assert!(
+                    left >= -0.5 && left + wide <= width - S4 + 0.5,
+                    "{width}: `{name}` stands from {left} to {} and the row ends at {}: {:?}",
+                    left + wide,
+                    width - S4,
+                    names_of(&boxes)
+                );
+            }
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn a_list_that_would_reach_over_the_head_brings_the_field_down_and_it_is_back_when_the_list_is_gone(cx: &mut TestAppContext) {
     // Eight commands, so that the list is tall: more than 300 points, and that and the 8 under it again under the top of the pane to clear it.
     let (_guard, handle, _terminal, view) = room_window(cx, "/w", vec![commands(8)]);

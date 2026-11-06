@@ -259,7 +259,10 @@ fn plain_words(name: &'static str, parts: Vec<AnyElement>, ink: gpui_kit::Hsla) 
     named(
         div()
             .h(px(crate::controls::HIT))
-            .flex_none()
+            // A part of the row that is wider than its line shrinks to it and cuts its words (`min_w_0`), so that none of it leaves a narrow pane: the glyphs
+            // and the marks keep their size (`flex_none` in themselves), and the words are what gives.
+            .flex_shrink_1()
+            .min_w_0()
             .max_w(px(240.0))
             .px(px(S2))
             .flex()
@@ -495,7 +498,9 @@ impl ChatView {
             .id("chat-new-agent")
             .relative()
             .h(px(crate::controls::HIT))
-            .flex_none()
+            // The door shrinks and cuts its name in a pane that is narrower than it: its arrow (a glyph that keeps its size) stays inside the pane.
+            .flex_shrink_1()
+            .min_w_0()
             .max_w(px(240.0))
             .px(px(S2))
             .flex()
