@@ -41,6 +41,8 @@ fn drawn_card(cx: &mut TestAppContext, appearance: Appearance, tab: usize, asks:
             tone: facts::Tone::Calm,
             kid: false,
             said: None,
+            held: None,
+            how: None,
         },
         link: false,
     };

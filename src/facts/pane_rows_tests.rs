@@ -14,7 +14,7 @@ fn agent(pane: u32, name: &str, state: Option<AgentState>) -> PaneLine<u32> {
         pane,
         mark: pane,
         program: Some(name.to_lowercase()),
-        agent: Some(AgentLine { name: name.to_string(), state, said: None }),
+        agent: Some(AgentLine { name: name.to_string(), state, said: None, held: None, how: None }),
         folder: Some(format!("{HOME}/projects/alpha")),
         exited: None,
         parent: None,

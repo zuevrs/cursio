@@ -385,6 +385,8 @@ impl Workspace {
                 name: agent.title().to_string(),
                 state: badge.look.state(),
                 said: self.facts.last_of(id).map(|last| last.text),
+                held: Some(agent.for_secs),
+                how: super::rail_agents::how_of(terminal),
             }),
             folder: terminal.cwd.as_ref().map(|cwd| cwd.display().to_string()),
             exited: terminal.exited,

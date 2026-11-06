@@ -8,7 +8,7 @@ fn agent(pane: u32, state: Option<AgentState>, said: Option<&str>) -> PaneLine<u
         pane,
         mark: pane,
         program: Some("claude".to_string()),
-        agent: Some(AgentLine { name: "Claude Code".to_string(), state, said: said.map(str::to_string) }),
+        agent: Some(AgentLine { name: "Claude Code".to_string(), state, said: said.map(str::to_string), held: None, how: None }),
         folder: Some("/Users/me/projects/alpha".to_string()),
         exited: None,
         parent: None,
