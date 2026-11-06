@@ -110,7 +110,7 @@ fn the_tool_says_what_a_wait_is_and_takes_the_time_as_a_number_and_nothing_else_
     assert!(tool.about.contains("With `wait` it returns as soon as the checks end"), "{}", tool.about);
     // Mended to the NEW fact (b855): the one sentence of where a tool works comes after `Changes nothing.`, so the text ends with it now.
     assert!(tool.about.contains("Changes nothing. It works in this pane's project;") && tool.about.ends_with("name another with project and machine."), "{}", tool.about);
-    assert!(tool.about.len() <= 700, "{}", tool.about);
+    assert!(tool.about.len() <= MOST_ABOUT, "{}", tool.about);
     // It still only reads, and still goes to the remote.
     assert_eq!((tool.effect, tool.web, tool.strict), (Effect::Reads, true, true));
 
