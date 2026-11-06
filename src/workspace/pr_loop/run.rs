@@ -92,11 +92,13 @@ impl Looking {
         on.fix || on.merge
     }
 
-    /// What the view says of it. A stop that is kept shows over what the decision says, unless the pull request is done.
+    /// What the view says of it. A stop that is kept shows over what the decision says, unless the pull request is done. Whether an agent stands in the
+    /// pane is what the last look found (`pane` is set at every look, and is none where it found none): the stop of an agent that left its Pane says so
+    /// while the pane has none, and says that another stands there where one has been started in it (b969).
     pub(in crate::workspace) fn view(&self) -> LoopView {
         let done = matches!(self.step, Some(Step::Stop(Reason::Merged | Reason::Closed)));
         let line = match (&self.step, self.record.shown_stop()) {
-            (_, Some(reason)) if !done => Some(Line { words: reason.words(), tone: reason.tone() }),
+            (_, Some(reason)) if !done => Some(Line { words: reason.words_where(self.pane.is_some()), tone: reason.tone() }),
             (Some(step), _) => line(step, &self.record.tries),
             (None, _) => None,
         };
