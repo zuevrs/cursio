@@ -42,14 +42,22 @@ pub(super) struct Across {
     /// What the person asked in the agent's own screen, where the pane has no Thread to say it: the words that the agent's hooks gave for the turn
     /// that is at work (`note_asked`, `fix179` t3). Nothing until a turn has begun here.
     asked: Option<String>,
+    /// The window's own notes as the file of their session holds them now (`chat::kept_notes`, `b987`): the session and the notes, so that notes that are the same again
+    /// are no new write, and the file of a Thread whose last note was taken back is the one that this pane made.
+    notes_filed: Option<(String, chat::kept_notes::Notes)>,
+    /// The notes that the file of a session gave before the Thread's log was there to take them (`load_notes`): the log that is made next waits for them.
+    notes_waiting: Option<(String, chat::kept_notes::Notes)>,
 }
 
 impl Across {
-    /// The rows are put in a log that is made new, with each agent that said them.
-    pub(super) fn to_log(&self, seam: Option<String>) -> ChatLog {
+    /// The rows are put in a log that is made new, with each agent that said them, and the window's own notes that a file of the session gave wait in it.
+    pub(super) fn to_log(&mut self, seam: Option<String>) -> ChatLog {
         let mut log = ChatLog { seam, ..ChatLog::default() };
         for (item, by) in &self.above {
             log.put_by(item.clone(), by);
+        }
+        if let Some((session, notes)) = self.notes_waiting.take() {
+            log.wait_for_notes(&session, notes);
         }
         log
     }
@@ -241,9 +249,10 @@ impl Terminal {
         self.save_above();
     }
 
-    /// The session whose file holds the rows above (`file_above`), for a window that lets go of the pane for good (`Workspace::forget_kept`).
+    /// The session whose file holds the rows above (`file_above`), or else the one whose file holds the window's own notes (`keep_notes`), for a window that lets
+    /// go of the pane for good (`Workspace::forget_kept`).
     pub fn kept_session(&self) -> Option<&str> {
-        self.across.filed.as_deref()
+        self.across.filed.as_deref().or_else(|| self.across.notes_filed.as_ref().map(|(session, _)| session.as_str()))
     }
 
     fn save_above(&self) {
@@ -259,9 +268,10 @@ impl Terminal {
     }
 
     /// The pane goes back to `session` (`resumes`, `mark_resuming`, `finish_switch_lookup`): the rows that were above it when it began, and the
-    /// title it had, are given back from the file of the session. A file that is not there, or is not of this session, gives nothing, and the Thread
-    /// shows what the agent's own session holds.
+    /// title it had, are given back from the file of the session, and so are the window's own notes of it (`load_notes`). A file that is not there, or is
+    /// not of this session, gives nothing, and the Thread shows what the agent's own session holds.
     pub fn load_above(&mut self, session: &str) {
+        self.load_notes(session);
         if self.across.looked_for.as_deref() == Some(session) || !self.across.above.is_empty() {
             return;
         }
@@ -282,6 +292,46 @@ impl Terminal {
         self.across.pointer_in_field = false;
         self.across.above = kept.rows;
         self.put_above_again();
+    }
+
+    // ---- t9: the window's own notes (b987) ----------------------------------------------------------------------------------------
+
+    /// The pane goes back to `session`: the window's own notes of it that a file holds (`chat::kept_notes`) wait for the log, which is not made until the
+    /// program says something (`Across::to_log`). A log that is there has its own notes, and a file is not read over them.
+    fn load_notes(&mut self, session: &str) {
+        if self.chat.is_some() || self.across.notes_waiting.as_ref().is_some_and(|(held, _)| held == session) {
+            return;
+        }
+        self.across.notes_waiting = chat::kept_notes::load(session).map(|notes| (session.to_string(), notes));
+        if let Some((session, notes)) = &self.across.notes_waiting {
+            self.across.notes_filed = Some((session.clone(), notes.clone()));
+        }
+    }
+
+    /// The program says that it is up with `session` (`Event::Hello`): a Thread that a window attached to (it asked for the conversation again, and was told
+    /// `Reset`, `Hello` and then the rows) has none of its notes yet, and the file of the session gives them before the first row comes. A log that has notes
+    /// already (the pane's own, those that wait to come back after a replay, or the ones that `load_notes` kept for it) is left as it is.
+    pub(super) fn notes_for_hello(&mut self, session: &str) {
+        let Some(log) = self.chat.as_mut().filter(|log| !log.has_notes_of_its_own()) else { return };
+        let Some(notes) = chat::kept_notes::load(session) else { return };
+        if log.wait_for_notes(session, notes.clone()) {
+            self.across.notes_filed = Some((session.to_string(), notes));
+        }
+    }
+
+    /// The window's own notes of the Thread are filed with its session whenever they are not as the file has them (`chat::kept_notes`): a window that is opened
+    /// again gives them back. The same notes again are no new write, a Thread whose session is not known has no name to file them by (`Hello` calls this again
+    /// when it is), and a Thread whose last note was taken back takes its file away.
+    pub(super) fn keep_notes(&mut self) {
+        let Some((session, notes)) = self.chat.as_ref().and_then(ChatLog::notes_to_keep) else { return };
+        let filed = self.across.notes_filed.as_ref().filter(|(held, _)| *held == session);
+        if filed.is_some_and(|(_, was)| *was == notes) || (notes.is_empty() && filed.is_none_or(|(_, was)| was.is_empty())) {
+            return;
+        }
+        match chat::kept_notes::save(&session, &notes) {
+            Ok(()) => self.across.notes_filed = Some((session, notes)),
+            Err(error) => eprintln!("cursio: the notes of a Thread could not be kept: {}", crate::io_words::why(&error)),
+        }
     }
 
     // ---- t8: the folder -----------------------------------------------------------------------------------------------------------

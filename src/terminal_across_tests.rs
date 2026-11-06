@@ -465,3 +465,7 @@ mod carry_once_tests;
 /// Where the heads stand after two switches with no message to the middle agent (`fix202_carry_shown_twice`, t3 flow c).
 #[path = "terminal_across_tests/heads_tests.rs"]
 mod heads_tests;
+
+/// The window's own notes of a Thread come back in a pane that is made again (`b987`).
+#[path = "terminal_across_tests/kept_notes_tests.rs"]
+mod kept_notes_tests;

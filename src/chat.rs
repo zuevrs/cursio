@@ -2423,7 +2423,9 @@ impl ChatLog {
         // What was said before is the session's own history, and a turn that stands open at its end is not the one that goes on.
         self.history = self.items.len();
         self.touch(0);
-        self.preview = Some(Preview { rows: self.items.len(), behind: Box::default() });
+        // The notes that wait to come back (`carried_notes`) go with the replay, which is put together behind the preview: they are put where its messages are told.
+        let behind = ChatLog { carried: std::mem::take(&mut self.carried), ..ChatLog::default() };
+        self.preview = Some(Preview { rows: self.items.len(), behind: Box::new(behind) });
     }
 
     /// The agent could not tell the session (`Event::PreviewKept`): where it told nothing the rows of the preview stay as the session's own rows, and
@@ -2432,8 +2434,9 @@ impl ChatLog {
     fn keep_preview(&mut self) {
         if self.preview.as_ref().is_some_and(|preview| !preview.behind.items.is_empty()) {
             self.end_preview();
-        } else {
-            self.preview = None;
+        } else if let Some(Preview { behind, .. }) = self.preview.take() {
+            // Nothing was told of the session: the notes that waited for its messages wait on, for the `Hello` that comes (`carried_notes`).
+            self.carried = behind.carried;
         }
     }
 
@@ -2452,6 +2455,11 @@ impl ChatLog {
         self.swapped.extend((0..after.len()).map(|at| Some(told + at)));
         self.items = behind.items;
         self.items.extend(after);
+        // The notes that the replay put back where they stood are the window's own (`put_notes`, which the `Hello` that follows keeps), and the ones whose place it
+        // did not reach wait on.
+        let own: Vec<String> = behind.put_notes.into_iter().filter(|text| !self.put_notes.contains(text)).collect();
+        self.put_notes.extend(own);
+        self.carried = behind.carried;
         // The times that the file gave the rows go to the rows of the replay that say the same; a row that no row of the replay says again has
         // none to give.
         let given = std::mem::take(&mut self.told_at);
@@ -3180,6 +3188,11 @@ mod setting_notes_tests;
 mod carried_notes;
 #[cfg(test)]
 mod carried_notes_tests;
+
+/// The same notes in a file of the Thread's session, so that a window that is opened again gives them back where they stood (`b987`).
+pub(crate) mod kept_notes;
+#[cfg(test)]
+mod kept_notes_tests;
 
 #[cfg(test)]
 mod tests {

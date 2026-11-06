@@ -10,12 +10,14 @@ impl Workspace {
         self.panes.get(&pane).and_then(|held| held.terminal.read(cx).kept_session().map(str::to_string))
     }
 
-    /// The file of `session` goes unless the Thread can still come back to it: a pane has the session open, or a closed tab that can be reopened has it.
+    /// The file of `session` goes unless the Thread can still come back to it: a pane has the session open, or a closed tab that can be reopened has it. The file
+    /// of the window's own notes of the Thread (`chat::kept_notes`) goes with it.
     pub(super) fn forget_kept(&self, session: &str, cx: &gpui_kit::App) {
         let open = self.panes.values().any(|held| held.terminal.read(cx).session() == Some(session));
         let reopenable = self.closed.iter().any(|closed| closed.session.as_deref() == Some(session));
         if !open && !reopenable {
             crate::chat_kept::forget(session);
+            crate::chat::kept_notes::forget(session);
         }
     }
 }
