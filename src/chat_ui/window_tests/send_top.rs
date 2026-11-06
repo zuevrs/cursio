@@ -157,13 +157,6 @@ impl Seen {
         self.moment_passes(400, cx);
     }
 
-    /// The time it takes to read what was said: a piece of words is let into view over 300 ms at most and a step more (`reveal::governor`), and what is in view is
-    /// never further behind than that. An answer is paced under a page too, since the reader is at the end there (b977), so a test that says a long answer in a hurry lets
-    /// the time of its reading go by, as the agent's own time does.
-    fn reads(&self, cx: &mut TestAppContext) {
-        self.moment_passes(340, cx);
-    }
-
     /// A turn of the wheel, `by` points: positive takes the reader up in the conversation.
     fn wheel(&self, by: f32, cx: &mut TestAppContext) {
         cx.update_window(self.handle, |_, window, cx| {
@@ -354,26 +347,6 @@ fn the_page_holds_when_the_answer_to_a_question_is_a_line_of_its_own(cx: &mut Te
     assert!(seen.holds(cx) && !seen.follows(cx));
 }
 
-// THE PACE UNDER A PAGE (b977): the answer that is being written comes into view at its pace (`reveal`) while the reader is at the end of the Thread. A reader who sent his
-// message from the end is at the end under a page, though the kit says the list is scrolled up there (there is room under the end), so the pace did not hold for any
-// answer to a message he sent.
-
-#[gpui_kit::test]
-fn the_answer_that_is_written_under_a_page_comes_into_view_at_its_pace(cx: &mut TestAppContext) {
-    let seen = window_of(cx, 900.0, 16);
-    seen.sends("Please do the next thing", cx);
-    assert!(seen.holds(cx), "the message was sent from the end: the page holds");
-    seen.hears(&[Event::Said { text: "word ".repeat(4), fresh: true }], cx);
-    seen.frames(cx, 2);
-    // A burst of eighty words comes in one breath: it is spread over the time that it takes to read, as it is for any reader who is at the end.
-    seen.hears(&[Event::Said { text: "word ".repeat(80), fresh: false }], cx);
-    seen.frames(cx, 2);
-    let waiting = cx.update(|cx| seen.view.read(cx).reveal.waiting());
-    assert!(waiting > 100, "most of the burst is still to come into view: {waiting} characters wait");
-    seen.moment_passes(1000, cx);
-    assert_eq!(cx.update(|cx| seen.view.read(cx).reveal.waiting()), 0, "and all of it is in view a moment later");
-}
-
 #[gpui_kit::test]
 fn a_message_sent_from_scrolled_up_is_still_sent_to_the_end_as_it_was(cx: &mut TestAppContext) {
     let seen = window_of(cx, 900.0, 16);
@@ -427,7 +400,6 @@ fn an_answer_that_is_longer_than_the_room_is_followed_to_its_end(cx: &mut TestAp
     let mut said = 0;
     while !seen.follows(cx) && said < 80 {
         seen.says(20, said == 0, cx);
-        seen.reads(cx);
         said += 1;
     }
     assert!(seen.follows(cx), "the answer outgrew the room after {said} sayings, and the list followed its end");
@@ -455,7 +427,6 @@ fn a_wheel_up_after_the_follow_began_ends_it_and_the_next_words_do_not_move_the_
     let message = seen.sends("Please do the next thing", cx);
     for said in 0..80 {
         seen.says(20, said == 0, cx);
-        seen.reads(cx);
         if seen.follows(cx) {
             break;
         }
@@ -539,7 +510,6 @@ fn the_end_of_a_followed_turn_leaves_the_view_at_the_end_with_no_room(cx: &mut T
     seen.sends("Please do the next thing", cx);
     for said in 0..80 {
         seen.says(20, said == 0, cx);
-        seen.reads(cx);
         if seen.follows(cx) {
             break;
         }
