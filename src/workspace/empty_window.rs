@@ -1,7 +1,8 @@
 //! The window with no tab (t4, `build65_tabs_park_splits_dnd`). Closing the last tab used to end the app. Now the window stays and says so:
 //! a ring with the mark of what a new tab opens in it, `No tabs open`, one line that says what a window is for, and two buttons (since
 //! `build77_thread_first`): New Thread, which is what Cmd-T does, filled, and New Terminal beside it, quiet, with its own key (Option and
-//! Command and T; `new_tab = "terminal"` swaps the two). The palette opens either as well. Where motion is wanted the card rises into place
+//! Command and T; `new_tab = "terminal"` swaps the two). A third thing stands under them, quieter, a word with nothing round it: `Open
+//! repository...` (b873), for a person who begins with an address. The palette opens either as well. Where motion is wanted the card rises into place
 //! when the window comes to this, and two faint rings go out of the one about the mark, slowly, one half of a cycle after the other. Nothing
 //! is kept for it: a window that is quit empty opens with a fresh first tab next time, an empty Thread or the shell of `new_tab = "terminal"`
 //! (`restore` makes one when no tab was saved: `Workspace::open_first_tab`).
@@ -185,6 +186,13 @@ impl Workspace {
                 .child(hint(second_keys)),
             || second_name.into(),
         );
+        // The third thing, quieter than the two: a word with nothing round it until it is pointed at, for a person who begins with an address.
+        let repository_button = probe::named(
+            // words-allow: The owner's own words for the command (b873, R24), as the palette says them: the person begins with a repository's address
+            widgets::button("empty-open-repository", "Open repository\u{2026}", widgets::Kind::Quiet, theme)
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.run_command(Command::OpenRepository, window, cx))),
+            || "empty-open-repository".into(),
+        );
         let card = probe::named(
             div()
                 .flex()
@@ -201,7 +209,8 @@ impl Workspace {
                         .child("No tabs open"),
                 )
                 .child(div().text_size(px(12.5)).text_color(theme.text_dim).child("Start a Thread to work with an agent, or a Terminal for a shell"))
-                .child(div().mt(px(8.0)).flex().items_center().gap(px(10.0)).child(first_button).child(second_button)),
+                .child(div().mt(px(8.0)).flex().items_center().gap(px(10.0)).child(first_button).child(second_button))
+                .child(repository_button),
             || "empty-window".into(),
         );
         let card = widgets::eased(widgets::moves(), card, "empty-rise", RISE, |card: gpui_kit::Div, done| {

@@ -42,6 +42,10 @@ pub use name::name_for;
 pub mod size;
 #[cfg(test)]
 mod size_tests;
+/// Cleaning away the Worktree of a Task some days after its pull request was merged, only where Archive Task calls it safe (b872). The window
+/// alone does it, while it is open, so the headless server has no part of it.
+#[cfg(feature = "gui")]
+pub mod clean;
 
 use crate::config::Config;
 use crate::disk;

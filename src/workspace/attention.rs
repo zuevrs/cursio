@@ -411,6 +411,7 @@ impl Workspace {
         self.start_asking_for_runs(window, cx);
         self.plugins_ask();
         self.start_update_check(cx);
+        self.start_clean_merged(cx);
         self.link_command_at_first_run(cx);
     }
 

@@ -495,6 +495,10 @@ pub enum Pick {
     /// How the icon of a file is drawn in the Files tree and in the Changes list (`file_icons`, build148): `colour` writes the key, `calm` is the
     /// way it was and takes the key out, so that a file that never said it has no line for it.
     FileIcons(config::FileIcons),
+    /// How many days after its pull request is merged a Task's Worktree is cleaned away (`worktree_clean_days`, b872): `0` is off, and is what
+    /// the switch writes when it is turned off; the switch turned on writes a week (`config::CLEAN_DAYS_ON`), and the number beside it one day more
+    /// or less.
+    CleanMergedAfter(u32),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -840,6 +844,7 @@ impl Pick {
             // `calm` is what a file that says nothing has, so it takes the key out and leaves no line of its own.
             Pick::FileIcons(config::FileIcons::Calm) => vec![Change::Unset { table: "", key: "file_icons" }],
             Pick::FileIcons(icons) => one("", "file_icons", Setting::Text(icons.word().to_string())),
+            Pick::CleanMergedAfter(days) => one("", "worktree_clean_days", Setting::Int(i64::from((*days).min(config::MOST_CLEAN_DAYS)))),
         }
     }
 

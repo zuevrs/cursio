@@ -49,7 +49,7 @@ fn held_line(hold: &Hold, number: u64, base: &str) -> (String, Line) {
 }
 
 /// What the sheet says of a pull request that nothing holds back: what passed, what goes where and how, what is not in it, what stays.
-fn ready_lines(pr: &gitops::Pr, state: &worktree::State, branch: &str, base: &str) -> Vec<(String, Line)> {
+fn ready_lines(pr: &gitops::Pr, state: &worktree::State, branch: &str, base: &str, clean_days: u32) -> Vec<(String, Line)> {
     let passed = pr.checks.items.iter().filter(|check| check.state == CheckState::Passed).count();
     let checks = match passed {
         0 => format!("It has no checks to wait for, and it merges cleanly into {base}."),
@@ -72,13 +72,32 @@ fn ready_lines(pr: &gitops::Pr, state: &worktree::State, branch: &str, base: &st
         let (words, verb) = (many(state.changed, "file", "files"), if state.changed == 1 { "is" } else { "are" });
         lines.push((format!("{words} in the worktree {verb} not committed."), Line::Warning));
     }
-    lines.push((format!("The branch and the worktree stay. {base} in your folder is behind until you pull."), Line::Plain));
+    lines.push((format!("{} {base} in your folder is behind until you pull.", stay_words(clean_days)), Line::Plain));
     lines
+}
+
+/// What stays after the merge, and for how long, in the words of what is true: with the clean-up of merged Tasks off (`worktree_clean_days` is 0, which it
+/// is unless it was turned on in Settings) the branch and the worktree stay until the Task is archived; with it on the worktree is cleaned away by itself
+/// `clean_days` days after the merge, where nothing in it would be lost, and the branch stays either way.
+fn stay_words(clean_days: u32) -> String {
+    match clean_days {
+        0 => "The branch and the worktree stay.".to_string(),
+        days => format!(
+            "The branch stays. The worktree is cleaned away {} after the merge if nothing in it would be lost.",
+            crate::worktree::clean::days_said(days)
+        ),
+    }
 }
 
 /// What the sheet says, from what was looked at (`None`: not yet; `Err`: why it could not be). `branch` is the task's own, for the words
 /// that come before there is a pull request to name. `working` is that GitHub was asked and its answer is waited for.
 pub(super) fn merge_view(facts: Option<&Result<MergeFacts, String>>, branch: &str, working: bool) -> MergeView {
+    merge_view_for(facts, branch, working, 0)
+}
+
+/// `merge_view` with the days that a merged Task's worktree is kept before it is cleaned away (`worktree_clean_days`; 0 is off), which is what the
+/// last line of a pull request that is ready says stays.
+pub(super) fn merge_view_for(facts: Option<&Result<MergeFacts, String>>, branch: &str, working: bool, clean_days: u32) -> MergeView {
     let held = |title: String, lines: Vec<(String, Line)>, button: String| MergeView { title, lines, button, ready: false };
     let facts = match facts {
         None => return held(format!("Merge {branch}?"), vec![("Looking at the pull request\u{2026}".to_string(), Line::Plain)], "Merge".to_string()),
@@ -104,7 +123,7 @@ pub(super) fn merge_view(facts: Option<&Result<MergeFacts, String>>, branch: &st
         lines.extend(holds.iter().map(|hold| held_line(hold, pr.number, base)));
         return held(title, lines, button);
     }
-    lines.extend(ready_lines(pr, &facts.state, branch, base));
+    lines.extend(ready_lines(pr, &facts.state, branch, base, clean_days));
     MergeView { title, lines, button, ready: !working }
 }
 
@@ -116,13 +135,26 @@ fn merge_facts(root: &Path) -> Result<MergeFacts, String> {
 }
 
 /// What the Board is told once GitHub took the merge, in a line at the foot of the window, from what GitHub said when it was asked again.
-fn merged_told(number: u64, after: Option<&gitops::Pr>) -> String {
+fn merged_told(number: u64, after: Option<&gitops::Pr>, clean_days: u32) -> String {
     match after {
         Some(pr) if pr.state == gitops::PrState::Merged => {
-            format!("#{number} was merged into {}. The branch and the worktree stay until you archive the task.", pr.base)
+            format!("#{number} was merged into {}. {}", pr.base, stays_after_merge(clean_days))
         }
         Some(_) => format!("GitHub took the merge of #{number}, but does not say it is merged yet: it may be waiting in a merge queue."),
         None => format!("GitHub took the merge of #{number}. The card follows when GitHub says so."),
+    }
+}
+
+/// What stays once GitHub took the merge, as the line at the foot of the window says it: off, the branch and the worktree until the task is archived;
+/// on (`clean_days`), the branch, and the worktree for that many days (or until the task is archived), and then it is cleaned away where nothing in it
+/// would be lost.
+fn stays_after_merge(clean_days: u32) -> String {
+    match clean_days {
+        0 => "The branch and the worktree stay until you archive the task.".to_string(),
+        days => format!(
+            "The branch stays. The worktree stays for {}, or until you archive the task, and is then cleaned away if nothing in it would be lost.",
+            crate::worktree::clean::days_said(days)
+        ),
     }
 }
 
@@ -162,7 +194,7 @@ impl Workspace {
     /// What the sheet says now: its lines, its button, and whether the button works.
     pub(in crate::workspace::tasks) fn merge_task_view(&self, ask: &MergeTask) -> MergeView {
         let branch = ask.here.branch.as_deref().unwrap_or(&ask.here.name);
-        merge_view(ask.facts.as_ref(), branch, ask.working)
+        merge_view_for(ask.facts.as_ref(), branch, ask.working, self.config.worktree_clean_days)
     }
 
     /// The sheet's `Merge into main`: the one place a merge is asked of GitHub. It does nothing while the sheet is still looking, while
@@ -223,7 +255,7 @@ impl Workspace {
                 // it is next due, two minutes (`gitops::watcher::QUIET`) after its last look at a pull request that nothing waits on, so it would
                 // say `open` for that long after the merge. It is asked to look again now.
                 self.ship_pr_changed(cx);
-                cx.emit(WorkspaceEvent::Tell(merged_told(number, after.as_ref())));
+                cx.emit(WorkspaceEvent::Tell(merged_told(number, after.as_ref(), self.config.worktree_clean_days)));
             }
             Err(error) => {
                 if matches!(error, gitops::Error::HeadMoved) {

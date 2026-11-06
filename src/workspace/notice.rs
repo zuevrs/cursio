@@ -38,6 +38,9 @@ pub(super) enum Action {
     /// Brings back the branches that one clean-up deleted together (`Workspace::undo_branch_cleanup`): `batch` is the name that git gave them
     /// when it deleted them, and `machine` the Computer whose folder it was (none: this Mac).
     UndoBranches { machine: Option<String>, root: PathBuf, batch: String },
+    /// Stops the clone that `Open repository...` is making (`open_repo.rs`): the switch is the one that clone looks at. The line that has it is that
+    /// clone's, and says how far it has got (`Notices::refresh`).
+    CancelClone(crate::gitops::clone::Cancel),
 }
 
 impl Action {
@@ -46,6 +49,7 @@ impl Action {
         match self {
             Action::RemoveWorktree(_) => "Remove worktree",
             Action::UndoArchive { .. } | Action::UndoBranches { .. } => "Undo",
+            Action::CancelClone(_) => "Stop",
         }
     }
 
@@ -55,11 +59,12 @@ impl Action {
             Action::RemoveWorktree(_) => "window-notice-action",
             Action::UndoArchive { .. } => "session-archive-undo",
             Action::UndoBranches { .. } => "branch-cleanup-undo",
+            Action::CancelClone(_) => "open-repository-stop",
         }
     }
 
     /// Every name that `probe` gives, so that the registry forgets the ones that the line that is up has not got.
-    pub const PROBES: [&'static str; 3] = ["window-notice-action", "session-archive-undo", "branch-cleanup-undo"];
+    pub const PROBES: [&'static str; 4] = ["window-notice-action", "session-archive-undo", "branch-cleanup-undo", "open-repository-stop"];
 }
 
 /// What the pointer has done to a line that is held while it is on it (`Notice::holds`). A new line starts with neither: a pointer that
@@ -222,6 +227,30 @@ impl Notices {
         true
     }
 
+    /// The words of the line that is up change where they stand, when it is the line that has `action`: it keeps its place, its number and so its
+    /// fade (a line that is put again comes in again, and a figure that counts up must not). A line that is not up any more, or has another button,
+    /// is left as it is. True when the words changed.
+    pub fn refresh(&mut self, action: &Action, text: &str) -> bool {
+        let text = one_line(text);
+        match self.shown.as_mut().filter(|notice| notice.action.as_ref() == Some(action)) {
+            Some(notice) if notice.text != text && !text.is_empty() => {
+                notice.text = text;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The line that is up goes when it is the one that has `action`: what ends a line that was waiting for something, without taking the place of
+    /// a line that has come since. True when it went.
+    pub fn withdraw(&mut self, action: &Action) -> bool {
+        if self.shown.as_ref().is_some_and(|notice| notice.action.as_ref() == Some(action)) {
+            self.shown = None;
+            return true;
+        }
+        false
+    }
+
     /// Esc, or a click on the words: the line is put away, whatever it was. True when there was one.
     pub fn dismiss(&mut self) -> bool {
         self.shown.take().is_some()
@@ -353,6 +382,8 @@ impl Workspace {
             Some(Action::RemoveWorktree(path)) => self.remove_kept_worktree(path, cx),
             Some(Action::UndoArchive { key, before }) => self.undo_session_archive(&key, before, cx),
             Some(Action::UndoBranches { machine, root, batch }) => self.undo_branch_cleanup(machine, root, batch, cx),
+            // The clone ends by itself in a moment and its words come then (`open_repo.rs`).
+            Some(Action::CancelClone(cancel)) => cancel.stop(),
             None => {}
         }
         cx.notify();
@@ -714,15 +745,49 @@ mod tests {
     }
 
     #[test]
+    fn a_line_that_waits_for_a_clone_changes_its_words_where_it_stands_and_is_withdrawn_only_by_its_own_button() {
+        let clone_of = |name: &str| (name.to_string(), Action::CancelClone(crate::gitops::clone::Cancel::default()));
+        let (_, mine) = clone_of("owner/repo");
+        let (_, other) = clone_of("owner/other");
+        let mut notices = Notices::default();
+        notices.ask("Cloning owner/repo\u{2026}", mine.clone());
+        let id = id_of(&notices);
+        assert!(notices.refresh(&mine, "Cloning owner/repo\u{2026} downloading 12%"));
+        assert_eq!(words_of(&notices), "Cloning owner/repo\u{2026} downloading 12%");
+        assert_eq!(id_of(&notices), id, "the line keeps its number, so a figure that counts up does not make it come in again");
+        assert!(!notices.refresh(&mine, "Cloning owner/repo\u{2026} downloading 12%"), "the same words are no change");
+        assert!(!notices.refresh(&mine, "   "), "blanks say nothing and the words stay");
+        assert!(!notices.refresh(&other, "Cloning owner/other\u{2026} counting"), "another clone's words are not put on this line");
+        assert!(!notices.withdraw(&other));
+        assert_eq!(words_of(&notices), "Cloning owner/repo\u{2026} downloading 12%");
+        assert!(notices.waits(), "it still waits for the person: Esc puts it away");
+        assert!(notices.withdraw(&mine));
+        assert!(notices.shown().is_none());
+        // A line that came since is not touched by what the clone says or does after it.
+        notices.ask("Cloning owner/repo\u{2026}", mine.clone());
+        notices.say("Copied", false).expect("a timer");
+        assert!(!notices.refresh(&mine, "Cloning owner/repo\u{2026} unpacking 3%"));
+        assert!(!notices.withdraw(&mine));
+        assert_eq!(words_of(&notices), "Copied");
+        // And one that was put away is not brought back by the next step.
+        notices.ask("Cloning owner/repo\u{2026}", mine.clone());
+        assert!(notices.dismiss());
+        assert!(!notices.refresh(&mine, "Cloning owner/repo\u{2026} unpacking 3%"));
+        assert!(notices.shown().is_none());
+    }
+
+    #[test]
     fn every_button_has_a_name_for_scripts_and_the_registry_forgets_the_names_of_the_buttons_that_are_not_up() {
         let branches = Action::UndoBranches { machine: None, root: PathBuf::from("/p"), batch: "1".to_string() };
-        let all = [remove("/p/w"), undo("claude:a"), branches];
+        let stop = Action::CancelClone(crate::gitops::clone::Cancel::default());
+        let all = [remove("/p/w"), undo("claude:a"), branches, stop];
         for action in &all {
             assert!(Action::PROBES.contains(&action.probe()), "{} is not in PROBES, and a stale box of it would stay in the registry", action.probe());
         }
         assert_eq!(Action::PROBES.len(), all.len(), "one name for each kind of button");
         assert_ne!(all[0].probe(), all[1].probe());
         assert_eq!((all[2].probe(), all[2].label()), ("branch-cleanup-undo", "Undo"), "the Undo of a clean-up of branches has a name of its own");
+        assert_eq!((all[3].probe(), all[3].label()), ("open-repository-stop", "Stop"), "the button of a clone that goes on (b873) has a name of its own");
         assert_eq!(undo("claude:a").probe(), "session-archive-undo", "the name that scripts press: `ctl session-archive-undo`");
         assert_eq!(undo("claude:a").label(), "Undo");
         assert_eq!(remove("/p/w").probe(), "window-notice-action", "the name that the scripts of the cancelled task know");

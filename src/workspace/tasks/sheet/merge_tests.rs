@@ -157,6 +157,28 @@ fn while_github_is_asked_the_button_says_merging_and_is_not_one_to_press_again()
 }
 
 #[test]
+fn what_stays_after_the_merge_is_said_as_it_is_with_the_cleaning_off_and_with_it_on_for_a_day_or_a_week() {
+    let facts = looked(Some(open_pr()), state(0, 0, 3));
+    let last = |days: u32| merge_view_for(Some(&facts), "cursio/fix-parser", false, days).lines.last().map(|(words, _)| words.clone()).expect("a last line");
+    // Off, which is what a config says unless the setting was turned on (b872): the words that were always there, in the sheet and in the line at the foot.
+    assert_eq!(last(0), "The branch and the worktree stay. main in your folder is behind until you pull.");
+    assert_eq!(view(open_pr(), state(0, 0, 3)).lines.last().map(|(words, _)| words.as_str()), Some(last(0).as_str()), "the sheet that knows nothing of the setting is the sheet with it off");
+    let merged = Pr { state: PrState::Merged, ..open_pr() };
+    assert_eq!(merged_told(12, Some(&merged), 0), "#12 was merged into main. The branch and the worktree stay until you archive the task.");
+    // On, the worktree is not said to stay for good: it is cleaned away after the days, and only where nothing in it would be lost; the branch stays either way.
+    assert_eq!(last(7), "The branch stays. The worktree is cleaned away 7 days after the merge if nothing in it would be lost. main in your folder is behind until you pull.");
+    assert_eq!(last(1), "The branch stays. The worktree is cleaned away 1 day after the merge if nothing in it would be lost. main in your folder is behind until you pull.");
+    assert_eq!(
+        merged_told(12, Some(&merged), 7),
+        "#12 was merged into main. The branch stays. The worktree stays for 7 days, or until you archive the task, and is then cleaned away if nothing in it would be lost."
+    );
+    assert!(merged_told(12, Some(&merged), 1).contains("stays for 1 day, or until"), "{}", merged_told(12, Some(&merged), 1));
+    // The two lines that are not about what stays do not change with the setting.
+    assert_eq!(merged_told(12, None, 7), merged_told(12, None, 0));
+    assert_eq!(merged_told(12, Some(&open_pr()), 7), merged_told(12, Some(&open_pr()), 0));
+}
+
+#[test]
 fn the_question_of_an_archive_is_calm_for_a_task_whose_pull_request_github_merged_and_is_as_it_was_for_one_that_is_not() {
     // The branch is not an ancestor of main after a squash, and once GitHub deleted it there and git forgot it, its commits are only here.
     let (words, how) = archive_words_for(&state(0, 3, 3), false, Some(12));

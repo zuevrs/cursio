@@ -27,6 +27,8 @@ mod panes;
 mod peek;
 mod project_follow;
 mod open_from_outside;
+mod auto_clean;
+mod open_repo;
 mod prompts;
 mod tab_facts;
 mod rail_agents;
@@ -142,6 +144,10 @@ mod tab_order_tests;
 mod rules_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod open_folder_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod open_repo_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod auto_clean_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod omp_door_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1705,6 +1711,10 @@ pub struct Workspace {
     /// Whether the foot of each agent's Thread had the row `Agent` the last time that agent was up, by the agent's name (`handoff_door.rs`): the head of a
     /// Thread that starts is drawn as that foot will be, and the foot has no chip while the agent is on its way.
     foot_menus: std::cell::RefCell<std::collections::HashMap<String, bool>>,
+    /// The clone that `Open repository...` is making, if one is going on (`open_repo.rs`).
+    open_repo: open_repo::State,
+    /// The look that cleans away the Worktree of a Task whose pull request was merged, when the setting is on (`auto_clean.rs`, b872).
+    auto_clean: auto_clean::State,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the

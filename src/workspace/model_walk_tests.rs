@@ -224,7 +224,7 @@ fn part_of(command: Command) -> Part {
         GoToSession | History | FindFile | Projects | ChangeTheme | InsertPrompt | NewChatWith | RunSchedule | ChangeKeybinding => Part::Out(PALETTE),
         // Git, GitHub, a project's state.
         NewTask | ArchiveTask | ClearBuildOutput | CleanUpBranches | Commit | Push | CreatePullRequest | StageAll | AskCommit | AskCommitPush | AskPullRequest
-        | AskReview | AskFixComments | AskConflicts | HandOffIssue | HandOffIssueHere | SessionNote | ShowMoreLines | NextUnviewed | MarkAllViewed
+        | AskReview | AskFixComments | AskConflicts | HandOffIssue | HandOffIssueHere | OpenRepository | SessionNote | ShowMoreLines | NextUnviewed | MarkAllViewed
         | ClearViewed | OpenFileAtRevision => Part::Out(GIT),
         // Another program, or a file outside the test's home.
         OpenScrollbackInEditor | OpenGuide | ReleaseNotes | OpenInCursor | OpenInZed | OpenInVsCode | OpenInEditor | InstallCommandLine
