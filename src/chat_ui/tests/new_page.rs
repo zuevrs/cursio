@@ -400,8 +400,12 @@ fn a_frame_of_the_move_with_no_rows_drawn_keeps_the_room_of_the_frame_before() {
     assert!(page.gliding());
 }
 
+/// Mended to the new fact by `fix219_send_to_top_regressions`: this pinned that a turn that ends in the middle of the move leaves the move to go on and be over at its end,
+/// the list put on the message and the room of the turn kept as that of a turn that ended after it. Where a script's clock does not go by while a turn that answers at once
+/// is heard, that end came on rows that were about to change (the work folding into one line, a long answer's rows measured as stubs) and left a blank list, a message out of
+/// sight and a first block of one line (`send_room`: `a_turn_that_is_over_before_the_message_has_risen_needs_no_page`), so the page lets go the moment the turn is over.
 #[test]
-fn a_turn_that_ends_in_the_middle_of_the_move_is_over_for_the_page_as_soon_as_the_move_is() {
+fn a_turn_that_ends_in_the_middle_of_the_move_lets_the_page_go_at_once() {
     let started = Instant::now();
     let mut page = Page::default();
     page.begin_gliding(5, "the message", S4);
@@ -409,10 +413,10 @@ fn a_turn_that_ends_in_the_middle_of_the_move_is_over_for_the_page_as_soon_as_th
     page.frame(&gliding(started, 0, top, end, 0.0));
     let mut over = gliding(started, 200, top, end, 0.0);
     over.working = false;
-    assert!(page.frame(&over).is_some());
-    assert_eq!(page.take_settle(), Some((5, S4)));
-    let next = page.frame(&frame(at_line(40.0), at_line(40.0).map(|(_, bottom)| bottom), false));
-    assert!(next.is_some() && page.kept(), "the turn was seen at work in the move and is over: its room is kept as the room of a turn that ended after it");
+    assert_eq!(page.frame(&over), None, "no room: the list goes on following the end, as it does for a message that has no page");
+    assert_eq!(page.why(), Some(Why::Over));
+    assert!(!page.holds() && !page.gliding());
+    assert_eq!(page.take_settle(), None, "and the list is put nowhere");
 }
 
 #[test]

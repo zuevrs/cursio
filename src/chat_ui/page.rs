@@ -38,7 +38,10 @@
 //! THE MOVE (`fix208_thread_send_to_top`, A579): where motion is wanted and the reader sent from a list that follows the end, the message does not jump to its
 //! line: the list goes on following the end while the room under it comes up from what it was to what the page needs (`Glide`, `Page::glide_frame`,
 //! `Tempo::LEAVE`), so the message rises as the room grows, and in the frame in which the time is gone the list is put to stand on it (`take_settle`) with the room
-//! that a page has. The reader who takes the list from the end ends the move (`Frame::following`).
+//! that a page has. The reader who takes the list from the end ends the move (`Frame::following`). A turn that is over before the time is gone has no answer left to
+//! grow into a room: the page lets go (`Why::Over`) and the list goes on following the end (`fix219_send_to_top_regressions`: a script's clock does not go by while a
+//! turn that answers at once is heard, and the move that was put to stand on the message at its very end, with a room worked out from rows that were still to change
+//! (the work folding into one line, a long answer's rows measured as stubs), left a blank list, a message scrolled out of sight and a first block of one line).
 //!
 //! The rule is written once, on `gives_a_page`. The rest of the window asks this module two things: whether a page holds (`holds`) and
 //! how much room the end has (`ChatView::page_room`, which `rest::ChatView::room_now` asks first).
@@ -486,6 +489,14 @@ impl Page {
         let glide = held.glide.as_mut()?;
         if !frame.following {
             self.let_go(Why::Scrolled);
+            return None;
+        }
+        // The turn is over before the message has risen (the agent answered at once, or a script's clock does not go by while it is heard): nothing is left to grow under
+        // the message, and a room is for an answer that grows. The page lets go and the list goes on following the end, as it does for a message that has no page. This is
+        // asked before the rows are looked at: an answer that came in one breath with the message may have pushed the message out of sight under the room that the first
+        // frame of the move worked out for it alone, and then the move waits for a row that is never drawn.
+        if held.worked && !frame.working {
+            self.let_go(Why::Over);
             return None;
         }
         // The rows of the message and of the end are not both drawn yet (the frame that lays out the message is the one that measures it): the room that the

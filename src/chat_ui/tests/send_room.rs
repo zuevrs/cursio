@@ -116,6 +116,53 @@ fn a_message_that_is_sent_forgets_the_follow_and_one_that_waits_for_the_turn_doe
     assert!(!again.follows_the_end(true), "a Thread that began again has no turn that was followed");
 }
 
+/// `fix219_send_to_top_regressions`: the turn is over before the message has risen to its line (the agent answered at once, or a script's clock does not go by while the
+/// turn is heard). The room is for an answer that grows, and this one is whole: the move had put the list to stand on the message at the end of its time, with a room worked
+/// out from rows that were about to change (the work of the turn folds into one line, the long answer's rows were measured as stubs), and the list slid its top up, took the
+/// follow of the end back under the room and left the content above the viewport (`golden_chat_undo_chip`, `golden_chat_long_line`, `golden_chat_asleep`).
+#[test]
+fn a_turn_that_is_over_before_the_message_has_risen_needs_no_page() {
+    let at = Instant::now();
+    let mut page = Page::default();
+    page.begin_gliding(5, "the message", S4);
+    // Nine items: the message, its work and the answer came in one breath. The work ends at 600 now and at 300 when it has folded.
+    let seen = |working: bool, ms: u64| Frame {
+        folds: !working,
+        following: true,
+        moves: true,
+        now: at + Duration::from_millis(ms),
+        low: Some((8, 600.0)),
+        ..frame(Some(600.0), working, 9)
+    };
+    let on_its_way = page.frame(&seen(true, 0)).expect("the move begins with the turn at work");
+    assert!(page.gliding() && on_its_way < BOTTOM - TOP, "the room that puts the message on its way ({on_its_way})");
+    // The turn is over and the time of the move has not gone by: there is nothing to rise into and nothing to keep a room for.
+    assert_eq!(page.frame(&seen(false, 0)), None, "no room");
+    assert_eq!(page.why(), Some(Why::Over));
+    assert!(!page.holds() && !page.gliding(), "the page let go");
+    assert_eq!(page.take_settle(), None, "the list is not put anywhere: it goes on following the end");
+    assert!(!page.take_hand_over() && !page.follows_the_end(false));
+    // A turn that goes on is still given its move, and a turn that was never seen at work is not taken for one that is over.
+    let mut going = Page::default();
+    going.begin_gliding(5, "the message", S4);
+    for ms in [0, 16, 32] {
+        assert!(going.frame(&seen(true, ms)).is_some() && going.gliding(), "a turn at work keeps its move ({ms} ms)");
+    }
+    let mut unseen = Page::default();
+    unseen.begin_gliding(5, "the message", S4);
+    assert!(unseen.frame(&seen(false, 0)).is_some() && unseen.gliding(), "a turn that was not seen at work is not over");
+    // The answer came in one breath with the message and the follow pushed the message out of sight under the room that the first frame worked out for it alone
+    // (`golden_chat_asleep` under a load: the move waited for a row that was never drawn, and the list showed the answer with no message above it).
+    let mut asleep = Page::default();
+    asleep.begin_gliding(5, "the message", S4);
+    let alone = Frame { low: Some((5, TOP + S4 + 40.0)), ..frame(Some(TOP + S4 + 40.0), true, 6) };
+    assert!(asleep.frame(&Frame { following: true, moves: true, ..alone }).is_some() && asleep.gliding());
+    let pushed = Frame { owner: None, following: true, moves: true, ..frame(Some(TOP + S4 + 40.0 + 62.0), true, 8) };
+    assert!(asleep.frame(&pushed).is_some() && asleep.gliding(), "while the turn is at work the move waits for the rows, as it did");
+    assert_eq!(asleep.frame(&Frame { working: false, ..pushed }), None, "and when the turn is over it does not wait for a row that is out of sight");
+    assert_eq!(asleep.why(), Some(Why::Over));
+}
+
 #[test]
 fn a_click_that_selects_words_ends_a_page_and_a_follow() {
     let mut held = holding();
