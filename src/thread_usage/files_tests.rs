@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::sessions::{Product, Usage};
+use std::time::{Duration, Instant};
 
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("cursio-thread-usage-files-{name}-{}", std::process::id()));
@@ -49,25 +50,67 @@ fn what_could_not_be_read_is_kept_for_the_person_alone_and_is_on_the_disk_before
     let _ = fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn threads_that_record_at_once_lose_none_of_what_they_record() {
-    let dir = folder("threads");
-    let threads: Vec<_> = (0..6)
+/// How many threads of one process record into one folder at once, and how many times each.
+const WRITERS: usize = 6;
+const ROUNDS: usize = 4;
+
+/// How long a writer waits for the turn of a folder before it goes on without one: `install::HOLD_WAIT`, which is not visible from here.
+const GIVES_UP_AFTER: Duration = Duration::from_secs(5);
+
+/// What one run of `WRITERS` threads that each record `ROUNDS` times into a folder of their own came to.
+struct AtOnce {
+    /// How many records the file holds at the end.
+    kept: usize,
+    /// The longest that one call of `record` took, and the thread that made it.
+    longest: (Duration, usize),
+}
+
+impl AtOnce {
+    /// Whether a call waited as long as the lock waits: then a thread may have gone on with no turn, which is what the lock does for a holder that hung.
+    fn a_thread_waited_out_the_turn(&self) -> bool {
+        self.longest.0 >= GIVES_UP_AFTER
+    }
+}
+
+fn at_once(name: &str) -> AtOnce {
+    let dir = folder(name);
+    let threads: Vec<_> = (0..WRITERS)
         .map(|who| {
             let dir = dir.clone();
             std::thread::spawn(move || {
-                for round in 0..12 {
+                let mut longest = Duration::ZERO;
+                for round in 0..ROUNDS {
+                    let began = Instant::now();
                     record(&dir, &format!("t{who}-{round}"));
+                    longest = longest.max(began.elapsed());
                 }
+                (longest, who)
             })
         })
         .collect();
-    for thread in threads {
-        thread.join().unwrap();
-    }
+    let longest = threads.into_iter().map(|thread| thread.join().unwrap()).max().unwrap_or_default();
     let store: Store = serde_json::from_str(&fs::read_to_string(dir.join(FILE_NAME)).unwrap()).unwrap();
-    assert_eq!(store.records.len(), 72, "a thread's record was erased by another's save");
     let _ = fs::remove_dir_all(&dir);
+    AtOnce { kept: store.records.len(), longest }
+}
+
+#[test]
+fn threads_that_record_at_once_lose_none_of_what_they_record() {
+    // b923. The turn of the folder (`install::hold`) is a lock that a writer polls for every 2 ms and gives up on after 5 s, the designed answer to a holder that
+    // hung: it goes on with no turn and its record may be erased. The lock is not fair either (a thread that has just let go asks again before the others have slept),
+    // so the last thread to get a turn waits for the writes of all the others, and every write waits for the disk. At the gate's load (95, ten shards) 72 writes took
+    // over 5 s once, and 48 copies of the old test at once on the mini lost two or three records in 44 runs of 48. So the run is small (24 writes), and a run that
+    // lost records while a call waited as long as the lock does is the lock's fallback and no verdict on it: it is run once more. A loss with no such wait is a fault.
+    let wanted = WRITERS * ROUNDS;
+    let mut run = at_once("threads");
+    if run.kept != wanted && run.a_thread_waited_out_the_turn() {
+        run = at_once("threads");
+    }
+    assert_eq!(
+        run.kept, wanted,
+        "a thread's record was erased by another's save (the longest call was thread {}'s, {:?}; the lock gives up after {GIVES_UP_AFTER:?})",
+        run.longest.1, run.longest.0
+    );
 }
 
 #[test]
