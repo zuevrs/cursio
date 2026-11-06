@@ -14,6 +14,11 @@
 //! `abort_and_restore_queue`) and the frames `btw_delta` and `btw_record`. The wire layer below knows them, so a line of a window that names
 //! one reaches omp, and a side question's frames are told to the window as updates of their own. No window sends them yet: the panel of a
 //! side question and the picker of the accounts of `/logout` are screens, which are asked for before they are made.
+//!
+//! Audit of omp 18.16.0 (build153, A5): the RPC mode of its program has 74 commands and 12 host UI methods (read from the text that the program carries,
+//! nothing run). The bridge speaks 48 of the commands (`RpcCommand::kind_name`) and does not speak the other 26, each of which has its reason in
+//! `src/acp/tests/omp_surface.rs`; it names all 12 methods (`ExtensionUiRequest`). That file holds this header and the code to its table: a command
+//! that omp adds, or that the bridge learns, is red there until the audit says it. The kinds of TSP (45 in 18.16.0) are held in `src/tsp/omp_kinds_tests.rs`.
 
 use super::*;
 use serde::{Deserialize, Serialize};
