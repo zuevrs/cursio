@@ -590,7 +590,7 @@ impl Workspace {
         // The pid is a process of the computer that the server is on: a pane of another computer keeps none here, as `cached_pane_procs`, `programs_of`
         // and `pane_running` also refuse it, or what runs in the pane would be looked for under whatever process of this Mac has that number (b979).
         if self.machine.is_none() {
-            note_pane_shell_pid(id, info.pid);
+            note_pane_shell_pid(self.hud_key(id), info.pid);
         }
         if let Some(parent) = info.parent.or_else(|| self.session.parent_pane(id)).filter(|&parent| parent != id) {
             self.session.note_parent_pane(id, parent);
@@ -865,7 +865,7 @@ impl Workspace {
 
     /// Ends a pane's program and forgets the pane.
     pub(super) fn drop_pane(&mut self, id: PaneId, cx: &gpui_kit::App) {
-        forget_pane_hud(id);
+        forget_pane_hud(&self.hud_key(id));
         // A row of the update notice that follows this pane's tab says that the tab was closed (`agent_update.rs`).
         self.agent_update_pane_gone(id);
         if let Some(pane) = self.panes.remove(&id) {
@@ -1082,7 +1082,7 @@ impl Workspace {
         Some(Running {
             count: rows.len(),
             memory: rows.iter().map(|row| row.memory).sum(),
-            heavy: show_proc_chip(&pane_proc_sample(id, &counted)),
+            heavy: show_proc_chip(&pane_proc_sample(&self.hud_key(id), &counted)),
         })
     }
 
@@ -1098,7 +1098,7 @@ impl Workspace {
         let cwd = pane.terminal.read(cx).cwd.clone();
         let project_root = pane.project.as_ref().map(|project| project.root.clone());
         // A project that has only the commands the person keeps for it has a list as well.
-        !cached_pane_services(id, cwd.as_deref(), project_root.as_deref(), &self.config.services.list, false).is_empty()
+        !cached_pane_services(&self.hud_key(id), cwd.as_deref(), project_root.as_deref(), &self.config.services.list, false).is_empty()
     }
 
     /// Renders floating HUD overlays inside a pane's body: the open Services
@@ -1123,9 +1123,11 @@ impl Workspace {
         // The views of the panes are drawn after this: a failed block says "Ask agent" at rest only when there is an agent.
         crate::view::set_agent_around(self.agent_around(cx));
         // A list that is not open is not where it was (see `render_pane_header_hud`): the names of its controls go with it.
+        // The one open card is of ONE pane of one computer: a pane of another computer that has the same number is not it (`hud_key`).
+        let key = self.hud_key(id);
         let popover = pane_hud_popover().filter(|_| !dead);
-        let services_open = popover == Some(PaneHudPopover::Services(id)) && !shows_chat;
-        let procs_open = popover == Some(PaneHudPopover::Processes(id));
+        let services_open = popover == Some(PaneHudPopover::Services(key.clone())) && !shows_chat;
+        let procs_open = popover == Some(PaneHudPopover::Processes(key));
         if !services_open {
             probe::forget_exact(&format!("pane-services-popover-{id}"));
             probe::forget_exact(&format!("pane-services-head-{id}"));
@@ -1266,7 +1268,7 @@ impl Workspace {
     ) -> Option<gpui_kit::AnyElement> {
         let cwd = pane.terminal.read(cx).cwd.clone();
         let project_root = pane.project.as_ref().map(|p| p.root.clone());
-        let services = cached_pane_services(id, cwd.as_deref(), project_root.as_deref(), &self.config.services.list, false);
+        let services = cached_pane_services(&self.hud_key(id), cwd.as_deref(), project_root.as_deref(), &self.config.services.list, false);
         if services.is_empty() {
             return None;
         }
@@ -1435,22 +1437,23 @@ impl Workspace {
     }
 
     pub(super) fn toggle_pane_services_popover(&mut self, id: PaneId, cx: &mut Context<Self>) {
-        let next = if pane_hud_popover() == Some(PaneHudPopover::Services(id)) {
+        let key = self.hud_key(id);
+        let next = if pane_hud_popover() == Some(PaneHudPopover::Services(key.clone())) {
             None
         } else {
             if let Some(pane) = self.panes.get(&id) {
                 let cwd = pane.terminal.read(cx).cwd.clone();
                 let root = pane.project.as_ref().map(|p| p.root.clone());
-                let _ = cached_pane_services(id, cwd.as_deref(), root.as_deref(), &self.config.services.list, true);
+                let _ = cached_pane_services(&key, cwd.as_deref(), root.as_deref(), &self.config.services.list, true);
             }
-            Some(PaneHudPopover::Services(id))
+            Some(PaneHudPopover::Services(key))
         };
         set_pane_hud_popover(next);
         cx.notify();
     }
 
     pub(super) fn toggle_pane_proc_popover(&mut self, id: PaneId, cx: &mut Context<Self>) {
-        if pane_hud_popover() == Some(PaneHudPopover::Processes(id)) {
+        if pane_hud_popover() == Some(PaneHudPopover::Processes(self.hud_key(id))) {
             proc_card::clear_asking();
             set_pane_hud_popover(None);
             cx.notify();
@@ -1463,9 +1466,10 @@ impl Workspace {
     /// an agent's row asked goes with it. Nothing else is touched. The card never held the keyboard, so there is none to give back, and a
     /// press beside the card goes on to what it hit: that is how a click on the terminal still puts the cursor there.
     pub(super) fn close_pane_card(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        let key = self.hud_key(id);
         if matches!(
             pane_hud_popover(),
-            Some(PaneHudPopover::Services(open) | PaneHudPopover::Processes(open)) if open == id
+            Some(PaneHudPopover::Services(open) | PaneHudPopover::Processes(open)) if open == key
         ) {
             proc_card::clear_asking();
             set_pane_hud_popover(None);
@@ -1477,9 +1481,11 @@ impl Workspace {
     /// given the key that was meant for the card. True when there was such a card on the screen, which is when the key is used up. A
     /// card that is not drawn (the pane has ended, or is a Thread and the card is its services) is not one that Esc has to answer to.
     pub(super) fn escape_card(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
-        let Some(open @ (PaneHudPopover::Services(id) | PaneHudPopover::Processes(id))) = pane_hud_popover() else {
+        // A card that is open on a pane of another computer is not this window's to answer for.
+        let Some(open) = pane_hud_popover().filter(|open| open.key().0 == self.machine) else {
             return false;
         };
+        let id = open.key().1;
         let Some(pane) = self.panes.get(&id) else {
             return false;
         };
@@ -1498,9 +1504,10 @@ impl Workspace {
     /// menu and a press on a row of the tab's card all come here.
     pub(super) fn open_pane_proc_popover(&mut self, id: PaneId, cx: &mut Context<Self>) {
         proc_card::clear_asking();
-        if pane_hud_popover() != Some(PaneHudPopover::Processes(id)) {
+        let key = self.hud_key(id);
+        if pane_hud_popover() != Some(PaneHudPopover::Processes(key.clone())) {
             let _ = self.cached_pane_procs(id, true);
-            set_pane_hud_popover(Some(PaneHudPopover::Processes(id)));
+            set_pane_hud_popover(Some(PaneHudPopover::Processes(key)));
         }
         cx.notify();
     }
@@ -1523,11 +1530,18 @@ impl Workspace {
         proc_rows::rows_of(&self.cached_pane_procs(id, force), &self.proc_facts(id, cx))
     }
 
+    /// What the heads of the panes keep (`PANE_HUD`) is kept under the computer this window is of and the pane: the panes of two computers can
+    /// have one number.
+    pub(super) fn hud_key(&self, id: PaneId) -> rail::Key {
+        (self.machine.clone(), id)
+    }
+
     fn cached_pane_procs(&self, id: PaneId, force: bool) -> Vec<crate::project::ProcStat> {
+        let key = self.hud_key(id);
         PANE_HUD.with(|hud| {
             let mut hud = hud.borrow_mut();
             let now = Instant::now();
-            if let Some(cached) = hud.procs.get(&id)
+            if let Some(cached) = hud.procs.get(&key)
                 && (cached.pinned || !should_sample_procs(Some(cached.at), now, force))
             {
                 return cached.list.clone();
@@ -1536,14 +1550,14 @@ impl Workspace {
             if crate::widgets::deterministic_clock() && !force {
                 return Vec::new();
             }
-            let mut shell_pid = hud.shell_pids.get(&id).copied().unwrap_or(0);
+            let mut shell_pid = hud.shell_pids.get(&key).copied().unwrap_or(0);
             // A pane that this window made is not in the snapshot of the panes that were there when it connected: the
             // server says its pid when it seats the pane (`Server::tell_the_maker`; b950: it was said only after a change of the
             // pane's program or folder, so a shell at its prompt had none). Only for a pane on this computer is a pid a process here.
             if shell_pid == 0 && self.machine.is_none() {
                 shell_pid = self.session.shell_pid(id).unwrap_or(0);
                 if shell_pid > 0 {
-                    hud.shell_pids.insert(id, shell_pid);
+                    hud.shell_pids.insert(key.clone(), shell_pid);
                 }
             }
             if shell_pid == 0
@@ -1552,7 +1566,7 @@ impl Workspace {
             {
                 hud.last_session_lookup = Some(now);
                 for info in self.session.panes() {
-                    hud.shell_pids.insert(info.id, info.pid);
+                    hud.shell_pids.insert(self.hud_key(info.id), info.pid);
                     if info.id == id {
                         shell_pid = info.pid;
                     }
@@ -1563,9 +1577,9 @@ impl Workspace {
             } else {
                 Vec::new()
             };
-            let shares = shares_of(hud.procs.get(&id).map(|cached| (&cached.list[..], cached.at, &cached.shares)), &list, now);
+            let shares = shares_of(hud.procs.get(&key).map(|cached| (&cached.list[..], cached.at, &cached.shares)), &list, now);
             hud.procs.insert(
-                id,
+                key,
                 CachedProcs {
                     at: now,
                     list: list.clone(),
@@ -1695,10 +1709,21 @@ impl Running {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The card that is open on a pane's head: of ONE pane of one computer (`rail::Key`: the computer, `None` for this Mac, and the pane). Two computers
+/// count their panes each from its own start, so a number alone would open the card of this Mac's pane 7 on a computer's pane 7 as well.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum PaneHudPopover {
-    Services(PaneId),
-    Processes(PaneId),
+    Services(rail::Key),
+    Processes(rail::Key),
+}
+
+impl PaneHudPopover {
+    /// The pane that the card is open on, with its computer.
+    pub(crate) fn key(&self) -> &rail::Key {
+        match self {
+            PaneHudPopover::Services(key) | PaneHudPopover::Processes(key) => key,
+        }
+    }
 }
 
 struct CachedServices {
@@ -1720,11 +1745,13 @@ struct CachedProcs {
     pinned: bool,
 }
 
+/// What the window keeps for the heads of its panes is kept BY `rail::Key` (the computer and the pane): one thread holds every computer's window
+/// (`Shell`), this is one `thread_local!` for all of them, and a number alone would give a computer's pane what this Mac's pane of that number has.
 #[derive(Default)]
 struct PaneHudState {
-    services: HashMap<PaneId, CachedServices>,
-    procs: HashMap<PaneId, CachedProcs>,
-    shell_pids: HashMap<PaneId, u32>,
+    services: HashMap<rail::Key, CachedServices>,
+    procs: HashMap<rail::Key, CachedProcs>,
+    shell_pids: HashMap<rail::Key, u32>,
     last_session_lookup: Option<Instant>,
     open_popover: Option<PaneHudPopover>,
 }
@@ -1733,24 +1760,27 @@ thread_local! {
     static PANE_HUD: std::cell::RefCell<PaneHudState> = std::cell::RefCell::new(PaneHudState::default());
 }
 
-fn note_pane_shell_pid(id: PaneId, pid: u32) {
+fn note_pane_shell_pid(key: rail::Key, pid: u32) {
     if pid > 0 {
         PANE_HUD.with(|hud| {
-            hud.borrow_mut().shell_pids.insert(id, pid);
+            hud.borrow_mut().shell_pids.insert(key, pid);
         });
     }
 }
 
-pub(super) fn forget_pane_hud(id: PaneId) {
+pub(super) fn forget_pane_hud(key: &rail::Key) {
+    let id = key.1;
     PANE_HUD.with(|hud| {
         let mut hud = hud.borrow_mut();
-        hud.services.remove(&id);
-        hud.procs.remove(&id);
-        hud.shell_pids.remove(&id);
+        hud.services.remove(key);
+        hud.procs.remove(key);
+        hud.shell_pids.remove(key);
+        // The card of programs keeps its own rows (`ROSTERS`, `ASKING` in `proc_card.rs`) by the pane's number alone, so this lets go of the rows of a
+        // pane of another computer with the same number too: they are made again at the next look.
         proc_card::forget(id);
         if matches!(
-            hud.open_popover,
-            Some(PaneHudPopover::Services(open_id) | PaneHudPopover::Processes(open_id)) if open_id == id
+            &hud.open_popover,
+            Some(PaneHudPopover::Services(open) | PaneHudPopover::Processes(open)) if open == key
         ) {
             hud.open_popover = None;
         }
@@ -1770,34 +1800,34 @@ pub(super) fn hud_panes_kept() -> Vec<(&'static str, Vec<PaneId>)> {
     PANE_HUD.with(|hud| {
         let hud = hud.borrow();
         vec![
-            ("pane_hud.services", hud.services.keys().copied().collect()),
-            ("pane_hud.procs", hud.procs.keys().copied().collect()),
-            ("pane_hud.shell_pids", hud.shell_pids.keys().copied().collect()),
+            ("pane_hud.services", hud.services.keys().map(|key| key.1).collect()),
+            ("pane_hud.procs", hud.procs.keys().map(|key| key.1).collect()),
+            ("pane_hud.shell_pids", hud.shell_pids.keys().map(|key| key.1).collect()),
         ]
     })
 }
 
 /// The process of the pane's own program (its shell), which what runs in the pane is looked for under; 0 when it is not known.
-pub(super) fn pane_shell_pid(id: PaneId) -> u32 {
-    PANE_HUD.with(|hud| hud.borrow().shell_pids.get(&id).copied().unwrap_or(0))
+pub(super) fn pane_shell_pid(key: &rail::Key) -> u32 {
+    PANE_HUD.with(|hud| hud.borrow().shell_pids.get(key).copied().unwrap_or(0))
 }
 
 /// Takes programs that are gone out of what the window has of a pane's processes, so that the row of a program that was stopped goes at
 /// once and not when the processes are looked at again. The card of the pane closes when nothing is left in it.
-pub(super) fn drop_cached_procs(id: PaneId, pids: &[u32]) {
+pub(super) fn drop_cached_procs(key: &rail::Key, pids: &[u32]) {
     PANE_HUD.with(|hud| {
         let mut hud = hud.borrow_mut();
-        let Some(cached) = hud.procs.get_mut(&id) else { return };
+        let Some(cached) = hud.procs.get_mut(key) else { return };
         cached.list.retain(|proc| !pids.contains(&proc.pid));
         cached.shares.retain(|pid, _| !pids.contains(pid));
-        if cached.list.is_empty() && hud.open_popover == Some(PaneHudPopover::Processes(id)) {
+        if cached.list.is_empty() && matches!(&hud.open_popover, Some(PaneHudPopover::Processes(open)) if open == key) {
             hud.open_popover = None;
         }
     });
 }
 
 pub(crate) fn pane_hud_popover() -> Option<PaneHudPopover> {
-    PANE_HUD.with(|hud| hud.borrow().open_popover)
+    PANE_HUD.with(|hud| hud.borrow().open_popover.clone())
 }
 
 pub(crate) fn set_pane_hud_popover(popover: Option<PaneHudPopover>) {
@@ -1806,29 +1836,36 @@ pub(crate) fn set_pane_hud_popover(popover: Option<PaneHudPopover>) {
     });
 }
 
-/// What the pane `id` runs is `procs` and nothing the machine says: the list is read as it is, with no look and no new sample, until the
+/// What the pane `key` runs is `procs` and nothing the machine says: the list is read as it is, with no look and no new sample, until the
 /// pane is forgotten. A test gives it so (`set_pane_procs_for_test`), and so does the step `procs` of a scripted run (b949): under the golden
 /// check `cached_pane_procs` never looks at a pane (a look would give a memory word that moves between two draws of one scene), so a scene
 /// that draws the card of a pane's programs gives them.
 #[cfg(any(test, feature = "offscreen"))]
-pub(crate) fn pin_pane_procs(id: PaneId, procs: Vec<crate::project::ProcStat>) {
+pub(crate) fn pin_pane_procs(key: rail::Key, procs: Vec<crate::project::ProcStat>) {
     PANE_HUD.with(|hud| {
-        hud.borrow_mut().procs.insert(id, CachedProcs { at: Instant::now(), list: procs, shares: Shares::new(), pinned: true });
+        hud.borrow_mut().procs.insert(key, CachedProcs { at: Instant::now(), list: procs, shares: Shares::new(), pinned: true });
     });
 }
 
+/// The same for a pane of THIS Mac (a test's windows are of this Mac unless one says it is of a computer).
 #[cfg(test)]
 pub(crate) fn set_pane_procs_for_test(id: PaneId, shell_pid: u32, procs: Vec<crate::project::ProcStat>) {
+    set_pane_procs_of_for_test((None, id), shell_pid, procs);
+}
+
+/// The same for the pane `key` of any computer.
+#[cfg(test)]
+pub(crate) fn set_pane_procs_of_for_test(key: rail::Key, shell_pid: u32, procs: Vec<crate::project::ProcStat>) {
     if shell_pid > 0 {
         PANE_HUD.with(|hud| {
-            hud.borrow_mut().shell_pids.insert(id, shell_pid);
+            hud.borrow_mut().shell_pids.insert(key.clone(), shell_pid);
         });
     }
-    pin_pane_procs(id, procs);
+    pin_pane_procs(key, procs);
 }
 
 fn cached_pane_services(
-    id: PaneId,
+    key: &rail::Key,
     cwd: Option<&Path>,
     project_root: Option<&Path>,
     own: &[crate::config::ServiceConfig],
@@ -1841,7 +1878,7 @@ fn cached_pane_services(
         let mut hud = hud.borrow_mut();
         let now = Instant::now();
         if !force
-            && let Some(cached) = hud.services.get(&id)
+            && let Some(cached) = hud.services.get(key)
             && cached.dir == dir
             && cached.project_root.as_deref() == project_root
             && cached.own == own
@@ -1851,7 +1888,7 @@ fn cached_pane_services(
         }
         let list = resolve_services_for_dir(cwd, project_root, own);
         hud.services.insert(
-            id,
+            key.clone(),
             CachedServices {
                 dir: dir.to_path_buf(),
                 project_root: project_root.map(Path::to_path_buf),
@@ -1964,9 +2001,9 @@ pub(crate) fn sample_over(list: &[crate::project::ProcStat], shares: &Shares, on
 }
 
 /// What the pane was last found to be running in the processes `only`, as `sample_over` says (nothing, when it has not been looked at).
-pub(crate) fn pane_proc_sample(id: PaneId, only: &[u32]) -> ProcSample {
+pub(crate) fn pane_proc_sample(key: &rail::Key, only: &[u32]) -> ProcSample {
     PANE_HUD.with(|hud| {
-        hud.borrow().procs.get(&id).map(|cached| sample_over(&cached.list, &cached.shares, only)).unwrap_or_default()
+        hud.borrow().procs.get(key).map(|cached| sample_over(&cached.list, &cached.shares, only)).unwrap_or_default()
     })
 }
 
@@ -2245,13 +2282,13 @@ mod tests {
 
     #[test]
     fn a_pane_that_was_never_looked_at_has_no_heavy_processes() {
-        assert_eq!(pane_proc_sample(987_654, &[77_001]), ProcSample::default());
+        assert_eq!(pane_proc_sample(&(None, 987_654), &[77_001]), ProcSample::default());
         set_pane_procs_for_test(987_655, 77_000, vec![proc(77_001, 1500, 10)]);
-        let sample = pane_proc_sample(987_655, &[77_001]);
+        let sample = pane_proc_sample(&(None, 987_655), &[77_001]);
         assert!(show_proc_chip(&sample), "a gigabyte and a half is heavy: {sample:?}");
-        assert!(!show_proc_chip(&pane_proc_sample(987_655, &[])), "and it is nothing to a head that does not count it (fix212 item 2)");
-        forget_pane_hud(987_655);
-        assert_eq!(pane_proc_sample(987_655, &[77_001]), ProcSample::default());
+        assert!(!show_proc_chip(&pane_proc_sample(&(None, 987_655), &[])), "and it is nothing to a head that does not count it (fix212 item 2)");
+        forget_pane_hud(&(None, 987_655));
+        assert_eq!(pane_proc_sample(&(None, 987_655), &[77_001]), ProcSample::default());
     }
 
     #[test]
@@ -2309,9 +2346,9 @@ mod tests {
         }));
         assert!(merged.iter().any(|s| s.source == ServiceSource::CargoToml && s.name == "cargo check"));
 
-        let cached = cached_pane_services(777, Some(&sub), Some(&root), &[], true);
+        let cached = cached_pane_services(&(None, 777), Some(&sub), Some(&root), &[], true);
         assert_eq!(cached, merged);
-        forget_pane_hud(777);
+        forget_pane_hud(&(None, 777));
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -2339,17 +2376,17 @@ mod tests {
             ]
         );
         // The list that the pane keeps is made again at once when his entries change, inside the time it is kept for: no timer of its own.
-        forget_pane_hud(778);
-        assert_eq!(cached_pane_services(778, Some(&root), None, &[], true).len(), 2, "the folder's own, as it was");
-        assert_eq!(cached_pane_services(778, Some(&root), None, &own, false), list, "his entries were added to the config");
-        assert_eq!(cached_pane_services(778, Some(&root), None, &[], false).len(), 2, "and taken out again");
+        forget_pane_hud(&(None, 778));
+        assert_eq!(cached_pane_services(&(None, 778), Some(&root), None, &[], true).len(), 2, "the folder's own, as it was");
+        assert_eq!(cached_pane_services(&(None, 778), Some(&root), None, &own, false), list, "his entries were added to the config");
+        assert_eq!(cached_pane_services(&(None, 778), Some(&root), None, &[], false).len(), 2, "and taken out again");
         // A project that has only his own has a list, and the folder of another project has none of them.
         let bare = temp_test_dir("services-bare");
         let only = vec![ServiceConfig { name: "deploy".into(), command: "make deploy".into(), project: bare.display().to_string() }];
-        assert_eq!(cached_pane_services(779, Some(&bare), None, &only, true).len(), 1);
-        assert!(cached_pane_services(779, Some(&root), None, &only, true).iter().all(|service| service.source != ServiceSource::Config));
-        forget_pane_hud(778);
-        forget_pane_hud(779);
+        assert_eq!(cached_pane_services(&(None, 779), Some(&bare), None, &only, true).len(), 1);
+        assert!(cached_pane_services(&(None, 779), Some(&root), None, &only, true).iter().all(|service| service.source != ServiceSource::Config));
+        forget_pane_hud(&(None, 778));
+        forget_pane_hud(&(None, 779));
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&bare);
     }
@@ -2386,10 +2423,10 @@ mod tests {
                 ..ProcStat::default()
             }],
         );
-        set_pane_hud_popover(Some(PaneHudPopover::Processes(pane_id)));
-        assert_eq!(pane_hud_popover(), Some(PaneHudPopover::Processes(pane_id)));
+        set_pane_hud_popover(Some(PaneHudPopover::Processes((None, pane_id))));
+        assert_eq!(pane_hud_popover(), Some(PaneHudPopover::Processes((None, pane_id))));
 
-        forget_pane_hud(pane_id);
+        forget_pane_hud(&(None, pane_id));
         assert_eq!(pane_hud_popover(), None);
     }
 
