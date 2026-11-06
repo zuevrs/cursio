@@ -1,7 +1,7 @@
 //! The one rule that says how narrow a Thread is (`narrow::class`) and what the parts of the Thread that ask it say.
 
 use crate::chat_ui::cards::hint_words;
-use crate::chat_ui::narrow::{class, class_of_thread, Class, AROUND};
+use crate::chat_ui::narrow::{class, class_of_thread, margin, Class, AROUND};
 
 #[test]
 fn the_class_by_width() {
@@ -74,11 +74,12 @@ const WIDTHS: [(&str, f32); 4] = [
     ("Ask anything, @ for files, / for commands", 280.0),
 ];
 
-/// The room that the words have in the field of a Thread `width` points wide: the card is the width less the column's margin (`S4`, 16, at each
-/// side), and the words stand 12 from its left edge and end 8 from its right (in the card of 168 points of `golden_chat_footer_row_200`
-/// `Ask anything, @ for fil` is seen and the next letter is not, so 20 is the figure that the picture shows).
+/// The room that the words have in the field of a Thread `width` points wide: the card is the width less the column's margin at each side (16, and
+/// 8 in a Small pane since `build160_thread_narrow_rest`: mended here to the new fact, the table of the words below is unchanged), and the words
+/// stand 12 from its left edge and end 8 from its right (in the card of 168 points of `golden_chat_footer_row_200` `Ask anything, @ for fil` is seen
+/// and the next letter is not, so 20 is the figure that the picture shows).
 fn room(width: f32) -> f32 {
-    width - 2.0 * crate::chat_ui::S4 - 20.0
+    width - 2.0 * margin(class_of_thread(width)) - 20.0
 }
 
 #[test]
@@ -123,5 +124,25 @@ fn the_field_says_less_as_the_thread_narrows() {
     ];
     for (commands, files, class, words) in table {
         assert_eq!(hint_words(commands, files, class), words, "commands: {commands}, files: {files}, {class:?}");
+    }
+}
+
+#[test]
+fn the_composer_margin_follows_the_class() {
+    // 16 where the Thread as it always was has room (Wide and Medium), 8 in a Small pane; a Tiny Thread gives up and has the Small one.
+    let table = [(Class::Wide, 16.0), (Class::Medium, 16.0), (Class::Small, 8.0), (Class::Tiny, 8.0)];
+    for (class, expected) in table {
+        assert_eq!(margin(class), expected, "{class:?}");
+    }
+    // By the pane's width, both sides of the edge between Small and Medium and the widths of the study's pictures.
+    for (pane, expected) in [(140.0, 8.0), (199.9, 8.0), (200.0, 8.0), (226.0, 8.0), (260.0, 8.0), (279.9, 8.0), (280.0, 16.0), (326.0, 16.0), (419.9, 16.0), (420.0, 16.0), (900.0, 16.0)] {
+        assert_eq!(margin(class(pane)), expected, "a pane of {pane} points");
+    }
+    // The margin only gets less as a pane narrows: no width has a wider margin than a wider one.
+    let mut last = f32::MAX;
+    for width in (0..1600).rev().map(|n| n as f32) {
+        let now = margin(class(width));
+        assert!(now <= last, "at {width} the margin rose from {last} to {now}");
+        last = now;
     }
 }

@@ -560,7 +560,7 @@ impl ChatView {
                 .child(self.agent_door(&facts, cx)),
         )
         .flex_none()
-        .px(px(S4))
+        .px(px(self.column_margin()))
         .into_any_element()
     }
 
@@ -576,6 +576,7 @@ impl ChatView {
     /// come or go (a list is open, or one was sent).
     pub(super) fn in_the_middle(&self, composer: Div, hang: Option<AnyElement>, lift: f32, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let marks = &self.placing.marks;
+        let margin = self.column_margin();
         let pad = pad_for(marks.height.get(), marks.padded.get());
         marks.padded.set(pad);
         let block = named(
@@ -586,7 +587,7 @@ impl ChatView {
                 .flex_col()
                 .child(self.room_row(lift, cx))
                 .child(composer)
-                .children(hang.map(|hang| div().absolute().top(relative(1.0)).left_0().right_0().px(px(S4)).pt(px(S1)).child(in_column(div().child(hang))))),
+                .children(hang.map(|hang| div().absolute().top(relative(1.0)).left_0().right_0().px(px(margin)).pt(px(S1)).child(in_column(div().child(hang))))),
             || "chat-state-room".to_string(),
         );
         // With a sheet up the block keeps its room and its place (the marks above and the padding go on as they were) and is not painted:

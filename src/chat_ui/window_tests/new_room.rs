@@ -328,13 +328,15 @@ fn a_door_never_leaves_its_pane_at_140(cx: &mut TestAppContext) {
         // 140 points is the narrowest pane that the layout makes (`layout::MIN_PANE`), and 116 the Thread in it: a pane keeps 12 points at each side of one.
         for width in [140.0f32, 116.0] {
             let boxes = drawn(window, cx, width, 600.0);
+            // Mended to the new fact (build160 item 5): the row ends at the column's margin, which is 8 in a pane this narrow (`narrow::margin`), not 16.
+            let margin = crate::chat_ui::narrow::margin(crate::chat_ui::narrow::class_of_thread(width));
             for name in ["chat-new-folder", "chat-new-where", "chat-new-agent"] {
                 let (left, _, wide, _) = at(&boxes, name);
                 assert!(
-                    left >= -0.5 && left + wide <= width - S4 + 0.5,
+                    left >= -0.5 && left + wide <= width - margin + 0.5,
                     "{width}: `{name}` stands from {left} to {} and the row ends at {}: {:?}",
                     left + wide,
-                    width - S4,
+                    width - margin,
                     names_of(&boxes)
                 );
             }
