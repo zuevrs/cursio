@@ -740,6 +740,7 @@ mod titles;
 mod omp_standin;
 mod omp_home;
 mod omp_resume_id;
+mod omp_continue;
 mod omp_resume_missing;
 mod omp_fork_copy;
 mod instruction_files;

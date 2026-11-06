@@ -718,6 +718,11 @@ impl ChatView {
             }
             Act::Shut(shut) => {
                 self.ask.draft.shut = shut;
+                // A card that is shut is not drawn, and the keyboard cannot stay in what is not drawn (a key that is pressed then reaches nothing, and
+                // Option-H could not bring the card back): it goes to the field of the message, whichever way the card was shut (`build156`, D6).
+                if shut && self.ask.focus.contains_focused(window, cx) {
+                    window.focus(&self.focus, cx);
+                }
                 if !shut && self.empty && self.focus.is_focused(window) {
                     window.focus(&self.ask.focus, cx);
                 }
@@ -838,6 +843,18 @@ impl ChatView {
     pub(super) fn ask_gives_way(&mut self, cx: &mut Context<Self>) -> bool {
         let Some((ask, _)) = self.ask_now(cx) else { return true };
         self.tell(&chat::Input::Answer { ask: ask.id, choice: None }, cx)
+    }
+
+    /// Option-H (`build156_when_things_go_away`, D6): the card of the question that waits shuts to its pill, or opens again, from wherever the keyboard is in the
+    /// Thread; what the chevron of its head and the pill do with a press (`Act::Shut`, which also takes the keyboard out of a card that is shut, so that the next
+    /// press of the key is still heard). Whether a question waits, and the key was therefore taken.
+    pub(super) fn ask_toggle_shut(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.ask_now(cx).is_none() {
+            return false;
+        }
+        let shut = !self.ask.draft.shut;
+        self.ask_act(Act::Shut(shut), window, cx);
+        true
     }
 
     /// A key, with the keyboard in the card or in its field. Whether it was the card's.

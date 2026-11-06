@@ -305,7 +305,7 @@ impl Workspace {
         let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.clone()) else {
             return;
         };
-        let (refusal, command, who, known, cwd) = {
+        let (refusal, command, who, known, cwd, died) = {
             let terminal = terminal.read(cx);
             (
                 terminal.resume_refusal(),
@@ -313,6 +313,7 @@ impl Workspace {
                 terminal.chat().map(|log| log.who.clone()).unwrap_or_default(),
                 terminal.session().map(str::to_string),
                 terminal.cwd.clone(),
+                terminal.chat().is_some_and(crate::chat_ui::continue_where::died_in_a_turn),
             )
         };
         let session = session.or(known);
@@ -320,7 +321,11 @@ impl Workspace {
             (Some(words), _) => Some(words),
             (None, Some(line)) => {
                 // What waited in the strip for the agent that never came up waits for this one (`begin_again_keeping_held`).
-                self.begin_again_keeping_held(id, window, cx, |this, window, cx| this.replace_pane(id, format!("{line}\r"), cwd, session, window, cx));
+                let new = self.begin_again_keeping_held(id, window, cx, |this, window, cx| this.replace_pane(id, format!("{line}\r"), cwd, session, window, cx));
+                // An omp that died in the middle of a turn is offered its own `/retry` in the Thread that takes its place (`continue_where.rs`, D5).
+                if died && let Some(pane) = new.and_then(|new| self.panes.get(&new)) {
+                    pane.terminal.update(cx, |terminal, _| terminal.continue_offer = true);
+                }
                 None
             }
             (None, None) => Some(crate::chat_states::NOT_RESUMED_UNKNOWN),
