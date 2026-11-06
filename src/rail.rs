@@ -1762,8 +1762,8 @@ pub const OPTION_GAP: f64 = 6.0;
 /// The note that says why an agent is not heard from, with its button.
 pub const SILENCE: f64 = 58.0;
 pub const TAIL_LINE: f64 = 14.0;
-/// A line of the helpers an agent has, and how many of them the card lists.
-pub const HELPER: f64 = 24.0;
+/// A row of the helpers an agent has (the one row of an agent's panel, `agent_row`: `anatomy::ROW` high), and how many of them the card lists.
+pub const HELPER: f64 = 28.0;
 pub const HELPERS_SHOWN: usize = 4;
 /// The padding of the box that shows the screen.
 pub const TAIL_PAD: f64 = 16.0;

@@ -944,9 +944,10 @@ fn label(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
         .child(text.into())
 }
 
-/// What an agent's helpers (its subagents) are doing: a line for each, the
-/// ones at work first.
-fn helpers_of(agent: &Agent, tone: Hsla, theme: Theme) -> gpui_kit::Div {
+/// What an agent's helpers (its subagents) are doing: a row for each in the one anatomy of an agent's panel (`agent_row`: the name, how it stands in a word, what
+/// it does), the ones at work first, and at the end of each row its Open. A helper that the agent reported has no pane of its own, so its Open shows the pane of
+/// its manager, where its helpers are told of: what the card's own Open, in the well of the reply, does.
+fn helpers_of(agent: &Agent, tone: Hsla, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Div {
     let at_work = agent.helpers_at_work();
     let title = match at_work {
         0 => format!("SUBAGENTS \u{b7} {} done", agent.helpers().len()),
@@ -954,69 +955,79 @@ fn helpers_of(agent: &Agent, tone: Hsla, theme: Theme) -> gpui_kit::Div {
     };
     let (shown, left) = rail::helpers_listed(agent);
     let mut block = div().flex_none().flex().flex_col().child(label(title, theme).mb(px(4.0)));
-    let line = || {
-        div()
-            .h(px(HELPER as f32))
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(7.0))
-            .text_size(px(11.5))
-            .line_height(px(16.0))
-    };
     for (ix, sub) in shown.into_iter().enumerate() {
-        let said = match (sub.done, &sub.activity, &sub.task) {
-            (true, Some(last), _) => last.clone(),
-            (true, None, _) => "done".to_string(),
-            (false, Some(step), _) => step.clone(),
-            (false, None, Some(task)) => task.clone(),
-            (false, None, None) => "starting".to_string(),
+        // What it did last or what it was asked; the words `done` and `starting` are the state's, and the row says them in its word.
+        let says = match (sub.done, &sub.activity, &sub.task) {
+            (_, Some(step), _) => Some(step.clone()),
+            (false, None, Some(task)) => Some(task.clone()),
+            _ => None,
         };
         let mark = if sub.done {
             glyph(assets::CHECK, crate::controls::ICON, theme.text_faint).into_any_element()
         } else {
+            div().size(px(12.0)).flex_none().flex().items_center().justify_center().child(div().size(px(7.0)).rounded_full().bg(tone)).into_any_element()
+        };
+        let mark = div().w(px(crate::agent_row::MARK)).flex_none().flex().items_center().justify_center().child(mark).into_any_element();
+        let row = crate::agent_row::Row {
+            name: sub.name.clone(),
+            word: Some(if sub.done { "Done" } else { "Working" }.to_string()),
+            says,
+            ..crate::agent_row::Row::default()
+        };
+        let (reveal, key) = (pill.clone(), agent.key.clone());
+        let open = crate::probe::named(
             div()
-                .size(px(12.0))
+                .id(("helper-open", ix))
+                .size(px(24.0))
                 .flex_none()
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(div().size(px(7.0)).rounded_full().bg(tone))
-                .into_any_element()
-        };
-        block = block.child(
-            line()
-                .id(("helper", ix))
-                .child(mark)
-                .child(
-                    div()
-                        .flex_none()
-                        .max_w(px(118.0))
-                        .truncate()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(if sub.done { theme.text_dim } else { theme.text })
-                        .child(SharedString::from(sub.name.clone())),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_color(if sub.done { theme.text_faint } else { theme.text_dim })
-                        .child(SharedString::from(said)),
-                ),
+                .rounded(px(design::R_SMALL))
+                .cursor_pointer()
+                .hover_tone(&theme, Tone::Sunken)
+                .pressed_tone(&theme, Tone::Sunken)
+                .tooltip(widgets::tip("Open in Cursio", None, None, theme))
+                .on_click(move |_: &ClickEvent, _, cx| emit(&reveal, RailEvent::Reveal(key.clone()), cx))
+                .child(glyph(assets::OPEN, crate::controls::ICON, theme.text_dim)),
+            move || format!("rail-helper-open-{}", ix + 1),
         );
+        let line = crate::agent_row::draw(
+            &row,
+            HELPER_WORDS,
+            theme,
+            crate::agent_row::Parts {
+                mark,
+                tail: None,
+                actions: vec![open.into_any_element()],
+                names: crate::agent_row::Names { word: Some(format!("rail-helper-word-{}", ix + 1)), ..Default::default() },
+            },
+        )
+        .id(("helper", ix))
+        .h(px(HELPER as f32))
+        .flex_none();
+        block = block.child(crate::probe::named(line, move || format!("rail-helper-{}", ix + 1)));
     }
     if left > 0 {
         block = block.child(
-            line()
-                .pl(px(19.0))
+            div()
+                .h(px(HELPER as f32))
+                .flex_none()
+                .flex()
+                .items_center()
+                .pl(px(crate::agent_row::MARK + 8.0))
+                .text_size(px(11.5))
+                .line_height(px(16.0))
                 .text_color(theme.text_faint)
                 .child(SharedString::from(format!("+{left} more"))),
         );
     }
     block
 }
+
+/// What the words of a helper's row have in the card (the card less its insets, the mark, the gaps and the Open): the state word is said, and no age is
+/// (the agent tells a helper's start by no clock).
+const HELPER_WORDS: f32 = 270.0;
 
 /// A word of the card that is a button, in the calm way's recipe for one (`widgets::Kind::Quiet`): nothing round it at rest, the wash of the
 /// design when it is pointed at and the deeper one when it is pressed. The picture before the word is part of the word.
@@ -1556,7 +1567,7 @@ fn block_view(
                     .child(SharedString::from(text.clone())),
             )
             .into_any_element(),
-        Block::Helpers => helpers_of(agent, tone, theme).into_any_element(),
+        Block::Helpers => helpers_of(agent, tone, pill, theme).into_any_element(),
         Block::Question(text) => question_of(text.clone(), theme).into_any_element(),
         Block::Options => match &card.menu {
             Some(menu) => options_view(menu, card, tone, pill, theme).into_any_element(),
@@ -3189,6 +3200,8 @@ mod tests {
     mod calm;
     #[cfg(feature = "offscreen")]
     mod gone_words;
+    #[cfg(feature = "offscreen")]
+    mod helper_open;
     #[cfg(feature = "offscreen")]
     mod idle_rings;
     #[cfg(feature = "offscreen")]
