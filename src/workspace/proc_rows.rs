@@ -53,6 +53,9 @@ impl RowState {
 pub(super) struct ProcRow {
     /// An agent by its name, any other program by the words that started it.
     pub name: String,
+    /// What the row's own process is called, as a pane's tile calls its program (`ProcStat::name`: `cli.ts` for `bun cli.ts`). `name` is how a
+    /// person reads the row; this is how the row is told from the pane's program in front (`is_the_pane_itself`).
+    pub program: String,
     /// Where it works, from the home folder (`~/new/app`), for a quiet line under the name.
     pub folder: Option<String>,
     pub state: RowState,
@@ -76,6 +79,14 @@ impl ProcRow {
     /// The row is an agent's.
     pub(super) fn is_agent(&self) -> bool {
         matches!(self.kind, RowKind::Agent(_))
+    }
+
+    /// Whether the head of a Terminal pane leaves this row out of what it says runs there, because the row is the pane itself: an agent (the
+    /// agent is what the pane is; nobody can act on it from the head, and its row, which holds the question that Stop asks, stays the card's),
+    /// or the program in front when the pane's tile says it is an agent's (`agent_in_front`), which is how an agent that runs behind another
+    /// program shows: omp is `bun cli.ts`, a program as far as the rows can tell.
+    pub(super) fn is_the_pane_itself(&self, agent_in_front: Option<&str>) -> bool {
+        self.is_agent() || agent_in_front == Some(self.program.as_str())
     }
 }
 
@@ -342,6 +353,7 @@ pub(super) fn rows_of(procs: &[ProcStat], pane: &PaneFacts) -> Vec<ProcRow> {
         };
         rows.push(ProcRow {
             name,
+            program: procs[at].name.clone(),
             folder: folder.map(|folder| crate::activity::cut_path(&folder, FOLDER_LONGEST)),
             state: RowState::Running,
             memory: members.iter().map(|member| procs[*member].rss_bytes).sum(),
