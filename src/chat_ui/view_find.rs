@@ -53,6 +53,11 @@ impl ChatView {
     /// The list goes to the item at `ix`. Rows that were left out are built first, with a step of what is before it for company; a shut run of
     /// work that holds `ix` is opened first so that `ix` has a row of its own in sight.
     pub(super) fn reveal(&mut self, ix: usize, cx: &mut Context<Self>) {
+        self.reveal_inset(ix, 0.0, cx);
+    }
+
+    /// `reveal`, with the item stood `inset` points higher than the list's padding puts it (the message of a page in a narrow pane).
+    pub(super) fn reveal_inset(&mut self, ix: usize, inset: f32, cx: &mut Context<Self>) {
         if ix < self.from {
             self.widen_to(ix.saturating_sub(chat_msgs::STEP), cx);
         }
@@ -97,7 +102,7 @@ impl ChatView {
             };
             let target = row + part_offset;
             self.list.update(cx, |list, cx| {
-                list.scroll_to_item(target, cx);
+                list.scroll_to_item_at(target, inset, cx);
             });
         }
         cx.notify();

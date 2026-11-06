@@ -51,6 +51,10 @@ fn frames(view: &Entity<ChatView>, window: &mut Window, cx: &mut App, n: usize) 
 /// How many reads the agent makes before it answers: the rows of them are taller than the box together.
 const READS: usize = 24;
 
+/// How many reads the agent makes when its work is to stay inside the room that the box has under the message (fix208_thread_send_to_top: a page that
+/// holds is a turn whose rows from the message on do not come to the foot; the page lets go for the follow where they do, `Held::outgrown`).
+const SHORT_READS: usize = 6;
+
 impl Seen {
     fn frames(&self, cx: &mut TestAppContext, n: usize) {
         cx.update_window(self.handle, |_, window, cx| frames(&self.view, window, cx, n)).unwrap();
@@ -190,14 +194,14 @@ fn list_box() -> (f32, f32) {
     (y, y + height)
 }
 
-/// A turn that works a good deal and then answers: the reader sends from the end of a Thread that is taller than the pane, the agent makes
-/// `READS` reads (the rows are taller than the box) and says `words` words of answer. The turn is not over. What is returned is the number of the
+/// A turn that works and then answers: the reader sends from the end of a Thread that is taller than the pane, the agent makes
+/// `reads` reads (`READS`: the rows are taller than the box; `SHORT_READS`: they are not) and says `words` words of answer. The turn is not over. What is returned is the number of the
 /// message, where it stands (its line) and the number of the item that is the answer.
-fn works_and_answers(seen: &Seen, words: usize, cx: &mut TestAppContext) -> (usize, f32, usize) {
+fn works_and_answers(seen: &Seen, reads: usize, words: usize, cx: &mut TestAppContext) -> (usize, f32, usize) {
     let message = seen.sends("Please do the next thing", cx);
     assert!(seen.holds(cx), "a message sent from the end of a Thread that is taller than the window has a page");
     let line = seen.top_of(message, cx).expect("the message was drawn");
-    for n in 0..READS {
+    for n in 0..reads {
         seen.reads(n, cx);
     }
     for said in 0..words.div_ceil(28) {
@@ -224,12 +228,16 @@ fn said_table(rows: &[(usize, f32, Option<f32>)]) -> String {
 #[gpui_kit::test]
 fn the_message_is_at_its_line_in_every_frame_while_the_work_of_the_turn_folds(cx: &mut TestAppContext) {
     let seen = window_of(cx, 900.0, 16);
-    let (message, line, answer) = works_and_answers(&seen, 40, cx);
+    // Mended to the new fact (fix208_thread_send_to_top): the agent made 24 reads here, rows that are together taller than the box, and the page held
+    // with nothing to keep while the end of them was below the foot. The page lets go for the follow where the rows from the message on come to the
+    // foot (`Held::outgrown`), so the fold that the page waits for is the fold of a turn whose work stays in the room: SHORT_READS of them. What the
+    // fold does where the work is longer is the next test.
+    let (message, line, answer) = works_and_answers(&seen, SHORT_READS, 40, cx);
     let (list_top, list_bottom) = list_box();
     assert!((line - (list_top + S4)).abs() <= 3.0, "the message is at the top of the list: {line} for a list from {list_top}");
     assert!(seen.top_of(message, cx).is_some_and(|top| (top - line).abs() <= 1.0), "the message holds its line while the agent works");
     let below = seen.below(cx);
-    assert!(below.is_none() || below.is_some_and(|below| below > 100.0), "the work is longer than the box: the end is below it ({below:?}), and so the page has nothing to keep");
+    assert!(below.is_some_and(|below| below <= 0.5), "the work is shorter than the room: the end is in sight ({below:?}), and the page holds");
     seen.ends_at_once(cx);
     let rows = table(&seen, message, answer, 40, cx);
     let worst = rows.iter().map(|(_, top, _)| (top - line).abs()).fold(0.0_f32, f32::max);
@@ -248,25 +256,33 @@ fn the_message_is_at_its_line_in_every_frame_while_the_work_of_the_turn_folds(cx
 }
 
 #[gpui_kit::test]
-fn the_message_is_at_its_line_when_what_is_left_after_the_fold_is_longer_than_the_box(cx: &mut TestAppContext) {
+// Mended to the new fact (fix208_thread_send_to_top, the owner's A579): the work here is 24 reads and the answer is longer than the box. This pin said that
+// the message held its line through the fold, the list did not go to the end by itself and the way back to the latest was offered. The page lets go of
+// the message for the follow where the rows from it come to the foot (`Held::outgrown`), so the message went up out of the box while the agent worked,
+// the list follows the end, and what the fold of the work must not do is move that end: it stays at the foot in every frame, and no way back is offered.
+fn the_end_of_an_answer_that_is_longer_than_the_box_stays_at_the_foot_while_the_work_folds(cx: &mut TestAppContext) {
     let seen = window_of(cx, 900.0, 16);
-    let (message, line, answer) = works_and_answers(&seen, 28 * 40, cx);
-    let below = seen.below(cx);
-    assert!(below.is_none() || below.is_some_and(|below| below > 100.0), "the answer is longer than the box: {below:?}");
+    let (message, _, _) = works_and_answers(&seen, READS, 28 * 40, cx);
+    assert!(seen.follows(cx) && !seen.holds(cx), "the rows from the message on were longer than the room: the list follows the end");
+    assert_eq!(seen.why(cx), Some(super::super::page::Why::Followed));
+    assert!(seen.top_of(message, cx).is_none_or(|top| top < list_box().0), "the message is above the box");
     seen.ends_at_once(cx);
-    let rows = table(&seen, message, answer, 40, cx);
-    let worst = rows.iter().map(|(_, top, _)| (top - line).abs()).fold(0.0_f32, f32::max);
-    assert!(worst <= 1.0, "a frame of the fold moved the message by {worst:.1} points (frame: message / answer): {}", said_table(&rows));
+    for frame in 0..40 {
+        seen.frame(cx);
+        // The row of the footer that the end of the turn adds comes in with its own move, so a frame may not have drawn it yet (none): the rows that are
+        // drawn end at the foot.
+        assert!(seen.below(cx).is_none_or(|below| below <= 1.0), "frame {frame} of the fold: the end is {:?} below the foot", seen.below(cx));
+    }
     seen.moment_passes(600, cx);
-    assert!(seen.top_of(message, cx).is_some_and(|top| (top - line).abs() <= 1.0), "a moment later the message is still at its line");
-    assert!(seen.pill_allowed(cx), "the end of the answer is below the box: the way back to the latest may be offered");
-    assert!(!seen.follows(cx), "and the list does not go to the end by itself");
+    assert!(seen.below(cx).is_some_and(|below| below <= 0.5), "a moment later the end is at the foot: {:?}", seen.below(cx));
+    assert!(!seen.pill_allowed(cx), "the reader is at the end of the answer: no way back to the latest is offered");
 }
 
 #[gpui_kit::test]
 fn a_message_sent_while_the_work_folds_has_the_page_let_go_of_at_once_and_is_in_sight(cx: &mut TestAppContext) {
     let seen = window_of(cx, 900.0, 16);
-    let (message, _, answer) = works_and_answers(&seen, 40, cx);
+    // (Mended, fix208_thread_send_to_top: SHORT_READS reads, as in the first test of this file; 24 of them had the page let go for the follow.)
+    let (message, _, answer) = works_and_answers(&seen, SHORT_READS, 40, cx);
     seen.ends_at_once(cx);
     // The fold has begun: two frames of it.
     table(&seen, message, answer, 2, cx);
@@ -284,7 +300,8 @@ fn a_message_sent_while_the_work_folds_has_the_page_let_go_of_at_once_and_is_in_
 #[gpui_kit::test]
 fn a_reader_who_scrolls_while_the_work_folds_has_the_rows_where_the_wheel_left_them(cx: &mut TestAppContext) {
     let seen = window_of(cx, 900.0, 16);
-    let (message, line, answer) = works_and_answers(&seen, 40, cx);
+    // (Mended, fix208_thread_send_to_top: SHORT_READS reads, as in the first test of this file; 24 of them had the page let go for the follow.)
+    let (message, line, answer) = works_and_answers(&seen, SHORT_READS, 40, cx);
     seen.ends_at_once(cx);
     table(&seen, message, answer, 2, cx);
     seen.wheel(80.0, cx);

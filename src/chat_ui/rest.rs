@@ -28,8 +28,8 @@ use widgets::Tempo;
 /// 1,045 (study E6), and the pane is the window less its bars.
 const REST_AT: f32 = 0.525;
 
-/// A pane that is not this tall keeps the end of the conversation at the card: there is not room to rest in (and a message that is sent
-/// gets no page: `page::gives_a_page`).
+/// A pane that is not this tall keeps the end of the conversation at the card: there is not room to rest in. (A message that is sent gets
+/// its page in a pane of any height since `fix208_thread_send_to_top`, with the room that the box has left under it; this is the rest's own.)
 pub(super) const TALL: f32 = 700.0;
 
 /// A room that would be less than this is no room: two rows of empty space under the end say nothing and cost a row of the text.
@@ -166,6 +166,9 @@ pub(super) struct Marks {
     /// Where the pane stood sideways in the last frame: its left edge from the window's left, and how wide it was, in real points.
     span: Cell<(f32, f32)>,
     card: Cell<f32>,
+    /// How tall the window was when the card was last measured, in real points: a window that is dragged taller gives its pane the points the same frame
+    /// (`list_bottom_now`).
+    viewport: Cell<f32>,
     working: Cell<bool>,
     to: Cell<Option<f32>>,
     /// The last frame had its room from a page (`page`), which works it out from the measures of every frame and is never out of date.
@@ -181,11 +184,6 @@ pub(super) struct Marks {
 }
 
 impl Marks {
-    /// How tall the pane was in the last frame, in real points.
-    pub(super) fn pane_height(&self) -> f32 {
-        self.pane.get().1
-    }
-
     /// Where the pane's foot was in the last frame, in real points from the top of the window; none until a frame has drawn the pane.
     pub(super) fn pane_bottom(&self) -> Option<f32> {
         let (top, height) = self.pane.get();
@@ -200,9 +198,14 @@ impl Marks {
         (width > 0.0).then_some((left, left + width))
     }
 
-    /// Where the bottom of the list was in the last frame, in real points from the top of the window.
-    pub(super) fn list_bottom(&self) -> f32 {
-        self.card.get()
+    /// Where the bottom of the list is going to be in the frame that is being made, in real points from the top of the window: where the last frame had it, and as much further down as the
+    /// window has grown since (the card that marks the foot is a frame late, and a list whose message is held at the top slides down by every
+    /// point that the box is taller than the room under the end of it, so the room has to know the box of this frame). A window that is shorter, or
+    /// a pane that changes with the window as it is, leaves the last frame's foot: a room that is too much for a frame moves nothing.
+    pub(super) fn list_bottom_now(&self, window: &Window) -> f32 {
+        let (foot, was) = (self.card.get(), self.viewport.get());
+        let grown = f32::from(window.viewport_size().height) - was;
+        if was > 0.0 && grown > 0.0 { foot + grown } else { foot }
     }
 
     /// The room that the last frame meant to leave under the end of the conversation: where the room was going to, none when it had none or no
@@ -265,9 +268,10 @@ pub(super) fn pane_mark(marks: &Rc<Marks>, view: &WeakEntity<ChatView>) -> AnyEl
 pub(super) fn card_mark(marks: &Rc<Marks>, view: &WeakEntity<ChatView>) -> AnyElement {
     let (marks, view) = (marks.clone(), view.clone());
     gpui_kit::canvas(
-        move |bounds, _, cx| {
+        move |bounds, window, cx| {
             // The rows of this frame are laid out after this mark is, so what it sees here is what they can take from the room under the last row at once.
             let foot = f32::from(bounds.bottom());
+            marks.viewport.set(f32::from(window.viewport_size().height));
             let was = marks.card.replace(foot);
             if marks.keeps.get() && was > 0.0 {
                 marks.shift.set(marks.shift.get() + (foot - was));
@@ -310,11 +314,13 @@ fn clock() -> Instant {
 /// tall is taken up to the height of the row and the rest rises at once, a short row at the end (a message just sent) and a tall bar in a pane with no room
 /// of its own make the rows go by that part in the frame in which the bar comes (`bar_stands`, the last of its tests). The room is under the last row that has one,
 /// not under a message that waits or a question that waits at the end of the items, which have no row of their own (`render`).
-pub(super) fn under(row: AnyElement, room: f32) -> AnyElement {
+pub(super) fn under(row: AnyElement, room: f32, named: bool) -> AnyElement {
     if room == 0.0 {
         return row;
     }
     let space = if room > 0.0 { div().w_full().h(px(room)) } else { div().w_full().h(px(1.0)).mt(px(room - 1.0)) };
+    // The room that a message sent gave (`page`) is known to a script by `chat-send-room`: a space and no row, so that nothing selects, finds or counts it.
+    let space = if named { crate::probe::named(space, || "chat-send-room".to_string()) } else { space };
     div().w_full().flex().flex_col().child(row).child(space).into_any_element()
 }
 
@@ -332,7 +338,7 @@ impl ChatView {
         marks.keeps.set(false);
         // A page that holds has the room, worked out from where the rows were drawn; the room of the rest is told where it is, so that it
         // goes on from there when the page lets go.
-        let paged = self.page_room(working, now);
+        let paged = self.page_room(working, now, window);
         marks.paged.set(paged.is_some());
         if let Some(room) = paged {
             self.rest.room.keep(room);
@@ -342,6 +348,15 @@ impl ChatView {
                 window.request_animation_frame();
             }
             return room;
+        }
+        // The answer outgrew the room that a page gave and the list follows the end of the turn: no room comes up under the end until the turn is
+        // over, whatever the pane would rest in (a room that came up now would raise the answer from the reader's eyes at the moment he reads it).
+        if self.rest.page.follows_the_end(working) {
+            self.rest.room.keep(0.0);
+            marks.to.set(Some(0.0));
+            marks.paged.set(true);
+            self.rest.page.leaves_room(false);
+            return 0.0;
         }
         // A room that a page gave stays as it was while the reader is up in the Thread (the page let go because he scrolled, or because the
         // turn ended with its end out of sight): a room that moved would take the list from under him, as the room that goes with the end of

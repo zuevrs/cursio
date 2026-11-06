@@ -200,10 +200,16 @@ fn a_message_sent_from_the_end_of_the_thread_is_at_the_top_of_the_list_and_the_a
     assert!((line - (list_top + S4)).abs() <= 3.0, "the message is at the top of the list: {line} for a list from {list_top}");
     assert!(!seen.follows(cx), "and the list does not follow the end under it");
     // The answer grows into the room, a few words at a time, until it comes to the bottom of the box.
+    // Mended to the new fact (fix208_thread_send_to_top, the owner's A579): the loop went on while the end was in sight and past it, with the page
+    // holding the message at its line while the answer was longer than the room. The room is used up where the end comes to the foot, and there the page
+    // lets go for the follow (`Held::outgrown`): the loop ends in the saying that does it, and what the page promised up to it is asserted as before.
     let (answer, mut end, mut said) = (message + 1, 0.0_f32, 0);
-    while seen.below(cx).is_none_or(|below| below < 0.5) && said < 60 {
+    while said < 60 {
         seen.says(28, said == 0, cx);
         said += 1;
+        if seen.why(cx) == Some(super::super::page::Why::Followed) {
+            break;
+        }
         let now = seen.bottom_of(answer, cx);
         assert!(now >= end - 0.5, "after {said} sayings the end of what was written went up, from {end} to {now}");
         end = now;
@@ -216,6 +222,8 @@ fn a_message_sent_from_the_end_of_the_thread_is_at_the_top_of_the_list_and_the_a
         assert_eq!(cx.update(|cx| seen.view.read(cx).unread), 0, "nothing in the conversation is new to a reader who is at its end");
     }
     assert!(said > 10, "the room was a good deal of the window: {said} sayings fit in it");
+    assert_eq!(seen.why(cx), Some(super::super::page::Why::Followed), "the answer came to the foot: the page was let go of for the follow of its end");
+    assert!(seen.follows(cx) && !seen.holds(cx), "and the list follows the end from there");
 }
 
 #[gpui_kit::test]
@@ -232,47 +240,69 @@ fn no_way_back_to_the_latest_is_offered_while_the_end_of_the_answer_is_in_sight(
     assert!(!crate::probe::all().contains("chat-latest"), "the reader is at the end of what was written: no pill is offered");
 }
 
+// Mended to the new fact (fix208_thread_send_to_top, the owner's A579): a long answer, said for as long as it takes to be longer than the whole window,
+// held the message at its line to the end, the list never followed its end and the way back to the latest was offered under it. The room under the
+// message is the room that there is: where the answer is longer than it the page lets go in the frame in which the end comes to the foot, the list
+// follows the end from there, and the reader, who is at it, is offered no way back. Until that frame the follow does not take the page back, as before.
+// (The study measured the follow back at 10 s of a stand-in that says 600 words at 40 a second.)
 #[gpui_kit::test]
-fn the_follow_does_not_take_the_page_back_while_the_answer_fits_or_when_it_does_not(cx: &mut TestAppContext) {
+fn the_follow_does_not_take_the_page_back_while_the_answer_fits_and_has_the_end_when_it_does_not(cx: &mut TestAppContext) {
     let seen = window_of(cx, 900.0, 16);
     let message = sent_from_the_end(&seen, cx);
     let line = seen.top_of(message, cx);
-    // A long answer, said for as long as it takes to be longer than the whole window, and then some: at no sitting does the list go to its
-    // end, and the message stays at its line. (The study measured the follow back at 10 s of a stand-in that says 600 words at 40 a second.)
+    let mut handed = None;
     for said in 0..60 {
         seen.says(28, said == 0, cx);
-        assert!(!seen.follows(cx), "after {said} sayings the list follows its end: {:?}", seen.why(cx));
+        if seen.why(cx) == Some(super::super::page::Why::Followed) {
+            handed = Some(said);
+            break;
+        }
+        assert!(!seen.follows(cx), "after {said} sayings the list follows its end before the room is used: {:?}", seen.why(cx));
         assert!((seen.top_of(message, cx) - line).abs() <= 1.5, "after {said} sayings the message moved to {}", seen.top_of(message, cx));
     }
-    let below = seen.below(cx);
-    assert!(below.is_some_and(|below| below > 100.0), "the answer was longer than the window: its end is {below:?} below the box");
-    assert!(seen.holds(cx), "the page holds while the answer is longer than the room: it ends where it ends");
-    assert!(seen.pill_allowed(cx), "and the end is out of sight, so the way back to the latest may be offered");
-    assert!(seen.scrolled_up(cx), "and the list is not at its end for the kit, which the pill is shown for");
-    seen.moment_passes(400, cx);
-    assert!(crate::probe::all().contains("chat-latest"), "and the pill is up: the answer is below the box, and the reader may go to it");
+    let handed = handed.expect("the answer was longer than the window: the page was let go of for the follow of its end");
+    assert!(handed > 10, "the room held a good deal of the answer: {handed} sayings");
+    assert!(seen.follows(cx) && !seen.holds(cx), "the list follows the end from there");
+    // The answer goes on, and the end of it stays at the foot.
+    for said in 0..10 {
+        seen.says(28, false, cx);
+        seen.moment_passes(300, cx);
+        let below = seen.below(cx);
+        assert!(below.is_some_and(|below| below <= 0.5), "after {said} more sayings the end is {below:?} below the foot");
+        assert!(seen.follows(cx), "after {said} more sayings the list does not follow its end");
+    }
+    assert!(!seen.pill_allowed(cx), "the reader is at the end of the answer: no way back to the latest is offered");
+    assert!(!crate::probe::all().contains("chat-latest"), "and no pill is up");
 }
 
+// Mended to the new fact (fix208_thread_send_to_top, the owner's A579): the paragraphs went on past the foot with the page holding the message at its
+// line and the list never following. The follow that the page holds off is the kit's own (`motion::goes_to_end`: a row that comes while the end of the
+// one before is no more than a row below the box), and it is held off still, so up to the paragraph that comes to the foot nothing follows and nothing
+// moves; the paragraph that comes to it is what the page lets go of for the follow (`Why::Followed`), and that is the page's own call, not the kit's.
 #[gpui_kit::test]
-fn a_paragraph_that_begins_with_the_end_at_the_bottom_edge_does_not_take_the_page_back(cx: &mut TestAppContext) {
+fn a_paragraph_that_begins_with_the_end_at_the_bottom_edge_does_not_take_the_page_back_before_the_room_is_used(cx: &mut TestAppContext) {
     let seen = window_of(cx, 900.0, 16);
     let message = sent_from_the_end(&seen, cx);
     let line = seen.top_of(message, cx);
     // The answer is said a paragraph at a time. Past 1,200 bytes each paragraph is a row of its own, and a row that comes while the end of the
     // one before is no more than a row below the box is what the list goes to the end for (`motion::goes_to_end`): the follow that the page holds off.
-    let mut crossed = false;
+    let mut handed = false;
     for said in 0..30 {
         if said == 0 {
             seen.says(40, true, cx);
         } else {
             seen.says_a_paragraph(40, cx);
         }
+        if seen.why(cx) == Some(super::super::page::Why::Followed) {
+            handed = true;
+            break;
+        }
         assert!(!seen.follows(cx), "after {said} paragraphs the list follows its end: {:?}", seen.why(cx));
         assert!((seen.top_of(message, cx) - line).abs() <= 1.5, "after {said} paragraphs the message moved to {}", seen.top_of(message, cx));
         assert!(seen.holds(cx), "after {said} paragraphs the page was let go of: {:?}", seen.why(cx));
-        crossed |= seen.below(cx).is_some_and(|below| below > 0.5);
     }
-    assert!(crossed, "the answer was longer than the box");
+    assert!(handed, "the answer was longer than the room: the page was let go of for the follow of its end");
+    assert!(seen.follows(cx) && !seen.holds(cx), "the list follows the end from there");
 }
 
 #[gpui_kit::test]
@@ -288,23 +318,28 @@ fn a_message_sent_from_scrolled_up_is_where_it_is_today(cx: &mut TestAppContext)
     assert!(seen.top_of(message, cx) > list_top + 150.0, "the message is at the end, not at the top: {}", seen.top_of(message, cx));
 }
 
+// Mended to the new fact (fix208_thread_send_to_top, the owner's A579: «когда пишешь сообщение - надо чтобы сдвигалось все как в курсоре»): a Thread
+// whose whole conversation was in sight had no page to turn, and the message came under what there was. A message goes to the top of the list in every
+// Thread, as Cursor's does: what there was is above it, one scroll away.
 #[gpui_kit::test]
-fn a_thread_that_is_shorter_than_the_window_has_no_page(cx: &mut TestAppContext) {
+fn a_thread_that_is_shorter_than_the_window_has_a_page_too(cx: &mut TestAppContext) {
     let seen = window_of(cx, 900.0, 2);
     let message = seen.sends("A word in a short Thread", cx);
-    assert!(!seen.holds(cx), "a Thread whose whole conversation is in sight has no page to turn");
+    assert!(seen.holds(cx), "a message sent into a Thread whose whole conversation is in sight has a page, as any other");
     let (list_top, _) = list_box();
-    assert!(seen.top_of(message, cx) > list_top + 100.0, "the message is under what there was: {}", seen.top_of(message, cx));
+    assert!((seen.top_of(message, cx) - (list_top + S4)).abs() <= 3.0, "the message is at the top of the list: {}", seen.top_of(message, cx));
 }
 
+// Mended to the new fact (fix208_thread_send_to_top, the owner's A579): a pane of 600 points had no room to keep under the end, and the list went to the
+// end. The room is what the pane has left under the message, and a low pane has it too: the message is at the top and the answer grows under it.
 #[gpui_kit::test]
-fn a_pane_that_is_not_tall_has_no_page(cx: &mut TestAppContext) {
+fn a_pane_that_is_not_tall_has_a_page_too(cx: &mut TestAppContext) {
     let seen = window_of(cx, 600.0, 16);
     let message = seen.sends("A word in a low pane", cx);
-    assert!(!seen.holds(cx), "a pane of 600 points has no room to keep under the end");
-    assert!(seen.follows(cx), "the list goes to the end, as it did");
+    assert!(seen.holds(cx), "a pane of 600 points has a page as a tall one has");
+    assert!(!seen.follows(cx), "the list does not go to the end under it");
     let (list_top, _) = list_box();
-    assert!(seen.top_of(message, cx) > list_top + 100.0, "the message is at the end: {}", seen.top_of(message, cx));
+    assert!((seen.top_of(message, cx) - (list_top + S4)).abs() <= 3.0, "the message is at the top of the list: {}", seen.top_of(message, cx));
 }
 
 #[gpui_kit::test]
@@ -448,17 +483,21 @@ fn a_thought_that_folds_nothing_when_the_answer_begins_does_not_take_the_page(cx
     assert!((after - open).abs() <= 1.0, "the thought folded nothing: {open} tall and then {after}");
 }
 
+// Mended to the new fact (fix208_thread_send_to_top, the owner's A579): the list stood at the message while the answer ran on below the box, and a reader
+// who scrolled on, down, found the question in the pinned bar. The list follows the end of an answer that is longer than the room, so the reader is at
+// the end of it and the question is far above; it is a turn of the wheel UP that takes him into the middle of the answer, and there the pinned bar has
+// the question, as it has for any answer that is read from the middle.
 #[gpui_kit::test]
-fn a_reader_who_scrolls_on_after_a_long_answer_finds_the_question_in_the_pinned_bar(cx: &mut TestAppContext) {
+fn a_reader_who_scrolls_up_into_a_long_answer_finds_the_question_in_the_pinned_bar(cx: &mut TestAppContext) {
     let seen = window_of(cx, 900.0, 16);
     sent_from_the_end(&seen, cx);
     for said in 0..60 {
         seen.says(30, said == 0, cx);
     }
     seen.ends(cx);
-    assert!(!crate::probe::all().contains("chat-sticky-prompt"), "the question is in sight at the top: nothing sticks yet");
-    seen.wheel(-420.0, cx);
-    assert!(!seen.holds(cx), "the reader scrolled on: the page is his");
+    assert!(seen.follows(cx) && !seen.holds(cx), "the answer was longer than the room: the list follows its end, and the page is let go of");
+    seen.wheel(420.0, cx);
+    assert!(!seen.follows(cx), "the reader went up: the end is not followed any more");
     let names = crate::probe::all();
     assert!(
         names.contains("chat-sticky-prompt"),

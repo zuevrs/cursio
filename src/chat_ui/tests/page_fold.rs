@@ -23,12 +23,16 @@ fn frame(ms: u64, end: Option<f32>, low: f32, working: bool, folds: bool) -> Fra
     Frame { top: TOP, bottom: BOTTOM, owner: Some((TOP + S4, TOP + S4 + 40.0)), end, items: 6, working, folds, low: Some((5, low)), now: at(ms), moves: true }
 }
 
-/// A page that holds for the item 5 of six, whose row was drawn at its line, in a turn that is at work with its end below the box.
+/// A page that holds for the item 5 of six, whose row was drawn at its line, in a turn that is at work with the lowest row at the foot and the end of
+/// the last row in sight.
 fn working() -> Page {
     let mut page = Page::default();
-    page.begin(5, "the message");
+    page.begin(5, "the message", S4);
     page.frame(&frame(0, None, 880.0, true, false)).expect("the first frame has room for the whole box");
-    assert!(page.frame(&frame(16, None, 880.0, true, false)).is_some());
+    // Mended to the new fact (fix208_thread_send_to_top, the owner's A579): the second frame of the work had the end of the last row below the box (none:
+    // not drawn), and the page lets go of the message for the follow of the end in a frame like that once the message has landed (`Held::outgrown`). What
+    // the fold is about is the work of a turn whose rows from the message on still come to no more than the room: the last row ends in sight.
+    assert!(page.frame(&frame(16, Some(BOTTOM - S5 - 50.0), 880.0, true, false)).is_some());
     page
 }
 
@@ -134,7 +138,7 @@ fn a_message_sent_while_the_work_folds_lets_go_of_the_page_and_a_new_one_waits_f
     assert_eq!(page.why(), Some(Why::Sent));
     // The new message has a page of its own, whose turn begins at work: the fold of the one before is not remembered, and its row is not
     // drawn yet in the first frame, which has the whole box for the room as any new page does.
-    page.begin(7, "and one more thing");
+    page.begin(7, "and one more thing", S4);
     assert_eq!(page.frame(&Frame { owner: None, items: 8, ..frame(200, None, 880.0, true, false) }), Some(BOX), "the first frame of the new page has the whole box");
     assert!(page.holds() && !page.folding());
 }

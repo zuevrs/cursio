@@ -27,6 +27,7 @@ mod thread_look;
 mod strip_over;
 mod tool_pictures;
 mod page_switch;
+mod send_room;
 mod row_look;
 mod new_room;
 mod new_room_glide;
