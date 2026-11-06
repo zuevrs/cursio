@@ -251,10 +251,10 @@ fn a_pane_of_another_computer_keeps_no_pid_for_what_runs_in_it_is_looked_for_und
         ws.attach_pane(&crate::wire::PaneInfo { pid: 5151, ..crate::wire::pane_info_for_test(FAR) }, window, cx);
         ws
     });
-    assert_eq!(super::panes::pane_shell_pid(HERE), 4242, "a pane of this Mac has its shell's pid");
-    assert_eq!(super::panes::pane_shell_pid(FAR), 0, "a pane of another computer has none: its pid is a process there");
+    assert_eq!(super::panes::pane_shell_pid(&(None, HERE)), 4242, "a pane of this Mac has its shell's pid");
+    assert_eq!(super::panes::pane_shell_pid(&(Some("devbox".to_string()), FAR)), 0, "a pane of another computer has none: its pid is a process there");
     // Asked afresh, what the window finds under it is nothing, and so Stop has no pid to send a signal to.
     assert!(cx.update(|cx| workspace.read(cx).settled_rows(FAR, true, cx)).is_empty());
-    super::panes::forget_pane_hud(HERE);
-    super::panes::forget_pane_hud(FAR);
+    super::panes::forget_pane_hud(&(None, HERE));
+    super::panes::forget_pane_hud(&(Some("devbox".to_string()), FAR));
 }
