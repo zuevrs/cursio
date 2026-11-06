@@ -152,7 +152,8 @@ fn the_line_of_the_menu_says_the_same_number_as_the_head(cx: &mut TestAppContext
     let line = rows.iter().find(|(_, key, _, _)| key == "processes").unwrap_or_else(|| panic!("no Processes line: {rows:?}"));
     // MENDED to the new fact (fix212 item 1): the head's number leaves the pane's own agent out, and the line says the same number.
     // MENDED to the new fact (build157, item 2): the number is said as the head says it now, `1 process`.
-    assert_eq!(line.0, "Processes \u{b7} 1 process");
+    // MENDED again (build157, item 3): the line is `Processes`, a dot and the bare number: the name of the line says what is counted.
+    assert_eq!(line.0, "Processes \u{b7} 1");
 }
 
 #[gpui_kit::test]
