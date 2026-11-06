@@ -2123,8 +2123,10 @@ impl ChatLog {
                 match &mut self.working {
                     Some(working) => {
                         working.doing = doing;
-                        // What it was told of is the better clock.
-                        working.began = began;
+                        // What it was told of is the better clock, as far as it is ahead of the one that counts. Every word puts the start of the turn
+                        // no earlier than it was (it was said at some time and is heard after it), so the earliest of them is the nearest: one that
+                        // waited in a stalled link says the turn was younger than it is, and the seconds of the pill and of the live line went back.
+                        working.began = working.began.min(began);
                     }
                     None => self.working = Some(Working { doing, began, between_turns: true }),
                 }
