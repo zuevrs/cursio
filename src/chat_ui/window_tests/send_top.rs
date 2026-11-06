@@ -1,0 +1,400 @@
+//! The message that the reader sends goes up to the top of the list, whatever the pane and whatever the Thread (`fix208_thread_send_to_top`, the
+//! owner's A579: "when you write a message everything shifts up, as in Cursor"). It was so only in a pane of 700 points or more and in a Thread that
+//! was taller than its box (`chat_ui/page.rs`); now it is every send from the end of the Thread, the first message of an empty Thread too. The room
+//! under the end is a space that is no row (its probe is `chat-send-room`), the answer grows into it with nothing in the view moving, and when the
+//! answer is longer than the room the space is gone and the view follows the end as it does for any other turn. The agent is told by hand, as in
+//! `new_page.rs`: a turn is the echo of the message, `Started`, and words that are said a few at a time.
+
+use super::*;
+use crate::chat::How;
+
+fn turns(turns: usize) -> Vec<Event> {
+    let mut said = Vec::new();
+    for n in 0..turns {
+        said.push(Event::User { text: format!("Question {n}"), queued: false, files: Vec::new() });
+        said.push(Event::Said { text: format!("Paragraph {n}: {}", "word ".repeat(30)), fresh: true });
+        said.push(Event::Done { how: How::Fine, words: "done".into(), secs: 1 });
+    }
+    said
+}
+
+/// What a test holds of its window.
+struct Seen {
+    handle: AnyWindowHandle,
+    terminal: Entity<Terminal>,
+    view: Entity<ChatView>,
+    _clock: crate::widgets::TestStepClockGuard,
+    _guard: WindowGuard,
+}
+
+/// A window of a pane that is `width` by `height` points, with a Thread of `turns` turns at rest (the list follows its end).
+fn window_at(cx: &mut TestAppContext, width: f32, height: f32, turns: usize) -> Seen {
+    let clock = crate::widgets::step_clock_in_test();
+    let (guard, handle, terminal, view) = chat_window(cx, true, self::turns(turns));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(width), px(height)));
+        window.bounds_changed(cx);
+        frames(&view, window, cx, 4);
+    })
+    .unwrap();
+    Seen { handle, terminal, view, _clock: clock, _guard: guard }
+}
+
+fn window_of(cx: &mut TestAppContext, height: f32, turns: usize) -> Seen {
+    window_at(cx, 860.0, height, turns)
+}
+
+/// `n` frames of the window.
+fn frames(view: &Entity<ChatView>, window: &mut Window, cx: &mut App, n: usize) {
+    for _ in 0..n {
+        view.update(cx, |_, cx| cx.notify());
+        window.render_frame(cx);
+    }
+}
+
+impl Seen {
+    fn frames(&self, cx: &mut TestAppContext, n: usize) {
+        cx.update_window(self.handle, |_, window, cx| frames(&self.view, window, cx, n)).unwrap();
+    }
+
+    fn items(&self, cx: &mut TestAppContext) -> usize {
+        cx.update(|cx| self.terminal.read(cx).chat().expect("a conversation").items.len())
+    }
+
+    /// The conversation is told by hand: the view is told with it.
+    fn hears(&self, events: &[Event], cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            self.terminal.update(cx, |terminal, cx| terminal.hears(events, cx));
+            self.view.update(cx, |view, cx| view.sync(cx));
+        });
+    }
+
+    /// The moments of the clock that the motion of the window reads, drawn as a window draws them: a frame at the start of each step.
+    fn moment_passes(&self, ms: u64, cx: &mut TestAppContext) {
+        let mut left = ms;
+        while left > 0 {
+            let step = left.min(16);
+            let moment = Duration::from_millis(step);
+            cx.executor().advance_clock(moment);
+            crate::widgets::advance_clock(moment);
+            self.frames(cx, 1);
+            left -= step;
+        }
+        self.frames(cx, 2);
+    }
+
+    /// The reader writes `words` in the field and sends them, and the agent's side takes them in and begins to work, as it does for a real
+    /// turn. The row of a message has the time of its arrival and the move to the top is of 200 ms: both are waited out. The message is the item
+    /// after those that there were: its number.
+    fn sends(&self, words: &str, cx: &mut TestAppContext) -> usize {
+        let message = self.sends_now(words, cx);
+        self.frames(cx, 2);
+        cx.run_until_parked();
+        self.moment_passes(400, cx);
+        message
+    }
+
+    /// `sends`, with no time let go by after it: what is on the screen at the very moment of the send.
+    fn sends_now(&self, words: &str, cx: &mut TestAppContext) -> usize {
+        let message = self.items(cx);
+        cx.update_window(self.handle, |_, window, cx| {
+            self.view.update(cx, |view, cx| {
+                view.composer.update(cx, |input, cx| input.set_value(words, window, cx));
+                view.empty = false;
+                view.send(window, cx);
+            });
+            assert_eq!(self.view.read(cx).draft(cx), "", "the words were sent");
+        })
+        .unwrap();
+        self.hears(&[Event::User { text: words.into(), queued: false, files: Vec::new() }, Event::Started], cx);
+        self.frames(cx, 2);
+        message
+    }
+
+    /// The agent says a few words more (the first of them begin the answer, the rest go on with it), and the window draws them.
+    fn says(&self, words: usize, first: bool, cx: &mut TestAppContext) {
+        self.hears(&[Event::Said { text: "word ".repeat(words), fresh: first }], cx);
+        self.frames(cx, 2);
+        cx.run_until_parked();
+        self.frames(cx, 2);
+    }
+
+    /// The turn is over.
+    fn ends(&self, cx: &mut TestAppContext) {
+        self.hears(&[Event::Done { how: How::Fine, words: "done".into(), secs: 3 }], cx);
+        self.frames(cx, 2);
+        cx.run_until_parked();
+        self.moment_passes(400, cx);
+    }
+
+    /// A turn of the wheel, `by` points: positive takes the reader up in the conversation.
+    fn wheel(&self, by: f32, cx: &mut TestAppContext) {
+        cx.update_window(self.handle, |_, window, cx| {
+            let event = gpui_kit::PlatformInput::ScrollWheel(gpui_kit::ScrollWheelEvent {
+                position: gpui_kit::point(px(430.0), px(300.0)),
+                delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.0), px(by))),
+                modifiers: gpui_kit::Modifiers::none(),
+                touch_phase: gpui_kit::TouchPhase::Moved,
+            });
+            window.dispatch_event(event, cx);
+            frames(&self.view, window, cx, 3);
+        })
+        .unwrap();
+    }
+
+    fn resize(&self, width: f32, height: f32, cx: &mut TestAppContext) {
+        cx.update_window(self.handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(width), px(height)));
+            window.bounds_changed(cx);
+            frames(&self.view, window, cx, 4);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        self.moment_passes(400, cx);
+    }
+
+    fn top_of(&self, item: usize, cx: &mut TestAppContext) -> f32 {
+        cx.update(|cx| self.view.read(cx).spans.borrow().span_of(item).unwrap_or_else(|| panic!("the row of item {item} was drawn")).0)
+    }
+
+    fn bottom_of(&self, item: usize, cx: &mut TestAppContext) -> f32 {
+        cx.update(|cx| self.view.read(cx).spans.borrow().span_of(item).unwrap_or_else(|| panic!("the row of item {item} was drawn")).1)
+    }
+
+    /// How far the end of the last row is below the box of the list: none when it is in sight, and none either when it was not drawn.
+    fn below(&self, cx: &mut TestAppContext) -> Option<f32> {
+        let last = self.items(cx) - 1;
+        cx.update(|cx| self.view.read(cx).spans.borrow().end_of(last).map(|(below, _)| below))
+    }
+
+    /// How far the end of the last row is below the foot of the list, negative while it is above it (the room is in view): none when it was not drawn.
+    fn gap(&self, cx: &mut TestAppContext) -> Option<f32> {
+        let last = self.items(cx) - 1;
+        cx.update(|cx| self.view.read(cx).spans.borrow().end_gap(last))
+    }
+
+    fn follows(&self, cx: &mut TestAppContext) -> bool {
+        cx.update(|cx| self.view.read(cx).list.read(cx).is_following_tail())
+    }
+
+    fn holds(&self, cx: &mut TestAppContext) -> bool {
+        cx.update(|cx| self.view.read(cx).rest.page.holds())
+    }
+
+    /// The space under the end of the Thread that a message that was sent has: its box, when it is drawn.
+    fn room(&self) -> Option<(f32, f32)> {
+        crate::probe::drawn_of("chat-send-room").map(|(_, y, _, height, ..)| (y, height))
+    }
+}
+
+/// Where the box of the conversation is: its top and its bottom.
+fn list_box() -> (f32, f32) {
+    let (_, y, _, height, ..) = crate::probe::drawn_of("chat-transcript").expect("the transcript is drawn");
+    (y, y + height)
+}
+
+/// How far under the top of the list the row of `item` stands.
+fn line_of(seen: &Seen, item: usize, cx: &mut TestAppContext) -> f32 {
+    seen.top_of(item, cx) - list_box().0
+}
+
+#[gpui_kit::test]
+fn a_message_sent_in_a_pane_under_700_points_goes_to_the_top_of_the_list(cx: &mut TestAppContext) {
+    let seen = window_of(cx, 600.0, 16);
+    let message = seen.sends("A word in a low pane", cx);
+    let line = line_of(&seen, message, cx);
+    assert!((line - BLOCK_GAP).abs() <= 1.0, "the message stands a gap under the top of the list: {line}");
+    assert!(!seen.follows(cx), "the list does not follow the end under it: the room is under the message");
+}
+
+#[gpui_kit::test]
+fn a_message_sent_into_a_thread_that_fits_the_box_goes_to_the_top_of_the_list(cx: &mut TestAppContext) {
+    let seen = window_of(cx, 900.0, 2);
+    let message = seen.sends("A word in a short Thread", cx);
+    let line = line_of(&seen, message, cx);
+    assert!((line - BLOCK_GAP).abs() <= 1.0, "the message stands a gap under the top of the list, the rows before it gone up out of sight: {line}");
+    assert!(cx.update(|cx| seen.view.read(cx).spans.borrow().span_of(0).is_none()), "the question before it is above the box, one scroll away");
+}
+
+#[gpui_kit::test]
+fn the_first_message_of_an_empty_thread_goes_to_the_top_of_the_list(cx: &mut TestAppContext) {
+    let seen = window_of(cx, 900.0, 0);
+    let message = seen.sends("The first words of this Thread", cx);
+    assert_eq!(message, 0, "the first item of the Thread");
+    let line = line_of(&seen, message, cx);
+    assert!((line - BLOCK_GAP).abs() <= 1.0, "the first message stands a gap under the top of the list: {line}");
+}
+
+#[gpui_kit::test]
+fn a_message_sent_from_scrolled_up_is_still_sent_to_the_end_as_it_was(cx: &mut TestAppContext) {
+    let seen = window_of(cx, 900.0, 16);
+    cx.update(|cx| seen.view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_item(3, cx))));
+    seen.frames(cx, 3);
+    let message = seen.sends("A word from the middle of the Thread", cx);
+    assert!(!seen.holds(cx), "a message sent from scrolled up has no page");
+    assert!(seen.follows(cx), "the list goes to the end and follows it");
+    assert!(line_of(&seen, message, cx) > 150.0, "the message is at the end, not at the top");
+}
+
+#[gpui_kit::test]
+fn the_room_under_the_end_is_a_space_with_a_name_and_not_a_row(cx: &mut TestAppContext) {
+    let seen = window_of(cx, 900.0, 16);
+    let message = seen.sends("Please do the next thing", cx);
+    let (_, height) = seen.room().expect("the room under the message is drawn, and named");
+    let (top, bottom) = list_box();
+    assert!(height > 300.0, "the room is what is left of the box under a short message: {height}");
+    seen.says(20, true, cx);
+    let answer = message + 1;
+    let (_, room_after) = seen.room().expect("the room is there under the answer");
+    assert!(room_after < height, "the answer took a part of the room: {height} and then {room_after}");
+    // It is a space: no row of the list is drawn for it, and the rows end where the answer ends.
+    let rows = cx.update(|cx| seen.view.read(cx).spans.borrow().rows().to_vec());
+    assert!(rows.iter().all(|(ix, ..)| *ix <= answer), "no row is drawn past the answer: {:?}", rows.last());
+    let (room_top, _) = seen.room().unwrap();
+    assert!(room_top >= seen.bottom_of(answer, cx) - 0.5, "the space begins where the answer ends: {room_top} and {}", seen.bottom_of(answer, cx));
+    assert!(room_top + room_after <= bottom + 200.0 && room_top >= top, "and it is inside the list");
+}
+
+#[gpui_kit::test]
+fn the_message_keeps_its_line_to_the_point_while_the_answer_grows_into_the_room(cx: &mut TestAppContext) {
+    let seen = window_of(cx, 600.0, 16);
+    let message = seen.sends("Please do the next thing", cx);
+    let line = line_of(&seen, message, cx);
+    let mut said = 0;
+    while seen.gap(cx).is_none_or(|gap| gap < -60.0) && said < 60 {
+        seen.says(12, said == 0, cx);
+        said += 1;
+        assert!((line_of(&seen, message, cx) - line).abs() <= 1.0, "after {said} sayings the message moved to {}", line_of(&seen, message, cx));
+        assert!(!seen.follows(cx), "after {said} sayings the list follows the end: the answer is still inside the room");
+    }
+    assert!(said > 4, "the room took a few sayings: {said}");
+}
+
+#[gpui_kit::test]
+fn an_answer_that_is_longer_than_the_room_is_followed_to_its_end(cx: &mut TestAppContext) {
+    let seen = window_of(cx, 700.0, 16);
+    let message = seen.sends("Please do the next thing", cx);
+    let line = line_of(&seen, message, cx);
+    let mut said = 0;
+    while !seen.follows(cx) && said < 80 {
+        seen.says(20, said == 0, cx);
+        said += 1;
+    }
+    assert!(seen.follows(cx), "the answer outgrew the room after {said} sayings, and the list followed its end");
+    // From here the view is at the end all along: the end of what is said stays at the foot of the list, and the rows go up under it. (The row at
+    // the end takes a moment to be as tall as it is, `glide`: the clock goes on before the end is looked at.)
+    for said in 0..10 {
+        seen.says(20, false, cx);
+        seen.moment_passes(300, cx);
+        assert!(seen.follows(cx), "after {said} more sayings the list does not follow the end");
+        assert!(seen.below(cx).is_some_and(|below| below <= 0.5), "after {said} more sayings the end is out of sight: {:?}", seen.below(cx));
+        assert!(seen.room().is_none(), "after {said} more sayings the room is still there: {:?}", seen.room());
+    }
+    let (list_top, _) = list_box();
+    assert!(
+        cx.update(|cx| seen.view.read(cx).spans.borrow().span_of(message).is_none_or(|(top, _)| top < list_top + line - 20.0)),
+        "the message went up with the rows as the answer grew, out of the box or on its way there"
+    );
+    assert!(!seen.holds(cx), "no page holds any more");
+    assert!(cx.update(|cx| !seen.view.read(cx).pill_allowed() || !seen.view.read(cx).list.read(cx).is_scrolled_up()), "and no way back to the latest is offered: the reader is at the end");
+}
+
+#[gpui_kit::test]
+fn a_wheel_up_after_the_follow_began_ends_it_and_the_next_words_do_not_move_the_view(cx: &mut TestAppContext) {
+    let seen = window_of(cx, 700.0, 16);
+    let message = seen.sends("Please do the next thing", cx);
+    for said in 0..80 {
+        seen.says(20, said == 0, cx);
+        if seen.follows(cx) {
+            break;
+        }
+    }
+    assert!(seen.follows(cx), "the answer outgrew the room, and the end is followed");
+    seen.says(20, false, cx);
+    seen.moment_passes(300, cx);
+    seen.wheel(120.0, cx);
+    assert!(!seen.follows(cx), "the reader went up: the list does not follow the end any more");
+    // The message is far above the box by now: it is the answer's row that the reader reads.
+    let answer = message + 1;
+    let before = line_of(&seen, answer, cx);
+    for said in 0..8 {
+        seen.says(20, false, cx);
+        assert!((line_of(&seen, answer, cx) - before).abs() <= 0.5, "after {said} sayings the rows under the reader moved: {before} and {}", line_of(&seen, answer, cx));
+        assert!(!seen.follows(cx), "after {said} sayings the list follows the end again");
+    }
+}
+
+#[gpui_kit::test]
+fn a_pane_that_is_made_taller_or_shorter_works_the_room_out_again_and_the_message_keeps_its_line(cx: &mut TestAppContext) {
+    let seen = window_of(cx, 800.0, 16);
+    let message = seen.sends("Please do the next thing", cx);
+    seen.says(24, true, cx);
+    let line = line_of(&seen, message, cx);
+    let (_, room) = seen.room().expect("the room is there");
+    seen.resize(860.0, 1000.0, cx);
+    assert!((line_of(&seen, message, cx) - line).abs() <= 1.0, "a taller pane: the message moved to {}", line_of(&seen, message, cx));
+    let (_, taller) = seen.room().expect("the room is there in the taller pane");
+    assert!(taller > room + 100.0, "the room grew with the pane: {room} and {taller}");
+    seen.resize(860.0, 640.0, cx);
+    assert!((line_of(&seen, message, cx) - line).abs() <= 1.0, "a shorter pane: the message moved to {}", line_of(&seen, message, cx));
+    let (_, shorter) = seen.room().expect("the room is there in the shorter pane");
+    assert!(shorter < room - 50.0, "the room went with the pane: {room} and {shorter}");
+}
+
+#[gpui_kit::test]
+fn in_a_pane_300_points_wide_the_message_stands_a_small_gap_under_the_top(cx: &mut TestAppContext) {
+    let seen = window_at(cx, 300.0, 700.0, 16);
+    let message = seen.sends("A word in a narrow pane", cx);
+    let line = line_of(&seen, message, cx);
+    assert!((line - S1).abs() <= 1.0, "the message stands S1 under the top of the list at 300 points: {line}");
+}
+
+#[gpui_kit::test]
+fn a_click_that_selects_words_ends_what_the_message_does_by_itself(cx: &mut TestAppContext) {
+    let seen = window_of(cx, 700.0, 16);
+    let message = seen.sends("Please do the next thing", cx);
+    seen.says(12, true, cx);
+    let line = line_of(&seen, message, cx);
+    cx.update(|cx| seen.view.update(cx, |view, cx| view.page_selected(cx)));
+    assert!(!seen.holds(cx), "the page let go when words were selected");
+    for said in 0..6 {
+        seen.says(12, false, cx);
+        assert!((line_of(&seen, message, cx) - line).abs() <= 0.5, "after {said} sayings the message moved to {}", line_of(&seen, message, cx));
+        assert!(!seen.follows(cx), "after {said} sayings the list follows the end");
+    }
+    assert!(seen.room().is_some(), "the room stays as it was: nothing moves by itself until the next message is sent");
+}
+
+#[gpui_kit::test]
+fn a_jump_to_an_earlier_message_ends_what_the_message_does_by_itself(cx: &mut TestAppContext) {
+    let seen = window_of(cx, 700.0, 16);
+    let message = seen.sends("Please do the next thing", cx);
+    seen.says(12, true, cx);
+    // What the Find, a press on the strip at the side and Go to message do: the list is put on an earlier item.
+    cx.update(|cx| seen.view.update(cx, |view, cx| view.reveal(message - 6, cx)));
+    seen.frames(cx, 3);
+    assert!(!seen.holds(cx), "a jump let go of the page");
+    let at = line_of(&seen, message - 6, cx);
+    for said in 0..4 {
+        seen.says(12, false, cx);
+        assert!((line_of(&seen, message - 6, cx) - at).abs() <= 0.5, "after {said} sayings the row that was jumped to moved: {at} and {}", line_of(&seen, message - 6, cx));
+        assert!(!seen.follows(cx), "after {said} sayings the list follows the end");
+    }
+}
+
+#[gpui_kit::test]
+fn the_end_of_a_followed_turn_leaves_the_view_at_the_end_with_no_room(cx: &mut TestAppContext) {
+    let seen = window_of(cx, 700.0, 16);
+    seen.sends("Please do the next thing", cx);
+    for said in 0..80 {
+        seen.says(20, said == 0, cx);
+        if seen.follows(cx) {
+            break;
+        }
+    }
+    assert!(seen.follows(cx), "the answer outgrew the room, and the end is followed");
+    seen.ends(cx);
+    assert!(seen.below(cx).is_some_and(|below| below <= 0.5), "the end of the answer is in sight when the turn is over: {:?}", seen.below(cx));
+    assert!(seen.room().is_none(), "no room comes up under the end when the turn is over: {:?}", seen.room());
+    assert!(seen.follows(cx), "the reader is at the end of the Thread, as he was");
+}

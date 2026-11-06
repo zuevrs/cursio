@@ -141,6 +141,7 @@ mod strip_left;
 mod strip_lists;
 mod thread_calm;
 mod new_page;
+mod send_top;
 mod thread_look;
 mod page_small_scroll;
 mod strip_press;

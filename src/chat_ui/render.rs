@@ -143,6 +143,11 @@ impl ChatView {
         // While a turn is at work the end of the list rests above the card, with room under it, and the room goes when the turn ends (see `rest`).
         let up = self.list.read(cx).is_scrolled_up();
         let room = self.room_now(working, up, window);
+        // The page gave the end to the follow in this frame (the answer outgrew the room under it): the list is put to the end, and follows it,
+        // before the rows are laid out, so that no frame is drawn with the end out of the box.
+        if self.rest.page.take_hand_over() {
+            self.list.update(cx, |list, cx| list.scroll_to_end(cx));
+        }
         // The line after the last row that says what the agent does now, and the room that it keeps under the row where the rest keeps none (see
         // `live_line`). A frame is asked for while it comes, changes its words or moves the room, unless the clock is stepped by hand.
         let laid = {
@@ -227,11 +232,12 @@ impl ChatView {
             let foot = foot.clone();
             let row_marks = marks.clone();
             let moves = widgets::moves();
+            let sent_room = self.rest.page.owns_the_end();
             MessageScroller::new("chat-list", self.list.clone(), move |at, window, cx| {
                 // The last row takes the height that a bar took from the foot of the list in this very frame from its room, so that no row moves (see `rest`).
                 // A row that cannot be made is caught here: the Thread says so in a card and the window goes on (`undrawable::guard_row`).
                 let (row, ends) = undrawable::guard_row(&guard, cx, |cx| row_at(at, window, cx));
-                let row = rest::under(row, if ends { row_marks.room_under(room, moves) } else { 0.0 });
+                let row = rest::under(row, if ends { row_marks.room_under(room, moves) } else { 0.0 }, sent_room);
                 if theme.pane_is_see_through() { cursor::below_stand(row, &foot) } else { row }
             })
             .jump_button(self.pill_allowed())

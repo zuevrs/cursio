@@ -128,13 +128,25 @@ impl MessageScrollerState {
 
     /// The list goes to the row at `index`, if there is one.
     pub fn scroll_to_item(&mut self, index: usize, cx: &mut Context<Self>) -> bool {
+        self.scroll_to_item_at(index, 0.0, cx)
+    }
+
+    /// `scroll_to_item`, with the window `inset` points into the item: its top stands that much higher than the list's padding puts it.
+    pub fn scroll_to_item_at(&mut self, index: usize, inset: f32, cx: &mut Context<Self>) -> bool {
         if index >= self.list_state.item_count() {
             return false;
         }
 
-        self.list_state.scroll_to(ListOffset { item_ix: index, offset_in_item: px(0.) });
+        self.list_state.scroll_to(ListOffset { item_ix: index, offset_in_item: px(inset.max(0.0)) });
         cx.notify();
         true
+    }
+
+    /// The list stops following its end and stays where it stands, as it does when a hand turns the wheel up; it follows again when the reader
+    /// is at the end (a click that selects words ends the follow of a message that was sent, `ChatView::page_selected`).
+    pub fn pause_following(&mut self, cx: &mut Context<Self>) {
+        self.list_state.pause_following_tail();
+        cx.notify();
     }
 
     /// The list follows its end again, and is at the latest row.

@@ -82,32 +82,43 @@ pub(super) struct Sent {
     /// The list followed the end when the message was sent, or the end of what was said last was in sight under a page that holds: the
     /// reader had not scrolled up (the pill `Latest` was not up).
     pub(super) from_bottom: bool,
-    /// How tall the pane is, in design points.
-    pub(super) pane: f32,
-    /// The Thread before the message is no taller than the box: its beginning and its end are in sight together.
-    pub(super) thread_fits: bool,
 }
 
 /// THE RULE OF THE PAGE. A message that the reader sends (`Came::You`) from the end of the Thread (the list follows the end, or the end of
 /// what was said last is in sight under a page that holds: not scrolled up) rises to the top of the list like a new page: when it comes
 /// into the conversation the list is put to stand on it (`ChatView::reveal`), the room under the end is what is left of the pane under it
-/// (`room_for`), and the follow of the end is held off for the length of the turn, so that nothing moves by itself while the answer
-/// grows: the answer grows into the room, and where it is longer than the room it ends below the box, where the reader's own scroll (or
-/// the pill) brings it to sight, and the pinned bar takes the question as it does for any answer that is read from the middle. Every other
-/// message does what it did before, with no room: one that the reader sends after he scrolled up (the pill `Latest` was up), one that waits
-/// for the turn that is at work (it has no row yet: `Page::sent` does not take it up), one into a Thread that is no taller than the box
-/// (the message is where it would be, and there is no room to give), one in a pane that is less than `rest::TALL` points tall (`rest`
-/// gives its room only above that), and every one while the reader has the switch `New message at the top` off: that is the plain list that
-/// the low pane has, with the end resting where `rest` puts it. The page is let go of when the turn ends and there is no room to keep, and
-/// when the reader scrolls, sends again, or switches the Thread (`Page::frame`, `Page::sent`, `Page::switched`); the switch is asked only
-/// here, when a message is sent, so a page that holds when it is turned off holds until its turn is over and nothing moves.
+/// (`room_for`), and the follow of the end is held off while the answer grows into that room, so that nothing moves by itself. Where the
+/// answer is longer than the room the page is let go of in the frame in which its end comes to the foot of the box, and the list follows the
+/// end as it does for any turn (`Page::frame`, `outgrown`). It is so in every pane, in a Thread that is no taller than its box and for the
+/// first message of an empty one (`fix208_thread_send_to_top`, the owner's A579: "everything shifts up, as in Cursor"; it was a page only in a
+/// pane of 700 points or more and in a Thread that was taller than its box). Every other message does what it did before, with no room: one
+/// that the reader sends after he scrolled up (the pill `Latest` was up), one that waits for the turn that is at work (it has no row yet:
+/// `Page::sent` does not take it up), and every one while the reader has the switch `New message at the top` off: that is the plain list, with
+/// the end resting where `rest` puts it. The page is let go of when the turn ends and there is no room to keep, and when the reader scrolls,
+/// sends again, or switches the Thread (`Page::frame`, `Page::sent`, `Page::switched`); the switch is asked only here, when a message is
+/// sent, so a page that holds when it is turned off holds until its turn is over and nothing moves.
 pub(super) fn gives_a_page(sent: &Sent) -> bool {
-    sent.allowed && sent.from_bottom && sent.pane >= rest::TALL && !sent.thread_fits
+    sent.allowed && sent.from_bottom
 }
 
-/// How much room to leave under the last row so that the content from the message on stays `RESERVE` points taller than the box:
-/// `bottom` is where the box ends and `end` where the last row ends (both in the window), and the list keeps `S5` under its last row
-/// anyway. It is the blank that is left under the end, and the reserve; none of the blank when the end is below the box already.
+/// A pane that is this wide or narrower puts the message `S1` under the top of the list and not `S4`: the two narrowest windows of the pictures
+/// (200 and 300 points) have no points to spare for a margin that a wide pane has room for. In design points, as everything of the chat is.
+pub(super) const NARROW: f32 = 300.0;
+
+/// How far under the top of the box the message that was sent stands while its page holds, for a pane `width` points wide: `S4`, which the
+/// list pads its first row with and which is the gap between two blocks (`BLOCK_GAP`), or `S1` in a narrow pane.
+pub(super) fn margin_for(width: f32) -> f32 {
+    if width <= NARROW { S1 } else { S4 }
+}
+
+/// THE ARITHMETIC OF THE ROOM: the blank that stands under the last row of a Thread whose message was sent, so that the message stands
+/// `margin` points under the top of a box `viewport` points tall, is what is left of the box after the margin, the rows from the message to the
+/// end and the `S5` that the list keeps under its last row anyway, and it is never negative: an answer that has filled the box has no room to give,
+/// and that is where the page hands the end to the follow (`outgrown`). In the window's own coordinates that is `bottom - S5 - end` for the box's
+/// `bottom` and the `end` of the last row (the live line of an agent at work hangs inside it, `render` takes the larger of the two). This is that
+/// room and `RESERVE` more: the points that the list needs under the content so that the message is held still; the reader sees them only as a
+/// little more to scroll. `bottom` is where the box ends and `end` where the last row ends (both in the window); none of the blank when the
+/// end is below the box already.
 pub(super) fn room_for(bottom: f32, end: f32) -> f32 {
     (bottom - S5 - end + RESERVE).max(0.0)
 }
@@ -125,6 +136,10 @@ pub(super) enum Why {
     OutOfSight,
     /// The turn ended and there was no room that the page needed to keep.
     Over,
+    /// The answer outgrew the room, and the list follows its end from here (`outgrown`).
+    Followed,
+    /// A click selected words in the Thread.
+    Selected,
 }
 
 /// The message that owns the page, and what is known of it between frames.
@@ -132,6 +147,9 @@ struct Held {
     /// The item that is the message, and what it says: a conversation that began again may have an item of that number, and it is not the message.
     owner: usize,
     text: String,
+    /// How far under the top of the box the message stands (`margin_for`, chosen when the message came: a pane that is dragged narrower in the
+    /// middle of a turn does not move it).
+    margin: f32,
     /// Its row was drawn at its line: from then on a row that is not where it stands is the reader's doing.
     landed: bool,
     /// How many frames it has not been drawn in, before it was.
@@ -170,6 +188,16 @@ enum Fold {
 }
 
 impl Held {
+    /// Whether the answer is longer than the room: the end of the last row is below the foot of the box less the `S5` that the list keeps under
+    /// it, or the last row is not drawn although it is not new, which is that it is below the box. That is the room used up, and the page hands
+    /// the end to the follow.
+    fn outgrown(&self, frame: &Frame) -> bool {
+        match frame.end {
+            Some(end) => frame.bottom - S5 - end < -SIGHT,
+            None => frame.items == self.items,
+        }
+    }
+
     /// The turn is over: whether the work of it folds, and the room that the page leaves while it does. When the work of a turn folds into one
     /// line (`Frame::folds`) the rows after the message give up their height, at once where motion is not wanted and over `Tempo::OPEN` where
     /// it is, and what the answer is comes up under the message. A list whose content is shorter than its box moves its top up until the
@@ -216,6 +244,11 @@ pub(super) struct Page {
     /// The page was let go of and the room that it gave stays as it was, because the reader is up in the Thread (`rest::room_now`): the end
     /// of what was said last may still be in plain view above that room, and then he is at the end as he was under the page.
     room_left: bool,
+    /// The answer outgrew the room: the list follows the end, with no room under it, until the turn is over or another message is sent
+    /// (`follows_the_end`). The rest has no room to give in that time either, or the end that has come to the foot of the box would go up again.
+    followed: bool,
+    /// The page let go for `followed` in this frame, and the list is to be put to the end before it is laid out (`take_hand_over`).
+    hand_over: bool,
     #[cfg(test)]
     why: Option<Why>,
 }
@@ -255,6 +288,14 @@ impl Page {
     #[cfg(test)]
     pub(super) fn owner(&self) -> Option<usize> {
         self.held.as_ref().filter(|held| !held.over).map(|held| held.owner)
+    }
+
+    /// A click that selects words: the page lets go, and the room stays as it is (nothing moves by itself until the next message is sent).
+    /// Whether there was a page that held, or the end was followed since the answer outgrew the room: the list is then to stop following.
+    pub(super) fn selected(&mut self) -> bool {
+        let was = self.holds() || self.followed;
+        self.let_go(Why::Selected);
+        was
     }
 
     /// Whether the room that the page keeps is still there after the turn: the reader may be at the end and see it empty.
@@ -298,6 +339,9 @@ impl Page {
             return;
         }
         self.let_go(Why::Sent);
+        // A message of the reader's begins a turn of its own: the follow that the last one ended in is over.
+        self.followed = false;
+        self.hand_over = false;
         self.armed = page.then_some(items);
     }
 
@@ -321,12 +365,13 @@ impl Page {
         Some((at, text))
     }
 
-    /// The list was put to stand on the item `owner`, which says `text`: the page holds.
-    pub(super) fn begin(&mut self, owner: usize, text: &str) {
+    /// The list was put to stand on the item `owner`, which says `text`, `margin` points under the top of the box: the page holds.
+    pub(super) fn begin(&mut self, owner: usize, text: &str, margin: f32) {
         self.room_left = false;
         self.held = Some(Held {
             owner,
             text: text.to_string(),
+            margin,
             landed: false,
             blind: 0,
             worked: false,
@@ -348,7 +393,25 @@ impl Page {
     pub(super) fn switched(&mut self) {
         self.armed = None;
         self.room_left = false;
+        // A Thread that began again has no turn that the list followed the end of.
+        self.followed = false;
+        self.hand_over = false;
         self.let_go(Why::Switched);
+    }
+
+    /// Whether the list follows the end for the rest of the turn because the answer outgrew the room (`outgrown`): the room under the end is none
+    /// until the turn is over, whatever the rest would give a pane (`rest::room_now`). Said by the frame; the turn's end takes the flag away.
+    pub(super) fn follows_the_end(&mut self, working: bool) -> bool {
+        if !working {
+            self.followed = false;
+        }
+        self.followed
+    }
+
+    /// The page let go in this frame because the answer outgrew the room: the list is to be put to the end, and to follow it, before it is
+    /// laid out. Asked by the frame once, after `room_now`.
+    pub(super) fn take_hand_over(&mut self) -> bool {
+        std::mem::take(&mut self.hand_over)
     }
 
     fn let_go(&mut self, _why: Why) {
@@ -374,7 +437,7 @@ impl Page {
             Some((top, _)) => {
                 (held.landed, held.blind) = (true, 0);
                 let at = top - frame.top;
-                if !(S4 - TOLERANCE..=S4 + TODOS_ROOM + ARRIVING + TOLERANCE).contains(&at) {
+                if !(held.margin - TOLERANCE..=held.margin + TODOS_ROOM + ARRIVING + TOLERANCE).contains(&at) {
                     self.let_go(Why::Scrolled);
                     return None;
                 }
@@ -410,6 +473,12 @@ impl Page {
                 },
             }
         }
+        // The answer of a turn that goes on is longer than the room: the page is let go of and the list follows the end, as it does for any turn.
+        if held.landed && frame.working && held.outgrown(frame) {
+            self.let_go(Why::Followed);
+            (self.followed, self.hand_over) = (true, true);
+            return None;
+        }
         let room = match frame.end {
             _ if !held.landed => frame.bottom - frame.top,
             Some(end) => room_for(frame.bottom, end),
@@ -433,7 +502,7 @@ pub(super) fn work_folds(calls: Calls, after: &[Slot]) -> bool {
 
 impl ChatView {
     /// The room that a page that holds wants under the end of the list in this frame; none while there is no page (see `Page::frame`).
-    pub(super) fn page_room(&mut self, working: bool, now: Instant) -> Option<f32> {
+    pub(super) fn page_room(&mut self, working: bool, now: Instant, window: &Window) -> Option<f32> {
         if !self.rest.page.holds() {
             return None;
         }
@@ -448,7 +517,7 @@ impl ChatView {
             let folds = self.slots.get(owner + 1..).is_some_and(|after| work_folds(self.calls, after));
             Frame {
                 top: spans.top(),
-                bottom: self.rest.marks.list_bottom(),
+                bottom: self.rest.marks.list_bottom_now(window),
                 owner: spans.rows().iter().find(|(ix, ..)| *ix == owner).map(|(_, top, bottom)| (*top, *bottom)),
                 end,
                 items: self.slots.len(),
@@ -462,21 +531,20 @@ impl ChatView {
         self.rest.page.frame(&frame)
     }
 
-    /// Whether the Thread before the message that came is no taller than the box: its first row is in sight, so all of it is, with the
-    /// end that the list was at.
-    fn thread_fits(&self) -> bool {
-        let spans = self.spans.borrow();
-        let first = self.slots.iter().position(|slot| !matches!(slot.shown, Shown::Hidden));
-        self.from == 0 && first.is_none_or(|first| spans.rows().iter().any(|(ix, top, _)| *ix == first && *top >= spans.top() - SIGHT))
-    }
-
     /// The reader is sending a message: whether it gets a page (see `gives_a_page`). It is asked before the message is told to the agent
     /// and the list is left as it is until it comes into the conversation, so that a message that gets a page is not first taken to the end.
     pub(super) fn page_sends(&self, cx: &App) -> bool {
         let end = last_drawn(&self.slots).and_then(|last| self.spans.borrow().end_of(last));
         let from_bottom = !self.list.read(cx).is_scrolled_up() || self.rest.page.reads_end(end);
-        let pane = crate::scale::design(self.rest.marks.pane_height());
-        gives_a_page(&Sent { allowed: self.new_page, from_bottom, pane, thread_fits: self.thread_fits() })
+        gives_a_page(&Sent { allowed: self.new_page, from_bottom })
+    }
+
+    /// A click selected words in the Thread: what a message that was sent does by itself ends (the page lets go and the list stops following),
+    /// and the room stays as it is until the next message is sent.
+    pub(super) fn page_selected(&mut self, cx: &mut Context<Self>) {
+        if self.rest.page.selected() {
+            self.list.update(cx, |list, cx| list.pause_following(cx));
+        }
     }
 
     /// The switch `New message at the top` of the settings, as a Thread that is open takes it up: it is read when the next message is sent
@@ -493,8 +561,10 @@ impl ChatView {
 
     /// The list is put to stand on the message `at`, at the top, and the page holds.
     pub(super) fn page_begins(&mut self, at: usize, text: &str, cx: &mut Context<Self>) {
-        self.reveal(at, cx);
-        self.rest.page.begin(at, text);
+        let (left, right) = self.rest.marks.pane_span().unwrap_or((0.0, f32::MAX));
+        let margin = margin_for(crate::scale::design(right - left));
+        self.reveal_inset(at, S4 - margin, cx);
+        self.rest.page.begin(at, text, margin);
     }
 
     /// Whether the way back to the latest may be offered: not while the end of what was said last is in sight under a page.
