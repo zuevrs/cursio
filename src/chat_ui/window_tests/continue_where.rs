@@ -1,10 +1,11 @@
 //! `Continue where it stopped` (`build156_when_things_go_away`, D5): the Thread of an omp that died in the middle of a turn and was opened again with `Resume
-//! Thread` has one quiet strip over its field, and the press says omp's own `/retry`. No agent runs: the Thread is told what the agent would tell, and what it says
-//! back is read where the window sends it (`said_so`). The stand-in omp that takes the line is in `acp/tests/omp_continue.rs`.
+//! Thread` has one quiet strip over its field, and the press says plain words (`Continue where you stopped.`, since a real omp answered omp's own `/retry` with
+//! `Nothing to retry.` for a turn cut off inside a tool, 2026-11-05). No agent runs: the Thread is told what the agent would tell, and what it says back is
+//! read where the window sends it (`said_so`). The stand-in omp that takes the line is in `acp/tests/omp_continue.rs`.
 
 use super::*;
 use crate::chat::Event;
-use crate::chat_ui::continue_where::{CONTINUE, RETRY};
+use crate::chat_ui::continue_where::CONTINUE;
 use std::collections::BTreeMap;
 
 type Seen = BTreeMap<String, (f32, f32, f32, f32)>;
@@ -54,7 +55,7 @@ fn has_strip(seen: &Seen) -> bool {
 }
 
 #[gpui_kit::test]
-fn an_omp_opened_again_after_it_died_in_a_turn_has_the_strip_over_the_field_and_the_press_says_its_retry_once(cx: &mut TestAppContext) {
+fn an_omp_opened_again_after_it_died_in_a_turn_has_the_strip_over_the_field_and_the_press_says_plain_words_once(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, omp_back());
     let plain = redrawn(cx, handle, &view);
     assert!(!has_strip(&plain), "a Thread that was not opened again from a death has nothing over its field: {plain:?}");
@@ -69,15 +70,17 @@ fn an_omp_opened_again_after_it_died_in_a_turn_has_the_strip_over_the_field_and_
     forget_told();
     press(cx, handle, "chat-continue");
     let said = said_so();
-    assert_eq!(said.len(), 1, "one press says one thing: {said:?}");
-    assert!(matches!(&said[0], chat::Input::Say { text, files } if text == RETRY && files.is_empty()), "omp's own command, as the person's message: {said:?}");
+    assert_eq!(said.len(), 1, "one press says one thing, once: {said:?}");
+    // Plain words as the person's own message, and not omp's `/retry`: that runs again a turn that FAILED, and a real omp (2026-11-05) answered `Nothing to retry.` to it
+    // for a turn that was cut off inside a tool, where these words made it run the tool again.
+    assert!(matches!(&said[0], chat::Input::Say { text, files } if text == "Continue where you stopped." && files.is_empty()), "the words, and not `/retry`: {said:?}");
     assert!(!offered(cx, &terminal), "the press is the one try: the offer goes with it");
     assert!(!has_strip(&redrawn(cx, handle, &view)), "and the strip with it");
 }
 
 #[gpui_kit::test]
 fn the_offer_waits_for_the_agent_and_goes_when_a_turn_runs_or_a_message_is_said_in_the_thread(cx: &mut TestAppContext) {
-    // Not up yet: the agent has not said that it can be talked to, so there is nobody to say `/retry` to.
+    // Not up yet: the agent has not said that it can be talked to, so there is nobody to say the words to.
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![Event::Reset, Event::Hello { who: "omp".into(), cwd: "/w".into(), ready: false, session: None }]);
     offer(cx, &terminal, true);
     assert!(!has_strip(&redrawn(cx, handle, &view)), "an agent that is not up is not offered a retry");

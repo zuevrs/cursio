@@ -51,7 +51,7 @@ fn resumed_with_the_offer(cx: &mut TestAppContext, product: Product, told: Vec<E
 
 #[gpui_kit::test]
 fn an_omp_that_died_in_a_turn_gives_the_thread_that_takes_its_place_the_offer(cx: &mut TestAppContext) {
-    assert!(resumed_with_the_offer(cx, Product::Omp, died_mid_turn(), 5100), "omp went in the middle of a turn: its Thread opened again offers `/retry`");
+    assert!(resumed_with_the_offer(cx, Product::Omp, died_mid_turn(), 5100), "omp went in the middle of a turn: its Thread opened again offers `Continue where it stopped`");
 }
 
 #[gpui_kit::test]
@@ -59,6 +59,6 @@ fn an_omp_whose_turn_had_ended_and_another_agent_that_died_in_a_turn_are_offered
     assert!(!resumed_with_the_offer(cx, Product::Omp, gone_after_a_turn(), 5200), "the turn had a footer: nothing was left to go on from");
     for (n, product) in [Product::Claude, Product::Codex, Product::Pi].into_iter().enumerate() {
         let pane = 5300 + 10 * n as PaneId;
-        assert!(!resumed_with_the_offer(cx, product, died_mid_turn(), pane), "{product:?} has no `/retry` of omp's to say");
+        assert!(!resumed_with_the_offer(cx, product, died_mid_turn(), pane), "{product:?}: the offer is for omp's Thread alone");
     }
 }
