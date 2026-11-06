@@ -313,17 +313,22 @@ fn a_refusal_takes_the_note_out_from_before_a_message_that_waits_and_stands_in_i
     assert!(matches!(&log.items[1], Item::User { queued: true, .. }));
 }
 
+/// MENDED to the new fact by b968. This said that a replay from the beginning took the note out with the rows (`the note goes with the rows`, and the next press
+/// told only its own line). The window's note is not what the session told, but it is the person's own change, so it stays across the replay now
+/// (`chat::carried_notes`, `carried_notes_tests`) and comes back when the agent is up, there being no message before it. What the replay still forgets is the RUN: the
+/// next press of the same setting cannot change that line in place, and adds a line of its own.
 #[test]
-fn a_conversation_told_again_from_its_beginning_forgets_the_run_with_its_note() {
+fn a_conversation_told_again_from_its_beginning_forgets_the_run_and_keeps_its_note() {
     let mut log = up();
     pressed(&mut log, "effort", "high", &thinking("High"));
     log.apply(Event::Reset);
     assert!(log.setting_run.is_none());
-    assert!(notes(&log).is_empty(), "what the window put is not told by the session: the note goes with the rows");
+    assert!(notes(&log).is_empty(), "what the window put is not told by the session: the note is on its way back and the agent is not up yet");
     log.apply(Event::Hello { who: "A".into(), cwd: "/a".into(), ready: true, session: None });
+    assert_eq!(words(&log), vec!["Thinking set to High."], "no message of the person stood before it: it comes back when the agent is up");
     log.apply(Event::Settings { items: vec![setting("effort", "thought_level", "high", &["low", "medium", "high", "max"])] });
     assert_eq!(pressed(&mut log, "effort", "max", &thinking("Max")), Noted::Added);
-    assert_eq!(words(&log), vec!["Thinking set to Max."]);
+    assert_eq!(words(&log), vec!["Thinking set to High.", "Thinking set to Max."], "the run is gone, so the new press is a line of its own");
 }
 
 #[test]
