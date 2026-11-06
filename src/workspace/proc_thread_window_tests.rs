@@ -123,7 +123,8 @@ fn the_same_agent_on_a_terminal_screen_keeps_its_row_and_its_question(cx: &mut T
     let shown = drawn(cx, handle, "pane-proc-");
     assert!(shown.contains(&format!("pane-proc-row-{pane}-{AGENT}")), "the agent has its row: {shown:?}");
     assert!(shown.contains(&format!("pane-proc-row-{pane}-{SERVER}")), "and the server has its own: {shown:?}");
-    assert_eq!(cx.update(|cx| workspace.read(cx).pane_running(pane, 800.0, false, cx)).map(|running| running.count), Some(2));
+    // MENDED to the new fact (fix212 item 1): the card keeps both rows, and the head counts the server only (the agent is the pane's own).
+    assert_eq!(cx.update(|cx| workspace.read(cx).pane_running(pane, 800.0, false, cx)).map(|running| running.count), Some(1));
     click(cx, handle, "pane-proc-", &format!("pane-proc-stop-{pane}-{AGENT}"));
     let asked = drawn(cx, handle, "pane-proc-");
     assert!(asked.contains(&format!("pane-proc-confirm-{pane}-{AGENT}")), "its Stop asks first: {asked:?}");

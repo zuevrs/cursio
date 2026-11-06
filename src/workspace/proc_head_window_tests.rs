@@ -23,8 +23,11 @@ fn the_head_says_how_many_rows_run_and_not_how_many_processes(cx: &mut TestAppCo
     let shown = drawn(cx, handle, "pane-proc-");
     assert!(shown.contains(&format!("pane-proc-{pane}")), "the head has the word: {shown:?}");
     let running = cx.update(|cx| workspace.read(cx).pane_running(pane, 800.0, false, cx)).expect("something runs");
-    assert_eq!(running.count, 2, "the agent and the program: the helpers are no rows");
-    assert_eq!(running.words(), "2 running");
+    // MENDED to the new fact (fix212 item 1): the card lists two rows, the agent's and the server's, and the word counts what is NOT the pane's own
+    // agent, so the head says the server only (and holds the server's memory, not the agent's).
+    assert_eq!(running.count, 1, "the program: the helpers are no rows, and the agent is the pane");
+    assert_eq!(running.words(), "1 running");
+    assert_eq!(running.memory, 40 * 1024 * 1024, "the server's memory and not the agent's");
 }
 
 #[gpui_kit::test]
@@ -36,6 +39,59 @@ fn the_head_has_no_word_when_nothing_runs_and_our_helpers_alone_are_nothing(cx: 
         assert_eq!(cx.update(|cx| workspace.read(cx).pane_running(pane, 800.0, false, cx)), None);
         let rows = cx.update(|cx| workspace.read(cx).header_menu_rows(pane, cx));
         assert!(!rows.iter().any(|(_, key, _, _)| key == "processes"), "and no line in the menu: {rows:?}");
+    }
+}
+
+/// What an agent that has said how it is says: the pane's tile is an agent's (`pane_runs_agent`).
+fn said_working() -> crate::wire::PaneStatus {
+    crate::wire::PaneStatus {
+        state: crate::wire::AgentState::Working,
+        message: None,
+        serial: 1,
+        task: None,
+        activity: None,
+        agent: Some("omp".to_string()),
+        subagents: Vec::new(),
+        session: None,
+        doing: None,
+    }
+}
+
+/// The pane's program in front is `program`, and it has said how it is: the pane is an agent's, whatever the program is called.
+fn an_agent_in_front(cx: &mut TestAppContext, workspace: &gpui_kit::Entity<Workspace>, pane: PaneId, program: &str) {
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&pane].terminal.clone();
+        terminal.update(cx, |terminal, _| {
+            terminal.process = Some(program.to_string());
+            terminal.status = Some(said_working());
+        });
+    });
+}
+
+#[gpui_kit::test]
+fn an_agent_alone_in_a_terminal_pane_has_no_chip(cx: &mut TestAppContext) {
+    // His picture 19: OpenCode alone in a Terminal pane, and the head said `1 running` over the agent itself, in amber because the agent holds
+    // more than a gigabyte. The agent is what the pane is: nobody can act on it from the head, and its row (which holds the question) is the
+    // card's. Two shapes: an agent that its program's name tells, and one that runs behind another program (omp is `bun cli.ts`, which is a
+    // program as far as the rows can tell and the pane's own as far as its tile can).
+    let helper = || proc(400, 300, 15, &["cursio", "mcp"]);
+    let shapes = [
+        ("a known agent", vec![proc(300, SHELL, 1500, &["omp"]), helper()], None),
+        ("an agent behind another program", vec![proc(300, SHELL, 1500, &["bun", "cli.ts"]), helper()], Some("cli.ts")),
+    ];
+    for (what, procs, in_front) in shapes {
+        let (_guard, handle, workspace, pane) = a_pane_with(cx, procs);
+        if let Some(program) = in_front {
+            an_agent_in_front(cx, &workspace, pane, program);
+        }
+        let shown = drawn(cx, handle, "pane-proc-");
+        assert!(!shown.contains(&format!("pane-proc-{pane}")), "{what}: no word in the head: {shown:?}");
+        assert_eq!(cx.update(|cx| workspace.read(cx).pane_running(pane, 800.0, false, cx)), None, "{what}");
+        let rows = cx.update(|cx| workspace.read(cx).header_menu_rows(pane, cx));
+        assert!(!rows.iter().any(|(_, key, _, _)| key == "processes"), "{what}: and no line in the menu: {rows:?}");
+        // The card keeps the agent's row, as it always did: the agent's Stop asks first.
+        let kept = cx.update(|cx| workspace.read(cx).settled_rows(pane, false, cx));
+        assert_eq!(kept.iter().map(|row| row.pid).collect::<Vec<_>>(), [300], "{what}: the agent's row is still the card's");
     }
 }
 
@@ -59,14 +115,16 @@ fn the_line_of_the_menu_says_the_same_number_as_the_head(cx: &mut TestAppContext
     drawn(cx, handle, "pane-proc-");
     let rows = cx.update(|cx| workspace.read(cx).header_menu_rows(pane, cx));
     let line = rows.iter().find(|(_, key, _, _)| key == "processes").unwrap_or_else(|| panic!("no Processes line: {rows:?}"));
-    assert_eq!(line.0, "Processes \u{b7} 2 running");
+    // MENDED to the new fact (fix212 item 1): the head's number leaves the pane's own agent out, and the line says the same number.
+    assert_eq!(line.0, "Processes \u{b7} 1 running");
 }
 
 #[gpui_kit::test]
 fn a_program_that_ended_says_done_in_the_card_and_is_not_counted_in_the_head(cx: &mut TestAppContext) {
     let (_guard, handle, workspace, pane) = a_pane_with(cx, thread_with_a_server());
     drawn(cx, handle, "pane-proc-");
-    assert_eq!(cx.update(|cx| workspace.read(cx).pane_running(pane, 800.0, false, cx)).map(|running| running.count), Some(2));
+    // MENDED to the new fact (fix212 item 1): the word counts the server only; the agent is the pane's own and is the card's.
+    assert_eq!(cx.update(|cx| workspace.read(cx).pane_running(pane, 800.0, false, cx)).map(|running| running.count), Some(1));
     // The server ends by itself.
     super::panes::set_pane_procs_for_test(pane, SHELL, thread_with_a_server().into_iter().filter(|proc| proc.pid != SERVER).collect());
     let count = cx.update(|cx| {
@@ -74,7 +132,7 @@ fn a_program_that_ended_says_done_in_the_card_and_is_not_counted_in_the_head(cx:
         let said_done = ws.settled_rows(pane, false, cx).iter().any(|row| row.pid == SERVER && !row.runs());
         (said_done, ws.pane_running(pane, 800.0, false, cx).map(|running| running.count))
     });
-    assert_eq!(count, (true, Some(1)), "a row that says Done is in the card and not in the word");
+    assert_eq!(count, (true, None), "a row that says Done is in the card and not in the word, and the agent alone is no word");
 }
 
 /// What the card of a tab is drawn in: a window of its own, as the sidebar and the strip float it.
