@@ -510,9 +510,9 @@ impl Page {
         }
         // The row of the message is not drawn. The frame that lays it out is the one that measures it, so it may be a frame or two before it is, as it is for a page that
         // holds (`frame`), but a row that stays out of sight is not coming: the first chunk of the answer is longer than the box, the follow put its end at the foot and the
-        // message is above the top (b952). The room of the frame before would stay for as long as the turn works, with the end of the answer below the foot of the box (the
-        // list does not follow it, and the latest lines are under the field) and a frame asked for every 16 ms, so the page lets go as it does there, after the same `BLIND`
-        // frames: the list goes on following the end, and the room goes the way the room of any page goes (`rest`).
+        // message is above the top (b952). The room of the frame before would stay for as long as the turn works and a frame would be asked for every 16 ms (in a window
+        // test the end of the answer stood below the foot of the box all the while), so the page lets go as it does there, after the same `BLIND` frames: the list goes on
+        // following the end, and the room goes the way the room of any page goes (`rest`).
         held.blind = if frame.owner.is_some() { 0 } else { held.blind.saturating_add(1) };
         if held.blind >= BLIND {
             self.let_go(Why::OutOfSight);
