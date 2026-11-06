@@ -55,6 +55,40 @@ fn another_thread_still_waits_for_the_turn_and_the_second_hold_that_ends_does_no
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// b959: a writer whose wait for the turn is over goes on with no turn, as it always did, and now says so: one line, in words that name no file and no folder
+/// of a person's. A hold that has the turn says nothing, and neither does one for a folder that is not there (nobody's turn to wait for). The wait is given
+/// short here and the line is what `say` is told, so that the test neither waits for the 5 s of `HOLD_WAIT` nor writes in a log that other tests share.
+#[test]
+fn a_hold_that_gave_up_waiting_says_so_once_and_one_that_had_the_turn_or_had_none_to_wait_for_says_nothing() {
+    let dir = folder("gave-up");
+    let file = dir.join("thread-usage.json");
+    let said = std::cell::RefCell::new(Vec::<String>::new());
+    let say = |words: &str| said.borrow_mut().push(words.to_string());
+    // The turn is another's: a `flock` belongs to the open file description, so a second descriptor of this very thread is refused as another program's would be.
+    let other = hold_within(&dir, Duration::from_secs(1)).expect("the first one has the turn");
+    let held = hold_for(&file, Duration::from_millis(150), say);
+    assert!(!held.by_itself(), "it was not a turn that this thread had already");
+    assert_eq!(said.borrow().len(), 1, "one line for a hold that gave up: {:?}", said.borrow());
+    let words = said.borrow()[0].clone();
+    assert!(words.contains("went on without it") && words.contains("another program held the folder"), "{words}");
+    assert!(
+        !words.contains(dir.to_str().unwrap()) && !words.contains("thread-usage") && !words.contains('\n'),
+        "no folder and no file of a person's, and one line: {words}"
+    );
+    // It went on with no turn, and a hold that has none is not listed: the next hold of this thread waits for the turn as it does for any.
+    drop(held);
+    drop(other);
+    said.borrow_mut().clear();
+    let held = hold_for(&file, crate::testkit::slack_for(Duration::from_secs(10)), say);
+    assert!(said.borrow().is_empty(), "a hold that had the turn said {:?}", said.borrow());
+    drop(held);
+    // A folder that is not there is nobody's turn.
+    let held = hold_for(&dir.join("nowhere").join("x.json"), Duration::from_secs(5), say);
+    assert!(said.borrow().is_empty(), "a folder that is not there said {:?}", said.borrow());
+    drop(held);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn folders_that_are_not_the_same_are_not_the_same_turn() {
     let (a, b) = (folder("a"), folder("b"));
