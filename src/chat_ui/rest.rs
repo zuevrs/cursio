@@ -176,7 +176,7 @@ pub(super) struct Marks {
     /// The end of the conversation rests while a turn is at work and the list follows it: a change of the height of the list's box is taken by the room under
     /// the last row (`Room::give_up`). Said by `room_now` for the frame that it draws.
     keeps: Cell<bool>,
-    /// The room of the last frame is a page's that holds (`page`): its room is worked out from the foot of the frame before, so it takes the move of the foot in the
+    /// The room of the last frame is a page's that holds and has landed (`page`): its room is worked out from the foot of the frame before, so it takes the move of the foot in the
     /// frame that sees it (`card_mark`, b981). The end that the list follows after a page let go (`paged` too) has no room to move.
     holding: Cell<bool>,
     /// How far the foot of the list moved since the room was last laid out, in real points (negative: the box got shorter), as the card that marks the foot saw
@@ -349,7 +349,8 @@ impl ChatView {
         let paged = self.page_room(working, now, following, from, window);
         marks.paged.set(paged.is_some());
         if let Some(room) = paged {
-            marks.holding.set(true);
+            // Only a page that has landed takes the move of the foot in its own frame (b981): the foot of a page that has not is still on its way.
+            marks.holding.set(self.rest.page.landed());
             self.rest.room.keep(room);
             marks.to.set(Some(room));
             // The message is on its way to its line: a frame is asked for until it is there (`Page::glide_frame`).
