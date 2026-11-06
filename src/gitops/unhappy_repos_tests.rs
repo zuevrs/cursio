@@ -18,7 +18,7 @@ use super::*;
 use crate::testkit::matrix::Matrix;
 use crate::testkit::slack_for;
 use crate::{checkpoint, worktree};
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
@@ -158,20 +158,62 @@ impl Built {
     }
 }
 
-/// What a person would find of a project: what git says of the folder and the index, the commit, the locks, and every file by what it holds.
-#[derive(Debug, PartialEq, Eq)]
-struct Snap {
+/// What git says of a project, in four answers: what the folder and the index are, the commit, and every ref and what it is at (a branch that a refused
+/// call made is a change).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Told {
     status: String,
     index: String,
     head: String,
-    /// Every ref and what it is at: a branch that a refused call made is a change.
     refs: String,
+}
+
+/// What a person would find of a project: what git says of the folder and the index, the commit, the locks, and every file by what it holds.
+///
+/// What git says is asked of git, four processes, and it is most of what a cell costs (a state is asked 33 calls, and each of them takes a snap after it, so
+/// a state started 132 gits of this kind and 33 of the calls' own): so it is asked when a comparison needs it. A snap that is taken to be compared at once
+/// (`snap_later`) is asked only when the bytes of the world are not the same as the other's (`still`), because git's answers are made of the bytes it reads,
+/// and where those are the same it cannot say another thing. One that is to be compared after the call has been made (`snap`) is asked before.
+struct Snap<'l> {
+    lab: &'l Lab<'l>,
+    top: PathBuf,
+    /// The world's own path, which is not in what git says of it: a world and its copies differ in where they are.
+    here: String,
+    told: OnceCell<Told>,
+    /// A hash of every byte of the world that git reads but its objects, and of every file of the project (`still_of`).
+    still: u64,
     /// The names, in the git folder, that say an operation is stopped in the middle (a merge, a pick, a revert, a rebase, a bisect): ending one is a change.
     marks: Vec<String>,
     locks: Vec<String>,
     files: BTreeMap<String, String>,
     /// What `Built::keep` names, by what it holds: the same after every call.
     kept: BTreeMap<String, String>,
+}
+
+impl Snap<'_> {
+    /// What git says of the project, asked now if it was not asked before.
+    fn told(&self) -> &Told {
+        self.told.get_or_init(|| {
+            let said = |args: &[&str]| {
+                let out = self.lab.raw(&self.top, args);
+                format!("{:?} {}|{}", out.status.code(), String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)).replace(&self.here, "<world>")
+            };
+            Told {
+                status: said(&["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch"]),
+                index: said(&["ls-files", "-s", "-z"]),
+                head: said(&["rev-parse", "HEAD"]),
+                refs: said(&["for-each-ref", "--format=%(refname) %(objectname)"]),
+            }
+        })
+    }
+}
+
+impl PartialEq for Snap<'_> {
+    /// The same project: the same stopped operations, locks, files and kept files, and the same bytes of the world or, where those are not the same, the same
+    /// answers of git (a call may rewrite the index only to say again what it had, which is no change of what a person has).
+    fn eq(&self, other: &Snap<'_>) -> bool {
+        self.marks == other.marks && self.locks == other.locks && self.files == other.files && self.kept == other.kept && (self.still == other.still || self.told() == other.told())
+    }
 }
 
 /// The calls that may end a stopped operation: a commit concludes a merge, a pick or a revert; a switch leaves it, as `git checkout` does.
@@ -342,14 +384,46 @@ fn fingerprint(path: &Path) -> String {
     }
 }
 
-/// What a person would find of the state now. A world and its copies differ in where they are, so the world's own path is not in what git says.
-fn snap(lab: &Lab, world: &Path, built: &Built) -> Snap {
+/// A hash of every byte of a world that git reads: the files in its git folders and beside them, the objects left out (they are what git answers FROM and a call
+/// does not rewrite them; only `objects/info` can say another place to read them from), and the files of the project, which `files_of` hashes too. Where two
+/// worlds have the same, git says the same in both. The files that `copy_world` rewrote to name the copy (`rebase_paths`) are read with the world's own path
+/// taken out, so that a copy that nothing touched is the same as its world.
+fn still_of(world: &Path, here: &str) -> u64 {
+    fn walk(dir: &Path, base: &Path, here: &str, into: &mut Vec<(String, u64)>) {
+        let Ok(entries) = fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else { continue };
+            let name = entry.file_name();
+            let relative = path.strip_prefix(base).unwrap().display().to_string();
+            if kind.is_symlink() {
+                let leads = fs::read_link(&path).map(|to| to.display().to_string()).unwrap_or_default();
+                into.push((relative, hash_of(leads.replace(here, "<world>").as_bytes())));
+            } else if kind.is_dir() {
+                if name == "objects" {
+                    walk(&path.join("info"), base, here, into);
+                } else {
+                    into.push((format!("{relative}/"), 0));
+                    walk(&path, base, here, into);
+                }
+            } else if let Ok(bytes) = fs::read(&path) {
+                let rewritten = matches!(name.to_str(), Some("config" | "gitdir" | ".git" | "commondir"));
+                let hash = if rewritten { hash_of(String::from_utf8_lossy(&bytes).replace(here, "<world>").as_bytes()) } else { hash_of(&bytes) };
+                into.push((relative, hash));
+            }
+        }
+    }
+    let mut seen = Vec::new();
+    walk(world, world, here, &mut seen);
+    seen.sort();
+    hash_of(format!("{seen:?}").as_bytes())
+}
+
+/// What a person would find of the state now, where git is asked only when something compares it with another snap (`Snap`). A world and its copies differ in
+/// where they are, so the world's own path is not in what git says.
+fn snap_later<'l>(lab: &'l Lab<'l>, world: &Path, built: &Built) -> Snap<'l> {
     let top = world.join(&built.top);
     let here = world.display().to_string();
-    let said = |args: &[&str]| {
-        let out = lab.raw(&top, args);
-        format!("{:?} {}|{}", out.status.code(), String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)).replace(&here, "<world>")
-    };
     let mut files = BTreeMap::new();
     files_of(&top, &top, &mut files);
     let mut locks = Vec::new();
@@ -361,16 +435,15 @@ fn snap(lab: &Lab, world: &Path, built: &Built) -> Snap {
     locks.sort();
     let marks = if top.join(".git").is_dir() { MARKS.iter().filter(|name| top.join(".git").join(name).exists()).map(|name| name.to_string()).collect() } else { Vec::new() };
     let kept = built.keep.iter().map(|name| (name.clone(), fingerprint(&world.join(name)))).collect();
-    Snap {
-        status: said(&["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch"]),
-        index: said(&["ls-files", "-s", "-z"]),
-        head: said(&["rev-parse", "HEAD"]),
-        refs: said(&["for-each-ref", "--format=%(refname) %(objectname)"]),
-        marks,
-        locks,
-        files,
-        kept,
-    }
+    let still = still_of(world, &here);
+    Snap { lab, top, here, told: OnceCell::new(), still, marks, locks, files, kept }
+}
+
+/// The same, and what git says is asked now: for a snap that a call that is still to be made is compared with.
+fn snap<'l>(lab: &'l Lab<'l>, world: &Path, built: &Built) -> Snap<'l> {
+    let taken = snap_later(lab, world, built);
+    taken.told();
+    taken
 }
 
 // ---- a project with something to do in it ------------------------------------------------------------------------------------------
@@ -583,14 +656,14 @@ impl<'a> Run<'a> {
         }
         // Everything that only looks, together, leaves the state as it was.
         if names.iter().any(|name| ops().iter().any(|op| op.name == *name && op.looks)) {
-            let after = snap(self.lab, &self.built.world, self.built);
+            let after = snap_later(self.lab, &self.built.world, self.built);
             assert!(after == before, "{}: looking changed the project: {}", self.state, what_differs(&before, &after));
         }
         results
     }
 
     /// One operation in a world (the state's own, or a copy of it): the cell of the matrix, and its line of the table.
-    fn cell(&self, op: &Op, world: &Path, before: &Snap) -> Said {
+    fn cell(&self, op: &Op, world: &Path, before: &Snap<'_>) -> Said {
         let root = world.join(&self.built.root);
         let said = RefCell::new(Said::Done(String::new()));
         self.matrix.borrow_mut().cell(op.name, 0, || {
@@ -601,7 +674,7 @@ impl<'a> Run<'a> {
             if began.elapsed() > HANG {
                 return Err(format!("it took {:?}", began.elapsed()));
             }
-            let after = snap(self.lab, world, self.built);
+            let after = snap_later(self.lab, world, self.built);
             let verdict = judge(op, &found, before, &after);
             // A cell that is his to decide stays in the table with what it did; and a cell that was his and is fine now says so.
             match (verdict, his(self.state, op.name)) {
@@ -636,24 +709,31 @@ fn without(text: &str, needles: &[&str]) -> String {
 
 /// Whether the project is as it was, for what the call is allowed to change: a call that asks the remote moves the remote's branches; `commit_paths` puts its
 /// paths in the index before it commits them, and a commit that is refused leaves them there (what to do about that is his, `For him`: its path is `a.txt`).
-fn is_as_it_was(op: &Op, before: &Snap, after: &Snap) -> bool {
+fn is_as_it_was(op: &Op, before: &Snap<'_>, after: &Snap<'_>) -> bool {
     if before == after {
         return true;
     }
-    let rest = |snap: &Snap| (snap.head.clone(), snap.marks.clone(), snap.locks.clone(), snap.files.clone(), snap.kept.clone());
+    let (before_told, after_told) = (before.told(), after.told());
+    let rest = |snap: &Snap<'_>| (snap.told().head.clone(), snap.marks.clone(), snap.locks.clone(), snap.files.clone(), snap.kept.clone());
     if ASKS_THE_REMOTE.contains(&op.name) {
         let moved = ["refs/remotes/", "# branch.ab"];
-        return without(&before.status, &moved) == without(&after.status, &moved) && without(&before.refs, &moved) == without(&after.refs, &moved) && before.index == after.index && rest(before) == rest(after);
+        return without(&before_told.status, &moved) == without(&after_told.status, &moved)
+            && without(&before_told.refs, &moved) == without(&after_told.refs, &moved)
+            && before_told.index == after_told.index
+            && rest(before) == rest(after);
     }
     if op.name == "commit_paths" {
         let its = ["a.txt"];
-        return without(&before.status, &its) == without(&after.status, &its) && without(&before.index, &its) == without(&after.index, &its) && before.refs == after.refs && rest(before) == rest(after);
+        return without(&before_told.status, &its) == without(&after_told.status, &its)
+            && without(&before_told.index, &its) == without(&after_told.index, &its)
+            && before_told.refs == after_told.refs
+            && rest(before) == rest(after);
     }
     false
 }
 
 /// What a cell must keep, in the one place: `Ok` when the call, whatever it said, left the project as a person would want it.
-fn judge(op: &Op, found: &Said, before: &Snap, after: &Snap) -> Result<(), String> {
+fn judge(op: &Op, found: &Said, before: &Snap<'_>, after: &Snap<'_>) -> Result<(), String> {
     if after.kept != before.kept {
         return Err(format!("it touched what no call may touch: {:?} became {:?}", before.kept, after.kept));
     }
@@ -694,19 +774,20 @@ fn first_difference(before: &str, after: &str) -> String {
 }
 
 /// What of two snaps is not the same, in a line.
-fn what_differs(before: &Snap, after: &Snap) -> String {
+fn what_differs(before: &Snap<'_>, after: &Snap<'_>) -> String {
     let mut parts = Vec::new();
-    if before.status != after.status {
-        parts.push(format!("status: {}", first_difference(&before.status, &after.status)));
+    let (before_told, after_told) = (before.told(), after.told());
+    if before_told.status != after_told.status {
+        parts.push(format!("status: {}", first_difference(&before_told.status, &after_told.status)));
     }
-    if before.index != after.index {
-        parts.push(format!("the index: {}", first_difference(&before.index, &after.index)));
+    if before_told.index != after_told.index {
+        parts.push(format!("the index: {}", first_difference(&before_told.index, &after_told.index)));
     }
-    if before.head != after.head {
-        parts.push(format!("HEAD: {}", first_difference(&before.head, &after.head)));
+    if before_told.head != after_told.head {
+        parts.push(format!("HEAD: {}", first_difference(&before_told.head, &after_told.head)));
     }
-    if before.refs != after.refs {
-        parts.push(format!("refs: {}", first_difference(&before.refs, &after.refs)));
+    if before_told.refs != after_told.refs {
+        parts.push(format!("refs: {}", first_difference(&before_told.refs, &after_told.refs)));
     }
     if before.marks != after.marks {
         parts.push(format!("stopped operations {:?} became {:?}", before.marks, after.marks));
@@ -719,6 +800,51 @@ fn what_differs(before: &Snap, after: &Snap) -> String {
         parts.push(format!("files {changed:?}"));
     }
     parts.join("; ")
+}
+
+// ---- a test that is dealt into pieces ---------------------------------------------------------------------------------------------------
+
+/// A test that asks many states is dealt into PIECES, each a test of its own, so that the gate can give them to different processes: a shard cannot end
+/// before its longest test, and one test of fifteen states was the longest of the gate by minutes (`pack_gate_long_tests`). Every piece goes through the same
+/// list of states in the same order and takes the ones that come to its turn, `parts` of them dealt out one after the other; only the states of a piece are
+/// made. All the pieces of a test together ask exactly what the one test asked.
+struct Pieces {
+    part: usize,
+    parts: usize,
+    next: Cell<usize>,
+}
+
+impl Pieces {
+    fn new(part: usize, parts: usize) -> Pieces {
+        assert!(part < parts, "piece {part} of {parts} pieces");
+        Pieces { part, parts, next: Cell::new(0) }
+    }
+
+    /// Whether the next state of the list is this piece's.
+    fn mine(&self) -> bool {
+        let at = self.next.get();
+        self.next.set(at + 1);
+        at % self.parts == self.part
+    }
+}
+
+/// A state of a test that is dealt into pieces: its name, and how it is made, which only the piece that takes it does.
+type Make<'a> = Box<dyn Fn() -> Built + 'a>;
+
+fn state<'a>(name: &'static str, make: impl Fn() -> Built + 'a) -> (&'static str, Make<'a>) {
+    (name, Box::new(make))
+}
+
+/// The tests of a driver that is dealt into `$parts` pieces: a test for each, that gives the driver its number.
+macro_rules! pieces {
+    ($driver:ident, $parts:literal, $($name:ident: $part:literal),+ $(,)?) => {
+        $(
+            #[test]
+            fn $name() {
+                $driver($part, $parts);
+            }
+        )+
+    };
 }
 
 /// One state through every operation, and its table: what each operation said.
@@ -764,20 +890,38 @@ fn named_branch(lab: &Lab, base: &Path, name: &str) -> Built {
     Built::plain(world)
 }
 
-#[test]
-fn the_heads_a_project_can_be_on_are_each_asked_everything() {
-    let Some(place) = Place::new("unhappy-heads") else { return };
+fn the_heads(part: usize, parts: usize) {
+    let Some(place) = Place::new(&format!("unhappy-heads-{part}")) else { return };
     let lab = Lab::new(&place);
     let plain = base(&lab);
-    let control = plain_dirty(&lab, &plain);
-    through(&lab, "plain", &control);
-    through(&lab, "unborn", &unborn(&lab));
-    through(&lab, "detached", &detached(&lab, &plain));
-    through(&lab, "branch_slash", &named_branch(&lab, &plain, "feature/deep/er"));
-    through(&lab, "branch_unicode", &named_branch(&lab, &plain, "ветка-é-日本"));
-    through(&lab, "branch_marks", &named_branch(&lab, &plain, "fix#12+v2%@home"));
+    let pieces = Pieces::new(part, parts);
+    if pieces.mine() {
+        through(&lab, "plain", &plain_dirty(&lab, &plain));
+    }
+    if pieces.mine() {
+        through(&lab, "unborn", &unborn(&lab));
+    }
+    if pieces.mine() {
+        through(&lab, "detached", &detached(&lab, &plain));
+    }
+    if pieces.mine() {
+        through(&lab, "branch_slash", &named_branch(&lab, &plain, "feature/deep/er"));
+    }
+    if pieces.mine() {
+        through(&lab, "branch_unicode", &named_branch(&lab, &plain, "ветка-é-日本"));
+    }
+    if pieces.mine() {
+        through(&lab, "branch_marks", &named_branch(&lab, &plain, "fix#12+v2%@home"));
+    }
     lab.finish();
 }
+
+pieces!(
+    the_heads,
+    2,
+    the_heads_a_project_can_be_on_are_each_asked_everything_part_1_of_2: 0,
+    the_heads_a_project_can_be_on_are_each_asked_everything_part_2_of_2: 1,
+);
 
 // ---- the states of a stopped operation ---------------------------------------------------------------------------------------------
 
@@ -850,19 +994,38 @@ fn bisecting(lab: &Lab, base: &Path) -> Built {
     Built::plain(world)
 }
 
-#[test]
-fn the_stops_in_the_middle_of_a_merge_a_rebase_a_pick_or_a_revert_are_each_asked_everything() {
-    let Some(place) = Place::new("unhappy-stops") else { return };
+fn the_stops(part: usize, parts: usize) {
+    let Some(place) = Place::new(&format!("unhappy-stops-{part}")) else { return };
     let lab = Lab::new(&place);
     let plain = base(&lab);
-    through(&lab, "merge_conflict", &merge_conflict(&lab, &plain));
-    through(&lab, "merge_waiting", &merge_waiting(&lab, &plain));
-    through(&lab, "rebase_conflict", &rebase_conflict(&lab, &plain));
-    through(&lab, "cherry_pick_conflict", &cherry_pick_conflict(&lab, &plain));
-    through(&lab, "revert_conflict", &revert_conflict(&lab, &plain));
-    through(&lab, "bisecting", &bisecting(&lab, &plain));
+    let pieces = Pieces::new(part, parts);
+    if pieces.mine() {
+        through(&lab, "merge_conflict", &merge_conflict(&lab, &plain));
+    }
+    if pieces.mine() {
+        through(&lab, "merge_waiting", &merge_waiting(&lab, &plain));
+    }
+    if pieces.mine() {
+        through(&lab, "rebase_conflict", &rebase_conflict(&lab, &plain));
+    }
+    if pieces.mine() {
+        through(&lab, "cherry_pick_conflict", &cherry_pick_conflict(&lab, &plain));
+    }
+    if pieces.mine() {
+        through(&lab, "revert_conflict", &revert_conflict(&lab, &plain));
+    }
+    if pieces.mine() {
+        through(&lab, "bisecting", &bisecting(&lab, &plain));
+    }
     lab.finish();
 }
+
+pieces!(
+    the_stops,
+    2,
+    the_stops_in_the_middle_of_a_merge_a_rebase_a_pick_or_a_revert_are_each_asked_everything_part_1_of_2: 0,
+    the_stops_in_the_middle_of_a_merge_a_rebase_a_pick_or_a_revert_are_each_asked_everything_part_2_of_2: 1,
+);
 
 // ---- the states of a git that was ended in the middle ------------------------------------------------------------------------------
 
@@ -876,20 +1039,39 @@ fn lock(lab: &Lab, base: &Path, name: &str, age: Duration) -> Built {
     Built::plain(world)
 }
 
-#[test]
-fn the_locks_that_a_git_which_was_ended_leaves_are_each_asked_everything() {
-    let Some(place) = Place::new("unhappy-locks") else { return };
+fn the_locks(part: usize, parts: usize) {
+    let Some(place) = Place::new(&format!("unhappy-locks-{part}")) else { return };
     let lab = Lab::new(&place);
     let plain = base(&lab);
     let hour = Duration::from_secs(3600);
-    through(&lab, "index_lock_stale", &lock(&lab, &plain, "index.lock", hour));
-    through(&lab, "index_lock_fresh", &lock(&lab, &plain, "index.lock", Duration::ZERO));
-    through(&lab, "head_lock_stale", &lock(&lab, &plain, "HEAD.lock", hour));
-    through(&lab, "branch_ref_lock_stale", &lock(&lab, &plain, "refs/heads/main.lock", hour));
-    through(&lab, "config_lock_stale", &lock(&lab, &plain, "config.lock", hour));
-    through(&lab, "packed_refs_lock_stale", &lock(&lab, &plain, "packed-refs.lock", hour));
+    let pieces = Pieces::new(part, parts);
+    if pieces.mine() {
+        through(&lab, "index_lock_stale", &lock(&lab, &plain, "index.lock", hour));
+    }
+    if pieces.mine() {
+        through(&lab, "index_lock_fresh", &lock(&lab, &plain, "index.lock", Duration::ZERO));
+    }
+    if pieces.mine() {
+        through(&lab, "head_lock_stale", &lock(&lab, &plain, "HEAD.lock", hour));
+    }
+    if pieces.mine() {
+        through(&lab, "branch_ref_lock_stale", &lock(&lab, &plain, "refs/heads/main.lock", hour));
+    }
+    if pieces.mine() {
+        through(&lab, "config_lock_stale", &lock(&lab, &plain, "config.lock", hour));
+    }
+    if pieces.mine() {
+        through(&lab, "packed_refs_lock_stale", &lock(&lab, &plain, "packed-refs.lock", hour));
+    }
     lab.finish();
 }
+
+pieces!(
+    the_locks,
+    2,
+    the_locks_that_a_git_which_was_ended_leaves_are_each_asked_everything_part_1_of_2: 0,
+    the_locks_that_a_git_which_was_ended_leaves_are_each_asked_everything_part_2_of_2: 1,
+);
 
 // ---- the shapes of a project that are not a plain folder with a `.git` in it ---------------------------------------------------
 
@@ -1000,25 +1182,58 @@ fn core_worktree_missing(lab: &Lab, base: &Path) -> Built {
     Built::plain(world)
 }
 
-#[test]
-fn the_shapes_of_a_project_that_are_not_a_plain_folder_are_each_asked_everything() {
-    let Some(place) = Place::new("unhappy-shapes") else { return };
+fn the_shapes(part: usize, parts: usize) {
+    let Some(place) = Place::new(&format!("unhappy-shapes-{part}")) else { return };
     let lab = Lab::new(&place);
     let plain = base(&lab);
-    through(&lab, "shallow", &shallow(&lab, &plain));
-    through(&lab, "linked_worktree", &linked_worktree(&lab, &plain));
-    through(&lab, "orphan_moved", &orphan_moved(&lab, &plain));
-    through(&lab, "orphan_deleted", &orphan_deleted(&lab, &plain));
-    through(&lab, "bare", &bare(&lab, &plain));
-    through(&lab, "inside_git", &inside_git(&lab, &plain));
-    through(&lab, "submodule_dirty", &submodule_dirty(&lab, &plain));
-    through(&lab, "submodule_uninitialised", &submodule_uninitialised(&lab, &plain));
-    through(&lab, "sparse", &sparse(&lab, &plain));
-    through(&lab, "separate_git_dir", &separate_git_dir(&lab, &plain));
-    through(&lab, "core_worktree_same", &core_worktree_same(&lab, &plain));
-    through(&lab, "core_worktree_missing", &core_worktree_missing(&lab, &plain));
+    let pieces = Pieces::new(part, parts);
+    if pieces.mine() {
+        through(&lab, "shallow", &shallow(&lab, &plain));
+    }
+    if pieces.mine() {
+        through(&lab, "linked_worktree", &linked_worktree(&lab, &plain));
+    }
+    if pieces.mine() {
+        through(&lab, "orphan_moved", &orphan_moved(&lab, &plain));
+    }
+    if pieces.mine() {
+        through(&lab, "orphan_deleted", &orphan_deleted(&lab, &plain));
+    }
+    if pieces.mine() {
+        through(&lab, "bare", &bare(&lab, &plain));
+    }
+    if pieces.mine() {
+        through(&lab, "inside_git", &inside_git(&lab, &plain));
+    }
+    if pieces.mine() {
+        through(&lab, "submodule_dirty", &submodule_dirty(&lab, &plain));
+    }
+    if pieces.mine() {
+        through(&lab, "submodule_uninitialised", &submodule_uninitialised(&lab, &plain));
+    }
+    if pieces.mine() {
+        through(&lab, "sparse", &sparse(&lab, &plain));
+    }
+    if pieces.mine() {
+        through(&lab, "separate_git_dir", &separate_git_dir(&lab, &plain));
+    }
+    if pieces.mine() {
+        through(&lab, "core_worktree_same", &core_worktree_same(&lab, &plain));
+    }
+    if pieces.mine() {
+        through(&lab, "core_worktree_missing", &core_worktree_missing(&lab, &plain));
+    }
     lab.finish();
 }
+
+pieces!(
+    the_shapes,
+    4,
+    the_shapes_of_a_project_that_are_not_a_plain_folder_are_each_asked_everything_part_1_of_4: 0,
+    the_shapes_of_a_project_that_are_not_a_plain_folder_are_each_asked_everything_part_2_of_4: 1,
+    the_shapes_of_a_project_that_are_not_a_plain_folder_are_each_asked_everything_part_3_of_4: 2,
+    the_shapes_of_a_project_that_are_not_a_plain_folder_are_each_asked_everything_part_4_of_4: 3,
+);
 
 // ---- the types of what is in the folder ---------------------------------------------------------------------------------------------
 
@@ -1098,19 +1313,38 @@ fn mode_only(lab: &Lab, base: &Path) -> Built {
     Built::plain(world)
 }
 
-#[test]
-fn the_types_of_what_is_in_the_folder_are_each_asked_everything() {
-    let Some(place) = Place::new("unhappy-types") else { return };
+fn the_types(part: usize, parts: usize) {
+    let Some(place) = Place::new(&format!("unhappy-types-{part}")) else { return };
     let lab = Lab::new(&place);
     let plain = base(&lab);
-    through(&lab, "file_became_folder", &file_became_folder(&lab, &plain));
-    through(&lab, "folder_became_file", &folder_became_file(&lab, &plain));
-    through(&lab, "links", &links(&lab, &plain));
-    through(&lab, "ignored", &ignored(&lab, &plain));
-    through(&lab, "case_pair", &case_pair(&lab, &plain));
-    through(&lab, "mode_only", &mode_only(&lab, &plain));
+    let pieces = Pieces::new(part, parts);
+    if pieces.mine() {
+        through(&lab, "file_became_folder", &file_became_folder(&lab, &plain));
+    }
+    if pieces.mine() {
+        through(&lab, "folder_became_file", &folder_became_file(&lab, &plain));
+    }
+    if pieces.mine() {
+        through(&lab, "links", &links(&lab, &plain));
+    }
+    if pieces.mine() {
+        through(&lab, "ignored", &ignored(&lab, &plain));
+    }
+    if pieces.mine() {
+        through(&lab, "case_pair", &case_pair(&lab, &plain));
+    }
+    if pieces.mine() {
+        through(&lab, "mode_only", &mode_only(&lab, &plain));
+    }
     lab.finish();
 }
+
+pieces!(
+    the_types,
+    2,
+    the_types_of_what_is_in_the_folder_are_each_asked_everything_part_1_of_2: 0,
+    the_types_of_what_is_in_the_folder_are_each_asked_everything_part_2_of_2: 1,
+);
 
 // ---- the names of files ---------------------------------------------------------------------------------------------------------
 
@@ -1218,11 +1452,15 @@ fn gone(entries: &Shown, name: &str) -> bool {
 }
 
 /// What each call does for a file by the name that `status` gave it: the file it was asked about and no other.
-fn names_one_by_one(lab: &Lab, built: &Built, matrix: &mut Matrix) {
+fn names_one_by_one(lab: &Lab, built: &Built, matrix: &mut Matrix, pieces: &Pieces) {
     let top = built.world.join(&built.top);
     let files = status(&top).unwrap().files;
     assert!(files.len() >= 2 * odd_names().len(), "the names are all in the status: {}", files.len());
     for file in &files {
+        // The files are dealt out one by one: each is asked by itself, in the one world that has them all.
+        if !pieces.mine() {
+            continue;
+        }
         let one = OneName { lab, built, file };
         let tracked = !file.untracked;
         let hunks_refused = !plain_name(&file.path);
@@ -1338,16 +1576,24 @@ fn names_one_by_one(lab: &Lab, built: &Built, matrix: &mut Matrix) {
     }
 }
 
-#[test]
-fn a_file_is_named_to_git_as_the_file_that_it_is_whatever_its_name() {
-    let Some(place) = Place::new("unhappy-names") else { return };
+fn the_names(part: usize, parts: usize) {
+    let Some(place) = Place::new(&format!("unhappy-names-{part}")) else { return };
     let lab = Lab::new(&place);
     let plain = base(&lab);
     let built = named_files(&lab, &plain);
     let mut matrix = Matrix::new("names");
-    names_one_by_one(&lab, &built, &mut matrix);
+    names_one_by_one(&lab, &built, &mut matrix, &Pieces::new(part, parts));
     matrix.end();
 }
+
+pieces!(
+    the_names,
+    4,
+    a_file_is_named_to_git_as_the_file_that_it_is_whatever_its_name_part_1_of_4: 0,
+    a_file_is_named_to_git_as_the_file_that_it_is_whatever_its_name_part_2_of_4: 1,
+    a_file_is_named_to_git_as_the_file_that_it_is_whatever_its_name_part_3_of_4: 2,
+    a_file_is_named_to_git_as_the_file_that_it_is_whatever_its_name_part_4_of_4: 3,
+);
 
 // ---- what is more than a call keeps -------------------------------------------------------------------------------------------------
 
@@ -1616,15 +1862,17 @@ fn compare_with_plain(lab: &Lab, config: &str, found: &BTreeMap<&'static str, Sa
     }
 }
 
-/// Each of the configs that `of` picks, set in turn, against none: every call answers as it does with none, but where the config is meant to change it.
-fn configs_do_not_change_what_each_call_does(name_of_place: &str, of: fn(usize) -> bool) {
-    let Some(place) = Place::new(name_of_place) else { return };
+/// Each of the configs that this piece takes, set in turn, against none: every call answers as it does with none, but where the config is meant to change it.
+/// Every piece asks the plainest config too, which is what the others are told against.
+fn configs_do_not_change_what_each_call_does(part: usize, parts: usize) {
+    let Some(place) = Place::new(&format!("unhappy-config-{part}")) else { return };
     let lab = Lab::new(&place);
     let plain = base(&lab);
     let built = plain_dirty(&lab, &plain);
     let control = through(&lab, "config_plainest", &built);
-    for (index, (name, more)) in CONFIGS.iter().enumerate() {
-        if !of(index) {
+    let pieces = Pieces::new(part, parts);
+    for (name, more) in CONFIGS {
+        if !pieces.mine() {
             continue;
         }
         use_config(&lab, *name != "use_config_only_and_no_name", more);
@@ -1634,16 +1882,22 @@ fn configs_do_not_change_what_each_call_does(name_of_place: &str, of: fn(usize) 
     lab.finish();
 }
 
-// Two tests, each of every other config: all of them in one took two minutes with a compile running beside it, and a test that takes two is a failure at the gate.
-#[test]
-fn what_a_person_has_in_their_git_config_does_not_change_what_each_call_does_first_half() {
-    configs_do_not_change_what_each_call_does("unhappy-config-first", |index| index % 2 == 0);
-}
-
-#[test]
-fn what_a_person_has_in_their_git_config_does_not_change_what_each_call_does_second_half() {
-    configs_do_not_change_what_each_call_does("unhappy-config-second", |index| index % 2 == 1);
-}
+// Ten tests, each of every tenth config: all of them in one took two minutes with a compile running beside it, and a test that takes two is a failure at the gate
+// (it was two tests of every other config, and each of those was the longest test of the gate).
+pieces!(
+    configs_do_not_change_what_each_call_does,
+    10,
+    what_a_person_has_in_their_git_config_does_not_change_what_each_call_does_part_1_of_10: 0,
+    what_a_person_has_in_their_git_config_does_not_change_what_each_call_does_part_2_of_10: 1,
+    what_a_person_has_in_their_git_config_does_not_change_what_each_call_does_part_3_of_10: 2,
+    what_a_person_has_in_their_git_config_does_not_change_what_each_call_does_part_4_of_10: 3,
+    what_a_person_has_in_their_git_config_does_not_change_what_each_call_does_part_5_of_10: 4,
+    what_a_person_has_in_their_git_config_does_not_change_what_each_call_does_part_6_of_10: 5,
+    what_a_person_has_in_their_git_config_does_not_change_what_each_call_does_part_7_of_10: 6,
+    what_a_person_has_in_their_git_config_does_not_change_what_each_call_does_part_8_of_10: 7,
+    what_a_person_has_in_their_git_config_does_not_change_what_each_call_does_part_9_of_10: 8,
+    what_a_person_has_in_their_git_config_does_not_change_what_each_call_does_part_10_of_10: 9,
+);
 
 // ---- the hooks of a person's ----------------------------------------------------------------------------------------------------
 
@@ -1662,19 +1916,31 @@ const HOOKS: &[(&str, &str, &str)] = &[
     ("pre_auto_gc_fails", "pre-auto-gc", "exit 1"),
 ];
 
-#[test]
-fn the_hooks_of_a_person_are_each_asked_everything() {
-    let Some(place) = Place::new("unhappy-hooks") else { return };
+fn the_hooks(part: usize, parts: usize) {
+    let Some(place) = Place::new(&format!("unhappy-hooks-{part}")) else { return };
     let lab = Lab::new(&place);
     let plain = base(&lab);
     let built = plain_dirty(&lab, &plain);
+    let pieces = Pieces::new(part, parts);
     for (name, hook, script) in HOOKS {
+        if !pieces.mine() {
+            continue;
+        }
         place.hook(hook, script);
         through(&lab, &format!("hook_{name}"), &built);
         let _ = fs::remove_file(place.dir.join("hooks").join(hook));
     }
     lab.finish();
 }
+
+pieces!(
+    the_hooks,
+    4,
+    the_hooks_of_a_person_are_each_asked_everything_part_1_of_4: 0,
+    the_hooks_of_a_person_are_each_asked_everything_part_2_of_4: 1,
+    the_hooks_of_a_person_are_each_asked_everything_part_3_of_4: 2,
+    the_hooks_of_a_person_are_each_asked_everything_part_4_of_4: 3,
+);
 
 // ---- remotes that are not what they were -----------------------------------------------------------------------------------------
 
@@ -1686,17 +1952,15 @@ fn remote_is(lab: &Lab, base: &Path, change: &dyn Fn(&Lab, &Path, &Path)) -> Bui
     Built::plain(world)
 }
 
-#[test]
-fn the_remotes_that_are_not_what_they_were_are_each_asked_everything() {
-    let Some(place) = Place::new("unhappy-remotes") else { return };
+fn the_remotes(part: usize, parts: usize) {
+    let Some(place) = Place::new(&format!("unhappy-remotes-{part}")) else { return };
     let lab = Lab::new(&place);
     let plain = base(&lab);
-    let states: Vec<(&str, Built)> = vec![
-        ("remote_path_is_gone", remote_is(&lab, &plain, &|lab, _, repo| drop(lab.git(repo, &["remote", "set-url", "origin", "/nonexistent/path/to/origin"])))),
+    let states: Vec<(&str, Make)> = vec![
+        state("remote_path_is_gone", || remote_is(&lab, &plain, &|lab, _, repo| drop(lab.git(repo, &["remote", "set-url", "origin", "/nonexistent/path/to/origin"])))),
         // The remote is as it was; its hook that declines is put in while this state is asked (below), for the hooks folder of the place is every repository's.
-        ("remote_rejects_every_push", remote_is(&lab, &plain, &|_, _, _| {})),
-        (
-            "remote_has_moved_on",
+        state("remote_rejects_every_push", || remote_is(&lab, &plain, &|_, _, _| {})),
+        state("remote_has_moved_on", || {
             remote_is(&lab, &plain, &|lab, world, _| {
                 let origin = world.join("origin");
                 lab.git(world, &["clone", "-q", &origin.display().to_string(), "second"]);
@@ -1704,31 +1968,44 @@ fn the_remotes_that_are_not_what_they_were_are_each_asked_everything() {
                 lab.write(&second, "from-second.txt", "another person\n");
                 lab.save(&second, "another person's commit");
                 lab.git(&second, &["push", "-q", "origin", "HEAD:main"]);
-            }),
-        ),
-        (
-            "remote_has_no_branches",
+            })
+        }),
+        state("remote_has_no_branches", || {
             remote_is(&lab, &plain, &|lab, world, repo| {
                 let empty = lab.bare(world, "empty");
                 lab.git(repo, &["remote", "set-url", "origin", &empty.display().to_string()]);
-            }),
-        ),
+            })
+        }),
         // (A remote that is a port that refuses is not asked here: the worker's git is allowed the `file` transport only, and says `transport 'http' not allowed`.)
-        ("remote_is_a_file_that_is_not_a_repository", remote_is(&lab, &plain, &|lab, world, repo| {
-            fs::write(world.join("not-a-repository"), "plain text\n").unwrap();
-            lab.git(repo, &["remote", "set-url", "origin", &world.join("not-a-repository").display().to_string()]);
-        })),
-        ("remote_is_not_set_in_the_config", remote_is(&lab, &plain, &|lab, _, repo| drop(lab.git(repo, &["remote", "remove", "origin"])))),
+        state("remote_is_a_file_that_is_not_a_repository", || {
+            remote_is(&lab, &plain, &|lab, world, repo| {
+                fs::write(world.join("not-a-repository"), "plain text\n").unwrap();
+                lab.git(repo, &["remote", "set-url", "origin", &world.join("not-a-repository").display().to_string()]);
+            })
+        }),
+        state("remote_is_not_set_in_the_config", || remote_is(&lab, &plain, &|lab, _, repo| drop(lab.git(repo, &["remote", "remove", "origin"])))),
     ];
-    for (name, built) in &states {
+    let pieces = Pieces::new(part, parts);
+    for (name, make) in &states {
+        if !pieces.mine() {
+            continue;
+        }
+        let built = make();
         if *name == "remote_rejects_every_push" {
             place.hook("pre-receive", "echo 'this repository is frozen'\nexit 1");
         }
-        through(&lab, name, built);
+        through(&lab, name, &built);
         let _ = fs::remove_file(place.dir.join("hooks/pre-receive"));
     }
     lab.finish();
 }
+
+pieces!(
+    the_remotes,
+    2,
+    the_remotes_that_are_not_what_they_were_are_each_asked_everything_part_1_of_2: 0,
+    the_remotes_that_are_not_what_they_were_are_each_asked_everything_part_2_of_2: 1,
+);
 
 // ---- the defects that the census found ---------------------------------------------------------------------------------------------
 //
@@ -2035,54 +2312,61 @@ fn a_push_that_is_stopped_says_what_stopped_it_and_not_only_that_it_was_stopped(
 // here is made with `Place`, and what these two are asked is asked of the folders it made. Each state is asked in a COPY of its world.
 
 /// Every state of the census that is a project to look at, by the name that the report gives it.
-fn every_state(lab: &Lab, plain: &Path) -> Vec<(&'static str, Built)> {
+fn every_state<'a>(lab: &'a Lab<'a>, plain: &'a Path) -> Vec<(&'static str, Make<'a>)> {
     let hour = Duration::from_secs(3600);
     vec![
-        ("plain", plain_dirty(lab, plain)),
-        ("unborn", unborn(lab)),
-        ("detached", detached(lab, plain)),
-        ("branch_slash", named_branch(lab, plain, "feature/deep/er")),
-        ("branch_unicode", named_branch(lab, plain, "ветка-é-日本")),
-        ("merge_conflict", merge_conflict(lab, plain)),
-        ("merge_waiting", merge_waiting(lab, plain)),
-        ("rebase_conflict", rebase_conflict(lab, plain)),
-        ("cherry_pick_conflict", cherry_pick_conflict(lab, plain)),
-        ("revert_conflict", revert_conflict(lab, plain)),
-        ("bisecting", bisecting(lab, plain)),
-        ("index_lock_stale", lock(lab, plain, "index.lock", hour)),
-        ("head_lock_stale", lock(lab, plain, "HEAD.lock", hour)),
-        ("branch_ref_lock_stale", lock(lab, plain, "refs/heads/main.lock", hour)),
-        ("shallow", shallow(lab, plain)),
-        ("linked_worktree", linked_worktree(lab, plain)),
-        ("orphan_moved", orphan_moved(lab, plain)),
-        ("orphan_deleted", orphan_deleted(lab, plain)),
-        ("bare", bare(lab, plain)),
-        ("inside_git", inside_git(lab, plain)),
-        ("submodule_dirty", submodule_dirty(lab, plain)),
-        ("submodule_uninitialised", submodule_uninitialised(lab, plain)),
-        ("sparse", sparse(lab, plain)),
-        ("separate_git_dir", separate_git_dir(lab, plain)),
-        ("core_worktree_same", core_worktree_same(lab, plain)),
-        ("core_worktree_missing", core_worktree_missing(lab, plain)),
-        ("file_became_folder", file_became_folder(lab, plain)),
-        ("folder_became_file", folder_became_file(lab, plain)),
-        ("links", links(lab, plain)),
-        ("ignored", ignored(lab, plain)),
-        ("case_pair", case_pair(lab, plain)),
-        ("mode_only", mode_only(lab, plain)),
-        ("odd_names", named_files(lab, plain)),
+        state("plain", move || plain_dirty(lab, plain)),
+        state("unborn", move || unborn(lab)),
+        state("detached", move || detached(lab, plain)),
+        state("branch_slash", move || named_branch(lab, plain, "feature/deep/er")),
+        state("branch_unicode", move || named_branch(lab, plain, "ветка-é-日本")),
+        state("merge_conflict", move || merge_conflict(lab, plain)),
+        state("merge_waiting", move || merge_waiting(lab, plain)),
+        state("rebase_conflict", move || rebase_conflict(lab, plain)),
+        state("cherry_pick_conflict", move || cherry_pick_conflict(lab, plain)),
+        state("revert_conflict", move || revert_conflict(lab, plain)),
+        state("bisecting", move || bisecting(lab, plain)),
+        state("index_lock_stale", move || lock(lab, plain, "index.lock", hour)),
+        state("head_lock_stale", move || lock(lab, plain, "HEAD.lock", hour)),
+        state("branch_ref_lock_stale", move || lock(lab, plain, "refs/heads/main.lock", hour)),
+        state("shallow", move || shallow(lab, plain)),
+        state("linked_worktree", move || linked_worktree(lab, plain)),
+        state("orphan_moved", move || orphan_moved(lab, plain)),
+        state("orphan_deleted", move || orphan_deleted(lab, plain)),
+        state("bare", move || bare(lab, plain)),
+        state("inside_git", move || inside_git(lab, plain)),
+        state("submodule_dirty", move || submodule_dirty(lab, plain)),
+        state("submodule_uninitialised", move || submodule_uninitialised(lab, plain)),
+        state("sparse", move || sparse(lab, plain)),
+        state("separate_git_dir", move || separate_git_dir(lab, plain)),
+        state("core_worktree_same", move || core_worktree_same(lab, plain)),
+        state("core_worktree_missing", move || core_worktree_missing(lab, plain)),
+        state("file_became_folder", move || file_became_folder(lab, plain)),
+        state("folder_became_file", move || folder_became_file(lab, plain)),
+        state("links", move || links(lab, plain)),
+        state("ignored", move || ignored(lab, plain)),
+        state("case_pair", move || case_pair(lab, plain)),
+        state("mode_only", move || mode_only(lab, plain)),
+        state("odd_names", move || named_files(lab, plain)),
     ]
 }
 
-impl Snap {
+impl<'l> Snap<'l> {
     /// The same, with the refs that these name left out: the branch that a task has, or the ref of a checkpoint, which the call is meant to add.
-    fn leaving_out(&self, refs: &[&str]) -> Snap {
+    fn leaving_out(&self, refs: &[&str]) -> Snap<'l> {
+        let told = self.told();
         Snap {
-            status: self.status.clone(),
-            index: self.index.clone(),
-            head: self.head.clone(),
-            // The line that says how `for-each-ref` ended is the first of the text: a ref that is left out must not take it away.
-            refs: without(self.refs.strip_prefix("Some(0) ").unwrap_or(&self.refs), refs),
+            lab: self.lab,
+            top: self.top.clone(),
+            here: self.here.clone(),
+            told: OnceCell::from(Told {
+                status: told.status.clone(),
+                index: told.index.clone(),
+                head: told.head.clone(),
+                // The line that says how `for-each-ref` ended is the first of the text: a ref that is left out must not take it away.
+                refs: without(told.refs.strip_prefix("Some(0) ").unwrap_or(&told.refs), refs),
+            }),
+            still: self.still,
             marks: self.marks.clone(),
             locks: self.locks.clone(),
             files: self.files.clone(),
@@ -2092,7 +2376,11 @@ impl Snap {
 }
 
 /// Whether the project is as it was but for the refs that are named, and in a line what is not.
-fn unchanged_but(before: &Snap, after: &Snap, refs: &[&str]) -> Result<(), String> {
+fn unchanged_but(before: &Snap<'_>, after: &Snap<'_>, refs: &[&str]) -> Result<(), String> {
+    // Where the bytes of the world are the same, nothing was added, and the refs that are left out are the same in both.
+    if before.still == after.still && before == after {
+        return Ok(());
+    }
     let (before, after) = (before.leaving_out(refs), after.leaving_out(refs));
     if before == after { Ok(()) } else { Err(what_differs(&before, &after)) }
 }
@@ -2119,7 +2407,7 @@ fn worktree_in(lab: &Lab, state: &str, built: &Built) {
     let plan: RefCell<Option<worktree::Plan>> = RefCell::new(None);
     let made: RefCell<Option<(PathBuf, String)>> = RefCell::new(None);
     let as_it_was = |what: &str| -> Result<(), String> {
-        let after = snap(lab, &world, built);
+        let after = snap_later(lab, &world, built);
         if after == before { Ok(()) } else { Err(format!("{what} and the project is not as it was: {}", what_differs(&before, &after))) }
     };
     matrix.cell("look", 0, || {
@@ -2201,7 +2489,7 @@ fn worktree_in(lab: &Lab, state: &str, built: &Built) {
                         return Err("the Worktree is made and git does not list it as a task".to_string());
                     }
                     // What the project is, but for the branch that the task is on, is as it was.
-                    let after = snap(lab, &world, built);
+                    let after = snap_later(lab, &world, built);
                     unchanged_but(&before, &after, &[&format!("refs/heads/{}", done.branch)]).map_err(|why| format!("making a task changed the project: {why}"))
                 }
             }
@@ -2237,16 +2525,26 @@ fn worktree_in(lab: &Lab, state: &str, built: &Built) {
     end_row(lab, matrix);
 }
 
-#[test]
-fn the_worktree_of_a_task_is_looked_at_planned_made_and_archived_in_every_state() {
-    let Some(place) = Place::new("unhappy-worktrees") else { return };
+fn the_worktrees(part: usize, parts: usize) {
+    let Some(place) = Place::new(&format!("unhappy-worktrees-{part}")) else { return };
     let lab = Lab::new(&place);
     let plain = base(&lab);
-    for (state, built) in every_state(&lab, &plain) {
-        worktree_in(&lab, state, &built);
+    let pieces = Pieces::new(part, parts);
+    for (state, make) in every_state(&lab, &plain) {
+        if pieces.mine() {
+            worktree_in(&lab, state, &make());
+        }
     }
     lab.finish();
 }
+
+pieces!(
+    the_worktrees,
+    3,
+    the_worktree_of_a_task_is_looked_at_planned_made_and_archived_in_every_state_part_1_of_3: 0,
+    the_worktree_of_a_task_is_looked_at_planned_made_and_archived_in_every_state_part_2_of_3: 1,
+    the_worktree_of_a_task_is_looked_at_planned_made_and_archived_in_every_state_part_3_of_3: 2,
+);
 
 /// What an agent does in a turn: it changes a file, makes some in a folder of its own, and takes one away.
 fn agent_works(top: &Path) {
@@ -2316,7 +2614,7 @@ fn checkpoint_in(lab: &Lab, state: &str, built: &Built) {
                 }
             }
             nothing_left()?;
-            let after = snap(lab, &world, built);
+            let after = snap_later(lab, &world, built);
             unchanged_but(&before, &after, &refs).map_err(|why| format!("a snapshot changed the project: {why}"))
         })();
         or_his(state, "checkpoint snapshot", verdict)
@@ -2341,7 +2639,7 @@ fn checkpoint_in(lab: &Lab, state: &str, built: &Built) {
             Err(error) => return Err(format!("the start of the turn was kept and its end was refused: {error}")),
         }
         nothing_left()?;
-        let after = snap(lab, &world, built);
+        let after = snap_later(lab, &world, built);
         unchanged_but(&worked, &after, &refs).map_err(|why| format!("a snapshot changed the project: {why}"))
     });
     matrix.cell("undo", 0, || {
@@ -2396,16 +2694,29 @@ fn checkpoint_in(lab: &Lab, state: &str, built: &Built) {
     end_row(lab, matrix);
 }
 
-#[test]
-fn a_checkpoint_is_made_and_undone_in_every_state_and_says_no_in_words() {
-    let Some(place) = Place::new("unhappy-checkpoints") else { return };
+fn the_checkpoints(part: usize, parts: usize) {
+    let Some(place) = Place::new(&format!("unhappy-checkpoints-{part}")) else { return };
     let lab = Lab::new(&place);
     let plain = base(&lab);
-    for (state, built) in every_state(&lab, &plain) {
-        checkpoint_in(&lab, state, &built);
+    let pieces = Pieces::new(part, parts);
+    for (state, make) in every_state(&lab, &plain) {
+        if pieces.mine() {
+            checkpoint_in(&lab, state, &make());
+        }
     }
     lab.finish();
 }
+
+pieces!(
+    the_checkpoints,
+    6,
+    a_checkpoint_is_made_and_undone_in_every_state_and_says_no_in_words_part_1_of_6: 0,
+    a_checkpoint_is_made_and_undone_in_every_state_and_says_no_in_words_part_2_of_6: 1,
+    a_checkpoint_is_made_and_undone_in_every_state_and_says_no_in_words_part_3_of_6: 2,
+    a_checkpoint_is_made_and_undone_in_every_state_and_says_no_in_words_part_4_of_6: 3,
+    a_checkpoint_is_made_and_undone_in_every_state_and_says_no_in_words_part_5_of_6: 4,
+    a_checkpoint_is_made_and_undone_in_every_state_and_says_no_in_words_part_6_of_6: 5,
+);
 
 // ---- the hooks of a person's, asked of a task's Worktree and of a checkpoint ----------------------------------------------------------
 
@@ -2420,15 +2731,18 @@ const TASK_HOOKS: &[(&str, &str, &str)] = &[
     ("post_index_change_fails", "post-index-change", "echo 'index watcher is down' >&2\nexit 1"),
 ];
 
-#[test]
-fn the_hooks_of_a_person_are_asked_of_a_task_s_worktree_and_of_a_checkpoint() {
-    let Some(place) = Place::new("unhappy-task-hooks") else { return };
+fn the_task_hooks(part: usize, parts: usize) {
+    let Some(place) = Place::new(&format!("unhappy-task-hooks-{part}")) else { return };
     let lab = Lab::new(&place);
     let plain = base(&lab);
     let built = plain_dirty(&lab, &plain);
     // The project's own config names the folder of the hooks, for the git of `worktree` and `checkpoint` reads the person's global config, not the place's.
     lab.git(&built.world.join("repo"), &["config", "core.hooksPath", &place.dir.join("hooks").display().to_string()]);
+    let pieces = Pieces::new(part, parts);
     for (name, hook, script) in TASK_HOOKS {
+        if !pieces.mine() {
+            continue;
+        }
         place.hook(hook, script);
         let state = format!("hook_{name}");
         worktree_in(&lab, &state, &built);
@@ -2437,6 +2751,13 @@ fn the_hooks_of_a_person_are_asked_of_a_task_s_worktree_and_of_a_checkpoint() {
     }
     lab.finish();
 }
+
+pieces!(
+    the_task_hooks,
+    2,
+    the_hooks_of_a_person_are_asked_of_a_task_s_worktree_and_of_a_checkpoint_part_1_of_2: 0,
+    the_hooks_of_a_person_are_asked_of_a_task_s_worktree_and_of_a_checkpoint_part_2_of_2: 1,
+);
 
 // ---- a hook that never ends -----------------------------------------------------------------------------------------------------------
 
@@ -2620,7 +2941,7 @@ fn a_shell_that_keeps_another_repository_in_its_variables_is_not_obeyed_by_a_tas
     assert!(out.status.success(), "the child process failed:\n{told}");
     assert!(told.contains("1 passed; 0 failed"), "the child ran no test of this name, so it checked nothing:\n{told}");
     let theirs_after = snap(&lab, &built.world, &theirs);
-    assert_eq!(theirs_before, theirs_after, "the repository that the variables named was changed");
+    assert!(theirs_before == theirs_after, "the repository that the variables named was changed: {}", what_differs(&theirs_before, &theirs_after));
     // The project is as it was, but for the checkpoints that its own git folder keeps.
     let mine_after = snap(&lab, &built.world, &built);
     unchanged_but(&mine_before, &mine_after, &["refs/cursio/"]).expect("the project is as it was after a task and a turn that were made and taken back");
@@ -2629,7 +2950,6 @@ fn a_shell_that_keeps_another_repository_in_its_variables_is_not_obeyed_by_a_tas
 // ---- a person's own environment: their git config and their language, asked of a task and of a checkpoint -----------------------------------
 
 const IN_A_CONFIG: &str = "CURSIO_UNHAPPY_REPOS_IN_A_CONFIG";
-const CONFIG_TEST: &str = "gitops::unhappy_repos_tests::what_a_person_has_in_their_git_config_and_language_does_not_change_what_a_task_or_a_checkpoint_does";
 
 /// A git of the test's own, in a folder: it reads nothing of the person who runs the tests, whatever the environment of this process says.
 fn plain_git(dir: &Path, args: &[&str]) -> String {
@@ -2706,27 +3026,48 @@ fn the_task_side_into(project: &Path, tasks: &Path, said: &mut Vec<String>) -> R
     Ok(())
 }
 
-/// The child: its home, its language and, one after the other, the git configs of `CONFIGS`, are a person's own. The plainest config is the control: what a
-/// task and a checkpoint do with each other config is what they do with it. And every git that Cursio starts is told `LC_ALL=C` whatever the person's
-/// language is (a hook says what it was told: this git, as Apple's, has no words of another language to show it by).
-fn in_a_person_s_own_environment(world: &Path) {
-    let home = PathBuf::from(std::env::var_os("HOME").expect("the parent gave this process a home"));
-    let global = home.join("gitconfig");
-    let identity = "[user]\n\tname = Test\n\temail = test@example.invalid\n";
-    let scratch = world.parent().unwrap().join("runs");
-    let copy_of_world = |name: &str| {
-        let to = scratch.join(name);
+/// The child's own folder for each run, and the files of the person that it reads: where a run is made, the global config that it reads and the identity that goes in it.
+struct Own {
+    global: PathBuf,
+    identity: &'static str,
+    scratch: PathBuf,
+}
+
+impl Own {
+    fn of(world: &Path) -> Own {
+        let home = PathBuf::from(std::env::var_os("HOME").expect("the parent gave this process a home"));
+        Own { global: home.join("gitconfig"), identity: "[user]\n\tname = Test\n\temail = test@example.invalid\n", scratch: world.parent().unwrap().join("runs") }
+    }
+
+    /// A copy of the world to run in, named `name`.
+    fn copy_of(&self, world: &Path, name: &str) -> PathBuf {
+        let to = self.scratch.join(name);
         copy_tree(world, &to);
         rebase_paths(&to, &world.display().to_string(), &to.display().to_string());
         to
-    };
+    }
+
+    /// The git config of the person is this file, for what this process starts from now on.
+    fn config_is(&self, text: &str) {
+        fs::write(&self.global, text).unwrap();
+        // SAFETY: this process was started for this one test and nothing else runs in it, so nothing reads the environment while it changes.
+        unsafe { std::env::set_var("GIT_CONFIG_GLOBAL", &self.global) };
+    }
+}
+
+/// The child: its home and its language and, one after the other, the git configs of `CONFIGS` that this piece takes, are a person's own. The plainest config is
+/// the control, which every piece asks: what a task and a checkpoint do with each other config is what they do with it.
+fn in_a_person_s_own_environment(world: &Path, part: usize, parts: usize) {
+    let own = Own::of(world);
+    let pieces = Pieces::new(part, parts);
     let mut found: Vec<(String, Vec<String>)> = Vec::new();
     for (number, (name, more)) in [("config_plainest", "")].iter().chain(CONFIGS.iter()).enumerate() {
+        if number > 0 && !pieces.mine() {
+            continue;
+        }
         let who = *name != "use_config_only_and_no_name";
-        fs::write(&global, format!("{}{more}", if who { identity } else { "" })).unwrap();
-        // SAFETY: this process was started for this one test and nothing else runs in it, so nothing reads the environment while it changes.
-        unsafe { std::env::set_var("GIT_CONFIG_GLOBAL", &global) };
-        let copy = copy_of_world(&format!("run{number}"));
+        own.config_is(&format!("{}{more}", if who { own.identity } else { "" }));
+        let copy = own.copy_of(world, &format!("run{number}"));
         eprintln!("CONFIG {name}");
         found.push((name.to_string(), the_task_side_in(&copy.join("repo"), &copy.join("tasks"))));
     }
@@ -2734,11 +3075,16 @@ fn in_a_person_s_own_environment(world: &Path) {
     assert!(!control.iter().any(|line| line.starts_with("WRONG")), "the plainest config: {control:?}");
     let differ: Vec<String> = found[1..].iter().filter(|(_, lines)| *lines != control).map(|(name, lines)| format!("{name}: {lines:?}")).collect();
     assert!(differ.is_empty(), "these configs changed what a task or a checkpoint does (the plainest config gives {control:?}):\n{}", differ.join("\n"));
+}
 
-    fs::write(&global, identity).unwrap();
-    let copy = copy_of_world("language");
+/// The child: every git that Cursio starts is told `LC_ALL=C` whatever the person's language is (a hook says what it was told: this git, as Apple's, has no words
+/// of another language to show it by), and a task and a checkpoint are as they are in it.
+fn in_a_person_s_language(world: &Path) {
+    let own = Own::of(world);
+    own.config_is(own.identity);
+    let copy = own.copy_of(world, "language");
     let project = copy.join("repo");
-    let log = scratch.join("language.log");
+    let log = own.scratch.join("language.log");
     let hooks = copy.join("hooks");
     fs::create_dir_all(&hooks).unwrap();
     let names = ["pre-commit", "post-checkout", "reference-transaction"];
@@ -2759,13 +3105,14 @@ fn in_a_person_s_own_environment(world: &Path) {
     }
 }
 
-#[test]
-fn what_a_person_has_in_their_git_config_and_language_does_not_change_what_a_task_or_a_checkpoint_does() {
+/// A test of a person's own environment: the test binary is started again for the test `test`, with the person's home and language, and the child (`child`)
+/// is what runs in it. The parent makes the world that the child works on, and says whether the child passed.
+fn in_a_person_s_environment(test: &str, place_name: &str, child: &dyn Fn(&Path)) {
     if let Some(world) = std::env::var_os(IN_A_CONFIG) {
-        in_a_person_s_own_environment(Path::new(&world));
+        child(Path::new(&world));
         return;
     }
-    let Some(place) = Place::new("unhappy-person") else { return };
+    let Some(place) = Place::new(place_name) else { return };
     let lab = Lab::new(&place);
     let plain = base(&lab);
     let built = plain_dirty(&lab, &plain);
@@ -2773,7 +3120,7 @@ fn what_a_person_has_in_their_git_config_and_language_does_not_change_what_a_tas
     fs::create_dir_all(&home).unwrap();
     let mut command = Command::new(std::env::current_exe().unwrap());
     command
-        .args(["--test-threads", "1", "--exact", CONFIG_TEST])
+        .args(["--test-threads", "1", "--exact", test])
         .env(IN_A_CONFIG, &built.world)
         .env("HOME", &home)
         .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -2790,6 +3137,37 @@ fn what_a_person_has_in_their_git_config_and_language_does_not_change_what_a_tas
     let told = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success(), "the child process failed:\n{told}");
     assert!(told.contains("1 passed; 0 failed"), "the child ran no test of this name, so it checked nothing:\n{told}");
+}
+
+/// The tests of the configs of a person, dealt into `$parts` pieces (the plainest config, and the configs that come to the turn of each), each in a child of
+/// its own.
+macro_rules! person_pieces {
+    ($parts:literal, $($name:ident: $part:literal),+ $(,)?) => {
+        $(
+            #[test]
+            fn $name() {
+                let test = concat!("gitops::unhappy_repos_tests::", stringify!($name));
+                in_a_person_s_environment(test, &format!("unhappy-person-{}", $part), &|world| in_a_person_s_own_environment(world, $part, $parts));
+            }
+        )+
+    };
+}
+
+// Six tests of the configs, each of every sixth one, and one of the language: all of them in one test took 38 seconds alone and was one of the longest of the gate.
+person_pieces!(
+    6,
+    what_a_person_has_in_their_git_config_does_not_change_what_a_task_or_a_checkpoint_does_part_1_of_6: 0,
+    what_a_person_has_in_their_git_config_does_not_change_what_a_task_or_a_checkpoint_does_part_2_of_6: 1,
+    what_a_person_has_in_their_git_config_does_not_change_what_a_task_or_a_checkpoint_does_part_3_of_6: 2,
+    what_a_person_has_in_their_git_config_does_not_change_what_a_task_or_a_checkpoint_does_part_4_of_6: 3,
+    what_a_person_has_in_their_git_config_does_not_change_what_a_task_or_a_checkpoint_does_part_5_of_6: 4,
+    what_a_person_has_in_their_git_config_does_not_change_what_a_task_or_a_checkpoint_does_part_6_of_6: 5,
+);
+
+#[test]
+fn what_a_person_has_in_their_language_does_not_change_what_a_task_or_a_checkpoint_does() {
+    let test = "gitops::unhappy_repos_tests::what_a_person_has_in_their_language_does_not_change_what_a_task_or_a_checkpoint_does";
+    in_a_person_s_environment(test, "unhappy-person-language", &in_a_person_s_language);
 }
 
 // ---- a folder that git says is of another owner ------------------------------------------------------------------------------------------

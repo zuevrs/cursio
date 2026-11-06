@@ -77,16 +77,12 @@ fn start(cx: &mut TestAppContext, workspace: &Entity<Workspace>, dir: &Path, pla
 
 /// The pause between two agents passes and what waited for it goes on.
 fn a_pause(cx: &mut TestAppContext) {
-    cx.run_until_parked();
-    cx.executor().advance_clock(agents::PAUSE);
-    cx.run_until_parked();
+    super::update_now_window_tests::after(cx, agents::PAUSE);
 }
 
 /// A minute passes and what waited for it looks again.
 fn a_minute(cx: &mut TestAppContext) {
-    cx.run_until_parked();
-    cx.executor().advance_clock(update_check::WAIT);
-    cx.run_until_parked();
+    super::update_now_window_tests::after(cx, update_check::WAIT);
 }
 
 fn kept(dir: &Path) -> Record {

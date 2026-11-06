@@ -132,13 +132,24 @@ pub(crate) fn check(grown: &Grown) -> Result<(), String> {
     if said.is_empty() { Ok(()) } else { Err(format!("{}\n  {}", grown.line(), said.join("\n  "))) }
 }
 
-/// Every row that needs no window, one after the other: the lines are the table (`--nocapture`), and the test fails with all the rows that went
-/// over, and not with the first.
-#[test]
-fn the_rows_that_need_no_window_stay_within_their_budgets() {
+/// The row whose inputs are the largest of the table (15,360 sessions of forty messages), which a test of its own runs: it was more than half of the time of
+/// the one test that ran every row (50 of 88 s), and a shard of the gate cannot be shorter than its longest test.
+const INDEX_ROW: &str = "sessions/index_search";
+
+/// The rows of the Thread's and the terminal's logs, the next group of rows that cost seconds: a test of their own.
+fn is_a_log_row(row: &str) -> bool {
+    row.starts_with("thread/") || row.starts_with("terminal/")
+}
+
+/// The rows that `keep` says, that need no window, one after the other: the lines are the table (`--nocapture`), and the test fails with all the rows
+/// that went over, and not with the first.
+fn the_rows_stay_within_their_budgets(keep: impl Fn(&str) -> bool) {
     let mut over = Vec::new();
     for budget in BUDGETS {
         let Some(run) = budget.run else { continue };
+        if !keep(budget.row) {
+            continue;
+        }
         let grown = run();
         assert_eq!(grown.row, budget.row, "the table names the row as the row does");
         assert_eq!(grown.files.is_some(), READS_FILES.contains(&budget.row), "{}: a row says `reads_files()` exactly when the table says that it reads files", budget.row);
@@ -147,6 +158,22 @@ fn the_rows_that_need_no_window_stay_within_their_budgets() {
         }
     }
     assert!(over.is_empty(), "{} row(s) over their budget:\n{}", over.len(), over.join("\n"));
+}
+
+/// The rows that need no window and are neither the index search nor a log's. This test and the two after it run every row of the table, each once.
+#[test]
+fn the_rows_that_need_no_window_stay_within_their_budgets() {
+    the_rows_stay_within_their_budgets(|row| row != INDEX_ROW && !is_a_log_row(row));
+}
+
+#[test]
+fn the_rows_of_the_logs_of_the_thread_and_the_terminal_stay_within_their_budgets() {
+    the_rows_stay_within_their_budgets(is_a_log_row);
+}
+
+#[test]
+fn the_row_of_the_search_of_the_index_of_the_sessions_stays_within_its_budget() {
+    the_rows_stay_within_their_budgets(|row| row == INDEX_ROW);
 }
 
 /// The rows that read files, and no other (fix139 i5): what the proof of the yardstick of files runs on the slow cores, beside sixteen burners, in

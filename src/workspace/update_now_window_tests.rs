@@ -47,6 +47,37 @@ pub(super) fn cursio_row(newest: &str) -> Newer {
     }
 }
 
+/// The system asked for less motion, for as long as it is held: the dot of an agent at work then sits still. These tests let minutes of the clock go by
+/// with an agent at work in the window, and the dot breathes in a repeating animation whose every tick draws the whole window: ONE simulated minute held
+/// 720 of those draws, and a test of ten waits ran for 200 seconds at opt-level 0 (the gate's longest window tests, `pack_gate_long_tests`). What they ask is
+/// when the window looks and what it keeps, never how a dot moves, so a wait is made with the dots still, and the flag is given back when it is over,
+/// while the test still holds the window lock (b667).
+pub(super) struct DotsStill;
+
+impl DotsStill {
+    pub(super) fn take(cx: &mut TestAppContext) -> DotsStill {
+        cx.update(|cx| {
+            cx.set_reduce_motion(true);
+            crate::widgets::follow_the_system(cx);
+        });
+        DotsStill
+    }
+}
+
+impl Drop for DotsStill {
+    fn drop(&mut self) {
+        crate::widgets::forget_the_ask_for_less_in_test();
+    }
+}
+
+/// The clock goes forward by `wait` and what waited for it goes on, with the dots still (`DotsStill`).
+pub(super) fn after(cx: &mut TestAppContext, wait: std::time::Duration) {
+    let _still = DotsStill::take(cx);
+    cx.run_until_parked();
+    cx.executor().advance_clock(wait);
+    cx.run_until_parked();
+}
+
 pub(super) fn at_work() -> PaneStatus {
     PaneStatus {
         state: AgentState::Working,

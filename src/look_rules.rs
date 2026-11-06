@@ -353,6 +353,7 @@ fn the_grep_for_the_stop_reads_the_name_and_not_a_longer_one_or_a_comment() {
 #[test]
 fn every_exception_of_the_icon_table_has_a_reason_in_words_and_is_there_once() {
     let all = programs();
+    let reading = Reading::of(&all);
     let mut bad = Vec::new();
     for (file, text) in &all {
         let lines: Vec<&str> = text.lines().collect();
@@ -374,7 +375,7 @@ fn every_exception_of_the_icon_table_has_a_reason_in_words_and_is_there_once() {
             }
         }
         for (at, radius) in corners_of(text) {
-            if let Some(values) = worth(&radius, file, at, &all, 0)
+            if let Some(values) = worth(&radius, file, at, &reading, 0)
                 && !values.iter().all(|value| CORNERS.contains(value) || *value >= PILL)
                 && let Some(m) = pardoned_by_look_allow(&lines, line_of(text, at))
             {
@@ -553,9 +554,34 @@ fn function_start(before: &str) -> usize {
     start
 }
 
+/// The program that a radius is read in, with every `const NAME: ... = value;` of it found ONCE. `worth` asks for a const by name many times for each
+/// file, and it used to read every line of every file again at each ask: that was the whole cost of the corner lints (about 290 s each at the gate).
+struct Reading<'a> {
+    files: &'a [(String, String)],
+    /// Each const name with where it is defined, in the order of the files and of the lines: the path and the text after the colon.
+    consts: std::collections::HashMap<&'a str, Vec<(&'a str, &'a str)>>,
+}
+
+impl<'a> Reading<'a> {
+    fn of(files: &'a [(String, String)]) -> Reading<'a> {
+        let mut consts: std::collections::HashMap<&str, Vec<(&str, &str)>> = std::collections::HashMap::new();
+        for (path, text) in files {
+            for line in text.lines() {
+                let bare = line.trim_start();
+                let bare = if bare.starts_with("pub") { bare.split_once(' ').map_or(bare, |(_, rest)| rest) } else { bare };
+                let Some(named) = bare.strip_prefix("const ") else { continue };
+                let length = named.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(named.len());
+                let Some(rest) = named[length..].strip_prefix(':') else { continue };
+                consts.entry(&named[..length]).or_default().push((path.as_str(), rest));
+            }
+        }
+        Reading { files, consts }
+    }
+}
+
 /// What the `let` of a name says, from the function the call stands in: the value of the nearest `let name = ..;` before the call.
-fn let_value(name: &str, file: &str, at: usize, all: &[(String, String)], depth: usize) -> Option<Vec<f32>> {
-    let text = &all.iter().find(|(path, _)| path == file)?.1;
+fn let_value(name: &str, file: &str, at: usize, all: &Reading, depth: usize) -> Option<Vec<f32>> {
+    let text = &all.files.iter().find(|(path, _)| path == file)?.1;
     let before = &text[..at.min(text.len())];
     let start = function_start(before);
     let body = &before[start..];
@@ -578,7 +604,7 @@ fn let_value(name: &str, file: &str, at: usize, all: &[(String, String)], depth:
 /// What a radius is worth in points, as the numbers and names it is written with give it: a number, a `const` (read where it is
 /// defined), a `let` before the call, sums, differences, products and halves of those; an `if` is worth both of its branches. `None`
 /// for a name that is handed in (a parameter, a closure's own): that one is read where it is given.
-fn worth(expr: &str, file: &str, at: usize, all: &[(String, String)], depth: usize) -> Option<Vec<f32>> {
+fn worth(expr: &str, file: &str, at: usize, all: &Reading, depth: usize) -> Option<Vec<f32>> {
     if depth > 8 {
         return None;
     }
@@ -636,17 +662,10 @@ fn worth(expr: &str, file: &str, at: usize, all: &[(String, String)], depth: usi
     }
     // A const: where the module it is named through keeps it, else in this file, else in the files above it (a submodule reads
     // them through `use super::*`), else the one place that has it.
-    let wanted = format!("const {name}:");
     let mut places: Vec<(&str, &str)> = Vec::new();
-    for (path, text) in all {
-        for line in text.lines() {
-            let bare = line.trim_start();
-            let bare = if bare.starts_with("pub") { bare.split_once(' ').map_or(bare, |(_, rest)| rest) } else { bare };
-            if let Some(rest) = bare.strip_prefix(&wanted)
-                && let (Some(equals), Some(end)) = (rest.find('='), rest.find(';'))
-            {
-                places.push((path.as_str(), &rest[equals + 1..end]));
-            }
+    for (path, rest) in all.consts.get(name).into_iter().flatten() {
+        if let (Some(equals), Some(end)) = (rest.find('='), rest.find(';')) {
+            places.push((path, &rest[equals + 1..end]));
         }
     }
     let stem = |path: &str| path.rsplit('/').next().unwrap_or("").trim_end_matches(".rs").to_string();
@@ -675,13 +694,14 @@ fn worth(expr: &str, file: &str, at: usize, all: &[(String, String)], depth: usi
 #[test]
 fn a_corner_is_6_10_14_or_a_pill_and_the_table_of_exceptions_only_gets_shorter() {
     let all = programs();
+    let reading = Reading::of(&all);
     let (mut off, mut handed, mut seen, mut allowed) = (Vec::new(), Vec::new(), 0usize, 0usize);
     for (file, text) in &all {
         let lines: Vec<&str> = text.lines().collect();
         for (at, radius) in corners_of(text) {
             seen += 1;
             let line = line_of(text, at);
-            let Some(values) = worth(&radius, file, at, &all, 0) else {
+            let Some(values) = worth(&radius, file, at, &reading, 0) else {
                 handed.push(format!("{file}:{line}: {radius}"));
                 continue;
             };
@@ -763,6 +783,7 @@ fn every_exception_of_the_corner_table_has_a_reason_in_words_and_is_there_once()
         }
     }
     let single = vec![("src/tmp.rs".to_string(), text.clone())];
+    let single = Reading::of(&single);
     for (at, radius) in corners_of(&text) {
         if let Some(values) = worth(&radius, "src/tmp.rs", at, &single, 0)
             && !values.iter().all(|value| CORNERS.contains(value) || *value >= PILL)
@@ -798,7 +819,8 @@ fn the_grep_for_corners_works_out_a_radius_through_names_sums_ifs_and_lets_and_l
     ];
     let part = &all[4].1;
     let at = part.find(".rounded(px(r))").unwrap();
-    let in_part = |expr: &str, at: usize| worth(expr, "src/chat/part.rs", at, &all, 0);
+    let reading = Reading::of(&all);
+    let in_part = |expr: &str, at: usize| worth(expr, "src/chat/part.rs", at, &reading, 0);
     assert_eq!(in_part("px(design::R_SMALL)", 0), Some(vec![6.0]));
     assert_eq!(in_part("px(R_PANEL - 4.0)", 0), Some(vec![10.0]), "a difference");
     assert_eq!(in_part("px(R_SMALL as f32 * 2.0)", 0), Some(vec![12.0]), "a product and a cast");
