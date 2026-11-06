@@ -1534,7 +1534,8 @@ impl Workspace {
             }
             let mut shell_pid = hud.shell_pids.get(&id).copied().unwrap_or(0);
             // A pane that this window made is not in the snapshot of the panes that were there when it connected: the
-            // server says its pid when the window first looks at it. Only for a pane on this computer is a pid a process here.
+            // server says its pid when it seats the pane (`Server::tell_the_maker`; b950: it was said only after a change of the
+            // pane's program or folder, so a shell at its prompt had none). Only for a pane on this computer is a pid a process here.
             if shell_pid == 0 && self.machine.is_none() {
                 shell_pid = self.session.shell_pid(id).unwrap_or(0);
                 if shell_pid > 0 {
