@@ -136,9 +136,18 @@ pub(crate) fn check(grown: &Grown) -> Result<(), String> {
 /// the one test that ran every row (50 of 88 s), and a shard of the gate cannot be shorter than its longest test.
 const INDEX_ROW: &str = "sessions/index_search";
 
-/// The rows of the Thread's and the terminal's logs, the next group of rows that cost seconds: a test of their own.
-fn is_a_log_row(row: &str) -> bool {
-    row.starts_with("thread/") || row.starts_with("terminal/")
+/// Which of the four tests that run the table runs a row: the index search (0), the Thread's logs (1) and the terminal's (2), the next rows that cost seconds
+/// (13 and 10 s alone), and every other row (3). One function says it for all four tests, so that no row is in none of them.
+fn group_of(row: &str) -> usize {
+    if row == INDEX_ROW {
+        0
+    } else if row.starts_with("thread/") {
+        1
+    } else if row.starts_with("terminal/") {
+        2
+    } else {
+        3
+    }
 }
 
 /// The rows that `keep` says, that need no window, one after the other: the lines are the table (`--nocapture`), and the test fails with all the rows
@@ -160,20 +169,25 @@ fn the_rows_stay_within_their_budgets(keep: impl Fn(&str) -> bool) {
     assert!(over.is_empty(), "{} row(s) over their budget:\n{}", over.len(), over.join("\n"));
 }
 
-/// The rows that need no window and are neither the index search nor a log's. This test and the two after it run every row of the table, each once.
+/// The rows that need no window and are neither the index search nor a log's. This test and the three after it run every row of the table, each once.
 #[test]
 fn the_rows_that_need_no_window_stay_within_their_budgets() {
-    the_rows_stay_within_their_budgets(|row| row != INDEX_ROW && !is_a_log_row(row));
+    the_rows_stay_within_their_budgets(|row| group_of(row) == 3);
 }
 
 #[test]
-fn the_rows_of_the_logs_of_the_thread_and_the_terminal_stay_within_their_budgets() {
-    the_rows_stay_within_their_budgets(is_a_log_row);
+fn the_rows_of_the_logs_of_the_thread_stay_within_their_budgets() {
+    the_rows_stay_within_their_budgets(|row| group_of(row) == 1);
+}
+
+#[test]
+fn the_rows_of_the_logs_of_the_terminal_stay_within_their_budgets() {
+    the_rows_stay_within_their_budgets(|row| group_of(row) == 2);
 }
 
 #[test]
 fn the_row_of_the_search_of_the_index_of_the_sessions_stays_within_its_budget() {
-    the_rows_stay_within_their_budgets(|row| row == INDEX_ROW);
+    the_rows_stay_within_their_budgets(|row| group_of(row) == 0);
 }
 
 /// The rows that read files, and no other (fix139 i5): what the proof of the yardstick of files runs on the slow cores, beside sixteen burners, in
