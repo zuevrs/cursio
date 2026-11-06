@@ -212,6 +212,8 @@ pub(super) struct Placing {
     screen_way: Option<ScreenWaySource>,
     /// Whether the window has a computer open besides this Mac (see `DoorSource`); none until the window has said: there is none.
     computers: Option<DoorSource>,
+    /// Whether `Zoom pane` would do something for this pane now (see `DoorSource`, `give_up`); none until the window has said: it would.
+    zoom: Option<DoorSource>,
     marks: Rc<Marks>,
     /// A list of offers or a menu of the footer has brought the field down to the foot, and is still open (see `stand`).
     dropped: bool,
@@ -296,6 +298,18 @@ impl ChatView {
     /// that tells one place from another (`room_row`).
     pub fn set_computers_source(&mut self, source: DoorSource) {
         self.placing.computers = Some(source);
+    }
+
+    /// The window tells how to ask whether this pane has a zoom to offer (it is not alone in its tab, and not zoomed already): the card of a Thread that
+    /// has no room (`give_up`) has the button `Zoom pane` only then.
+    pub fn set_zoom_source(&mut self, source: DoorSource) {
+        self.placing.zoom = Some(source);
+    }
+
+    /// Whether `Zoom pane` would do something now: the window says (a pane that is alone in its tab, or zoomed already, has nothing to zoom to); where it has
+    /// not said, the button is there, as the pane's menu has the line.
+    pub(super) fn can_zoom(&self, cx: &App) -> bool {
+        self.placing.zoom.as_ref().is_none_or(|zoom| zoom(cx))
     }
 
     /// The window tells where the list of agents of this Thread comes from: with it the first menu of the model's chip has the row `Agent`, and

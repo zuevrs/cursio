@@ -225,6 +225,7 @@ mod send_ways;
 // The name of a model in a row of its list, cut to the row's width at a whole cluster of letters (`fix204` t6, b920).
 mod model_name;
 // How narrow the Thread's pane is, said once (`class`): the parts of the Thread that change for a narrow pane ask it (`build158_thread_narrow_rules`).
+mod give_up;
 mod narrow;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
@@ -837,6 +838,8 @@ pub enum ChatEvent {
     /// A star was pressed in the list of models (`model_stars`): the agent's key and ALL the models that are starred for it now, in the order they
     /// were starred. The window writes them to the config (`[model_stars]`) and tells the other Threads (`Workspace::model_stars_changed`).
     ModelStars { agent: &'static str, values: Vec<String> },
+    /// `Zoom pane` on the card of a Thread that gave up for want of room (`give_up`): the window gives this pane the whole of its tab.
+    ZoomPane,
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

@@ -318,7 +318,7 @@ fn every_named_control_of_the_empty_room_is_24_points_each_way_to_hit_in_a_wide_
 }
 
 #[gpui_kit::test]
-fn a_door_never_leaves_its_pane_at_140(cx: &mut TestAppContext) {
+fn a_door_never_leaves_its_pane_at_200(cx: &mut TestAppContext) {
     // The row at its longest: a folder with a long name and a branch, the place, and an agent whose head has a door (a caret after its name). Each part
     // was `flex_none` with a width of its own, so in a pane narrower than the part it hung out of the pane and took the door's caret with it.
     let cwd = a_folder("narrow", "a-rather-long-folder-name", Some("a-long-branch-name"));
@@ -328,8 +328,10 @@ fn a_door_never_leaves_its_pane_at_140(cx: &mut TestAppContext) {
     // one is, and the row has all three parts that the test measures.
     view.update(cx, |view, _| view.set_computers_source(Rc::new(|_| true)));
     cx.update_window(handle, |_, window, cx| {
-        // 140 points is the narrowest pane that the layout makes (`layout::MIN_PANE`), and 116 the Thread in it: a pane keeps 12 points at each side of one.
-        for width in [140.0f32, 116.0] {
+        // Mended to the new fact (build160 item 7): the narrowest pane that the layout makes is 140 points (`layout::MIN_PANE`), but a Thread under 200 gives up
+        // and draws a card in place of the row (`give_up`, tested in `narrow`), so the narrowest row there is is that of a pane of 200 (a Thread of 174: a pane
+        // keeps 26 round it), and one of 216.
+        for width in [174.0f32, 190.0] {
             let boxes = drawn(window, cx, width, 600.0);
             // Mended to the new fact (build160 item 5): the row ends at the column's margin, which is 8 in a pane this narrow (`narrow::margin`), not 16.
             let margin = crate::chat_ui::narrow::margin(crate::chat_ui::narrow::class_of_thread(width));
