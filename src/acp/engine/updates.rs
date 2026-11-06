@@ -471,6 +471,16 @@ impl Engine {
                 }
                 return;
             }
+            Some("omp_stats_facts") => {
+                // What omp's session statistics say that the Thread cannot count itself: the models that served the answers and the edits that were refused
+                // (`omp_rpc::stats_facts_update`). A window is told when it changes, and is told again with the rest when it comes later, as the usage is.
+                let list = |key: &str| -> Vec<(String, u64)> { update.get(key).and_then(|rows| serde_json::from_value(rows.clone()).ok()).unwrap_or_default() };
+                let facts = chat::Event::Stats { served: list("served"), refused: list("refused") };
+                if self.chat.stats.as_ref() != Some(&facts) {
+                    self.window(out, facts);
+                }
+                return;
+            }
             Some("omp_replay_failed") => {
                 // omp could not send the messages of the session it went back to (`omp_rpc::replay_failed_words`): it is told once the agent is up
                 // (`session_ready`), where the preview's rows stay and a note says why. A note told now would be taken back with the others of the start.

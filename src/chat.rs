@@ -560,6 +560,15 @@ pub enum Event {
     /// nothing (`ChatLog::keep_preview`). Told once, before that `Hello`, to the window that is there; a window that comes later is told the
     /// session itself, and the note that says why comes after the `Hello`, as a note that stays.
     PreviewKept,
+    /// What omp's session statistics say that a window cannot count itself: the models that served the answers (a router or a fallback chain put a model
+    /// in place of the one that was asked for) and the edits that omp refused, by why (its `errorKind`), each as `(name, how many)`, the most first. The
+    /// whole of each, each time. It is no part of the conversation, and what is told last is what is (`ChatLog::served`, `ChatLog::refused`).
+    Stats {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        served: Vec<(String, u64)>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        refused: Vec<(String, u64)>,
+    },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -1370,6 +1379,10 @@ pub struct ChatLog {
     pub commands: Vec<Command>,
     /// How full the context of the session is, and what it cost, when the agent says.
     pub usage: Option<Usage>,
+    /// The models that served the answers and the edits that the agent refused, by why, as `(name, how many)` with the most first, when it says
+    /// (`Event::Stats`): the Session window lists them.
+    pub served: Vec<(String, u64)>,
+    pub refused: Vec<(String, u64)>,
     /// The agent's sign-in goes on, on the screen of the pane (see `Event::Login`).
     pub login: bool,
     /// How going back to a session went, when the conversation did (see `Event::Resumed`): whether the agent tells what was said
@@ -2034,6 +2047,10 @@ impl ChatLog {
                 }
             }
             Event::Usage { used, size, cost } => self.usage = Some(Usage { used, size, cost }),
+            Event::Stats { served, refused } => {
+                self.served = served;
+                self.refused = refused;
+            }
             Event::Plan { steps } => {
                 // A plan that is told again as it changes is the same plan: it is the one of the turn that goes on, which begins after the last
                 // footer (`run_start`), and not after the last message of the person: one that the agent took into the turn is no new turn, and

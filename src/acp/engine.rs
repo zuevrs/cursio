@@ -139,6 +139,9 @@ pub(super) struct Telling {
     commands: Option<chat::Event>,
     /// How much of its context the session uses, and what it cost, as it is now (nor is this).
     usage: Option<chat::Event>,
+    /// The models that served the answers and the edits that omp refused, as it said last (`Event::Stats`; nor is this part of the conversation, and the
+    /// session that is gone to has none of the one that was left).
+    stats: Option<chat::Event>,
     /// omp's todo list in its phases, as it is now (nor is this).
     todos: Option<chat::Event>,
     /// Whether the agent says it can fork a session (nor is this part of the conversation: a window that comes later is told it too).
@@ -1235,6 +1238,7 @@ impl Engine {
             chat::Event::Settings { .. } => self.chat.settings = Some(event.clone()),
             chat::Event::Commands { .. } => self.chat.commands = Some(event.clone()),
             chat::Event::Usage { .. } => self.chat.usage = Some(event.clone()),
+            chat::Event::Stats { .. } => self.chat.stats = Some(event.clone()),
             chat::Event::Todos { .. } => self.chat.todos = Some(event.clone()),
             chat::Event::Forkable { .. } => self.chat.forkable = Some(event.clone()),
             chat::Event::Rewindable { .. } => self.chat.rewindable = Some(event.clone()),
@@ -1410,6 +1414,9 @@ impl Engine {
         }
         if let Some(usage) = self.chat.usage.clone() {
             out.push(Out::Chat(usage));
+        }
+        if let Some(stats) = self.chat.stats.clone() {
+            out.push(Out::Chat(stats));
         }
         if let Some(todos) = self.chat.todos.clone() {
             out.push(Out::Chat(todos));
