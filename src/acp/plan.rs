@@ -540,7 +540,9 @@ impl Roster {
 }
 
 /// The subagents, a line to each, for a test or a script to read. Nothing, when there are none. A count from a thousand up has its commas, as the row
-/// that a person reads has them: `diff::thousands` is the one way the program writes a count (b339, b340).
+/// that a person reads has them: `diff::thousands` is the one way the program writes a count (b339, b340). The counts of its work are told as the row of
+/// the window tells them (`rich::subagent_metrics`, build159 item 4): only where one of the two is more than zero, and then both; `0 tools, 0 tokens` said
+/// nothing and is not written (b941).
 pub fn describe_agents(agents: &[Subagent]) -> Vec<String> {
     if agents.is_empty() {
         return Vec::new();
@@ -556,9 +558,10 @@ pub fn describe_agents(agents: &[Subagent]) -> Vec<String> {
             AgentStatus::Aborted => "aborted",
         };
         let doing = agent.glance.as_ref().map_or(String::new(), |glance| {
-            let tool = glance.tool.as_ref().map_or(String::new(), |tool| format!(", at {tool}"));
-            let (tools, tokens) = (crate::diff::thousands(glance.tool_count as usize), crate::diff::thousands(glance.tokens as usize));
-            format!(" ({tools} tools, {tokens} tokens{tool})")
+            let counts = (glance.tool_count > 0 || glance.tokens > 0)
+                .then(|| format!("{} tools, {} tokens", crate::diff::thousands(glance.tool_count as usize), crate::diff::thousands(glance.tokens as usize)));
+            let told: Vec<String> = counts.into_iter().chain(glance.tool.as_ref().map(|tool| format!("at {tool}"))).collect();
+            if told.is_empty() { String::new() } else { format!(" ({})", told.join(", ")) }
         });
         let what = if agent.description.is_empty() { agent.task.as_str() } else { agent.description.as_str() };
         lines.push(format!("subagent {status} {}#{}: {what}{doing}", agent.agent, agent.index));

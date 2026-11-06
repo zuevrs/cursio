@@ -31,11 +31,24 @@ fn a_count_from_a_thousand_up_takes_its_commas_in_the_line_of_a_subagent_and_one
         (3, 999, "(3 tools, 999 tokens, at grep)"),
         (3, 1000, "(3 tools, 1,000 tokens, at grep)"),
         (1000, 3100, "(1,000 tools, 3,100 tokens, at grep)"),
-        (0, 0, "(0 tools, 0 tokens, at grep)"),
+        // MENDED to the new fact by b941: this said `(0 tools, 0 tokens, at grep)`. The row of the window has told no counts where both are zero since build159
+        // item 4 (`rich::subagent_metrics`), and the line says the same words: the tool that is at work is all there is to tell.
+        (0, 0, "(at grep)"),
         (12, 1_234_567, "(12 tools, 1,234,567 tokens, at grep)"),
     ] {
         assert_eq!(line_of(at_work(tools, tokens, Some("grep"))), format!("subagent running explore#0: Find the loader {said}"), "{tools} {tokens}");
     }
+}
+
+/// b941: the row of the window says the counts of a subagent's work only where one of the two is more than zero, and then both (`3 tools \u{b7} 0 tokens`);
+/// the line that a script reads says the same words and no more: a subagent that has counted nothing has no `0 tools, 0 tokens` in its line.
+#[test]
+fn the_line_of_a_subagent_tells_no_counts_where_both_are_zero_as_the_row_of_the_window_does() {
+    assert_eq!(line_of(at_work(0, 0, Some("grep"))), "subagent running explore#0: Find the loader (at grep)");
+    assert_eq!(line_of(at_work(0, 0, None)), "subagent running explore#0: Find the loader");
+    // One that has counted something says both, as the row does.
+    assert_eq!(line_of(at_work(3, 0, None)), "subagent running explore#0: Find the loader (3 tools, 0 tokens)");
+    assert_eq!(line_of(at_work(0, 1200, Some("grep"))), "subagent running explore#0: Find the loader (0 tools, 1,200 tokens, at grep)");
 }
 
 #[test]
