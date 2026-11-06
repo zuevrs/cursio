@@ -117,7 +117,7 @@ pub(super) fn same_agent(entry: &catalogue::Entry, who: &str) -> bool {
 /// sign-in and those that are only found; what is equally good keeps the order of the catalogue. The agents that are not here are not rows: they are
 /// `more`, behind one folded row, each with the line that installs it. The agent in use is ticked, and stays a row where it is not here (the person
 /// uninstalled it under an open Thread); one that is not in the catalogue (`who` names a program of its own) stands first, ticked.
-/// `left_of` is how much of its plan an agent has told it has left, where it has.
+/// `left_of` is how much of its plan an agent has told it has left, where it has, and `open_of` how many panes of the window run it now.
 pub(super) fn agent_rows(
     entries: &[catalogue::Entry],
     named: Option<&str>,
@@ -125,6 +125,7 @@ pub(super) fn agent_rows(
     who: &str,
     state_of: &dyn Fn(&catalogue::Entry) -> catalogue::State,
     left_of: &dyn Fn(&catalogue::Entry) -> Option<String>,
+    open_of: &dyn Fn(&catalogue::Entry) -> usize,
 ) -> AgentList {
     let mut listed: Vec<(&catalogue::Entry, catalogue::State, bool)> =
         entries.iter().filter(|entry| entry.kind == EntryKind::Acp).map(|entry| (entry, state_of(entry), catalogue::is_default(entry, named))).collect();
@@ -138,7 +139,7 @@ pub(super) fn agent_rows(
         in_use_found |= in_use;
         let install = entry.how_to_install.first().map(|hint| hint.command.clone());
         if !state.can_start() && !in_use {
-            more.push(AgentRow { id: entry.id.clone(), name: entry.name.clone(), word: String::new(), command: String::new(), note: String::new(), lacks: String::new(), in_use, install });
+            more.push(AgentRow { id: entry.id.clone(), name: entry.name.clone(), word: String::new(), command: String::new(), note: String::new(), lacks: String::new(), in_use, install, open: 0 });
             continue;
         }
         // What the row's tip says under the command: that it is the default, how much of its plan it has told it has left, why its check failed.
@@ -155,11 +156,11 @@ pub(super) fn agent_rows(
         let lacks = agent_list::lacks_line(&entry.name);
         // The word at the right of a row of an agent that is here: where it stands, in one word (the list is the agents that are here, and the rest of
         // what is known stands in the row's tip). The catalogue says it (`State::short_word`), so that the chips of the Automation form say the same.
-        rows.push(AgentRow { id: entry.id.clone(), name: entry.name.clone(), word: state.short_word().to_string(), command, note: notes.join(" \u{b7} "), lacks, in_use, install: if state.can_start() { None } else { install } });
+        rows.push(AgentRow { id: entry.id.clone(), name: entry.name.clone(), word: state.short_word().to_string(), command, note: notes.join(" \u{b7} "), lacks, in_use, install: if state.can_start() { None } else { install }, open: open_of(entry) });
     }
     let who = who.trim();
     if !in_use_found && !who.is_empty() {
-        rows.insert(0, AgentRow { id: String::new(), name: who.to_string(), word: String::new(), command: String::new(), note: String::new(), lacks: agent_list::lacks_line(who), in_use: true, install: None });
+        rows.insert(0, AgentRow { id: String::new(), name: who.to_string(), word: String::new(), command: String::new(), note: String::new(), lacks: agent_list::lacks_line(who), in_use: true, install: None, open: 0 });
     }
     let current = rows.iter().find(|row| row.in_use).map(|row| row.name.clone()).unwrap_or_default();
     AgentList { rows, more, current, carries: false, level: HandoffMode::Full, terminal: false }
@@ -312,7 +313,10 @@ impl Workspace {
         // The agent that was used last in the folder of the Thread, which a new Thread there takes (`agent_for_new_thread`).
         let cwd = terminal.cwd.clone().or_else(|| log.folder());
         let last = self.project_root_of(cwd.as_deref()).and_then(|root| self.projects.agents.of(&root).map(str::to_string));
-        let mut list = agent_rows(&merged.entries, named.as_deref(), last.as_deref(), &log.who, &state_of, &left_of);
+        // The panes of this window that run an agent now, by the names they tell (`agents`: a Thread's agent, a program's own name).
+        let here = self.agents(cx);
+        let open_of = |entry: &catalogue::Entry| here.iter().filter(|agent| agent.outside.is_none() && agent.gone.is_none() && same_agent(entry, &agent.name)).count();
+        let mut list = agent_rows(&merged.entries, named.as_deref(), last.as_deref(), &log.who, &state_of, &left_of, &open_of);
         list.carries = said_something(log);
         list.level = self.handoff_choice(id, cx).0;
         // A Thread that has said nothing can be a shell: the row `Terminal` heads its list (`pick_terminal`).

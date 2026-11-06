@@ -58,6 +58,14 @@ pub(crate) struct AgentRow {
     /// The line that installs it where it is not here: text to copy, never run. None for an agent that is here, and for one that is not here and has
     /// no line that Cursio knows.
     pub install: Option<String>,
+    /// How many panes of this window run it now (a Thread with it, or its own screen): the row says so, quietly, beside its word (`open_words`). Zero
+    /// says nothing, and so does an agent that is not here.
+    pub open: usize,
+}
+
+/// What the row of an agent says of the panes that run it now: `2 open`, and nothing for none.
+pub(crate) fn open_words(open: usize) -> Option<String> {
+    (open > 0).then(|| format!("{open} open"))
 }
 
 impl AgentRow {
@@ -161,6 +169,11 @@ pub(crate) fn face_of(name: &str) -> widgets::Face {
 fn agent_row(ix: usize, row: &AgentRow, theme: Theme) -> AnyElement {
     let slug = crate::probe::slug(&row.name, || "agent".to_string());
     let word = (!row.word.is_empty()).then(|| div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(row.word.clone())));
+    // How many panes run it now, quiet and before the word: the same size and ink as the word, so that the two read as one line of facts.
+    let open = open_words(row.open).map(|words| {
+        let slug = slug.clone();
+        named(div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(words)), move || format!("agent-list-{slug}-open"))
+    });
     let tip = (!row.command.is_empty()).then(|| {
         let note = (!row.note.is_empty()).then(|| SharedString::from(row.note.clone()));
         // The command first, then the whole of what the agent lacks (the row's line is cut where the row is narrow), then what else is known.
@@ -173,8 +186,8 @@ fn agent_row(ix: usize, row: &AgentRow, theme: Theme) -> AnyElement {
     // The name alone where the agent lacks nothing, with its word at the right of the row; the name over one quiet line where it lacks something, and then
     // the word stands on the line of the name, so that the quiet line has the whole width of the column (`stops to send · no usage numbers` fits it, and
     // would be cut at the word's left if the word kept the middle of the row).
-    let (words, word) = if row.lacks.is_empty() {
-        (div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(row.name.clone())), word)
+    let (words, tail): (Div, Vec<Div>) = if row.lacks.is_empty() {
+        (div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(row.name.clone())), open.into_iter().chain(word).collect())
     } else {
         let line = named(
             div().truncate().text_size(px(LACKS_SIZE)).text_color(theme.text_faint).child(SharedString::from(row.lacks.clone())),
@@ -185,8 +198,9 @@ fn agent_row(ix: usize, row: &AgentRow, theme: Theme) -> AnyElement {
             .items_center()
             .gap(px(design::SM))
             .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(row.name.clone())))
+            .children(open)
             .children(word);
-        (div().flex_1().min_w_0().flex().flex_col().child(head).child(line), None)
+        (div().flex_1().min_w_0().flex().flex_col().child(head).child(line), Vec::new())
     };
     named(
         div()
@@ -199,7 +213,7 @@ fn agent_row(ix: usize, row: &AgentRow, theme: Theme) -> AnyElement {
             .gap(px(design::SM))
             .child(crate::mark::tile(20.0, crate::mark::auto_rgb(&row.name), face_of(&row.name), None, theme, ("agent-list-mark", ix)))
             .child(words)
-            .children(word)
+            .children(tail)
             .when_some(tip, |this, tip| this.tooltip(tip)),
         move || format!("agent-list-{slug}"),
     )
@@ -387,7 +401,8 @@ pub(crate) fn describe(list: &AgentList) -> String {
     // What an agent lacks stands after its brackets, so that a script that looks for `Name [Word]` still finds it.
     let here = list.rows.iter().map(|row| {
         let lacks = if row.lacks.is_empty() { String::new() } else { format!(" (lacks: {})", row.lacks) };
-        format!("{}{} [{}]{lacks}", row.name, if row.in_use { " (in use)" } else { "" }, row.word)
+        let open = open_words(row.open).map(|words| format!(" ({words})")).unwrap_or_default();
+        format!("{}{} [{}]{lacks}{open}", row.name, if row.in_use { " (in use)" } else { "" }, row.word)
     });
     let rows: Vec<String> = shell.into_iter().chain(here).collect();
     let not_here: Vec<String> = list.more.iter().map(|row| format!("{} [{}]", row.name, row.not_here_line())).collect();

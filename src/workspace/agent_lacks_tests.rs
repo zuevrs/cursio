@@ -54,7 +54,7 @@ fn entry(id: &str, name: &str) -> Entry {
 fn a_row_is_made_with_what_the_card_of_its_agent_says_it_lacks() {
     let entries = vec![entry("claude-code", "Claude Code"), entry("cursor-agent", "Cursor Agent"), entry("gemini", "Gemini CLI"), entry("alpha", "Alpha"), entry("omp", "omp"), entry("delta", "Delta")];
     let state = |entry: &Entry| if entry.id == "delta" { State::NotFound } else { State::Ready };
-    let list = agent_rows(&entries, None, None, "Claude Code", &state, &|_| None);
+    let list = agent_rows(&entries, None, None, "Claude Code", &state, &|_| None, &|_| 0);
     let lacks = |name: &str| list.rows.iter().find(|row| row.name == name).unwrap_or_else(|| panic!("{name} is a row")).lacks.clone();
     assert_eq!(lacks("Claude Code"), "", "Claude Code lacks none of the three");
     assert_eq!(lacks("Cursor Agent"), "stops to send \u{b7} no usage numbers");
@@ -63,7 +63,7 @@ fn a_row_is_made_with_what_the_card_of_its_agent_says_it_lacks() {
     assert_eq!(lacks("Alpha"), "", "no card knows Alpha, and nothing is said of what is not known");
     assert!(list.more.iter().all(|row| row.lacks.is_empty()), "an agent that is not here says that it is not, and what installs it: nothing else");
     // An agent in use that is not in the catalogue at all is a row too, with what its card says.
-    let list = agent_rows(&[], None, None, "Cursor Agent 1.2", &state, &|_| None);
+    let list = agent_rows(&[], None, None, "Cursor Agent 1.2", &state, &|_| None, &|_| 0);
     assert_eq!(list.rows[0].lacks, "stops to send \u{b7} no usage numbers", "the agent in use that no entry is: its card is found by the name it gave");
 }
 
