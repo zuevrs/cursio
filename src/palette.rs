@@ -1071,7 +1071,7 @@ impl Command {
             // `lightordark` is the old title's three words as one: a query of several words is one run of letters to `loose`, and the row now wears
             // the look it goes to (`Switch to light`) while a person may still type the pair.
             Command::ToggleAppearance => "lightordark switch theme dark mode light mode appearance",
-            Command::ChangeTheme => "theme colour color scheme dark light palette solarized gruvbox nord dracula tokyo catppuccin one rose pine everforest kanagawa ayu monokai github material dawn day lotus",
+            Command::ChangeTheme => "theme colour color scheme dark light palette solarized gruvbox nord dracula tokyo catppuccin one rose pine everforest kanagawa ayu monokai github slate dawn day lotus",
             Command::ToggleGlass => "toggle enable disable turn on off translucent transparent glass blur frosted see through desktop vibrancy window background",
             Command::Bigger => "zoom in font larger increase",
             Command::Smaller => "zoom out font decrease",

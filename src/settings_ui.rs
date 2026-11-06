@@ -3528,7 +3528,7 @@ impl SettingsView {
                 (
                     "Color scheme",
                     String::new(),
-                    "theme colour color scheme palette solarized gruvbox nord dracula tokyo catppuccin one dark rose pine everforest kanagawa ayu monokai github material dawn day lotus swatches enter keeps it previews each as you move",
+                    "theme colour color scheme palette solarized gruvbox nord dracula tokyo catppuccin one dark rose pine everforest kanagawa ayu monokai github slate dawn day lotus swatches enter keeps it previews each as you move",
                     None,
                 ),
                 ("Tabs", String::new(), "vertical horizontal sidebar side top strip list agents layout where every tab says how its agent is", None),

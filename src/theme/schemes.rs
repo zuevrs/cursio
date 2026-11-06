@@ -292,9 +292,10 @@ fn build() -> Vec<Scheme> {
                 0x6e7681, 0xffa198, 0x56d364, 0xe3b341, 0x79c0ff, 0xd2a8ff, 0x56d4dd, 0xf0f6fc,
             ],
         }),
-        // Material Theme's own dark palette (Apache License 2.0, by Mattia Astorino: `NOTICES.md` says which copy of the repository),
-        // named for it: the Palenight, Darker and Ocean variants of that theme are not here.
-        scheme("material", "Material", Dark, Numbers {
+        // Slate: the dark palette of Material Theme (Apache License 2.0, by Mattia Astorino), as kept in `antfu/vsc-material-theme`
+        // (`NOTICES.md` says why that copy). The look is not named for it on purpose; its id stays `material`, so that a file that says
+        // `theme = "material"` still names it (`config::SCHEME_IDS`). The Palenight, Darker and Ocean variants of that theme are not here.
+        scheme("material", "Slate", Dark, Numbers {
             bg: 0x263238, fg: 0xeeffff, cursor: 0xffcc00, selection: 0x3a4d56, accent: 0x80cbc4,
             ansi: [
                 0x000000, 0xff5370, 0xc3e88d, 0xffcb6b, 0x82aaff, 0xc792ea, 0x89ddff, 0xeeffff,
@@ -320,7 +321,8 @@ mod tests {
             "Solarized Dark", "Solarized Light", "Gruvbox Dark", "Gruvbox Light", "Nord", "Dracula", "Tokyo Night",
             "Catppuccin Mocha", "Catppuccin Latte", "One Dark", "Rose Pine", "Everforest Dark", "Kanagawa", "Ayu Mirage",
             "One Light", "Rose Pine Dawn", "Tokyo Night Day", "Everforest Light", "Kanagawa Lotus", "Ayu Light", "Monokai", "GitHub Dark",
-            "Material",
+            // The look of the id `material` was shown as Material and is shown as Slate (fix224); the new fact is the name.
+            "Slate",
         ] {
             assert!(names.contains(&wanted), "{wanted} is missing from {names:?}");
         }
@@ -352,6 +354,17 @@ mod tests {
         }
         let pairs: HashSet<([u8; 3], [u8; 3])> = all().iter().map(|scheme| ([scheme.term.bg.r, scheme.term.bg.g, scheme.term.bg.b], [scheme.term.fg.r, scheme.term.fg.g, scheme.term.fg.b])).collect();
         assert_eq!(pairs.len(), all().len(), "no look is another's ground and text under a new name");
+    }
+
+    /// The look made from the Apache-2.0 palette of Material Theme is shown as `Slate`, and no look carries that name in its own (`NOTICES.md` says the
+    /// name is not used on purpose). Its id stays `material`, so that a file that says `theme = "material"` still names it (`config::SCHEME_IDS`).
+    #[test]
+    fn the_look_of_the_material_palette_is_shown_as_slate_and_no_look_is_named_material() {
+        for scheme in all() {
+            assert!(!scheme.name.to_ascii_lowercase().contains("material"), "{}: a look is not named for Material Theme", scheme.name);
+        }
+        assert_eq!(find("material").map(|scheme| scheme.name), Some("Slate"), "the id `material` is the look that is shown as Slate");
+        assert!(crate::config::SCHEME_IDS.contains(&"material"), "a file that says theme = \"material\" must still name a look");
     }
 
     #[test]

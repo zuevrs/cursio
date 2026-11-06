@@ -1,6 +1,6 @@
 //! The letter of a row of an ask card is read in every look (`build155_thread_holds_from_tern`, C6; Tern 0.9.12: its key hints were too faint in
 //! two looks). A letter is words, so it is read at 4.5 to 1 on the cap that holds it, picked or not. The faintest grey of nine dark looks (Cursio
-//! Dark, Monokai, Material, Dracula and five more) read 4.35 to 1 to 4.48 to 1 there; `ask_card::letter_colours` moves it towards the text as far
+//! Dark, Monokai, Slate, Dracula and five more) read 4.35 to 1 to 4.48 to 1 there; `ask_card::letter_colours` moves it towards the text as far
 //! as it takes and leaves it where it already reads. The other key caps of the window are held in `theme/keycap_tests.rs`: those are drawn from
 //! the tones of the look, which that folder can reach, and this letter from a step of the text over the card, which only the Thread knows.
 
