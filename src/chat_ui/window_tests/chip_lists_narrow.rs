@@ -118,7 +118,12 @@ fn drawn_of(boxes: &Boxes, chip: &Chip) -> Vec<(String, (f32, f32, f32, f32))> {
 /// because a list that was opened is kept by the library (the width it was made with) until it is dismissed, and a window that is made narrower under it is not the
 /// case that is asked about. The chip is not in the bar of a Thread this narrow: None.
 fn opened_in_a_window_of(cx: &mut TestAppContext, chip: &Chip, width: f32) -> Option<(Boxes, Option<f32>)> {
-    let (_guard, handle, _terminal, view) = slash_window(cx, agent_with(chip));
+    opened_with(cx, chip, agent_with(chip), width)
+}
+
+/// `opened_in_a_window_of` for an agent that says `events` instead of what `agent_with` makes.
+fn opened_with(cx: &mut TestAppContext, chip: &Chip, events: Vec<Event>, width: f32) -> Option<(Boxes, Option<f32>)> {
+    let (_guard, handle, _terminal, view) = slash_window(cx, events);
     // The Thread is not on this computer: no button to attach a file takes room from the chips.
     view.update(cx, |view, _| view.local = false);
     let boxes = opened(cx, handle, width, 1100.0, chip.chip)?;
@@ -181,4 +186,38 @@ fn the_plan_of_the_height_of_the_modes_list_counts_the_notes_that_wrap_in_a_thre
         assert!(tall > tall_wide + 1.0, "the mode's list at {width} is {tall} tall, and {tall_wide} in a wide Thread");
         assert!(plan > plan_wide + 1.0, "the plan of the mode's list at {width} says {plan}, and {plan_wide} for a wide Thread: the notes that wrap are counted");
     }
+}
+
+/// What the agent says under a value of the option: ONE line of words (78 letters, which `cards::short` keeps 42 of), with a family of emoji at the place where
+/// the list of a Thread of 226 has to cut it (b995).
+const VALUE_NOTE: &str = "Writes in the folder \u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466} and nowhere else, and asks before it reaches out";
+/// What the agent says of the option at the head of its list: one line of ordinary words, longer than the room of a Thread of 226 holds on a line.
+const HEAD_NOTE: &str = "How far the agent may reach on this computer, and what it does without asking first";
+
+/// The agent whose option (names of one letter, so that its chip stands in the bar of a Thread of 226) has a long note at the head of its list and under the middle value.
+fn long_option() -> Vec<Event> {
+    let model = setting("model", "Model", "model", "a", &[("a", "A", ""), ("b", "B", "")], "");
+    let sandbox = setting("sandbox", "B", "other", "r", &[("r", "R", ""), ("w", "W", VALUE_NOTE), ("f", "F", "")], HEAD_NOTE);
+    vec![hello(), Event::Settings { items: vec![model, sandbox] }]
+}
+
+#[gpui_kit::test]
+fn a_note_that_is_one_long_line_stays_inside_the_options_list_in_a_thread_of_226(cx: &mut TestAppContext) {
+    // b995 (b973's `Seen, not mended`): a value's note is one line that does not wrap, and the head's note is a line of the room's own width at most; each was a floor under
+    // the list's width, and a Thread of 226 (a room of 218) drew the right of the row out of the pane.
+    let width = 226.0;
+    let (boxes, _) = opened_with(cx, &SANDBOX, long_option(), width).expect("the option's chip is in the bar of a Thread of 226");
+    let end = width - EDGE;
+    let rows = rows_of(&boxes, "chat-setting-sandbox-");
+    assert!(rows.right <= end + 0.5, "the rows end at {}, and the pane's room ends at {end}: {:?}", rows.right, drawn_of(&boxes, &SANDBOX));
+    let head = boxes.get("chat-menu-sandbox-note").copied().expect("the head's note is drawn");
+    assert!(head.0 + head.2 <= end + 0.5, "the head's note ends at {}, and the pane's room ends at {end}: {:?}", head.0 + head.2, drawn_of(&boxes, &SANDBOX));
+    // What the value's note says is the start of what the agent said, cut between whole clusters: the family of emoji is all there or not at all, and the ellipsis
+    // follows the last whole one.
+    let room = crate::chat_ui::model_menu::room_of(Some((0.0, width)));
+    let shown = crate::chat_ui::cards::value_note(VALUE_NOTE, room);
+    let kept = shown.strip_suffix('\u{2026}').expect("a note this long is cut, with an ellipsis");
+    assert!(VALUE_NOTE.starts_with(kept) && crate::graphemes::is_edge(VALUE_NOTE, kept.len()), "the note is cut at a whole cluster: {shown:?}");
+    assert!(!kept.contains('\u{200D}') || kept.contains('\u{1F466}'), "no family of emoji is cut in two: {shown:?}");
+    assert!(shown.chars().count() < 42, "the note is cut for the room and not at the 42 letters of a wide list: {shown:?}");
 }

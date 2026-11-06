@@ -42,6 +42,28 @@ fn lines(words: &str, width: f32) -> f32 {
     words.split('\n').map(|line| (line.chars().map(cells).sum::<f32>() / per_line).ceil().max(1.0)).sum()
 }
 
+/// The start of `words` that stands on ONE line `width` wide, counted as `lines` counts it: all of `words` where it is that short, and else as many whole clusters
+/// as leave a place for the ellipsis after them (`graphemes::clusters`: never half a family of emoji or a letter without its accents). A line that does not wrap is
+/// a floor under the width of the list that holds it (the text is measured as one line when it is asked for its least width), so the note under a value of an option
+/// is cut to the room that the list has in a Thread under 300 points (`cards::value_note`, b995).
+pub(in crate::chat_ui) fn on_one_line(words: &str, width: f32) -> String {
+    let per_line = (width / (META * LETTER)).floor().max(1.0);
+    if words.chars().map(cells).sum::<f32>() <= per_line {
+        return words.to_string();
+    }
+    let room = per_line - 1.0;
+    let (mut used, mut end) = (0.0, 0);
+    for (at, cluster) in crate::graphemes::clusters(words) {
+        let wide: f32 = cluster.chars().map(cells).sum();
+        if used + wide > room {
+            break;
+        }
+        used += wide;
+        end = at + cluster.len();
+    }
+    format!("{}\u{2026}", &words[..end])
+}
+
 /// A menu of the library over rows `rows` tall, kept to the height that all of them have (`max_h(360)`: a taller one scrolls).
 fn library(rows: &[f32]) -> f32 {
     (LIBRARY_AROUND + rows.iter().sum::<f32>() + BETWEEN * rows.len().saturating_sub(1) as f32).min(MENU_HIGH)
