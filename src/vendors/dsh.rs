@@ -154,6 +154,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     draft_frame: None,
     // Named by dsh's own `--help` (`-V, --version`; `.par/ref/agent_help/dsh.help.txt`). It has no feed, so no row asks for it yet.
     version_args: Some(&["--version"]),
+    typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
 };
 
 /// The profile that is dsh's screen. dsh runs nothing bare (`dsh` alone ends with `error: --profile <name> is required`) and its own

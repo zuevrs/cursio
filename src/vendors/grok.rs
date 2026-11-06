@@ -102,6 +102,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     draft_frame: None,
     // No help of Grok's was looked at, so no word of its is known; it has no feed either, so nothing asks for its version.
     version_args: None,
+    typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
 };
 
 impl VendorHooks for GrokHooks {

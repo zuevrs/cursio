@@ -1,7 +1,7 @@
 //! The line under `Starting` for an agent that never answers (`cards::Starting`): once it has said nothing for a while ONE more quiet line stands
 //! under the first, in the words of the agent's card (an old pi's, OpenCode's) or the ones that are true of every agent; before the wait there
-//! is none, and it goes with the agent's first word. The wait is the clock of `widgets::advance_clock`, as in the other tests of what waits;
-//! no agent runs (what the program says is told by hand).
+//! is none, and it goes with the agent's first word. The wait is what the agent's card calls a typical start (omp 45 s, the others 20 s: fix209) and
+//! is counted on the clock of `widgets::advance_clock`, as in the other tests of what waits; no agent runs (what the program says is told by hand).
 
 use super::composer_and_bar::boxes_drawn;
 use super::edit_and_revert::Boxes;
@@ -75,16 +75,17 @@ fn an_agent_that_has_said_nothing_for_a_while_gets_one_more_line_in_the_words_of
     }
     // Which agent says what: the card's words for pi and OpenCode, the general ones for the rest (the Terminal named where the agent has one).
     let _dsh = crate::vendors::dsh::TestHome::new("silent-start");
-    for (who, words) in [
-        ("pi", WITH_A_DOOR),
-        ("OpenCode", OPENCODE_WORDS),
-        ("Claude Code", WITH_A_DOOR),
-        ("Codex", WITH_A_DOOR),
-        ("Cursor Agent", WITH_A_DOOR),
-        ("omp", WITH_A_DOOR),
-        ("Grok", WITHOUT_ONE),
-        ("dsh", WITHOUT_ONE),
-        ("A program of its own", WITHOUT_ONE),
+    // Mended to the new fact (fix209, item 3): the wait is what the card calls a typical start, so omp's line comes at 45 s and not at 20 like the others'.
+    for (who, words, wait) in [
+        ("pi", WITH_A_DOOR, 20),
+        ("OpenCode", OPENCODE_WORDS, 20),
+        ("Claude Code", WITH_A_DOOR, 20),
+        ("Codex", WITH_A_DOOR, 20),
+        ("Cursor Agent", WITH_A_DOOR, 20),
+        ("omp", WITH_A_DOOR, 45),
+        ("Grok", WITHOUT_ONE, 20),
+        ("dsh", WITHOUT_ONE, 20),
+        ("A program of its own", WITHOUT_ONE, 20),
     ] {
         let (_guard, handle, _terminal, view) = starting(cx, who);
         // Its words are known from the start of the wait, and are the ones that are drawn at the end of it.
@@ -93,8 +94,8 @@ fn an_agent_that_has_said_nothing_for_a_while_gets_one_more_line_in_the_words_of
             let first = drawn_with_the_line(window, cx);
             let (field, line) = (at(&first, "chat-field"), at(&first, "chat-starting"));
             assert!(!first.contains_key("chat-starting-silent"), "{who}: nothing more is said at first: {:?}", first.keys().collect::<Vec<_>>());
-            widgets::advance_clock(Duration::from_secs(19));
-            assert!(!drawn(window, cx).contains_key("chat-starting-silent"), "{who}: nor before the wait is over");
+            widgets::advance_clock(Duration::from_secs(wait - 1));
+            assert!(!drawn(window, cx).contains_key("chat-starting-silent"), "{who}: nor before the wait of {wait} s is over");
             widgets::advance_clock(Duration::from_secs(2));
             let after = drawn(window, cx);
             if steady() {
@@ -113,14 +114,24 @@ fn an_agent_that_has_said_nothing_for_a_while_gets_one_more_line_in_the_words_of
 }
 
 #[test]
-fn the_wait_is_twenty_seconds_unless_a_script_shortens_it() {
+fn the_wait_is_what_the_agents_card_says_unless_a_script_shortens_it() {
     use crate::chat_ui::cards::silent_after_of;
-    assert_eq!(silent_after_of(None), Duration::from_secs(20));
-    assert_eq!(silent_after_of(Some("1500")), Duration::from_millis(1500));
-    assert_eq!(silent_after_of(Some(" 800 ")), Duration::from_millis(800));
+    // Mended to the new fact (fix209, item 3): the wait of the cards is 20 s, and omp's own card says 45; a script's number still wins over both.
+    let (twenty, forty_five) = (Duration::from_secs(20), Duration::from_secs(45));
+    assert_eq!(silent_after_of(None, twenty), twenty);
+    assert_eq!(silent_after_of(None, forty_five), forty_five);
+    assert_eq!(silent_after_of(Some("1500"), forty_five), Duration::from_millis(1500));
+    assert_eq!(silent_after_of(Some(" 800 "), twenty), Duration::from_millis(800));
     for odd in ["", "soon", "-5", "1.5"] {
-        assert_eq!(silent_after_of(Some(odd)), Duration::from_secs(20), "{odd:?}: not a number of milliseconds, so the wait there is");
+        assert_eq!(silent_after_of(Some(odd), forty_five), forty_five, "{odd:?}: not a number of milliseconds, so the wait of the card is");
     }
+    // What the cards say: omp 45 s, all the others the default of 20 s.
+    for &vendor in crate::vendors::all() {
+        let spec = vendor.spec();
+        let want = if spec.display_name == "omp" { 45 } else { 20 };
+        assert_eq!(spec.typical_start_secs, want, "{}: the seconds that its start may take before its silence is told", spec.display_name);
+    }
+    assert_eq!(crate::vendors::DEFAULT_TYPICAL_START_SECS, 20);
 }
 
 #[gpui_kit::test]
@@ -190,38 +201,85 @@ fn without_motion(cx: &mut TestAppContext, body: impl FnOnce(&mut TestAppContext
     }
 }
 
-#[gpui_kit::test]
-fn the_window_is_asked_for_a_frame_at_the_end_of_the_wait(cx: &mut TestAppContext) {
-    // Where motion is off nothing else draws at the end of the wait: the line looks for itself, once, a little after it. The test says so by
-    // turning motion off (mended by build67 s7). Where motion is on, the spinner asks for its frames by a timer, 24 a second, and a timer tells
-    // the view as the clock goes by; a window with a spinner was "left alone" in a test only because a test has no display to ask for the
-    // frames that the spinner used to ask for at every refresh.
-    if steady() {
-        return;
-    }
-    let (_guard, handle, _terminal, view) = starting(cx, "pi");
+/// The window over the start of `who` with motion off and a count of the frames that the view is told to draw, drawn until the line is there and
+/// the one timer of the spinner (a 24th of a second, from the moment when the window was made with motion still on) is out. `body` gets the count
+/// and `step`, which lets a time go by as it does in a run: the executor's clock (the timers) and the motion clock (the line's own) move together
+/// and the window is drawn as it is when it has been told.
+fn watched_start(cx: &mut TestAppContext, events: Vec<Event>, body: impl FnOnce(&mut TestAppContext, &Rc<Cell<usize>>, &mut dyn FnMut(&mut TestAppContext, Duration))) {
+    let (_guard, handle, _terminal, view) = slash_window(cx, events);
     without_motion(cx, |cx| {
         let looks = Rc::new(Cell::new(0usize));
         let seen = looks.clone();
         let _watch = cx.update(|cx| cx.observe(&view, move |_, _| seen.set(seen.get() + 1)));
         cx.update_window(handle, |_, window, cx| {
-            // Mended by build81 b3: the line of the start is built 300 ms after the first frame, and the look at the end of the wait is asked for
-            // by the line, so the frame in which the line comes is drawn first.
+            // Mended by build81 b3: the line of the start is built 300 ms after the first frame, and the look is asked for by the line, so the frame
+            // in which the line comes is drawn first.
             drawn_with_the_line(window, cx);
         })
         .unwrap();
         cx.run_until_parked();
-        // The window was made, and drawn, while motion was still on: the spinner's one timer (a 24th of a second) is out and tells the view
-        // once, and the line is drawn again as it is where motion is off (a dot, which asks for nothing). Let that happen before the count.
+        // The window was made, and drawn, while motion was still on: the spinner's one timer is out and tells the view once, and the line is drawn
+        // again as it is where motion is off (a dot, which asks for nothing). Let that happen before the count.
         cx.executor().advance_clock(Duration::from_millis(100));
         cx.run_until_parked();
+        let mut step = |cx: &mut TestAppContext, by: Duration| {
+            cx.executor().advance_clock(by);
+            cx.run_until_parked();
+            widgets::advance_clock(by);
+            cx.update_window(handle, |_, window, cx| {
+                for _ in 0..2 {
+                    window.render_frame(cx);
+                }
+            })
+            .unwrap();
+        };
+        body(cx, &looks, &mut step);
+    });
+}
+
+#[gpui_kit::test]
+fn the_window_is_asked_for_a_frame_when_the_count_of_a_start_changes_and_not_between(cx: &mut TestAppContext) {
+    // Where motion is off nothing else draws while a start goes on, so the line looks for itself at the moments when it is different: when its count
+    // begins (6 s), at each second after it, and at the end of the wait. Mended to the new fact (fix209, item 3): before the count the window was
+    // "left alone" for the whole wait, and a line that says `Starting omp... 14s` has to be drawn again for each second that it says.
+    if steady() {
+        return;
+    }
+    watched_start(cx, vec![Event::Reset, Event::Hello { who: "pi".into(), cwd: "/w".into(), ready: false, session: None }], |cx, looks, step| {
         let before = looks.get();
-        cx.executor().advance_clock(Duration::from_secs(19));
-        cx.run_until_parked();
+        step(cx, Duration::from_secs(5));
+        assert_eq!(looks.get(), before, "the window is left alone until the count begins");
+        step(cx, Duration::from_millis(1100));
+        assert_eq!(looks.get(), before + 1, "and is asked for one frame when it does");
+        for second in 7..=19 {
+            step(cx, Duration::from_secs(1));
+            assert_eq!(looks.get(), before + 1 + (second - 6), "one frame for the count of each second, as it is {second} s into the start");
+        }
+        step(cx, Duration::from_secs(1));
+        assert_eq!(looks.get(), before + 1 + 14, "and the end of the wait asks for no frame of its own: the count's is the one");
+    });
+}
+
+#[gpui_kit::test]
+fn while_the_adapter_is_put_on_this_computer_the_window_is_asked_for_a_frame_at_the_end_of_the_wait_only(cx: &mut TestAppContext) {
+    // The first install of an adapter has its own count, told by the server (`Event::Preparing`), so the card counts nothing of its own and looks
+    // once, a little after the wait (the case of the old test of build67 s7, when no count was drawn at all).
+    if steady() {
+        return;
+    }
+    let events = vec![
+        Event::Reset,
+        Event::Hello { who: "pi".into(), cwd: "/w".into(), ready: false, session: None },
+        Event::Preparing { who: "pi".into(), secs: 0 },
+    ];
+    watched_start(cx, events, |cx, looks, step| {
+        let before = looks.get();
+        step(cx, Duration::from_secs(19));
         assert_eq!(looks.get(), before, "the window is left alone while the wait goes on");
-        cx.executor().advance_clock(Duration::from_secs(2));
-        cx.run_until_parked();
+        step(cx, Duration::from_secs(2));
         assert_eq!(looks.get(), before + 1, "and is asked for one frame when the wait is over");
+        step(cx, Duration::from_secs(30));
+        assert_eq!(looks.get(), before + 1, "and for no more");
     });
 }
 

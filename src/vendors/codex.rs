@@ -142,6 +142,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     draft_frame: Some(&DRAFT_FRAME),
     // Named by Codex's own `--help` (`-V, --version`; `.par/ref/agent_help/codex.help.txt`).
     version_args: Some(&["--version"]),
+    typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
 };
 
 /// How Codex's own screen draws what is typed and not sent (`draft_frame`, `build140` t1; mended on the real screens of Codex 0.166.0 that were

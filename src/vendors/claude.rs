@@ -154,6 +154,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     draft_frame: Some(&DRAFT_FRAME),
     // Named by Claude Code's own `--help` (`-v, --version`; `.par/ref/agent_help/claude.help.txt`).
     version_args: Some(&["--version"]),
+    typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
 };
 
 /// How Claude Code's own screen draws what is typed and not sent (`draft_frame`, `build140` t1; looked at on the real screens of Claude Code 2.1.295
