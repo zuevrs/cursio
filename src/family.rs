@@ -183,6 +183,11 @@ pub struct Kin {
     /// What it runs on, in the agent's own words (the model, then its level), where the Thread of the pane knows them (`how_words`): the second,
     /// quiet line of its row. None where the engine does not say, and for a pane that is no Thread: nothing is made up.
     pub how: Option<String>,
+    /// The tile its pane has in its tab (the agent's colour and logo), so that the row says WHO it is as every other panel does (`agent_row`);
+    /// none draws the dot that stood there before.
+    pub mark: Option<(crate::widgets::Tint, crate::widgets::Face)>,
+    /// For how many seconds it has stood as its look says (`rail::Agent::for_secs`): the row says it after the word, from a minute.
+    pub held: Option<u64>,
 }
 
 /// What the second line of a helper's row says of the engine it runs on: the model's chip and, where the agent has levels, the level it is on,
@@ -471,6 +476,21 @@ impl Event {
             Event::Stopped => "Ended".to_string(),
             Event::Idle => Look::Idle.word().to_string(),
             Event::Refused(note) => note.clone(),
+        }
+    }
+
+    /// What a row of the one anatomy (`agent_row`) says of this event, apart: the state word that every list of agents says (`Needs you`, `Failed`,
+    /// `Done`, `Working`; `Started`, `Ended` and `Idle` for a pane that stands as nothing), and the line under the name, which is what it does, why
+    /// it failed or what it said when it finished. A pane that asks has none (its question stands under its row, with the place to answer it), and
+    /// neither has what happened to a pane that stands as nothing. `said` is what the pane said (`Kin::said`). `words` is the two put in one.
+    pub fn row_words(&self, said: Option<&str>) -> (String, Option<String>) {
+        let said = said.map(str::trim).filter(|said| !said.is_empty()).map(str::to_string);
+        match self {
+            Event::Asking => (self.words(), None),
+            Event::Failed(why) => (Look::Error.word().to_string(), why.clone()),
+            Event::Finished => (self.words(), said),
+            Event::Working(doing) => (Look::Working.word().to_string(), doing.clone()),
+            Event::Started | Event::Stopped | Event::Idle | Event::Refused(_) => (self.words(), None),
         }
     }
 
@@ -951,7 +971,7 @@ mod tests {
     }
 
     fn kin(pane: u32, look: Look, said: Option<&str>) -> Kin {
-        Kin { pane, name: format!("agent {pane}"), look, said: said.map(str::to_string), offers: None, how: None }
+        Kin { pane, name: format!("agent {pane}"), look, said: said.map(str::to_string), offers: None, how: None, mark: None, held: None }
     }
 
     fn offers(labels: &[&str], thread: bool) -> Option<Offers> {

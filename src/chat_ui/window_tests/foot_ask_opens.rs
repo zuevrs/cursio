@@ -23,12 +23,12 @@ type Told = Rc<RefCell<Bar>>;
 /// A pane that asks `said` and offers `labels` (a Thread's ask), or offers none and so asks in words.
 pub(super) fn asking(pane: u32, name: &str, said: &str, labels: &[&str]) -> Kin {
     let offers = if labels.is_empty() { None } else { Offers::new(crate::waiting::choices(labels), true) };
-    Kin { pane, name: name.into(), look: Look::Waiting, said: Some(said.into()), offers, how: None }
+    Kin { pane, name: name.into(), look: Look::Waiting, said: Some(said.into()), offers, how: None, mark: None, held: None }
 }
 
 /// A pane that is at work and asks nothing.
 pub(super) fn working(pane: u32, name: &str) -> Kin {
-    Kin { pane, name: name.into(), look: Look::Working, said: Some("Reading the parser".into()), offers: None, how: None }
+    Kin { pane, name: name.into(), look: Look::Working, said: Some("Reading the parser".into()), offers: None, how: None, mark: None, held: None }
 }
 
 /// The window is told what `told` holds at every drawing, as the workspace tells it.

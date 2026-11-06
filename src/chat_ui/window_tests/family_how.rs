@@ -12,7 +12,7 @@ use std::rc::Rc;
 type Boxes = BTreeMap<String, (f32, f32, f32, f32)>;
 
 fn kin(pane: u32, name: &str, how: Option<&str>) -> Kin {
-    Kin { pane, name: name.into(), look: Look::Working, said: Some("Writing the settings page".into()), offers: None, how: how.map(str::to_string) }
+    Kin { pane, name: name.into(), look: Look::Working, said: Some("Writing the settings page".into()), offers: None, how: how.map(str::to_string), mark: None, held: None }
 }
 
 /// The window, with the pane `width` wide and told this bar, drawn three times so that what is laid out has settled.

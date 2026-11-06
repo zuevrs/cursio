@@ -14,6 +14,15 @@ pub(in crate::workspace) fn how_of(terminal: &Terminal) -> Option<String> {
 impl Workspace {
     // ---- the rail ----------------------------------------------------------
 
+    /// The tile a pane has in its tab: the colour and the picture of the agent (or the program) that runs in it. Every row of an agent's panel
+    /// wears it at its start (`agent_row`), so that the same agent is the same mark in the card of a tab, the family card and the Board.
+    pub(in crate::workspace) fn pane_tile(&self, id: PaneId, agents: &[rail::Agent], cx: &gpui_kit::App) -> Option<(widgets::Tint, widgets::Face)> {
+        let pane = self.panes.get(&id)?;
+        let badge = self.badges(&[id], agents).pop()?;
+        let tile = mark::head_tile(Some(&badge), pane.terminal.read(cx).process.as_deref());
+        Some((tile.tint, tile.face))
+    }
+
     /// The agents here: every pane that runs one, and every pane that has an
     /// agent say how it is, in the order of the tabs.
     pub fn agents(&self, cx: &gpui_kit::App) -> Vec<rail::Agent> {

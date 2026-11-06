@@ -14,6 +14,7 @@
 //! no panes. It draws what it is told and tells the window what the person pressed (`ChatEvent::FamilyOpen|FamilyStop|FamilyAnswer|FamilyChoose`).
 
 use super::*;
+use crate::agent_row;
 use crate::controls::{self, FieldState};
 use crate::design::card as anatomy;
 use crate::family::{self, Bar, Event, FeedSource, Kin, Offers};
@@ -53,6 +54,9 @@ pub(super) struct Roster {
     fields: HashMap<u32, Entity<Field>>,
     /// The panes whose rows were drawn the last time, to forget the names of the rows that went.
     shown: Vec<u32>,
+    /// How wide the list was drawn the last time, in points of the design (`agent_row::width_mark`): what each row decides by whether it says its
+    /// state word and its age beside the name. None before the first frame.
+    room: std::rc::Rc<std::cell::Cell<f32>>,
 }
 
 /// The names of the controls of one row, which a script clicks.
@@ -233,8 +237,18 @@ impl ChatView {
             let refusal = bar.refused.as_ref().filter(|_| !bar.kids.is_empty()).map(|note| refusal_line(&Event::Refused(note.clone()), theme));
             // The rows come straight under the head, which has its own room under its words, and a row is as high as every row of a list in a
             // card (`anatomy::ROW`), so the list needs the room of the card at its sides and its foot only.
+            // A row says its state word and its age beside the name only where the list has the room for them: the list says how wide it is.
+            let (seen, again) = (self.family.room.clone(), view.clone());
+            let room = match seen.get() {
+                wide if wide > 0.0 => wide - 2.0 * anatomy::PAD,
+                _ => f32::MAX,
+            };
+            let measure = agent_row::width_mark(&seen, move |cx| {
+                again.update(cx, |_, cx| cx.notify()).ok();
+            });
             let list = div()
                 .id("chat-family-list")
+                .relative()
                 .w_full()
                 .max_h(px(MOST_HEIGHT))
                 .overflow_y_scroll()
@@ -243,10 +257,11 @@ impl ChatView {
                 .gap(px(anatomy::ROW_GAP))
                 .px(px(anatomy::PAD))
                 .pb(px(anatomy::GAP))
+                .child(measure)
                 .children(refusal)
                 .children(bar.kids.iter().map(|kin| {
                     let answer = answers.iter().find(|(pane, ..)| *pane == kin.pane).map(|(_, field, focused)| (field.clone(), *focused));
-                    kin_row(kin, kin.event(latest.get(&kin.pane).copied()), answer, theme, &view)
+                    kin_row(kin, kin.event(latest.get(&kin.pane).copied()), answer, theme, &view, room)
                 }));
             named(list, || "chat-family-list".to_string())
         });
@@ -372,21 +387,18 @@ pub(super) fn word_button(
     named(word, move || format!("{what}-{pane}")).into_any_element()
 }
 
-/// The row of a pane: how it stands (the dot), its name, its latest event in words, and Open and Stop; under it, for a pane that asks, the
-/// question and the place to answer it (`answer` is the field, and whether the keyboard is in it). What the pane said when it finished or why
-/// it failed is the whole of its words when the row is rested on, for a row that cuts them short.
-fn kin_row(kin: &Kin, event: Event, answer: Option<(Entity<Field>, bool)>, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+/// What a button of a row takes of the row's width, as the room of its words is counted: a word and the air at its two sides (`word_button`).
+const WORD_ROOM: f32 = 46.0;
+
+/// The row of a pane, the one row of an agent's panel (`agent_row`): its tile (the dot where the window knows no tile), its name, how it stands
+/// in a word and, from a minute, for how long, what it does under its name, and Open and Stop at the end; under it, quiet, what it runs on, and for
+/// a pane that asks the question and the place to answer it (`answer` is the field, and whether the keyboard is in it). What the pane said when
+/// it finished or why it failed is the whole of its words when the row is rested on, for a row that cuts them short. `room` is how wide the row is.
+fn kin_row(kin: &Kin, event: Event, answer: Option<(Entity<Field>, bool)>, theme: Theme, view: &WeakEntity<ChatView>, room: f32) -> AnyElement {
     let pane = kin.pane;
-    let dim = dim(theme);
     let tone = crate::rail_ui::tone(event.look(), &theme);
     let asking = event == Event::Asking;
     let live = matches!(kin.look, Look::Working | Look::Waiting);
-    let words = event.words();
-    let words_ink = match event.look() {
-        Look::Waiting => legible(theme.waiting, theme),
-        Look::Error => legible(theme.danger, theme),
-        _ => dim,
-    };
     let hover = family::row_tip(&event, kin.said.as_deref());
     let (go, stop) = (view.clone(), view.clone());
     // accent: press — the Open word button of the bar of the panes a thread started
@@ -398,38 +410,51 @@ fn kin_row(kin: &Kin, event: Event, answer: Option<(Entity<Field>, bool)>, theme
             stop.update(cx, |_, cx| cx.emit(ChatEvent::FamilyStop(pane))).ok();
         })
     });
-    let line = div()
-        .id(("chat-family-line", pane as usize))
-        .w_full()
-        .min_h(px(anatomy::ROW))
-        .flex()
-        .items_center()
-        .gap(px(anatomy::GAP))
-        .text_size(px(anatomy::SUB))
-        .line_height(px(anatomy::SUB_LINE))
-        .when_some(hover, |line, (title, said)| match said {
-            Some(said) => line.tooltip(widgets::tip_with(title, said, theme)),
-            None => line.tooltip(widgets::tip_of(title, None, theme)),
-        })
-        .child(div().w(px(14.0)).flex_none().flex().items_center().justify_center().child(widgets::dot(tone, 6.0)))
-        .child(
-            div()
-                // The name is what gives way when the pane is too narrow for the row (a window of 560 leaves 230 points): it is cut with an
-                // ellipsis, and Open and Stop, which are what the row is for, stay whole.
-                .min_w_0()
-                .max_w(px(200.0))
-                .truncate()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(if live { theme.text } else { dim })
-                .child(SharedString::from(kin.name.clone())),
+    // The words of the row, and the room they have: the row less its mark, the gaps and its buttons. The state word and the age give way
+    // to the name where there is none, and then the tile says how the pane stands in its own colour.
+    let (word, says) = event.row_words(kin.said.as_deref());
+    let mut row = agent_row::Row::standing(kin.name.clone(), event.look(), false);
+    row.word = Some(word);
+    row.held = kin.held;
+    row.says = says;
+    let words_room = room - agent_row::MARK - 2.0 * anatomy::GAP - WORD_ROOM * (1 + usize::from(stop.is_some())) as f32;
+    let status = agent_row::lines(&row, words_room).word.is_none().then_some(row.status).flatten();
+    let mark = match &kin.mark {
+        Some((tint, face)) => named(
+            crate::mark::tile(agent_row::MARK, *tint, face.clone(), status, theme, ("chat-family-mark", pane as usize)),
+            move || format!("chat-family-mark-{pane}"),
         )
-        .child(div().flex_1().min_w_0().truncate().text_color(words_ink).child(SharedString::from(words)))
-        // The two words stand against each other with no gap of the row's: each has its own air (the press area is wider than the letters), so
-        // the letters are 16 points apart, and in the narrowest pane (230 points, a window of 560) the row still has its room.
-        .child(div().flex().flex_none().items_center().child(open).children(stop));
-    // What it runs on, in the agent's own words, quiet under its name: the dot's room and the gap of the row before it, so that it stands under the name.
+        .into_any_element(),
+        None => div().w(px(agent_row::MARK)).flex_none().flex().items_center().justify_center().child(widgets::dot(tone, 6.0)).into_any_element(),
+    };
+    // The two words stand against each other with no gap of the row's: each has its own air (the press area is wider than the letters), so
+    // the letters are 16 points apart, and in the narrowest pane (230 points, a window of 560) the row still has its room.
+    let buttons = div().flex().flex_none().items_center().child(open).children(stop).into_any_element();
+    let line = agent_row::draw(
+        &row,
+        words_room,
+        theme,
+        agent_row::Parts {
+            mark,
+            tail: None,
+            actions: vec![buttons],
+            names: agent_row::Names {
+                word: Some(format!("chat-family-word-{pane}")),
+                age: Some(format!("chat-family-age-{pane}")),
+                says: Some(format!("chat-family-says-{pane}")),
+                place: None,
+            },
+        },
+    )
+    .id(("chat-family-line", pane as usize))
+    .w_full()
+    .when_some(hover, |line, (title, said)| match said {
+        Some(said) => line.tooltip(widgets::tip_with(title, said, theme)),
+        None => line.tooltip(widgets::tip_of(title, None, theme)),
+    });
+    // What it runs on, in the agent's own words, quiet under its name: the mark's room and the gap of the row before it, so that it stands under the name.
     let how = kin.how.as_deref().map(|how| {
-        div().w_full().min_w_0().pl(px(14.0 + anatomy::GAP)).child(named(
+        div().w_full().min_w_0().pl(px(agent_row::MARK + anatomy::GAP)).child(named(
             div()
                 .w_full()
                 .min_w_0()
@@ -493,7 +518,7 @@ fn ask_under(kin: &Kin, answer: Option<(Entity<Field>, bool)>, theme: Theme, vie
         div().w_full().flex().items_center().gap(px(anatomy::GAP)).child(well).child(button)
     }));
     // In line with the name, past the mark of the row.
-    div().w_full().flex().flex_col().gap(px(anatomy::ROW_GAP)).pl(px(14.0 + anatomy::GAP)).children(question).children(place).into_any_element()
+    div().w_full().flex().flex_col().gap(px(anatomy::ROW_GAP)).pl(px(agent_row::MARK + anatomy::GAP)).children(question).children(place).into_any_element()
 }
 
 /// The offers of the ask of a pane as buttons, the Board's way (`ask_buttons`): in the agent's order, the first that does not refuse filled
