@@ -353,6 +353,8 @@ mod wheel;
 #[cfg(feature = "gui")]
 mod widgets;
 #[cfg(feature = "gui")]
+mod words_running;
+#[cfg(feature = "gui")]
 mod workspace;
 #[cfg(all(feature = "gui", target_os = "macos"))]
 mod dock_icon;
