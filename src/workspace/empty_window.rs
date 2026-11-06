@@ -6,7 +6,12 @@
 //! when the window comes to this, and two faint rings go out of the one about the mark, slowly, one half of a cycle after the other. Nothing
 //! is kept for it: a window that is quit empty opens with a fresh first tab next time, an empty Thread or the shell of `new_tab = "terminal"`
 //! (`restore` makes one when no tab was saved: `Workspace::open_first_tab`).
+//!
+//! Since `build156_when_things_go_away` (D1 to D3) the window says `Every tab closed.` first, has a quiet button under the two that brings the closed tab back
+//! (`empty-reopen`, drawn only while a closed tab is kept), and keeps its bar (Sessions, the plus, the search: `empty_window_bar.rs`), with the menu of the
+//! plus and Customize View under it (`sidebar.menu` is drawn here too).
 
+use super::empty_window_bar::EVERY_TAB_CLOSED;
 use super::*;
 
 /// The ring about the terminal mark (the mark is `controls::ICON_LARGE`), and how far a ripple goes beyond the ring before it is gone.
@@ -55,7 +60,6 @@ pub(super) const NOT_HEARD: &[(&str, &str)] = &[
     ("MoveTabDown", "there is no tab to move"),
     ("ToggleTabLayout", "no strip and no list of tabs is drawn in this window"),
     ("ToggleTabList", "no list of tabs is drawn in this window"),
-    ("CustomizeView", "the buttons it dresses are the bar's and a pane's head, and this window has neither"),
     ("OpenTabs", "its list is the open tabs, and none is open: an empty box that could not say so without a new word"),
     ("FocusNextPane", "there is no pane to go to"),
     ("FocusPreviousPane", "there is no pane to go to"),
@@ -77,8 +81,8 @@ pub(super) const NOT_HEARD: &[(&str, &str)] = &[
     ("FindFile", "it puts the keyboard in a search field of that panel, which is not drawn: Cmd-T would not be heard after it"),
     ("FocusFiles", "the panel of the files and the changes is not drawn in this window"),
     ("FocusChanges", "the panel of the files and the changes is not drawn in this window"),
-    ("FocusSessions", "the Sessions panel is not drawn in this window"),
-    ("ToggleSessions", "the Sessions panel is not drawn in this window"),
+    ("FocusSessions", "the Sessions panel is not drawn in this window (the bar's Sessions button opens the same sessions in the one search, as Shift-Cmd-S does)"),
+    ("ToggleSessions", "the Sessions panel is not drawn in this window (the bar's Sessions button opens the same sessions in the one search, as Shift-Cmd-S does)"),
     ("ContextMenu", "nothing in this window has a menu of its own"),
     ("MovePaneLeft", "there is no pane to move"),
     ("MovePaneRight", "there is no pane to move"),
@@ -208,8 +212,19 @@ impl Workspace {
                         .text_color(theme.text)
                         .child("No tabs open"),
                 )
-                .child(div().text_size(px(12.5)).text_color(theme.text_dim).child("Start a Thread to work with an agent, or a Terminal for a shell"))
+                // What happened first, then what to do (`empty_window_bar::EVERY_TAB_CLOSED`, Tern's words).
+                .child(
+                    div()
+                        .max_w(px(440.0))
+                        .text_center()
+                        .text_size(px(12.5))
+                        .text_color(theme.text_dim)
+                        .child(format!("{EVERY_TAB_CLOSED} Start a Thread to work with an agent, or a Terminal for a shell")),
+                )
                 .child(div().mt(px(8.0)).flex().items_center().gap(px(10.0)).child(first_button).child(second_button))
+                // The way back for the tab that was closed, quiet under the two buttons that make a new one (there is none to give back: no button).
+                .children(self.empty_reopen(cx))
+                // Then the third thing, quieter than the two: a word with nothing round it until it is pointed at, for a person who begins with an address.
                 .child(repository_button),
             || "empty-window".into(),
         );
@@ -235,8 +250,9 @@ impl Workspace {
             .on_action(cx.listener(Self::on_open_projects))
             .on_action(cx.listener(Self::on_open_sessions))
             .on_action(cx.listener(Self::on_new_thread))
-            // The bar is only a place to take the window by.
-            .child(div().absolute().top_0().left_0().w_full().h(px(bar_h)).on_mouse_down(MouseButton::Left, drag_window))
+            .on_action(cx.listener(Self::on_customize_view))
+            // The bar stays, with the buttons that have a door here, and its free part is where the window is taken by (`empty_window_bar.rs`).
+            .child(self.empty_bar(bar_h, window, cx))
             .child(
                 div()
                     .absolute()
@@ -251,6 +267,8 @@ impl Workspace {
                     .child(card),
             )
             .children(notice)
+            // The list of the closed tabs under the plus, and Customize View, are the menu of the bar as they are with tabs.
+            .children(self.sidebar.menu.as_ref().map(|menu| self.render_tab_menu(menu, cx)))
             .children(self.palette.clone())
     }
 }
