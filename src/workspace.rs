@@ -542,6 +542,9 @@ mod sidebar_hide;
 // The door of the `+` button: a right press on it ends with Customize view, under the other kind of new tab (`build129`, t1).
 #[cfg(all(test, feature = "offscreen"))]
 mod plus_door_tests;
+// The profiles of the config in the menu of that button: a press starts a Thread of the profile's agent with its model, effort and mode (`build150` t2).
+#[cfg(all(test, feature = "offscreen"))]
+mod profile_tab_tests;
 // A tab that is muted: its banners, its sounds and its share of the Dock number stop while its dot stays (`build129`, t3).
 mod tab_mute;
 #[cfg(all(test, feature = "offscreen"))]

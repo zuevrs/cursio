@@ -1271,7 +1271,7 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "agent_list",
             "List known coding agents",
-            "The nine coding agents Cursio knows (`claude`, `codex`, `omp`, `pi`, `cursor-agent`, `opencode`, `gemini`, `grok`, `dsh`), then others the person added or that are installed (`command` is what `agent_start` is given; their version, sign-in and models are `unknown`). For each: whether it is installed on PATH, its version, whether `agent_start` opens it as a Thread or in a Terminal, whether it is signed in (`yes`, `no`, or `unknown`), and its models where Cursio knows them. After them come the person's profiles (`profile: true`: a name, an agent, a model, an effort, a mode, and when to use it): `agent_start` with `profile` starts one. Call `agent_list` before picking a helper agent or model when the user did not name one, and ask the person first before choosing a stronger model than the one you run on, or a paid one when a free one will do.",
+            "The nine coding agents Cursio knows (`claude`, `codex`, `omp`, `pi`, `cursor-agent`, `opencode`, `gemini`, `grok`, `dsh`), then others the person added or that are installed (`command` is what `agent_start` is given; their version, sign-in and models are `unknown`), then the person's profiles (`profile: true`). For each: whether it is installed on PATH, its version, whether `agent_start` opens it as a Thread or in a Terminal, whether it is signed in (`yes`, `no`, `unknown`), and its models where Cursio knows them. Call `agent_list` before picking a helper agent or model when the user named none, and ask first before a stronger model than yours, or a paid one when a free one will do.",
             Group::Panes,
             Effect::Reads,
             vec![],
@@ -5111,6 +5111,8 @@ mod tests {
                     || (tool.name == "pane_wait" && arg.name == "pane")
                     || (matches!(tool.name, "screen_screenshot" | "screen_tree") && arg.name == "window")
                     || (tool.name == "screen_click" && matches!(arg.name, "x" | "y"))
+                    // build150 t2 mended this to the new fact: `agent_start` takes a `command` OR a `profile`, so `command` is no longer a must of the schema.
+                    || (tool.name == "agent_start" && arg.name == "command")
                 {
                     if tool.name == "browser_tab" && arg.name == "action" {
                         given.insert("action".into(), json!("new"));

@@ -411,6 +411,9 @@ impl SettingsView {
                     None => "ready".to_string(),
                 }
             ));
+            if let Some(told) = &page.note {
+                out.push_str(&format!("  profile form told: {told}\n"));
+            }
         }
         out
     }
