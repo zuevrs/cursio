@@ -142,7 +142,12 @@ impl ChatView {
         self.find_end(cx);
         // While a turn is at work the end of the list rests above the card, with room under it, and the room goes when the turn ends (see `rest`).
         let up = self.list.read(cx).is_scrolled_up();
-        let room = self.room_now(working, up, window);
+        let following = self.list.read(cx).is_following_tail();
+        let room = self.room_now(working, up, following, window);
+        // The message that was sent has come to its line (the move of `page`): the list is put to stand on it before the rows are laid out.
+        if let Some((owner, margin)) = self.rest.page.take_settle() {
+            self.reveal_inset(owner, S4 - margin, cx);
+        }
         // The page gave the end to the follow in this frame (the answer outgrew the room under it): the list is put to the end, and follows it,
         // before the rows are laid out, so that no frame is drawn with the end out of the box.
         if self.rest.page.take_hand_over() {

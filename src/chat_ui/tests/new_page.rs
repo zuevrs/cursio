@@ -19,7 +19,7 @@ fn said(text: &str) -> Item {
 /// A frame in which the message is at its line (`S4` under the top of the box) and is `height` tall, the answer under it ends at
 /// `end`, and the conversation has six items.
 fn frame(owner: Option<(f32, f32)>, end: Option<f32>, working: bool) -> Frame {
-    Frame { top: TOP, bottom: BOTTOM, owner, end, items: 6, working, folds: false, low: None, now: Instant::now(), moves: false }
+    Frame { top: TOP, bottom: BOTTOM, owner, end, items: 6, working, folds: false, low: None, now: Instant::now(), moves: false, following: false, rest_room: 0.0 }
 }
 
 fn at_line(height: f32) -> Option<(f32, f32)> {
@@ -314,4 +314,87 @@ fn the_reader_is_still_at_the_end_after_a_small_scroll_let_go_of_the_page_and_le
     page.begin(7, "another message", S4);
     page.switched();
     assert!(!page.reads_end(Some((0.0, 24.0))));
+}
+
+// THE MOVE TO THE LINE (fix208_thread_send_to_top, `Page::glide_frame`): where motion is wanted a message sent from the end rises to its line over
+// `Tempo::LEAVE` while the list follows the end, and from the frame in which the time is gone the page holds as it does where the list is put there at once.
+
+/// A frame `ms` after the first of a list that follows its end: the message (40 tall) stands at `top` and the rows end at `end`.
+fn gliding(started: Instant, ms: u64, top: f32, end: f32, rest_room: f32) -> Frame {
+    Frame {
+        top: TOP,
+        bottom: BOTTOM,
+        owner: Some((top, top + 40.0)),
+        end: Some(end),
+        items: 6,
+        working: true,
+        folds: false,
+        low: None,
+        now: started + Duration::from_millis(ms),
+        moves: true,
+        following: true,
+        rest_room,
+    }
+}
+
+#[test]
+fn a_message_that_glides_has_the_room_come_up_from_the_one_there_was_to_the_one_that_puts_it_at_its_line() {
+    let started = Instant::now();
+    let mut page = Page::default();
+    page.begin_gliding(5, "the message", S4);
+    assert!(page.holds() && page.gliding(), "the page holds from the first frame, and the message is on its way to its line");
+    // The message is the last row and stands low in the box: it is 40 tall, and the rows end where it ends.
+    let (top, end) = (BOTTOM - 100.0, BOTTOM - 60.0);
+    let to = (BOTTOM - S5) - (TOP + S4 + 40.0);
+    let mut rooms = Vec::new();
+    for ms in [0, 16, 48, 100, 150, 199] {
+        rooms.push(page.frame(&gliding(started, ms, top, end, 30.0)).expect("the page has a room in every frame of the move"));
+        assert!(page.holds() && page.gliding(), "{ms} ms: still on its way");
+        assert_eq!(page.take_settle(), None, "{ms} ms: the list is not put anywhere before the move is over");
+    }
+    assert_eq!(rooms[0].round(), 30.0, "the first frame has the room that there was: {rooms:?}");
+    assert!(rooms.windows(2).all(|pair| pair[1] >= pair[0]), "the room only comes up: {rooms:?}");
+    assert!(rooms[3] - 30.0 > (to - 30.0) * 0.5, "at half of the time it is more than half of the way, as outStrong goes: {rooms:?} of {to}");
+    assert!(rooms[5] <= to && rooms[5] > to - 2.0, "a hair before the end of the time it is all but there: {rooms:?} of {to}");
+    let landed = page.frame(&gliding(started, 200, top, end, 30.0)).expect("a room");
+    assert_eq!(landed.round(), (to + RESERVE).round(), "when the time is gone the room is the one that a page that holds has");
+    assert!(page.holds() && !page.gliding(), "it holds, and it is no more on its way");
+    assert_eq!(page.take_settle(), Some((5, S4)), "the list is to be put on the message, once");
+    assert_eq!(page.take_settle(), None);
+    // From the next frame it is a page that holds as any other: the message is at its line and the room is what the box has left.
+    let next = page.frame(&frame(at_line(40.0), at_line(40.0).map(|(_, bottom)| bottom), true));
+    assert_eq!(next.map(f32::round), Some(room_for(BOTTOM, TOP + S4 + 40.0).round()));
+}
+
+#[test]
+fn a_reader_who_takes_the_list_from_the_end_in_the_middle_of_the_move_ends_it() {
+    let started = Instant::now();
+    let mut page = Page::default();
+    page.begin_gliding(5, "the message", S4);
+    let (top, end) = (BOTTOM - 100.0, BOTTOM - 60.0);
+    page.frame(&gliding(started, 0, top, end, 0.0));
+    assert!(page.frame(&gliding(started, 48, top, end, 0.0)).is_some_and(|room| room > 0.0));
+    let mut taken = gliding(started, 64, top - 20.0, end - 20.0, 0.0);
+    taken.following = false;
+    assert_eq!(page.frame(&taken), None, "the page lets go: the list is his, and the room stays where it was (the rest keeps what the page gave)");
+    assert!(!page.holds() && !page.gliding());
+    assert_eq!(page.why(), Some(Why::Scrolled));
+    assert_eq!(page.take_settle(), None, "and the list is put nowhere after it");
+}
+
+#[test]
+fn a_frame_of_the_move_with_no_rows_drawn_keeps_the_room_of_the_frame_before() {
+    let started = Instant::now();
+    let mut page = Page::default();
+    page.begin_gliding(5, "the message", S4);
+    let (top, end) = (BOTTOM - 100.0, BOTTOM - 60.0);
+    let mut blind = gliding(started, 0, top, end, 30.0);
+    blind.owner = None;
+    assert_eq!(page.frame(&blind), Some(30.0), "no rows yet: the room that the rest had");
+    let before = page.frame(&gliding(started, 48, top, end, 30.0)).unwrap();
+    assert!(before > 30.0);
+    let mut blind = gliding(started, 64, top, end, 30.0);
+    blind.end = None;
+    assert_eq!(page.frame(&blind), Some(before), "a frame in the middle of the move in which the end was not drawn does not let the room fall back");
+    assert!(page.gliding());
 }
