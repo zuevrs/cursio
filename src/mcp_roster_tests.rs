@@ -45,7 +45,7 @@ fn agent_list_agent_start_and_server_instructions_explain_when_to_call_agent_lis
     for text in [list_tool.about, start_tool.about, instructions.as_str()] {
         assert!(text.contains("agent_list"), "missing agent_list guidance in: {text}");
     }
-    assert!(list_tool.about.ends_with('.') && list_tool.about.len() <= 700);
-    assert!(start_tool.about.ends_with('.') && start_tool.about.len() <= 700);
+    assert!(list_tool.about.ends_with('.') && list_tool.about.len() <= MOST_ABOUT);
+    assert!(start_tool.about.ends_with('.') && start_tool.about.len() <= MOST_ABOUT);
 }
 

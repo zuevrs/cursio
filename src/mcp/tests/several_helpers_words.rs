@@ -93,7 +93,7 @@ fn the_five_tools_say_what_part_they_have_in_it_and_stay_within_their_bytes() {
     assert!(about("pane_list").contains("`pane_wait` once for all of them"), "{}", about("pane_list"));
     assert!(about("pane_read").contains("once `pane_wait` says it is done"), "{}", about("pane_read"));
     for name in ["agent_start", "agent_prompt", "pane_wait", "pane_list", "pane_read"] {
-        assert!(about(name).len() <= 700, "{name} is {} bytes: {}", about(name).len(), about(name));
+        assert!(about(name).len() <= MOST_ABOUT, "{name} is {} bytes: {}", about(name).len(), about(name));
         assert!(about(name).is_ascii(), "{name}: {}", about(name));
     }
 }

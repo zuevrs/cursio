@@ -72,7 +72,7 @@ fn every_level_that_serves_tools_has_it_once() {
 #[test]
 fn what_a_model_reads_of_it_is_short_plain_and_says_what_the_answer_is_not() {
     let tool = the_tool();
-    assert!(tool.about.len() <= 700, "{} bytes of words", tool.about.len());
+    assert!(tool.about.len() <= MOST_ABOUT, "{} bytes of words", tool.about.len());
     assert!(tool.about.is_ascii() && !tool.about.contains('!'), "{}", tool.about);
     for word in ["Computers", "machine", "name", "kind", "probe", "ready"] {
         assert!(tool.about.contains(word), "the words of the tool do not say `{word}`: {}", tool.about);

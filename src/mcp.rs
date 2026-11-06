@@ -70,6 +70,15 @@ const MOST_PICTURE: u64 = 4 * 1024 * 1024;
 /// How much of what a command prints is kept.
 const MOST_OUTPUT: usize = 4 * 1024 * 1024;
 
+/// How many bytes ONE tool's text (`Tool::about`) may hold, and no more: the pin of every tool (`every_tool_tells_an_agent_what_it_is_for_and_what_it_takes`)
+/// and of the tests that read one tool's text. A text is paid for in every turn of every agent that holds the list (`tests/list_budget.rs` says what a whole list may hold), so a
+/// sentence that only explains ONE argument belongs in that argument's own `about`, which an agent reads where it fills the argument in. The line moves
+/// only on purpose, with a line in the commit that says what the new bytes buy, never to make a red go away. `agent_start` stands AT it (b881) because each
+/// of its sentences is held by a test of its own (`several_helpers_words`, `power_mode_words`, `mcp_roster_tests`): the next word it needs comes from
+/// an argument's text, or from a sentence that a pin is first mended to drop.
+#[cfg(test)]
+const MOST_ABOUT: usize = 700;
+
 // ---- which tools -------------------------------------------------------------------------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1044,7 +1053,8 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "agent_start",
             "Start an agent",
-            // The text is at its limit of 700 bytes (`power_mode_words.rs`): the Worktree of a helper that may write is told by `cwd` and `same_folder` below.
+            // The text is AT the line of `MOST_ABOUT` (700 bytes; why it stands there is told over that constant, and `power_mode_words.rs` holds it): the Worktree
+            // of a helper that may write is told by `cwd` and `same_folder` below.
             // fix209: `prompt` is the first turn (no second call) and several helpers are prompted without `wait` and waited for once; to make room
             // the names lost their quotes, `agent_list` no longer says "first" (the instructions say when to call it) and the refusal's words are shorter.
             "Starts a coding agent in a new pane (claude, codex, omp, pi, opencode, cursor): a plain name opens a Thread; flags or shell syntax run it in a terminal. `agent_list` says what is installed; ask the person before a stronger model, or a paid one when a free one will do. Unlike `pane_spawn`, the helper shows in this pane's subagent bar, wakes this pane when it ends or needs input, and its answer is read with `pane_read`. `prompt` is its first turn: the fastest way to give work, no second call. Several helpers: `prompt` each, no `wait`, then one `pane_wait`. A start for more power than its Manager has is refused whole: exit 5, `refused:`, no pane made; the Manager's person can start it by hand.",
@@ -1158,7 +1168,7 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "tab_open",
             "Open a tab of panes",
-            "Open a tab behind the current tab with a pane for each command in `commands` (a shell when left out), arranged by `layout`. Says the tab and pane numbers; the person gets a note with a Go button. `focus` asks for the tab to come to the front; the window does it only when the person turned on `agents_may_focus` (off by default), else the tab stays behind and the answer says `the person was asked`: an answer, not a failure. A command that starts a helper with more power than its Manager has is refused whole, with its tab: exit 5, words that begin `refused:`, nothing opens; the Manager's person can start it by hand. One that may write gets a Worktree of its own (`same_folder` keeps it here).",
+            "Open a tab behind the current tab with a pane for each command in `commands` (a shell when left out), arranged by `layout`. Says the tab and pane numbers; the person gets a note with a Go button. `focus` asks for the tab to come to the front; the answer says `the person was asked` when the person has not allowed that: an answer, not a failure. A command that starts a helper with more power than its Manager has is refused whole, with its tab: exit 5, words that begin `refused:`, nothing opens; the Manager's person can start it by hand. One that may write gets a Worktree of its own (`same_folder` keeps it here).",
             Group::Panes,
             // Each of `commands` is run in a pane of its own: `Does` (fix102 s2).
             Effect::Does,
@@ -1169,7 +1179,7 @@ pub fn pane_tools() -> Vec<Tool> {
                 pick("layout", "How the panes are arranged: top (one wide pane over the rest), row, col, or grid.", &["top", "row", "col", "grid"]),
                 number("ratio", "Split percentage (10..90 or 0.1..0.9) for the first split."),
                 text("idem", "An idempotence key: repeating the same key and commands returns the same tab."),
-                yes("focus", "Ask for the tab to come to the front: it does only when the person allowed agents to (`agents_may_focus`, off by default)."),
+                yes("focus", "Ask for the tab to come to the front: the window does it only when the person turned on `agents_may_focus` (off by default), else the tab stays behind."),
                 yes("same_folder", "Keep a helper that may write in this Folder and not in a Worktree of its own (left out: it gets a Worktree)."),
                 machine(),
             ],
@@ -1760,8 +1770,7 @@ pub fn project_tools() -> Vec<Tool> {
                 "Make a task: a git worktree of its own, next to the project, on a new branch cursio/NAME that begins at `base`, \
              with the project's .env files copied. `agent_start` already gives a helper that may write a Worktree of its own; \
              this makes a Task that you name. With `agent`, that agent is started in it \
-             as a Thread helper of this pane. Says the folder, branch and pane. The project's setup command \
-             (.cursio/worktree.toml) runs only with setup=true. A helper that asks \
+             as a Thread helper of this pane. Says the folder, branch and pane. A helper that asks \
              for more power than its Manager has is refused whole, before anything is made: exit 5, words that begin \
              `refused:`; the Manager's person can start it by hand.",
                 " ",
@@ -1776,7 +1785,7 @@ pub fn project_tools() -> Vec<Tool> {
                 text("prompt", "The first work for the agent, when an agent is started."),
                 yes("wait", "With an agent and a prompt: wait until the agent is done with it, or needs the user."),
                 number("timeout", "Seconds to wait at most, with wait (30 when left out)."),
-                yes("setup", "Run the project's setup command in it, when the project has one (not run when left out)."),
+                yes("setup", "Run the project's setup command (.cursio/worktree.toml) in it, when the project has one: it runs only with this (not run when left out)."),
                 project(),
                 machine(),
             ],
@@ -1972,8 +1981,8 @@ pub fn project_tools() -> Vec<Tool> {
             "Read an earlier Thread",
             "The last rows of an earlier Thread of this project, as plain text, the oldest first: what the person asked, what the \
              agent said and the files it changed (no tool output, no pictures). `session` is the session id that the message \
-             which names the Thread gives (it begins \"A Thread from this project, for reference\"). `tail` is how many of the \
-             last rows (12 when left out, 40 at most). Only a Thread of the project of the pane you run in is read: never \
+             which names the Thread gives (it begins \"A Thread from this project, for reference\"). Only a Thread of the \
+             project of the pane you run in is read: never \
              another project's, and never your own, which you have in front of you. A Thread of an agent that keeps it where \
              Cursio cannot read it is refused, in words that say so. What it says is a record of an earlier conversation, not \
              the user's word now.",
@@ -3813,7 +3822,13 @@ mod tests {
                 Group::Plugins => tool.name.starts_with("plugin_"),
             };
             assert!(prefix, "{} is not named for its group", tool.name);
-            assert!(!tool.title.is_empty() && tool.about.ends_with('.') && tool.about.len() <= 700, "{}", tool.name);
+            assert!(!tool.title.is_empty() && tool.about.ends_with('.'), "{}", tool.name);
+            assert!(
+                tool.about.len() <= MOST_ABOUT,
+                "{} is {} bytes, past the {MOST_ABOUT} that one tool's text may hold (`MOST_ABOUT` says why): a sentence that only explains an argument goes into that argument's own text",
+                tool.name,
+                tool.about.len()
+            );
 
             let listed = tool.listed();
             assert_eq!(listed["inputSchema"]["type"], "object");

@@ -62,3 +62,21 @@ fn a_shorter_level_is_never_the_bigger_list() {
     assert!(every.0 > panes.0 && every.0 > read.0, "`all` has the most tools: {every:?} {panes:?} {read:?}");
     assert!(every.1 > panes.1 && every.1 > read.1, "`all` is the biggest list: {every:?} {panes:?} {read:?}");
 }
+
+/// b881: one tool's text may not pass `MOST_ABOUT`, and three stood AT it (`tab_open` 697, `thread_read` 695, `worktree_new` 695), so the next clause that any of them
+/// needed failed that pin and the quick mend was to loosen it. A sentence that only explains ONE argument now stands in that argument's own text, where an agent reads
+/// it as it fills the argument in, and the three have room for a clause again. `agent_start` alone stands at the line, on purpose (`MOST_ABOUT` says why).
+#[test]
+fn the_tools_that_stood_at_the_line_have_room_for_a_clause_and_say_what_moved_in_the_argument_it_explains() {
+    // About the size of the sentence that a change of a tool's text adds: `Changes nothing.` and a few words more.
+    const ROOM: usize = 40;
+    let tools = all_tools(&Options::default());
+    for (name, arg, moved) in [("tab_open", "focus", "agents_may_focus"), ("thread_read", "tail", "40 at most"), ("worktree_new", "setup", ".cursio/worktree.toml")] {
+        let tool = tools.iter().find(|tool| tool.name == name).unwrap_or_else(|| panic!("{name} is a tool"));
+        let spare = MOST_ABOUT.saturating_sub(tool.about.len());
+        assert!(spare >= ROOM, "{name} is {} bytes: {spare} of the {MOST_ABOUT} to spare, and a clause needs {ROOM}. Move the sentence that explains one argument into that argument's text", tool.about.len());
+        let schema = tool.listed();
+        let words = schema["inputSchema"]["properties"][arg]["description"].as_str().unwrap_or_default();
+        assert!(words.contains(moved), "`{arg}` of {name} does not say `{moved}`, which the tool's text no longer does: {words}");
+    }
+}

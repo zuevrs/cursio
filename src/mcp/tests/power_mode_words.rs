@@ -17,6 +17,6 @@ fn the_instructions_say_once_that_a_helpers_power_follows_its_managers_current_m
     // It says no more of what a start gets than the tools do, and no tool grew a second copy of the facts.
     for tool in all_tools(&Options::default()) {
         assert!(!tool.about.contains(SENTENCE), "{}", tool.name);
-        assert!(tool.about.len() <= 700, "{}", tool.name);
+        assert!(tool.about.len() <= MOST_ABOUT, "{}", tool.name);
     }
 }
