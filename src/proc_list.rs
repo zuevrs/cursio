@@ -141,7 +141,8 @@ pub(crate) fn row(
         .child(mark_of(item, theme, ElementId::from((id.clone(), "mark"))))
         .child(words)
         .children(end);
-    let under = |line: Div| line.w_full().min_w_0().pl(px(MARK + design::SM));
+    // The padding is the wrapper's, not the named line's: the box that a script reads begins where the words do, in line with the name.
+    let under = |line: Div| div().w_full().min_w_0().pl(px(MARK + design::SM)).child(line);
     let tail = (!item.tail.is_empty()).then(|| {
         let lines = item.tail.iter().map(|line| {
             let line = div().w_full().min_w_0().truncate().text_size(px(11.0)).line_height(px(14.0)).text_color(theme.text_faint).child(SharedString::from(line.clone()));
@@ -150,10 +151,15 @@ pub(crate) fn row(
                 None => line,
             }
         });
-        named_as(under(div().flex().flex_col().children(lines)), names, "tail", pid)
+        under(named_as(div().w_full().min_w_0().flex().flex_col().children(lines), names, "tail", pid))
     });
     let said = item.said.as_ref().map(|said| {
-        named_as(under(div().text_size(px(11.0)).line_height(px(14.0)).text_color(said.ink).child(SharedString::from(said.words.clone()))), names, "state", pid)
+        under(named_as(
+            div().w_full().min_w_0().text_size(px(11.0)).line_height(px(14.0)).text_color(said.ink).child(SharedString::from(said.words.clone())),
+            names,
+            "state",
+            pid,
+        ))
     });
     let line = div()
         .id(id)
