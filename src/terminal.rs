@@ -843,9 +843,16 @@ impl Terminal {
             },
         );
         let said_pointer = matches!(&event, chat::Event::User { text, queued: false, .. } if crate::handoff::split_pointer(text).is_some());
+        // A refusal takes back the quiet line of the change it refused, and a cut of the rows takes the lines that stood after the cut: the file follows them (`b987`).
+        let may_take_notes = matches!(&event, chat::Event::Note { bad: true, .. } | chat::Event::Truncated { .. });
         if self.chat.is_none() {
             let log = self.across.to_log(self.pending_seam.take());
             self.chat = Some(log);
+        }
+        // A Thread that a window attached to is told `Reset`, `Hello` and only then its rows: the window's own notes of the session that a file holds wait for
+        // them before the first one comes (`b987`).
+        if let Some(session) = &ready_in {
+            self.notes_for_hello(session);
         }
         if let Some(log) = self.chat.as_mut() {
             log.apply(event);
@@ -857,6 +864,10 @@ impl Terminal {
         }
         if let Some(session) = ready_in {
             self.file_above(&session);
+            self.keep_notes();
+        }
+        if may_take_notes {
+            self.keep_notes();
         }
         if said_pointer {
             self.pointer_said();
@@ -1103,6 +1114,7 @@ impl Terminal {
         }
         let begins = self.chat.is_none();
         self.chat.get_or_insert_with(ChatLog::default).put(item);
+        self.keep_notes();
         if begins {
             self.launch();
             cx.emit(TerminalEvent::Chat);
@@ -1115,6 +1127,7 @@ impl Terminal {
         self.keep_above(&item, author);
         let begins = self.chat.is_none();
         self.chat.get_or_insert_with(ChatLog::default).put_by(item, author);
+        self.keep_notes();
         if begins {
             self.launch();
             cx.emit(TerminalEvent::Chat);
@@ -1136,6 +1149,7 @@ impl Terminal {
         let Some(log) = self.chat.as_mut() else { return chat::setting_notes::Noted::Nothing };
         let noted = log.note_setting(id, value, called, before, answers);
         if noted != chat::setting_notes::Noted::Nothing {
+            self.keep_notes();
             cx.notify();
         }
         noted
@@ -1357,6 +1371,7 @@ impl Terminal {
     pub fn note_plainly(&mut self, text: &str, cx: &mut Context<Self>) {
         if let Some(chat) = self.chat.as_mut() {
             chat.say_plainly(text);
+            self.keep_notes();
             cx.notify();
         }
     }
@@ -1365,6 +1380,7 @@ impl Terminal {
     pub fn replace_red_note(&mut self, at: usize, text: &str, cx: &mut Context<Self>) -> bool {
         let done = self.chat.as_mut().is_some_and(|chat| chat.replace_red_note(at, text));
         if done {
+            self.keep_notes();
             cx.notify();
         }
         done

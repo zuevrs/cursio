@@ -48,7 +48,44 @@ impl ChatLog {
             }
         }
         notes.extend(self.carried.notes.iter().cloned());
-        Carried { session: self.session.clone().or_else(|| self.carried.session.clone()), notes }
+        let mut carried = Carried { session: self.session.clone().or_else(|| self.carried.session.clone()), notes };
+        // While a preview stands the replay is put together behind it (`Preview::behind`), and the notes that wait for their places wait there too.
+        if let Some(preview) = &self.preview {
+            let Carried { session, notes } = preview.behind.notes_to_carry();
+            carried.session = carried.session.or(session);
+            carried.notes.extend(notes);
+            carried.notes.sort_by_key(|(users, _)| *users);
+        }
+        carried
+    }
+
+    /// What a file of the Thread holds now (`kept_notes`, `b987`): the session, and the notes that a replay would carry, each with the messages before it. None
+    /// until the log knows its session, which is the name of the file; an empty list is a Thread whose last note was taken back, and takes the file away.
+    pub(crate) fn notes_to_keep(&self) -> Option<(String, Vec<(usize, String)>)> {
+        let Carried { session, notes } = self.notes_to_carry();
+        Some((session?, notes))
+    }
+
+    /// The log has notes that the window put (or that wait to come back after a replay): the ones that a file of the Thread would hold.
+    pub(crate) fn has_notes_of_its_own(&self) -> bool {
+        !self.notes_to_carry().notes.is_empty()
+    }
+
+    /// The notes that the file of `session` gave (`kept_notes`) wait to be put back where they stood, as the notes of a replay do: at the message of the person
+    /// that each stood before, at the footer of the turn it stood after, or at the `Hello` that is told while no message has been (`put_carried_back`). Nothing is
+    /// put now, so a log that is made before the program says a word keeps its first rows for the preview (`preview_with`), which then holds them. A log that has notes
+    /// of its own or that wait already takes none: those are the Thread's, and the file is of an earlier time. A log that was told rows of the session takes none
+    /// either, for they would stand after all of them. It says whether it took them.
+    pub(crate) fn wait_for_notes(&mut self, session: &str, mut notes: Vec<(usize, String)>) -> bool {
+        let above = self.voices.last().map_or(0, |(end, _)| *end);
+        let told_rows = self.preview.is_some() || self.items.iter().skip(above).any(|item| !matches!(item, Item::Note { .. }));
+        if notes.is_empty() || told_rows || self.has_notes_of_its_own() {
+            return false;
+        }
+        // The counts never go down (`put_carried_back` takes the notes whose place has come from the front): a file that was written by hand may not say so.
+        notes.sort_by_key(|(users, _)| *users);
+        self.carried = Carried { session: Some(session.to_string()), notes };
+        true
     }
 
     /// The session that the log is told is `session` (`Event::Hello`): the notes that wait to come back are of the session the log was in before, and
