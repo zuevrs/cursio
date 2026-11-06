@@ -815,6 +815,7 @@ impl Engine {
     /// What the agent says can be changed: the options of its configuration (`configOptions`), or, in the
     /// older way of saying it, its modes and its models. A window is told all of it each time it changes.
     pub(super) fn learn_settings(&mut self, said: &Value, out: &mut Vec<Out>) {
+        self.learn_models_flags(said);
         let mut settings = settings_of(said.get("configOptions"));
         let mut older = Vec::new();
         if let Some(options) = said.get("configOptions").and_then(Value::as_array) {
@@ -961,12 +962,20 @@ impl Engine {
         let Some(requested) = super::options::take_parsed_model() else {
             return true;
         };
-        let requested = requested.trim();
+        self.choose_initial_model(requested.trim(), out)
+    }
+
+    /// The model that was asked for at the start is chosen out of the settings that the session has, or it is waited for (`model_wait`: omp lists its
+    /// models after it has opened the session), or the Thread ends saying that it is not offered. Whether the Thread goes on.
+    pub(super) fn choose_initial_model(&mut self, requested: &str, out: &mut Vec<Out>) -> bool {
         let Some(setting) = self
             .settings
             .iter()
             .find(|s| s.id == "model" || s.category == "model")
         else {
+            if self.wait_for_models(requested) {
+                return true;
+            }
             self.fatal(
                 format!("model `{requested}` is not offered by {} (no models offered)", self.who),
                 out,
@@ -1004,7 +1013,10 @@ impl Engine {
             }
             true
         } else {
-            let offered: Vec<&str> = setting.choices.iter().map(|c| c.value.as_str()).collect();
+            let offered: Vec<String> = setting.choices.iter().map(|c| c.value.clone()).collect();
+            if self.wait_for_models(requested) {
+                return true;
+            }
             self.fatal(
                 format!(
                     "model `{requested}` is not offered by {} (offered: {})",
