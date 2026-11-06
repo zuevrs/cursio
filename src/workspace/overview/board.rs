@@ -1627,6 +1627,7 @@ mod tests {
             can_stop: false,
             stop: None,
         };
+        // MENDED to the new fact (build157, item 8): the lane of an agent that works is Working, here and in the two pins below.
         assert_eq!(Glance::of(Column::Working, &input).describe(Column::Working), "Working | - | - | no PR | Open");
         // An agent at work that Stop can reach says so in its buttons, and a Stop that was pressed is what the card says in the place of the
         // rest, plain while it is waited for and in the colour of a warning when the agent did not stop.
