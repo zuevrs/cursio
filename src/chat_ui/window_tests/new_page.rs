@@ -107,19 +107,6 @@ impl Seen {
         self.frames(cx, 2);
     }
 
-    /// The time it takes to read what was said: a piece of words is let into view over 300 ms at most (`reveal::governor`), drawn a frame at a time as a
-    /// window draws it. An answer is paced under a page too, since the reader is at the end there (b977), so a test that says a long answer in a hurry and
-    /// waits for it to come to the foot lets the time of its reading go by, as the agent's own time does.
-    fn reads(&self, cx: &mut TestAppContext) {
-        for _ in 0..22 {
-            let moment = Duration::from_millis(16);
-            cx.executor().advance_clock(moment);
-            crate::widgets::advance_clock(moment);
-            self.frames(cx, 1);
-        }
-        self.frames(cx, 2);
-    }
-
     /// A moment of the clocks that the motion of the window reads (the pill comes up over one).
     fn moment_passes(&self, ms: u64, cx: &mut TestAppContext) {
         let moment = Duration::from_millis(ms);
@@ -219,7 +206,6 @@ fn a_message_sent_from_the_end_of_the_thread_is_at_the_top_of_the_list_and_the_a
     let (answer, mut end, mut said) = (message + 1, 0.0_f32, 0);
     while said < 60 {
         seen.says(28, said == 0, cx);
-        seen.reads(cx);
         said += 1;
         if seen.why(cx) == Some(super::super::page::Why::Followed) {
             break;
@@ -267,7 +253,6 @@ fn the_follow_does_not_take_the_page_back_while_the_answer_fits_and_has_the_end_
     let mut handed = None;
     for said in 0..60 {
         seen.says(28, said == 0, cx);
-        seen.reads(cx);
         if seen.why(cx) == Some(super::super::page::Why::Followed) {
             handed = Some(said);
             break;
@@ -309,7 +294,6 @@ fn a_paragraph_that_begins_with_the_end_at_the_bottom_edge_does_not_take_the_pag
         } else {
             seen.says_a_paragraph(40, cx);
         }
-        seen.reads(cx);
         if seen.why(cx) == Some(super::super::page::Why::Followed) {
             handed = true;
             break;

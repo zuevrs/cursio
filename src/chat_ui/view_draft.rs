@@ -592,7 +592,7 @@ impl ChatView {
             return;
         }
         let told = log.told;
-        let away = self.reader_is_away(cx);
+        let away = self.list.read(cx).is_scrolled_up();
         self.reveal.advance(log, &self.said_blocks, away, reveal::allowed(), reveal::clock(cx));
         // Whom it is with, and where the head of an agent is wanted: ONE rule, read off the log each time (`heads::of`), so that a Thread has the same
         // heads however it came to be. A list that only grew (another agent began to speak) has the new place drawn from here on; one that changed any
@@ -720,7 +720,8 @@ impl ChatView {
         let goes = motion::goes_to_end(came, end);
         self.told = told;
         // Under a page the list is not at its end for the kit (there is room under the end) and the reader is: what was last said is in sight.
-        let scrolled_up = self.reader_is_away(cx);
+        let end_before = last_drawn(&self.slots).and_then(|last| self.spans.borrow().end_of(last));
+        let scrolled_up = self.list.read(cx).is_scrolled_up() && !self.rest.page.reads_end(end_before);
         let holds = self.rest.page.holds();
         // What waited was taken back: only the rows from the first that is not as it was are told as new, and what was opened stays
         // open. Any other loss of rows is that it began again.
