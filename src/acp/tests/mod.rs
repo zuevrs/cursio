@@ -745,6 +745,7 @@ mod omp_resume_missing;
 mod omp_replay_failed;
 mod omp_secret_input;
 mod omp_surface;
+mod hostile_results;
 mod omp_fork_copy;
 mod instruction_files;
 mod plan_body;
