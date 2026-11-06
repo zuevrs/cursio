@@ -301,14 +301,15 @@ fn name_width(window: &Window, text: &str) -> f32 {
 }
 
 /// How wide the menu, or a list beside it, may be in a pane whose sides are `pane` (`Marks::pane_span`): the pane less the margin that is kept from each of its
-/// edges, where the pane is under `NARROW`. None for any other pane, and for one that no frame has measured yet: no limit.
-fn room_of(pane: Option<(f32, f32)>) -> Option<f32> {
+/// edges, where the pane is under `NARROW`. None for any other pane, and for one that no frame has measured yet: no limit. The list that a chip of the bar opens by
+/// itself (the mode's, an option's: `cards::mode_menu`, `cards::other_menu`) is held to it too (b973).
+pub(super) fn room_of(pane: Option<(f32, f32)>) -> Option<f32> {
     let width = pane.map(|(left, right)| right - left)?;
     (width < NARROW).then(|| (width - 2.0 * EDGE).max(SQUEEZED))
 }
 
 /// `width`, kept within `room` where there is one.
-fn within(width: f32, room: Option<f32>) -> f32 {
+pub(super) fn within(width: f32, room: Option<f32>) -> f32 {
     room.map_or(width, |room| width.min(room))
 }
 
