@@ -13,9 +13,9 @@ use crate::project::ProcStat;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 /// The pane that shows the Thread.
-const THREAD: PaneId = 81;
+pub(super) const THREAD: PaneId = 81;
 /// A build that the Thread's agent started.
-const BUILD: u32 = 500;
+pub(super) const BUILD: u32 = 500;
 
 /// What a Thread's pane runs when nothing but its agent does: Cursio's `acp` that speaks for it, the agent, and the tools it has.
 fn the_agent_alone() -> Vec<ProcStat> {
@@ -27,14 +27,14 @@ fn the_agent_alone() -> Vec<ProcStat> {
 }
 
 /// The same, and a build that the agent started.
-fn the_agent_with_a_build() -> Vec<ProcStat> {
+pub(super) fn the_agent_with_a_build() -> Vec<ProcStat> {
     let mut procs = the_agent_alone();
     procs.push(proc(BUILD, 300, 120, &["cargo", "build"]));
     procs
 }
 
 /// A window with one tab of one pane that shows a Thread, whose processes are `procs`.
-fn a_thread_that_runs(cx: &mut TestAppContext, procs: Vec<ProcStat>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+pub(super) fn a_thread_that_runs(cx: &mut TestAppContext, procs: Vec<ProcStat>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let (guard, handle, workspace) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         tab_of(&mut ws, &[THREAD], "thread", window, cx);
@@ -70,7 +70,7 @@ fn menu_line(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneI
 
 /// What the agent's own account of the build it left running looks like when the engine tells it (`chat::Event::Running`): the foot of the
 /// Thread counts it, as `Running 1`.
-fn the_build_left() -> crate::running::Left {
+pub(super) fn the_build_left() -> crate::running::Left {
     crate::running::Left {
         pid: BUILD as i32,
         name: "cargo build".into(),
