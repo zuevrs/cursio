@@ -51,6 +51,9 @@ pub(super) struct HeaderChips {
     pub sentence_chars: usize,
     /// The person marked the agent as a manager: the head has its small badge, after the name.
     pub manager: bool,
+    /// The name is a door (`head_name_is_door`: the list of agents, or a hand-off): a caret stands after its words and takes `NAME_CARET` of the room
+    /// that the name has, which the room of its words alone does not count.
+    pub door: bool,
     /// The pane shows a Thread that draws its list, so the head has the sign that opens its Find (the strip over the Thread that held only
     /// that button is gone). A Terminal's pane has none: its find is Command-F and the palette's, as it always was.
     pub find: bool,
@@ -118,6 +121,10 @@ pub(super) struct HeaderFit {
     pub manager: ChipFit,
     /// The most points the name of the pane may take before it cuts with an ellipsis, so that the close button never goes out.
     pub heading_max: f32,
+    /// The name of the pane: `Full` (cut with an ellipsis at `heading_max` where it is long) or `Hidden` where what is left of the head holds less
+    /// than three of its letters (`NAME_LETTERS_LEAST`): the head is then the tile alone before the buttons, which is what the tile and its tooltip say
+    /// of the pane by themselves, and not one letter and an ellipsis.
+    pub name: ChipFit,
     /// The buttons that plugins put in the head: `Full` (drawn, before the head's own) or `Hidden` (the pane's menu has a line for
     /// each instead). Hidden also when there are none.
     pub plugins: ChipFit,
@@ -536,11 +543,15 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
         buttons: Buttons::Full,
         manager: present(chips.manager),
         heading_max: 340.0,
+        name: ChipFit::Full,
         plugins: present(plugin_buttons > 0),
         find: present(chips.find && !chips.hidden.find),
         asleep: present(chips.asleep),
     };
-    let heading_w = (chips.heading_chars as f32 * 7.4 + 5.0).clamp(30.0, 96.0);
+    // What the name asks for: its words, and after them the caret of a door (`NAME_CARET`), which the words do not count: a head that was full by the count
+    // of the words alone cut the name's last letters where the caret stands (`golden_empty_turn_410` had `Claude C…` for `Claude Code`), and the pieces that
+    // could have given way did not.
+    let heading_w = (chips.heading_chars as f32 * NAME_LETTER + 5.0).clamp(30.0, 96.0) + if chips.door { NAME_CARET } else { 0.0 };
     // What stands round the pieces: the padding, the tile, and the gap that is before every piece but the first. The line that
     // holds the folder, the branch and the sentence is always a piece (it is what is left over), like the name and the buttons.
     let others = |fit: &HeaderFit| -> f32 {
@@ -610,14 +621,23 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
     let plugins_w = |fit: &HeaderFit| if fit.plugins == ChipFit::Hidden { 0.0 } else { plugin_buttons as f32 * PLUGIN_BUTTON };
     let used = |fit: &HeaderFit| others(fit) + heading_w + buttons_w(fit) + plugins_w(fit) + chips_width(fit) + line_w(fit);
     // The sign comes only where the name keeps the caret of a door after its words (`NAME_CARET`), which the width of the words above does
-    // not count: it is the first piece to give way, so it must never cut a name that the head showed whole without it.
-    let sign_needs = |fit: &HeaderFit| if fit.find == ChipFit::Hidden { 0.0 } else { NAME_CARET };
+    // not count where the head does not know that its name is a door: it is the first piece to give way, so it must never cut a name that the head
+    // showed whole without it. A head that knows (`chips.door`) has the caret in the name's room already.
+    let sign_needs = |fit: &HeaderFit| if fit.find == ChipFit::Hidden || chips.door { 0.0 } else { NAME_CARET };
     while used(&fit) + sign_needs(&fit) > width {
         if !GIVEN_UP.iter().any(|piece| piece.give_up(&mut fit)) {
             break;
         }
     }
-    fit.heading_max = (width - (used(&fit) - heading_w)).clamp(36.0, 340.0);
+    let room = width - (used(&fit) - heading_w);
+    fit.heading_max = room.clamp(36.0, 340.0);
+    // The name is the one thing that never gave way for the others, and it is not drawn where its room holds under three of its letters (or all of them,
+    // where it has fewer): what is left of it is one letter and an ellipsis, and the tile says what the pane is by its face. The room is what the draw
+    // keeps for the words: the caret of a door, or the little that the next piece is given (`NAME_SLACK`).
+    let least = chips.heading_chars.min(NAME_LETTERS_LEAST) as f32 * NAME_LETTER;
+    if room - if chips.door { NAME_CARET } else { NAME_SLACK } < least {
+        fit.name = ChipFit::Hidden;
+    }
     fit
 }
 
@@ -646,10 +666,18 @@ const FORM_BUTTON: f32 = controls::ICON_BUTTON;
 const FIND_BUTTON: f32 = controls::ICON_BUTTON;
 /// What the sign of Find says when it is rested on, and the line of the pane's menu that takes its place where the head has no room.
 const FIND_WORDS: &str = "Find in this Thread";
-/// What the caret of a name that is a door takes after its words: 2 points of gap and the glyph. The name's own room is counted for its
-/// words alone, so the sign of Find asks for this much more before it stays: two Claude Code Threads side by side in a window of 860 points
-/// showed their names whole, and a sign that took the last 16 points of a name's room cut the last letter (`menus_dead_ends_tests`).
-const NAME_CARET: f32 = 16.0;
+/// What the caret of a name that is a door takes after its words: 2 points of gap and the glyph. A head that has a door (`HeaderChips::door`) counts
+/// it in the name's room; a head that has none still has the sign of Find ask for this much more before it stays: two Claude Code Threads side by
+/// side in a window of 860 points showed their names whole, and a sign that took the last 16 points of a name's room cut the last letter
+/// (`menus_dead_ends_tests`).
+pub(super) const NAME_CARET: f32 = 16.0;
+/// What the draw keeps back from the room of a name that is a plain label, so that its words never touch the piece after it.
+const NAME_SLACK: f32 = 7.0;
+/// What a letter of a name takes (13 points, medium weight), as the fit counts it: the room that the name is given is its letters times this, and a
+/// name is drawn only where its room holds `NAME_LETTERS_LEAST` of them.
+pub(super) const NAME_LETTER: f32 = 7.4;
+/// The fewest letters of a name that are worth drawing: a name that is cut to fewer is one letter and an ellipsis (`C…`), which says nothing.
+pub(super) const NAME_LETTERS_LEAST: usize = 3;
 /// The word that says how many programs run in the pane (`12 running`: a pill of 20, 8 of room each side of the words).
 const RUNNING_WORD: f32 = 72.0;
 /// The chip of a Thread whose agent was let go of (`Asleep`: a pill of 20, 8 of room each side of the word).
@@ -753,6 +781,7 @@ impl Workspace {
                 branch_chars: letters(&quiet.branch),
                 sentence_chars: letters(&quiet.sentence),
                 manager: self.session.is_manager(id),
+                door: self.head_name_is_door(id, cx),
                 find: self.head_has_find(id, cx),
                 asleep: self.is_asleep(id, cx),
                 hidden: PaneHide::of(&pane_hidden),
@@ -1219,6 +1248,7 @@ impl Workspace {
                 branch_chars: letters(&words.branch),
                 sentence_chars: letters(&words.sentence),
                 manager: self.session.is_manager(id),
+                door,
                 find: self.head_has_find(id, cx),
                 asleep: asleep && !dead,
                 hidden: hide,
@@ -1475,16 +1505,21 @@ impl Workspace {
             // What the pane is called is what it is picked up by: carried to another tab, or against another pane. It is one element,
             // known to scripts as `pane-drag-N` and as `pane-head-name-N` (what a click on the name will do is the second one's).
             .child({
+                // A name that the head has no room for is not drawn, and with it goes the caret and the press of its door: the element that the pane is picked
+                // up by stays (a script carries a pane by `pane-drag-N`) and takes what is left of the row, with nothing in it, so that the tile stands alone.
+                let name_drawn = fit.name != ChipFit::Hidden;
+                let door = door && name_drawn;
                 if !door {
                     probe::forget_exact(&format!("pane-head-door-{id}"));
                 }
-                let text_max = if door { (fit.heading_max - NAME_CARET).max(20.0) } else { (fit.heading_max - 7.0).max(20.0) };
+                let text_max = if door { (fit.heading_max - NAME_CARET).max(20.0) } else { (fit.heading_max - NAME_SLACK).max(20.0) };
                 probe::named(
                     probe::named(
                         div()
                             .id(("pane-drag", id))
                             .min_w_0()
                             .max_w(px(fit.heading_max))
+                            .when(!name_drawn, |name| name.flex_1())
                             // A control: it is picked up by, and for a hand-off it is pressed. The head centres it, so that its words stay where they were.
                             .h(px(controls::HIT))
                             .flex()
@@ -1513,18 +1548,20 @@ impl Workspace {
                                     cx.new(|_| TabGhost::new(carried.label.clone(), theme))
                                 }
                             })
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .max_w(px(text_max))
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .text_size(px(13.0))
-                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                    .text_color(if focused { theme.text } else { theme.text_dim })
-                                    .child(SharedString::from(heading)),
-                            )
+                            .when(name_drawn, |name| {
+                                name.child(
+                                    div()
+                                        .min_w_0()
+                                        .max_w(px(text_max))
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .text_ellipsis()
+                                        .text_size(px(13.0))
+                                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                        .text_color(if focused { theme.text } else { theme.text_dim })
+                                        .child(SharedString::from(heading)),
+                                )
+                            })
                             .when(door, |name| {
                                 name.child(probe::named(
                                     div()
@@ -2169,6 +2206,7 @@ mod tests {
             branch_chars: 4,
             sentence_chars: 40,
             manager: false,
+            door: false,
             find: false,
             asleep: false,
             hidden: PaneHide::default(),
@@ -2535,6 +2573,7 @@ mod tests {
                 branch_chars: 4,
                 sentence_chars: 40,
                 manager: true,
+                door: false,
                 find: false,
                 asleep: false,
                 hidden: PaneHide::default(),
@@ -2587,6 +2626,7 @@ mod tests {
             branch_chars: 4,
             sentence_chars: 40,
             manager: true,
+            door: false,
             find: false,
             asleep: false,
             hidden: PaneHide::default(),
