@@ -38,6 +38,7 @@ fn heads() -> [(&'static str, HeaderChips); 4] {
                 branch_chars: 4,
                 sentence_chars: 40,
                 manager: true,
+                door: false,
                 find: true,
                 asleep: true,
                 hidden: Default::default(),
