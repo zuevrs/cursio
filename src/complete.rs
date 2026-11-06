@@ -1511,6 +1511,7 @@ fn complete_cursio(dir: &Path, home: &Path, args: &[String], word: &str) -> Vec<
             ("graph", "show the branch's commits beside its base"),
             ("probe", "tell whether the branch would merge into its base"),
             ("halfway", "tell whether a branch switch was stopped halfway, and the way back"),
+            ("clone", "clone a repository by its address into a new folder"),
             ("--json", "output structured JSON"),
             ("--machine", "run on remote SSH machine"),
         ],

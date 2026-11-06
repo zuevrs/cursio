@@ -132,7 +132,8 @@ impl Traffic {
 /// as much as is looked at, so that a key is not cut in two and left half-shown; and the home folder goes after them, as in a report.
 fn clean(text: &str) -> String {
     let seen = crate::graphemes::head_bytes(text, MOST_SCANNED);
-    let home = crate::config::home_of(std::env::var_os("HOME")).to_string_lossy().into_owned();
+    // The home folder is `procinfo::home`'s, so this file adds no read of `HOME` of its own to the Windows table (`win_rules`).
+    let home = crate::config::home_of(crate::procinfo::home().map(std::path::PathBuf::into_os_string)).to_string_lossy().into_owned();
     let hidden = crate::report::hide_home(&crate::report::redact(seen), &home);
     // What was not looked at is cut whatever the rest comes to; what was looked at is cut where it is still too long.
     if seen.len() == text.len() && hidden.len() <= MOST_LINE {
