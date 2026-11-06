@@ -67,6 +67,11 @@ pub(super) struct FakeOmp {
     /// holds for it (read from omp 18.16.0 with `strings`, not run). The frame is made here, in the shape of every failed response of the recorded
     /// wires (`id`, `type`, `command`, `success`, `error`); no recorded wire holds one for `get_messages`.
     pub(super) messages_fail: Option<String>,
+    /// The sessions that another omp holds, each with how many questions are answered `held` before the holder lets go of it: `get_session_lease` of omp 18.14.1
+    /// answers `{held, unknown}` (read from omp 18.16.0's program with `strings`, not run; no recorded wire holds one).
+    pub(super) holders: Vec<(String, u32)>,
+    /// An omp before 18.14.1, which has no `get_session_lease`: it answers an unknown command with `success: false` and the command's own name.
+    pub(super) no_lease: bool,
     begun: u32,
     /// What it lists for `get_available_models` and `get_available_commands` (fix209: none, as it always answered here).
     pub(super) models: Vec<Value>,
@@ -96,6 +101,8 @@ impl FakeOmp {
             files_in: None,
             reads_headers: false,
             messages_fail: None,
+            holders: Vec::new(),
+            no_lease: false,
             begun: 0,
             models: Vec::new(),
             commands: Vec::new(),
@@ -168,6 +175,11 @@ impl FakeOmp {
         self.holds.extend_from_slice(kinds);
     }
 
+    /// Another omp holds the session `id` for the next `asks` questions of who holds what.
+    pub(super) fn holds(&mut self, id: &str, asks: u32) {
+        self.holders.push((id.to_string(), asks));
+    }
+
     /// The `type` of every command that reached it.
     pub(super) fn types(&self) -> Vec<String> {
         self.got.iter().filter_map(|frame| frame["type"].as_str().map(str::to_string)).collect()
@@ -212,6 +224,20 @@ impl FakeOmp {
                     state["model"] = model.clone();
                 }
                 state
+            }
+            "get_session_lease" if self.no_lease => {
+                return vec![json!({"id": id, "type": "response", "command": kind, "success": false, "error": "Unknown command: get_session_lease"}).to_string()];
+            }
+            "get_session_lease" => {
+                let asked: Vec<String> = frame["sessionIds"].as_array().into_iter().flatten().filter_map(|session| session.as_str().map(str::to_string)).collect();
+                let mut held = Vec::new();
+                for session in asked {
+                    if let Some((_, left)) = self.holders.iter_mut().find(|(holder, left)| *holder == session && *left > 0) {
+                        *left -= 1;
+                        held.push(session);
+                    }
+                }
+                json!({"held": held, "unknown": []})
             }
             "get_messages" if self.messages_fail.is_some() => {
                 return vec![json!({"id": id, "type": "response", "command": kind, "success": false, "error": self.messages_fail}).to_string()];

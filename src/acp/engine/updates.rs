@@ -80,7 +80,7 @@ impl Engine {
                 self.session_ready(result, out);
                 self.swap_done(out);
             }
-            (Phase::Session(mine), Err(failure)) if mine == id && self.swap.is_some() => self.swap_failed(failure, out),
+            (Phase::Session(mine), Err(failure)) if mine == id && self.swap.is_some() => self.swap_not_opened(failure, out),
             (Phase::Session(mine), Err(failure)) if mine == id => self.session_failed(failure, out),
             (Phase::Turn(mine), result) if mine == id => self.turn_over(result, out),
             (Phase::Turn(_), Ok(result)) => {
