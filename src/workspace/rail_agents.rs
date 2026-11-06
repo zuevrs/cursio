@@ -188,6 +188,7 @@ impl Workspace {
                     mark: pane.mark,
                     outside: None,
                     gone: None,
+                    how: how_of(terminal),
                 });
             }
         }

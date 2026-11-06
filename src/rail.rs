@@ -147,6 +147,9 @@ pub struct Agent {
     pub outside: Option<Outside>,
     /// Set for the one entry that stands for a computer that cannot be reached: it is no agent, and has no pane.
     pub gone: Option<Gone>,
+    /// What its Thread runs on, in the agent's own words (`Sonnet 5.5 \u{b7} high`), where the Thread knows it (`family::how_words`). Nothing is made up for an
+    /// agent in a terminal, whose screen says what it says and no more.
+    pub how: Option<String>,
 }
 
 /// The pane number of the entry of a computer that cannot be reached: no pane has it (the panes a window asked for are
@@ -1755,6 +1758,8 @@ pub const LABEL: f64 = 16.0;
 /// Between a title (`ASKED`) and what it is over.
 pub const LABEL_GAP: f64 = 4.0;
 pub const ACTIVITY: f64 = 18.0;
+/// The one quiet line that says what a Thread runs on.
+pub const HOW: f64 = 18.0;
 /// What is used of the limits of the agent (see `limits`), with its bars, when it has told, or its session cost.
 pub const LIMITS: f64 = 26.0;
 pub const OPTION: f64 = 36.0;
@@ -1833,6 +1838,8 @@ pub enum Block {
     Activity(String),
     /// The helpers it started.
     Helpers,
+    /// What its Thread runs on, where the Thread knows it: `Sonnet 5.5 \u{b7} high`.
+    How(String),
     /// The question it asks of the user.
     Question(String),
     /// The answers it offers.
@@ -1855,6 +1862,7 @@ impl Block {
             Block::Said(_) => "said",
             Block::Activity(_) => "activity",
             Block::Helpers => "helpers",
+            Block::How(_) => "model",
             Block::Question(_) => "question",
             Block::Options => "options",
             Block::Screen(_) => "screen",
@@ -1872,6 +1880,7 @@ impl Block {
             Block::Said(text) => LINE * lines_of(text, SAID_LINES) as f64,
             Block::Activity(_) => ACTIVITY,
             Block::Helpers => helpers_height(&card.agent),
+            Block::How(_) => HOW,
             Block::Question(text) => LINE * lines_of(text, QUESTION_LINES) as f64,
             Block::Options => options_height(card.menu.as_ref().map_or(0, |menu| menu.options.len())),
             Block::Screen(lines) => TAIL_PAD + TAIL_LINE * lines.len() as f64,
@@ -1919,6 +1928,10 @@ pub fn blocks_of(card: &Card, limits: bool) -> Vec<Block> {
     }
     if agent.silence.is_some() {
         blocks.push(Block::Silence);
+    }
+    // What it runs on, where its Thread knows it: one quiet line over what it was asked.
+    if let Some(how) = agent.how.as_deref().map(str::trim).filter(|how| !how.is_empty()) {
+        blocks.push(Block::How(how.to_string()));
     }
     if let Some(task) = agent.task.as_deref().map(str::trim).filter(|task| !task.is_empty()) {
         blocks.push(Block::Task(task.to_string()));
@@ -2374,12 +2387,32 @@ mod tests {
             subagents: Vec::new(),
             mark: crate::mark::Mark::default(),
             outside: None,
+            how: None,
             gone: None,
         }
     }
 
     fn helper(name: &str, done: bool) -> Subagent {
         Subagent { id: name.to_string(), name: name.to_string(), task: None, activity: None, done }
+    }
+
+    #[test]
+    fn the_card_says_the_model_where_the_thread_knows_it() {
+        let card = |agent: &Agent| Card { agent: agent.clone(), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Stack::default() };
+        let mut chat = agent(1, Look::Working);
+        chat.task = Some("Fix the build".to_string());
+        // An agent in a terminal says no model: its screen says what it says, and nothing is made up.
+        let without = chat.clone();
+        assert_eq!(names(&blocks_of(&card(&without), false)), ["task"]);
+        // A Thread that knows what it runs on says it in one quiet line over what it was asked, and the card counts the line and its gap.
+        chat.how = Some("Sonnet 5.5 \u{b7} high".to_string());
+        let (with, bare) = (card(&chat), card(&without));
+        assert_eq!(names(&blocks_of(&with, false)), ["model", "task"]);
+        assert_eq!(blocks_of(&with, false)[0], Block::How("Sonnet 5.5 \u{b7} high".to_string()));
+        assert_eq!(body_height(&blocks_of(&with, false), &with) - body_height(&blocks_of(&bare, false), &bare), HOW + BLOCK);
+        // A line of blanks is no line.
+        chat.how = Some("   ".to_string());
+        assert_eq!(names(&blocks_of(&card(&chat), false)), ["task"]);
     }
 
     #[test]
@@ -3779,6 +3812,7 @@ The folder is /tmp \u{b7} not a banner
         // The entry of a computer that cannot be reached is the computer: no chip on it, and none for its sake.
         let away = Agent {
             key: (Some("other".to_string()), UNREACHABLE),
+            how: None,
             gone: Some(Gone { last_seen_secs: None, agents: 0, waiting: 0, why: None, stuck: false }),
             ..agent(0, Look::Idle)
         };
@@ -3822,6 +3856,7 @@ The folder is /tmp \u{b7} not a banner
     fn an_entry_that_says_a_computer_is_gone_is_not_a_place_to_jump_to_nor_something_that_waits() {
         let away = Agent {
             key: (Some("devbox".to_string()), UNREACHABLE),
+            how: None,
             gone: Some(Gone { last_seen_secs: Some(5), agents: 2, waiting: 2, why: None, stuck: false }),
             ..agent(0, Look::Idle)
         };
@@ -3864,6 +3899,7 @@ The folder is /tmp \u{b7} not a banner
     fn a_computer_that_is_off_is_no_reason_for_the_rail_to_come_up_unless_agents_went_with_it() {
         let gone = |agents| Agent {
             key: (Some("devbox".to_string()), UNREACHABLE),
+            how: None,
             gone: Some(Gone { last_seen_secs: Some(5), agents, waiting: 0, why: None, stuck: false }),
             ..agent(0, Look::Idle)
         };

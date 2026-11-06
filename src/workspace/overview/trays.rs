@@ -551,6 +551,8 @@ struct Face {
     steps: Vec<(String, String)>,
     /// What the agent is, for the line a grown card has under its rule.
     agent: Option<String>,
+    /// What its Thread runs on, in the agent's own words, where the Thread knows it: said after the agent's name on that line (`model_line`).
+    how: Option<String>,
     asks: bool,
     /// It stopped with an error.
     failed: bool,
@@ -576,6 +578,16 @@ struct Face {
     /// The Computer that the tab runs on, when it is not this Mac: its name, quiet, at the foot of a card and in the line of a row (`t4`,
     /// `build97_p3_threads_browser_computers`; `card_host`). None for a tab of this Mac.
     host: Option<String>,
+}
+
+/// The line that a grown card has under its rule: what the agent is and, after it, what its Thread runs on where the Thread knows it (`Claude Code \u{b7} Sonnet 5.5
+/// \u{b7} high`); `Shell` for a card that has no agent. Nothing is made up: an agent in a terminal says no model.
+pub(super) fn model_line(agent: Option<&str>, how: Option<&str>) -> String {
+    match (agent, how.map(str::trim).filter(|how| !how.is_empty())) {
+        (Some(agent), Some(how)) => format!("{agent} \u{b7} {how}"),
+        (Some(agent), None) => agent.to_string(),
+        (None, _) => "Shell".to_string(),
+    }
 }
 
 /// What a card of the grid says of a tab's name and folder, with the Computer after them in the same quiet words when the tab is not on this Mac
@@ -731,6 +743,7 @@ impl Workspace {
             quiet,
             steps: said,
             agent: agent.map(|agent| agent.name.clone()),
+            how: agent.and_then(|agent| agent.how.clone()),
             asks: stand.asks,
             failed,
             state,
@@ -1024,7 +1037,7 @@ impl Workspace {
                         .flex_none()
                         .text_size(px(11.5))
                         .text_color(theme.text_faint)
-                        .child(SharedString::from(face.agent.clone().unwrap_or_else(|| "Shell".to_string()))),
+                        .child(SharedString::from(model_line(face.agent.as_deref(), face.how.as_deref()))),
                 )
                 .children(steps_list)
                 .children(outcome)

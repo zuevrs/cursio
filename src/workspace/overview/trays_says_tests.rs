@@ -76,6 +76,14 @@ fn the_words_of_an_ask_are_its_command_its_file_and_its_changed_lines_and_not_wh
 }
 
 #[test]
+fn the_grown_card_says_what_its_thread_runs_on_after_the_agents_name_and_nothing_where_the_thread_knows_none() {
+    assert_eq!(model_line(Some("Claude Code"), Some("Sonnet 5.5 \u{b7} high")), "Claude Code \u{b7} Sonnet 5.5 \u{b7} high");
+    assert_eq!(model_line(Some("Claude Code"), None), "Claude Code", "an agent in a terminal says no model: nothing is made up");
+    assert_eq!(model_line(Some("Claude Code"), Some("  ")), "Claude Code", "a line of blanks is none");
+    assert_eq!(model_line(None, Some("Sonnet 5.5")), "Shell", "a card with no agent has no model");
+}
+
+#[test]
 fn a_thread_is_titled_by_what_it_was_asked_last_and_cut_to_one_line() {
     let said = |text: &str| crate::chat::Item::User { text: text.to_string(), queued: false, files: Vec::new() };
     assert_eq!(asked_last(&[]), None, "a Thread that was asked nothing has nothing to be titled by");

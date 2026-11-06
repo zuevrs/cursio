@@ -169,6 +169,7 @@ pub fn agents_of(machine: &str, rows: &[Row], for_secs: &dyn Fn(&Row) -> u64) ->
             subagents: row.subagents.clone(),
             mark: crate::mark::Mark::default(),
             outside: None,
+            how: None,
             gone: None,
         })
         .collect()
@@ -191,6 +192,7 @@ pub fn gone_agent(machine: &str, gone: Gone) -> Agent {
         subagents: Vec::new(),
         mark: crate::mark::Mark::default(),
         outside: None,
+        how: None,
         gone: Some(gone),
     }
 }
@@ -692,6 +694,7 @@ mod tests {
             subagents: Vec::new(),
             mark: crate::mark::Mark::default(),
             outside: None,
+            how: None,
             gone: None,
         }
     }

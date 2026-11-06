@@ -2833,6 +2833,7 @@ mod tests {
             subagents: Vec::new(),
             mark: crate::mark::Mark::default(),
             outside: None,
+            how: None,
             gone: None,
         };
         // Named tab wins when non-empty, but Some("") and Some("  ") fall through.

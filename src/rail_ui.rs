@@ -1567,6 +1567,16 @@ fn block_view(
                     .child(SharedString::from(text.clone())),
             )
             .into_any_element(),
+        Block::How(text) => crate::probe::named(
+            div()
+                .h(px(rail::HOW as f32))
+                .flex_none()
+                .flex()
+                .items_center()
+                .child(div().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(text.clone()))),
+            || "rail-card-how".into(),
+        )
+        .into_any_element(),
         Block::Helpers => helpers_of(agent, tone, pill, theme).into_any_element(),
         Block::Question(text) => question_of(text.clone(), theme).into_any_element(),
         Block::Options => match &card.menu {
@@ -3224,6 +3234,7 @@ mod tests {
             subagents: Vec::new(),
             mark: crate::mark::Mark::default(),
             outside: None,
+            how: None,
             gone: None,
         }
     }
@@ -4012,6 +4023,7 @@ mod tests {
             ..agent(2, Look::Done)
         });
         let gone = plain_card(Agent {
+            how: None,
             gone: Some(rail::Gone { last_seen_secs: Some(60), agents: 1, waiting: 0, why: Some("Connection refused".into()), stuck: false }),
             ..agent(3, Look::Error)
         });
