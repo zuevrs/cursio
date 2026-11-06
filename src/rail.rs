@@ -833,7 +833,7 @@ fn told_first(said: &crate::limits::Said) -> Option<(&'static str, &crate::limit
 }
 
 /// What the bubble beside a tile says of it, a line each: what it is (what it was asked to do, else its seat and what it
-/// is), where it is (`Home folder` for the home folder), how it stands and for how long once that is a minute, and how much
+/// is), where it is (`~` for the home folder, as the card, the head of a pane and the card of a tab say it), how it stands and for how long once that is a minute, and how much
 /// of its limit is used when it has told. A tile has no caption of its own: this is what resting the pointer on it is for.
 pub fn tip_lines(agent: &Agent, said: Option<&crate::limits::Said>) -> Vec<TipLine> {
     let line = |words: String, tone| TipLine { words, tone };
@@ -846,7 +846,7 @@ pub fn tip_lines(agent: &Agent, said: Option<&crate::limits::Said>) -> Vec<TipLi
     };
     let mut lines = vec![line(who, TipTone::Plain)];
     if let Some(place) = crate::tabs::non_empty(agent.place.as_deref()) {
-        lines.push(line(if place == "~" { "Home folder" } else { place }.to_string(), TipTone::Quiet));
+        lines.push(line(place.to_string(), TipTone::Quiet));
     }
     let stands = match agent.for_secs {
         0..=59 => agent.word().to_string(),
@@ -3424,9 +3424,11 @@ The folder is /tmp \u{b7} not a banner
     }
 
     #[test]
-    fn the_home_folder_is_said_in_words_and_a_place_that_is_none_has_no_line() {
+    fn the_home_folder_is_a_tilde_as_in_the_card_the_head_and_the_tab_card_and_a_place_that_is_none_has_no_line() {
         let home = Agent { place: Some("~".to_string()), ..agent(1, Look::Idle) };
-        assert_eq!(said(&tip_lines(&home, None)), ["Claude Code", "Home folder", "Idle"]);
+        // MENDED to the new fact (fix212 item 7, his Q5): the bubble said `Home folder`, the one place in the window that did; the card, the
+        // head of a pane and the card of a tab say `~`, and so does the bubble now.
+        assert_eq!(said(&tip_lines(&home, None)), ["Claude Code", "~", "Idle"]);
         // Only a place that is the home folder itself: a folder with a name that has a `~` in it is a folder.
         let under = Agent { place: Some("host \u{b7} ~/api".to_string()), ..agent(1, Look::Idle) };
         assert_eq!(tip_lines(&under, None)[1].words, "host \u{b7} ~/api");
