@@ -23,7 +23,7 @@ pub(super) const AGENT: u32 = 300;
 pub(super) const SERVER: u32 = 201;
 
 thread_local! {
-    /// What the window told programs to do, as (the pane's shell, the programs, whether it was a Force quit).
+    /// What the window told programs to do, as (the pane's shell, the programs, whether it was a Stop anyway).
     static TOLD: RefCell<Vec<(u32, Vec<u32>, bool)>> = const { RefCell::new(Vec::new()) };
     /// The programs that are there still.
     static THERE: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
@@ -137,9 +137,9 @@ fn a_row_goes_away_when_the_program_is_gone(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_program_that_does_not_stop_says_so_and_offers_force_quit(cx: &mut TestAppContext) {
+fn a_program_that_does_not_stop_says_so_and_offers_stop_anyway(cx: &mut TestAppContext) {
     // The margin before the offer is half a second of the motion clock, which is the wall's plus what `pass` adds: a machine that did not
-    // run the test for that long between the press and the look (as a loaded one does) had the Force quit offered too early. The clock
+    // run the test for that long between the press and the look (as a loaded one does) had the Stop anyway offered too early. The clock
     // moves only by `pass`.
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, workspace, pane) = a_pane_that_runs(cx, thread_with_a_server());
@@ -148,10 +148,10 @@ fn a_program_that_does_not_stop_says_so_and_offers_force_quit(cx: &mut TestAppCo
     assert!(!names_of(cx, handle, "pane-proc-").contains(&format!("pane-proc-force-{pane}-{SERVER}")), "not yet: it is still given time");
     pass(cx, Duration::from_secs(1));
     let shown = names_of(cx, handle, "pane-proc-");
-    assert!(shown.contains(&format!("pane-proc-force-{pane}-{SERVER}")), "after three seconds it offers Force quit: {shown:?}");
+    assert!(shown.contains(&format!("pane-proc-force-{pane}-{SERVER}")), "after three seconds it offers Stop anyway: {shown:?}");
     assert!(shown.contains(&format!("pane-proc-state-{pane}-{SERVER}")), "and says that it did not stop");
     assert_eq!(rows_of_pane(cx, &workspace, pane)[1], (SERVER, super::proc_rows::RowState::DidNotStop));
-    // Force quit tells it again, as a kill, and the row goes back to Stopping until the program is gone.
+    // Stop anyway tells it again, as a kill, and the row goes back to Asked to stop until the program is gone.
     click(cx, handle, "pane-proc-", &format!("pane-proc-force-{pane}-{SERVER}"));
     assert_eq!(told(), [(SHELL, vec![SERVER], false), (SHELL, vec![SERVER], true)]);
     let shown = names_of(cx, handle, "pane-proc-");

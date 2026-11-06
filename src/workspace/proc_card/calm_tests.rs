@@ -10,7 +10,7 @@ use gpui_kit::Fill;
 fn a_word_has_nothing_round_it_at_rest_and_the_press_that_answers_a_question_has_the_colour_of_danger() {
     for appearance in [Appearance::Dark, Appearance::Light] {
         let theme = Theme::new(appearance);
-        for (label, ink) in [("Stop", theme.text), ("Force quit", theme.danger), ("Cancel", theme.text)] {
+        for (label, ink) in [("Stop", theme.text), ("Stop anyway", theme.danger), ("Cancel", theme.text)] {
             let mut word = word_button("word", label, ink, theme);
             assert!(word.style().background.is_none(), "{appearance:?}: {label} is a word, with nothing round it until it is pointed at");
         }
