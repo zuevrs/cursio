@@ -58,7 +58,12 @@ fn the_heads_are_sentence_case_and_say_working() {
     let source = std::fs::read_to_string(crate::words_test::root().join("src/rail_ui.rs")).expect("the source of the rail's own card");
     let shouted: Vec<String> = crate::words_test::literals(&crate::words_test::without_test_items(&source))
         .into_iter()
-        .filter(|lit| lit.text.chars().take_while(|c| c.is_ascii_uppercase()).count() >= 4)
+        .filter(|lit| {
+            // A head is capitals and then a space or the end (`ASKED`, `WAITING FOR YOU . 2`); `CURSIO_RAIL_PANELS` is the name of a variable.
+            let capitals = lit.text.chars().take_while(|c| c.is_ascii_uppercase()).count();
+            let after: String = lit.text.chars().skip(capitals).take(1).collect();
+            capitals >= 4 && (after.is_empty() || after == " ")
+        })
         .map(|lit| format!("line {}: {}", lit.line, lit.text))
         .collect();
     assert!(shouted.is_empty(), "a head of the card is in capitals: {shouted:?}");
