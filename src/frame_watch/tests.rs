@@ -43,8 +43,8 @@ fn the_log_says_what_was_seen_how_long_after_what_and_that_the_window_was_nudged
 fn a_line_of_the_log_is_one_short_line_with_none_of_a_persons_words() {
     for look in [Look::Stalled, Look::Drew] {
         for cause in [Cause::Woke, Cause::Display, Cause::Shown] {
-            for nudged in 0..2 {
-                let line = told(look, cause, LOOKS[nudged], nudged).expect("a line");
+            for (nudged, at) in LOOKS.into_iter().enumerate() {
+                let line = told(look, cause, at, nudged).expect("a line");
                 assert!(line.len() < 160 && !line.contains('\n'), "{line}");
                 assert_eq!(crate::window_log::tidy(&line, 480), line, "the log would change it");
             }
