@@ -324,6 +324,9 @@ fn a_door_never_leaves_its_pane_at_140(cx: &mut TestAppContext) {
     let cwd = a_folder("narrow", "a-rather-long-folder-name", Some("a-long-branch-name"));
     let (_guard, handle, _terminal, view) = room_window(cx, &cwd, Vec::new());
     view.update(cx, |view, _| view.set_door_source(Rc::new(|_| true)));
+    // Mended to the new fact (build160 item 6): in a pane this narrow the place is said only where another computer is open (`room_row`), so the window says
+    // one is, and the row has all three parts that the test measures.
+    view.update(cx, |view, _| view.set_computers_source(Rc::new(|_| true)));
     cx.update_window(handle, |_, window, cx| {
         // 140 points is the narrowest pane that the layout makes (`layout::MIN_PANE`), and 116 the Thread in it: a pane keeps 12 points at each side of one.
         for width in [140.0f32, 116.0] {
@@ -341,6 +344,59 @@ fn a_door_never_leaves_its_pane_at_140(cx: &mut TestAppContext) {
                 );
             }
         }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_room_row_is_one_line_in_a_small_pane(cx: &mut TestAppContext) {
+    // The row at its longest: a folder with a long name and a branch, the place, and an agent whose head has a door. In a Small pane (a Thread of 174 to 253
+    // points, a pane of 200 to 279) it is the folder and the agent on ONE line, with no branch (the study's Q4, build160 item 6); each part cuts its words to
+    // the line, and from a Medium pane the row is as it was, with the branch and the place.
+    let cwd = a_folder("small", "a-rather-long-folder-name", Some("a-long-branch-name"));
+    let (_guard, handle, _terminal, view) = room_window(cx, &cwd, Vec::new());
+    view.update(cx, |view, _| view.set_door_source(Rc::new(|_| true)));
+    cx.update_window(handle, |_, window, cx| {
+        for width in [174.0f32, 200.0, 226.0, 253.0] {
+            let boxes = drawn(window, cx, width, 600.0);
+            let (folder, agent) = (at(&boxes, "chat-new-folder"), at(&boxes, "chat-new-agent"));
+            let middle = |one: (f32, f32, f32, f32)| one.1 + one.3 / 2.0;
+            assert!((middle(folder) - middle(agent)).abs() <= 1.0, "{width}: the folder and the agent are on one line: {folder:?} {agent:?}");
+            assert!(!boxes.contains_key("chat-new-branch"), "{width}: no branch in a Small pane: {:?}", names_of(&boxes));
+            // Both stand inside the column: its margin is 8 here.
+            assert!(folder.0 >= S2 - 0.5 && agent.0 + agent.2 <= width - S2 + 0.5, "{width}: the row stays inside the column: {folder:?} {agent:?}");
+        }
+        for width in [254.0f32, 320.0, 520.0] {
+            let boxes = drawn(window, cx, width, 600.0);
+            assert!(boxes.contains_key("chat-new-branch"), "{width}: a Medium or Wide pane keeps the branch: {:?}", names_of(&boxes));
+            assert!(boxes.contains_key("chat-new-where"), "{width}: and the place: {:?}", names_of(&boxes));
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn this_mac_is_not_said_when_there_is_no_other_computer(cx: &mut TestAppContext) {
+    // In a Small pane `This Mac` is said only where it tells one place from another: the Thread runs on another computer, or the window has another computer
+    // open. A Thread here, in a window with no other computer, does not say where it is: there is no other place it could be.
+    let cwd = a_folder("small", "alpha", None);
+    let (_guard, handle, _terminal, view) = room_window(cx, &cwd, Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        let alone = drawn(window, cx, 226.0, 600.0);
+        assert!(!alone.contains_key("chat-new-where"), "no other computer: `This Mac` is not said: {:?}", names_of(&alone));
+        // The window has another computer open: the place is said again.
+        view.update(cx, |view, _| view.set_computers_source(Rc::new(|_| true)));
+        let beside = drawn(window, cx, 226.0, 600.0);
+        assert!(beside.contains_key("chat-new-where"), "another computer is open: `This Mac` is said: {:?}", names_of(&beside));
+        view.update(cx, |view, _| view.set_computers_source(Rc::new(|_| false)));
+        // A Thread that runs on another computer says which, whatever the window knows.
+        view.update(cx, |view, cx| view.set_machine(Some("devbox".to_string()), cx));
+        let there = drawn(window, cx, 226.0, 600.0);
+        assert!(there.contains_key("chat-new-where"), "the Thread runs on devbox: the place is said: {:?}", names_of(&there));
+        view.update(cx, |view, cx| view.set_machine(None, cx));
+        // A pane that has room says it as it always did.
+        let wide = drawn(window, cx, 320.0, 600.0);
+        assert!(wide.contains_key("chat-new-where"), "a Medium pane says the place: {:?}", names_of(&wide));
     })
     .unwrap();
 }
