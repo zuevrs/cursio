@@ -279,8 +279,8 @@ fn modified_or_plain(name: &str, lower: &str, application_cursor: bool) -> Optio
     }
     for prefix in ["alt-", "meta-", "opt-", "a-", "m-"] {
         // The case of what follows matters: the prefix is not all there is.
-        if lower.starts_with(prefix) {
-            if let Some(bytes) = alt_named(&lower[prefix.len()..]) {
+        if let Some(named) = lower.strip_prefix(prefix) {
+            if let Some(bytes) = alt_named(named) {
                 return Some(bytes);
             }
             let mut bytes = vec![0x1b];
