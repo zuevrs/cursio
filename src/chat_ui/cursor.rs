@@ -1130,12 +1130,10 @@ fn commit_menu(theme: Theme, view: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &
 
 // ---- what the session stands in ----------------------------------------------------------------------------------------------
 
-/// What the chip of the computer in the strip says: This Mac for a session here, the name of the computer (as the settings call it) for
-/// one on another, and Remote where the name is not known.
-pub(super) fn computer_words(local: bool, machine: Option<&str>) -> String {
-    if local {
-        return crate::sidebar::THIS_MAC.to_string();
-    }
+/// What the chip of the computer in the strip says: the name of the computer (as the settings call it) that the agent is on, and Remote where
+/// the name is not known. The strip has this chip only for a session that is NOT on this Mac (`strip::strip_items`), so there is no word here for
+/// this Mac (b962: its arm had no caller); where a Thread runs here the row over the field says it (`newroom::room_row`).
+pub(super) fn computer_words(machine: Option<&str>) -> String {
     machine.map(str::trim).filter(|name| !name.is_empty()).unwrap_or("Remote").to_string()
 }
 
@@ -1887,13 +1885,12 @@ mod tests {
     }
 
     #[test]
-    fn the_strip_names_this_mac_or_the_computer_the_agent_is_on() {
-        assert_eq!(computer_words(true, None), "This Mac");
-        assert_eq!(computer_words(true, Some("devbox")), "This Mac", "a session here is here, whatever the window is called");
-        assert_eq!(computer_words(false, Some("devbox")), "devbox");
-        assert_eq!(computer_words(false, Some("  build box  ")), "build box", "the blanks round a name are not part of it");
-        assert_eq!(computer_words(false, None), "Remote", "a computer that is not named is not given a name");
-        assert_eq!(computer_words(false, Some("   ")), "Remote");
+    fn the_strip_names_the_computer_the_agent_is_on_and_remote_where_it_has_no_name() {
+        // A session on this Mac has no chip in the strip at all (`strip_items` draws it only for `!local`), so there is no word for this Mac here.
+        assert_eq!(computer_words(Some("devbox")), "devbox");
+        assert_eq!(computer_words(Some("  build box  ")), "build box", "the blanks round a name are not part of it");
+        assert_eq!(computer_words(None), "Remote", "a computer that is not named is not given a name");
+        assert_eq!(computer_words(Some("   ")), "Remote");
     }
 
     #[test]

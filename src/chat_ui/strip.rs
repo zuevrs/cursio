@@ -67,7 +67,7 @@ pub(super) enum StripItem {
 }
 
 pub(super) fn computer_item_words(machine: Option<&str>, link: LinkState) -> String {
-    let base = super::cursor::computer_words(false, machine);
+    let base = super::cursor::computer_words(machine);
     match link {
         LinkState::Reconnecting => format!("{base} \u{b7} Reconnecting\u{2026}"),
         LinkState::Lost => format!("{base} \u{b7} Disconnected"),
