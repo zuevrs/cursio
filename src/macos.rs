@@ -106,6 +106,21 @@ pub fn window_number(window: &Window) -> Option<u32> {
     ns_window(window).map(|window| window.windowNumber() as u32)
 }
 
+/// Asks AppKit to draw the window's view again, so that a window that is shown and whose display link was left stopped draws again (b945,
+/// `frame_watch`). It is what GPUI's own `activate` does for a window that is not visible: AppKit calls the view's `displayLayer:`, which
+/// stops the link, draws one frame and starts the link again. Only the window's own view is asked; nothing is drawn by this call.
+pub fn nudge_frames(window: &Window) {
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return;
+    };
+    // SAFETY: GPUI's handle points at the window's live NSView, and this runs on the main thread.
+    let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
+    view.setNeedsDisplay(true);
+}
+
 /// What the glass of the rail's windows is tinted with: those follow the family, light or dark, and not the look.
 fn family_tint(appearance: Appearance) -> [f32; 4] {
     match appearance {

@@ -248,6 +248,9 @@ pub fn run() {
         };
         if !scripted {
             cx.activate(true);
+            // A window that is shown and draws nothing (b945): after a wake, a display change and a change to visible it is looked at, told in the
+            // window's log and nudged. A scripted run has no display link of a screen to be left stopped.
+            crate::frame_watch::install(window, cx);
         }
         // Secure Keyboard Entry is the system's and it counts the asks: whatever ends the app, the ask of this window is let go first.
         cx.on_app_quit({

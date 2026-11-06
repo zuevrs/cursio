@@ -3,8 +3,9 @@
 //! A window that went black, or ended with no word, left nothing to read: the session server keeps the panes, the logs of `logging.rs` go to
 //! standard error and only with `CURSIO_LOG`, and the window's own end was told to nobody. So the window writes one line for each thing that
 //! happened to it: that it started (version, build, system), that it ended as it should, that a thread of it panicked (where, and the first
-//! words), that the Mac went to sleep and woke, and, at the next start, that the run before it never said that it ended. `cursio doctor` says
-//! where the file is.
+//! words), that the Mac went to sleep and woke, that a window that was shown drew no frame after a wake, a display change or a change to visible
+//! and was nudged (`frame_watch`, b945), and, at the next start, that the run before it never said that it ended. `cursio doctor` says where the
+//! file is.
 //!
 //! What it never holds: a prompt, a secret, the environment, the path of a person's file. The words of a panic are the program's own, and
 //! they may quote what it was working on, so only the first line is kept, what stands between quotes, backticks or brackets is left out, so
