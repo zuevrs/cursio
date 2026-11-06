@@ -122,11 +122,12 @@ fn temp() -> PathBuf {
     std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir())
 }
 
-/// Runs git for a test's own setup, as nobody in particular and with no hooks of whoever runs the tests.
+/// Runs git for a test's own setup, as nobody in particular and with no hooks of whoever runs the tests, and no signing of a commit or of a tag (a
+/// person whose tags are all signed has `git tag` ask for a message, b988).
 fn git(dir: &Path, args: &[&str]) -> String {
     let said = Command::new("git")
         .current_dir(dir)
-        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"])
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "core.hooksPath=/dev/null"])
         .args(args)
         .output()
         .expect("git runs");
