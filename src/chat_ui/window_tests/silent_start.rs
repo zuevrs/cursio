@@ -261,9 +261,11 @@ fn the_window_is_asked_for_a_frame_when_the_count_of_a_start_changes_and_not_bet
 }
 
 #[gpui_kit::test]
-fn while_the_adapter_is_put_on_this_computer_the_window_is_asked_for_a_frame_at_the_end_of_the_wait_only(cx: &mut TestAppContext) {
-    // The first install of an adapter has its own count, told by the server (`Event::Preparing`), so the card counts nothing of its own and looks
-    // once, a little after the wait (the case of the old test of build67 s7, when no count was drawn at all).
+fn while_the_adapter_is_put_on_this_computer_the_window_asks_for_no_frame_of_its_own(cx: &mut TestAppContext) {
+    // The first install of an adapter has its own count, told by the server (`Event::Preparing`, a frame for each of its events), so the card counts nothing of
+    // its own. Mended to the new fact (r191, the merge of fix209 item 3 and b865): fix209 wrote this test while the card still looked once, a little after the wait,
+    // also during the install; b865 made the install not silent at all (its time is not counted against the agent and its wait for a word begins when the install
+    // is over), so the window is left alone for the whole of it and the end of the wait asks for nothing.
     if steady() {
         return;
     }
@@ -277,9 +279,9 @@ fn while_the_adapter_is_put_on_this_computer_the_window_is_asked_for_a_frame_at_
         step(cx, Duration::from_secs(19));
         assert_eq!(looks.get(), before, "the window is left alone while the wait goes on");
         step(cx, Duration::from_secs(2));
-        assert_eq!(looks.get(), before + 1, "and is asked for one frame when the wait is over");
+        assert_eq!(looks.get(), before, "and when the wait is over: the install is not silent (b865), the count is the server's");
         step(cx, Duration::from_secs(30));
-        assert_eq!(looks.get(), before + 1, "and for no more");
+        assert_eq!(looks.get(), before, "and for no more");
     });
 }
 

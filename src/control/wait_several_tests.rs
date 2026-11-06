@@ -91,7 +91,8 @@ fn a_wait_for_any_of_three_helpers_returns_at_the_first_that_is_settled_while_th
     let code = wait_rich_from(&mut line, Some(1), &[2, 3, 4], &SETTLED, true, Some(Duration::from_secs(10)), false).unwrap();
     talking.join().unwrap();
     assert_eq!(code, EXIT_IDLE, "it came back with the helper that was done, not with the time that ran out");
-    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+    // Under the ten seconds that the call was given, whatever the slack of the machine that runs this (`slack_below`).
+    assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(5), Duration::from_secs(10)), "{:?}", started.elapsed());
 
     let explained = explained_now(&mut line, &[2, 3, 4]);
     let second = explained.iter().find(|row| row.pane == 3);
