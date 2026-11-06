@@ -89,7 +89,7 @@ fn an_input_that_is_not_marked_is_asked_and_told_back_in_its_own_words() {
 }
 
 #[test]
-fn the_form_of_a_secret_says_it_is_write_only_and_the_masked_line_is_never_remembered() {
+fn the_form_of_a_secret_says_it_is_write_only_and_the_line_at_the_terminal_draws_dots() {
     // The form that the engine is put (JSON Schema's own word for a value that is given and never read back).
     let mut bridge = OmpRpcBridge::new();
     let (_, told) = bridge.from_rpc(&input_frame(json!({"secret": true})));
@@ -105,7 +105,8 @@ fn the_form_of_a_secret_says_it_is_write_only_and_the_masked_line_is_never_remem
     };
     assert!(params["requestedSchema"]["properties"]["value"].get("writeOnly").is_none(), "{params}");
 
-    // The line at the terminal shows a dot for each letter, and the arrows bring back nothing of what it was given.
+    // The line at the terminal shows a dot for each letter and never the letters; what was typed goes to the program whole. (The landed card, build151, asks
+    // for a new `Choice` for each question and drops it after the answer, so no history of one question reaches the next.)
     let mut line = Choice::secret("API key".to_string());
     for ch in "hunter22".chars() {
         assert!(line.apply(&Key::Char(ch)).is_none());
@@ -114,7 +115,4 @@ fn the_form_of_a_secret_says_it_is_write_only_and_the_masked_line_is_never_remem
     assert!(drawn.contains("\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}"), "a dot for each letter: {drawn:?}");
     assert!(!drawn.contains("hunter"), "{drawn:?}");
     assert!(matches!(line.apply(&Key::Enter), Some(Picked::Text(words)) if words == "hunter22"));
-    assert!(line.apply(&Key::Up).is_none());
-    let after = line.redraw(60);
-    assert!(!after.contains("hunter") && !after.contains('\u{2022}'), "the line is empty and the history has nothing: {after:?}");
 }

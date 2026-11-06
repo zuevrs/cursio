@@ -9,7 +9,10 @@
 use super::*;
 
 /// What the list of `--tools all` may hold, in the bytes of the JSON of its tools (51,765 when it was measured, 52,875 after b855 and b860; 56 tools).
-const ALL: usize = 56_000;
+/// MOVED from 56,000 to 56,500 in r191, on purpose: fix209 (`prompt` is the first turn of `agent_start`, and several helpers are waited for by ONE `pane_wait`) and
+/// build150 (`agent_start` takes a `profile`) each stayed inside the old line alone, and together they are 56,191 bytes in 58 tools. The 500 buys those words, which
+/// say how an agent that runs the calls of one message one after another (omp) is to hand work to helpers; it is no room for a tool.
+const ALL: usize = 56_500;
 /// What the list of `--tools panes` may hold (20,227 when it was measured, 20,293 after b855 and b860; 19 tools).
 const PANES: usize = 24_000;
 /// What the list of `--tools read` may hold (14,423 when it was measured, 15,065 after b855 and b860; 18 tools).
@@ -39,7 +42,7 @@ fn within(level: &str, most: usize) {
 }
 
 #[test]
-fn the_list_of_every_tool_is_not_more_than_56000_bytes() {
+fn the_list_of_every_tool_is_not_more_than_56500_bytes() {
     within("all", ALL);
 }
 

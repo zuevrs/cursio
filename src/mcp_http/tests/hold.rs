@@ -220,6 +220,11 @@ fn long_arguments(tool: &Value) -> Value {
     if name == "agent_start" || name == "worktree_new" {
         given.insert("prompt".to_string(), json!("go"));
     }
+    // Mended to the new fact (r191, build150): `command` is no longer a must of `agent_start`'s schema (a `profile` of `agent_list` can stand in its place), so it is
+    // not among the required ones above, and a call with neither is refused before it plans anything.
+    if name == "agent_start" {
+        given.insert("command".to_string(), example_of("command", &properties["command"]));
+    }
     Value::Object(given)
 }
 
