@@ -1492,12 +1492,16 @@ impl Entry {
     /// connect to). `name` is what the machine is found by and `shown` what the row calls it: they differ for this Mac, which the window calls
     /// what the list of tabs does (`Chip::shown`), and its own name stays a word that finds the row.
     pub fn machine(name: &str, shown: &str, host: Option<&str>, open: bool) -> Entry {
-        let own = if name == shown { String::new() } else { format!(" {name}") };
+        let mut keywords = "machine computer remote ssh server host".to_string();
+        if name != shown {
+            keywords.push(' ');
+            keywords.push_str(name);
+        }
         Entry {
             choice: Choice::Machine(name.to_string()),
             title: format!("{} {shown}", if open { "Switch to" } else { "Connect to" }),
             detail: Some(host.unwrap_or("this Mac").to_string()),
-            keywords: format!("machine computer remote ssh server host{own}"),
+            keywords,
             urgent: false,
             tint: None,
             show: Show::Nothing,
