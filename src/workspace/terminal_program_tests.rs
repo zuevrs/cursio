@@ -155,3 +155,21 @@ fn the_first_tab_of_a_window_that_opens_on_a_terminal_runs_the_program_too(cx: &
     handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_first_tab(None, window, cx))).unwrap();
     assert_eq!(front(cx, &workspace), Some(Some(vec![standin.program()])), "the shell of `new_tab = terminal` is a new Terminal");
 }
+
+/// fix217 (b878): a Thread's agent is started the way the person's own shell starts a program. Its start line is typed into the LOGIN SHELL of its
+/// pane (`wire::Spawn::input`), a shell that has read the person's startup files and so has their proxy, whether Cursio was opened from the Finder or a
+/// terminal; it is never the program of `terminal_command`, which is given no startup file to read.
+#[gpui_kit::test]
+fn a_thread_is_a_line_for_the_login_shell_and_never_the_program_of_the_setting(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = window(cx, quiet_workspace);
+    let standin = Standin::new("thread");
+    say(cx, &workspace, &format!("'{}'", standin.program()));
+    let line = "cursio acp --name omp -- omp acp";
+    let made = handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.spawn_pane(None, Some(line.to_string()), window, cx))).unwrap();
+    let (program, said) = workspace.read_with(cx, |ws, cx| {
+        let terminal = ws.panes.get(&made).expect("the pane that was made").terminal.read(cx);
+        (terminal.program.clone(), terminal.chat_command().map(str::to_string))
+    });
+    assert_eq!(program, None, "a Thread runs in the login shell of its pane");
+    assert!(said.as_deref().is_some_and(|said| said.starts_with("cursio acp")), "the line of the Thread is what is typed into that shell: {said:?}");
+}
