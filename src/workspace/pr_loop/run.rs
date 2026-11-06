@@ -93,8 +93,9 @@ impl Looking {
     }
 
     /// What the view says of it. A stop that is kept shows over what the decision says, unless the pull request is done. Whether an agent stands in the
-    /// pane is what the last look found (`pane` is set at every look, and is none where it found none): the stop of an agent that left its Pane says so
-    /// while the pane has none, and says that another stands there where one has been started in it (b969).
+    /// pane is what the last look found (`pane` is set at every look, and is none where it found none; `loop_stop` takes it away where the door of a send
+    /// found a shell): the stop of an agent that left its Pane says so while the pane has none, and says that another stands there where one has been
+    /// started in it (b969).
     pub(in crate::workspace) fn view(&self) -> LoopView {
         let done = matches!(self.step, Some(Step::Stop(Reason::Merged | Reason::Closed)));
         let line = match (&self.step, self.record.shown_stop()) {
@@ -506,6 +507,11 @@ impl Workspace {
     fn loop_stop(&mut self, root: &Path, reason: Reason, cx: &mut Context<Self>) {
         let keeps = !matches!(reason, Reason::Merged | Reason::Closed);
         if let Some(looking) = self.loop_mut(root) {
+            // An agent that left its Pane has no pane now, whatever the look before found: the door of a send finds it where a shell took the pane
+            // between that look and the send, and the line must say that the agent is not there, not that another stands in its place (b969).
+            if matches!(reason, Reason::AgentLeft) {
+                looking.pane = None;
+            }
             if keeps && looking.record.fix_stop.is_none() {
                 looking.record.fix_stop = Some(reason.clone());
             }
