@@ -30,6 +30,8 @@ mod complaint_tests;
 mod disk_failure_tests;
 #[cfg(test)]
 mod origin_base_tests;
+#[cfg(test)]
+mod same_name_tests;
 /// The name of a task from what it was asked to do: the window asks for it, and so does a start that gives a helper a Worktree of its own
 /// (`helper_worktree.rs`, which is in the build without a window too).
 mod name;
@@ -2102,16 +2104,27 @@ fn archive_task(rest: &[String]) -> Result<i32, String> {
     Ok(0)
 }
 
-/// The task of `entries` that `name` says: by its name, its branch or its folder; the names of the others when there is none.
+/// The task of `entries` that `name` says: by its folder, else by its name or its branch; the names of the others when there is none. The
+/// folder is the one word that no two tasks share, so it is looked at first and always says which. A name or a branch that more than one task
+/// answers to is not guessed (the first of two tasks that are both called `fix` is not the one that was meant, and `archive` takes away what
+/// this finds): the error names each folder.
 fn find_made<'a>(entries: &'a [Entry], name: &str) -> Result<&'a Entry, String> {
-    let found = entries
-        .iter()
-        .filter(|entry| entry.origin.made())
-        .find(|entry| entry.name == name || entry.branch.as_deref() == Some(name) || entry.path == Path::new(name));
-    found.ok_or_else(|| {
-        let names: Vec<&str> = entries.iter().filter(|entry| entry.origin.made()).map(|entry| entry.name.as_str()).collect();
-        format!("no task is called {name} ({})", if names.is_empty() { "there are none".to_string() } else { names.join(", ") })
-    })
+    let made: Vec<&Entry> = entries.iter().filter(|entry| entry.origin.made()).collect();
+    if let Some(by_folder) = made.iter().copied().find(|entry| entry.path == Path::new(name)) {
+        return Ok(by_folder);
+    }
+    let said: Vec<&Entry> = made.iter().copied().filter(|entry| entry.name == name || entry.branch.as_deref() == Some(name)).collect();
+    match said.as_slice() {
+        [one] => Ok(*one),
+        [] => {
+            let names: Vec<&str> = made.iter().map(|entry| entry.name.as_str()).collect();
+            Err(format!("no task is called {name} ({})", if names.is_empty() { "there are none".to_string() } else { names.join(", ") }))
+        }
+        several => {
+            let folders: Vec<String> = several.iter().map(|entry| entry.path.display().to_string()).collect();
+            Err(format!("{} tasks are called {name}: say which one by its folder ({})", several.len(), folders.join(", ")))
+        }
+    }
 }
 
 /// Who is at work in the Worktree at `root`, by what the session server says of its panes: a pane whose shell is in the folder or under it, that
