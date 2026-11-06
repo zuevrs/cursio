@@ -292,8 +292,8 @@ fn build() -> Vec<Scheme> {
                 0x6e7681, 0xffa198, 0x56d364, 0xe3b341, 0x79c0ff, 0xd2a8ff, 0x56d4dd, 0xf0f6fc,
             ],
         }),
-        // Material Theme's own dark palette (MIT), named for it: the Palenight, Darker and Ocean variants of that theme
-        // are not here.
+        // Material Theme's own dark palette (Apache License 2.0, by Mattia Astorino: `NOTICES.md` says which copy of the repository),
+        // named for it: the Palenight, Darker and Ocean variants of that theme are not here.
         scheme("material", "Material", Dark, Numbers {
             bg: 0x263238, fg: 0xeeffff, cursor: 0xffcc00, selection: 0x3a4d56, accent: 0x80cbc4,
             ansi: [
