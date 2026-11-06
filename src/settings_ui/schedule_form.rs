@@ -34,6 +34,11 @@ const NEXT_TIMES: usize = 5;
 /// The width of the fields that hold one word (a name, an agent), beside the one that holds a sentence.
 const FORM_NAME: f32 = 190.0;
 
+/// Under this width of the window Name and When are on two lines (b927): side by side Name keeps `FORM_NAME` and the time is left what is over, about
+/// 130 points at 410, where the one moment that the pill `Once` writes (`at 2026-11-06 09:00`) was cut to `at 2026-11-06 09:0`. From it the time has
+/// 240 points or more beside Name, and the two stand in one row as they did.
+const TWO_LINES_UNDER: f32 = 520.0;
+
 /// The line under the buttons keeps its height when it has nothing to say, so that the card does not jump as one types.
 const NOTE_HEIGHT: f32 = 17.0;
 
@@ -849,10 +854,13 @@ impl SettingsView {
             None => "New automation".to_string(),
         };
 
+        // Name over When under `TWO_LINES_UNDER` (the time is as wide as the form then), and beside it from there.
+        let two_lines = f32::from(crate::scale::viewport(window).width) < TWO_LINES_UNDER;
         let name = self.schedule_labelled("name", "Name", self.text_box("schedule-form-name", &form.name, false, window, cx)).flex_none().w(px(FORM_NAME));
         let when = self
             .schedule_labelled("when", "When", self.text_box("schedule-form-when", &form.when, matches!(check, WhenCheck::Wrong(_)), window, cx))
-            .flex_1();
+            .when(two_lines, |when| when.w_full())
+            .when(!two_lines, |when| when.flex_1());
         // Under the time: one line. It says when it comes next, what an event is, or what is wrong with it, and nothing while nothing
         // is typed (the field's own hint and the pills are the examples). The line keeps its height, so that the form does not jump as
         // one types.
@@ -998,7 +1006,7 @@ impl SettingsView {
                 .flex_col()
                 .gap(px(controls::SM))
                 .child(self.caption(title))
-                .child(div().flex().items_start().gap(px(8.0)).child(name).child(when))
+                .child(div().flex().items_start().gap(px(8.0)).when(two_lines, |row| row.flex_col()).child(name).child(when))
                 .child(times)
                 .child(checked)
                 .child(starts)
