@@ -503,6 +503,7 @@ impl Engine {
         };
         self.session = Some(earlier.clone());
         self.replaying = method == "session/load";
+        self.replay_failed = None;
         // An agent that can only go on from the session tells none of it: the preview that was told would stand over nothing, and goes.
         if method == "session/resume" && !self.waking && self.preview.take().is_some_and(|gate| gate.withdraw()) {
             self.window(out, chat::Event::Preview { rows: Vec::new() });
@@ -558,6 +559,8 @@ impl Engine {
     }
 
     pub(super) fn session_ready(&mut self, result: Value, out: &mut Vec<Out>) {
+        // The words of an agent that could not tell the session (`omp_replay_failed`): taken here, so that they are of this load and no other.
+        let replay_failed = self.replay_failed.take();
         // The agent that was let go of loaded the session of the Thread: the window has the rows, and is only told that it is up.
         if self.waking {
             return self.woke(result, out);
@@ -611,9 +614,19 @@ impl Engine {
         }
         let folder = tidy_home(&self.opts.cwd);
         let known = self.session.clone();
+        // The agent could not tell the session, and told nothing of it: the rows that the preview shows stay (the `Hello` takes the preview's
+        // rows away for the replay that was to take their place), and the note that says why comes after the `Hello`, as a note that stays.
+        if replay_failed.is_some() && self.replayed == 0 {
+            self.window(out, chat::Event::PreviewKept);
+        }
         self.window(out, chat::Event::Hello { who: self.who.clone(), cwd: folder.clone(), ready: true, session: known });
         if self.opts.resume.is_some() || self.forked.is_some() {
             self.window(out, chat::Event::Resumed { loaded, told: self.replayed });
+        }
+        if let Some(words) = replay_failed.filter(|words| !words.trim().is_empty()) {
+            let shown = self.look.dim(&words);
+            self.note(out, &shown);
+            self.window(out, chat::Event::Note { text: words, bad: false });
         }
         // After that, not before: a chat takes back what it was told while it started, and this is for good.
         // That is how the agent works, a state of the thread and no event of it: the footer says it as a word, and the conversation has no row.

@@ -555,6 +555,11 @@ pub enum Event {
     /// What a call that started a child agent was sent to do, whole and as the agent wrote it (`ChatLog::assigned`): the card that rests on the
     /// child's row reads it (`chat_ui::assign_card`). Told after the call that began the child, and again when the words change.
     Assigned { id: String, text: String },
+    /// The agent could not tell the session that it went back to (omp's protocol sends no answer over 1 MiB, and a long session is one), so the
+    /// rows of the preview are all that there is of it and they STAND: `Hello { ready: true }` does not take them away for a replay that told
+    /// nothing (`ChatLog::keep_preview`). Told once, before that `Hello`, to the window that is there; a window that comes later is told the
+    /// session itself, and the note that says why comes after the `Hello`, as a note that stays.
+    PreviewKept,
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -1000,7 +1005,7 @@ impl Hearing {
         // waits for the program to begin again (it asked, and the program is busy with the install) takes nothing, as it takes nothing else.
         // The preview of a session (`Event::Preview`, build89) is told before the agent has started, and may come after its first word: it is
         // a part of no conversation either, and what it does when it is late is the log's to say (`ChatLog::preview_with`).
-        if matches!(event, Event::Preparing { .. } | Event::Preview { .. }) && !self.waits {
+        if matches!(event, Event::Preparing { .. } | Event::Preview { .. } | Event::PreviewKept) && !self.waits {
             return Next::Take;
         }
         if self.waits {
@@ -1867,6 +1872,7 @@ impl ChatLog {
             Event::Wakeable { can } => self.can_wake = can,
             Event::Running { items } => self.running = items,
             Event::Preview { rows } => self.preview_with(rows),
+            Event::PreviewKept => self.keep_preview(),
             Event::Asleep { on } => {
                 self.asleep = on;
                 // A wake begins: the window is told `Hello { ready: false }` next, and keeps every row it has.
@@ -2386,6 +2392,17 @@ impl ChatLog {
         self.history = self.items.len();
         self.touch(0);
         self.preview = Some(Preview { rows: self.items.len(), behind: Box::default() });
+    }
+
+    /// The agent could not tell the session (`Event::PreviewKept`): where it told nothing the rows of the preview stay as the session's own rows, and
+    /// are no preview any more, so that the `Hello` that follows takes nothing away and a Thread that went back to a long session is not left empty.
+    /// Where it did tell something that is the session, and takes their place as it always does.
+    fn keep_preview(&mut self) {
+        if self.preview.as_ref().is_some_and(|preview| !preview.behind.items.is_empty()) {
+            self.end_preview();
+        } else {
+            self.preview = None;
+        }
     }
 
     /// The preview is over: the session as the agent told it takes the place of the preview's rows, whole and at once, and what stood after

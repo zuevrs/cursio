@@ -224,6 +224,35 @@ fn a_session_that_holds_fewer_things_than_the_preview_shows_is_not_the_file_that
 }
 
 #[test]
+fn a_session_the_agent_could_not_tell_leaves_the_rows_of_the_preview_standing() {
+    // omp could not send the session (`PreviewKept`, told before the `Hello`): the rows stay, and the note that says why stands after them.
+    let why = "omp could not send the earlier messages of this session";
+    let kept = log_of(vec![
+        hello(false),
+        preview(&[(true, "one"), (false, "two")]),
+        Event::PreviewKept,
+        hello(true),
+        Event::Resumed { loaded: true, told: 0 },
+        Event::Note { text: why.into(), bad: false },
+    ]);
+    assert!(!kept.previewing());
+    let note = format!("note: {why}");
+    assert_eq!(said_by(&kept), ["user: one", "said: two", note.as_str()]);
+    assert_eq!(kept.swaps, 0, "the rows are the ones the window shows: its list is not built again");
+    // The same start without it takes the rows away for a replay that told nothing, which is what left a long session empty.
+    let lost = log_of(vec![hello(false), preview(&[(true, "one"), (false, "two")]), hello(true)]);
+    assert!(said_by(&lost).is_empty(), "{:?}", said_by(&lost));
+    // What the agent did tell is the session, and takes the place of the rows as it always does.
+    let told = log_of(vec![hello(false), preview(&[(true, "one"), (false, "two")]), user("one"), said("two"), Event::PreviewKept, hello(true)]);
+    assert!(!told.previewing());
+    assert_eq!(said_by(&told), ["user: one", "said: two"]);
+    assert_eq!(told.swaps, 1);
+    // A preview that was never told has nothing to keep.
+    let none = log_of(vec![hello(false), Event::PreviewKept, hello(true)]);
+    assert!(none.items.is_empty() && !none.previewing());
+}
+
+#[test]
 fn a_note_of_the_start_stands_after_the_rows_and_goes_when_the_agent_is_up() {
     let mut log = log_of(vec![hello(false), preview(&[(true, "one"), (false, "two")]), Event::Note { text: "starting claude".into(), bad: false }]);
     assert_eq!(said_by(&log), ["user: one", "said: two", "note: starting claude"]);
