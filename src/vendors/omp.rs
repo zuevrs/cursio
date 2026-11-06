@@ -148,6 +148,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     draft_frame: Some(&DRAFT_FRAME),
     // omp's `--help` does not list it, and its program answers `--version` all the same (`omp 1.4.2`, the line in the doc of `installed_in`): the check has read it so since build34.
     version_args: Some(&["--version"]),
+    // Its own runtime starts slowly when the Mac is busy: its session came 14 to 17 s after the request on a loaded Mac against 4 s on a quiet one (fix209), and
+    // a Thread that says `It has not answered yet` at 20 s says it of a start that is only slow.
+    typical_start_secs: 45,
 };
 
 /// How omp's own screen draws what is typed and not sent (`draft_frame`, `fix203` t8c; read on the real screens of omp 18.16.0 that were captured on

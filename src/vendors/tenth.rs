@@ -134,6 +134,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     draft_frame: None,
     // The stand-in card of the tests reads no version.
     version_args: None,
+    typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
 };
 
 impl VendorHooks for TenthHooks {

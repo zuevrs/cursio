@@ -386,7 +386,15 @@ pub struct VendorSpec {
     /// reads it, and so does the row of an update that the window follows once the agent's `update_line` has ended (`update_check::agents::
     /// read_again`). `None` where no such way was looked at: the version of that agent is not read and a newer one is not told of.
     pub version_args: Option<&'static [&'static str]>,
+    /// How long a start of this agent takes when the Mac is busy, in seconds (fix209, `typical_start`): a Thread says that the agent has not answered
+    /// yet (`chat_ui::cards::Starting`) only after this long, for a start that is slow for every agent of its kind is no silence. omp's session came 4 s
+    /// after the request on a quiet Mac and 14 to 17 s after it on a loaded one (the owner's helper Threads and the throwaway server of fix209), so its
+    /// card says 45; `DEFAULT_TYPICAL_START_SECS` is for the rest.
+    pub typical_start_secs: u64,
 }
+
+/// What a card's `typical_start_secs` is when its agent has no start that is known to take long.
+pub const DEFAULT_TYPICAL_START_SECS: u64 = 20;
 
 /// How an agent takes the tool servers of a session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

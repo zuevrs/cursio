@@ -141,6 +141,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     draft_frame: None,
     // Named by OpenCode's own `--help` (`-v, --version`; `.par/ref/agent_help/opencode.help.txt`).
     version_args: Some(&["--version"]),
+    typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
 };
 
 /// What the words of an OpenCode start line mean for its power (`power`). It is at least `Safe`: its plan agent has the edit tools off

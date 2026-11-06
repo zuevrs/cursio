@@ -66,9 +66,10 @@ pub(super) fn short(value: &str, most: usize) -> String {
 }
 
 /// What stands under the field while the agent is starting and nothing is said yet (the field is already in the middle of the pane, so
-/// that it does not jump when the agent is up): that it is on its way up, in one quiet line. When the agent has said nothing for
-/// `silent_after`, one more quiet line stands under that one with what is known of why (`silent_words`); the spinner stays, and the line goes
-/// with the first word of the agent, as the first line does. It is not a state of the Thread: nothing in it gives up on the agent.
+/// that it does not jump when the agent is up): that it is on its way up, in one quiet line, which counts its seconds once the start is a long one
+/// (`starting_words_at`: `Starting omp… 14s`). When the agent has said nothing for `silent_after` (what its card calls a typical start), one more quiet
+/// line stands under that one with what is known of why (`silent_words`); the spinner stays, and the line goes with the first word of the agent, as the
+/// first line does. It is not a state of the Thread: nothing in it gives up on the agent.
 pub(super) fn starting_view(who: &str, command: Option<&str>, local: bool, theme: Theme, preparing: Option<u32>, bad: Option<&'static str>) -> AnyElement {
     Starting { who: who.to_string(), command: command.map(str::to_string), local, theme, preparing, bad }.into_any_element()
 }
@@ -161,6 +162,34 @@ pub(super) fn starting_words_for(who: &str, preparing: Option<u32>) -> String {
     }
 }
 
+/// From how long into a start the line counts its seconds (fix209): before it a start is only a start, and a counter that reads `2s` is noise.
+pub(super) const COUNT_FROM: Duration = Duration::from_secs(6);
+
+/// `starting_words_for` with the seconds that the start has gone on once it is a long one: `Starting omp… 14s` from `COUNT_FROM` on, written as the
+/// live line writes `· 40s` of a turn (`elapsed::took_secs`), so that a start that takes long reads as progress and not as a standstill. The first
+/// install of an adapter (`preparing`) has its own count and keeps it. `waited` is the time of the Thread's own run of frames of the line (`Silent::since`).
+pub(super) fn starting_words_at(who: &str, preparing: Option<u32>, waited: Duration) -> String {
+    let words = starting_words_for(who, preparing);
+    if preparing.is_some() || waited < COUNT_FROM {
+        return words;
+    }
+    format!("{words} {}", crate::elapsed::took_secs(waited.as_secs()))
+}
+
+/// When, counted from the line's first frame, it is next different from what is drawn at `waited`: when its count begins, then at each change of
+/// the count (every second to ten minutes, which `took_secs` tells to the second, and every minute after), and when the wait for the second line ends,
+/// whichever is first. A line has no clock of its own and the spinner asks for no frame where motion is off, so the card asks for a look at that moment.
+/// `counts` is false while the adapter is being put on this computer (that line is told its seconds by the server).
+pub(super) fn next_look(waited: Duration, after: Duration, counts: bool) -> Option<Duration> {
+    let secs = waited.as_secs();
+    let count = counts.then(|| match secs {
+        _ if waited < COUNT_FROM => COUNT_FROM,
+        0..600 => Duration::from_secs(secs + 1),
+        _ => Duration::from_secs((secs / 60 + 1) * 60),
+    });
+    [count, (waited < after).then_some(after)].into_iter().flatten().filter(|at| *at > waited).min()
+}
+
 /// What the field says while the agent is not up (build89, `s3`): who it connects to, by the name its card gives it (`Claude`, `Codex`; its own
 /// name where it has no card). The card is found by the agent's own command in the line that began the Thread, as the window finds it for the
 /// clock of a start, and then by what the agent said it is, so `Claude Agent 0.2.1` is `Claude` too. An agent that has not said who it is yet is
@@ -176,23 +205,36 @@ pub(super) fn connecting_words(who: &str, command: Option<&str>) -> String {
     format!("Connecting to {}", if name.is_empty() { "the agent" } else { name })
 }
 
-/// How long an agent that is starting may say nothing before the line under `Starting` says what is known of why.
-const SILENT_AFTER: Duration = Duration::from_secs(20);
-
-/// `SILENT_AFTER`, or what `CURSIO_SILENT_START_MS` says (milliseconds): a script that drives the window cannot wait twenty seconds for a line, as
-/// it cannot wait for the light scheme (`CURSIO_LIGHT_AFTER_MS`). A test does not set it: it moves the clock (`widgets::advance_clock`).
-fn silent_after() -> Duration {
-    static AFTER: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
-    *AFTER.get_or_init(|| silent_after_of(std::env::var("CURSIO_SILENT_START_MS").ok().as_deref()))
+/// How long an agent that is starting may say nothing before the line under `Starting` says what is known of why: what its card calls a typical start
+/// (`VendorSpec::typical_start_secs`: omp 45 s, whose session comes 14 to 17 s after the request on a loaded Mac, the others 20 s; fix209), and the
+/// default of the cards for an agent that has none. `CURSIO_SILENT_START_MS` (milliseconds) says it for every agent: a script that drives the window
+/// cannot wait that long for a line, as it cannot wait for the light scheme (`CURSIO_LIGHT_AFTER_MS`). A test does not set it: it moves the clock
+/// (`widgets::advance_clock`).
+fn silent_after(who: &str, command: Option<&str>) -> Duration {
+    static SCRIPT: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    let said = SCRIPT.get_or_init(|| std::env::var("CURSIO_SILENT_START_MS").ok());
+    silent_after_of(said.as_deref(), typical_start_of(who, command))
 }
 
-/// The wait that `CURSIO_SILENT_START_MS` says, when it says a number of milliseconds; else the wait there is.
-pub(super) fn silent_after_of(ms: Option<&str>) -> Duration {
-    ms.and_then(|ms| ms.trim().parse::<u64>().ok()).map_or(SILENT_AFTER, Duration::from_millis)
+/// What the card of the agent calls a typical start (`VendorSpec::typical_start_secs`), found as `silent_words_for` finds the card: by the agent's own
+/// command in the line that began the Thread, and then by what the agent said it is.
+fn typical_start_of(who: &str, command: Option<&str>) -> Duration {
+    let card = crate::vendors::acp_vendor(&program_words(command), who, false);
+    Duration::from_secs(card.map_or(crate::vendors::DEFAULT_TYPICAL_START_SECS, |card| card.typical_start_secs))
+}
+
+/// The words of the agent's own command (what follows the `--` of `cursio acp` in the line that began the Thread), none for a Thread with no line.
+fn program_words(command: Option<&str>) -> Vec<String> {
+    command.and_then(crate::agents::acp_command_of).map(|own| own.split_whitespace().map(str::to_string).collect()).unwrap_or_default()
+}
+
+/// The wait that a script's `CURSIO_SILENT_START_MS` says, when it says a number of milliseconds; else `typical`, the wait of the agent's card.
+pub(super) fn silent_after_of(ms: Option<&str>, typical: Duration) -> Duration {
+    ms.and_then(|ms| ms.trim().parse::<u64>().ok()).map_or(typical, Duration::from_millis)
 }
 
 /// Whether the run takes pictures that must be the same every time (`widgets::deterministic_clock`): nothing is drawn there because time went
-/// by, so a golden picture of a starting Thread never gets the second line.
+/// by, so a golden picture of a starting Thread never gets the count of seconds or the second line.
 fn steady() -> bool {
     #[cfg(feature = "offscreen")]
     {
@@ -216,8 +258,7 @@ fn silent_words_for(who: &str, command: Option<&str>, local: bool, bad: Option<&
     if let Some(words) = bad {
         return words.to_string();
     }
-    let program: Vec<String> =
-        command.and_then(crate::agents::acp_command_of).map(|own| own.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
+    let program = program_words(command);
     let card = crate::vendors::acp_vendor(&program, who, false);
     if let Some(note) = card.and_then(|card| card.acp_quirks.silent_start_note()) {
         return note.to_string();
@@ -256,51 +297,57 @@ struct Starting {
 }
 
 /// A run of frames that the line of the start was drawn in (a keyed state lasts as long as the frames follow each other, and the line is not
-/// drawn once the agent is up, or the Thread is covered by a state): when it began, and whether a look at the end of the wait is asked for.
+/// drawn once the agent is up, or the Thread is covered by a state): when it began, and the moment, counted from it, that a look is already asked for.
 struct Silent {
     since: Instant,
-    woken: bool,
+    looked: Duration,
 }
 
 impl RenderOnce for Starting {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = self.theme;
-        let line = named(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(S2))
-                .text_size(px(THREAD_ROW))
-                .text_color(dim(theme))
-                .child(widgets::spinner(crate::controls::ICON_SMALL, theme.working(), "chat-starting"))
-                .child(SharedString::from(starting_words_for(&self.who, self.preparing))),
-            || "chat-starting".to_string(),
-        );
+        let first = |words: String| {
+            named(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(S2))
+                    .text_size(px(THREAD_ROW))
+                    .text_color(dim(theme))
+                    .child(widgets::spinner(crate::controls::ICON_SMALL, theme.working(), "chat-starting"))
+                    .child(SharedString::from(words)),
+                || "chat-starting".to_string(),
+            )
+        };
         if steady() {
-            return line.into_any_element();
+            return first(starting_words_for(&self.who, self.preparing)).into_any_element();
         }
         let now = widgets::now();
-        let state = window.use_keyed_state("chat-starting-silent", cx, |_, _| Silent { since: now, woken: false });
+        let state = window.use_keyed_state("chat-starting-silent", cx, |_, _| Silent { since: now, looked: Duration::ZERO });
         // While the agent's adapter is put on this computer for the first time the line above says so, with the seconds, and the agent has not been started: it is
         // not silent, and the install's own time is not counted against it (b865). Its wait for a word begins when the install is over.
         if self.preparing.is_some() {
-            state.update(cx, |silent, _| *silent = Silent { since: now, woken: false });
-            return line.into_any_element();
+            state.update(cx, |silent, _| *silent = Silent { since: now, looked: Duration::ZERO });
+            return first(starting_words_for(&self.who, self.preparing)).into_any_element();
         }
         let waited = now.saturating_duration_since(state.read(cx).since);
-        let after = silent_after();
-        if waited < after {
-            // The wait is a time, and no one else asks for a frame at its end (the spinner does not where motion is off): look again then, once.
+        let after = silent_after(&self.who, self.command.as_deref());
+        let line = first(starting_words_at(&self.who, self.preparing, waited));
+        // The line is different from what is drawn at a few moments (when its count begins, at each change of it, at the end of the wait), and no one
+        // else asks for a frame then (the spinner does not where motion is off): look again at the next one, once, when none is asked for already.
+        if let Some(at) = next_look(waited, after, self.preparing.is_none())
+            && state.read(cx).looked <= waited
+        {
+            state.update(cx, |silent, _| silent.looked = at);
             // A little after it, so that the clock has gone past it when the line is looked at.
-            if !state.read(cx).woken {
-                state.update(cx, |silent, _| silent.woken = true);
-                let (view, left) = (window.current_view(), after - waited + Duration::from_millis(50));
-                cx.spawn(async move |cx| {
-                    cx.background_executor().timer(left).await;
-                    cx.update(|cx| cx.notify(view));
-                })
-                .detach();
-            }
+            let (view, left) = (window.current_view(), at - waited + Duration::from_millis(50));
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(left).await;
+                cx.update(|cx| cx.notify(view));
+            })
+            .detach();
+        }
+        if waited < after {
             return line.into_any_element();
         }
         // The second line is set in under the words of the first (the spinner's width and the gap after it), not under the spinner.
