@@ -7,9 +7,10 @@
 //! Nothing here starts a real agent or a pseudo-terminal: the pane is the server's test pane, which has no program.
 //!
 //! What the second test measures is BYTES, never how long it took (b722, fix189 t6: it waited 20 s for the last row and failed six times in the
-//! sharded gate, with the window's screen 78 reads short of it, and never alone). The line is paced by sleeps of 10 ms, so a loaded Mac carries
-//! less than its 4,000 bytes a second, and what the window has to be given takes as long as the load asks: 6 s alone, 24 s with the test held still
-//! for six parts of seven of the time. So the wait is for the line's progress (it ends at the last row, or when the line has carried nothing for
+//! sharded gate, with the window's screen 78 reads short of it, and never alone). The line was paced by sleeps of 10 ms, so a loaded Mac carried
+//! less than its 4,000 bytes a second, and what the window has to be given took as long as the load asked: 6 s alone, 24 s with the test held still
+//! for six parts of seven of the time (since b983 the line counts its speed on the clock, `slow_piece`, and keeps it on average whatever the machine
+//! does with its sleeps; the numbers below were measured before that and are bounds that it still keeps). So the wait is for the line's progress (it ends at the last row, or when the line has carried nothing for
 //! 30 s) and what is judged is how many bytes the line had carried by then. A server that lets go of what the line cannot carry has carried what
 //! stood in the sockets (about 18 KB), a picture of the pane each time its queue overflowed (twice at the most in 3,000 reads) and the reads that
 //! were queued after the last picture (the queue holds 1,024 frames, 84 KB): 18 KB when quiet, 61 KB on a Mac that was loaded, 95 KB at the most
