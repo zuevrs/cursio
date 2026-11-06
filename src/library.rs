@@ -606,7 +606,7 @@ pub const BUILTIN_CURSIO_SKILL_DESCRIPTION: &str =
 pub const BUILTIN_CURSIO_SKILL_BODY: &str = concat!(
     "# Cursio Panes\n",
     crate::cursio_hint_text!(),
-    "\nCommands (or matching `pane_*` / `agent_*` MCP tools):\n\
+    "\nCommands (or matching `pane_*` / `agent_*` MCP tools: `agent_start {command, name, cwd, prompt?, idem}`, `agent_prompt {pane, prompt, wait?, timeout?}`, `pane_wait {panes, any?}`):\n\
 - `cursio whoami [--json]` — your pane id, parent, helpers, depth and what is left of the cap on agents each.\n\
 - `cursio ps [--json]` — list all panes and each agent's state (`working`, `waiting`, `done`, `error`).\n\
 - `cursio actions --json` — every verb and MCP tool Cursio has, with its flags and whether it takes `--json` or `--machine`, as one list.\n\
@@ -615,6 +615,7 @@ pub const BUILTIN_CURSIO_SKILL_BODY: &str = concat!(
 - `cursio read -n 80 N` — read the last lines of pane `N`.\n\
 - `cursio agent prompt N \"...\"` / `cursio answer N [CHOICE]` — send follow-up work or answer a prompt.\n\
 - `cursio close --subtree N` — close pane `N` and any helpers it started.\n\
+Several helpers: `agent_start` each with its `prompt` (its first turn: the fastest way to give work, no second call) or `agent_prompt` each WITHOUT `wait`, then ONE `pane_wait` for all of them; some agents (omp) run the calls of one message one after another, so a call with `wait` holds the next call back.\n\
 Rules:\n\
 1. Only start or message other agents when the user asks you to.\n\
 2. Respect a refusal by the cap on agents each (exit code 5, `refused:`) and report it to the user. The limits are the user's: wait, close a helper or do the work yourself, and never change Cursio's own settings or config.toml.\n\

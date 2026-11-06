@@ -70,6 +70,48 @@ fn what_another_program_noted_is_a_time_of_the_start_unless_it_is_older_than_the
 }
 
 #[test]
+fn the_composer_that_another_program_noted_never_ends_a_start_that_the_window_gave_up_on() {
+    // `cursio acp` notes that its engine takes a prompt, for a Thread that no window watches (fix209): a start that the window gave up on is
+    // not made `done` by that, and only the window's own look at the composer ends one.
+    for way in [Way::NewThread, Way::ToThread] {
+        let mut gave_up = Clock::press(way, "omp", 10_000);
+        assert!(gave_up.external(Stage::Hello, 10_300), "hello is a time of the start");
+        assert!(gave_up.external(Stage::Ready, 12_000), "so is the agent's ready");
+        assert!(!gave_up.external(Stage::ComposerReady, 12_000), "the composer is what the window saw, not what a program said");
+        assert!(!gave_up.has(Stage::ComposerReady));
+        let record = gave_up.finish();
+        assert!(!record.done, "{way:?}: the start that was given up on stays not finished");
+        assert_eq!((record.ms_of(Stage::Hello), record.ms_of(Stage::Ready)), (Some(300), Some(2_000)));
+
+        let mut saw = Clock::press(way, "omp", 10_000);
+        assert!(saw.external(Stage::Ready, 12_000));
+        assert!(saw.mark(Stage::ComposerReady, 2_040));
+        assert!(saw.finish().done, "{way:?}: the window's own mark ends it");
+    }
+}
+
+#[test]
+fn the_last_note_of_a_pane_is_what_a_helper_without_a_window_says_of_its_start() {
+    let home = Scratch::new("timeline_last_note");
+    assert_eq!(last_note_in(&home, 4), None, "no file, no stage");
+    note_in(&home, 4, &[(Stage::AcpStarted, 7_000), (Stage::Hello, 7_040)], Some("direct")).unwrap();
+    assert_eq!(last_note_in(&home, 4), Some((Stage::Hello, 7_040)), "a line that says how the adapter began is no stage");
+    note_in(&home, 4, &[(Stage::Ready, 9_100), (Stage::ComposerReady, 9_100)], None).unwrap();
+    assert_eq!(last_note_in(&home, 4), Some((Stage::ComposerReady, 9_100)), "of two at one time the later stage of the start");
+    assert_eq!(last_note_in(&home, 5), None, "another pane's notes are another file");
+    // Written out of order, the later time wins: the file is read for it and stays for the window's own `take`.
+    note_in(&home, 6, &[(Stage::Hello, 5_000), (Stage::AcpStarted, 4_000), (Stage::Initialized, 5_000)], None).unwrap();
+    assert_eq!(last_note_in(&home, 6), Some((Stage::Initialized, 5_000)));
+    assert_eq!(take_in(&home, 6).stages.len(), 3, "looking at the notes took none of them away");
+    assert_eq!(last_note_in(&home, 6), None, "and the window's take still empties the file");
+    assert_eq!(Stage::from_word("composer_ready"), Some(Stage::ComposerReady));
+    assert_eq!(Stage::from_word("warmed_up"), None);
+    for stage in Stage::ALL {
+        assert_eq!(Stage::from_word(stage.word()), Some(stage));
+    }
+}
+
+#[test]
 fn the_steps_say_how_long_each_stage_took() {
     let record = record(Way::ToThread, &[(Stage::ShellUp, 1500), (Stage::AcpStarted, 1700), (Stage::Initialized, 3700), (Stage::ComposerReady, 3800)]);
     let steps: Vec<_> = record.steps().into_iter().map(|(stage, since, took)| (stage.word(), since, took)).collect();

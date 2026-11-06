@@ -4,7 +4,9 @@
 //!
 //! A start passes through several programs and each notes the stages it sees: the window (the press, the line it chose, the old pane
 //! let go, the first row, the composer), the session server (the shell is up, the line is typed) and `cursio acp` (it began, the
-//! adapter was spawned and answered `initialize`, `session/load` was sent, the replay began and went quiet). The server and `cursio acp`
+//! adapter was spawned and answered `initialize`, `session/load` was sent, the replay began and went quiet, and since fix209 the Thread said
+//! hello and the agent said it is ready, for EVERY Thread: a helper that `agent start` made has no window that puts it on the clock, and its
+//! notes are what `agent explain` reads to say the stage it is in and since when, `last_note_in`). The server and `cursio acp`
 //! write what they saw into a small file for the pane (`note`), the window reads it when the start ends (`take`) and joins it to its own
 //! marks: they are all times of the one clock of this computer. A Computer that is far away has no such file, and its record has the
 //! window's stages only.
@@ -58,6 +60,9 @@ pub enum Stage {
     PreviewShown,
     /// The adapter's process was spawned.
     AdapterSpawned,
+    /// `cursio acp` told the window that the Thread is there and who is in it (`Event::Hello` with `ready: false`, fix209): the line that
+    /// says `Starting <agent>...` can name the agent from here. It is noted for every Thread, also one that no window put on the clock.
+    Hello,
     /// The adapter answered `initialize`.
     Initialized,
     /// `session/load` (or `session/new`, `session/resume`) was sent.
@@ -66,20 +71,24 @@ pub enum Stage {
     FirstUpdate,
     /// The replay went quiet: no update for `QUIET_AFTER`, or the agent answered the load. It is the time of the last update.
     ReplayQuiet,
+    /// The agent answered its request for a session and `cursio acp` told the window that the Thread is ready (`Event::Hello` with `ready:
+    /// true`, fix209). The time between `LoadSent` and this is the agent's own: what a start that is slow is read by. Noted for every Thread.
+    Ready,
     /// The replay of the session took the place of the rows of the preview (or the preview was taken away): the list is the agent's own.
     SwapDone,
     /// The first row of the Thread is drawn.
     FirstRow,
-    /// The composer can be used: the agent is ready.
+    /// The composer can be used: the agent is ready. The window marks it when it has the Thread ready; `cursio acp` notes it too, at the moment
+    /// its engine takes a prompt, for a Thread that no window watches (a helper that `agent start` made: fix209). A start that the window
+    /// gave up is not made `done` by that note (`Clock::external`): only what the window saw ends it.
     ComposerReady,
     /// The first screen of the agent in its own form is up (the way to a Terminal).
     TuiFirstScreen,
 }
 
 impl Stage {
-    /// Every stage in the order a start goes through them (the tests pin that order and the one word of each).
-    #[cfg(test)]
-    pub const ALL: [Stage; 17] = [
+    /// Every stage in the order a start goes through them (the tests pin that order and the one word of each; `from_word` reads it).
+    pub const ALL: [Stage; 19] = [
         Stage::Press,
         Stage::Decided,
         Stage::OldEnded,
@@ -89,10 +98,12 @@ impl Stage {
         Stage::AcpStarted,
         Stage::PreviewShown,
         Stage::AdapterSpawned,
+        Stage::Hello,
         Stage::Initialized,
         Stage::LoadSent,
         Stage::FirstUpdate,
         Stage::ReplayQuiet,
+        Stage::Ready,
         Stage::SwapDone,
         Stage::FirstRow,
         Stage::ComposerReady,
@@ -111,10 +122,12 @@ impl Stage {
             Stage::AcpStarted => "acp_started",
             Stage::PreviewShown => "preview_shown",
             Stage::AdapterSpawned => "adapter_spawned",
+            Stage::Hello => "hello",
             Stage::Initialized => "initialized",
             Stage::LoadSent => "load_sent",
             Stage::FirstUpdate => "first_update",
             Stage::ReplayQuiet => "replay_quiet",
+            Stage::Ready => "ready",
             Stage::SwapDone => "swap_done",
             Stage::FirstRow => "first_row",
             Stage::ComposerReady => "composer_ready",
@@ -134,15 +147,22 @@ impl Stage {
             Stage::AcpStarted => "cursio acp began",
             Stage::PreviewShown => "old rows shown",
             Stage::AdapterSpawned => "adapter spawned",
+            Stage::Hello => "Thread said hello",
             Stage::Initialized => "adapter answered initialize",
             Stage::LoadSent => "session request sent",
             Stage::FirstUpdate => "first replayed update",
             Stage::ReplayQuiet => "replay quiet",
+            Stage::Ready => "agent ready, session up",
             Stage::SwapDone => "replay took over",
             Stage::FirstRow => "first row drawn",
             Stage::ComposerReady => "composer ready",
             Stage::TuiFirstScreen => "first screen of the agent",
         }
+    }
+
+    /// The stage that has this word in the file of notes, when there is one (`agent explain` reads a pane's last note back by it).
+    pub fn from_word(word: &str) -> Option<Stage> {
+        Stage::ALL.into_iter().find(|stage| stage.word() == word)
     }
 
     /// The stage that ends a start in this way: what the person was waiting for.
@@ -295,6 +315,11 @@ impl Clock {
     /// skew of two clocks) is of an earlier start of the pane and is let go.
     pub fn external(&mut self, stage: Stage, at_unix_ms: u64) -> bool {
         if at_unix_ms + SKEW_MS < self.press_unix_ms {
+            return false;
+        }
+        // What another program noted never ends a start: the stage that does is what the window itself saw (`advance`). `cursio acp` notes
+        // `ComposerReady` as well since fix209, for a Thread that no window watches, and a start that the window gave up on is not `done` by it.
+        if stage == Stage::last_for(self.way) {
             return false;
         }
         self.mark(stage, at_unix_ms.saturating_sub(self.press_unix_ms))
@@ -468,6 +493,21 @@ pub(crate) fn note_in(dir: &Path, pane: u32, stages: &[(Stage, u64)], how: Optio
 /// The notes of a pane, and the file is gone: what the window reads when a start ends.
 pub fn take(pane: u32) -> Taken {
     take_in(&notes_dir(), pane)
+}
+
+/// The last stage that the programs of a pane noted in `dir` and when (milliseconds since 1970), with the file left as it is: what `agent explain`
+/// says of a Thread that is on its way up, and of a helper that no window took the notes of (fix209). The last is the one with the latest time,
+/// and of two at the same millisecond the one that a start goes through later.
+pub(crate) fn last_note_in(dir: &Path, pane: u32) -> Option<(Stage, u64)> {
+    let text = std::fs::read_to_string(notes_file(dir, pane)).ok()?;
+    text.lines()
+        .filter_map(|line| serde_json::from_str::<Line>(line).ok())
+        .filter_map(|line| match line {
+            Line::Stage { stage, at } => Some((at, stage)),
+            Line::How { .. } => None,
+        })
+        .max()
+        .map(|(at, stage)| (stage, at))
 }
 
 pub(crate) fn take_in(dir: &Path, pane: u32) -> Taken {
