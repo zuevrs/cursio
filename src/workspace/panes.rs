@@ -1074,7 +1074,14 @@ impl Workspace {
         if rows.is_empty() {
             return None;
         }
-        Some(Running { count: rows.len(), memory: rows.iter().map(|row| row.memory).sum(), heavy: show_proc_chip(&pane_proc_sample(id)) })
+        // Heavy is what the word counts being heavy: the processes of these rows and not the agent's own, to which a gigabyte is a usual size
+        // (his picture 19 had OpenCode alone in amber).
+        let counted: Vec<u32> = rows.iter().flat_map(|row| row.members.iter().copied()).collect();
+        Some(Running {
+            count: rows.len(),
+            memory: rows.iter().map(|row| row.memory).sum(),
+            heavy: show_proc_chip(&pane_proc_sample(id, &counted)),
+        })
     }
 
     /// Whether the project of a pane has services to start from it (`Services` in the pane's menu): a shell or a screen on this
@@ -1553,13 +1560,13 @@ impl Workspace {
             } else {
                 Vec::new()
             };
-            let sample = sample_of(hud.procs.get(&id).map(|cached| (&cached.list[..], cached.at, cached.sample)), &list, now);
+            let shares = shares_of(hud.procs.get(&id).map(|cached| (&cached.list[..], cached.at, &cached.shares)), &list, now);
             hud.procs.insert(
                 id,
                 CachedProcs {
                     at: now,
                     list: list.clone(),
-                    sample,
+                    shares,
                     pinned_for_test: false,
                 },
             );
@@ -1702,8 +1709,8 @@ struct CachedServices {
 struct CachedProcs {
     at: Instant,
     list: Vec<crate::project::ProcStat>,
-    /// What the list says of how heavy it is (`sample_of`).
-    sample: ProcSample,
+    /// What each process of the list used of a core (`shares_of`), so that the rows the head counts can be told apart from the rest.
+    shares: Shares,
     pinned_for_test: bool,
 }
 
@@ -1776,7 +1783,7 @@ pub(super) fn drop_cached_procs(id: PaneId, pids: &[u32]) {
         let mut hud = hud.borrow_mut();
         let Some(cached) = hud.procs.get_mut(&id) else { return };
         cached.list.retain(|proc| !pids.contains(&proc.pid));
-        cached.sample = sample_of(None, &cached.list, cached.at);
+        cached.shares.retain(|pid, _| !pids.contains(pid));
         if cached.list.is_empty() && hud.open_popover == Some(PaneHudPopover::Processes(id)) {
             hud.open_popover = None;
         }
@@ -1800,14 +1807,12 @@ pub(crate) fn set_pane_procs_for_test(id: PaneId, shell_pid: u32, procs: Vec<cra
         if shell_pid > 0 {
             hud.shell_pids.insert(id, shell_pid);
         }
-        let at = Instant::now();
-        let sample = sample_of(None, &procs, at);
         hud.procs.insert(
             id,
             CachedProcs {
-                at,
+                at: Instant::now(),
                 list: procs,
-                sample,
+                shares: Shares::new(),
                 pinned_for_test: true,
             },
         );
@@ -1889,17 +1894,20 @@ pub(crate) const BUSY_FOR: Duration = Duration::from_secs(5);
 /// The memory, in all, at which the process chip shows, and is tinted as a warning: a gigabyte.
 pub(crate) const BUSY_RSS: u64 = 1024 * 1024 * 1024;
 
-/// How heavy what runs under a pane's shell was when it was looked at last.
+/// How heavy some of what runs under a pane's shell (the processes of the rows the head counts, `sample_over`) was when it was looked at last.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct ProcSample {
-    /// How many processes there are under the shell.
+    /// How many of the processes there are.
     pub count: usize,
     /// The memory they hold, in all.
     pub rss_bytes: u64,
-    /// What they used of one core, in per cent, over the last `BUSY_FOR` or more: the span between this sample and the one before
+    /// What they used of one core, in per cent, over the last `BUSY_FOR` or more: the span between the look and the one before
     /// it, or what that one said when the span was too short, and 0 until there is one.
     pub cpu: f32,
 }
+
+/// What each process of a pane used of one core, in per cent, by its process number (`shares_of`).
+pub(crate) type Shares = HashMap<u32, f32>;
 
 /// Whether the process chip is in the pane's header: only when what runs there is heavy, a processor kept busy or a gigabyte
 /// held. It is also there while its list is open, however light that is (the caller says so), but never on its own at rest.
@@ -1920,25 +1928,38 @@ pub(crate) fn cpu_share(before: &[crate::project::ProcStat], now: &[crate::proje
     spent as f32 / span.as_millis().max(1) as f32 * 100.0
 }
 
-/// What the list `now` says of how heavy it is, given the sample before it (its list, when it was taken and what it said).
-pub(crate) fn sample_of(
-    before: Option<(&[crate::project::ProcStat], Instant, ProcSample)>,
+/// What each process of the list `now` used of a core, given the look before it (its list, when it was taken and what it said): over the span
+/// between them when that is `BUSY_FOR` or more, else what the look before said of the processes that are still there, and nothing until there
+/// is a look before. A process is told apart from the others, so that the agent's own can be left out of what the head says of its programs.
+pub(crate) fn shares_of(
+    before: Option<(&[crate::project::ProcStat], Instant, &Shares)>,
     now: &[crate::project::ProcStat],
     at: Instant,
-) -> ProcSample {
-    let cpu = match before {
-        Some((list, since, sample)) => {
-            let span = at.saturating_duration_since(since);
-            if span >= BUSY_FOR { cpu_share(list, now, span) } else { sample.cpu }
-        }
-        None => 0.0,
-    };
-    ProcSample { count: now.len(), rss_bytes: now.iter().map(|proc| proc.rss_bytes).sum(), cpu }
+) -> Shares {
+    let Some((list, since, carried)) = before else { return Shares::new() };
+    let span = at.saturating_duration_since(since);
+    if span < BUSY_FOR {
+        return now.iter().filter_map(|proc| carried.get(&proc.pid).map(|share| (proc.pid, *share))).collect();
+    }
+    now.iter().map(|proc| (proc.pid, cpu_share(list, std::slice::from_ref(proc), span))).collect()
 }
 
-/// What the pane was last found to be running, as `sample_of` says (nothing, when it has not been looked at).
-pub(crate) fn pane_proc_sample(id: PaneId) -> ProcSample {
-    PANE_HUD.with(|hud| hud.borrow().procs.get(&id).map(|cached| cached.sample).unwrap_or_default())
+/// How heavy the processes `only` (the processes of the rows that the head counts) are, from the list and the shares of a look.
+pub(crate) fn sample_over(list: &[crate::project::ProcStat], shares: &Shares, only: &[u32]) -> ProcSample {
+    let mut sample = ProcSample::default();
+    for proc in list.iter().filter(|proc| only.contains(&proc.pid)) {
+        sample.count += 1;
+        sample.rss_bytes += proc.rss_bytes;
+        sample.cpu += shares.get(&proc.pid).copied().unwrap_or(0.0);
+    }
+    sample
+}
+
+/// What the pane was last found to be running in the processes `only`, as `sample_over` says (nothing, when it has not been looked at).
+pub(crate) fn pane_proc_sample(id: PaneId, only: &[u32]) -> ProcSample {
+    PANE_HUD.with(|hud| {
+        hud.borrow().procs.get(&id).map(|cached| sample_over(&cached.list, &cached.shares, only)).unwrap_or_default()
+    })
 }
 
 /// What the top of a card of a pane's head says of itself.
@@ -2174,24 +2195,36 @@ mod tests {
     fn the_share_of_the_processor_is_taken_over_a_span_of_five_seconds_or_more_and_carried_over_a_shorter_one() {
         let t0 = Instant::now();
         let before = vec![proc(10, 50, 1_000), proc(11, 50, 500)];
-        let first = sample_of(None, &before, t0);
-        assert_eq!(first, ProcSample { count: 2, rss_bytes: 100 * 1024 * 1024, cpu: 0.0 }, "the first look has no span");
+        let first = shares_of(None, &before, t0);
+        assert_eq!(
+            sample_over(&before, &first, &[10, 11]),
+            ProcSample { count: 2, rss_bytes: 100 * 1024 * 1024, cpu: 0.0 },
+            "the first look has no span"
+        );
 
         // Ten seconds later: 8.5 s more for the first, 0.5 s for the second, 9 of 10 s is 90 per cent.
         let later = vec![proc(10, 50, 9_500), proc(11, 60, 1_000)];
         let at = t0 + Duration::from_secs(10);
-        let busy = sample_of(Some((&before, t0, first)), &later, at);
+        let shares = shares_of(Some((&before, t0, &first)), &later, at);
+        let busy = sample_over(&later, &shares, &[10, 11]);
         assert!((busy.cpu - 90.0).abs() < 0.01, "{busy:?}");
         assert_eq!(busy.rss_bytes, 110 * 1024 * 1024);
         assert!(show_proc_chip(&busy));
+        // Each process has a share of its own (fix212 item 2): what the head counts is the rows it says and not the agent's own, so the
+        // one that is busy makes the chip heavy only when it is one of them.
+        let (first_alone, second_alone) = (sample_over(&later, &shares, &[10]), sample_over(&later, &shares, &[11]));
+        assert!((first_alone.cpu - 85.0).abs() < 0.01 && show_proc_chip(&first_alone), "{first_alone:?}");
+        assert!((second_alone.cpu - 5.0).abs() < 0.01 && !show_proc_chip(&second_alone), "{second_alone:?}");
+        assert_eq!(sample_over(&later, &shares, &[12]), ProcSample::default(), "a process that is not there has nothing");
 
-        // Asked again at once (a list was opened): the span is too short to say anything, and the sample before stands.
+        // Asked again at once (a list was opened): the span is too short to say anything, and the look before stands.
         let now = t0 + Duration::from_secs(10) + Duration::from_millis(300);
-        let again = sample_of(Some((&later, at, busy)), &later, now);
-        assert_eq!(again.cpu, busy.cpu);
-        let short = sample_of(Some((&before, t0, first)), &later, t0 + BUSY_FOR - Duration::from_millis(1));
-        assert_eq!(short.cpu, 0.0, "four seconds and a bit are not five");
-        assert!(sample_of(Some((&before, t0, first)), &later, t0 + BUSY_FOR).cpu > 0.0);
+        let again = shares_of(Some((&later, at, &shares)), &later, now);
+        assert_eq!(sample_over(&later, &again, &[10, 11]).cpu, busy.cpu);
+        assert_eq!(sample_over(&later, &again, &[10]).cpu, first_alone.cpu, "and says it of each process");
+        let short = shares_of(Some((&before, t0, &first)), &later, t0 + BUSY_FOR - Duration::from_millis(1));
+        assert_eq!(sample_over(&later, &short, &[10, 11]).cpu, 0.0, "four seconds and a bit are not five");
+        assert!(sample_over(&later, &shares_of(Some((&before, t0, &first)), &later, t0 + BUSY_FOR), &[10, 11]).cpu > 0.0);
 
         // A process that began within the span is all within it; one that is gone counts for none.
         let fresh = vec![proc(12, 10, 6_000)];
@@ -2204,12 +2237,13 @@ mod tests {
 
     #[test]
     fn a_pane_that_was_never_looked_at_has_no_heavy_processes() {
-        assert_eq!(pane_proc_sample(987_654), ProcSample::default());
+        assert_eq!(pane_proc_sample(987_654, &[77_001]), ProcSample::default());
         set_pane_procs_for_test(987_655, 77_000, vec![proc(77_001, 1500, 10)]);
-        let sample = pane_proc_sample(987_655);
+        let sample = pane_proc_sample(987_655, &[77_001]);
         assert!(show_proc_chip(&sample), "a gigabyte and a half is heavy: {sample:?}");
+        assert!(!show_proc_chip(&pane_proc_sample(987_655, &[])), "and it is nothing to a head that does not count it (fix212 item 2)");
         forget_pane_hud(987_655);
-        assert_eq!(pane_proc_sample(987_655), ProcSample::default());
+        assert_eq!(pane_proc_sample(987_655, &[77_001]), ProcSample::default());
     }
 
     #[test]
