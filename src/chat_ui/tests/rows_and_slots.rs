@@ -645,10 +645,12 @@ use crate::testkit::mutate::thread_cpu_time;
 
     #[test]
     fn the_field_says_what_can_be_asked_for_in_it_and_nothing_that_cannot() {
-        assert_eq!(hint_words(true, true), "Ask anything, @ for files, / for commands");
-        assert_eq!(hint_words(false, true), "Ask anything, @ for files");
-        assert_eq!(hint_words(true, false), "Ask anything, / for commands");
-        assert_eq!(hint_words(false, false), "Ask anything");
+        // A `Wide` Thread (420 points and over) says what it always said; the narrow ones say less (`narrow_rules`, build158).
+        let wide = crate::chat_ui::narrow::Class::Wide;
+        assert_eq!(hint_words(true, true, wide), "Ask anything, @ for files, / for commands");
+        assert_eq!(hint_words(false, true, wide), "Ask anything, @ for files");
+        assert_eq!(hint_words(true, false, wide), "Ask anything, / for commands");
+        assert_eq!(hint_words(false, false, wide), "Ask anything");
         assert_eq!(short("a long name of a model", 10), "a long na\u{2026}");
         assert_eq!(short("short", 10), "short");
     }

@@ -120,6 +120,7 @@ mod fold_failures;
 mod loaded_runs;
 mod keyboard;
 mod new_room;
+mod narrow_rules;
 mod new_room_glide;
 mod silent_start;
 mod undo_scopes;

@@ -1,3 +1,4 @@
+use super::narrow::Class;
 use super::*;
 use crate::widgets::TipBeside as _;
 use crate::vendors::own_files::is_agents_own;
@@ -811,13 +812,16 @@ pub(super) fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<Fa
 }
 
 /// What the field says before anything is written in it: what it is for, and what can be asked for while writing (the files of the
-/// project, where the agent is on this computer; the commands that the agent has).
-pub(super) fn hint_words(commands: bool, files: bool) -> String {
+/// project, where the agent is on this computer; the commands that the agent has). A narrow Thread says less, so that the words are whole
+/// and never end in the middle of a letter at the card's edge (`build158`): a `Wide` one says all of them, a `Medium` one the files and not the
+/// commands (the longest words are 280 points and a Thread under about 330 has less room than that), and a `Small` or `Tiny` one only what
+/// the field is for.
+pub(super) fn hint_words(commands: bool, files: bool, class: Class) -> String {
     let mut words = "Ask anything".to_string();
-    if files {
+    if files && class >= Class::Medium {
         words.push_str(", @ for files");
     }
-    if commands {
+    if commands && class >= Class::Wide {
         words.push_str(", / for commands");
     }
     words
