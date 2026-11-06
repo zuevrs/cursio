@@ -793,7 +793,8 @@ impl Workspace {
             rows.push(("Services\u{2026}".to_string(), "services".to_string(), HeaderMenuDo::Services, true));
         }
         if let Some(running) = &running {
-            rows.push((format!("Processes \u{b7} {}", running.words()), "processes".to_string(), HeaderMenuDo::Processes, true));
+            // The count is a bare number after the name: the line says what it is, and the head says it with its word.
+            rows.push((format!("{} \u{b7} {}", crate::words_running::PROCESSES.name, running.count), "processes".to_string(), HeaderMenuDo::Processes, true));
         }
         if fit.form == ChipFit::Hidden && has_form_switch {
             // The words of the button, which the head had no room for: the same two in the menu.
@@ -1023,7 +1024,7 @@ impl Workspace {
                 .text_size(px(11.0))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(if running.heavy { theme.warn } else { theme.text_dim })
-                .when(!open, |word| word.tooltip(widgets::tip_with("Programs in this pane".to_string(), crate::project::format_rss(running.memory), theme)))
+                .when(!open, |word| word.tooltip(widgets::tip_with(crate::words_running::PROCESSES.in_this_pane.to_string(), crate::project::format_rss(running.memory), theme)))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {

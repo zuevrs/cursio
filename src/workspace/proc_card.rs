@@ -17,7 +17,7 @@ pub(super) const CARD_WIDTH: f32 = 320.0;
 /// and the Thread has its Stop); a Terminal's are the ones that were started in the pane.
 pub(super) fn head_words(thread: bool) -> (&'static str, &'static str) {
     let line = if thread { "Started by the agent. Stop asks one to end." } else { "Started in this pane. Stop asks one to end." };
-    ("Running in this pane", line)
+    (crate::words_running::PROCESSES.in_this_pane, line)
 }
 /// How often a program that was told to stop is looked at, to see whether it is gone.
 const STOP_POLL: Duration = Duration::from_millis(200);

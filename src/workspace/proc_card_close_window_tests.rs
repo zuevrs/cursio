@@ -270,7 +270,8 @@ fn the_services_card_has_a_head_too(cx: &mut TestAppContext) {
 fn the_head_says_what_the_card_is_and_what_stop_does_in_plain_words() {
     for thread in [false, true] {
         let (title, line) = super::proc_card::head_words(thread);
-        assert_eq!(title, "Running in this pane");
+        // MENDED to the new fact (build157, item 3): one word for what runs in a pane, `Processes`; the card says `Processes in this pane`.
+        assert_eq!(title, "Processes in this pane");
         assert!(line.starts_with(|first: char| first.is_uppercase()) && line.ends_with('.'), "a sentence: {line}");
         assert!(line.contains("Stop"), "it says what the word on each row does: {line}");
         assert!(line.chars().count() <= 48, "short enough for a card at its narrowest to say it in two lines: {line}");
