@@ -25,12 +25,10 @@ use std::time::Duration;
 /// It also pins the motion clock (b943): the drawer's glide and its 400 ms are counted on `widgets::now()`, which without the pin is the wall clock plus
 /// what the test moves, so a first frame that took seconds at the gate's load finished a glide that the test meant to look at half way. With the pin the
 /// clock moves only by `pass` and `settle`, and how fast the machine is changes nothing. The window lock goes before the pin does, as in the tests of
-/// `split_motion_window_tests`.
+/// `split_motion_window_tests`: the fields drop in the order they are written, and both are only held for their `Drop`, so their names start with `_`.
 struct Held {
-    #[allow(dead_code)]
-    lock: crate::probe::WindowGuard,
-    #[allow(dead_code)]
-    clock: crate::widgets::TestStepClockGuard,
+    _lock: crate::probe::WindowGuard,
+    _clock: crate::widgets::TestStepClockGuard,
 }
 
 impl Held {
@@ -50,7 +48,7 @@ type Scene = (Held, AnyWindowHandle, Entity<Workspace>);
 /// A window `width` points wide with two tabs, the tabs in the strip or in the list as `layout` says and the hiding as `hide` says.
 fn open(cx: &mut TestAppContext, width: f32, layout: TabsLayout, hide: TabsHide) -> Scene {
     let clock = crate::widgets::step_clock_in_test();
-    let guard = Held { lock: crate::probe::lock_window(), clock };
+    let guard = Held { _lock: crate::probe::lock_window(), _clock: clock };
     let options = gpui_kit::WindowOptions {
         window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
             gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)),
