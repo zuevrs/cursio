@@ -335,8 +335,11 @@ fn a_door_never_leaves_its_pane_at_200(cx: &mut TestAppContext) {
             let boxes = drawn(window, cx, width, 600.0);
             // Mended to the new fact (build160 item 5): the row ends at the column's margin, which is 8 in a pane this narrow (`narrow::margin`), not 16.
             let margin = crate::chat_ui::narrow::margin(crate::chat_ui::narrow::class_of_thread(width));
+            // Mended to the new fact (b972): in a row this narrow only the parts that fit whole stand, the agent first, so the long folder and the place are not
+            // there; the agent is, and what is drawn stands inside the column.
+            assert!(boxes.contains_key("chat-new-agent"), "{width}: the agent is in the row: {:?}", names_of(&boxes));
             for name in ["chat-new-folder", "chat-new-where", "chat-new-agent"] {
-                let (left, _, wide, _) = at(&boxes, name);
+                let Some(&(left, _, wide, _)) = boxes.get(name) else { continue };
                 assert!(
                     left >= -0.5 && left + wide <= width - margin + 0.5,
                     "{width}: `{name}` stands from {left} to {} and the row ends at {}: {:?}",
@@ -381,18 +384,23 @@ fn the_room_row_is_one_line_in_a_small_pane(cx: &mut TestAppContext) {
     // The row at its longest: a folder with a long name and a branch, the place, and an agent whose head has a door. In a Small pane (a Thread of 174 to 253
     // points, a pane of 200 to 279) it is the folder and the agent on ONE line, with no branch (the study's Q4, build160 item 6); each part cuts its words to
     // the line, and from a Medium pane the row is as it was, with the branch and the place.
-    let cwd = a_folder("small", "a-rather-long-folder-name", Some("a-long-branch-name"));
+    // Mended to the new fact (b972): the folder is `abc`, short enough to stand beside the agent from a Thread of 226 (in a narrower line it is left out, which
+    // `the_agent_keeps_its_name_whole_and_the_folder_stands_only_where_it_fits_whole` holds); the long folder of the row at its longest is not in a Small line at all.
+    let cwd = a_folder("small", "abc", Some("a-long-branch-name"));
     let (_guard, handle, _terminal, view) = room_window(cx, &cwd, Vec::new());
     view.update(cx, |view, _| view.set_door_source(Rc::new(|_| true)));
     cx.update_window(handle, |_, window, cx| {
         for width in [174.0f32, 200.0, 226.0, 253.0] {
             let boxes = drawn(window, cx, width, 600.0);
-            let (folder, agent) = (at(&boxes, "chat-new-folder"), at(&boxes, "chat-new-agent"));
-            let middle = |one: (f32, f32, f32, f32)| one.1 + one.3 / 2.0;
-            assert!((middle(folder) - middle(agent)).abs() <= 1.0, "{width}: the folder and the agent are on one line: {folder:?} {agent:?}");
             assert!(!boxes.contains_key("chat-new-branch"), "{width}: no branch in a Small pane: {:?}", names_of(&boxes));
-            // Both stand inside the column: its margin is 8 here.
-            assert!(folder.0 >= S2 - 0.5 && agent.0 + agent.2 <= width - S2 + 0.5, "{width}: the row stays inside the column: {folder:?} {agent:?}");
+            // The parts that stand are on one line, inside the column (its margin is 8 here).
+            let stood: Vec<_> = ["chat-new-folder", "chat-new-where", "chat-new-agent"].iter().filter_map(|name| boxes.get(*name).map(|one| (*name, *one))).collect();
+            let middle = |one: (f32, f32, f32, f32)| one.1 + one.3 / 2.0;
+            for (name, one) in &stood {
+                assert!((middle(*one) - middle(stood[stood.len() - 1].1)).abs() <= 1.0, "{width}: `{name}` is on the line of the agent: {stood:?}");
+                assert!(one.0 >= S2 - 0.5 && one.0 + one.2 <= width - S2 + 0.5, "{width}: `{name}` stays inside the column: {one:?}");
+            }
+            assert!(stood.iter().any(|(name, _)| *name == "chat-new-agent"), "{width}: the agent is in the row: {stood:?}");
         }
         for width in [254.0f32, 320.0, 520.0] {
             let boxes = drawn(window, cx, width, 600.0);
@@ -404,22 +412,52 @@ fn the_room_row_is_one_line_in_a_small_pane(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_agent_keeps_its_name_whole_and_the_folder_stands_only_where_it_fits_whole(cx: &mut TestAppContext) {
+    // b972 (build160's `Seen, not mended`): in a Thread of 174 to 200 points the one line has no room for the folder and the agent, and the two shrank
+    // together, the folder to `a…` and the agent to `Claud…`, which said nothing. The agent is the first part (`narrow::one_line`): it keeps its whole name, and
+    // the folder stands only where it fits whole beside it. The test platform sets every letter 7.2 points wide, so the agent with its mark, name and caret is
+    // 136 points, the folder `abc` with its mark 56, and the line is 158, 184, 210 and 237 at the four widths.
+    let cwd = a_folder("agent-first", "abc", None);
+    let (_guard, handle, _terminal, view) = room_window(cx, &cwd, Vec::new());
+    view.update(cx, |view, _| view.set_door_source(Rc::new(|_| true)));
+    cx.update_window(handle, |_, window, cx| {
+        // What the two parts are drawn at where they have room: a Thread of 300.
+        let roomy = drawn(window, cx, 300.0, 600.0);
+        let (door, folder) = (at(&roomy, "chat-new-agent").2, at(&roomy, "chat-new-folder").2);
+        for (width, stands) in [(174.0f32, false), (200.0, false), (226.0, true), (253.0, true)] {
+            let boxes = drawn(window, cx, width, 600.0);
+            let agent = at(&boxes, "chat-new-agent");
+            assert!(agent.2 >= door - 0.5, "{width}: the agent keeps its whole name: {agent:?} where a door is {door} wide");
+            assert!(agent.0 + agent.2 <= width - S2 + 0.5, "{width}: and stays inside the column: {agent:?}");
+            assert_eq!(boxes.contains_key("chat-new-folder"), stands, "{width}: the folder stands where it fits and not before: {:?}", names_of(&boxes));
+            if let Some(&one) = boxes.get("chat-new-folder") {
+                assert!(one.2 >= folder - 0.5, "{width}: it stands whole and not cut: {one:?} against {folder}");
+                assert!((one.1 + one.3 / 2.0 - (agent.1 + agent.3 / 2.0)).abs() <= 1.0, "{width}: on the line of the agent: {one:?} {agent:?}");
+            }
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn this_mac_is_not_said_when_there_is_no_other_computer(cx: &mut TestAppContext) {
     // In a Small pane `This Mac` is said only where it tells one place from another: the Thread runs on another computer, or the window has another computer
     // open. A Thread here, in a window with no other computer, does not say where it is: there is no other place it could be.
+    // Mended to the new fact (b972): the place stands only where it fits whole beside the agent, and the test platform's letters are wider than the system's,
+    // so the Thread is 253 points, the widest that is Small, where `This Mac` and the agent both fit.
     let cwd = a_folder("small", "alpha", None);
     let (_guard, handle, _terminal, view) = room_window(cx, &cwd, Vec::new());
     cx.update_window(handle, |_, window, cx| {
-        let alone = drawn(window, cx, 226.0, 600.0);
+        let alone = drawn(window, cx, 253.0, 600.0);
         assert!(!alone.contains_key("chat-new-where"), "no other computer: `This Mac` is not said: {:?}", names_of(&alone));
         // The window has another computer open: the place is said again.
         view.update(cx, |view, _| view.set_computers_source(Rc::new(|_| true)));
-        let beside = drawn(window, cx, 226.0, 600.0);
+        let beside = drawn(window, cx, 253.0, 600.0);
         assert!(beside.contains_key("chat-new-where"), "another computer is open: `This Mac` is said: {:?}", names_of(&beside));
         view.update(cx, |view, _| view.set_computers_source(Rc::new(|_| false)));
         // A Thread that runs on another computer says which, whatever the window knows.
         view.update(cx, |view, cx| view.set_machine(Some("devbox".to_string()), cx));
-        let there = drawn(window, cx, 226.0, 600.0);
+        let there = drawn(window, cx, 253.0, 600.0);
         assert!(there.contains_key("chat-new-where"), "the Thread runs on devbox: the place is said: {:?}", names_of(&there));
         view.update(cx, |view, cx| view.set_machine(None, cx));
         // A pane that has room says it as it always did.

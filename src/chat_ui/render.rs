@@ -673,7 +673,7 @@ impl ChatView {
         };
         // The creature of the corner: only in a plain empty Thread with its field in the middle, its agent up and no sheet over it.
         let (composer, hang, creature) = mascot::paint::room(self, plain_fresh && middle && !starting && self.omp_sheet.is_none() && self.agent_sheet.is_none() && self.picker_sheet.is_none(), composer, hang, window, cx);
-        let placed = self.field_placed(middle, composer, hang, lift, cx);
+        let placed = self.field_placed(middle, composer, hang, lift, window, cx);
         named(
             div()
                 .size_full()
