@@ -1018,7 +1018,7 @@ impl Workspace {
         let theme = self.theme;
         let quiet = design::quiet(&theme);
         // The card that the word has just opened, or the pane's own menu, is under the pointer's tooltip otherwise.
-        let open = panes::pane_hud_popover() == Some(panes::PaneHudPopover::Processes(id)) || self.pane_menu.as_ref().is_some_and(|menu| menu.pane == id);
+        let open = panes::pane_hud_popover() == Some(panes::PaneHudPopover::Processes(self.hud_key(id))) || self.pane_menu.as_ref().is_some_and(|menu| menu.pane == id);
         probe::named(
             div()
                 .id(("pane-running", id))

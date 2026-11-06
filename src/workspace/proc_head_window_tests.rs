@@ -136,7 +136,7 @@ fn the_word_in_the_head_opens_the_card_of_the_pane_and_a_second_press_shuts_it(c
     let (_guard, handle, _workspace, pane) = a_pane_with(cx, thread_with_a_server());
     assert!(!drawn(cx, handle, "pane-proc-").contains(&format!("pane-proc-popover-{pane}")), "shut at first");
     click(cx, handle, "pane-proc-", &format!("pane-proc-{pane}"));
-    assert_eq!(pane_hud_popover(), Some(PaneHudPopover::Processes(pane)));
+    assert_eq!(pane_hud_popover(), Some(PaneHudPopover::Processes((None, pane))));
     let shown = drawn(cx, handle, "pane-proc-");
     assert!(shown.contains(&format!("pane-proc-popover-{pane}")), "the card is the one with a row for each program: {shown:?}");
     assert!(shown.contains(&format!("pane-proc-row-{pane}-{AGENT}")) && shown.contains(&format!("pane-proc-row-{pane}-{SERVER}")));
@@ -223,7 +223,7 @@ fn a_press_on_a_row_of_the_card_of_a_tab_opens_the_card_of_its_pane(cx: &mut Tes
     drawn(cx, card, "tab-card-proc");
     assert_eq!(pane_hud_popover(), None);
     click(cx, card, "tab-card-proc", "tab-card-proc-0-1");
-    assert_eq!(pane_hud_popover(), Some(PaneHudPopover::Processes(pane)), "the card of the pane that the row is of is open");
+    assert_eq!(pane_hud_popover(), Some(PaneHudPopover::Processes((None, pane))), "the card of the pane that the row is of is open");
     assert!(told().is_empty(), "and nothing was stopped by it");
 }
 

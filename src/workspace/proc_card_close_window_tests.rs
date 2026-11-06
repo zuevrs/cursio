@@ -114,7 +114,7 @@ fn esc_leaves_the_card_to_the_pane_when_the_keyboard_is_somewhere_else(cx: &mut 
     assert!(keyboard_in(cx, handle, &workspace, B) && !keyboard_in(cx, handle, &workspace, A));
     escape(cx, handle);
     assert!(programs_card(cx, handle, A), "the keyboard is in the other pane: its Esc is not the card's");
-    assert_eq!(pane_hud_popover(), Some(PaneHudPopover::Processes(A)));
+    assert_eq!(pane_hud_popover(), Some(PaneHudPopover::Processes((None, A))));
 }
 
 #[gpui_kit::test]

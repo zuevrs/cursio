@@ -493,7 +493,7 @@ impl Workspace {
         };
         let old_parent = self.session.parent_pane(id);
         let children: Vec<PaneId> = self.panes.keys().copied().filter(|&child| child != id && self.session.parent_pane(child) == Some(id)).collect();
-        super::panes::forget_pane_hud(id);
+        super::panes::forget_pane_hud(&self.hud_key(id));
         if let Some(old_pane) = self.panes.remove(&id)
             && let Some(chat) = &old_pane.chat
         {

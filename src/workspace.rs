@@ -668,6 +668,9 @@ mod agent_update_not_run_window_tests;
 mod proc_seed;
 #[cfg(all(test, feature = "offscreen"))]
 mod proc_seed_window_tests;
+// The hud of a pane is told apart by the computer as well as by the pane's number (b993).
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_hud_key_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

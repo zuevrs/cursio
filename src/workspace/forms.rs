@@ -764,7 +764,7 @@ impl Workspace {
         let cwd = cwd.or_else(|| bridging.as_ref().and_then(|bridging| bridging.folder().cloned()));
         // The old one goes first: a session is not to be in two agents at once, and its children stay running under the
         // pane that takes its place.
-        super::panes::forget_pane_hud(id);
+        super::panes::forget_pane_hud(&self.hud_key(id));
         if let Some(old_pane) = self.panes.remove(&id)
             && let Some(chat) = &old_pane.chat
         {

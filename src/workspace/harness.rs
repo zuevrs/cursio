@@ -284,7 +284,7 @@ impl Workspace {
         let procs = proc_seed::parse(words)?;
         let id = self.tabs.get(self.active).map(|tab| tab.focused).ok_or_else(|| "no pane is in front".to_string())?;
         let count = procs.len();
-        panes::pin_pane_procs(id, procs);
+        panes::pin_pane_procs(self.hud_key(id), procs);
         cx.notify();
         Ok(count)
     }

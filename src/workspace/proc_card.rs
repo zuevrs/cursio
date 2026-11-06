@@ -343,7 +343,7 @@ impl Workspace {
     /// row says Asked to stop from then on and is watched until the program is gone; if the system refuses, the pane says why and the row stays as it was.
     pub(super) fn stop_row(&mut self, id: PaneId, row: &ProcRow, force: bool, cx: &mut Context<Self>) {
         ASKING.set(None);
-        let shell_pid = panes::pane_shell_pid(id);
+        let shell_pid = panes::pane_shell_pid(&self.hud_key(id));
         let outcome = if shell_pid > 0 { (REACH.get().stop)(shell_pid, &row.members, force) } else { Err("Pane shell PID is unknown".to_string()) };
         match outcome {
             Ok(()) => {
@@ -383,7 +383,7 @@ impl Workspace {
         let waited = widgets::now().saturating_duration_since(told);
         if !(REACH.get().alive)(pid) {
             let members = ROSTERS.with(|rosters| rosters.borrow().get(&id).and_then(|roster| roster.members_of(pid))).unwrap_or_else(|| vec![pid]);
-            panes::drop_cached_procs(id, &members);
+            panes::drop_cached_procs(&self.hud_key(id), &members);
             cx.notify();
             return (true, said);
         }
