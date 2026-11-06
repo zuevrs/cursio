@@ -3738,6 +3738,7 @@ mod tests {
             let json = open(inside.strip_prefix("7700;").unwrap(), &key).expect("the key of the pane opens it");
             assert_eq!(serde_json::from_str::<Event>(json).unwrap(), event);
         }
+                    secret: true,
         for input in [
             Input::Say { text: "hello\nthere".into(), files: vec![] },
             Input::Answer { ask: 3, choice: Some(1) },

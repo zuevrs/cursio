@@ -4,6 +4,7 @@
 
 use super::omp_standin::*;
 use super::*;
+use crate::acp::omp_rpc::OmpRpcBridge;
 use crate::chat::KEPT_PRIVATE;
 use crate::ttyio::{Choice, Key, Picked};
 
