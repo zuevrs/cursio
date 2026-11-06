@@ -237,14 +237,14 @@ pub fn fill_width(room: f32, count: usize) -> Option<f32> {
 /// The tab that key `key` goes to (0 for ⌘1 up to 8 for ⌘9), of `shown`: the tabs in the order the keys count them. The last tab
 /// answers to the highest number, as in browsers, so ⌘9 does not stop at the ninth of twelve. `Go to tab N` and the numbers that
 /// `tab_numbers` shows both ask this.
-pub fn tab_for_key(shown: &[usize], key: usize) -> Option<usize> {
+pub fn tab_for_key<T: Copy>(shown: &[T], key: usize) -> Option<T> {
     if key == 8 { shown.last().copied() } else { shown.get(key).copied() }
 }
 
 /// The number each tab is shown with while ⌘ is held (`tab_numbers`, `build117` t6): the key that goes to it (`tab_for_key`), one to nine,
 /// as pairs of the tab and its number. With nine tabs or fewer every tab has its place; with more, the first eight have theirs, the last tab
 /// has 9, and the tabs between have none, because no key goes to them.
-pub fn key_numbers(shown: &[usize]) -> Vec<(usize, u8)> {
+pub fn key_numbers<T: Copy>(shown: &[T]) -> Vec<(T, u8)> {
     let last = shown.len().saturating_sub(1);
     shown
         .iter()

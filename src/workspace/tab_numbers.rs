@@ -117,6 +117,12 @@ pub(super) fn ink_and_fill(theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
 /// The chip that says the number of the tab at place `ix`: it hangs out of the lower right corner of the tile, so it covers neither the name nor the
 /// close, and it fades in where motion is wanted (`press` makes each showing its own fade).
 pub(super) fn chip(ix: usize, number: u8, press: u64, theme: Theme) -> gpui_kit::AnyElement {
+    chip_named(format!("tab-number-{ix}"), ix as u64, number, press, theme)
+}
+
+/// The same chip for a row that has no place among this window's tabs, a row of another computer (b900): `name` is what a script knows it by and
+/// `id` is what makes its fade its own.
+pub(super) fn chip_named(name: String, id: u64, number: u8, press: u64, theme: Theme) -> gpui_kit::AnyElement {
     let (ink, fill) = ink_and_fill(theme);
     let chip = div()
         .absolute()
@@ -134,8 +140,8 @@ pub(super) fn chip(ix: usize, number: u8, press: u64, theme: Theme) -> gpui_kit:
         .text_size(px(10.0))
         .font_weight(gpui_kit::FontWeight::BOLD)
         .child(SharedString::from(number.to_string()));
-    let chip = probe::named(chip, move || format!("tab-number-{ix}"));
-    widgets::eased(widgets::moves(), chip, ("tab-number", ix as u64 + (press << 16)), widgets::FADE, |chip, done| {
+    let chip = probe::named(chip, move || name.clone());
+    widgets::eased(widgets::moves(), chip, ("tab-number", id + (press << 16)), widgets::FADE, |chip, done| {
         chip.opacity(widgets::settle(done))
     })
 }
@@ -198,6 +204,15 @@ impl Workspace {
     /// The number of each tab that has one, by its place among the tabs, when the numbers are up; none otherwise. `order` is the tabs in the order
     /// the keys count them (it is asked only when the numbers are up).
     pub(super) fn tab_numbers_for(&self, order: impl FnOnce() -> Vec<usize>, window: &Window) -> HashMap<usize, u8> {
+        if !self.tab_numbers_up(window) {
+            return HashMap::new();
+        }
+        tabs::key_numbers(&order()).into_iter().collect()
+    }
+
+    /// The same for a list that has another computer beside this one: the number of each place of the keys (`sidebar::Stop`), counted down the whole
+    /// list as it is drawn, the other computers' rows too (b900).
+    pub(super) fn stop_numbers_for(&self, order: impl FnOnce() -> Vec<crate::sidebar::Stop>, window: &Window) -> HashMap<crate::sidebar::Stop, u8> {
         if !self.tab_numbers_up(window) {
             return HashMap::new();
         }

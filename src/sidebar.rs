@@ -300,12 +300,36 @@ pub fn top_to_bottom(rows: &[Row], sections: &[Section]) -> Vec<usize> {
 
 /// The tab `delta` rows down the list from the tab `from` (up when it is negative), round the ends. A tab that is not
 /// in the list (the eye leaves the shells out) steps to the first row, or to the last when going up.
-pub fn step(order: &[usize], from: usize, delta: isize) -> Option<usize> {
+pub fn step<T: Copy + PartialEq>(order: &[T], from: T, delta: isize) -> Option<T> {
     let last = order.len().checked_sub(1)?;
     let Some(at) = order.iter().position(|place| *place == from) else {
         return Some(if delta < 0 { order[last] } else { order[0] });
     };
     Some(order[(at as isize + delta).rem_euclid(order.len() as isize) as usize])
+}
+
+/// One place that the keys go to down the list when another computer is open beside this one: a tab of the window in front (its place among its
+/// tabs) or a row of another computer (that computer's place among the chips, and the tab's own number in its window). With one computer the keys
+/// count `top_to_bottom` as they always did and none of this is asked (b900).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Stop {
+    Own(usize),
+    Far { computer: usize, tab: u64 },
+}
+
+/// Every place of the keys in the order the list draws them: the computers one after the other as their headings stand, the one in front with
+/// `own` (its tabs top to bottom, `top_to_bottom`) and each other with the rows it draws, `far[computer]` (`far[front]` is not read). Arrow keys,
+/// the number keys and Next and Previous Tab all walk this one order, so that what a number says on a row is the row it goes to.
+pub fn drawn_order(front: usize, own: &[usize], far: &[Vec<u64>]) -> Vec<Stop> {
+    let mut order = Vec::new();
+    for (computer, rows) in far.iter().enumerate() {
+        if computer == front {
+            order.extend(own.iter().map(|place| Stop::Own(*place)));
+        } else {
+            order.extend(rows.iter().map(|tab| Stop::Far { computer, tab: *tab }));
+        }
+    }
+    order
 }
 
 /// The tabs of one project (or the ones in none) on one machine.

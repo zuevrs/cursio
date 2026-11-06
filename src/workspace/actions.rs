@@ -395,6 +395,13 @@ impl Workspace {
     }
 
     pub(super) fn on_select_tab(&mut self, action: &SelectTab, window: &mut Window, cx: &mut Context<Self>) {
+        // With another computer beside this one the list counts every computer's rows, as they are drawn (b900).
+        if let Some(stops) = self.listed_stops(window, cx) {
+            if let Some(stop) = tabs::tab_for_key(&stops, action.0) {
+                self.go_to_stop(stop, window, cx);
+            }
+            return;
+        }
         // The tabs are numbered as they are seen: those folded away have no number. The last tab
         // answers to the highest number, as in browsers. In the sidebar they are counted down the list.
         let shown: Vec<usize> = self

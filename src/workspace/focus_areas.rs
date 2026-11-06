@@ -19,6 +19,7 @@
 use super::*;
 use crate::design;
 use crate::layout::Rect;
+use crate::sidebar as model;
 use std::cell::Cell;
 use std::time::Duration;
 
@@ -84,6 +85,9 @@ pub(super) struct Areas {
     timer: Option<Task<()>>,
     /// The tab (by id) that the arrow keys picked in the list of the tabs, while the list has the keyboard.
     pick: Option<u64>,
+    /// The row of another computer that the arrow keys picked (that computer's place among the chips and the tab's number in its window), when more
+    /// than one computer is open: the keys walk every row of the list as it is drawn (b900). No tab of this window is picked while one is.
+    far_pick: Option<(usize, u64)>,
     /// The tab whose row the list was last scrolled to for a pick, so that a list the person scrolled is left where it is.
     pub(super) shown_pick: Cell<Option<u64>>,
     /// The row of the list's last group, `Earlier`, that the arrow keys picked, as its place among the rows of the group
@@ -104,15 +108,28 @@ impl Areas {
         self.earlier
     }
 
+    /// The row of another computer that an arrow key picked: that computer's place among the chips, and the tab's number in its window.
+    pub(super) fn far_pick(&self) -> Option<(usize, u64)> {
+        self.far_pick
+    }
+
+    /// What the list's last scroll to a pick is told by, for a tab or a row of another computer alike: a number of the tab's, or one of the row's
+    /// that no tab has (its top bit is set).
+    pub(super) fn picked_key(&self) -> Option<u64> {
+        self.far_pick.map(|(computer, tab)| (1 << 62) | ((computer as u64) << 32) | (tab & 0xffff_ffff)).or(self.pick)
+    }
+
     /// Picks the row of the group `Earlier` at this place.
     pub(super) fn pick_earlier(&mut self, place: usize) {
         self.pick = None;
+        self.far_pick = None;
         self.earlier = Some(place);
     }
 
     /// Lets go of whatever the arrow keys picked in the list.
     pub(super) fn let_go(&mut self) {
         self.pick = None;
+        self.far_pick = None;
         self.earlier = None;
     }
 }
@@ -241,7 +258,7 @@ impl Workspace {
             self.areas.ring = None;
             self.areas.timer = None;
         }
-        if (self.areas.pick.is_some() || self.areas.earlier.is_some()) && !self.rail_has_keys(window, cx) {
+        if (self.areas.pick.is_some() || self.areas.far_pick.is_some() || self.areas.earlier.is_some()) && !self.rail_has_keys(window, cx) {
             self.areas.let_go();
         }
     }
@@ -300,7 +317,7 @@ impl Workspace {
 
     /// The tab that the list of the tabs has picked while it has the keyboard: the tab in front until an arrow key picks another.
     pub(super) fn rail_pick(&self, window: &Window, cx: &gpui_kit::App) -> Option<u64> {
-        if !self.rail_has_keys(window, cx) || self.areas.earlier.is_some() {
+        if !self.rail_has_keys(window, cx) || self.areas.earlier.is_some() || self.areas.far_pick.is_some() {
             return None;
         }
         let front = self.tabs.get(self.active)?.id;
@@ -310,6 +327,11 @@ impl Workspace {
     /// Whether the row of this tab is drawn with the ring of the keyboard: the list has the keyboard, a key put it there, and the tab is the pick.
     pub(super) fn rail_ring_on(&self, tab: u64, window: &Window, cx: &gpui_kit::App) -> bool {
         window.last_input_was_keyboard() && self.rail_pick(window, cx) == Some(tab)
+    }
+
+    /// Whether the row of another computer is drawn with the ring of the keyboard: the list has the keyboard, a key put it there, and the row is the pick.
+    pub(super) fn rail_far_ring_on(&self, computer: usize, tab: u64, window: &Window, cx: &gpui_kit::App) -> bool {
+        window.last_input_was_keyboard() && self.areas.far_pick == Some((computer, tab)) && self.rail_has_keys(window, cx)
     }
 
     /// The row of the tab in front, made the one stop of the Tab key that the list of the tabs has, and the place the keys of the list are heard
@@ -332,27 +354,45 @@ impl Workspace {
         if m.control || m.alt || m.platform || m.function || m.shift {
             return;
         }
-        let Some(order) = self.listed_tabs(window, cx) else { return };
+        let Some(own) = self.listed_tabs(window, cx) else { return };
+        // With another computer open the keys walk every computer's rows as the list draws them (`listed_stops`, b900); with one, this window's tabs.
+        let order: Vec<model::Stop> = self.listed_stops(window, cx).unwrap_or_else(|| own.iter().map(|place| model::Stop::Own(*place)).collect());
         let key = event.keystroke.key.as_str();
         // The rows of the list's last group follow the last tab: the tabs and they are one list for the keys.
         let earlier = self.earlier_rows_now(cx);
-        let here = self.areas.pick.and_then(|id| self.tabs.iter().position(|tab| tab.id == id)).unwrap_or(self.active);
+        let here_tab = self.areas.pick.and_then(|id| self.tabs.iter().position(|tab| tab.id == id)).unwrap_or(self.active);
+        let here = match self.areas.far_pick {
+            Some((computer, tab)) => model::Stop::Far { computer, tab },
+            None => model::Stop::Own(here_tab),
+        };
         match key {
             "up" | "down" | "home" | "end" => {
                 cx.stop_propagation();
                 let at = match self.areas.earlier.filter(|place| *place < earlier.len()) {
                     Some(place) => order.len() + place,
-                    None => order.iter().position(|place| *place == here).unwrap_or(0),
+                    None => order.iter().position(|stop| *stop == here).unwrap_or(0),
                 };
                 if let Some(next) = controls::walk(key, at, order.len() + earlier.len(), event.is_held) {
                     if next >= order.len() {
-                        self.areas.pick = None;
-                        self.areas.earlier = Some(next - order.len());
+                        self.areas.pick_earlier(next - order.len());
                         cx.notify();
-                    } else if let Some(tab) = self.tabs.get(order[next]) {
-                        self.areas.earlier = None;
-                        self.areas.pick = Some(tab.id);
-                        cx.notify();
+                    } else {
+                        match order[next] {
+                            model::Stop::Own(place) => {
+                                if let Some(tab) = self.tabs.get(place) {
+                                    self.areas.earlier = None;
+                                    self.areas.far_pick = None;
+                                    self.areas.pick = Some(tab.id);
+                                    cx.notify();
+                                }
+                            }
+                            model::Stop::Far { computer, tab } => {
+                                self.areas.earlier = None;
+                                self.areas.pick = None;
+                                self.areas.far_pick = Some((computer, tab));
+                                cx.notify();
+                            }
+                        }
                     }
                 }
             }
@@ -362,8 +402,16 @@ impl Workspace {
                     self.earlier_enter(row, window, cx);
                     return;
                 }
+                // A row of another computer: pressed as the pointer presses it, which brings that computer to the front and gives its pane the keyboard.
+                if let Some((computer, tab)) = self.areas.far_pick {
+                    self.areas.let_go();
+                    self.far_row_pressed(computer, tab, cx);
+                    self.put_the_drawer_away(cx);
+                    cx.notify();
+                    return;
+                }
                 self.areas.pick = None;
-                self.select_tab_at(here, window, cx);
+                self.select_tab_at(here_tab, window, cx);
                 // The tab that is in front already is not selected again; the keyboard goes to its pane all the same.
                 self.focus_current(window, cx);
                 // A tab chosen with a key is the drawer's work done (a hidden list).

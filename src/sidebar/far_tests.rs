@@ -95,3 +95,30 @@ fn the_quiet_line_says_what_the_list_has_nothing_to_show_for() {
     assert_eq!(quiet_line(false, true), "Not connected");
     assert_eq!(quiet_line(false, false), "Not connected", "a computer that was not reached has no tabs known, whatever the eye says");
 }
+
+#[test]
+fn the_keys_walk_every_computers_rows_in_the_order_the_headings_stand_and_a_number_says_the_row_it_goes_to() {
+    // b900: this Mac (0) has its tabs at places 0 and 1, studio (1) draws two rows and lab (2) draws one.
+    let far = vec![Vec::new(), vec![7, 9], vec![3]];
+    let order = drawn_order(0, &[0, 1], &far);
+    let studio = |tab| Stop::Far { computer: 1, tab };
+    let lab = Stop::Far { computer: 2, tab: 3 };
+    assert_eq!(order, [Stop::Own(0), Stop::Own(1), studio(7), studio(9), lab], "the rows of each computer stand under its heading, the one in front in its own place");
+    // With studio in front its own rows stand in its place and this Mac's rows are the far ones above them.
+    let far = vec![vec![4, 5], Vec::new(), vec![3]];
+    let order = drawn_order(1, &[0, 1], &far);
+    let mac = |tab| Stop::Far { computer: 0, tab };
+    assert_eq!(order, [mac(4), mac(5), Stop::Own(0), Stop::Own(1), lab]);
+    // Next and Previous go round the whole list, into the first computer's rows from the last.
+    assert_eq!(step(&order, Stop::Own(1), 1), Some(lab));
+    assert_eq!(step(&order, lab, 1), Some(mac(4)), "round the end");
+    assert_eq!(step(&order, mac(4), -1), Some(lab), "and round the start");
+    // The numbers are told by the same rule as the tabs': the third key goes to the third row, the ninth to the last.
+    assert_eq!(crate::tabs::tab_for_key(&order, 2), Some(Stop::Own(0)));
+    assert_eq!(crate::tabs::tab_for_key(&order, 8), Some(lab));
+    let numbers = crate::tabs::key_numbers(&order);
+    assert_eq!(numbers.iter().map(|(_, number)| *number).collect::<Vec<_>>(), [1, 2, 3, 4, 5], "with five rows each has its place: a number is on every row of every computer");
+    assert_eq!(numbers[2], (Stop::Own(0), 3));
+    // A computer with nothing to draw has no place in the walk, and a list of one computer's rows is what it was.
+    assert_eq!(drawn_order(0, &[0, 1], &[Vec::new(), Vec::new()]), [Stop::Own(0), Stop::Own(1)]);
+}
