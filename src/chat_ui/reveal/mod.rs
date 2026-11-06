@@ -183,13 +183,21 @@ impl Reveal {
 }
 
 impl ChatView {
+    /// Whether the reader is away from the end of the Thread, which is what the pace of the answer (and the count of what is new) asks: the list is scrolled up for the kit, and
+    /// the end of what was said last is not in sight under a page that holds. The kit's own value is true while a page holds, because there is room under the end (`page`), and a
+    /// reader who sent his message from the end is at the end, so every place that asks says it this way and an answer that is written under a page comes in at its pace (b977).
+    pub(super) fn reader_is_away(&self, cx: &App) -> bool {
+        let end = last_drawn(&self.slots).and_then(|last| self.spans.borrow().end_of(last));
+        self.list.read(cx).is_scrolled_up() && !self.rest.page.reads_end(end)
+    }
+
     /// The frame's look at the pace: if a step is due, the list is set again for what is in view now (what the log's own change does when
     /// words come), and the task that asks for the next step is set.
     pub(super) fn reveal_frame(&mut self, cx: &mut Context<Self>) {
         if self.reveal.is_idle() {
             return;
         }
-        let away = self.list.read(cx).is_scrolled_up();
+        let away = self.reader_is_away(cx);
         let now = clock(cx);
         let Some(log) = self.terminal.read(cx).chat() else { return };
         let outcome = self.reveal.advance(log, &self.said_blocks, away, allowed(), now);
