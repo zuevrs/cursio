@@ -2058,6 +2058,8 @@ impl Workspace {
         } else {
             ("New Thread", assets::CHAT, "\u{2325}\u{2318}N", "closed-menu-thread")
         };
+        // The profiles of the config (`[[profile]]`) stand under the closed tabs: a press starts a Thread of that agent with its model, effort and mode.
+        let profiles = self.profile_lines();
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(236.0)).max_h(px(340.0)).scrollable(true);
             if lines.is_empty() {
@@ -2074,6 +2076,18 @@ impl Workspace {
                             this.update(cx, |this, cx| this.closed_menu_do(index, window, cx)).ok();
                         }),
                 );
+            }
+            if !profiles.is_empty() {
+                menu = menu.separator();
+            }
+            for (index, line) in profiles.iter().cloned().enumerate() {
+                let this = this.clone();
+                let (name, grey) = (line.name.clone(), line.grey);
+                let item = PopupMenuItem::element(move |_, _| probe::named(closed_line(&line.name, &line.detail, theme), move || format!("closed-menu-profile-{index}")))
+                    .on_click(move |_, window, cx| {
+                        this.update(cx, |this, cx| this.closed_menu_profile(&name, window, cx)).ok();
+                    });
+                menu = menu.item(item.disabled(grey));
             }
             let (this, view_this) = (this.clone(), this.clone());
             menu.separator()
@@ -2173,6 +2187,14 @@ impl Workspace {
         if group != self.config.eye_group {
             cx.emit(WorkspaceEvent::Setting(Pick::EyeGroup(group)));
         }
+        cx.notify();
+    }
+
+    /// A profile of the menu of the plus was picked: the menu goes, and a Thread of its agent opens with its model, effort and mode.
+    fn closed_menu_profile(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar.menu = None;
+        self.focus_current(window, cx);
+        self.open_profile_tab(name, window, cx);
         cx.notify();
     }
 

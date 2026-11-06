@@ -87,9 +87,17 @@ pub fn resolve(config: &Config, name: &str, dirs: &[PathBuf]) -> Result<Resolved
 /// profile's own: a Manager's `--model`), the effort and the mode. The second answer says whether it is a Thread's.
 pub fn line_for(resolved: &Resolved, model: Option<&str>) -> Result<(String, bool), String> {
     let model = model.or(resolved.model.as_deref());
-    let (command, is_thread) = crate::control::with_agent_model(resolved.start.clone(), model)?;
-    let mode = resolved.mode.as_deref().map(|mode| card_mode(resolved.card, mode));
-    let command = with_effort_and_mode(command, resolved.effort.as_deref(), mode.as_deref())?;
+    line_with(resolved.start.clone(), resolved.card, model, resolved.effort.as_deref(), resolved.mode.as_deref())
+}
+
+/// The line of `start`, the start line of the agent of `card`, with a model, an effort and a mode on it: the model by `agent start --model`'s own
+/// rule, the other two as Cursio's own words (`with_effort_and_mode`), and the mode as the card writes the id. The window's `+` menu starts a profile
+/// from the line of the agent as the window knows it (`catalogue::Entry::start_line`), and `agent start --profile` from the line of `agents::start_line`:
+/// this is what the two have in common.
+pub fn line_with(start: StartLine, card: VendorId, model: Option<&str>, effort: Option<&str>, mode: Option<&str>) -> Result<(String, bool), String> {
+    let (command, is_thread) = crate::control::with_agent_model(start, model)?;
+    let mode = mode.map(|mode| card_mode(card, mode));
+    let command = with_effort_and_mode(command, effort, mode.as_deref())?;
     Ok((command, is_thread))
 }
 

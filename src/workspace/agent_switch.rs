@@ -241,6 +241,19 @@ impl Workspace {
             return Some(self.open_agentless_thread(cwd, window, cx));
         };
         let line = entry.start_line();
+        self.start_thread_tab(cwd, &entry, line, window, cx)
+    }
+
+    /// A tab that is a Thread of `entry`, started by `line` (the entry's own start line, or that line with a profile's model, effort and mode on it).
+    pub(super) fn start_thread_tab(
+        &mut self,
+        cwd: Option<PathBuf>,
+        entry: &catalogue::Entry,
+        line: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<PaneId> {
+        let root = self.project_root_of(cwd.as_deref());
         let folder = cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
         self.open_tab(cwd, Some(format!("{line}\r")), window, cx);
         let pane = self.tabs.get(self.active).map(|tab| tab.focused)?;

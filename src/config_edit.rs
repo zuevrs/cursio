@@ -261,6 +261,11 @@ pub enum Pick {
     AddAcpAgent { name: String, command: String, args: Vec<String>, env: Vec<String> },
     /// The `[[acp_agent]]` of that name taken out of the file.
     ForgetAcpAgent(String),
+    /// A profile (`[[profile]]`, build150): a named way to start an agent, as the Profiles card of the Agents page adds it. Only the words that were
+    /// given are written; the agent is the key of one of the nine cards.
+    AddProfile { name: String, agent: String, model: Option<String>, effort: Option<String>, mode: Option<String>, when_to_use: Option<String> },
+    /// The `[[profile]]` of that name taken out of the file.
+    ForgetProfile(String),
     /// The agent that New Chat starts, by its name; an empty name is none (the first that is ready).
     DefaultChatAgent(String),
     /// Whether the Dock icon carries the number of agents that ask for the user (`dock_badge`, which is on unless it says `false`).
@@ -703,6 +708,16 @@ impl Pick {
                 cwd: None,
             }],
             Pick::ForgetAcpAgent(name) => vec![Change::RemoveEntry { array: "acp_agent", key: "name", value: name.clone() }],
+            Pick::AddProfile { name, agent, model, effort, mode, when_to_use } => {
+                let mut fields = vec![("name", name.clone()), ("agent", agent.clone())];
+                for (key, word) in [("model", model), ("effort", effort), ("mode", mode), ("when_to_use", when_to_use)] {
+                    if let Some(word) = word {
+                        fields.push((key, word.clone()));
+                    }
+                }
+                vec![Change::AddEntry { array: "profile", fields }]
+            }
+            Pick::ForgetProfile(name) => vec![Change::RemoveEntry { array: "profile", key: "name", value: name.clone() }],
             Pick::DefaultChatAgent(name) => one("", "default_chat_agent", Setting::Text(name.clone())),
             Pick::DockBadge(on) => one("", "dock_badge", Setting::Bool(*on)),
             Pick::BrowserPanel(panel) => one("", "browser_panel", Setting::Text(panel.word().to_string())),

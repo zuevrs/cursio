@@ -18,6 +18,7 @@ use std::sync::Mutex;
 pub(super) mod account_row;
 pub(super) mod find;
 pub(super) mod more;
+pub(super) mod profiles_card;
 pub(super) mod rows;
 
 const MOST_CONCURRENT_CHECKS: usize = 4;
@@ -70,6 +71,8 @@ pub(super) struct CataloguePage {
     accounts: account_row::Accounts,
     /// `Find an agent`, the card under the list that reads the official registry when a person opens it.
     pub(in crate::settings_ui) find: find::Find,
+    /// `Profiles`, the card of named ways to start an agent: the form of a new one.
+    pub(in crate::settings_ui) profiles: profiles_card::Profiles,
 }
 
 fn field(hint: &'static str, theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Entity<Field> {
@@ -115,6 +118,7 @@ impl CataloguePage {
             sure: None,
             accounts: account_row::Accounts::new(theme, window, cx),
             find: find::Find::new(theme, window, cx),
+            profiles: profiles_card::Profiles::new(theme, window, cx),
         };
         page.refresh(config);
         page
@@ -141,10 +145,11 @@ impl CataloguePage {
         [&self.name, &self.line, &self.env]
     }
 
-    /// Every field of the page, for the theme to be told of: the form of an agent of your own, the name of a new account and the search of
-    /// `Find an agent`.
-    pub(super) fn themed_fields(&self) -> [&Entity<Field>; 5] {
-        [&self.name, &self.line, &self.env, &self.accounts.name, &self.find.search]
+    /// Every field of the page, for the theme to be told of: the form of an agent of your own, the name of a new account, the search of
+    /// `Find an agent` and the five of the form of a profile.
+    pub(super) fn themed_fields(&self) -> [&Entity<Field>; 10] {
+        let [name, model, effort, mode, when] = self.profiles.fields();
+        [&self.name, &self.line, &self.env, &self.accounts.name, &self.find.search, name, model, effort, mode, when]
     }
 
     pub(super) fn entry(&self, id: &str) -> Option<&Entry> {
@@ -434,6 +439,10 @@ impl SettingsView {
         if self.find_has_keyboard(window, cx) {
             return;
         }
+        if self.profile_has_keyboard(window, cx) {
+            self.profile_submit(window, cx);
+            return;
+        }
         let (name, line, env) = self.catalogue_form_texts(cx);
         match catalogue::from_form(&name, &line, &env, &self.catalogue.merged.entries) {
             Err(why) => {
@@ -453,6 +462,7 @@ impl SettingsView {
     pub(super) fn catalogue_has_keyboard(&self, window: &Window, cx: &App) -> bool {
         self.account_has_keyboard(window, cx)
             || self.find_has_keyboard(window, cx)
+            || self.profile_has_keyboard(window, cx)
             || self.catalogue.adding && self.catalogue.fields().into_iter().any(|field| field.read(cx).focus.is_focused(window))
     }
 
@@ -463,6 +473,9 @@ impl SettingsView {
         }
         if self.find_has_keyboard(window, cx) {
             return self.find_escape(window, cx);
+        }
+        if self.profile_has_keyboard(window, cx) {
+            return self.profile_escape(window, cx);
         }
         let typed = self.catalogue.fields().into_iter().find(|field| field.read(cx).focus.is_focused(window) && !field.read(cx).text().is_empty()).cloned();
         let Some(field) = typed else { return false };
@@ -477,6 +490,10 @@ impl SettingsView {
         if self.account_has_keyboard(window, cx) || self.find_has_keyboard(window, cx) {
             return;
         }
+        if self.profile_has_keyboard(window, cx) {
+            self.profile_tab(back, window, cx);
+            return;
+        }
         let fields = self.catalogue.fields();
         let at = fields.iter().position(|field| field.read(cx).focus.is_focused(window)).unwrap_or(0);
         let to = fields[if back { (at + 2) % 3 } else { (at + 1) % 3 }];
@@ -487,6 +504,12 @@ impl SettingsView {
     /// Types into a field of the form: `name`, `line` or `env`; or, `account`, into the name of a new account; or, `find`, into the search of
     /// `Find an agent`.
     pub fn type_catalogue(&mut self, which: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // `profile-name`, `profile-model`, `profile-effort`, `profile-mode`, `profile-when`: the form of the card `Profiles`, which is under the list and
+        // not in the fold.
+        if let Some(field) = which.strip_prefix("profile-") {
+            self.type_profile(field, text, window, cx);
+            return;
+        }
         // A field is typed in where it is seen: its fold is open (the search of `Find an agent` is under the list and not in the fold).
         if which != "find" {
             self.open_more();
@@ -604,6 +627,7 @@ impl SettingsView {
             out.push_str("  catalogue remove: waiting for the second press\n");
         }
         out.push_str(&self.find_describe(cx));
+        out.push_str(&self.profiles_describe(cx));
         if page.adding {
             let (name, line, env) = self.catalogue_form_texts(cx);
             out.push_str(&format!("  catalogue form: name {name:?}, line {line:?}, env {env:?}\n"));
@@ -650,6 +674,7 @@ impl SettingsView {
         }
         items.push(Item::About(rows::SENTENCE));
         items.push(Item::Card { label: AGENT_LIST, words: AGENT_LIST_WORDS, body: self.agent_list(window, cx).into_any_element() });
+        items.push(Item::Card { label: profiles_card::PROFILES, words: profiles_card::PROFILES_WORDS, body: self.profiles_card(window, cx).into_any_element() });
         items.push(Item::Card { label: find::FIND_AGENT, words: find::FIND_AGENT_WORDS, body: self.find_card(window, cx).into_any_element() });
         items
     }
