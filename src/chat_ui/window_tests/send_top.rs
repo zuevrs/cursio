@@ -327,6 +327,57 @@ fn a_box_that_grows_by_more_than_the_reserve_when_a_question_is_answered_leaves_
     assert!(seen.room().is_some(), "the room under the end is the page's still");
 }
 
+impl Seen {
+    /// `is_told`, with the window made `height` points tall in the same frame: the card goes and the window grows with no frame between the two, as a window that is dragged or
+    /// zoomed while the answer comes in shows them.
+    fn is_told_while_the_window_grows(&self, told: Vec<Event>, width: f32, height: f32, cx: &mut TestAppContext) {
+        cx.update_window(self.handle, |_, window, cx| {
+            self.terminal.update(cx, |terminal, cx| terminal.hears(&told, cx));
+            self.view.update(cx, |view, cx| {
+                view.sync(cx);
+                view.ask_sync(window, cx);
+            });
+            window.resize(gpui_kit::size(px(width), px(height)));
+            window.bounds_changed(cx);
+            window.render_frame(cx);
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn a_window_that_grows_in_the_frame_that_a_question_is_answered_leaves_the_message_at_its_line(cx: &mut TestAppContext) {
+    // b997 (a study): the foot of the list moves by what the card gives back AND by what the window grew, in one frame, and the room of a page that holds could take the window's
+    // growth at two places (`list_bottom_now` before the rows are laid out, the move that `card_mark` sees after). The window grows by 150 points here, more than the 96 that the
+    // page keeps in reserve, so that a growth left out of the room would show as a message that goes in the frame (the test above has the card alone). The Thread has twelve
+    // turns before the message: the list is scrolled to it, and a room that is short moves the line, where a message that is the first item stands at the top of the list
+    // whatever room there is under it.
+    let _glide = Gliding::on();
+    let seen = window_of(cx, 780.0, 12);
+    let message = seen.sends("pick one", cx);
+    seen.is_asked(a_tall_question(), cx);
+    assert!(seen.holds(cx), "the page holds under the card of the question");
+    let (line, box_was) = (line_of(&seen, message, cx), list_box());
+    assert!(cx.update(|cx| seen.view.read(cx).spans.borrow().span_of(0).is_none()), "the turns before the message are above the box: the list is scrolled to it");
+    seen.is_told_while_the_window_grows(vec![skipped(), Event::Said { text: "You did not answer.".into(), fresh: true }], 860.0, 930.0, cx);
+    let box_is = list_box();
+    assert!(
+        (box_is.1 - box_is.0) - (box_was.1 - box_was.0) > page::RESERVE + 100.0 + 100.0,
+        "the card was tall and the window is 150 taller: the box grew by both, {box_was:?} to {box_is:?}"
+    );
+    // The frame of the change itself, and the frames that the marks of the window ask for after it.
+    let mut stands = vec![line_of(&seen, message, cx)];
+    for _ in 0..3 {
+        seen.frames(cx, 1);
+        stands.push(line_of(&seen, message, cx));
+    }
+    for stood in &stands {
+        assert!((stood - line).abs() <= 1.0, "the message stands where it stood, in the frame of the change and after it: {line} before, {stands:?} in the frames from it");
+    }
+    assert!(seen.holds(cx) && !seen.follows(cx), "the page holds and the list does not follow the end");
+    assert!(seen.room().is_some(), "the room under the end is the page's still");
+}
+
 #[gpui_kit::test]
 fn the_page_holds_when_the_answer_to_a_question_is_a_line_of_its_own(cx: &mut TestAppContext) {
     let _glide = Gliding::on();

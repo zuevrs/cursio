@@ -279,6 +279,10 @@ pub(super) fn card_mark(marks: &Rc<Marks>, view: &WeakEntity<ChatView>) -> AnyEl
             let was = marks.card.replace(foot);
             // A page that holds has its room worked out from the foot of the frame before: a card that leaves in this frame (the question that was answered) makes the box
             // taller than the room was made for, and a room that is not taller by as much leaves the content under the box and the list follows the end (b981).
+            // The whole move of the foot is taken here and once, a window that grew in the same frame included (b997, `send_top`): a frame in which a card is answered has a row that
+            // came, where the page keeps its room and does not work it out again from `list_bottom_now` (`Page::frame`, `held.room`), so the growth is in the room by this move alone.
+            // In a frame with no such row `list_bottom_now` has the growth already and the room is over by it for that one frame, which moves nothing: room that is SHORT is what
+            // lets the list follow the end.
             if (marks.keeps.get() || marks.holding.get()) && was > 0.0 {
                 marks.shift.set(marks.shift.get() + (foot - was));
             }
