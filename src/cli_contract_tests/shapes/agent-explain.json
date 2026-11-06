@@ -19,5 +19,7 @@
   "screen_prompt_match": "null|string",
   "silence_secs": "number",
   "state": "null|string",
+  "thread_stage": "null|string",
+  "thread_stage_secs": "null|number",
   "wait_state": "null|string"
 }

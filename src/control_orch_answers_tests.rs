@@ -17,6 +17,8 @@ fn wait_timeout_carries_the_pane_current_state_and_message_in_words_and_json() {
         active_turn: Some("t1".into()),
         active_ask: None,
         silence_secs: 2.0,
+        thread_stage: None,
+        thread_stage_secs: None,
     };
     let blocked = PaneExplain {
         pane: 8,
@@ -166,6 +168,8 @@ fn wait_state_parses_working_and_multi_pane_wait_prints_one_line_per_pane() {
         active_turn: Some("t1".into()),
         active_ask: None,
         silence_secs: 1.0,
+        thread_stage: None,
+        thread_stage_secs: None,
     };
     let p8 = PaneExplain {
         pane: 8,

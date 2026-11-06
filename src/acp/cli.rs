@@ -1283,6 +1283,10 @@ fn run(mut options: Options) -> i32 {
                     let _ = told_tx.send(told);
                 }
                 Out::Chat(event) => {
+                    // That the Thread said hello and that its agent is ready is noted for the clock of starts, for every Thread (fix209).
+                    if let Some(stages) = stages.as_mut() {
+                        stages.told(&event, begun.elapsed());
+                    }
                     if let Some(frame) = chat_on_screen(key.as_ref(), &event) {
                         out_buf.extend_from_slice(frame.as_bytes());
                     }

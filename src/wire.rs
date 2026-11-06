@@ -839,6 +839,13 @@ pub struct PaneExplain {
     pub active_ask: Option<String>,
     #[serde(default)]
     pub silence_secs: f64,
+    /// For a Thread: the word of the stage it is in (`switch_timeline::Stage::word`), which is the last that the programs of the pane noted of its
+    /// start or that the server heard it say (fix209), and how many seconds ago it came. None for a pane that is no Thread, or one whose Thread
+    /// has said nothing of its start (an older `cursio acp`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_stage: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_stage_secs: Option<f64>,
 }
 
 /// Structured notification emitted to `parent_pane` when a child pane transitions to `Waiting` (`Needs Input`)

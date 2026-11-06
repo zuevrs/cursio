@@ -76,6 +76,8 @@ fn full_explain() -> PaneExplain {
         active_turn: Some("fix it".into()),
         active_ask: Some("a question".into()),
         silence_secs: 4.0,
+        thread_stage: Some("composer_ready".into()),
+        thread_stage_secs: Some(2.5),
     }
 }
 

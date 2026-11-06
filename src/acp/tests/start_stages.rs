@@ -22,26 +22,34 @@ fn at(marks: &Marks, stage: Stage) -> Option<u64> {
     marks.lock().unwrap().iter().find(|(noted, _)| *noted == stage).map(|(_, at)| at - BASE)
 }
 
-/// A conversation that is watched the way `cli::run` watches it: what the engine says and what the agent says go past the observer.
+/// A conversation that is watched the way `cli::run` watches it: what the engine says, what the agent says and what the engine tells the window go
+/// past the observer.
 struct Watched {
     talk: Talk,
     stages: stages::Stages,
     marks: Marks,
     told: usize,
+    /// How many of the events that the engine told the window have gone past the observer (fix209: `cli::run` shows it those too).
+    window_told: usize,
 }
 
 impl Watched {
     fn new(options: Options) -> Watched {
         let (stages, marks) = watcher();
-        Watched { talk: Talk::new(options), stages, marks, told: 0 }
+        Watched { talk: Talk::new(options), stages, marks, told: 0, window_told: 0 }
     }
 
-    /// The lines the engine said since the last look go past the observer, at the time of the conversation.
+    /// The lines the engine said since the last look, and what it told the window, go past the observer, at the time of the conversation.
     fn engine_said(&mut self) {
         let lines: Vec<String> = self.talk.sent[self.told..].iter().map(|value| value.to_string()).collect();
         self.told = self.talk.sent.len();
         for line in lines {
             self.stages.sent(&line, self.talk.now);
+        }
+        let events: Vec<chat::Event> = self.talk.chat[self.window_told..].to_vec();
+        self.window_told = self.talk.chat.len();
+        for event in &events {
+            self.stages.told(event, self.talk.now);
         }
     }
 
@@ -155,4 +163,60 @@ fn a_load_that_told_nothing_has_no_first_update_and_no_quiet() {
     assert_eq!(at(&marks, Stage::FirstUpdate), None);
     assert_eq!(at(&marks, Stage::ReplayQuiet), None);
     assert_eq!(at(&marks, Stage::LoadSent), Some(10));
+}
+
+/// Every stage that was noted, in the order it was noted.
+fn order(marks: &Marks) -> Vec<Stage> {
+    marks.lock().unwrap().iter().map(|(stage, _)| *stage).collect()
+}
+
+// ---- hello, ready and the composer, for every Thread (fix209, item 4) -------------------------------------------------------------
+
+#[test]
+fn a_thread_notes_that_it_said_hello_and_that_its_agent_is_ready_and_the_composer_with_the_ready() {
+    // The stand-in agent answers initialize after a second and the session after three, as an omp does under load.
+    let mut run = Watched::new(chatty());
+    run.stages.spawned(Duration::from_millis(40));
+    run.start();
+    let hello = at(&run.marks, Stage::Hello).expect("the Thread said hello at its start");
+    assert!(hello < 100, "hello is the engine's first word, not the agent's: {hello}");
+    assert_eq!((at(&run.marks, Stage::Ready), at(&run.marks, Stage::ComposerReady)), (None, None), "the agent has said nothing yet");
+
+    run.after(Duration::from_millis(1_000));
+    run.agent_says(Watched::initialize_answer(json!({})));
+    assert_eq!(at(&run.marks, Stage::Ready), None, "an agent that answered initialize is not ready: it has no session");
+    run.after(Duration::from_millis(1_900));
+    run.agent_says(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+
+    let (initialized, ready, composer) = (at(&run.marks, Stage::Initialized).unwrap(), at(&run.marks, Stage::Ready).unwrap(), at(&run.marks, Stage::ComposerReady).unwrap());
+    assert!((1_000..1_200).contains(&initialized), "the second of the agent's wait is before initialize: {initialized}");
+    assert!((2_900..3_200).contains(&ready), "the agent's three seconds end with the session, which is when the Thread is ready: {ready}");
+    assert_eq!(ready, composer, "the engine takes a prompt the moment the Thread says it is ready");
+    assert_eq!(
+        order(&run.marks),
+        [Stage::AcpStarted, Stage::AdapterSpawned, Stage::Hello, Stage::Initialized, Stage::LoadSent, Stage::Ready, Stage::ComposerReady],
+        "a start that no window watches ends at the composer, with no stage left out"
+    );
+}
+
+#[test]
+fn a_thread_that_says_hello_again_when_it_wakes_or_begins_a_new_session_adds_no_second_mark() {
+    let (mut stages, marks) = watcher();
+    let hello = |ready| chat::Event::Hello { who: "Omp".into(), cwd: "/work".into(), ready, session: None };
+    stages.told(&hello(false), Duration::from_millis(100));
+    stages.told(&hello(true), Duration::from_millis(3_000));
+    // It slept, and wakes: not ready, then ready once more.
+    stages.told(&hello(false), Duration::from_secs(600));
+    stages.told(&hello(true), Duration::from_secs(603));
+    assert_eq!(order(&marks), [Stage::AcpStarted, Stage::Hello, Stage::Ready, Stage::ComposerReady]);
+    assert_eq!((at(&marks, Stage::Hello), at(&marks, Stage::Ready), at(&marks, Stage::ComposerReady)), (Some(100), Some(3_000), Some(3_000)));
+}
+
+#[test]
+fn what_the_engine_tells_the_window_besides_hello_is_no_stage() {
+    let (mut stages, marks) = watcher();
+    stages.told(&chat::Event::Reset, Duration::from_millis(10));
+    stages.told(&chat::Event::Said { text: "hi".into(), fresh: true }, Duration::from_millis(20));
+    stages.told(&chat::Event::Over, Duration::from_millis(30));
+    assert_eq!(order(&marks), [Stage::AcpStarted], "only the two kinds of hello are stages: the start of the program is all that was noted");
 }

@@ -787,7 +787,8 @@ pub fn pane_tools() -> Vec<Tool> {
             "pane_list",
             "List panes",
             "The terminal panes Cursio is running, and how the agent in each is: working, waiting (for the user), done \
-             or error, with what it is doing. The other pane_* tools take a pane by the number this shows, or by its name.",
+             or error, with what it is doing. The other pane_* tools take a pane by the number this shows, or by its name. \
+             To wait for helpers do not call this again and again: `pane_wait` once for all of them.",
             Group::Panes,
             Effect::Reads,
             vec![machine()],
@@ -806,7 +807,7 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "pane_read",
             "Read a pane",
-            "What a pane shows, as text. With `lines`, its last that many lines (what has scrolled off too).",
+            "What a pane shows, as text. With `lines`, its last that many lines (what has scrolled off too). A helper's answer is read here once `pane_wait` says it is done.",
             Group::Panes,
             Effect::Reads,
             vec![
@@ -921,8 +922,9 @@ pub fn pane_tools() -> Vec<Tool> {
             "pane_wait",
             "Wait for an agent",
             "Wait until the agent in a pane (or in several panes with `panes`) is done, or waiting for the user, or has \
-             failed; or for something else with `for`. Says how it came out, or that it was not in time: to wait more \
-             is to call this again.",
+             failed; or for something else with `for`. For several helpers call it ONCE with `panes` (numbers or names): \
+             it returns when ALL of them are ready, or when ANY is with `any: true`, and says what became of each pane. \
+             Says how it came out, or that it was not in time: to wait more is to call this again.",
             Group::Panes,
             Effect::Reads,
             vec![
@@ -1043,17 +1045,19 @@ pub fn pane_tools() -> Vec<Tool> {
             "agent_start",
             "Start an agent",
             // The text is at its limit of 700 bytes (`power_mode_words.rs`): the Worktree of a helper that may write is told by `cwd` and `same_folder` below.
-            "Starts a coding agent in a new pane (`claude`, `codex`, `omp`, `pi`, `opencode`, `cursor`): a plain agent name opens a Thread, and a command with flags or shell syntax runs in its own terminal. Call `agent_list` first for what is installed and signed in; ask the person before a stronger model, or a paid one when a free one will do. Unlike `pane_spawn`, the helper shows in this pane's subagent bar, wakes this pane when it ends or needs input, takes `prompt` (and `wait: true`) in one call, and its answer is read with `pane_read`. A helper that asks for more power than its Manager has is refused whole: exit 5, words that begin `refused:`, no pane made; the Manager's person can start it by hand.",
+            // fix209: `prompt` is the first turn (no second call) and several helpers are prompted without `wait` and waited for once; to make room
+            // the names lost their quotes, `agent_list` no longer says "first" (the instructions say when to call it) and the refusal's words are shorter.
+            "Starts a coding agent in a new pane (claude, codex, omp, pi, opencode, cursor): a plain name opens a Thread; flags or shell syntax run it in a terminal. `agent_list` says what is installed; ask the person before a stronger model, or a paid one when a free one will do. Unlike `pane_spawn`, the helper shows in this pane's subagent bar, wakes this pane when it ends or needs input, and its answer is read with `pane_read`. `prompt` is its first turn: the fastest way to give work, no second call. Several helpers: `prompt` each, no `wait`, then one `pane_wait`. A start for more power than its Manager has is refused whole: exit 5, `refused:`, no pane made; the Manager's person can start it by hand.",
             Group::Panes,
             Effect::Does,
             vec![
                 text("command", "What starts the agent, as it is typed in a terminal: claude, codex --model x. Not with `profile`."),
                 text("profile", "A profile of `agent_list` (`profile: true`) instead of `command`: its agent, model, effort and mode. Refused whole if its mode gives more power than you have."),
-                text("prompt", "The first work for it."),
+                text("prompt", "The first work for it: its first turn, so no second call is needed."),
                 text("name", "A name for the pane, to find it by."),
                 text("cwd", "The Folder to start in (the project's). A helper that may write works in a Worktree of its own made from it, unless `same_folder` is true."),
                 text("idem", "An idempotence key: repeating the same key and command returns the same pane."),
-                yes("wait", "With a prompt: wait until the agent is done with it, or needs the user."),
+                yes("wait", "With a prompt: wait until the agent is done with it, or needs the user. For several helpers leave it out and make one `pane_wait` for all."),
                 number("timeout", "Seconds to wait at most, with wait (30 when left out)."),
                 yes("same_folder", "Keep a helper that may write in this Folder and not in a Worktree of its own (left out: it gets a Worktree; one that only reads shares the Folder)."),
                 machine(),
@@ -1095,8 +1099,10 @@ pub fn pane_tools() -> Vec<Tool> {
             "Give the agent that is running in a pane work: types the prompt and presses Return. A prompt sent to a \
              helper at work waits until its turn ends, and stopping the helper drops it; pass `interrupt: true` to stop \
              the running turn first and send this prompt as the next turn. With `wait`, returns only when the agent is \
-             done with it or needs the user. A prompt cannot allow what a helper asks to be allowed (that is the \
-             user's to allow): to a helper that waits for that it is refused.",
+             done with it or needs the user: for several helpers leave `wait` out of each call and make ONE `pane_wait` \
+             for all of them (omp runs the calls of one message one after another, so a call with `wait` holds the next \
+             call back). A prompt cannot allow what a helper asks to be allowed (that is the user's to allow): to a \
+             helper that waits for that it is refused.",
             Group::Panes,
             Effect::Does,
             vec![
@@ -3000,9 +3006,13 @@ impl Server {
                  user asks. pane_whoami says who you are and who you started. A helper that may write files gets a \
                  Worktree of its own when agent_start starts it (a Task on the Board, with its own diff, on a branch \
                  cursio/NAME; the answer says where it is; `same_folder: true` keeps it in your Folder); one that only \
-                 reads shares the Folder. To hand work to an agent: agent_start with `prompt` (or worktree_new with \
-                 `agent` and `prompt` for a Task that you name, or agent_prompt for one that is running), then pane_wait for it to be done, \
-                 then pane_read for what it did; to stop a running turn without closing the pane use agent_stop, or \
+                 reads shares the Folder. To hand work to an agent: agent_start {command, name, cwd, prompt?, idem} with `prompt` \
+                 (its first turn: the fastest way to give work, no second call; or worktree_new with `agent` and `prompt` for a Task that you \
+                 name, or agent_prompt {pane, prompt, wait?, timeout?} for one that is running), then pane_wait {panes, any?} for it to be \
+                 done, then pane_read for what it did. With several helpers prompt each WITHOUT `wait` and then make ONE pane_wait for all of \
+                 them (it returns when all are done or need the user, or when any is with `any`, and says what became of each): some agents \
+                 (omp) run the calls of one message one after another, so a call with `wait` holds the next call back. To stop a running turn \
+                 without closing the pane use agent_stop, or \
                  agent_prompt with interrupt: true to stop and redirect. You may answer a helper's questions with \
                  agent_answer, but what it asks to be allowed is the user's to allow: tell the user. A helper's power \
                  follows its Manager's current mode where its agent's mode is known, and the words the Manager was \
@@ -3610,6 +3620,7 @@ mod tests {
     mod old_words;
     mod helper_words;
     mod power_mode_words;
+    mod several_helpers_words;
     mod log_mode;
     mod thread_read;
     mod spec_shapes;

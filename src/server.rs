@@ -356,6 +356,9 @@ struct PaneInner {
     /// The id of the mode that the Thread in the pane said it is in now (its `Settings` frame, heard in `hear_output`): none until it says one, none
     /// where it has no mode, and none once the Thread is over. A Manager's power follows it (`server_power.rs`, build76).
     mode: Option<String>,
+    /// What the Thread in the pane last said of its own start in a frame the server passed on (`Hello`, or `Ready` where it said it is ready), and when:
+    /// what `agent explain` says of the stage it is in when the notes of its start are gone (`server_stage.rs`, fix209).
+    thread_heard: Option<(crate::switch_timeline::Stage, Instant)>,
     /// When the program last printed, and whether it has since the scrollback was last saved (see `scrollsave`).
     printed: Instant,
     unsaved: bool,
@@ -2402,6 +2405,7 @@ impl Server {
                 ask: None,
                 chat_over: false,
                 mode: None,
+                thread_heard: None,
                 printed: Instant::now(),
                 unsaved: false,
                 last_status_at: None,
@@ -2779,6 +2783,7 @@ impl Server {
                 ask: None,
                 chat_over: false,
                 mode: None,
+                thread_heard: None,
                 printed: Instant::now(),
                 unsaved: false,
                 last_status_at: None,
@@ -2997,6 +3002,8 @@ impl Server {
                     } else if let Some(json) = json.filter(|json| json.starts_with(r#"{"t":"hello""#)) {
                         // The session that a Thread is in is told here and nowhere else: its helper is found again by it (`server_lineage`).
                         self.lineage_hello(pane, inner, json);
+                        // And the stage of its start that this is, for `agent explain` (`server_stage.rs`).
+                        stage::heard_hello(inner, json);
                     } else if let Some(json) = json.filter(|json| json.starts_with(r#"{"t":"settings""#)) {
                         // The mode that the Thread is in now is what a helper's power follows (`server_power.rs`, build76): the same listener.
                         inner.hear_mode(json);
@@ -3989,7 +3996,10 @@ impl Server {
                     }
                 });
             let silence_secs = silence.as_secs_f64();
+            // A Thread that is up or on its way up says the stage it is in, and since when (fix209); its notes are read once the lock is let go.
+            let thread_heard = (pane.chat.is_some() && !inner.chat_over).then_some(inner.thread_heard);
             drop(inner);
+            let thread_stage = thread_heard.and_then(|heard| stage::of(pane.id, heard, crate::switch_timeline::unix_ms()));
             let child_pids = if pane.pid != 0 {
                 procinfo::child_tree(pane.pid as i32)
             } else {
@@ -4013,6 +4023,8 @@ impl Server {
                 active_turn,
                 active_ask,
                 silence_secs,
+                thread_stage: thread_stage.map(|(stage, _)| stage.word().to_string()),
+                thread_stage_secs: thread_stage.map(|(_, secs)| secs),
             });
         }
         Ok(out)
@@ -6235,6 +6247,15 @@ mod quiet;
 #[path = "server_overlap.rs"]
 mod overlap;
 
+/// The stage a Thread is in and since when, for `agent explain` (fix209): the last that the programs of the pane noted and the last it was heard to say.
+#[path = "server_stage.rs"]
+mod stage;
+
+/// What `agent explain` says of that stage: the last note, what was heard, the newer of the two, and the words and the JSON (fix209).
+#[cfg(test)]
+#[path = "server_stage_tests.rs"]
+mod stage_tests;
+
 /// The lightening of a pane: what comes back is what went, line for line, and nothing is let go of that a window might be looking at.
 #[cfg(test)]
 #[path = "server_light_tests.rs"]
@@ -8353,6 +8374,7 @@ sleep 6
                 ask: None,
                 chat_over: false,
                 mode: None,
+                thread_heard: None,
                 printed: Instant::now(),
                 unsaved: false,
                 last_status_at: None,
