@@ -851,7 +851,7 @@ pub(super) fn row_blocks(text: &str) -> Vec<Block> {
 /// some in what is left to it (the ones that stand alone are cut out and set here), the code that stands in a line as a chip a little
 /// smaller than the words round it. The library's own typography changed in 0.7.3; what is not chosen here is put back as it was
 /// (a code block the library still sets, a table's cell), so that taking a newer library does not restyle the chat. What no hook
-/// reaches (the markers and the gaps of a list, how a table shares its width) is the library's now.
+/// reaches (the markers and the gaps of a list, how a table shares its width, unless `prose_style_for` asks for a grid) is the library's now.
 pub(crate) fn prose_style(theme: Theme) -> TextViewStyle {
     TextViewStyle::default()
         // The gap is in rems of the window's 16 points, so that it is `BLOCK_GAP` points.
@@ -865,11 +865,30 @@ pub(crate) fn prose_style(theme: Theme) -> TextViewStyle {
         })
         // As it was: 12 px all round, no border, and the lines as far apart as those of the prose around it.
         .code_block(StyleRefinement::default().p_3().border_0().line_height(relative(PROSE_LINE)))
-        // As it was: 8 px across, 4 up and down, and the size of the prose.
-        .table_cell(StyleRefinement::default().px_2().py_1().text_size(px(PROSE)))
+        .table_cell(table_cell())
         // The head row is in the quiet words of the look: the library's own grey was one grey for every look, 2.25 : 1 on Cursio Dark and 2.10 : 1
         // on Tokyo Night, and the names that say what the numbers are nearly vanished.
         .table_head(StyleRefinement::default().text_color(dim(theme)))
+}
+
+/// A cell of a table, as it was: 8 px across, 4 up and down, and the size of the prose.
+fn table_cell() -> StyleRefinement {
+    StyleRefinement::default().px_2().py_1().text_size(px(PROSE))
+}
+
+/// `prose_style` for these words. A table whose every cell is short (a date, a hash, a number with its unit, a name: `table_rows::all_cells_short`)
+/// is a grid that is read cell by cell, and the library, which shares the width of a table by what its columns need, shrinks the widest of them
+/// and wraps their words where the pane is narrower (`2026-11-` over `05`, a hash of forty letters over three lines: Tern 0.9.11, `build155`,
+/// C1). Such a table is set the way the library has for cells that must not wrap: `white-space: nowrap` on the cell and a table that scrolls
+/// sideways (the horizontal overflow of `table`), so a table that fits is drawn as it was and one that does not is read by moving it. A table
+/// with a sentence in a cell, or none, is set as it always was: a sentence has to wrap.
+pub(crate) fn prose_style_for(theme: Theme, words: &str) -> TextViewStyle {
+    if !table_rows::all_cells_short(words) {
+        return prose_style(theme);
+    }
+    let mut table = StyleRefinement::default();
+    table.overflow.x = Some(gpui_kit::Overflow::Scroll);
+    prose_style(theme).table(table).table_cell(table_cell().whitespace_nowrap())
 }
 
 /// How big a heading of this level is: a step for each level, as far as the words that it stands over (the prose is 15: the first three
@@ -1102,8 +1121,9 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
     let motion = motion.cloned();
     let build = move |view_id: gpui_kit::ElementId, words: SharedString| {
         let door = door.clone();
+        let style = prose_style_for(theme, &words);
         let view = TextView::markdown(view_id, words)
-            .style(prose_style(theme))
+            .style(style)
             .when_some(ink, |view, ink| view.text_color(ink))
             // The pictures it draws itself, and the chips of the links that GitHub has answered for (`issue_chip`).
             .markdown_extensions(issue_chip::extensions(theme, &door))

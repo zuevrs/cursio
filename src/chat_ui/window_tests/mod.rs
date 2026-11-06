@@ -343,3 +343,4 @@ mod start_table;
 mod hunk_head_narrow;
 mod model_list_edge;
 mod find_all_fold;
+mod table_cells;

@@ -278,5 +278,83 @@ fn row_of(line: &str, columns: usize, indent: usize) -> Row {
     if tallied.pipes > 0 && (tallied.cells == columns || !opens_a_block(row)) { Row::Bare(room) } else { Row::End }
 }
 
+/// The most letters that a short cell has, and the most words: a date (`2026-11-05`, `Nov 5, 2026`), a hash (a commit's seven, a digest's
+/// forty or sixty-four), a number with its unit (`12.5 MB`), a name or a path. A cell of more words is a sentence, and a sentence wraps.
+const SHORT_LETTERS: usize = 64;
+const SHORT_WORDS: usize = 4;
+
+/// Whether `text` has a table in it and every cell of every table in it is a short one (`SHORT_LETTERS`, `SHORT_WORDS`). Such a table is a grid
+/// that is read cell by cell, and a cell that wraps (`2026-11-` over `05`, a hash over three lines) is a cell that is misread: it is set with each
+/// cell on one line and scrolls sideways where the pane is narrower than it is (`code_blocks::prose_style_for`). One sentence in one cell makes
+/// the table a table of prose, which has to wrap, and the text is set as it always was. A table is found as `pipes_added` finds one, and one in a
+/// block of code is none.
+pub(crate) fn all_cells_short(text: &str) -> bool {
+    if !text.as_bytes().contains(&b'|') {
+        return false;
+    }
+    let mut tables = 0;
+    let mut state = State::Plain;
+    let mut lines = lines_of(text).peekable();
+    while let Some((_, line)) = lines.next() {
+        // A line that ends a table is looked at again, as a line that is in none.
+        loop {
+            match state {
+                State::Fenced(ref fence) => {
+                    if fence_close(line, fence) {
+                        state = State::Plain;
+                    }
+                }
+                State::Table { columns, indent } => match row_of(line, columns, indent) {
+                    Row::Piped | Row::Bare(_) => {
+                        if !cells_are_short(line) {
+                            return false;
+                        }
+                    }
+                    Row::End => {
+                        state = State::Plain;
+                        continue;
+                    }
+                },
+                State::Plain => {
+                    if let Some((fence, _)) = fence_open(line) {
+                        state = State::Fenced(fence);
+                    } else if let Some((columns, indent)) = lines.peek().and_then(|(_, next)| head_of(line, next)) {
+                        if !cells_are_short(line) {
+                            return false;
+                        }
+                        // The delimiter row has no words in it.
+                        lines.next();
+                        tables += 1;
+                        state = State::Table { columns, indent };
+                    }
+                }
+            }
+            break;
+        }
+    }
+    tables > 0
+}
+
+/// Whether every cell of a row of a table is short. The pipes at the edges of the row are no cells, and a pipe with a backslash before it is
+/// a letter of its cell and no edge of it.
+fn cells_are_short(row: &str) -> bool {
+    let row = row.trim();
+    let row = row.strip_prefix('|').unwrap_or(row);
+    let bytes = row.as_bytes();
+    let mut start = 0;
+    for at in 0..=bytes.len() {
+        if at == bytes.len() || (bytes[at] == b'|' && (at == 0 || bytes[at - 1] != b'\\')) {
+            let cell = row[start..at].trim();
+            if cell.chars().count() > SHORT_LETTERS || cell.split_whitespace().count() > SHORT_WORDS {
+                return false;
+            }
+            start = at + 1;
+        }
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod grid_tests;
