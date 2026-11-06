@@ -176,8 +176,12 @@ pub(super) struct Marks {
     /// The end of the conversation rests while a turn is at work and the list follows it: a change of the height of the list's box is taken by the room under
     /// the last row (`Room::give_up`). Said by `room_now` for the frame that it draws.
     keeps: Cell<bool>,
+    /// The room of the last frame is a page's that holds (`page`): its room is worked out from the foot of the frame before, so it takes the move of the foot in the
+    /// frame that sees it (`card_mark`, b981). The end that the list follows after a page let go (`paged` too) has no room to move.
+    holding: Cell<bool>,
     /// How far the foot of the list moved since the room was last laid out, in real points (negative: the box got shorter), as the card that marks the foot saw
-    /// it in this frame. The last row takes it from its room in the same frame (`room_under`) and the next `room_now` takes it into the room (`give_up`).
+    /// it in this frame. The last row takes it from its room in the same frame (`room_under`) and the next `room_now` takes it into the room (`give_up`). The room of
+    /// a page that holds takes it in the same frame too (b981); the next frame works that room out again from the foot it measured.
     shift: Cell<f32>,
     /// The room that the last frame laid the rows out with, before the shift took its part of it.
     laid: Cell<f32>,
@@ -273,7 +277,9 @@ pub(super) fn card_mark(marks: &Rc<Marks>, view: &WeakEntity<ChatView>) -> AnyEl
             let foot = f32::from(bounds.bottom());
             marks.viewport.set(f32::from(window.viewport_size().height));
             let was = marks.card.replace(foot);
-            if marks.keeps.get() && was > 0.0 {
+            // A page that holds has its room worked out from the foot of the frame before: a card that leaves in this frame (the question that was answered) makes the box
+            // taller than the room was made for, and a room that is not taller by as much leaves the content under the box and the list follows the end (b981).
+            if (marks.keeps.get() || marks.holding.get()) && was > 0.0 {
                 marks.shift.set(marks.shift.get() + (foot - was));
             }
             marks.asked(&view, cx);
@@ -336,12 +342,14 @@ impl ChatView {
         // the last row, and the room takes it in now, before it is told what it should be.
         let shift = marks.shift.replace(0.0);
         marks.keeps.set(false);
+        marks.holding.set(false);
         // A page that holds has the room, worked out from where the rows were drawn; the room of the rest is told where it is, so that it
         // goes on from there when the page lets go.
         let from = self.rest.room.at(now);
         let paged = self.page_room(working, now, following, from, window);
         marks.paged.set(paged.is_some());
         if let Some(room) = paged {
+            marks.holding.set(true);
             self.rest.room.keep(room);
             marks.to.set(Some(room));
             // The message is on its way to its line: a frame is asked for until it is there (`Page::glide_frame`).

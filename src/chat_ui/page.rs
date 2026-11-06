@@ -173,6 +173,8 @@ struct Held {
     /// drawn yet in the frame that lays it out (see `frame`).
     room: f32,
     items: usize,
+    /// The last item that had a row in the last frame: a question that was answered has a row where it had none, and it is the last row, as a row that comes is (b981).
+    last: Option<usize>,
     /// The turn is over and the work of it folds into one line: the room is the whole box until the rows stand still (`fold_room`).
     folding: Option<Folding>,
     /// The fold of the work of this turn is over, or there was none: it is not waited for again.
@@ -221,8 +223,14 @@ impl Held {
     fn outgrown(&self, frame: &Frame) -> bool {
         match frame.end {
             Some(end) => frame.bottom - S5 - end < -SIGHT,
-            None => frame.items == self.items,
+            None => !self.row_came(frame),
         }
+    }
+
+    /// Whether a row came that is the last, and has not been drawn: another item, or the item that has the last row is not the one that had it (the question that was
+    /// answered has its row now, where it waited with none).
+    fn row_came(&self, frame: &Frame) -> bool {
+        frame.items != self.items || frame.last != self.last
     }
 
     /// The turn is over: whether the work of it folds, and the room that the page leaves while it does. When the work of a turn folds into one
@@ -296,8 +304,9 @@ pub(super) struct Frame {
     pub(super) owner: Option<(f32, f32)>,
     /// Where the last row of the list ends, when it was drawn.
     pub(super) end: Option<f32>,
-    /// How many items the conversation has.
+    /// How many items the conversation has, and which of them is the last that has a row (a question that waits has none).
     pub(super) items: usize,
+    pub(super) last: Option<usize>,
     /// The turn is at work.
     pub(super) working: bool,
     /// The work of the turn folds into one line when the turn is over: a run of work after the message is shut (`Slot::shut`).
@@ -416,6 +425,7 @@ impl Page {
             over: false,
             room: 0.0,
             items: 0,
+            last: None,
             folding: None,
             folded: false,
             glide: None,
@@ -524,7 +534,7 @@ impl Page {
             if glide.began.is_none() {
                 glide.last = frame.rest_room;
             }
-            (held.room, held.items) = (glide.last, frame.items);
+            (held.room, held.items, held.last) = (glide.last, frame.items, frame.last);
             return Some(glide.last);
         };
         let (began, from) = *glide.began.get_or_insert((frame.now, top - frame.top));
@@ -535,14 +545,14 @@ impl Page {
         let line = if done < 1.0 && !arrived { from + (held.margin - from) * widgets::Tempo::LEAVE.curve.at(done) } else { held.margin };
         let to = ((frame.bottom - S5) - (frame.top + line + (end - top))).max(0.0);
         if done < 1.0 && !arrived {
-            (glide.last, held.room, held.items) = (to, to, frame.items);
+            (glide.last, held.room, held.items, held.last) = (to, to, frame.items, frame.last);
             return Some(to);
         }
         held.glide = None;
         (held.landed, held.blind) = (true, 0);
         self.settle = Some((held.owner, held.margin));
         let room = to + RESERVE;
-        (held.room, held.items) = (room, frame.items);
+        (held.room, held.items, held.last) = (room, frame.items, frame.last);
         Some(room)
     }
 
@@ -582,7 +592,7 @@ impl Page {
             match held.fold_room(frame) {
                 // The work of the turn is folding: the whole box is the room until it has, whatever the end was before.
                 Fold::Waiting(room) => {
-                    (held.room, held.items) = (room, frame.items);
+                    (held.room, held.items, held.last) = (room, frame.items, frame.last);
                     return Some(room);
                 }
                 // The rows stand still: the room is worked out from where the end is, and what the end is says in the next frame whether
@@ -591,7 +601,7 @@ impl Page {
                 Fold::Never => match frame.end {
                     Some(end) if end <= frame.bottom + SIGHT => held.over = true,
                     // The row that ends the turn (its footer) is the last, and has not been drawn: it is looked at in the next frame.
-                    None if frame.items != held.items => {}
+                    None if held.row_came(frame) => {}
                     _ => {
                         self.let_go(Why::Over);
                         return None;
@@ -610,11 +620,11 @@ impl Page {
             Some(end) => room_for(frame.bottom, end),
             // A row came, and it is the last: its end is not drawn until the frame that lays it out is over, and the room that there was
             // under the row before it is more than the new row leaves of it (the room under the end of the row before it, less the row).
-            None if frame.items != held.items => held.room,
+            None if held.row_came(frame) => held.room,
             // The last row is not drawn although it is not new: it is below the box, with the content already taller than the box.
             None => RESERVE,
         };
-        (held.room, held.items) = (room, frame.items);
+        (held.room, held.items, held.last) = (room, frame.items, frame.last);
         Some(room)
     }
 }
@@ -672,6 +682,7 @@ impl ChatView {
                 owner: spans.rows().iter().find(|(ix, ..)| *ix == owner).map(|(_, top, bottom)| (*top, *bottom)),
                 end,
                 items: self.slots.len(),
+                last,
                 working,
                 folds,
                 low: spans.rows().last().map(|(ix, _, bottom)| (*ix, *bottom)),
