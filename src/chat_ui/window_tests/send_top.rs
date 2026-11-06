@@ -83,6 +83,12 @@ impl Seen {
         self.frames(cx, 2);
     }
 
+    /// One tick of a script that steps motion by hand (`tick N`): the clock goes `ms` on and ONE frame is drawn, as the stepped scripts of the looks draw them.
+    fn ticks(&self, ms: u64, cx: &mut TestAppContext) {
+        crate::widgets::advance_clock(Duration::from_millis(ms));
+        self.frames(cx, 1);
+    }
+
     /// The reader writes `words` in the field and sends them, and the agent's side takes them in and begins to work, as it does for a real
     /// turn. The row of a message has the time of its arrival and the move to the top is of 200 ms: both are waited out. The message is the item
     /// after those that there were: its number.
@@ -113,10 +119,34 @@ impl Seen {
 
     /// The agent says a few words more (the first of them begin the answer, the rest go on with it), and the window draws them.
     fn says(&self, words: usize, first: bool, cx: &mut TestAppContext) {
-        self.hears(&[Event::Said { text: "word ".repeat(words), fresh: first }], cx);
+        self.says_text(&"word ".repeat(words), first, cx);
+    }
+
+    /// `says`, with the words as they are given.
+    fn says_text(&self, text: &str, first: bool, cx: &mut TestAppContext) {
+        self.hears(&[Event::Said { text: text.into(), fresh: first }], cx);
         self.frames(cx, 2);
         cx.run_until_parked();
         self.frames(cx, 2);
+    }
+
+    /// The reader sends words and the first chunk of the answer comes in the same breath as the message is told: one hearing, as an agent that has its
+    /// whole answer ready says it (the stand-in of the b980 looks). The message is the item after those that there were.
+    fn sends_with_chunk(&self, words: &str, chunk: &str, cx: &mut TestAppContext) -> usize {
+        let message = self.items(cx);
+        cx.update_window(self.handle, |_, window, cx| {
+            self.view.update(cx, |view, cx| {
+                view.composer.update(cx, |input, cx| input.set_value(words, window, cx));
+                view.empty = false;
+                view.send(window, cx);
+            });
+        })
+        .unwrap();
+        let said = Event::Said { text: chunk.into(), fresh: true };
+        self.hears(&[Event::User { text: words.into(), queued: false, files: Vec::new() }, Event::Started, said], cx);
+        self.frames(cx, 3);
+        cx.run_until_parked();
+        message
     }
 
     /// The turn is over.
@@ -570,4 +600,70 @@ fn an_answer_that_comes_in_the_same_breath_as_the_message_is_no_news_the_reader_
     cx.run_until_parked();
     seen.moment_passes(400, cx);
     assert!(crate::probe::drawn_of("chat-new-line").is_none(), "no New line is drawn: the reader sent the message from the end of the Thread");
+}
+
+/// The first chunk of the stand-in agent of the b980 looks (`fake_acp_burst.py`, `burstN`): `count` words in paragraphs of forty, so that the answer is cut into a
+/// row for each block (an answer of more than 1,200 bytes is) and the list measures only the rows that it draws.
+fn burst(count: usize) -> String {
+    let words: Vec<&str> = "the loader reads each line once and keeps the place of the last blank one so that the next call can start from it without reading \
+         the whole file again which is the cost that the first version paid for every single call of the parser"
+        .split_whitespace()
+        .collect();
+    let paragraphs: Vec<String> = (0..count)
+        .step_by(40)
+        .map(|from| (from..(from + 40).min(count)).map(|n| words[n % words.len()]).collect::<Vec<_>>().join(" "))
+        .collect();
+    format!("START OF THE ANSWER. {} END OF THE ANSWER.", paragraphs.join("\n\n"))
+}
+
+/// Whether the list stands as it should after an answer that is taller than the box: the page let go, the list follows its end, there is no room under it, and the
+/// last row is at the foot of the box less the `S5` that the list keeps under it and the line of the live work (`live_line::ROOM`).
+fn the_foot_is_followed(seen: &Seen, cx: &mut TestAppContext) -> Result<(), String> {
+    let (held, follows, room, gap) = (seen.holds(cx), seen.follows(cx), seen.room(), seen.gap(cx));
+    let no_room = room.is_none_or(|(_, height)| height <= 0.5);
+    let at_the_foot = gap.is_some_and(|gap| (-(S5 + 28.0 + 24.0)..=0.5).contains(&gap));
+    if held || !follows || !no_room || !at_the_foot {
+        return Err(format!("holds {held}, follows {follows}, room {room:?}, the end of the answer {gap:?} from the foot"));
+    }
+    Ok(())
+}
+
+/// `fix221` (b980): the first chunk of the answer is 1,500 words and comes in the same breath as the message, in a window that is 700 or 1,100 wide and lower than the
+/// pane a Thread rests in (`rest::TALL`), as the window of the b980 looks is. The move of the message to its line lands with a room worked out from what is drawn at
+/// that frame, the answer is taller than the box, and the page must hand the end to the follow: the foot of the answer at the foot of the box and no room under it
+/// (`chat-send-room`: the look had 324 points of blank under three lines and kept them while the turn was open). The same chunk 1.5 s after the message is the look
+/// that was right, and it stays so in the same test; so does the chunk drawn as a script that steps motion by hand draws it (a tick, a frame, a tick of 400 ms).
+#[gpui_kit::test]
+fn with_motion_an_answer_taller_than_the_box_in_the_same_breath_as_the_message_leaves_no_room_under_its_end(cx: &mut TestAppContext) {
+    let _glide = Gliding::on();
+    let mut failures = Vec::new();
+    for (width, height) in [(700.0, 560.0), (1100.0, 560.0), (700.0, 700.0)] {
+        for how in ["in the same breath", "in the same breath, stepped by hand", "1.5 s after the message"] {
+            let seen = window_at(cx, width, height, 2);
+            match how {
+                "1.5 s after the message" => {
+                    seen.sends("Please write a long answer", cx);
+                    seen.moment_passes(1500, cx);
+                    seen.says_text(&burst(1500), true, cx);
+                    seen.moment_passes(400, cx);
+                }
+                "in the same breath" => {
+                    seen.sends_with_chunk("Please write a long answer", &burst(1500), cx);
+                    seen.moment_passes(400, cx);
+                }
+                _ => {
+                    seen.sends_with_chunk("Please write a long answer", &burst(1500), cx);
+                    for _ in 0..8 {
+                        seen.ticks(16, cx);
+                    }
+                    seen.ticks(400, cx);
+                    seen.frames(cx, 1);
+                }
+            }
+            if let Err(wrong) = the_foot_is_followed(&seen, cx) {
+                failures.push(format!("{width}x{height}, the chunk {how}: {wrong}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
 }
