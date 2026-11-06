@@ -548,7 +548,9 @@ impl Repo {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let dir = dir.canonicalize().unwrap();
-        for args in [&["init", "-q"][..], &["add", "-A"], &["-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "first"]] {
+        // The commit has an identity and no signing of its own: a person's global settings may sign every commit with a key that is not there (b988).
+        let commit = ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "first"];
+        for args in [&["init", "-q"][..], &["add", "-A"], &commit] {
             let done = std::process::Command::new(&git).args(args).current_dir(&dir).output().unwrap();
             assert!(done.status.success(), "{args:?}: {}", String::from_utf8_lossy(&done.stderr));
         }

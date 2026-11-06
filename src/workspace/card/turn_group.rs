@@ -917,9 +917,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let git = |args: &[&str]| {
+            // An identity and no signing of its own: a person's global settings may sign every commit with a key that is not there (b988).
             assert!(
                 std::process::Command::new("git")
-                    .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+                    .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"])
                     .args(args)
                     .current_dir(&dir)
                     .status()

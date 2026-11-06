@@ -21,10 +21,11 @@ fn world(name: &str) -> PathBuf {
     dir
 }
 
-/// Git, asked in `dir`, with an identity of its own (a runner has none).
+/// Git, asked in `dir`, with an identity of its own (a runner has none) and no signing (a person's global settings may sign every commit
+/// with a key that is not there, b988).
 fn git(dir: &Path, args: &[&str]) {
     let done = Command::new("git")
-        .args(["-c", "user.name=cursio", "-c", "user.email=cursio@example.invalid"])
+        .args(["-c", "user.name=cursio", "-c", "user.email=cursio@example.invalid", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"])
         .args(args)
         .current_dir(dir)
         .output()

@@ -56,8 +56,9 @@ fn repo(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a folder");
     for args in [&["init", "-q"][..], &["commit", "-q", "--allow-empty", "-m", "start"][..]] {
+        // An identity and no signing of its own: a person's global settings may sign every commit with a key that is not there (b988).
         let done = Command::new("git")
-            .args(["-c", "user.name=cursio", "-c", "user.email=cursio@example.invalid"])
+            .args(["-c", "user.name=cursio", "-c", "user.email=cursio@example.invalid", "-c", "commit.gpgsign=false"])
             .args(args)
             .current_dir(&dir)
             .output()
