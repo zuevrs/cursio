@@ -50,8 +50,8 @@ fn open(cx: &mut TestAppContext, counts: &'static [usize]) -> Opened {
         ws
     });
     for (n, panes) in counts.iter().enumerate() {
-        for k in 0..*panes {
-            say(cx, &workspace, FIRST + (n * 10 + k) as PaneId, AGENTS[k], AgentState::Working);
+        for (k, name) in AGENTS.iter().enumerate().take(*panes) {
+            say(cx, &workspace, FIRST + (n * 10 + k) as PaneId, name, AgentState::Working);
         }
     }
     cx.update_window(handle, |_, window, cx| {
