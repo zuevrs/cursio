@@ -94,7 +94,8 @@ fn a_press_on_a_profile_opens_a_thread_tab_whose_line_has_its_model_effort_and_m
     assert!(line.ends_with('\r'), "typed as a person types it: {line:?}");
     let (own, agents) = line.split_once(" -- ").expect("the words of the agent follow Cursio's own");
     assert!(own.contains(" acp ") && own.contains("--name \"Claude Code\""), "it is the Thread of Claude Code: {line}");
-    assert!(own.ends_with(" --model opus --effort high --mode plan"), "the three words, in the order that the rest of the window asks for them: {own}");
+    // The window puts its own word `--tools panes` after them, as it does on every Thread's line (`spawn_pane`), so the three are asked for as they stand together.
+    assert!(own.contains(" --name \"Claude Code\" --model opus --effort high --mode plan"), "the three words, in the order that the rest of the window asks for them: {own}");
     assert!(!agents.contains("--mode") && !agents.contains("--effort"), "and none of them is among the agent's own words: {agents}");
 }
 
@@ -110,7 +111,9 @@ fn a_profile_with_no_words_but_an_agent_starts_that_agent_as_the_plain_new_threa
         let merged = crate::catalogue::merged(&ws.config);
         merged.entries.iter().find(|entry| entry.name == "Gemini CLI").map(|entry| format!("{}\r", entry.start_line()))
     });
-    assert_eq!(Some(line), plain, "no word of the profile is put on the line that it did not say");
+    // What the window adds to every Thread's line (`--tools panes`) is taken off both: what is compared is what the profile put on it.
+    let own = |line: String| line.replacen(" --tools panes", "", 1);
+    assert_eq!(Some(own(line)), plain.map(own), "no word of the profile is put on the line that it did not say");
 }
 
 #[gpui_kit::test]

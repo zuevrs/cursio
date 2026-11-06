@@ -43,5 +43,7 @@ fn the_list_of_tools_says_what_a_profile_is_and_a_command_is_no_longer_required_
     // A description of a tool may not be longer than 700 bytes (`power_mode_words.rs`), and it is the text a client lists, the whole of it.
     assert!(start.about.len() <= 700, "{} bytes", start.about.len());
     let list = tool("agent_list");
-    assert!(list.about.contains("profile") && list.about.contains("`agent_start` with `profile`"), "{}", list.about);
+    // The text of `agent_list` was cut to fit the 700 bytes of the pin above, so it says only that the person's profiles come after the agents and are marked, and
+    // `agent_start`'s own `profile` says how to start one (mended to that fact; the pin is not loosened).
+    assert!(list.about.contains("profiles") && list.about.contains("`profile: true`"), "{}", list.about);
 }
