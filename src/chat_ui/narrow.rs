@@ -57,7 +57,23 @@ pub(super) fn class_of_thread(width: f32) -> Class {
     class(width + AROUND)
 }
 
+/// How far the column of a Thread stands from the edge of the Thread at each side, in points: the field, the rows of the list, what is over the field
+/// and what hangs under it. `S4` (16) as it always stood where the Thread has room, and `S2` (8) in a Small pane, where 16 at each side is a fifth of the
+/// 174 to 253 points that the Thread has and what the words, the code and the table of an answer need most. A Tiny Thread gives up and draws no column, so
+/// its margin is of no use; it has the Small one, so that the class is the only thing that is asked.
+pub(super) fn margin(class: Class) -> f32 {
+    match class {
+        Class::Wide | Class::Medium => S4,
+        Class::Small | Class::Tiny => S2,
+    }
+}
+
 impl ChatView {
+    /// The margin of this Thread's column in the last frame (`margin` of `narrow_class`).
+    pub(super) fn column_margin(&self) -> f32 {
+        margin(self.narrow_class())
+    }
+
     /// The class of this Thread's pane in the last frame. A Thread that no frame has measured yet is `Wide`: it is drawn as it always was in the first
     /// frame, and narrows from the second (as the strip of `history_rail` does), so that a wide Thread never shows itself narrow for one frame.
     pub(super) fn narrow_class(&self) -> Class {

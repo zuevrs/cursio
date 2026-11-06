@@ -175,6 +175,8 @@ impl ChatView {
         // In a pane that is narrower than the column and twice the strip's reach, the words stop short of the strip at the left, which stands in
         // the edge and never over them; the right edge is the scroll bar's and gives up nothing (`history_rail::gutter`).
         let gutter = self.rail.read(cx).gutter();
+        // How far the column stands from the Thread's edge: 16 where there is room, 8 in a Small pane (`narrow::margin`), for the rows, the sticky head and the field alike.
+        let margin = self.column_margin();
         // Where the foot of what sticks to the top is drawn in this frame, for the rows to be cut at where the pane is see-through (`cursor::below_stand`).
         let foot = cursor::Foot::default();
         let rows = {
@@ -248,7 +250,7 @@ impl ChatView {
             .jump_button(self.pill_allowed())
             // Each row brings the room above it (see `slots`), and stands in a column of its own that is as wide as a line
             // is read at ease (`COLUMN`), in the middle of a pane that is wider.
-            .with_row_style(StyleRefinement::default().pb(px(0.0)).pl(px(S4 + gutter)).pr(px(S4)))
+            .with_row_style(StyleRefinement::default().pb(px(0.0)).pl(px(margin + gutter)).pr(px(margin)))
             .with_list_padding(px(S4 + if has_todos { TODOS_ROOM } else { 0.0 }), px(S5))
             .with_log_room(room)
             .with_jump_button_label("Back to the latest")
@@ -647,7 +649,7 @@ impl ChatView {
         // How tall the composer is, for the window to put a note over it (`field_room`).
         .on_children_prepainted(self.foot_listener(middle, lift))
         .flex_none()
-        .px(px(S4))
+        .px(px(margin))
         .pb(px(S2));
 
         // What hangs under the field in the middle of the pane: the starters (not while a list of offers is open over the field), or the line
@@ -823,7 +825,7 @@ impl ChatView {
                                         let stand = div().flex().flex_col().gap(px(S1)).pt(px(S2)).children(sticky).children(todos);
                                         let stand = if theme.pane_is_see_through() { stand.child(cursor::foot_mark(&foot)) } else { stand.bg(pane(theme)) };
                                         this.child(
-                                            in_column(named(stand, || "chat-sticky-ground".to_string())).absolute().top_0().left_0().right_0().pl(px(S4 + gutter)).pr(px(S4)),
+                                            in_column(named(stand, || "chat-sticky-ground".to_string())).absolute().top_0().left_0().right_0().pl(px(margin + gutter)).pr(px(margin)),
                                         )
                                     }),
                             )

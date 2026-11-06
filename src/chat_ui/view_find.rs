@@ -409,7 +409,7 @@ impl ChatView {
                 .w_full()
                 .flex()
                 .justify_center()
-                .px(px(S4))
+                .px(px(self.column_margin()))
                 .pt(px(S2))
                 .child(named(bar, || "chat-find-bar".to_string()))
                 .into_any_element(),
