@@ -80,6 +80,7 @@ mod failures_told;
 mod client_terminal;
 mod secret_asks;
 mod tray;
+mod traffic_log;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
