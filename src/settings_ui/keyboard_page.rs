@@ -284,7 +284,10 @@ impl SettingsView {
             }
         }
         items.push(Item::Break);
-        let changed = ROWS.iter().any(|row| edit::is_changed(row, &self.config.keys)) || !self.config.keys.rows.is_empty() || self.config.keys.prefix.is_some();
+        // An entry that types a key is no command's key and Restore leaves it, so it is not something to restore.
+        let changed = ROWS.iter().any(|row| edit::is_changed(row, &self.config.keys))
+            || self.config.keys.rows.keys().any(|id| !id.starts_with(crate::keymap::send::PREFIX))
+            || self.config.keys.prefix.is_some();
         items.push(self.row(
             RESTORE_TITLE,
             "Every command has the keys Cursio gives it",

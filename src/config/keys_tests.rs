@@ -95,6 +95,24 @@ fn restoring_every_key_takes_the_whole_table_out_and_nothing_else() {
     assert_eq!(parse(&after).keys, KeysConfig::default());
 }
 
+/// b901: an entry that types a key (`send-ctrl-u`) has no command to go back to the key of: the page does not list it, so a person who wrote it in
+/// the file would lose it with no sign when every command's key is put back.
+#[test]
+fn restoring_every_key_leaves_the_entries_that_type_a_key_and_a_file_with_only_those_has_nothing_to_restore() {
+    let text = "theme = \"dark\"\n\n[keys]\nnew-tab = [\"cmd-shift-x\"]\nsend-ctrl-u = \"cmd-shift-u\"\n# the program reads F5\nsend-f5 = [\"alt-cmd-r\"]\nzzz = [\"cmd-q\"]\n\n[font]\nsize = 15\n";
+    let after = write(text, &Pick::KeysRestore);
+    assert!(!after.contains("new-tab") && !after.contains("zzz"), "every command's key and every id that is no command are taken out: {after}");
+    assert!(after.contains("send-ctrl-u = \"cmd-shift-u\"") && after.contains("# the program reads F5\nsend-f5 = [\"alt-cmd-r\"]"), "{after}");
+    assert!(after.contains("theme = \"dark\"") && after.contains("[font]") && after.contains("size = 15"), "{after}");
+    assert_eq!(parse(&after).keys.rows.keys().collect::<Vec<_>>(), ["send-ctrl-u", "send-f5"]);
+    assert_eq!(write(&after, &Pick::KeysRestore), after, "what is left is no command's key: a second Restore changes nothing");
+    // With no entry of the kind in the table the whole table still goes with the last key.
+    let plain = write("[keys]\nnew-tab = [\"cmd-shift-x\"]\n", &Pick::KeysRestore);
+    assert!(!plain.contains("[keys]") && !plain.contains("new-tab"), "{plain:?}");
+    // And `keys` that is no table at all has nothing in it to keep: it goes as it always did.
+    assert_eq!(write("theme = \"dark\"\nkeys = 3\n", &Pick::KeysRestore), "theme = \"dark\"\n");
+}
+
 #[test]
 fn the_prefix_is_set_changed_and_taken_out_with_nothing_else_touched() {
     let text = "# top\ntheme = \"dark\"\n\n[font]\nsize = 15\n";

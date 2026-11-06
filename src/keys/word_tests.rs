@@ -82,3 +82,28 @@ fn the_names_that_cursio_keys_has_and_gpui_has_not_are_written_as_gpui_writes_th
         assert!(Keystroke::parse(&gpui_word(word)).is_ok(), "{word} reads as a keystroke of GPUI's");
     }
 }
+
+/// b901: a word that `cursio keys` and the terminal's own keyboard both know types the same bytes, or an entry that is told one way and a script
+/// that is told the other mean two keys by one word. `alt-up` was an Escape and then the arrow in the table (`ESC ESC [ A`) and `CSI 1;3 A` from the
+/// keyboard; the table put an Escape in front of every key with Alt, and a program reads that as Escape and then the key.
+#[test]
+fn cursio_keys_and_the_terminals_keyboard_type_the_same_bytes_for_the_words_both_know() {
+    let named = [
+        "up", "down", "left", "right", "home", "end", "pageup", "pagedown", "insert", "delete", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9",
+        "f10", "f11", "f12", "enter", "tab", "backspace", "escape",
+    ];
+    let mut words: Vec<String> = Vec::new();
+    for key in named {
+        words.push(key.to_string());
+        words.push(format!("alt-{key}"));
+    }
+    words.extend(["ctrl-u", "ctrl-space", "ctrl-[", "alt-b", "alt-space", "alt-ctrl-u", "shift-tab"].map(String::from));
+    for word in &words {
+        let key = Keystroke::parse(&gpui_word(word)).unwrap_or_else(|_| panic!("{word} reads as a keystroke of GPUI's"));
+        for (mode, application) in [(TermMode::empty(), false), (TermMode::APP_CURSOR, true)] {
+            let table = key_bytes(word, application);
+            assert!(table.is_some(), "{word}: the table knows the word");
+            assert_eq!(table, legacy(&key, mode, true), "{word} (application cursor keys {application}): `cursio keys` and the keyboard type one thing");
+        }
+    }
+}

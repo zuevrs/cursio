@@ -301,7 +301,8 @@ pub fn plan(preset: &'static Preset, keys: &KeysConfig) -> Plan {
 pub fn applied(plan: &Plan, now: &KeysConfig) -> KeysConfig {
     let mut out = now.clone();
     if plan.restore {
-        out.rows.clear();
+        // What Restore leaves in the file: the entries that type a key (`send.rs`) are no command's keys.
+        out.rows.retain(|id, _| id.starts_with(super::send::PREFIX));
     }
     match &plan.prefix {
         PrefixMove::Keep => {}

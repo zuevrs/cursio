@@ -267,6 +267,18 @@ fn a_changed_command_has_reset_and_the_page_has_restore_all_defaults_and_each_is
     assert_eq!(picked.borrow()[1], Pick::KeysRestore);
 }
 
+/// b901: an entry that types a key is no command's key and Restore leaves it, so a file with only such entries has nothing to put back, and a
+/// button that stayed would change nothing when it is pressed.
+#[gpui_kit::test]
+fn a_file_with_only_entries_that_type_a_key_has_nothing_to_restore(cx: &mut TestAppContext) {
+    {
+        let (_guard, handle, _view) = open(cx, &given("[keys]\nsend-ctrl-u = \"cmd-shift-u\"\n"));
+        assert!(!drawn(cx, handle).has("key-restore-all"), "no command has other keys than the table's");
+    }
+    let (_guard, handle, _view) = open(cx, &given("[keys]\nsend-ctrl-u = \"cmd-shift-u\"\nnew-tab = [\"cmd-shift-x\"]\n"));
+    assert!(drawn(cx, handle).has("key-restore-all"), "a command that was changed is something to restore");
+}
+
 #[gpui_kit::test]
 fn what_the_file_says_wrongly_is_told_on_the_page_and_the_rest_of_it_still_works(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &given("[keys]\nnew-tab = [\"banana\"]\nfind = 5\nno-such-command = [\"cmd-j\"]\n"));
