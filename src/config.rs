@@ -4155,8 +4155,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 
 # Whether a Thread that stopped at its agent's limit goes on by itself when the limit resets: it says `continue` and a line in the
 # Thread says that it did and when. Only where the agent said exactly when the limit resets, and not for an agent that does
-# everything without asking. Your own message, Stop, another account or closing the window cancels it. Off: you are told (Settings,
-# Notifications) and you press Continue.
+# everything without asking or may do more than it could at the stop. Your own message, Stop, another account or closing the window
+# cancels it. Off: you are told (Settings, Notifications) and you press Continue.
 # limit_go_on = false
 
 # The master switch of remote control: whether a program in a pane may reach into the window at all. On leaves each of the
