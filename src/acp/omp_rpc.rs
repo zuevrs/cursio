@@ -2601,6 +2601,30 @@ pub const SESSION_BY_ITS_ID: &str = "omp opens a session in this Thread by its f
 /// What it is told for the file of a session of another folder: omp cancels that switch (and leaves a lock file in the folder it runs in).
 pub const SESSION_OF_ANOTHER_FOLDER: &str = "omp cannot open a session of another folder in this Thread; New tab opens it where it was made";
 
+/// What a Thread is told when omp says that another omp holds the session that was asked for (`get_session_lease`). The words are the ones that make the engine wait and
+/// ask again (`held_session_phrases!`): the other omp may be on its way out. They also say what omp would have done: it does not refuse a switch into a held session, it
+/// writes a copy under a new name and goes on there, so what was meant would be left behind.
+pub const SESSION_HELD: &str = "the session is in use by another omp that has it open; going into it would make a copy of it and leave this one behind";
+
+/// A switch of session that waits for the answer to who holds the session: the engine's request, the file it names, the id of that session and the id of the
+/// `get_session_lease` command that was sent (only its answer is taken for this wait's).
+#[derive(Debug)]
+struct LeaseWait {
+    acp_id: Value,
+    method: String,
+    target: String,
+    session: String,
+    question: String,
+}
+
+/// The id of the session that a file of omp's holds. omp names the file of a session `<time>_<id>.jsonl` (`sessions::filed`); a name of any other shape has no id to
+/// be asked about.
+fn session_of_file(file: &str) -> Option<String> {
+    let name = std::path::Path::new(file).file_name()?.to_str()?;
+    let (_, id) = name.strip_suffix(".jsonl")?.rsplit_once('_')?;
+    (!id.is_empty() && id.chars().all(|letter| letter.is_ascii_alphanumeric() || letter == '-')).then(|| id.to_string())
+}
+
 /// What it is told when omp cancelled a switch and gave no reason, and when it said no and gave none.
 const SWITCH_CANCELLED: &str = "omp cancelled the switch to that session";
 const SWITCH_NOT_MADE: &str = "omp could not switch to that session";
@@ -2671,30 +2695,6 @@ fn build_config_options_of(
         current_model
     };
     let supports_reasoning = models
-/// What a Thread is told when omp says that another omp holds the session that was asked for (`get_session_lease`). The words are the ones that make the engine wait and
-/// ask again (`held_session_phrases!`): the other omp may be on its way out. They also say what omp would have done: it does not refuse a switch into a held session, it
-/// writes a copy under a new name and goes on there, so what was meant would be left behind.
-pub const SESSION_HELD: &str = "the session is in use by another omp that has it open; going into it would make a copy of it and leave this one behind";
-
-/// A switch of session that waits for the answer to who holds the session: the engine's request, the file it names, the id of that session and the id of the
-/// `get_session_lease` command that was sent (only its answer is taken for this wait's).
-#[derive(Debug)]
-struct LeaseWait {
-    acp_id: Value,
-    method: String,
-    target: String,
-    session: String,
-    question: String,
-}
-
-/// The id of the session that a file of omp's holds. omp names the file of a session `<time>_<id>.jsonl` (`sessions::filed`); a name of any other shape has no id to
-/// be asked about.
-fn session_of_file(file: &str) -> Option<String> {
-    let name = std::path::Path::new(file).file_name()?.to_str()?;
-    let (_, id) = name.strip_suffix(".jsonl")?.rsplit_once('_')?;
-    (!id.is_empty() && id.chars().all(|letter| letter.is_ascii_alphanumeric() || letter == '-')).then(|| id.to_string())
-}
-
         .iter()
         .find(|m| {
             let provider = m.get("provider").and_then(Value::as_str).unwrap_or_default();
@@ -3303,6 +3303,9 @@ pub struct OmpRpcBridge {
     pending_prompt_acp_id: Option<Value>,
     pending_bash_call: Option<(Value, String, String)>,
     pending_compact_acp_id: Option<Value>,
+    /// A switch into a session whose file names an id waits for omp's answer to who holds that session (`get_session_lease`): nothing is switched until it
+    /// comes (`lease_to_ask`, `lease_answered`).
+    lease_wait: Option<LeaseWait>,
     pending_config_acp_id: Option<Value>,
     pending_thinking: Option<ThinkingLevel>,
     pending_model: Option<String>,
@@ -3373,14 +3376,57 @@ impl OmpRpcBridge {
         }
         let of_folder = file.parent().and_then(|dir| dir.file_name()).and_then(|name| name.to_str());
         let of_folder = of_folder.filter(|name| name.len() > 4 && name.starts_with("--") && name.ends_with("--"))?;
-    /// A switch into a session whose file names an id waits for omp's answer to who holds that session (`get_session_lease`): nothing is switched until it
-    /// comes (`lease_to_ask`, `lease_answered`).
-    lease_wait: Option<LeaseWait>,
         if cwd.is_empty() {
             return None;
         }
         let here = std::fs::canonicalize(cwd).unwrap_or_else(|_| std::path::PathBuf::from(cwd));
         (of_folder != crate::vendors::omp::project_folder(&here)).then_some(SESSION_OF_ANOTHER_FOLDER)
+    }
+
+    /// The session that omp is to be asked about before it is switched to `target`: the id in the name of a file `<time>_<id>.jsonl`, when omp is not in that
+    /// session. None where no switch is made, where the name has no id (nothing is known of the session), and where omp is in it already: the session that omp is in
+    /// is held by omp itself, which says nothing of whether another holds it.
+    fn lease_to_ask(&self, target: &str) -> Option<String> {
+        if target.is_empty() || target == self.session_id {
+            return None;
+        }
+        session_of_file(target).filter(|session| *session != self.session_id)
+    }
+
+    /// Goes to the session `target` when it is not the one omp is in (its file is switched to, then its messages and its state are asked for), as a request to go
+    /// back to a session does at once where nobody could hold it.
+    fn begin_switch(&mut self, id: Value, method: String, target: String, to_rpc: &mut Vec<String>) {
+        if !target.is_empty() && target != self.session_id {
+            self.switching_from = Some(std::mem::replace(&mut self.session_id, target.clone()));
+            self.send_cmd(RpcCommand::SwitchSession { session_path: target }, to_rpc);
+        }
+        if method == "session/load" {
+            self.send_cmd(RpcCommand::GetMessages, to_rpc);
+        }
+        self.pending_session_open = Some((id, method));
+        self.send_cmd(RpcCommand::GetState, to_rpc);
+    }
+
+    /// omp answered who holds the session that a switch waits for. A session that is held is not gone to: it is answered in the words that make the engine wait and
+    /// ask again (`SESSION_HELD`). An answer that says no (omp before 18.14.1 has no such command), one that does not name the session, and one that comes to a
+    /// question that is no longer waited for change nothing: the switch is made as it was made before the question.
+    fn lease_answered(&mut self, resp: &RpcResponseFrame, to_rpc: &mut Vec<String>, to_engine: &mut Vec<Message>) {
+        if self.lease_wait.as_ref().is_none_or(|wait| resp.id.as_deref() != Some(wait.question.as_str())) {
+            return;
+        }
+        let Some(wait) = self.lease_wait.take() else { return };
+        let held = resp.success
+            && resp
+                .data
+                .as_ref()
+                .and_then(|data| data.get("held"))
+                .and_then(Value::as_array)
+                .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(wait.session.as_str())));
+        if held {
+            to_engine.push(Message::Response { id: wait.acp_id, result: Err(Failure { code: -32603, message: SESSION_HELD.to_string(), data: None }) });
+        } else {
+            self.begin_switch(wait.acp_id, wait.method, wait.target, to_rpc);
+        }
     }
 
     pub fn new() -> OmpRpcBridge {
@@ -3402,6 +3448,7 @@ impl OmpRpcBridge {
             pending_prompt_acp_id: None,
             pending_bash_call: None,
             pending_compact_acp_id: None,
+            lease_wait: None,
             pending_config_acp_id: None,
             pending_thinking: None,
             pending_model: None,
@@ -3454,52 +3501,6 @@ impl OmpRpcBridge {
             self.cancel_all_host_tools();
         }
         let id = self.alloc_rpc_id(cmd.kind_name());
-    /// The session that omp is to be asked about before it is switched to `target`: the id in the name of a file `<time>_<id>.jsonl`, when omp is not in that
-    /// session. None where no switch is made, where the name has no id (nothing is known of the session), and where omp is in it already: the session that omp is in
-    /// is held by omp itself, which says nothing of whether another holds it.
-    fn lease_to_ask(&self, target: &str) -> Option<String> {
-        if target.is_empty() || target == self.session_id {
-            return None;
-        }
-        session_of_file(target).filter(|session| *session != self.session_id)
-    }
-
-    /// Goes to the session `target` when it is not the one omp is in (its file is switched to, then its messages and its state are asked for), as a request to go
-    /// back to a session does at once where nobody could hold it.
-    fn begin_switch(&mut self, id: Value, method: String, target: String, to_rpc: &mut Vec<String>) {
-        if !target.is_empty() && target != self.session_id {
-            self.switching_from = Some(std::mem::replace(&mut self.session_id, target.clone()));
-            self.send_cmd(RpcCommand::SwitchSession { session_path: target }, to_rpc);
-        }
-        if method == "session/load" {
-            self.send_cmd(RpcCommand::GetMessages, to_rpc);
-        }
-        self.pending_session_open = Some((id, method));
-        self.send_cmd(RpcCommand::GetState, to_rpc);
-    }
-
-    /// omp answered who holds the session that a switch waits for. A session that is held is not gone to: it is answered in the words that make the engine wait and
-    /// ask again (`SESSION_HELD`). An answer that says no (omp before 18.14.1 has no such command), one that does not name the session, and one that comes to a
-    /// question that is no longer waited for change nothing: the switch is made as it was made before the question.
-    fn lease_answered(&mut self, resp: &RpcResponseFrame, to_rpc: &mut Vec<String>, to_engine: &mut Vec<Message>) {
-        if self.lease_wait.as_ref().is_none_or(|wait| resp.id.as_deref() != Some(wait.question.as_str())) {
-            return;
-        }
-        let Some(wait) = self.lease_wait.take() else { return };
-        let held = resp.success
-            && resp
-                .data
-                .as_ref()
-                .and_then(|data| data.get("held"))
-                .and_then(Value::as_array)
-                .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(wait.session.as_str())));
-        if held {
-            to_engine.push(Message::Response { id: wait.acp_id, result: Err(Failure { code: -32603, message: SESSION_HELD.to_string(), data: None }) });
-        } else {
-            self.begin_switch(wait.acp_id, wait.method, wait.target, to_rpc);
-        }
-    }
-
         out_rpc.push(cmd.into_frame(id.clone()).to_json_line());
         id
     }
@@ -3518,7 +3519,6 @@ impl OmpRpcBridge {
         for srv in servers {
             let Some(command) = srv.get("command").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
                 continue;
-            lease_wait: None,
             };
             let args: Vec<String> = srv
                 .get("args")
@@ -3723,6 +3723,7 @@ impl OmpRpcBridge {
                 "session/new" => {
                     self.configure_mcp_servers(&params, &mut to_rpc);
                     self.pending_session_open = Some((id, "session/new".to_string()));
+                    self.lease_wait = None;
                     self.send_cmd(RpcCommand::GetState, &mut to_rpc);
                 }
                 "session/load" | "session/resume" => {
@@ -3794,7 +3795,6 @@ impl OmpRpcBridge {
                         for mut cmd in cmds {
                             if let RpcCommand::SetThinkingLevel { level } = &cmd {
                                 self.pending_thinking = Some(*level);
-                    self.lease_wait = None;
                             } else if let RpcCommand::SetFastMode { enabled } = &cmd {
                                 self.pending_fast = Some(*enabled);
                             } else if let RpcCommand::SetModel { provider, model_id } = &mut cmd {
@@ -4233,6 +4233,11 @@ impl OmpRpcBridge {
                             self.session_id = sid.to_string();
                         }
                     }
+                    // The person's own `/compact` is told by what the bridge says when it sends the command and by the answer to it (`compact`): the events
+                    // that omp 18.13.3 puts around the same compaction would tell it twice.
+                    RpcEvent::ManualCompactionStart { .. } | RpcEvent::ManualCompactionEnd { .. } if self.pending_compact_acp_id.is_some() => {
+                        return (to_rpc, to_engine, None);
+                    }
                     _ => {}
                 }
                 to_engine.extend(translate_event_to_acp(&self.session_id, &event, self.next_elicit_id));
@@ -4256,11 +4261,6 @@ impl OmpRpcBridge {
                 }
                 if changed {
                     let mut update = json!({
-                    // The person's own `/compact` is told by what the bridge says when it sends the command and by the answer to it (`compact`): the events
-                    // that omp 18.13.3 puts around the same compaction would tell it twice.
-                    RpcEvent::ManualCompactionStart { .. } | RpcEvent::ManualCompactionEnd { .. } if self.pending_compact_acp_id.is_some() => {
-                        return (to_rpc, to_engine, None);
-                    }
                         "sessionUpdate": "subagent_progress",
                         "toolCallId": parent_call,
                         "progress": self.roster.agents(),
@@ -4444,6 +4444,7 @@ impl OmpRpcBridge {
                     ));
                 }
             }
+            "get_session_lease" => self.lease_answered(&resp, to_rpc, to_engine),
             "switch_session" | "new_session" => {
                 let cancelled = resp
                     .data
@@ -4519,7 +4520,6 @@ impl OmpRpcBridge {
                                                         json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": thought}}),
                                                     ));
                                                 }
-            "get_session_lease" => self.lease_answered(&resp, to_rpc, to_engine),
                                             }
                                             Some("toolCall" | "tool_use" | "tool-call") if role == "assistant" => {
                                                 if let Some(call_id) = block
