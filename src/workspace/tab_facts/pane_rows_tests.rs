@@ -34,6 +34,8 @@ fn entry(pane: u32, name: &str, folder: &str, word: Option<&str>, memory: Option
             tone: facts::Tone::Calm,
             kid: false,
             said: None,
+            held: None,
+            how: None,
         },
         status: word.map(|_| mark::Status::Working),
         memory: memory.map(str::to_string),
@@ -198,4 +200,27 @@ fn the_last_row_is_left_out_of_the_card_of_panes_when_a_row_says_it_and_stays_wh
     let mut elsewhere = saying;
     elsewhere.row.said = Some("Actioning the lorem request".to_string());
     assert_eq!(labels(&pane_card_rows(&found, &[elsewhere, quiet], 160)), ["Last", "Branch", "Changes"], "a row that says something else does not say it");
+}
+
+#[gpui_kit::test]
+fn a_row_of_the_card_of_a_tab_has_an_age(cx: &mut TestAppContext) {
+    for appearance in [Appearance::Dark, Appearance::Light] {
+        // An agent that has stood at work for four minutes says so after its word, one that has stood so for forty seconds does not (a
+        // minute is news), and the model it runs on, where its Thread says it, is said after the folder on the quiet line under the name.
+        let mut long = entry(1, "builder", "~/alpha", Some("Working"), None);
+        long.row.held = Some(4 * 60);
+        long.row.how = Some("Sonnet 5.5 \u{b7} high".to_string());
+        let mut short = entry(2, "scout", "~/alpha", Some("Working"), None);
+        short.row.held = Some(40);
+        let _guard = drawn_rows(cx, appearance, 7, vec![long, short, entry(3, "zsh", "~/alpha", None, None)]);
+        let (row, word, age) = (exact("tab-card-row-7-0"), exact("tab-card-row-word-7-0"), exact("tab-card-row-age-7-0"));
+        assert!(age.0 >= word.0 + word.2, "{appearance:?}: the age is after the word: {age:?} {word:?}");
+        assert!(near(age.0 + age.2, row.0 + row.2), "{appearance:?}: and ends the row at its right edge, where the word did: {age:?} {row:?}");
+        assert!(near(age.1 + age.3 / 2.0, word.1 + word.3 / 2.0), "{appearance:?}: both stand on the one middle line of the row: {age:?} {word:?}");
+        assert!(crate::probe::drawn_of("tab-card-row-age-7-1").is_none(), "{appearance:?}: forty seconds is no age");
+        assert!(crate::probe::drawn_of("tab-card-row-age-7-2").is_none(), "{appearance:?}: a shell that stands at nothing has none");
+        let place = exact("tab-card-row-place-7-0");
+        assert!(near(place.3, 13.0) && place.1 > row.1 + 14.0 && place.1 + place.3 <= row.1 + row.3 + 0.05, "{appearance:?}: one quiet line under the name: {place:?} in {row:?}");
+        assert!(crate::probe::drawn_of("tab-card-row-place-7-1").is_some(), "{appearance:?}: the folder is the same line where no model is known");
+    }
 }

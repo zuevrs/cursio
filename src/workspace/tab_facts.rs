@@ -15,6 +15,7 @@ use super::*;
 use super::overview::Act;
 use super::proc_rows::{ProcRow, RowState};
 // The anatomy of a card (its numbers, its frame, head, facts and foot). `card` is already a module of `workspace`, the two panels.
+use crate::agent_row;
 use crate::design::card as anatomy;
 use crate::facts::{self, Facts, Last};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -445,12 +446,7 @@ pub(super) fn room_for(width: f32) -> usize {
 /// waits for the person, `danger` for what failed. These are words, read at 4.5 to 1, so what waits is not in `waiting`, the colour of its
 /// dot (which is made to be seen at 3 to 1); `look_rules` refuses it to `text_color`.
 pub(super) fn tone_ink(tone: facts::Tone, calm: gpui_kit::Hsla, theme: &Theme) -> gpui_kit::Hsla {
-    match tone {
-        facts::Tone::Calm => calm,
-        facts::Tone::Dirty => theme.warn,
-        facts::Tone::Failing => theme.danger,
-        facts::Tone::Waiting => theme.warn,
-    }
+    crate::agent_row::tone_ink(tone, calm, theme)
 }
 
 /// A line of facts in the colours of its pieces: quiet, but for the count of what changed and a check that failed. What does
@@ -570,9 +566,10 @@ struct PaneEntry {
 /// How many rows of what runs the card lists before it counts the rest.
 const PROCS_SHOWN: usize = 4;
 /// How large the mark of a row of the list of programs is (the row is `anatomy::ROW` high at the least, and taller with a sentence).
-const PROGRAM_MARK: f32 = 16.0;
-/// How far in a program that another one began stands.
-const PROGRAM_KID: f32 = 10.0;
+const PROGRAM_MARK: f32 = agent_row::MARK;
+/// What the words of a row have in the card: its width less the card's padding, the mark and the gaps round the words (`agent_row::lines`
+/// takes the age and the word away from a row that has less).
+const ROOM: f32 = WIDTH - 2.0 * anatomy::PAD - PROGRAM_MARK - 16.0;
 /// How large the plain glyph of a pane in the card of panes is: a point under the box of its mark, so that the picture has air round it.
 const PANE_GLYPH: f32 = crate::controls::ICON;
 
@@ -663,49 +660,30 @@ impl Render for FactsCard {
             let rows = self.programs.iter().enumerate().map(|(at, listed)| {
                 let (row, pane) = (&listed.row, listed.row.pane);
                 let (tint, face) = row.mark.clone();
-                let colour = tone_ink(row.tone, widgets::tip_hint(theme), &theme);
-                let loud = matches!(row.tone, facts::Tone::Failing | facts::Tone::Waiting);
                 let workspace = self.workspace.clone();
-                // What the agent said is the middle line, a size of the folder's and one step nearer the ink, cut by the width of the words so
-                // that a long sentence never pushes the word at the right out of the card. A row that has none is the two lines it was.
-                let said = row.said.clone().map(|said| {
-                    probe::named(
-                        div().truncate().text_size(px(11.0)).line_height(px(13.0)).text_color(theme.text_dim).child(SharedString::from(said)),
-                        move || format!("tab-card-said-{tab}-{at}"),
-                    )
-                });
-                let words = div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .justify_center()
-                    .child(div().truncate().text_size(px(12.0)).line_height(px(15.0)).text_color(theme.text).child(SharedString::from(row.name.clone())))
-                    .children(said)
-                    .children(row.folder.clone().map(|folder| {
-                        div().truncate().text_size(px(11.0)).line_height(px(13.0)).text_color(theme.text_faint).child(SharedString::from(folder))
-                    }));
-                // A row is `anatomy::ROW` high at the least and grows with its lines: a row with a sentence has three, and its mark and its
-                // word stay in the middle of them.
-                let line = div()
-                    .id(("tab-program", u64::from(pane)))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .min_h(px(anatomy::ROW))
-                    .rounded(px(6.0))
-                    .when(row.kid, |this| this.pl(px(PROGRAM_KID)).child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_faint)))
-                    .child(mark::tile(PROGRAM_MARK, tint, face, None, theme, ("tab-program-mark", u64::from(pane))))
-                    .child(words)
-                    .children(row.word.clone().map(|word| {
-                        div()
-                            .flex_none()
-                            .text_size(px(11.5))
-                            .text_color(colour)
-                            .when(loud, |this| this.font_weight(gpui_kit::FontWeight::MEDIUM))
-                            .child(SharedString::from(word))
-                    }))
-                    .when(listed.link, |this| {
+                // The row is the one row of an agent's panel (`agent_row`): the name, what the agent said as the middle line (a size of the
+                // folder's and one step nearer the ink, cut by the width of the words so that a long sentence never pushes the word at the right
+                // out of the card), the folder and the model under it, and at the right the word and, from a minute, its age. A row is
+                // `anatomy::ROW` high at the least and grows with its lines: a row with a sentence has three, and its mark and its word stay
+                // in the middle of them.
+                let line = agent_row::draw(
+                    &agent_row::Row::of_program(row, None),
+                    ROOM,
+                    theme,
+                    agent_row::Parts {
+                        mark: mark::tile(PROGRAM_MARK, tint, face, None, theme, ("tab-program-mark", u64::from(pane))).into_any_element(),
+                        tail: None,
+                        actions: Vec::new(),
+                        names: agent_row::Names {
+                            word: None,
+                            age: Some(format!("tab-card-program-age-{tab}-{at}")),
+                            says: Some(format!("tab-card-said-{tab}-{at}")),
+                            place: Some(format!("tab-card-program-place-{tab}-{at}")),
+                        },
+                    },
+                )
+                .id(("tab-program", u64::from(pane)))
+                .when(listed.link, |this| {
                         this.cursor_pointer().hover(|style| style.bg(controls::hover_fill(&theme))).on_click(cx.listener(
                             move |this, _: &ClickEvent, window, cx| {
                                 cx.stop_propagation();
@@ -772,68 +750,41 @@ impl Render for FactsCard {
                 let (row, pane) = (&entry.row, entry.row.pane);
                 let (_, face) = row.mark.clone();
                 let workspace = self.workspace.clone();
-                // What the agent said last is the middle line, as in the rows of the list of programs: a row that has none is the two lines it was.
-                let said = row.said.clone().map(|said| {
+                // What it holds in memory stands at the right of a row that has no word, never beside one.
+                let memory = entry.memory.clone().filter(|_| row.word.is_none()).map(|memory| {
                     probe::named(
-                        div().truncate().text_size(px(11.0)).line_height(px(13.0)).text_color(theme.text_dim).child(SharedString::from(said)),
-                        move || format!("tab-card-said-{tab}-{at}"),
-                    )
-                });
-                let words = div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .justify_center()
-                    .child(div().truncate().text_size(px(12.0)).line_height(px(15.0)).text_color(theme.text).child(SharedString::from(row.name.clone())))
-                    .children(said)
-                    .children(row.folder.clone().map(|folder| {
-                        div().truncate().text_size(px(11.0)).line_height(px(13.0)).text_color(theme.text_faint).child(SharedString::from(folder))
-                    }));
-                let loud = matches!(row.tone, facts::Tone::Failing | facts::Tone::Waiting);
-                let end = match (&row.word, &entry.memory) {
-                    (Some(word), _) => {
-                        let ink = match entry.status {
-                            Some(status) => status.word_colour(theme),
-                            None => tone_ink(row.tone, widgets::tip_hint(theme), &theme),
-                        };
-                        Some(probe::named(
-                            div()
-                                .flex_none()
-                                .text_size(px(11.5))
-                                .text_color(ink)
-                                .when(loud, |this| this.font_weight(gpui_kit::FontWeight::MEDIUM))
-                                .child(SharedString::from(word.clone())),
-                            move || format!("tab-card-row-word-{tab}-{at}"),
-                        ))
-                    }
-                    (None, Some(memory)) => Some(probe::named(
-                        div().flex_none().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(memory.clone())),
+                        div().flex_none().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(memory)),
                         move || format!("tab-card-row-memory-{tab}-{at}"),
-                    )),
-                    (None, None) => None,
-                };
-                let line = div()
-                    .id(("tab-card-row", u64::from(pane)))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .min_h(px(anatomy::ROW))
-                    .rounded(px(6.0))
-                    .when(row.kid, |this| this.pl(px(PROGRAM_KID)).child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_faint)))
-                    .child(
-                        div()
+                    )
+                    .into_any_element()
+                });
+                // The same row as the list of programs has (`agent_row`), with Rex's plain glyph of the pane for its mark.
+                let line = agent_row::draw(
+                    &agent_row::Row::of_program(row, entry.status),
+                    ROOM,
+                    theme,
+                    agent_row::Parts {
+                        mark: div()
                             .w(px(PROGRAM_MARK))
                             .h(px(PROGRAM_MARK))
                             .flex_none()
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(widgets::plain_face(face, PANE_GLYPH, theme.text)),
-                    )
-                    .child(words)
-                    .children(end)
-                    .when(entry.link, |this| {
+                            .child(widgets::plain_face(face, PANE_GLYPH, theme.text))
+                            .into_any_element(),
+                        tail: memory,
+                        actions: Vec::new(),
+                        names: agent_row::Names {
+                            word: Some(format!("tab-card-row-word-{tab}-{at}")),
+                            age: Some(format!("tab-card-row-age-{tab}-{at}")),
+                            says: Some(format!("tab-card-said-{tab}-{at}")),
+                            place: Some(format!("tab-card-row-place-{tab}-{at}")),
+                        },
+                    },
+                )
+                .id(("tab-card-row", u64::from(pane)))
+                .when(entry.link, |this| {
                         this.cursor_pointer().hover(|style| style.bg(controls::hover_fill(&theme))).on_click(cx.listener(
                             move |this, _: &ClickEvent, window, cx| {
                                 cx.stop_propagation();
