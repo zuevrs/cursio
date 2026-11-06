@@ -1441,6 +1441,9 @@ pub struct ChatLog {
     pub loading_total: Option<u64>,
     /// Quiet notes that the window put into the conversation itself (`ChatLog::put`), which stay when the agent comes up (`Hello { ready: true }`).
     pub put_notes: Vec<String>,
+    /// The notes of `put_notes` that a replay from the beginning (`Event::Reset`) took out with the rows and that have not come back yet, each with how many messages
+    /// of the person stood before it: they are put back where the replay has said as many (`carried_notes`, `b968`).
+    pub(crate) carried: carried_notes::Carried,
     /// The note that begins a Thread which went on with another agent in its own pane (`Continued with Codex · Summary`, `handoff::CONTINUED`): the
     /// window's own, which the agent's session has not (it begins with the pointer to the brief). It is kept across `Reset` and put above the pointer
     /// each time the session is told from its beginning, so that the pointer is a card and not a long box of words after the window was closed
@@ -1824,8 +1827,11 @@ impl ChatLog {
             Event::Retrying { attempt, of, left } => self.retrying = Some(Retrying { attempt, of, left }),
             Event::Reset => {
                 // What the agent can do is not part of what was said, and is not told again with it. The seam of a Thread that went on with
-                // another agent is not told by the session at all: it stays, to be put above the pointer when that is told again.
+                // another agent is not told by the session at all: it stays, to be put above the pointer when that is told again. The lines that the
+                // window wrote itself are not in the session either, and are put back where the replay comes to their place (`put_carried_back`).
+                let carried = self.notes_to_carry();
                 *self = ChatLog {
+                    carried,
                     told: self.told,
                     news: self.news,
                     // The rows that were shown are gone, and the list that was built of them is built again.
@@ -1934,7 +1940,12 @@ impl ChatLog {
                     self.loading_total = None;
                     self.waking = false;
                 }
+                self.carried_for(session.as_deref());
                 self.session = session;
+                // The notes that stood before every message of the person come back before the first one that the replay tells.
+                if ready {
+                    self.put_carried_back();
+                }
             }
             Event::Settings { items } => self.settings = items,
             Event::Commands { items } => self.commands = items,
@@ -1970,6 +1981,8 @@ impl ChatLog {
             }
             Event::User { text, queued: false, files } => {
                 self.dropped_queue = None;
+                // A replay that comes to a message of the person has the notes that stood before it first.
+                self.put_carried_back();
                 let text = crate::chat_restart::displayed_user_text(&text).to_string();
                 match crate::handoff::split_pointer(&text) {
                     // A message that went with the pointer of a quiet switch is two rows, the card of the pointer and the person's own words. The
@@ -2167,6 +2180,8 @@ impl ChatLog {
                 self.stop_subagents(false);
                 self.settle_children(from, &apart);
                 self.add(Item::Footer { how, words, secs });
+                // The notes that stood after this turn come back after its footer: a replay of the last turn has no message after it to come before.
+                self.put_carried_back();
             }
             // The same notice, as `translate_event_to_chat` words it (a note with no brackets), reads the same.
             Event::Note { text, bad } => match crate::acp::omp_rpc::retry_words(&text).filter(|_| !bad) {
@@ -3160,6 +3175,11 @@ pub mod folder_forms;
 pub mod setting_notes;
 #[cfg(test)]
 mod setting_notes_tests;
+
+/// The window's own quiet notes across a replay from the beginning: kept with the messages before them and put back where the replay has said as many (`b968`).
+mod carried_notes;
+#[cfg(test)]
+mod carried_notes_tests;
 
 #[cfg(test)]
 mod tests {
