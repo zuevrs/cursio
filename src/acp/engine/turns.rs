@@ -1042,8 +1042,10 @@ impl Engine {
             blocks.push(json!({"type": "text", "text": message.text}));
         }
         let takes = self.takes();
+        // The pictures of one message share what a message holds of them (`dialect::MOST_PICTURES`): the first that fit go inside, the rest as links.
+        let mut pictures = dialect::PictureBudget::default();
         for path in &message.files {
-            blocks.extend(self.file_block(path, takes));
+            blocks.extend(self.file_block(path, takes, &mut pictures));
         }
         if blocks.is_empty() {
             blocks.push(json!({"type": "text", "text": message.text}));
@@ -1051,7 +1053,7 @@ impl Engine {
         Value::Array(blocks)
     }
 
-    fn file_block(&self, path: &str, takes: dialect::Takes) -> Option<Value> {
+    fn file_block(&self, path: &str, takes: dialect::Takes, pictures: &mut dialect::PictureBudget) -> Option<Value> {
         let file = Path::new(path);
         let name = file.file_name()?.to_string_lossy().into_owned();
         let size = std::fs::metadata(file).ok().filter(|meta| meta.is_file())?.len();
@@ -1068,6 +1070,7 @@ impl Engine {
         };
         match dialect::shape_of(mime, size, file.starts_with(chat::context_dir()), takes) {
             dialect::Shape::Left => None,
+            dialect::Shape::Image if !pictures.take(size) => Some(link(takes)),
             dialect::Shape::Image => match std::fs::read(file) {
                 Ok(bytes) => Some(json!({"type": "image", "data": crate::mcp::base64(&bytes), "mimeType": mime.unwrap_or("image/png")})),
                 Err(_) => Some(link(takes)),

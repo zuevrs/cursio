@@ -1624,6 +1624,35 @@ pub fn product_of(command: &[String]) -> Option<crate::sessions::Product> {
 /// agent that says it takes it. A larger snapshot goes as a link, which the agent opens as it opens any file.
 pub const MOST_EMBEDDED: u64 = 256 << 10;
 
+/// The most pictures that go INSIDE one message (build154, B2: Tern gives each agent a count of them and a size). A message is one line of
+/// JSON, and a picture in it is base64, a third more than its file. The services behind the agents refuse a request whole at about 32 MB and
+/// at more than a hundred pictures, and what waits to be written to an agent is bounded (`cli::MOST_WAITING`, 16 MiB): 8 pictures and 8 MiB of
+/// them (11 MB as base64) are far under the first two, leave the words, the earlier turns and the other files room, keep the largest prompt
+/// under half of the third so that a Stop that is said behind it is not refused, and are more than a person attaches in one message. A picture
+/// past either goes as the link that a picture over `wire::MOST_IMAGE` goes as, which the agent reads with its own tools: nothing is left out and
+/// nothing is said of it.
+pub const MOST_PICTURES: usize = 8;
+pub const MOST_PICTURE_BYTES: u64 = 8 << 20;
+
+/// What the pictures of one message have taken so far of `MOST_PICTURES` and `MOST_PICTURE_BYTES`.
+#[derive(Default)]
+pub struct PictureBudget {
+    count: usize,
+    bytes: u64,
+}
+
+impl PictureBudget {
+    /// Whether a picture of `size` bytes still goes inside the message; where it does, it is counted.
+    pub fn take(&mut self, size: u64) -> bool {
+        if self.count >= MOST_PICTURES || self.bytes.saturating_add(size) > MOST_PICTURE_BYTES {
+            return false;
+        }
+        self.count += 1;
+        self.bytes += size;
+        true
+    }
+}
+
 /// What goes along with a message may be taken by the agent in four shapes, and which of them it takes is part of the agent: the two
 /// things it says in `initialize` (`promptCapabilities`: `image`, `embeddedContext`) and the one thing it does not say, whether
 /// a `resource_link` that it is given keeps its address (`link_keeps_address`).
