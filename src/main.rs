@@ -91,6 +91,7 @@ mod plugin_scaffold;
 mod plugin_toast;
 mod plugins;
 mod procinfo;
+mod profiles;
 mod progress;
 mod program_status;
 mod project;

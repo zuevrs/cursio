@@ -288,12 +288,29 @@ fn approves_all(after_acp: &[String]) -> bool {
     approve == Some(Approve::All)
 }
 
+/// The mode that `cursio acp` is asked to put its agent in (`--mode plan`, which a profile start carries: `profiles.rs`): the id after the last
+/// `--mode` before the `--` that begins the agent, as `cursio acp` itself reads it. None where there is none.
+fn mode_asked(after_acp: &[String]) -> Option<&str> {
+    let mut mode = None;
+    let mut words = after_acp.iter();
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            "--" => break,
+            "--mode" => mode = words.next().map(String::as_str),
+            _ => {}
+        }
+    }
+    mode
+}
+
 /// What the words of one command say about power.
 fn spell(words: &[String]) -> Spelling {
     let mut spelling = Spelling::default();
     let words = &words[words.iter().take_while(|word| is_assignment(word)).count()..];
     // What stands between `cursio acp` and its `--` is Cursio's own (`--name Codex`, `--cwd /work/claude`), and is no agent's program.
     let mut own = false;
+    // The mode that a `cursio acp` is told to start in, and the first agent that follows it: the mode is that agent's, and it is read in ITS card.
+    let mut mode_for: Option<(usize, &str)> = None;
     for (at, word) in words.iter().enumerate().take(WORDS) {
         if own {
             own = word != "--";
@@ -301,6 +318,9 @@ fn spell(words: &[String]) -> Spelling {
         }
         if is_cursio(word) && words.get(at + 1).map(String::as_str) == Some("acp") {
             spelling.approve_all |= approves_all(&words[at + 2..]);
+            if let Some(mode) = mode_asked(&words[at + 2..]) {
+                mode_for = Some((spelling.found.len(), mode));
+            }
             own = true;
             continue;
         }
@@ -312,6 +332,15 @@ fn spell(words: &[String]) -> Spelling {
             let card = vendor.spec();
             spelling.found.push(Found { asked: asked_of(rest, &card.power), level: power_of(rest, card), vendor });
         }
+    }
+    // A start in a mode asks for what the card says that mode lets the agent do, as its words do; a mode that the card does not name, or names with no
+    // statement, asks for nothing that is known (never guessed, as for a Manager's own mode).
+    if let Some((first, mode)) = mode_for
+        && let Some(found) = spelling.found.get_mut(first)
+        && let Some(row) = mode_row(found.vendor.spec(), mode).filter(|row| row.level != Level::Unknown)
+    {
+        found.asked = found.asked.join(row.level);
+        found.level = found.level.join(row.level);
     }
     spelling
 }

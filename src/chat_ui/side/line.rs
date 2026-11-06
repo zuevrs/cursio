@@ -142,7 +142,7 @@ pub(crate) fn start_line(command: Option<&str>, session: &str, way: &SideWay, ca
             }
             Some((_, false)) => line.push(word.clone()),
             // Every other word is dropped, and the ones that take a value take it with them; the rest (`--thoughts`, `--once`) take none.
-            None if ["--approve", "--tools", "--prompt", "--resume", "--fork", "--side", "--model"].contains(&name.as_str()) => {
+            None if ["--approve", "--tools", "--prompt", "--resume", "--fork", "--side", "--model", "--effort", "--mode"].contains(&name.as_str()) => {
                 rest.next();
             }
             None => {}

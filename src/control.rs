@@ -88,9 +88,9 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
        cursio tab close [--subtree] TAB
                               end the panes of a tab group
        cursio agent list [--json]
-                              the nine known agents, which are installed, version, Thread or Terminal, sign-in, and models
-       cursio agent start [--name N] [--cwd DIR] [--model MODEL] [--prompt TEXT] [--idem KEY] [--wait [--timeout SECONDS]] [--terminal] [--same-folder] [--json] [--] COMMAND...
-                              start an agent in a new pane, and give it work (a plain known agent opens a Thread, or runs in its own screen with --terminal; any other command line runs in its own screen; exit 5 when refused).
+                              the nine known agents, which are installed, version, Thread or Terminal, sign-in, and models; then the profiles of the config ([[profile]]: a name, an agent, a model, an effort, a mode, when to use it)
+       cursio agent start [--name N] [--cwd DIR] [--model MODEL] [--prompt TEXT] [--idem KEY] [--wait [--timeout SECONDS]] [--terminal] [--same-folder] [--json] [--profile NAME | [--] COMMAND...]
+                              start an agent in a new pane, and give it work (a plain known agent opens a Thread, or runs in its own screen with --terminal; any other command line runs in its own screen; a profile starts its agent with its model, effort and mode; exit 5 when refused).
                               A helper that asks for more power than its Manager has is refused whole: exit 5, a line that begins
                               `refused:` and says what it asked for, no pane made; the Manager's person can start the wider
                               helper by hand. A helper's power follows its Manager's current mode where its agent's mode is known, and the
@@ -161,8 +161,8 @@ Cursio is a terminal cockpit and session server for coding agents. Any outer cod
     - `124` = `timeout` (deadline elapsed before target state was reached)
 
 ## 4. Agent & Subagent Lifecycle (`agent`, `spawn`, `close`, `kill`)
-- `cursio agent list [--json]`: List the nine known coding agents (`claude`, `codex`, `omp`, `pi`, `cursor-agent`, `opencode`, `gemini`, `grok`, `dsh`) and then the agents that are no card (the ones added in the config as `[[agents]]`, and any other agent Cursio knows that is installed: for these `command` is the line that starts them, and the version, the sign-in and the models are `unknown`, since their program is never run to ask), whether each is installed on `PATH`, its version, whether `agent start` opens it as a Thread or in a Terminal, whether it is signed in (`yes`, `no`, `unknown`), and its models where Cursio knows them (`unknown` otherwise). Call `agent list` before picking an agent or model when the user did not name one, and ask the person before choosing a stronger model than the one you run on, or a paid one when a free one will do.
-- `cursio agent start [--name <name>] [--cwd <dir>] [--model <model>] [--idem <key>] [--prompt <text>] [--wait] [--terminal] [--same-folder] [--json] [--] <command...>`: Spawn a new agent pane in `--cwd` (the project's Folder). A helper that may write files (its start line asks for edits or full power) gets a Worktree of its own from a Manager in a git repository: a Task on the Board, on a branch `cursio/NAME` named from `--name` or the prompt; the answer says where it is (`note:` lines, or `worktree`, `branch` and `path` with `--json`), and a Worktree that cannot be made refuses the start (exit `5`) and never starts the helper in your Folder. `--same-folder` keeps the helper in the Folder; one that only reads shares it. A plain known agent opens a Thread (`--terminal` or a command with flags runs in its own screen); repeating the same `--idem <key>` and command within 10 minutes returns the existing pane; a different command under the same key exits `5`. When run inside an existing pane (`$CURSIO_PANE`), the new pane records `parent_pane` automatically; when the helper transitions to `waiting` (needs input) or finishes (`done`/`error`), Cursio wakes the parent pane (`[cursio] pane N (name) finished ...`) and surfaces the helper's ask.
+- `cursio agent list [--json]`: List the nine known coding agents (`claude`, `codex`, `omp`, `pi`, `cursor-agent`, `opencode`, `gemini`, `grok`, `dsh`) and then the agents that are no card (the ones added in the config as `[[agents]]`, and any other agent Cursio knows that is installed: for these `command` is the line that starts them, and the version, the sign-in and the models are `unknown`, since their program is never run to ask), whether each is installed on `PATH`, its version, whether `agent start` opens it as a Thread or in a Terminal, whether it is signed in (`yes`, `no`, `unknown`), and its models where Cursio knows them (`unknown` otherwise). The person's profiles (`[[profile]]` in the config) come after the agents: with `--json` an entry with `profile` true, a `name`, an `agent`, a `model`, an `effort` and a `mode` (`null` for the agent's own) and `when_to_use`; none, nothing is added. Call `agent list` before picking an agent or model when the user did not name one, and ask the person before choosing a stronger model than the one you run on, or a paid one when a free one will do.
+- `cursio agent start [--name <name>] [--cwd <dir>] [--model <model>] [--idem <key>] [--prompt <text>] [--wait] [--terminal] [--same-folder] [--json] [--profile <name> | [--] <command...>]`: Spawn a new agent pane in `--cwd` (the project's Folder). `--profile` starts a profile of the config by its name (see `agent list`): its agent as a Thread, with its model, effort and mode (`--model` says another model); the mode counts as part of the power it asks for, so a profile whose mode gives more than the Manager has is refused whole (exit `5`), and one whose agent is not installed, or opens in a Terminal while the profile sets an effort or a mode, is refused in words with no pane made. A helper that may write files (its start line asks for edits or full power) gets a Worktree of its own from a Manager in a git repository: a Task on the Board, on a branch `cursio/NAME` named from `--name` or the prompt; the answer says where it is (`note:` lines, or `worktree`, `branch` and `path` with `--json`), and a Worktree that cannot be made refuses the start (exit `5`) and never starts the helper in your Folder. `--same-folder` keeps the helper in the Folder; one that only reads shares it. A plain known agent opens a Thread (`--terminal` or a command with flags runs in its own screen); repeating the same `--idem <key>` and command within 10 minutes returns the existing pane; a different command under the same key exits `5`. When run inside an existing pane (`$CURSIO_PANE`), the new pane records `parent_pane` automatically; when the helper transitions to `waiting` (needs input) or finishes (`done`/`error`), Cursio wakes the parent pane (`[cursio] pane N (name) finished ...`) and surfaces the helper's ask.
 - `cursio agent prompt <pane> [--wait] [--interrupt] [--timeout <secs>] [--] <text...>`: Send a prompt to an agent pane and optionally wait. A prompt sent without `--interrupt` to a helper at work waits in its queue until the turn ends (and stopping the helper drops it); `--interrupt` stops the current turn first and runs `<text...>` as the next turn.
 - `cursio agent stop <pane> [--json] [--timeout <secs>]`: Stop the running turn in `<pane>` without closing the pane or killing the agent (cancels a Thread's turn and drops any queued prompt, or sends Escape (`esc`) to a Terminal agent; if a subprocess in a Terminal pane ignores Escape, send `ctrl-c` with `cursio keys`).
 - `cursio agent explain [<pane>] [--json]`: Inspect the exact signals contributing to `<pane>`'s current agent state (last hook event & age, screen prompt/spinner match, active ACP turn/ask, child process tree PIDs, output silence duration).
@@ -3533,14 +3533,31 @@ fn agent_list(rest: &[String]) -> Done {
     let config = Config::load().0;
     let roster = crate::catalogue::agent_roster(&config);
     if args.flag(&["--json"]) {
-        println!("{}", serde_json::to_string_pretty(&format_agent_roster_json(&roster)).unwrap_or_default());
+        println!("{}", serde_json::to_string_pretty(&agent_list_json(&config, &roster)).unwrap_or_default());
     } else {
-        println!("{}", format_agent_roster_words(&roster));
+        println!("{}", agent_list_words(&config, &roster));
     }
     Ok(0)
 }
 
-fn with_agent_model(line: crate::agents::StartLine, model: Option<&str>) -> Result<(String, bool), String> {
+/// What `agent list --json` says: the agents of the roster, and after them the profiles of the config (`[[profile]]`), each with `profile` true. With
+/// no profile the list is what it was.
+pub(crate) fn agent_list_json(config: &Config, roster: &[crate::catalogue::RosterEntry]) -> Value {
+    let mut listed = format_agent_roster_json(roster);
+    if let Value::Array(entries) = &mut listed {
+        entries.extend(crate::profiles::json_entries(config, roster));
+    }
+    listed
+}
+
+/// What `agent list` says in words: a line for each agent and then one for each profile; with no profile, the lines of the agents alone.
+pub(crate) fn agent_list_words(config: &Config, roster: &[crate::catalogue::RosterEntry]) -> String {
+    let mut lines = vec![format_agent_roster_words(roster)];
+    lines.extend(crate::profiles::word_lines(config, roster));
+    lines.join("\n")
+}
+
+pub(crate) fn with_agent_model(line: crate::agents::StartLine, model: Option<&str>) -> Result<(String, bool), String> {
     let is_thread = match &line {
         crate::agents::StartLine::Thread(_) => true,
         crate::agents::StartLine::AsGiven(cmd) => crate::agents::acp_command_of(cmd).is_some(),
@@ -3630,26 +3647,41 @@ fn agent_start(rest: &[String]) -> Done {
     let args = Args::read(
         rest,
         &["--wait", "--terminal", "--same-folder", "--json"],
-        &["--name", "--cwd", "--prompt", "--timeout", "--idem", "--model"],
+        &["--name", "--cwd", "--prompt", "--timeout", "--idem", "--model", "--profile"],
     )?;
-    if args.words.is_empty() {
+    let profile = args.option(&["--profile"]);
+    if args.words.is_empty() && profile.is_none() {
         return Err("which agent? (cursio agent start claude)".into());
     }
     let config = Config::load().0;
-    let candidates = crate::agents::candidates(&config);
-    let mut programs: Vec<&str> = candidates.iter().flat_map(crate::agents::Agent::programs).collect();
-    programs.sort_unstable();
-    programs.dedup();
-    let found = crate::agents::installed(&programs, &crate::agents::search_dirs());
     let model = args.option(&["--model"]);
-    // `--terminal` runs the words as given, in the pane's own screen, never as a Thread; a `--model` is then judged by
-    // the agent's Terminal flag, as for any command that is not a Thread.
-    let start = if args.flag(&["--terminal"]) {
-        crate::agents::StartLine::AsGiven(crate::agents::command_line(&args.words))
+    // A profile (`[[profile]]`, `agent_list` names them) is the agent and its model, effort and mode in one word: the line is made from it, and the
+    // power of its mode is read from that line by the same rule as every other start (`vendors::power`: a start in a mode that gives more than
+    // the Manager has is refused whole by the server, or just below for a start on another computer). `--model` still says another model.
+    let (command, is_thread, options_set) = if let Some(name) = profile {
+        if !args.words.is_empty() || args.flag(&["--terminal"]) {
+            return Err("a profile is the agent: say `agent start --profile NAME` and no agent or --terminal with it".into());
+        }
+        let resolved = crate::profiles::resolve(&config, name, &crate::agents::search_dirs())?;
+        let sets = model.is_some() || resolved.model.is_some() || resolved.effort.is_some() || resolved.mode.is_some();
+        let (command, is_thread) = crate::profiles::line_for(&resolved, model)?;
+        (command, is_thread, sets)
     } else {
-        crate::agents::start_line(&args.words, &config, &found)
+        let candidates = crate::agents::candidates(&config);
+        let mut programs: Vec<&str> = candidates.iter().flat_map(crate::agents::Agent::programs).collect();
+        programs.sort_unstable();
+        programs.dedup();
+        let found = crate::agents::installed(&programs, &crate::agents::search_dirs());
+        // `--terminal` runs the words as given, in the pane's own screen, never as a Thread; a `--model` is then judged by
+        // the agent's Terminal flag, as for any command that is not a Thread.
+        let start = if args.flag(&["--terminal"]) {
+            crate::agents::StartLine::AsGiven(crate::agents::command_line(&args.words))
+        } else {
+            crate::agents::start_line(&args.words, &config, &found)
+        };
+        let (command, is_thread) = with_agent_model(start, model)?;
+        (command, is_thread, model.is_some())
     };
-    let (command, is_thread) = with_agent_model(start, model)?;
     let timeout = args.seconds(&["--timeout"])?;
     let caller = env_pane();
     check_machine_parent_caps(caller)?;
@@ -3688,7 +3720,7 @@ fn agent_start(rest: &[String]) -> Done {
         say_placed(&placed, pane);
     }
     let Some(prompt) = args.option(&["--prompt"]) else {
-        if is_thread && model.is_some() {
+        if is_thread && options_set {
             wait_until_up_from(&mut line, None, pane)?;
         }
         println!("{first}");

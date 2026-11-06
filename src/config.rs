@@ -3146,6 +3146,9 @@ pub struct Config {
     /// lists them with the ones Cursio knows.
     #[serde(rename = "acp_agent")]
     pub own_acp: Vec<AcpAgentConfig>,
+    /// Ways to start an agent that have a name, one `[[profile]]` each (build150 t2): the `+` menu lists them and a Manager starts a helper by one.
+    #[serde(rename = "profile")]
+    pub profiles: Vec<ProfileConfig>,
     /// The agent that New Chat starts: its name, or its id in the catalogue. Left out, it is the first that is ready.
     pub default_chat_agent: Option<String>,
     /// Limits on subagent orchestration (`[orchestration]`).
@@ -3469,6 +3472,7 @@ impl Default for Config {
             diff_kit: false,
             browser_panel: BrowserPanel::default(),
             own_acp: Vec::new(),
+            profiles: Vec::new(),
             default_chat_agent: None,
             orchestration: OrchestrationConfig::default(),
             menubar_click: MenubarClick::default(),
@@ -3918,6 +3922,7 @@ impl Config {
         });
         config.schedules.settle(&config.machines);
         config.services.settle();
+        profile::settle(&mut config.profiles);
         let mut enabled_plugins = std::collections::HashSet::new();
         config.plugins.enabled.retain_mut(|id| {
             *id = id.trim().to_string();
@@ -4872,6 +4877,20 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # args = ["--acp"]
 # env = ["MY_AGENT_API_KEY"]
 # cwd = "~/work"
+
+# Profiles: a name for one way of starting an agent (Settings, Agents). Each has a name, an agent (one of the agents Cursio
+# knows: claude, codex, omp, pi, cursor, opencode, gemini, grok, dsh), and what it starts with: a model, an effort and a mode, as
+# that agent words them, and one line that says when to use it. The `+` menu of the tab strip lists them, and a Manager reads them
+# through `cursio agent list` and starts a helper by one (`cursio agent start --profile Review`). A helper never starts with more
+# power than its Manager, and that includes the power of the profile's mode. Leave a key out for the agent's own.
+#
+# [[profile]]
+# name = "Review"
+# agent = "claude"
+# model = "opus"
+# effort = "high"
+# mode = "plan"
+# when_to_use = "A second look at a change before it is merged"
 
 # Helpers: how far an agent in a pane may go when it starts other panes or agents
 # (`cursio agent start`, `cursio spawn`). A `max_depth` of 1 lets a Manager start
@@ -7751,6 +7770,11 @@ mod retry_turns_tests;
 mod thread_sleep_tests;
 #[cfg(test)]
 mod keep_awake_tests;
+// Agent profiles, `[[profile]]` (build150, t2).
+mod profile;
+pub use profile::{MOST_PROFILES, MOST_PROFILE_NAME, MOST_PROFILE_WHEN, MOST_PROFILE_WORD, ProfileConfig};
+#[cfg(test)]
+mod profile_tests;
 pub mod project;
 
 #[cfg(test)]

@@ -1047,7 +1047,8 @@ pub fn pane_tools() -> Vec<Tool> {
             Group::Panes,
             Effect::Does,
             vec![
-                text("command", "What starts the agent, as it is typed in a terminal: claude, codex --model x.").must(),
+                text("command", "What starts the agent, as it is typed in a terminal: claude, codex --model x. Not with `profile`."),
+                text("profile", "A profile of `agent_list` (`profile: true`) instead of `command`: its agent, model, effort and mode. Refused whole if its mode gives more power than you have."),
                 text("prompt", "The first work for it."),
                 text("name", "A name for the pane, to find it by."),
                 text("cwd", "The Folder to start in (the project's). A helper that may write works in a Worktree of its own made from it, unless `same_folder` is true."),
@@ -1059,13 +1060,18 @@ pub fn pane_tools() -> Vec<Tool> {
                 text("model", "The model to run on: selected via session/set_config_option after session/new for a Thread helper (refused with the agent's offered list if not offered), or passed via the agent's CLI flag for a Terminal helper where its vendor card has one. Ask the person before choosing a stronger model than the one you run on, or a paid one when a free one will do."),
             ],
             |params| {
-                let command = params.some("command").ok_or("command is needed: what starts the agent")?;
+                let (command, profile) = (params.some("command"), params.some("profile"));
+                if command.is_some() && profile.is_some() {
+                    return Err("`command` and `profile` both say what to start: give one".into());
+                }
+                if command.is_none() && profile.is_none() {
+                    return Err("command is needed: what starts the agent (or a `profile` of agent_list)".into());
+                }
                 let prompt = params.some("prompt");
                 let model = params.some("model");
                 let wait = params.yes("wait") && prompt.is_some();
                 let waits = seconds(params, WAITS, 3600.0);
-                let limit =
-                    if prompt.is_some() || model.is_some() { COMING_UP + 15 } else { 30 } + if wait { waits + 15 } else { 0 };
+                let limit = if prompt.is_some() || model.is_some() || profile.is_some() { COMING_UP + 15 } else { 30 } + if wait { waits + 15 } else { 0 };
                 Ok(Argv::of(&["agent", "start"])
                     .machine(params)
                     .flag("--wait", wait)
@@ -1074,10 +1080,11 @@ pub fn pane_tools() -> Vec<Tool> {
                     .option("--cwd", params.some("cwd"))
                     .option("--idem", params.some("idem"))
                     .option("--model", model)
+                    .option("--profile", profile)
                     .option("--prompt", prompt)
                     .option("--timeout", wait.then(|| waits.to_string()))
-                    .word("--")
-                    .word(command)
+                    .flag("--", command.is_some())
+                    .word_if(command)
                     .done(limit)
                     .answering(&[0, 1, 2, 3, 4, 124]))
             },
@@ -1264,7 +1271,7 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "agent_list",
             "List known coding agents",
-            "The nine coding agents Cursio knows (`claude`, `codex`, `omp`, `pi`, `cursor-agent`, `opencode`, `gemini`, `grok`, `dsh`), then others the person added or that are installed (`command` is what `agent_start` is given; their version, sign-in and models are `unknown`). For each: whether it is installed on PATH, its version, whether `agent_start` opens it as a Thread or in a Terminal, whether it is signed in (`yes`, `no`, or `unknown`), and its models where Cursio knows them. Call `agent_list` before picking a helper agent or model when the user did not name one, and ask the person first before choosing a stronger model than the one you run on, or a paid one when a free one will do.",
+            "The nine coding agents Cursio knows (`claude`, `codex`, `omp`, `pi`, `cursor-agent`, `opencode`, `gemini`, `grok`, `dsh`), then others the person added or that are installed (`command` is what `agent_start` is given; their version, sign-in and models are `unknown`). For each: whether it is installed on PATH, its version, whether `agent_start` opens it as a Thread or in a Terminal, whether it is signed in (`yes`, `no`, or `unknown`), and its models where Cursio knows them. After them come the person's profiles (`profile: true`: a name, an agent, a model, an effort, a mode, and when to use it): `agent_start` with `profile` starts one. Call `agent_list` before picking a helper agent or model when the user did not name one, and ask the person first before choosing a stronger model than the one you run on, or a paid one when a free one will do.",
             Group::Panes,
             Effect::Reads,
             vec![],
@@ -3611,6 +3618,7 @@ mod tests {
     mod list_budget;
     mod run_tool;
     mod machines;
+    mod profile_start;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()

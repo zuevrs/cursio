@@ -602,6 +602,13 @@ impl Engine {
         if !self.apply_initial_model(out) {
             return;
         }
+        // A profile's effort and mode (`cursio acp --effort E --mode D`), after the model and before anything is said.
+        let (effort, mode) = super::options::take_parsed_choices();
+        if !self.apply_initial_choice(effort, "effort", false, |setting| setting.category == "thought_level" || setting.id == "thought_level", out)
+            || !self.apply_initial_choice(mode, "mode", true, |setting| setting.id == "mode" || setting.category == "mode", out)
+        {
+            return;
+        }
         let folder = tidy_home(&self.opts.cwd);
         let known = self.session.clone();
         self.window(out, chat::Event::Hello { who: self.who.clone(), cwd: folder.clone(), ready: true, session: known });
@@ -1007,6 +1014,42 @@ impl Engine {
                 out,
             );
             false
+        }
+    }
+
+    /// What `--effort` or `--mode` asked for (a start by a profile), asked of the agent as a person's own pick is, once its session is up and after the
+    /// model: `what` is the word for it in the refusal, `is_it` says which of the agent's settings it is. A word that the agent does not offer ends the
+    /// start with the list that it does offer, as a model does, and nothing is said to the agent. False when it ended. `exact` is for the word that the
+    /// power of a start is read from (the mode): it is the agent's own id word for word, never a name or another case, because `vendors::power` reads
+    /// the very same word in its card and a looser match here would start in a mode that the reading did not see.
+    pub(super) fn apply_initial_choice(&mut self, requested: Option<String>, what: &str, exact: bool, is_it: impl Fn(&chat::Setting) -> bool, out: &mut Vec<Out>) -> bool {
+        let Some(requested) = requested else {
+            return true;
+        };
+        let requested = requested.as_str();
+        let Some(setting) = self.settings.iter().find(|setting| is_it(setting)) else {
+            self.fatal(format!("{what} `{requested}` is not offered by {} (it offers no {what})", self.who), out);
+            return false;
+        };
+        let chosen = setting
+            .choices
+            .iter()
+            .find(|choice| choice.value == requested || (!exact && choice.name == requested))
+            .or_else(|| {
+                setting.choices.iter().find(|choice| !exact && (choice.value.eq_ignore_ascii_case(requested) || choice.name.eq_ignore_ascii_case(requested)))
+            })
+            .map(|choice| choice.value.clone());
+        match chosen {
+            Some(value) => {
+                let id = setting.id.clone();
+                self.change(&id, &value, out);
+                true
+            }
+            None => {
+                let offered: Vec<&str> = setting.choices.iter().map(|choice| choice.value.as_str()).collect();
+                self.fatal(format!("{what} `{requested}` is not offered by {} (offered: {})", self.who, offered.join(", ")), out);
+                false
+            }
         }
     }
 

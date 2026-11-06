@@ -6392,6 +6392,11 @@ mod reused_pane_tests;
 #[path = "server_power_mode_tests.rs"]
 mod power_mode_tests;
 
+/// A helper started by a profile is held to its Manager's power by the mode on its line (build150): refused whole above it, never lowered.
+#[cfg(test)]
+#[path = "server_power_profile_tests.rs"]
+mod power_profile_tests;
+
 /// The socket of the session server as a door: shut to the other users the moment the server has it, and a link at its name is never followed (s1).
 #[cfg(test)]
 #[path = "server_doors_tests.rs"]
