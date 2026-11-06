@@ -10,7 +10,8 @@
 //! - a draft left in the field of the Thread;
 //! - another account of the same agent, since the limit was the other one's;
 //! - an agent that may do everything without asking, or whose power cannot be read (`vendors::power`, by the mode it is in now and else by
-//!   the words it was started with): only `Safe` and `Edits` go on alone;
+//!   the words it was started with): only `Safe` and `Edits` go on alone, and never with more than the Thread had when its stop was read (a
+//!   mode chosen in between is not an order to say a word that nobody typed);
 //! - the window being closed: the plan is kept in memory only, and a wait that the layout file gave back has no row of this run, so it never
 //!   gets one;
 //! - the switch being turned off before the reset.
@@ -48,6 +49,9 @@ pub(crate) struct Plan {
     pub stops: u32,
     /// The folder of the account that the agent used, none where it has none (`accounts::active_env`).
     pub account: Option<PathBuf>,
+    /// What the Thread may do without asking when its stop was read: the reset goes on only with as much power as that or less (a mode that the
+    /// person chose in between, or a restart of the agent with other words, never makes a message that nobody typed more powerful than the Thread was).
+    pub level: Level,
 }
 
 /// The plans of the Threads that are waited for, and when each went on, kept by the table of waits.
@@ -121,7 +125,7 @@ pub(crate) enum Held {
     Drafting,
     /// The agent is using another account than the one that ran into the limit.
     Account,
-    /// The agent may do everything without asking, or what it may do cannot be read.
+    /// The agent may do everything without asking, what it may do cannot be read, or it may do more than it could when the stop was read.
     Power,
     /// It went on `MOST_A_DAY` times in the last day already.
     TooOften,
@@ -164,6 +168,11 @@ pub(crate) fn verdict(facts: &Facts) -> Result<(), Held> {
     if !matches!(facts.level, Level::Safe | Level::Edits) {
         return Err(Held::Power);
     }
+    // And never with more power than it had when the stop was read, as a helper never starts with more than its Manager (`server_power`): a mode
+    // that the person chose in between is not an order to say a word that nobody typed. Less is fine, and what was not read then is not held.
+    if facts.level.above(plan.level) {
+        return Err(Held::Power);
+    }
     if facts.goings_today >= MOST_A_DAY {
         return Err(Held::TooOften);
     }
@@ -176,6 +185,15 @@ pub(crate) fn verdict(facts: &Facts) -> Result<(), Held> {
 /// the cap on a helper's power (`PaneInner::hear_mode`). None where it says none.
 fn mode_of(log: &ChatLog) -> Option<&str> {
     log.settings.iter().find(|item| item.id == "mode" || item.category == "mode").map(|item| item.current.as_str()).filter(|id| !id.is_empty() && id.len() <= MODE_ID)
+}
+
+/// What a Thread may do without asking now: the reading of the line its pane was started with, by the mode it says it is in. `Unknown` where the
+/// pane has no line of its own or the Thread no conversation yet.
+fn level_of(line: Option<&str>, log: Option<&ChatLog>) -> Level {
+    match (line, log) {
+        (Some(line), Some(log)) => power::level_now_by(line, mode_of(log)),
+        _ => Level::Unknown,
+    }
 }
 
 /// The folder of the account that the agent of a Thread runs under now, none where the agent is none that has accounts or has not been given one.
@@ -235,7 +253,8 @@ impl Workspace {
         if !limit_resume::stands_at(log, Some(row)) {
             return None;
         }
-        Some(Plan { row, stops: chat.read(cx).stops_pressed(), account: account_of(&log.who) })
+        let level = level_of(pane.terminal.read(cx).chat_command(), Some(log));
+        Some(Plan { row, stops: chat.read(cx).stops_pressed(), account: account_of(&log.who), level })
     }
 
     /// The limit of a Thread has reset and the person asked it to go on by itself: whether it did. It says `continue` as the person's own
@@ -257,10 +276,7 @@ impl Workspace {
                 stops_now: chat.read(cx).stops_pressed(),
                 account_now: log.and_then(|log| account_of(&log.who)),
                 drafting: !chat.read(cx).draft(cx).trim().is_empty(),
-                level: match (terminal.chat_command(), log) {
-                    (Some(line), Some(log)) => power::level_now_by(line, mode_of(log)),
-                    _ => Level::Unknown,
-                },
+                level: level_of(terminal.chat_command(), log),
                 goings_today,
             }
         };
@@ -286,7 +302,7 @@ mod tests {
     fn clear() -> Facts {
         Facts {
             on: true,
-            plan: Some(Plan { row: 4, stops: 0, account: Some(PathBuf::from("/accounts/claude/alpha")) }),
+            plan: Some(Plan { row: 4, stops: 0, account: Some(PathBuf::from("/accounts/claude/alpha")), level: Level::Safe }),
             standing: true,
             stops_now: 0,
             account_now: Some(PathBuf::from("/accounts/claude/alpha")),
@@ -299,9 +315,12 @@ mod tests {
     #[test]
     fn a_thread_that_nothing_holds_back_goes_on_and_one_that_may_change_files_does_too() {
         assert_eq!(verdict(&clear()), Ok(()));
-        assert_eq!(verdict(&Facts { level: Level::Edits, ..clear() }), Ok(()), "files change without asking, commands still ask: it goes on");
+        // Mended to the new fact of build150 (t1): a Thread that changes files at the reset goes on when it did at the stop too; one that asked before
+        // everything at the stop is held (the table below).
+        let edits_at_the_stop = Facts { plan: Some(Plan { row: 4, stops: 0, account: Some(PathBuf::from("/accounts/claude/alpha")), level: Level::Edits }), ..clear() };
+        assert_eq!(verdict(&Facts { level: Level::Edits, ..edits_at_the_stop }), Ok(()), "files change without asking, commands still ask: it goes on");
         // An agent that has no account (or that is not given one) is the same one before and after.
-        let none = Facts { plan: Some(Plan { row: 4, stops: 0, account: None }), account_now: None, ..clear() };
+        let none = Facts { plan: Some(Plan { row: 4, stops: 0, account: None, level: Level::Safe }), account_now: None, ..clear() };
         assert_eq!(verdict(&none), Ok(()));
     }
 
@@ -326,17 +345,34 @@ mod tests {
     fn a_power_that_is_not_read_is_not_a_low_power_and_the_account_that_was_none_and_is_one_now_is_another() {
         assert_eq!(verdict(&Facts { level: Level::Unknown, ..clear() }), Err(Held::Power), "only Safe and Edits go on alone");
         // The agent had no account when the stop was read and has one now (the person added it): not the account that ran into the limit.
-        let moved = Facts { plan: Some(Plan { row: 4, stops: 0, account: None }), ..clear() };
+        let moved = Facts { plan: Some(Plan { row: 4, stops: 0, account: None, level: Level::Safe }), ..clear() };
         assert_eq!(verdict(&moved), Err(Held::Account));
         let back = Facts { account_now: None, ..clear() };
         assert_eq!(verdict(&back), Err(Held::Account), "and the other way round");
     }
 
     #[test]
+    fn a_thread_that_may_do_more_than_it_could_when_the_stop_was_read_is_held_and_one_that_may_do_the_same_or_less_is_not() {
+        let stopped_at = |level| Facts { plan: Some(Plan { row: 4, stops: 0, account: Some(PathBuf::from("/accounts/claude/alpha")), level }), ..clear() };
+        let table: [(&str, Level, Level, Result<(), Held>); 7] = [
+            ("asks first at the stop and now", Level::Safe, Level::Safe, Ok(())),
+            ("asks first at the stop, changes files without asking now (a mode chosen in between)", Level::Safe, Level::Edits, Err(Held::Power)),
+            ("changes files at the stop and now", Level::Edits, Level::Edits, Ok(())),
+            ("changes files at the stop, asks first now", Level::Edits, Level::Safe, Ok(())),
+            ("everything at the stop, asks first now: less is never held", Level::Full, Level::Safe, Ok(())),
+            ("everything now is held whatever it was: the one rule of Safe and Edits", Level::Safe, Level::Full, Err(Held::Power)),
+            ("not read at the stop: nothing is held for what was not known, and the rule of Safe and Edits is the rest", Level::Unknown, Level::Edits, Ok(())),
+        ];
+        for (why, was, now, expected) in table {
+            assert_eq!(verdict(&Facts { level: now, ..stopped_at(was) }), expected, "{why}");
+        }
+    }
+
+    #[test]
     fn the_first_thing_that_holds_it_is_the_one_that_is_told() {
         let everything = Facts {
             on: true,
-            plan: Some(Plan { row: 4, stops: 0, account: None }),
+            plan: Some(Plan { row: 4, stops: 0, account: None, level: Level::Safe }),
             standing: false,
             stops_now: 3,
             account_now: Some(PathBuf::from("/a")),
@@ -377,7 +413,7 @@ mod tests {
     #[test]
     fn a_plan_is_for_one_stop_it_is_used_up_by_being_taken_and_lets_go_of_a_thread_that_is_not_waited_for() {
         let mut goings = Goings::default();
-        let plan = |row| Plan { row, stops: 2, account: None };
+        let plan = |row| Plan { row, stops: 2, account: None, level: Level::Safe };
         goings.plan("a", plan(4));
         assert!(goings.planned("a", 4) && !goings.planned("a", 9), "a Thread that stopped again has not been planned for that stop");
         goings.plan("a", plan(9));

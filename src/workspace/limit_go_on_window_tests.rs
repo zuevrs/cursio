@@ -10,7 +10,7 @@ use super::door_tests::{quiet_workspace, tab_of};
 use super::limit_resume::Waits;
 use super::popover_kit;
 use super::*;
-use crate::chat::{Choose, Event, How, Input, Item, Setting};
+use crate::chat::{AskKind, Choose, Detail, Event, How, Input, Item, Setting, Shape};
 use crate::chat_ui::ChatView;
 use crate::config::LimitWait;
 use crate::sessions::Product;
@@ -144,6 +144,17 @@ fn runs_into(cx: &mut TestAppContext, opened: &Opened, pane: PaneId, words: &str
 /// A window with a Thread of Claude Code at a limit that resets at `RESET`, and the window has read it: planned, and waited for.
 fn at_its_limit(cx: &mut TestAppContext, pane: PaneId, command: Option<&str>) -> Opened {
     let opened = window_with_thread(cx, pane, command, ends_well());
+    settle(cx, &opened);
+    runs_into(cx, &opened, pane, LIMIT, STOPPED);
+    assert_eq!(waiting(cx, &opened).len(), 1, "the stop is noted when it is read");
+    opened
+}
+
+/// The same, with the Thread in the mode `mode` from before its stop is read: what it may do at the stop is the mode's.
+fn at_its_limit_in(cx: &mut TestAppContext, pane: PaneId, command: Option<&str>, mode: &str) -> Opened {
+    let mut then = vec![in_mode(mode)];
+    then.extend(ends_well());
+    let opened = window_with_thread(cx, pane, command, then);
     settle(cx, &opened);
     runs_into(cx, &opened, pane, LIMIT, STOPPED);
     assert_eq!(waiting(cx, &opened).len(), 1, "the stop is noted when it is read");
@@ -403,11 +414,79 @@ fn an_agent_that_may_do_everything_without_asking_does_not_go_on_by_itself_by_it
     assert_eq!(told.borrow().len(), 1);
     drop(opened);
 
-    // The same Thread in the mode that changes files and asks before commands goes on.
-    let opened = at_its_limit(cx, 313, Some(CLAUDE));
-    hear(cx, &opened, 313, vec![in_mode("acceptEdits")]);
+    // The same Thread in the mode that changes files and asks before commands, from before its stop, goes on. (Until build150 it was put in that mode
+    // AFTER the stop and went on; a mode that gives more than the Thread had when its stop was read is held now, the test below.)
+    let opened = at_its_limit_in(cx, 313, Some(CLAUDE), "acceptEdits");
     look(cx, &opened, RESET);
     assert_eq!(continued(), 1, "files change without asking, commands still ask: it goes on");
+}
+
+#[gpui_kit::test]
+fn a_mode_that_gives_the_agent_more_power_after_the_stop_holds_it_back_and_one_that_gives_less_does_not(cx: &mut TestAppContext) {
+    let _away = Away::new();
+    let (_dir, _store) = store("go-on-power-moved");
+    let _link = crate::terminal::pretend_link_up();
+    // In plan mode when the limit was read, in the mode that changes files at the reset: the Thread may do more than it did, so it is not gone on.
+    let opened = at_its_limit_in(cx, 322, Some(CLAUDE), "plan");
+    let (told, _listening) = listen(cx, &opened);
+    hear(cx, &opened, 322, vec![in_mode("acceptEdits")]);
+    look(cx, &opened, RESET);
+    assert_eq!(continued(), 0, "never with more power than it had when the stop was read");
+    assert!(went_on_notes(cx, &opened, 322).is_empty());
+    assert_eq!(told.borrow().len(), 1, "the person is told and presses Continue");
+    drop(opened);
+
+    // The mode that changes files at the stop and plan mode at the reset: less, so it goes on.
+    let opened = at_its_limit_in(cx, 323, Some(CLAUDE), "acceptEdits");
+    hear(cx, &opened, 323, vec![in_mode("plan")]);
+    look(cx, &opened, RESET);
+    assert_eq!(continued(), 1, "less power than it had is not held");
+    assert_eq!(went_on_notes(cx, &opened, 323).len(), 1);
+    drop(opened);
+
+    // The same mode at both: it goes on, and the mode changing to another that is the same level does not hold it either.
+    let opened = at_its_limit_in(cx, 324, Some(CLAUDE), "plan");
+    hear(cx, &opened, 324, vec![in_mode("default")]);
+    look(cx, &opened, RESET);
+    assert_eq!(continued(), 1, "a mode that asks before everything is the same level as plan mode");
+}
+
+#[gpui_kit::test]
+fn a_card_that_asks_something_when_the_limit_resets_holds_it_back_and_so_does_a_turn_that_is_at_work(cx: &mut TestAppContext) {
+    let _away = Away::new();
+    let (_dir, _store) = store("go-on-asking");
+    let _link = crate::terminal::pretend_link_up();
+    // The agent asks leave for something (a turn of the person's own that ran in between), so the Thread is not where the limit left it.
+    let opened = at_its_limit(cx, 325, Some(CLAUDE));
+    let (told, _listening) = listen(cx, &opened);
+    hear(
+        cx,
+        &opened,
+        325,
+        vec![
+            Event::ToolBegan { id: "call-1".into(), title: "cargo".into(), kind: "execute".into(), parent: None, agent: None, args: None },
+            Event::Ask {
+                id: 1,
+                what: AskKind::Permission,
+                title: "cargo".into(),
+                details: vec![Detail::Output("$ cargo test".into())],
+                offers: vec!["Allow once".into(), "Allow always".into(), "Reject".into()],
+                shape: Shape::default(),
+            },
+        ],
+    );
+    look(cx, &opened, RESET);
+    assert_eq!(continued(), 0, "a card that asks something waits for the person's answer, and no word is put over it");
+    assert!(went_on_notes(cx, &opened, 325).is_empty());
+    assert!(told.borrow().is_empty(), "and the Thread is not at its limit any more, so no banner says that it is");
+    drop(opened);
+
+    // The agent is at work when the limit resets (the person sent something in a way the window did not see as a message, or it began itself).
+    let opened = at_its_limit(cx, 326, Some(CLAUDE));
+    hear(cx, &opened, 326, vec![Event::Working { doing: Some("thinking".into()), secs: 0 }]);
+    look(cx, &opened, RESET);
+    assert_eq!(continued(), 0, "an agent that is already working is not told to continue");
+    assert!(went_on_notes(cx, &opened, 326).is_empty());
 }
 
 #[gpui_kit::test]
