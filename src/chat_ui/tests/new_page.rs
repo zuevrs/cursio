@@ -416,14 +416,18 @@ fn a_turn_that_ends_in_the_middle_of_the_move_is_over_for_the_page_as_soon_as_th
 }
 
 #[test]
-fn what_the_rows_under_the_message_grow_by_in_the_move_is_taken_from_the_room_and_the_message_keeps_its_way() {
+fn a_row_that_comes_after_the_message_in_the_move_ends_it_at_once_with_the_message_at_its_line() {
     let started = Instant::now();
     let mut page = Page::default();
     page.begin_gliding(5, "the message", S4);
     let (top, end) = (BOTTOM - S5 - 40.0, BOTTOM - S5);
     page.frame(&gliding(started, 0, top, end, 0.0));
-    let before = page.frame(&gliding(started, 48, top, end, 0.0)).unwrap();
-    // The answer begins under the message: the rows end 60 points lower in the same frame, and the room is 60 points less than it would be.
-    let after = page.frame(&gliding(started, 48, top, end + 60.0, 0.0)).unwrap();
-    assert!((before - after - 60.0).abs() < 0.01, "the room gave up what the rows took: {before} and then {after}");
+    assert!(page.frame(&gliding(started, 48, top, end, 0.0)).is_some() && page.gliding());
+    // The answer begins: the conversation has a seventh item, and the rows end 60 points lower.
+    let mut answer = gliding(started, 64, top, end + 60.0, 0.0);
+    answer.items = 7;
+    let room = page.frame(&answer).expect("a room");
+    assert!(!page.gliding() && page.holds(), "the move is over, and the page holds");
+    assert_eq!(page.take_settle(), Some((5, S4)), "the list is to be put on the message at once");
+    assert_eq!(room.round(), ((BOTTOM - S5) - (TOP + S4 + 100.0) + RESERVE).round(), "with the room of a page at its line");
 }

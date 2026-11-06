@@ -471,20 +471,23 @@ fn with_motion_the_first_message_of_an_empty_thread_stays_at_its_line_all_the_wh
 }
 
 #[gpui_kit::test]
-fn with_motion_an_answer_that_begins_in_the_middle_of_the_move_does_not_stop_it(cx: &mut TestAppContext) {
+fn with_motion_an_answer_that_begins_in_the_middle_of_the_move_puts_the_message_at_its_line_at_once(cx: &mut TestAppContext) {
     let _glide = Gliding::on();
     let seen = window_of(cx, 900.0, 16);
     let message = seen.sends_now("Please do the next thing", cx);
     seen.moment_passes(48, cx);
     let before = line_of(&seen, message, cx);
+    assert!(before > 100.0, "the message is on its way: {before}");
     seen.says(24, true, cx);
-    let mut lines = vec![before, line_of(&seen, message, cx)];
+    // The list lays the rows under the message out over a move of their own, which the room cannot follow: the message is at its line in the frames of the
+    // first words, and stays there.
+    let mut lines = vec![line_of(&seen, message, cx)];
     for _ in 0..20 {
         seen.moment_passes(16, cx);
         lines.push(line_of(&seen, message, cx));
     }
-    assert!(lines.windows(2).all(|pair| pair[1] <= pair[0] + 0.5), "it only goes up while the answer begins under it: {lines:?}");
-    assert!((lines[lines.len() - 1] - BLOCK_GAP).abs() <= 1.5, "and it comes to its line: {lines:?}");
+    assert!(lines.windows(2).all(|pair| pair[1] <= pair[0] + 0.5), "it only goes up: {lines:?}");
+    assert!(lines.iter().all(|line| (line - BLOCK_GAP).abs() <= 1.5), "the message is at its line from the first words on: {lines:?}");
     assert!(seen.holds(cx) && !seen.follows(cx));
 }
 
