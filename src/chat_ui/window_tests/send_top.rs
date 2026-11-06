@@ -491,6 +491,38 @@ fn with_motion_an_answer_that_begins_in_the_middle_of_the_move_puts_the_message_
     assert!(seen.holds(cx) && !seen.follows(cx));
 }
 
+/// `b952`: the first chunk of the answer is longer than the box and comes in the same breath as the message, while the turn goes on: the follow puts the end of the
+/// chunk at the foot and the message is above the top, never drawn. The page lets go (it held the room of its first frame until the turn was over, and a frame was asked
+/// for every 16 ms all the while) and the room under the end is no more the page's.
+#[gpui_kit::test]
+fn with_motion_a_first_chunk_that_pushes_the_message_out_of_sight_takes_the_page_and_its_room_away(cx: &mut TestAppContext) {
+    let _glide = Gliding::on();
+    let seen = window_of(cx, 900.0, 16);
+    cx.update_window(seen.handle, |_, window, cx| {
+        seen.view.update(cx, |view, cx| {
+            view.composer.update(cx, |input, cx| input.set_value("Please do the next thing", window, cx));
+            view.empty = false;
+            view.send(window, cx);
+        });
+    })
+    .unwrap();
+    seen.hears(
+        &[
+            Event::User { text: "Please do the next thing".into(), queued: false, files: Vec::new() },
+            Event::Started,
+            Event::Said { text: "word ".repeat(1500), fresh: true },
+        ],
+        cx,
+    );
+    seen.frames(cx, 3);
+    cx.run_until_parked();
+    seen.moment_passes(300, cx);
+    let (held, gliding, room, gap) = (seen.holds(cx), cx.update(|cx| seen.view.read(cx).rest.page.gliding()), seen.room(), seen.gap(cx));
+    assert!(!held && !gliding, "the page let go of the message that is out of sight (holds {held}, moves {gliding}, room {room:?}, the end is {gap:?} from the foot)");
+    assert!(room.is_none(), "the room under the end is not the page's any more: {room:?}");
+    assert!(seen.below(cx).is_none_or(|below| below <= 0.5), "the end of what is said is not below the foot: {:?}", seen.below(cx));
+}
+
 #[gpui_kit::test]
 fn a_wheel_up_in_the_middle_of_the_move_ends_it_and_nothing_moves_by_itself_after_it(cx: &mut TestAppContext) {
     let _glide = Gliding::on();

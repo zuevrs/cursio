@@ -163,6 +163,48 @@ fn a_turn_that_is_over_before_the_message_has_risen_needs_no_page() {
     assert_eq!(asleep.why(), Some(Why::Over));
 }
 
+/// `b952`: the message is pushed out of sight while the turn is still at work (the first chunk of the answer is longer than the box, and the follow put its end at the
+/// foot with the message above the top). The move kept the room that its last frame had under that end until the turn was over, a blank of that height under a text that
+/// streams (`fix219` let the page go only for a turn that was over). A row that stays out of sight is not coming: the page lets go as it does where there is no move
+/// (`Page::frame`), after the same `BLIND` frames, and a frame in which the row is drawn again starts the count anew.
+#[test]
+fn a_move_whose_message_is_pushed_out_of_sight_while_the_turn_works_lets_go_and_takes_its_room_with_it() {
+    let at = Instant::now();
+    // The message is the last row, 140 points above the foot, and the answer has not begun.
+    let seen = |ms: u64, owner: Option<(f32, f32)>, end: f32| Frame {
+        owner,
+        following: true,
+        moves: true,
+        now: at + Duration::from_millis(ms),
+        ..frame(Some(end), true, 6)
+    };
+    let drawn = Some((BOTTOM - 140.0, BOTTOM - 100.0));
+    let mut page = Page::default();
+    page.begin_gliding(5, "the message", S4);
+    assert!(page.frame(&seen(0, drawn, BOTTOM - 100.0)).is_some() && page.gliding());
+    let room = page.frame(&seen(100, drawn, BOTTOM - 100.0)).expect("the move is on its way");
+    assert!(room > 0.0 && page.gliding(), "the move has worked out a room under the message ({room})");
+    // The chunk comes: the end of the last row is at the foot and the row of the message is not drawn. The page waits for the row as long as it does for a first one.
+    for ms in [116, 132] {
+        assert_eq!(page.frame(&seen(ms, None, BOTTOM - S5)), Some(room), "{ms} ms: the room of the frame before, as the move had it");
+        assert!(page.gliding());
+    }
+    assert_eq!(page.frame(&seen(148, None, BOTTOM - S5)), None, "the row is out of sight for good: no room is held for it");
+    assert_eq!(page.why(), Some(Why::OutOfSight));
+    assert!(!page.holds() && !page.gliding(), "the page let go, and the move with it");
+    assert_eq!(page.take_settle(), None, "the list is not put anywhere");
+    assert!(!page.take_hand_over() && !page.follows_the_end(true), "the rest has the end, as it has it where a message has no page");
+    // A frame in which the row is drawn again is not a row that is out of sight: the count begins again.
+    let mut again = Page::default();
+    again.begin_gliding(5, "the message", S4);
+    assert!(again.frame(&seen(0, drawn, BOTTOM - 100.0)).is_some());
+    for (ms, owner) in [(16, None), (32, None), (48, drawn), (64, None), (80, None)] {
+        assert!(again.frame(&seen(ms, owner, BOTTOM - 100.0)).is_some() && again.gliding(), "{ms} ms: the row was seen a moment ago");
+    }
+    assert_eq!(again.frame(&seen(96, None, BOTTOM - 100.0)), None);
+    assert_eq!(again.why(), Some(Why::OutOfSight));
+}
+
 #[test]
 fn a_click_that_selects_words_ends_a_page_and_a_follow() {
     let mut held = holding();
