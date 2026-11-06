@@ -1066,6 +1066,12 @@ impl Workspace {
                 move || format!("side-close-{ix}"),
             )))
         });
+        // The `+N` for the agents that the pile has no card for (a tab of more than three), quiet at the end of the title's line as the strip says it after its stack
+        // (`tab_stack::more_label`, b992); a tab of three or fewer, and every look but the raised tile, says nothing here.
+        let more = mark::stacked()
+            .then(|| mark::stack::more_words(row.programs))
+            .flatten()
+            .map(|words| probe::named(super::tab_stack::more_label(words, theme), move || format!("side-more-{ix}")));
         // The lines under a title that has the branch before it start where the title does.
         let hang = kid.is_some().then_some(KID_GLYPH + controls::XS);
         let words = div()
@@ -1074,7 +1080,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .justify_center()
-            .child(div().flex().items_center().gap(px(controls::XS)).children(kid).child(div().flex_1().min_w_0().child(title)).children(pin).children(mute))
+            .child(div().flex().items_center().gap(px(controls::XS)).children(kid).child(div().flex_1().min_w_0().child(title)).children(pin).children(mute).children(more))
             .when(two && !renaming, |this| {
                 this.child(
                     div()

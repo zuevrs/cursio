@@ -426,17 +426,7 @@ impl Workspace {
                 let lift = self.tab_lift(tab.id);
                 let number = numbers.get(&ix).copied();
                 // The `+N` after the marks: quiet, and a probe of its own.
-                let more_label = move |more: String| {
-                    probe::named(
-                        div()
-                            .flex_none()
-                            .text_size(px(10.5))
-                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                            .text_color(theme.text_faint)
-                            .child(SharedString::from(more)),
-                        move || format!("tab-more-{ix}"),
-                    )
-                };
+                let more_label = move |more: String| probe::named(super::tab_stack::more_label(more, theme), move || format!("tab-more-{ix}"));
                 let menu_open = self.sidebar.menu.is_some() || self.mark_menu.is_some();
                 let stack = if stacked {
                     // The tile look: a stack of cards, the pane in front first (`tab_stack.rs`).

@@ -28,6 +28,8 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("overview-count-*", "the count in a column's heading: a number to read"),
     ("overview-title-*", "the name of a card and the folder after it, on one line (`name_and_rest`): words, and the card (`overview-card-*`) takes the press"),
     ("tab-more-*", "the `+N` after a tab's marks (`tabs::more_words` after one tile, `mark::stack::more_words` after a stack of cards, `build133`, `build147`): words to read, and the tab (`tab-N`) takes the press"),
+    ("side-more-*", "the `+N` at the end of a list row's title line (`mark::stack::more_words`, b992): words to read, and the row (`side-tab-N`) takes the press"),
+    ("overview-more-*", "the `+N` after the stack of an overview card (`mark::stack::more_words`, b992): words to read, and the card (`overview-card-*`) takes the press"),
     ("side-pile-*", "the stack of cards that is the mark of a list row (b991): pictures, 20 high, and the row (`side-tab-N`) takes the press"),
     ("tabs-title-*", "the name of a tab of the strip and the folder after it, on one line (`name_and_rest`, b42): words, and the tab (`tab-N`) takes the press"),
     ("side-title-*", "the title of a row of the sidebar and the place after it, on one line (`name_and_rest`, b42): words, and the row (`side-tab-N`) takes the press"),

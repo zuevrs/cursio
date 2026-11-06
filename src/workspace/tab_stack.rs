@@ -11,6 +11,12 @@ use super::*;
 use crate::mark::stack;
 use crate::widgets::TipBeside as _;
 
+/// The `+N` after a stack of cards, for the panes that the cards do not stand for (`mark::stack::more_words`): quiet, in the faintest ink and never the accent. It is one
+/// look in the strip, the vertical list and the overview alike (b992); the caller gives it its probe name.
+pub(super) fn more_label(words: String, theme: Theme) -> gpui_kit::Div {
+    div().flex_none().text_size(px(10.5)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text_faint).child(SharedString::from(words))
+}
+
 impl Workspace {
     /// The stack of cards for the tab at `ix` (`badges`, the pane in front first; at least one). `status` is the one mark of how the tab stands, `lift` how far
     /// the whole stack is up while the tab hops (`tab_bounce`), `number` the key's number that hangs out of the front card's corner while Cmd is held.
