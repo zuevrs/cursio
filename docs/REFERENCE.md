@@ -254,12 +254,12 @@ A Thread also keeps its title across the trip (`src/thread_titles.rs`, `thread-t
 
 ## The Board
 
-The overview of the agents (the button at the right of the top bar) has four forms: the Board, the List, the Grid and the Timeline. The Board shows each tab that has an agent in it as a card. A card has one of four places: Needs you, Running, Review or Done. The window draws three lanes, because Review and Done share the last one, headed Done: the cards to review come first, each with an eye, and the cards that are done follow, each with a check. The bar says how many tabs need you and how many are to review. The List draws the same lanes as rows. A tab of plain shells has no card.
+The overview of the agents (the button at the right of the top bar) has four forms: the Board, the List, the Grid and the Timeline. The Board shows each tab that has an agent in it as a card. A card has one of four places: Needs you, Working, Review or Done. The window draws three lanes, because Review and Done share the last one, headed Done: the cards to review come first, each with an eye, and the cards that are done follow, each with a check. The bar says how many tabs need you and how many are to review. The List draws the same lanes as rows. A tab of plain shells has no card.
 
 The first line that fits puts a card in its place:
 
 1. An agent in the tab asks a question, or its run failed, or it ended while you were away: Needs you.
-2. An agent in the tab is at work: Running, whatever its pull request says. Stop is the one thing the card offers.
+2. An agent in the tab is working: Working, whatever its pull request says. Stop is the one thing the card offers.
 3. The pull request of the tab's branch is open and not a draft, and its checks fail or a reviewer asked for changes: Needs you. The card says which (`Failing: ci / clippy`, `Changes requested on #12`) and offers Fix CI or Fix review.
 4. The pull request is open and not a draft, and its checks run, have passed, or there are none: Review, whether or not files are left in the folder. A task whose checks have passed, that merges cleanly and has nothing left to commit, offers Merge (the squash of its pull request, as before); every other card in Review offers Ship.
 5. The pull request is merged or closed: Done.

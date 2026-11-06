@@ -57,7 +57,7 @@ fn the_rows_that_are_built_and_the_spacers_round_them_are_the_whole_of_a_section
 
 #[test]
 fn the_keys_bring_a_row_into_sight_only_when_it_is_not_and_bring_a_first_row_with_its_head() {
-    // Two rows under Needs you, three under Running, one under Done (the last holds what was Review and what was Done).
+    // Two rows under Needs you, three under Working, one under Done (the last holds what was Review and what was Done).
     let laid = Laid { by_state: [vec![0, 1], vec![2, 3, 4], Vec::new(), vec![5]], ..Laid::default() };
     let layout = ListLayout::of_laid(&laid);
     let room = 300.0;
@@ -394,7 +394,7 @@ mod window_tests {
         open(cx, &opened, ViewMode::List);
         let described = super::super::lanes_tests::described(cx, &opened);
         let head = |prefix: &str| described.lines().find(|line| line.starts_with(prefix)).unwrap_or_else(|| panic!("no `{prefix}` in:\n{described}")).to_string();
-        assert!(head("overview heads: ").starts_with("overview heads: Needs you 10 | Running 30 | Done 20"), "{described}");
+        assert!(head("overview heads: ").starts_with("overview heads: Needs you 10 | Working 30 | Done 20"), "{described}");
         assert!(head("overview trays: ").starts_with("overview trays: Needs you ["), "{described}");
         assert_eq!(head("overview trays: ").matches(" | ").count(), 2, "three sections, and no fourth: {}", head("overview trays: "));
         // The heads are drawn, one for each lane, one under the other, each over its rows.

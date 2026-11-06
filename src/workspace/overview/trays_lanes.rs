@@ -1,4 +1,4 @@
-//! The Board's three lanes (Needs you, Running, Done): which tabs stand in which, how wide each lane is, how high its well is and how far it
+//! The Board's three lanes (Needs you, Working, Done): which tabs stand in which, how wide each lane is, how high its well is and how far it
 //! scrolls, and where the card the keys are on lies in it. A tab that is ready to look over is a card of Done whose button is Review, so the
 //! four trays of the layout (`Column`) are drawn as three lanes, and the lane that a card is in is the one its tray puts it in: nothing here
 //! changes which. Each lane scrolls by itself, with its head over it: what is in one lane never moves what is in another.

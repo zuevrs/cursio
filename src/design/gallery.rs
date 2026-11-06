@@ -489,7 +489,7 @@ fn board_running(theme: &Theme) -> Div {
     section(
         theme,
         "",
-        tray(theme, "Running", "1", vec![card(theme, Product::Claude, "Release notes v2.4", summary, Foot::Working, false)]),
+        tray(theme, "Working", "1", vec![card(theme, Product::Claude, "Release notes v2.4", summary, Foot::Working, false)]),
     )
 }
 

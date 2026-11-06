@@ -1,4 +1,4 @@
-//! The Board and the List drawn. The Board is three soft lanes on the ground of the window (Needs you, Running, Done) and a card in
+//! The Board and the List drawn. The Board is three soft lanes on the ground of the window (Needs you, Working, Done) and a card in
 //! the lane its tab belongs to, each lane scrolling by itself under its head (`lanes`); the List is the same cards as wide rows
 //! under the same three heads (`list`). A card says what the agent is doing in a title, two lines and a foot, and nothing more at rest. Pointed at (or
 //! reached by the keys) it grows under the pointer: the model, the last steps of the agent on a thin line, and one quiet button and the
@@ -201,7 +201,8 @@ fn quiet_foot(column: Column) -> Option<&'static str> {
 pub(super) fn empty_line(column: Column) -> &'static str {
     match column {
         Column::NeedsInput => "Nothing needs you",
-        Column::Working => "Nothing is running",
+        // `Nothing is working` would read as "nothing works": the line says that no agent is.
+        Column::Working => "No agent is working",
         Column::ReviewReady => "Nothing to review",
         Column::IdleDone => "Nothing is done yet",
     }
@@ -1509,7 +1510,8 @@ mod tests {
     #[test]
     fn a_section_of_the_list_with_nothing_in_it_says_so_in_one_quiet_line() {
         let lines: Vec<&str> = Column::ALL.into_iter().map(empty_line).collect();
-        assert_eq!(lines, ["Nothing needs you", "Nothing is running", "Nothing to review", "Nothing is done yet"]);
+        // MENDED to the new fact (build157, item 8): the lane is Working, and its empty line says that no agent is.
+        assert_eq!(lines, ["Nothing needs you", "No agent is working", "Nothing to review", "Nothing is done yet"]);
     }
 
     #[test]

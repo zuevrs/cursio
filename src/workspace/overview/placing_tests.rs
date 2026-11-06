@@ -454,7 +454,7 @@ fn a_helper_whose_pull_request_is_red_calls_for_the_person_from_under_its_manage
     let (working, done) = ([Look::Working], [Look::Done]);
     let red = view_of("failing");
     let manager = tab(&working, false, 0, None, None);
-    // Before: the helper is Done with a red pill, the family stands in Running and nothing calls for the person.
+    // Before: the helper is Done with a red pill, the family stands in Working and nothing calls for the person.
     let helper_then = Placed { column: classify_tab(&done, false, 0), plain: classify_tab(&done, false, 0), stand: stand_of(&done, false), head: Some(0), shell: false };
     let then = lay_out(&[manager, helper_then]);
     assert_eq!((then.own.clone(), then.calls.clone()), (vec![Column::Working, Column::IdleDone], vec![false, false]));

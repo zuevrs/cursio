@@ -61,7 +61,7 @@ fn a_card_that_its_pull_request_sends_to_another_lane_flies_the_flight_of_every_
     let green = pull_request(PrState::Open, &[("ci / clippy", CheckState::Passed)]);
     let merged = pull_request(PrState::Merged, &[]);
     let (failing, passing, over) = (spots_of(&three(Some(&red))), spots_of(&three(Some(&green))), spots_of(&three(Some(&merged))));
-    // The red card is in Needs you, the one at work in Running, the one with nothing to say in Done; green, the first goes to the last lane,
+    // The red card is in Needs you, the one at work in Working, the one with nothing to say in Done; green, the first goes to the last lane,
     // where the cards to review stand before the rest, and merged it is Done: the same lane, in the same place.
     assert_eq!(failing.iter().map(|spot| spot.1).collect::<Vec<_>>(), [0, 1, 2]);
     assert_eq!(passing.iter().map(|spot| (spot.0, spot.1)).collect::<Vec<_>>(), [(2, 1), (1, 2), (3, 2)]);

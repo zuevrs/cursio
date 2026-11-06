@@ -86,7 +86,7 @@ fn the_number_on_the_head_is_the_cards_that_call_for_the_person_and_the_head_say
 fn a_head_whose_cards_all_call_says_only_the_number_as_it_always_did() {
     let plain = laid(&[(NeedsInput, NeedsYou, None), (NeedsInput, Failed, None), (Working, Running, None)]);
     assert_eq!(head_as_drawn(NeedsInput, plain.head(0), plain.by_col[0].len()), "Needs you 2");
-    assert_eq!(head_as_drawn(Working, plain.head(1), plain.by_col[1].len()), "Running 1");
+    assert_eq!(head_as_drawn(Working, plain.head(1), plain.by_col[1].len()), "Working 1");
     assert_eq!(head_count(0, 0), "0");
     assert_eq!(head_count(14, 14), "14");
     // A family whose members all call has no card that is only there with the others: still the number alone.
@@ -203,7 +203,7 @@ fn every_tab_is_one_row_of_the_list_and_the_first_heading_holds_only_what_calls_
 #[test]
 fn the_keys_of_the_list_go_through_its_rows_in_the_order_they_are_drawn() {
     let family = four();
-    // Drawn: Needs you 1, 2, then Running 0, then Done 3. The Board's order would have been 0, 1, 2, 3.
+    // Drawn: Needs you 1, 2, then Working 0, then Done 3. The Board's order would have been 0, 1, 2, 3.
     let mut at = 1;
     let mut walked = vec![at];
     for _ in 0..3 {
@@ -260,9 +260,9 @@ fn the_board_keeps_the_family_in_one_tray_and_each_card_of_it_says_how_it_stands
     let dump = described(cx, &opened);
     // The lanes: the family whole in the first, in its order (the head, then what asks, what failed, what finished), and the other two bare
     // (three lanes, build6_board_lanes: Review is no lane).
-    assert!(dump.contains("overview trays: Needs you [0, 1, 2, 3] | Running [] | Done []"), "{dump}");
+    assert!(dump.contains("overview trays: Needs you [0, 1, 2, 3] | Working [] | Done []"), "{dump}");
     // The head says how many of the four cards call for the person: the cards that ask or failed, and not the Manager at work or the child that finished.
-    assert!(dump.contains("overview heads: Needs you 2 of 4 | Running 0 | Done 0"), "{dump}");
+    assert!(dump.contains("overview heads: Needs you 2 of 4 | Working 0 | Done 0"), "{dump}");
     assert!(dump.contains("overview hint: 2 tabs need you (badge 2)"), "the bar still says the two: {dump}");
     // Each card of the family says how it stands itself, in the words of every list of agents.
     assert_eq!(words_of(&dump), ["Working", "Needs you", "Failed", "Done"], "{dump}");
@@ -316,15 +316,15 @@ fn the_list_puts_each_row_under_its_own_state_and_says_whose_a_child_is(cx: &mut
     // left for a tray that says it is something else, and no heading is empty while a row of its state exists.
     // the List in wide rows (build6_board_decide): the List has the Board's three lanes for its three headings, as the Board has, and the one
     // that finished stands under Done; it had a heading Review of its own (four) and Review is no lane.
-    assert!(dump.contains("overview trays: Needs you [1, 2] | Running [0] | Done [3]"), "{dump}");
-    assert!(dump.contains("overview heads: Needs you 2 | Running 1 | Done 1"), "{dump}");
+    assert!(dump.contains("overview trays: Needs you [1, 2] | Working [0] | Done [3]"), "{dump}");
+    assert!(dump.contains("overview heads: Needs you 2 | Working 1 | Done 1"), "{dump}");
     assert!(dump.contains("overview hint: 2 tabs need you (badge 2)"), "{dump}");
     // Each child says whose it is, and the Manager's own row says nothing of the kind.
     assert_eq!(unders_of(&dump), [(1, "claude".to_string()), (2, "claude".to_string()), (3, "claude".to_string())], "{dump}");
     // The Board of the same window is as before: the family whole in the first tray, and no `under` in its dump.
     open(cx, &opened, ViewMode::Board);
     let board = described(cx, &opened);
-    assert!(board.contains("overview trays: Needs you [0, 1, 2, 3] | Running [] | Done []"), "{board}");
+    assert!(board.contains("overview trays: Needs you [0, 1, 2, 3] | Working [] | Done []"), "{board}");
     assert!(unders_of(&board).is_empty(), "{board}");
 }
 
@@ -340,7 +340,7 @@ fn the_down_key_of_the_list_goes_to_the_next_row_under_the_headings_and_not_the_
         opened.1.update(cx, |_, window, cx| opened.2.update(cx, |ws, cx| ws.overview_key(&down, window, cx))).expect("the window is open");
         walked.push(cursor(cx));
     }
-    // Needs you 1, 2 then Running 0 then Done 3: from the Manager the next row is the one that finished, and then round to the first.
+    // Needs you 1, 2 then Working 0 then Done 3: from the Manager the next row is the one that finished, and then round to the first.
     assert_eq!(walked, [3, 1, 2, 0]);
 }
 
