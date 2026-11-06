@@ -287,6 +287,10 @@ pub enum Command {
     /// Asks which folder, in the system's own dialog, and opens a new tab in it: a folder is a project whether it has git or not, and the
     /// one that was opened is remembered as one (`Workspace::open_folder_chosen`).
     OpenFolder,
+    /// Asks for the address of a repository (`https://github.com/owner/repo`, `git@github.com:owner/repo.git` or `owner/repo`) and the folder it goes
+    /// in, clones it with a line at the foot of the window that says how far it has got and stops it, and opens it as a Project when it is here
+    /// (`workspace/open_repo.rs`, `gitops::clone`). This Mac's, as Open Folder is.
+    OpenRepository,
     /// What the Terminal in front shows, with what has scrolled off above it, as text in a file of the temporary folder, opened in the
     /// chosen editor at its last line (`Workspace::open_scrollback_in_editor`).
     OpenScrollbackInEditor,
@@ -553,6 +557,7 @@ impl Command {
         Command::HandOffIssue,
         Command::HandOffIssueHere,
         Command::OpenFolder,
+        Command::OpenRepository,
         Command::OpenScrollbackInEditor,
         Command::OpenGuide,
         Command::ParkPane,
@@ -726,6 +731,7 @@ impl Command {
             Command::HandOffIssue => "Hand an issue or pull request to an agent...",
             Command::HandOffIssueHere => "Hand an issue or pull request to the agent in this pane...",
             Command::OpenFolder => "Open folder...",
+            Command::OpenRepository => "Open repository...", // words-allow: The owner's own words for the command (b873, R24): what is pasted is a repository's address, and it is a Project once it is here
             Command::OpenScrollbackInEditor => "Open scrollback in editor",
             Command::OpenGuide => "Open the guide",
             Command::ParkPane => "Park pane",
@@ -976,6 +982,7 @@ impl Command {
             | Command::HandOffIssue
             | Command::HandOffIssueHere
             | Command::OpenFolder
+            | Command::OpenRepository
             | Command::OpenScrollbackInEditor
             | Command::OpenGuide
             | Command::ToggleSecureKeyboardEntry
@@ -1162,6 +1169,7 @@ impl Command {
             Command::HandOffIssue => "github issue pr pull request number url link give send agent task new work on gh ticket",
             Command::HandOffIssueHere => "github issue pr pull request number url link give send agent line pane here gh ticket words",
             Command::OpenFolder => "folder directory project add choose browse pick dialog finder new tab plain notes dir",
+            Command::OpenRepository => "repository repo clone git github gitlab url address link download fetch get checkout open new project owner",
             Command::OpenScrollbackInEditor => "scrollback history output log terminal pane screen text file read search editor save export open",
             Command::OpenGuide => "guide help docs documentation manual readme how to learn tutorial open",
             Command::ParkPane => "put away hide stash shelve pile card keep running background tuck minimise minimize",

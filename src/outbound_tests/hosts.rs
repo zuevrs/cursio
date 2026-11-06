@@ -112,7 +112,8 @@ const HOSTS: &[(&str, &str)] = &[
         no `-L`: GitHub's answer names the file host `release-assets.githubusercontent.com` or `objects.githubusercontent.com`, and Cursio follows that ONE step itself, to those two hosts and no other, \
         checks the SHA-256 before the file takes its name, never installs, opens or replaces anything; `download_updates = false` turns it off), \
         the Codex feed (the same request for `openai/codex`), the links of the Help page and of the release notes, `plugin install owner/repo` (`plugin_install.rs`, \
-        when a person says it), and words in a sentence or a catalogue entry that name a page a person may open"),
+        when a person says it), `Open repository` and `cursio git clone` (`gitops/clone.rs`, b873: the address that a person types, pastes or gives, which `git` or `gh repo clone` is told; \
+        `owner/repo` is a repository here; a clone only when a person says it, https or ssh, no login prompt), and words in a sentence or a catalogue entry that name a page a person may open"),
     ("registry.npmjs.org", "the newest version of an installed agent that is an npm package (`vendors/update_feed.rs`: Pi, Gemini CLI, OpenCode, omp; the same switch)"),
     ("downloads.claude.ai", "the newest version of Claude Code (`vendors/claude.rs`: a page whose body is the version; the same switch)"),
     ("raw.githubusercontent.com", "the small file of agent versions that are known not to work (`known_bad_file.rs`: ONE file, `known_bad.json`, at the head of the repository that the \
@@ -139,7 +140,7 @@ const HOSTS: &[(&str, &str)] = &[
     ("0.0.0.0", "recognised as this computer in the text of a Thread (`chat_ui/cursor.rs`), never contacted"),
     ("www.w3.org", "the XML namespace of an SVG (`assets.rs`, `chat_ui/mermaid.rs`, `chat_ui/visual.rs`): a name that is written, never fetched"),
     ("{dynamic}", "an address that a person types, pastes or clicks, or that an agent's text or a file names: the `@url` mention (`chat_ui/context.rs`: one `curl`, http and https only, \
-        no cookie, no login, `-q`), the browser card, a link that is opened in the person's own browser, the host of a pull request that `gh` is told, a plugin's source, and the address of the door that a Thread opens for its own tools, \
+        no cookie, no login, `-q`), the browser card, a link that is opened in the person's own browser, the host of a pull request that `gh` is told, a plugin's source, the repository address that `Open repository` and `cursio git clone` give to `git` (`gitops/clone.rs`), and the address of the door that a Thread opens for its own tools, \
         told to an agent that takes tool servers over HTTP only (`mcp_http/door.rs`: `http://127.0.0.1:PORT/mcp`, this computer's loopback only)"),
 ];
 

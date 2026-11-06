@@ -86,6 +86,13 @@ usage: cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] VERB ...
   probe [--base BRANCH]       whether this branch would merge into its base, asked before anyone merges: clean, or the files
                               and the hunks that clash and who changed each file last (git 2.38 or newer; the project is not
                               written to, and when git is older or does not answer in 2 seconds nothing is told)
+  clone ADDRESS [FOLDER]      bring a repository to this computer: ADDRESS is https://github.com/owner/repo,
+                              ssh://host/owner/repo, git@host:owner/repo.git or owner/repo (GitHub: through gh where it is signed
+                              in, else https), or a folder or file:// address on this computer; FOLDER is made, and is named for
+                              the repository in the current folder when none is said. A folder that is there is never written over
+                              (an empty one too), and a clone that fails or is stopped takes away what it made and nothing else. It
+                              says the folder and the branch (`clone` in JSON: `path`, `branch`). The address is never taken for an
+                              option (`clone -- -x` is refused as an address); nothing is asked of a person (no login prompt)
 
 It works through git, and through gh for pull requests (signed in as you are). --root is the project's folder (the
 current one by default); --pane is a pane's (a number or a name from `cursio ps`), the folder of the project it is in;
@@ -783,6 +790,25 @@ fn execute(args: &[String]) -> Result<Said, Told> {
                 let probe = probe(root, &base)?;
                 Ok(said(probe_text(&probe), "probe", probe))
             }
+        }
+        "clone" => {
+            let words = line.rest()?;
+            let (text, folder) = match words.as_slice() {
+                [text] => (text.as_str(), None),
+                [text, folder] => (text.as_str(), Some(folder.as_str())),
+                _ => return Err(Told::Usage("clone: give the address, and the folder to make if it is not to be named for the repository".to_string())),
+            };
+            let (source, name, shown) = match clone::address(text) {
+                Ok(found) => (clone::Source::for_address(&found, clone::gh_signed_in), found.name.clone(), found.shown().to_string()),
+                Err(refused) => match clone::local(text) {
+                    Some((source, name)) => (source, name.clone(), name),
+                    None => return Err(Told::Usage(format!("clone: {refused}"))),
+                },
+            };
+            let folder = PathBuf::from(folder.unwrap_or(name.as_str()));
+            let cloned = clone::clone(&source, &folder, clone::Limits::USUAL, &clone::Cancel::default(), &mut |_| {})?;
+            let branch = cloned.branch.as_deref().map(|branch| format!(" (on {branch})")).unwrap_or_default();
+            Ok(said(format!("cloned {shown} into {}{branch}\n", cloned.path.display()), "clone", cloned))
         }
         other => Err(Told::Usage(format!("not something to do: {other}"))),
     }

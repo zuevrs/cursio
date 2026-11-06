@@ -737,7 +737,9 @@ fn scan(file: &str, source: &str) -> Vec<Hit> {
 /// Because each exception sits on or immediately above the line that carries the literal, splitting a file or editing another file never collides.
 /// 18 since b22 (it was 16, and full): one marker each for the two places that fix14_states_one_look kept on purpose and that the `Cannot` opener now sees.
 /// 19 since b27: the owner's own words `Quiet 15 min` for a helper that has shown nothing for that long (whole minutes the server measured, not an `elapsed` span).
-const WORDS_ALLOW_CAP: usize = 19;
+/// 21 since b873: the owner's own words `Open repository...` for the palette's command and for the quiet button of the empty window (R24: what a person pastes
+/// is a repository's address, and the word is the one that GitHub and git give them); every other line of that feature says `git repository` or `project`.
+const WORDS_ALLOW_CAP: usize = 21;
 const WORDS_ALLOW_TAG: &str = "// words-allow:";
 
 /// Extracts the reason after `// words-allow:` on `line`, if present.

@@ -333,7 +333,7 @@ fn every_place_that_finds_git_keeps_it_from_asking_a_person() {
     }
     let names: Vec<&str> = finders.iter().map(|(rel, _)| rel.as_str()).collect();
     // The ones known on the day of the audit: a new one is read before it is added here.
-    for known in ["checkpoint.rs", "disk.rs", "gitops.rs", "gitops/overlap.rs", "gitops/probe.rs", "plugin_install.rs", "worktree.rs"] {
+    for known in ["checkpoint.rs", "disk.rs", "gitops.rs", "gitops/clone.rs", "gitops/overlap.rs", "gitops/probe.rs", "plugin_install.rs", "worktree.rs"] {
         assert!(names.contains(&known), "{known} no longer finds git itself: read this test's list again ({names:?})");
     }
     for (rel, text) in &finders {
@@ -342,5 +342,6 @@ fn every_place_that_finds_git_keeps_it_from_asking_a_person() {
         let through_the_runner = matches!(rel.as_str(), "gitops/overlap.rs" | "gitops/probe.rs") && text.contains("run(");
         assert!(guarded || through_the_runner, "{rel} starts git and does not keep a prompt away from the person");
     }
-    assert_eq!(names.len(), 7, "a new file that starts git: say whether it can wait for a password, then add it above ({names:?})");
+    // 8 since b873: `gitops/clone.rs` starts git itself, to read what it says while it clones, and says `GIT_TERMINAL_PROMPT` for itself too.
+    assert_eq!(names.len(), 8, "a new file that starts git: say whether it can wait for a password, then add it above ({names:?})");
 }

@@ -42,6 +42,7 @@ mod computers;
 pub use computers::Computing;
 pub(crate) use schedules::NOTHING_RUNS;
 mod checkpoints_page;
+mod clean_rows;
 mod library_page;
 pub(crate) mod plugins_get;
 pub(crate) mod plugins_page;

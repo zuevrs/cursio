@@ -92,7 +92,7 @@ pub fn program() -> Result<PathBuf, Error> {
 
 /// What `gh` needs of the world: no spinner and no news of updates on a pipe, and the places that `git` is in, which it
 /// runs itself.
-fn world() -> Vec<(&'static str, String)> {
+pub(super) fn world() -> Vec<(&'static str, String)> {
     let path = with_usual_places(&std::env::var("PATH").unwrap_or_default());
     vec![("GH_NO_UPDATE_NOTIFIER", "1".into()), ("GH_SPINNER_DISABLED", "1".into()), ("PATH", path)]
 }

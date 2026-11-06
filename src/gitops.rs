@@ -36,6 +36,10 @@ mod base_tag_tests;
 #[cfg(test)]
 mod base_tip_tests;
 mod cli;
+/// A repository brought to this computer by its address, and what the address may be (`Open repository...`, b873).
+pub mod clone;
+#[cfg(test)]
+mod clone_tests;
 /// The unchanged lines around the changes of a file (`Show 20 more lines`): the stretches between the pieces of a diff and what is opened.
 pub mod context;
 #[cfg(test)]
@@ -48,6 +52,12 @@ mod graph;
 mod halfway;
 #[cfg(test)]
 mod merge_tests;
+/// The pull requests that GitHub merged, with the branch, the commit and the time of each, for the clean-up of a merged Task's Worktree (b872).
+/// The window alone asks them: the headless server has no window to clean from.
+#[cfg(feature = "gui")]
+mod merged;
+#[cfg(feature = "gui")]
+pub use merged::{Merged, merged_of, merged_pulls};
 /// What `gh` says when the network, GitHub's servers or its rate limit are the cause, told as the kind of trouble it is (fix132 r5).
 mod network;
 #[cfg(test)]
@@ -215,6 +225,12 @@ pub enum Error {
     Halfway { old: String, new: String },
     /// A merge was asked of the commit that a person was shown, and the pull request has a newer one now (b857): nothing was merged.
     HeadMoved,
+    /// A clone was asked into a folder that is there already: nothing is written over it, an empty one too (b873).
+    Exists { path: String },
+    /// A clone that was stopped by the one who asked for it (b873).
+    Cancelled,
+    /// An address that cannot be given to git as an address to clone from: empty, a dash in front, a line break in it (b873).
+    BadAddress { address: String },
 }
 
 impl Error {
@@ -310,6 +326,9 @@ impl std::fmt::Display for Error {
             Error::NothingToRestore => write!(f, "there is no deleted branch to bring back: it was brought back already, or it was deleted more than 7 days ago"),
             Error::Halfway { old, new } => f.write_str(&halfway::words(old, new)),
             Error::HeadMoved => write!(f, "A new commit landed after you looked. Look again, then merge."),
+            Error::Exists { path } => write!(f, "{} is there already: give a folder that is not, and nothing is written over it", one_line(path)),
+            Error::Cancelled => write!(f, "it was stopped"),
+            Error::BadAddress { address } => write!(f, "not an address to clone from: {}", one_line(address)),
         }
     }
 }
@@ -739,14 +758,10 @@ pub(crate) fn end_group(child: &mut std::process::Child) {
     let _ = child.wait();
 }
 
-fn run_once(
-    program: &Path,
-    dir: &Path,
-    args: &[&str],
-    envs: &[(&str, &str)],
-    input: Option<&[u8]>,
-    patience: Duration,
-) -> Result<Ran, Trouble> {
+/// The program, ready to be run as every call of this module runs one: in `dir`, with no prompt that a person could be waited for, the
+/// variables that name another repository taken away, the usual places after the path, and a session and a group of its own. What the
+/// caller reads of its output is its own to pipe (`stdout` and `stderr` are piped; `input` says whether stdin is).
+pub(crate) fn prepared(program: &Path, dir: &Path, args: &[&str], envs: &[(&str, &str)], input: bool) -> Command {
     let mut command = Command::new(program);
     command
         .args(args)
@@ -758,7 +773,7 @@ fn run_once(
         .env("GH_PROMPT_DISABLED", "1")
         .env("NO_COLOR", "1")
         .env("LC_ALL", "C")
-        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdin(if input { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     for (key, value) in envs {
@@ -785,6 +800,18 @@ fn run_once(
     }
     // It is its own group, so that all it started can be ended with it.
     lead_group(&mut command);
+    command
+}
+
+fn run_once(
+    program: &Path,
+    dir: &Path,
+    args: &[&str],
+    envs: &[(&str, &str)],
+    input: Option<&[u8]>,
+    patience: Duration,
+) -> Result<Ran, Trouble> {
+    let mut command = prepared(program, dir, args, envs, input.is_some());
     let spawn_deadline = Instant::now() + patience.min(Duration::from_secs(30));
     let mut child = crate::catalogue::spawn_until(&mut command, spawn_deadline).map_err(|error| match error.kind() {
         io::ErrorKind::NotFound => Trouble::Missing,

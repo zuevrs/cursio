@@ -12,6 +12,9 @@ use std::path::PathBuf;
 /// How many folders may be named to look for projects in.
 const MOST_ROOTS: usize = 16;
 const MOST_ACP: usize = 64;
+/// The most days that `worktree_clean_days` waits, and what the switch of Settings asks for when it is turned on (a week).
+pub(crate) const MOST_CLEAN_DAYS: u32 = 365;
+pub(crate) const CLEAN_DAYS_ON: u32 = 7;
 /// How many models may be starred for one agent, and how long the value of a model may be (a hand-made file is held to what a list can hold).
 pub(crate) const MOST_STARS: usize = 64;
 const MOST_MODEL_CHARS: usize = 200;
@@ -3071,6 +3074,10 @@ pub struct Config {
     /// `.next`) from the main worktree using APFS Copy-on-Write (`clonefile(2)` / `cp -cR`), falling back cleanly when
     /// across volumes or on another filesystem. Default `true` on macOS.
     pub worktree_cow: bool,
+    /// How many days after its pull request is merged a Task's Worktree is cleaned away (`worktree_clean_days`, b872): `0` (the default) is
+    /// off, and nothing is ever cleaned by itself. It cleans only what Archive Task calls safe (`worktree::clean`), only while a window of
+    /// this Mac is open, and keeps the branch with its commits. Settings, Projects has the same switch and number.
+    pub worktree_clean_days: u32,
     /// The editor that "Open in Editor" (the palette, the Files panel, the head of a file that is read over the panes) opens a
     /// folder or a file in: `cursor`, `zed` or `vscode`, on this Mac or, for a project of another computer, over ssh. Left out, it is
     /// the first of the three that is installed. What else the head of a file takes is still taken: the name of an app of the Mac
@@ -3442,6 +3449,7 @@ impl Default for Config {
             clipboard_osc52: ClipboardOsc52::default(),
             worktree_dir: None,
             worktree_cow: cfg!(target_os = "macos"),
+            worktree_clean_days: 0,
             editor: None,
             schedules: Schedules::default(),
             services: Services::default(),
@@ -3883,6 +3891,8 @@ impl Config {
         config.project_roots.truncate(MOST_ROOTS);
         // A folder for tasks that is only blanks is none (a path that is no good is told when a task is made).
         config.worktree_dir = config.worktree_dir.take().map(|dir| dir.trim().to_string()).filter(|dir| !dir.is_empty());
+        // A year is the most that a clean-up waits (a number that is a typing mistake is not a Worktree kept for a lifetime).
+        config.worktree_clean_days = config.worktree_clean_days.min(MOST_CLEAN_DAYS);
         config.next_waiting = config.next_waiting.trim().to_string();
         config.editor = config.editor.take().map(|name| name.trim().to_string()).filter(|name| !name.is_empty());
         // A machine needs a name to be told apart by and somewhere to go;
@@ -4666,6 +4676,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # (what to run in the new folder, once, before the agent starts).
 # worktree_dir = "~/Projects/tasks"
 # worktree_cow = true
+# A Task whose pull request was merged has its Worktree cleaned away this many days after the merge, while
+# a Cursio window is open: only what Archive Task calls safe (nothing uncommitted, no commits after the merge,
+# not locked, no tab open in it), and the branch stays with its commits. 0 (the default) cleans nothing by
+# itself. Settings, Projects has the same switch and number; what it did is in worktree-clean.jsonl in
+# Cursio's data folder.
+# worktree_clean_days = 7
 
 # A key that works from anywhere and goes to the agent that has waited for you
 # longest: Cursio comes forward on its tab and pane, and a note on the screen says
@@ -6717,6 +6733,20 @@ mod tests {
         assert_eq!(Config::parse("").unwrap().worktree_cow, cfg!(target_os = "macos"));
         assert!(!Config::parse("worktree_cow = false").unwrap().worktree_cow);
         assert!(Config::parse("worktree_cow = true").unwrap().worktree_cow);
+    }
+
+    #[test]
+    fn a_merged_tasks_worktree_is_cleaned_by_itself_only_when_the_file_says_how_many_days_and_never_for_ever() {
+        assert_eq!(Config::default().worktree_clean_days, 0, "off");
+        assert_eq!(Config::parse("").unwrap().worktree_clean_days, 0);
+        assert_eq!(Config::parse("worktree_clean_days = 7").unwrap().worktree_clean_days, 7);
+        assert_eq!(Config::parse("worktree_clean_days = 0").unwrap().worktree_clean_days, 0);
+        // A typing mistake is a year at the most, and a word or a negative number is a fault of the file that is told, never a clean-up.
+        assert_eq!(Config::parse("worktree_clean_days = 70000").unwrap().worktree_clean_days, MOST_CLEAN_DAYS);
+        assert!(Config::parse("worktree_clean_days = -3").is_err());
+        assert!(Config::parse("worktree_clean_days = \"soon\"").is_err());
+        assert!(Config::parse("worktree_clean_days = true").is_err());
+        assert_eq!(CLEAN_DAYS_ON, 7, "a week is what the switch asks for");
     }
 
     #[test]

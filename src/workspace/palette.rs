@@ -86,7 +86,10 @@ impl Workspace {
                 PaletteEvent::Preview(id) => this.preview_scheme(id, window, cx),
                 PaletteEvent::Answer { what, state, text } => {
                     this.close_palette(window, cx);
-                    if !this.git_asks_answered(what, text, window, cx) && !this.look_asks_answered(what, state, window, cx) {
+                    if !this.git_asks_answered(what, text, window, cx)
+                        && !this.look_asks_answered(what, state, window, cx)
+                        && !this.open_repo_answered(what, state, text, window, cx)
+                    {
                         this.answered(what, state.clone(), text.clone(), window, cx);
                     }
                 }
@@ -512,6 +515,8 @@ impl Workspace {
                     Command::NewTask => self.machine.is_none(),
                     // The dialog is this Mac's: a folder of another computer is not one to choose from here.
                     Command::OpenFolder => self.machine.is_none(),
+                    // The folder it makes is this Mac's, as the dialog's is.
+                    Command::OpenRepository => self.machine.is_none(),
                     // The link goes into this Mac's folders: a computer's window has no PATH of this Mac to put it on.
                     Command::InstallCommandLine => self.machine.is_none(),
                     // A pane to put away is the one with the keyboard; the cards are fanned when there are some.

@@ -120,24 +120,30 @@ impl SettingsView {
             },
         ];
         items.extend(self.editor_items(cx));
+        // The last part of the page: whether a merged Task's Worktree is cleaned away by itself (b872).
+        items.extend(self.clean_items(cx));
         items
     }
 
     /// The rows the search reads for this page, in the order of `project_items`, with what each says under its name: the card of
     /// the folders, and the Editor row (what it is for, or what to install).
     pub(super) fn projects_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
-        vec![
+        let mut rows = vec![
             ("Project folders", String::new(), ROOT_WORDS, None),
             ("Editor", editor_row::editor_detail().to_string(), editor_row::EDITOR_WORDS, None),
-        ]
+        ];
+        rows.extend(self.clean_searchable());
+        rows
     }
 
-    /// For a script: the page's sentence, whether the field of a typed path is shown, and whether the line about another computer is.
+    /// For a script: the page's sentence, whether the field of a typed path is shown, whether the line about another computer is, and the line
+    /// of the Worktrees rows (`clean_describe`).
     pub(super) fn projects_describe(&self) -> String {
         format!(
-            "  projects: {WHAT_IT_IS} [field: {}] [ssh line: {}]\n",
+            "  projects: {WHAT_IT_IS} [field: {}] [ssh line: {}]\n{}",
             if self.roots_field_shown() { "shown" } else { "behind Type a path" },
             if self.config.machines.is_empty() { "none" } else { "shown" },
+            self.clean_describe(),
         )
     }
 

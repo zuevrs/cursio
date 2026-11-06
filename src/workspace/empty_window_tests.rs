@@ -99,6 +99,24 @@ fn the_palette_opens_in_the_empty_window_and_its_new_tab_opens_one(cx: &mut Test
 }
 
 #[gpui_kit::test]
+fn the_empty_window_has_a_quiet_third_thing_that_asks_for_a_repository_and_the_two_buttons_stay(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = open(cx);
+    close_the_last_tab(cx, handle, &view);
+    let seen = drawn(cx, handle, "empty-");
+    for name in ["empty-new-tab", "empty-open-repository"] {
+        assert!(seen.contains(&name.to_string()), "{name} is drawn: {seen:?}");
+    }
+    // The second of the two buttons is named by its kind, and which kind it is follows the setting that says what Cmd-T opens.
+    let second = ["empty-new-terminal", "empty-new-thread"].iter().filter(|name| seen.contains(&name.to_string())).count();
+    assert_eq!(second, 1, "the second button stays, one of them: {seen:?}");
+    click(cx, handle, "empty-", "empty-open-repository");
+    settle(cx, handle);
+    let asked = cx.update(|cx| view.read(cx).palette.as_ref().map(|palette| palette.read(cx).describe(cx))).expect("the press opens the question");
+    assert!(asked.starts_with("palette: question") && asked.contains("Which git repository?"), "{asked}");
+    assert_eq!(tabs(cx, &view), 0, "nothing is opened until there is a repository");
+}
+
+#[gpui_kit::test]
 fn the_saved_state_of_a_window_with_no_tab_has_no_tab(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx);
     close_the_last_tab(cx, handle, &view);

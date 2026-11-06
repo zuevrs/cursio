@@ -64,9 +64,11 @@ fn the_page_at_rest_is_a_sentence_a_card_of_folders_and_the_editor_row_with_no_f
         .filter(|name| !name.starts_with("editor-none"))
         .collect();
     assert_eq!(pressable, ["editor-cursor", "editor-vs-code", "editor-zed", "root-suggest-0", "root-type"], "{inside:?}");
-    // The design's own count leaves out the words that only mark a place (the title and the hint of the empty block).
+    // The design's own count leaves out the words that only mark a place (the title and the hint of the empty block). Eight were the calm page's;
+    // b872 added the Worktrees group at the end of the page (its heading, its card, its row and the row's switch), which makes twelve.
     let counted = inside.iter().filter(|name| !name.ends_with("-title") && !name.ends_with("-hint")).count();
-    assert_eq!(counted, 8, "eight named boxes at rest, where the page had ten: {inside:?}");
+    assert_eq!(counted, 12, "twelve named boxes at rest, the eight of the calm page and the four of the Worktrees group that b872 put after them: {inside:?}");
+    assert!(["clean-merged", "settings-header-worktrees", "settings-row-clean-up-merged-tasks"].iter().all(|name| inside.iter().any(|have| have == name)), "{inside:?}");
     // The field of a typed path, its Add, and the button that opened a folder are not on the page until they are asked for.
     for gone in ["root-field", "add-root", "open-folder"] {
         assert!(!boxes.has(gone), "{gone} is on the page at rest: {inside:?}");
@@ -139,12 +141,15 @@ fn the_line_about_another_computer_is_drawn_only_where_the_config_has_one(cx: &m
     assert!(said(cx, &view).contains("[ssh line: none]"));
     drop(_guard);
 
-    // With one it is the last thing on the page, under the Editor row it belongs to.
+    // With one it is the item right under the Editor row it belongs to (it was the last thing on the page until b872 put the Worktrees group
+    // after it, so that the line and its row stay together), and the Worktrees group is what comes after it.
     let config = Config::parse("[[machine]]\nname = \"studio\"\nhost = \"me@studio\"\n").expect("valid config");
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &config);
     let items = items_of(cx, handle, &view);
     assert_eq!(remote(&items), 1, "one line about ssh");
-    assert!(matches!(items.last(), Some(Item::About(line)) if *line == crate::editor::REMOTE_LINE), "it is under the Editor row");
+    let editor = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == "Editor")).expect("the Editor row");
+    assert!(matches!(items.get(editor + 1), Some(Item::About(line)) if *line == crate::editor::REMOTE_LINE), "it is under the Editor row");
+    assert!(items.len() > editor + 2, "the Worktrees group is after the line, and the line is not the last thing now");
     assert!(said(cx, &view).contains("[ssh line: shown]"));
 }
 
