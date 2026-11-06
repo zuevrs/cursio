@@ -61,12 +61,14 @@ fn the_rows_that_stand_still_for_two_frames_settle_the_room_but_not_before_the_m
     for ms in [112, 128, 144] {
         assert_eq!(page.frame(&frame(ms, None, 520.0, false, true)), Some(BOX), "{ms} ms: the rows stand still, and the clock says the move may run");
     }
-    // The clock has gone by the time of the move (150 ms, and the moment that its last frame is drawn in) and the rows stand: the room is
-    // worked out from the end again, and what the end is is looked at in the frame after.
-    let settled = page.frame(&frame(260, Some(540.0), 520.0, false, true)).expect("the page is still held in the frame that settles");
+    // The clock has gone by the time of the move (150 ms, and the moment that its last frame is drawn in) and the rows stand, but the rows that this frame is told of
+    // were drawn in the frame before it, at 144 ms, when the move had not run its time (mended to the new fact, b953: it settled here, on the clock of the frame that asks).
+    assert_eq!(page.frame(&frame(260, Some(540.0), 520.0, false, true)), Some(BOX), "the rows are those of the frame at 144 ms");
+    // The next frame has the rows of the one at 260 ms: the room is worked out from the end again, and what the end is is looked at in the frame after.
+    let settled = page.frame(&frame(276, Some(540.0), 520.0, false, true)).expect("the page is still held in the frame that settles");
     assert_eq!(settled, room_for(BOTTOM, 540.0));
     assert!(!page.kept(), "the end is decided in the next frame");
-    assert_eq!(page.frame(&frame(276, Some(540.0), 520.0, false, true)), Some(room_for(BOTTOM, 540.0)));
+    assert_eq!(page.frame(&frame(292, Some(540.0), 520.0, false, true)), Some(room_for(BOTTOM, 540.0)));
     assert!(page.holds() && page.kept(), "the answer is in sight under the message: the room that it did not use is kept, as it is for any turn");
 }
 
@@ -80,6 +82,23 @@ fn a_frame_that_moves_the_rows_starts_the_count_of_the_frames_that_stand_still_a
     assert_eq!(page.frame(&frame(300, None, 490.0, false, true)), Some(BOX), "a row that moved is not standing");
     assert_eq!(page.frame(&frame(316, None, 490.0, false, true)), Some(BOX), "and one frame of standing is not two");
     assert!(page.frame(&frame(332, Some(500.0), 490.0, false, true)).is_some_and(|room| room < BOX), "the second frame of standing settles it");
+}
+
+/// `b953`: the rows that a frame is told of were drawn in the frame before it (`Frame::low`), so the time of the move has gone by for them only when it had gone by on
+/// the clock of THAT frame. A frame that came late (a stall, a clock stepped by hand) has a clock that is far past the time of the move and rows that were drawn at the
+/// beginning of it, standing still for two frames because the move had not begun to show: they say nothing of the move after that.
+#[test]
+fn the_time_of_the_move_is_counted_on_the_clock_of_the_frame_that_drew_the_rows_and_not_of_the_one_that_asks() {
+    let mut page = working();
+    fold(&mut page);
+    for ms in [112, 128] {
+        assert_eq!(page.frame(&frame(ms, None, 520.0, false, true)), Some(BOX));
+    }
+    assert_eq!(page.frame(&frame(400, None, 520.0, false, true)), Some(BOX), "the clock is far past the move, but the rows are those of the frame at 128 ms");
+    assert!(page.folding(), "one more frame, and it is the rows of the one at 400 ms that are looked at");
+    let settled = page.frame(&frame(416, Some(540.0), 520.0, false, true)).expect("the page is still held in the frame that settles");
+    assert_eq!(settled, room_for(BOTTOM, 540.0));
+    assert!(!page.folding(), "settled");
 }
 
 #[test]
@@ -101,7 +120,10 @@ fn a_wait_for_the_clock_is_not_ended_by_frames_that_are_drawn_at_the_same_instan
     for _ in 0..8 {
         assert_eq!(page.frame(&frame(32, None, 880.0, false, true)), Some(BOX));
     }
-    assert!(page.frame(&frame(32 + 400, Some(540.0), 880.0, false, true)).is_some_and(|room| room < BOX), "the clock went by: it is settled");
+    // The clock goes by in the next frame, but the rows that this frame is told of were drawn in the frame before it, at the same instant as the first (mended to the new
+    // fact, b953: it settled here, on the clock of the frame that asks).
+    assert_eq!(page.frame(&frame(32 + 400, Some(540.0), 880.0, false, true)), Some(BOX), "the clock went by in this frame, and its rows were drawn before it");
+    assert!(page.frame(&frame(32 + 416, Some(540.0), 880.0, false, true)).is_some_and(|room| room < BOX), "the rows of the frame after were drawn at the clock that went by: it is settled");
 }
 
 #[test]
@@ -111,10 +133,12 @@ fn an_answer_that_is_longer_than_the_box_is_let_go_of_after_the_fold_with_what_t
     for ms in [112, 128] {
         page.frame(&frame(ms, None, 520.0, false, true));
     }
+    // The rows of the frame at 300 ms are those of the one at 128 (mended to the new fact, b953: the clock of the frame that asks is no longer the one that counts).
+    assert_eq!(page.frame(&frame(300, None, 520.0, false, true)), Some(BOX));
     // The end is below the box: the room that the page leaves is the reserve, and not the whole box (that room would stay under the end of a
     // long answer for as long as the reader is up in it).
-    assert_eq!(page.frame(&frame(300, None, 520.0, false, true)), Some(RESERVE));
-    assert_eq!(page.frame(&frame(316, None, 520.0, false, true)), None, "and the page is let go of in the frame after");
+    assert_eq!(page.frame(&frame(316, None, 520.0, false, true)), Some(RESERVE));
+    assert_eq!(page.frame(&frame(332, None, 520.0, false, true)), None, "and the page is let go of in the frame after");
     assert_eq!(page.why(), Some(Why::Over));
 }
 
@@ -163,5 +187,7 @@ fn a_page_that_waits_for_a_fold_says_so_until_it_is_settled() {
     page.frame(&frame(112, None, 520.0, false, true));
     page.frame(&frame(128, None, 520.0, false, true));
     page.frame(&frame(300, Some(540.0), 520.0, false, true));
+    assert!(page.folding(), "the rows of this frame were drawn at 128 ms (mended to the new fact, b953)");
+    page.frame(&frame(316, Some(540.0), 520.0, false, true));
     assert!(!page.folding(), "settled");
 }
