@@ -343,8 +343,8 @@ fn a_message_that_glides_has_the_room_come_up_from_the_one_there_was_to_the_one_
     let mut page = Page::default();
     page.begin_gliding(5, "the message", S4);
     assert!(page.holds() && page.gliding(), "the page holds from the first frame, and the message is on its way to its line");
-    // The message is the last row and stands low in the box: it is 40 tall, and the rows end where it ends.
-    let (top, end) = (BOTTOM - 100.0, BOTTOM - 60.0);
+    // The message is the last row and stands low in the box with the room of 30 that the rest had under it: it is 40 tall, and the rows end where it ends.
+    let (top, end) = (BOTTOM - S5 - 30.0 - 40.0, BOTTOM - S5 - 30.0);
     let to = (BOTTOM - S5) - (TOP + S4 + 40.0);
     let mut rooms = Vec::new();
     for ms in [0, 16, 48, 100, 150, 199] {
@@ -352,7 +352,7 @@ fn a_message_that_glides_has_the_room_come_up_from_the_one_there_was_to_the_one_
         assert!(page.holds() && page.gliding(), "{ms} ms: still on its way");
         assert_eq!(page.take_settle(), None, "{ms} ms: the list is not put anywhere before the move is over");
     }
-    assert_eq!(rooms[0].round(), 30.0, "the first frame has the room that there was: {rooms:?}");
+    assert_eq!(rooms[0].round(), 30.0, "the first frame has the room that holds the message where it stands: {rooms:?}");
     assert!(rooms.windows(2).all(|pair| pair[1] >= pair[0]), "the room only comes up: {rooms:?}");
     assert!(rooms[3] - 30.0 > (to - 30.0) * 0.5, "at half of the time it is more than half of the way, as outStrong goes: {rooms:?} of {to}");
     assert!(rooms[5] <= to && rooms[5] > to - 2.0, "a hair before the end of the time it is all but there: {rooms:?} of {to}");
@@ -371,7 +371,7 @@ fn a_reader_who_takes_the_list_from_the_end_in_the_middle_of_the_move_ends_it() 
     let started = Instant::now();
     let mut page = Page::default();
     page.begin_gliding(5, "the message", S4);
-    let (top, end) = (BOTTOM - 100.0, BOTTOM - 60.0);
+    let (top, end) = (BOTTOM - S5 - 40.0, BOTTOM - S5);
     page.frame(&gliding(started, 0, top, end, 0.0));
     assert!(page.frame(&gliding(started, 48, top, end, 0.0)).is_some_and(|room| room > 0.0));
     let mut taken = gliding(started, 64, top - 20.0, end - 20.0, 0.0);
@@ -387,14 +387,43 @@ fn a_frame_of_the_move_with_no_rows_drawn_keeps_the_room_of_the_frame_before() {
     let started = Instant::now();
     let mut page = Page::default();
     page.begin_gliding(5, "the message", S4);
-    let (top, end) = (BOTTOM - 100.0, BOTTOM - 60.0);
+    let (top, end) = (BOTTOM - S5 - 30.0 - 40.0, BOTTOM - S5 - 30.0);
     let mut blind = gliding(started, 0, top, end, 30.0);
     blind.owner = None;
     assert_eq!(page.frame(&blind), Some(30.0), "no rows yet: the room that the rest had");
-    let before = page.frame(&gliding(started, 48, top, end, 30.0)).unwrap();
-    assert!(before > 30.0);
-    let mut blind = gliding(started, 64, top, end, 30.0);
+    assert_eq!(page.frame(&gliding(started, 48, top, end, 30.0)).map(f32::round), Some(30.0), "the first frame with the rows is where the move begins, and the room holds the message where it stands");
+    let before = page.frame(&gliding(started, 80, top, end, 30.0)).unwrap();
+    assert!(before > 30.0, "the move is on its way: {before}");
+    let mut blind = gliding(started, 96, top, end, 30.0);
     blind.end = None;
     assert_eq!(page.frame(&blind), Some(before), "a frame in the middle of the move in which the end was not drawn does not let the room fall back");
     assert!(page.gliding());
+}
+
+#[test]
+fn a_turn_that_ends_in_the_middle_of_the_move_is_over_for_the_page_as_soon_as_the_move_is() {
+    let started = Instant::now();
+    let mut page = Page::default();
+    page.begin_gliding(5, "the message", S4);
+    let (top, end) = (BOTTOM - S5 - 40.0, BOTTOM - S5);
+    page.frame(&gliding(started, 0, top, end, 0.0));
+    let mut over = gliding(started, 200, top, end, 0.0);
+    over.working = false;
+    assert!(page.frame(&over).is_some());
+    assert_eq!(page.take_settle(), Some((5, S4)));
+    let next = page.frame(&frame(at_line(40.0), at_line(40.0).map(|(_, bottom)| bottom), false));
+    assert!(next.is_some() && page.kept(), "the turn was seen at work in the move and is over: its room is kept as the room of a turn that ended after it");
+}
+
+#[test]
+fn what_the_rows_under_the_message_grow_by_in_the_move_is_taken_from_the_room_and_the_message_keeps_its_way() {
+    let started = Instant::now();
+    let mut page = Page::default();
+    page.begin_gliding(5, "the message", S4);
+    let (top, end) = (BOTTOM - S5 - 40.0, BOTTOM - S5);
+    page.frame(&gliding(started, 0, top, end, 0.0));
+    let before = page.frame(&gliding(started, 48, top, end, 0.0)).unwrap();
+    // The answer begins under the message: the rows end 60 points lower in the same frame, and the room is 60 points less than it would be.
+    let after = page.frame(&gliding(started, 48, top, end + 60.0, 0.0)).unwrap();
+    assert!((before - after - 60.0).abs() < 0.01, "the room gave up what the rows took: {before} and then {after}");
 }
