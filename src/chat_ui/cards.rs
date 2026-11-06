@@ -1068,6 +1068,7 @@ pub(super) fn mode_row_element(id: &str, row: &chat_options::ModeRow, live: Live
 /// line, cut short where it is long: it never runs against the edge of the menu, see `value_note`), a check where it is the one in use, and
 /// `chat-setting-{id}-{value}` for a script to choose it by. A click asks the agent to change the setting `id` to it. `room` is the pane's room
 /// for a menu in a pane under 300 points (`menu_room`), none for any other.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn value_item(view: &WeakEntity<ChatView>, id: &str, value: &str, title: &str, note: &str, current: bool, room: Option<f32>, live: LiveTheme) -> PopupMenuItem {
     let key = format!("chat-setting-{}-{}", id, crate::probe::slug(value, || "value".to_string()));
     let (view, id, value) = (view.clone(), id.to_string(), value.to_string());
