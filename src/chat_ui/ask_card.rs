@@ -1097,8 +1097,19 @@ pub(crate) fn settles(spec: &Spec, draft: &Draft) -> bool {
 /// The letter of a row: faint on a step lit until the row is picked, and then filled, the card's ground on the text's colour. It says
 /// "this one" beyond what the row's tone says, and it needs no accent.
 fn letter_of(theme: Theme, at: usize, picked: bool) -> Div {
-    let (ink, fill) = if picked { (ground(theme), theme.text) } else { (theme.text_faint, lit(theme, SELECTED_STEP)) };
+    let (ink, fill) = letter_colours(theme, picked);
     controls::key_cap_over(badge_of(at), ink, fill)
+}
+
+/// The ink and the fill of the cap of a letter. A letter is words, so it is read at 4.5 to 1: the faintest grey of a dark look reads 4.35 to 1
+/// on a step lit of the card (Monokai, Material, Cursio Dark: `build155`, C6), and it is moved towards the text by as little as makes it so
+/// (`legible_on`), where the look's own grey is left as it is when it reads (the light looks).
+pub(super) fn letter_colours(theme: Theme, picked: bool) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
+    if picked {
+        return (ground(theme), theme.text);
+    }
+    let fill = lit(theme, SELECTED_STEP);
+    (legible_on(over(theme.text_faint, fill), fill, theme), fill)
 }
 
 /// A row of the list, round what it says (`inside`). It has no fill at rest; pointed at it is one step lit, picked it is the selected

@@ -1386,6 +1386,10 @@ mod caret_tests;
 #[cfg(test)]
 mod chrome_rest_tests;
 
+// The key caps and the letters of a card's rows, read in every scheme (build155, C6).
+#[cfg(test)]
+mod keycap_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
