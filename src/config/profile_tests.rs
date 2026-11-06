@@ -125,3 +125,37 @@ fn the_template_has_the_table_as_a_sample_that_reads_and_the_reference_names_it(
     assert_eq!(names(&config), ["Review"], "{sample}");
     assert_eq!(config.profiles[0].mode.as_deref(), Some("plan"));
 }
+
+#[test]
+fn a_profile_that_the_card_adds_is_written_beside_what_is_there_with_only_the_words_given_and_read_back_as_typed() {
+    use crate::config_edit::{Pick, apply};
+    let before = "# my config\nfont_size = 14 # keep this\nunknown_future_key = 3\n\n[[machine]]\nname = \"box\"\nhost = \"me@box\"\n";
+    let review = Pick::AddProfile {
+        name: "Review".into(),
+        agent: "claude".into(),
+        model: Some("opus".into()),
+        effort: None,
+        mode: Some("plan".into()),
+        when_to_use: Some("A second look".into()),
+    };
+    let one = apply(before, &review.changes()).unwrap();
+    for kept in ["# my config", "font_size = 14 # keep this", "unknown_future_key = 3", "[[machine]]", "host = \"me@box\""] {
+        assert!(one.contains(kept), "{kept} is kept: {one}");
+    }
+    assert!(!one.contains("effort"), "a word that was not given is not written: {one}");
+    let config = Config::parse(&one).unwrap();
+    assert_eq!(names(&config), ["Review"]);
+    let read = &config.profiles[0];
+    assert_eq!((read.agent.as_str(), read.model.as_deref(), read.effort.as_deref(), read.mode.as_deref()), ("claude", Some("opus"), None, Some("plan")));
+    assert_eq!(read.when_to_use.as_deref(), Some("A second look"));
+    // A second one stands after the first, and each is forgotten by its name alone.
+    let quick = Pick::AddProfile { name: "Quick fix".into(), agent: "codex".into(), model: None, effort: None, mode: None, when_to_use: None };
+    let two = apply(&one, &quick.changes()).unwrap();
+    assert_eq!(names(&Config::parse(&two).unwrap()), ["Review", "Quick fix"]);
+    let less = apply(&two, &Pick::ForgetProfile("Review".into()).changes()).unwrap();
+    assert_eq!(names(&Config::parse(&less).unwrap()), ["Quick fix"], "only that one went: {less}");
+    assert_eq!(apply(&less, &Pick::ForgetProfile("Nothing".into()).changes()).unwrap(), less, "a name that is not there changes nothing");
+    let none = apply(&less, &Pick::ForgetProfile("Quick fix".into()).changes()).unwrap();
+    assert!(!none.contains("[[profile]]") && none.contains("# my config") && none.contains("[[machine]]"), "the last one takes its table with it: {none}");
+    assert!(Config::parse(&none).unwrap().profiles.is_empty());
+}

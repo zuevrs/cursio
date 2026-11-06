@@ -330,6 +330,7 @@ mod notify_grid;
 mod dock_counts_row;
 mod style_cards;
 mod agents_find;
+mod agents_profiles;
 mod tabs_hide_row;
 mod calls_row;
 mod switch_carries_row;

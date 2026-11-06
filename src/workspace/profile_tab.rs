@@ -12,6 +12,41 @@ use crate::catalogue::{self, Kind as EntryKind};
 use crate::config::ProfileConfig;
 use crate::vendors;
 
+#[cfg(test)]
+thread_local! {
+    /// Where a test says its programs are (a window is one thread, so one say for each test): no folder at all, so that only what `Workspace::found` holds
+    /// is installed, whatever the Mac under the test has.
+    static PROGRAMS_ARE_IN: std::cell::RefCell<Option<Vec<PathBuf>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The folders that a program is looked for in: the person's own (`agents::search_dirs`).
+fn programs_are_in() -> Vec<PathBuf> {
+    #[cfg(test)]
+    if let Some(dirs) = PROGRAMS_ARE_IN.with(|dirs| dirs.borrow().clone()) {
+        return dirs;
+    }
+    agents::search_dirs()
+}
+
+/// A test that holds this has no program on any path, until it is dropped.
+#[cfg(test)]
+pub(super) struct NoProgramsOnPath;
+
+#[cfg(test)]
+impl NoProgramsOnPath {
+    pub(super) fn new() -> NoProgramsOnPath {
+        PROGRAMS_ARE_IN.with(|dirs| *dirs.borrow_mut() = Some(Vec::new()));
+        NoProgramsOnPath
+    }
+}
+
+#[cfg(test)]
+impl Drop for NoProgramsOnPath {
+    fn drop(&mut self) {
+        PROGRAMS_ARE_IN.with(|dirs| *dirs.borrow_mut() = None);
+    }
+}
+
 /// One line of the menu: the profile, what it starts (or why it cannot be started), and whether the line is grey.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ProfileLine {
@@ -27,7 +62,7 @@ impl Workspace {
             return Vec::new();
         }
         let merged = catalogue::merged(&self.config);
-        let dirs = agents::search_dirs();
+        let dirs = programs_are_in();
         self.config
             .profiles
             .iter()
@@ -45,29 +80,33 @@ impl Workspace {
             .collect()
     }
 
+    /// What a press on the profile `name` would start: the agent as the window knows it and the whole line that starts it (its Thread's line with the model,
+    /// the effort and the mode on it), or why it cannot be started from here, in the words of a line of the window.
+    pub(super) fn profile_start(&self, name: &str) -> Result<(catalogue::Entry, String), String> {
+        let profile = ProfileConfig::find(&self.config.profiles, name).ok_or_else(|| format!("no profile is called {name}"))?;
+        if let Some(line) = self.profile_lines().into_iter().find(|line| line.name == profile.name && line.grey) {
+            return Err(line.detail);
+        }
+        let card = profile.card().ok_or_else(|| format!("profile {} names {}, which is no agent that Cursio knows", profile.name, profile.agent))?;
+        let merged = catalogue::merged(&self.config);
+        let entry = merged.entries.iter().find(|entry| vendors::by_name(&entry.name) == Some(card)).cloned().ok_or_else(|| format!("{} is not in the list of agents", card.spec().display_name))?;
+        let start = crate::agents::StartLine::Thread(entry.start_line());
+        let (line, _) = crate::profiles::line_with(start, card, profile.model.as_deref(), profile.effort.as_deref(), profile.mode.as_deref())?;
+        Ok((entry, line))
+    }
+
     /// A line of the profiles was pressed: a new Thread tab, in the folder of the pane in front, whose agent is started with the profile's model, effort and
     /// mode. A profile that cannot be started from says why in a line of the window, and no tab opens.
     pub(super) fn open_profile_tab(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
-        let Some(profile) = ProfileConfig::find(&self.config.profiles, name).cloned() else {
-            self.say_here(format!("no profile is called {name}"), true, cx);
-            return None;
-        };
-        if let Some(line) = self.profile_lines().into_iter().find(|line| line.name == profile.name && line.grey) {
-            self.say_here(format!("{}: {}", profile.name, line.detail), true, cx);
-            return None;
-        }
-        let card = profile.card()?;
-        let merged = catalogue::merged(&self.config);
-        let entry = merged.entries.iter().find(|entry| vendors::by_name(&entry.name) == Some(card))?.clone();
-        let start = crate::agents::StartLine::Thread(entry.start_line());
-        let line = match crate::profiles::line_with(start, card, profile.model.as_deref(), profile.effort.as_deref(), profile.mode.as_deref()) {
-            Ok((line, _)) => line,
-            Err(why) => {
-                self.say_here(format!("{}: {why}", profile.name), true, cx);
-                return None;
+        match self.profile_start(name) {
+            Ok((entry, line)) => {
+                let cwd = self.current_directory(cx);
+                self.start_thread_tab(cwd, &entry, line, window, cx)
             }
-        };
-        let cwd = self.current_directory(cx);
-        self.start_thread_tab(cwd, &entry, line, window, cx)
+            Err(why) => {
+                self.say_here(format!("{name}: {why}"), true, cx);
+                None
+            }
+        }
     }
 }
