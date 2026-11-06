@@ -52,10 +52,10 @@ fn open(cx: &mut TestAppContext, overview: bool) -> Opened {
         ws
     });
     for (n, panes) in COUNTS.iter().enumerate() {
-        for k in 0..*panes {
+        for (k, name) in AGENTS.iter().enumerate().take(*panes) {
             cx.update(|cx| {
                 let terminal = workspace.read(cx).panes[&(FIRST + (n * 10 + k) as PaneId)].terminal.clone();
-                terminal.update(cx, |terminal, _| terminal.status = Some(at_work(AGENTS[k])));
+                terminal.update(cx, |terminal, _| terminal.status = Some(at_work(name)));
                 workspace.update(cx, |_, cx| cx.notify());
             });
         }
