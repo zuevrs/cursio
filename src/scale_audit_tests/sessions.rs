@@ -69,12 +69,15 @@ fn records(threads: usize, seed: u64) -> Vec<Arc<Record>> {
         .collect()
 }
 
+/// What an input is made of: how many sessions, and the seed of their words.
+type Made = (usize, u64);
+
 std::thread_local! {
     /// What a size of a row was made of, kept for its other runs: a row is run three times at each of its sizes, the records and the index are the SAME
     /// each time, and making them (15,360 sessions of forty messages at the largest size of `index_search`) was most of the time of the whole audit.
     /// They are made before the clock starts, so the clock and the memory that a run is held to are what they were.
-    static RECORDS: RefCell<HashMap<(usize, u64), Vec<Arc<Record>>>> = RefCell::new(HashMap::new());
-    static INDEXES: RefCell<HashMap<(usize, u64), Arc<Index>>> = RefCell::new(HashMap::new());
+    static RECORDS: RefCell<HashMap<Made, Vec<Arc<Record>>>> = RefCell::new(HashMap::new());
+    static INDEXES: RefCell<HashMap<Made, Arc<Index>>> = RefCell::new(HashMap::new());
 }
 
 /// The records of `threads` sessions, made the first time they are asked for and handed on after that.
