@@ -8,6 +8,8 @@ use crate::sessions::Product;
 use crate::testkit::mutate::Rng;
 use crate::testkit::scale::{Grown, fixed, once};
 use crate::testkit::scratch::Scratch;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -67,9 +69,27 @@ fn records(threads: usize, seed: u64) -> Vec<Arc<Record>> {
         .collect()
 }
 
+std::thread_local! {
+    /// What a size of a row was made of, kept for its other runs: a row is run three times at each of its sizes, the records and the index are the SAME
+    /// each time, and making them (15,360 sessions of forty messages at the largest size of `index_search`) was most of the time of the whole audit.
+    /// They are made before the clock starts, so the clock and the memory that a run is held to are what they were.
+    static RECORDS: RefCell<HashMap<(usize, u64), Vec<Arc<Record>>>> = RefCell::new(HashMap::new());
+    static INDEXES: RefCell<HashMap<(usize, u64), Arc<Index>>> = RefCell::new(HashMap::new());
+}
+
+/// The records of `threads` sessions, made the first time they are asked for and handed on after that.
+fn records_kept(threads: usize, seed: u64) -> Vec<Arc<Record>> {
+    RECORDS.with(|kept| kept.borrow_mut().entry((threads, seed)).or_insert_with(|| records(threads, seed)).clone())
+}
+
+/// The index of the records of `threads` sessions, built the first time it is asked for and handed on after that.
+fn index_kept(threads: usize, seed: u64) -> Arc<Index> {
+    INDEXES.with(|kept| kept.borrow_mut().entry((threads, seed)).or_insert_with(|| Arc::new(Index::build(records(threads, seed)))).clone())
+}
+
 /// The index is built from the records of every session: its words are put in order once. Real: 300 sessions.
 fn build_work(threads: usize) -> impl FnOnce() -> Index {
-    let records = records(threads, 23);
+    let records = records_kept(threads, 23);
     move || Index::build(records)
 }
 
@@ -78,8 +98,8 @@ pub(super) fn index_build() -> Grown {
 }
 
 /// A search over the index of the sessions: the words that are asked for are found in about one message in a few. Real: 300 sessions.
-fn search_work(threads: usize) -> impl FnOnce() -> (crate::session_index::Found, Index) {
-    let index = Index::build(records(threads, 24));
+fn search_work(threads: usize) -> impl FnOnce() -> (crate::session_index::Found, Arc<Index>) {
+    let index = index_kept(threads, 24);
     let words = Words::parse("agent thread").expect("two words that are worth a search");
     move || (index.search(&words, 20), index)
 }
