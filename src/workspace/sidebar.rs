@@ -1567,10 +1567,10 @@ impl Workspace {
                         Some(far) if far_picked.is_some_and(|(computer, _)| computer == machine) => {
                             for item in far.items() {
                                 let height = far.height_of(&item);
-                                if let (computers::FarItem::Row(at), Some((_, tab))) = (&item, far_picked) {
-                                    if far.tab_at(*at) == tab {
-                                        pick_at = Some((want - LIST_END, height));
-                                    }
+                                if let (computers::FarItem::Row(at), Some((_, tab))) = (&item, far_picked)
+                                    && far.tab_at(*at) == tab
+                                {
+                                    pick_at = Some((want - LIST_END, height));
                                 }
                                 want += height;
                             }
