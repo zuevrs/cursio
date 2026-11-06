@@ -39,6 +39,8 @@ pub(super) fn how_long(now: u64, since: u64) -> String {
 }
 
 fn now_secs() -> u64 {
+    // `widgets::deterministic_clock` exists only where pictures are taken: the app as it ships (`gui` alone) has no such clock to ask, and r190's tip did not compile there.
+    #[cfg(feature = "offscreen")]
     if widgets::deterministic_clock() {
         return 0;
     }
