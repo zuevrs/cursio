@@ -835,9 +835,19 @@ fn state<'a>(name: &'static str, make: impl Fn() -> Built + 'a) -> (&'static str
     (name, Box::new(make))
 }
 
-/// The tests of a driver that is dealt into `$parts` pieces: a test for each, that gives the driver its number.
+/// The tests of a driver that is dealt into `$parts` pieces: a test for each, that gives the driver its number. The numbers listed are checked when the program is
+/// built to be 0 to `$parts` - 1, each once, so a piece that is typed twice or left out (and the states that it would have taken, unasked) is not a green run.
 macro_rules! pieces {
     ($driver:ident, $parts:literal, $($name:ident: $part:literal),+ $(,)?) => {
+        const _: () = {
+            let listed = [$($part),+];
+            assert!(listed.len() == $parts);
+            let mut at = 0;
+            while at < listed.len() {
+                assert!(listed[at] == at);
+                at += 1;
+            }
+        };
         $(
             #[test]
             fn $name() {
@@ -3143,6 +3153,15 @@ fn in_a_person_s_environment(test: &str, place_name: &str, child: &dyn Fn(&Path)
 /// its own.
 macro_rules! person_pieces {
     ($parts:literal, $($name:ident: $part:literal),+ $(,)?) => {
+        const _: () = {
+            let listed = [$($part),+];
+            assert!(listed.len() == $parts);
+            let mut at = 0;
+            while at < listed.len() {
+                assert!(listed[at] == at);
+                at += 1;
+            }
+        };
         $(
             #[test]
             fn $name() {
