@@ -130,35 +130,61 @@ fn values_of(rows: usize, note: Option<&str>) -> OtherControl {
 /// note (15 each) where it has, two between rows.
 #[test]
 fn the_mode_menu_is_the_air_of_the_library_and_a_row_for_each_value_and_a_note_adds_its_lines() {
-    assert_eq!(menus::mode(&mode_of(&[("Default", ""), ("Plan", ""), ("Auto", "")])), 10.0 + 3.0 * 30.0 + 2.0 * 2.0);
+    assert_eq!(menus::mode(&mode_of(&[("Default", ""), ("Plan", ""), ("Auto", "")]), None), 10.0 + 3.0 * 30.0 + 2.0 * 2.0);
     // A note of one short line: 8 of padding, 18 for the name and 15.
-    let one = menus::mode(&mode_of(&[("Plan", "Drafts a plan first")]));
+    let one = menus::mode(&mode_of(&[("Plan", "Drafts a plan first")]), None);
     assert_eq!(one, 10.0 + 8.0 + 18.0 + 15.0);
     // A long note is counted in more lines, never fewer: 140 letters in 44 a line.
     let long = "x".repeat(140);
-    let many = menus::mode(&mode_of(&[("Plan", long.as_str())]));
+    let many = menus::mode(&mode_of(&[("Plan", long.as_str())]), None);
     assert_eq!(many, 10.0 + 8.0 + 18.0 + 4.0 * 15.0);
     assert!(many > one);
     // Eight rows with two lines each are more than a menu is let be: the menu scrolls past 360 and is taken as 360.
     let two_lines = "y".repeat(60);
     let tall = mode_of(&[("A", two_lines.as_str()); 8]);
-    assert_eq!(menus::mode(&tall), MENU_HIGH);
+    assert_eq!(menus::mode(&tall, None), MENU_HIGH);
+}
+
+/// b973: in a pane under 300 points the menu of a chip is as wide as the pane's room (`model_menu::room_of`), so its notes wrap sooner and the plan counts them in
+/// more lines, at what is left of the room (the room less the padding, the dot and the gap), never at the width of a menu that is not drawn.
+#[test]
+fn a_menu_that_is_as_wide_as_a_narrow_panes_room_counts_its_notes_in_more_lines() {
+    let note = "z".repeat(60);
+    // A note of the mode is 294 points wide in the widest menu: 44 letters of the small print (6.6 points each) a line, two lines for sixty; in a room of 218
+    // points it is 160, 24 letters a line, three lines.
+    let plan = mode_of(&[("Plan", note.as_str())]);
+    assert_eq!(menus::mode(&plan, None), 10.0 + 8.0 + 18.0 + 2.0 * 15.0);
+    assert_eq!(menus::mode(&plan, Some(218.0)), 10.0 + 8.0 + 18.0 + 3.0 * 15.0);
+    // A room that the widest menu fits in changes nothing, and a room that is smaller never makes a plan shorter.
+    assert_eq!(menus::mode(&plan, Some(352.0)), menus::mode(&plan, None));
+    let mut last = menus::mode(&plan, Some(1200.0));
+    for room in (120..400).rev().map(|room| room as f32) {
+        let now = menus::mode(&plan, Some(room));
+        assert!(now >= last, "a room of {room} points has a plan of {now}, which a room of {} did not: {last}", room + 1.0);
+        last = now;
+    }
+    // An option's menu says the same: the note of a choice is 276 points wide (320 less the padding) and 174 in a room of 218, a switch's note 240 and 138.
+    let long = "q".repeat(120);
+    let choice = values_of(2, Some(long.as_str()));
+    assert!(menus::other(&choice, Some(218.0)) > menus::other(&choice, None), "a note of a choice is in more lines in a narrow room");
+    let switch = OtherControl { kind: OtherKind::Switch { on: false, on_value: "on".into(), off_value: "off".into() }, rows: Vec::new(), ..values_of(2, Some(long.as_str())) };
+    assert!(menus::other(&switch, Some(218.0)) > menus::other(&switch, None), "and so is the note of a switch");
 }
 
 /// Hostile plans: no rows, a note of nothing, a note of lines, family emoji, a flag, accents and right-to-left words (counted as letters, which
 /// is never fewer than the lines they take), a huge note. None is NaN, none is under the air of the library, none is over what a menu is let be.
 #[test]
 fn a_plan_that_is_empty_or_odd_has_a_height_that_is_a_number_between_the_air_and_the_most_a_menu_is() {
-    assert_eq!(menus::mode(&mode_of(&[])), 10.0, "no rows: the air alone");
+    assert_eq!(menus::mode(&mode_of(&[]), None), 10.0, "no rows: the air alone");
     let huge = "w".repeat(100_000);
     let words = ["", " ", "\n", "a\nb\nc", "👨‍👩‍👧‍👦 family", "🇸🇪🇳🇴 flags", "é́é́é́ accents", "שלום עולם כולם", huge.as_str()];
     for note in words {
-        let height = menus::mode(&mode_of(&[("Plan", note)]));
+        let height = menus::mode(&mode_of(&[("Plan", note)]), None);
         assert!((10.0..=MENU_HIGH).contains(&height) && height.is_finite(), "{note:?}: {height}");
-        let other = menus::other(&values_of(2, Some(note)));
+        let other = menus::other(&values_of(2, Some(note)), None);
         assert!((10.0..=MENU_HIGH).contains(&other) && other.is_finite(), "{note:?}: {other}");
     }
-    assert!(menus::mode(&mode_of(&[("Plan", "a\nb\nc")])) > menus::mode(&mode_of(&[("Plan", "a")])), "a line break is a line");
+    assert!(menus::mode(&mode_of(&[("Plan", "a\nb\nc")]), None) > menus::mode(&mode_of(&[("Plan", "a")]), None), "a line break is a line");
 }
 
 /// Chinese, Japanese, Korean and emoji are as wide as two letters of the small print: a note in them takes more lines than as many letters of
@@ -167,20 +193,20 @@ fn a_plan_that_is_empty_or_odd_has_a_height_that_is_a_number_between_the_air_and
 fn a_note_in_wide_letters_is_counted_in_more_lines_than_the_same_number_of_narrow_ones() {
     let latin = "a".repeat(40);
     let wide = "漢".repeat(40);
-    let narrow = menus::mode(&mode_of(&[("Plan", latin.as_str())]));
-    let broad = menus::mode(&mode_of(&[("Plan", wide.as_str())]));
+    let narrow = menus::mode(&mode_of(&[("Plan", latin.as_str())]), None);
+    let broad = menus::mode(&mode_of(&[("Plan", wide.as_str())]), None);
     assert!(broad > narrow, "forty wide letters ({broad}) take more lines than forty narrow ones ({narrow})");
     assert!(broad <= MENU_HIGH && broad.is_finite());
-    let kana = menus::other(&values_of(2, Some("これは、設定の説明です。長い文章でも、行の数は少なく数えません。")));
-    assert!(kana > menus::other(&values_of(2, None)), "{kana}");
+    let kana = menus::other(&values_of(2, Some("これは、設定の説明です。長い文章でも、行の数は少なく数えません。")), None);
+    assert!(kana > menus::other(&values_of(2, None), None), "{kana}");
 }
 
 /// The menu of an option that is chosen among values has the name at its head, what the option is for under it, and a row for each value; a
 /// switch is one row with its note under its name.
 #[test]
 fn the_menu_of_an_option_is_its_name_its_note_and_a_row_for_each_value_and_a_switch_is_one_row() {
-    assert_eq!(menus::other(&values_of(3, None)), 10.0 + 4.0 * 30.0 + 3.0 * 2.0, "the name and three values");
-    let noted = menus::other(&values_of(3, Some("How the agent is fenced")));
+    assert_eq!(menus::other(&values_of(3, None), None), 10.0 + 4.0 * 30.0 + 3.0 * 2.0, "the name and three values");
+    let noted = menus::other(&values_of(3, Some("How the agent is fenced")), None);
     assert_eq!(noted, 10.0 + 4.0 * 30.0 + 30.0 + 4.0 * 2.0, "and the note, a row as high as the others where it is one line");
     let switch = OtherControl {
         id: "fast".into(),
@@ -191,7 +217,7 @@ fn the_menu_of_an_option_is_its_name_its_note_and_a_row_for_each_value_and_a_swi
         chip: None,
         marked: false,
     };
-    assert_eq!(menus::other(&switch), 10.0 + 8.0 + 18.0 + 15.0);
+    assert_eq!(menus::other(&switch, None), 10.0 + 8.0 + 18.0 + 15.0);
 }
 
 /// The first menu: a row of 30 for each part and each row below the second hairline, a hairline of 5 where `render` puts one (over the model

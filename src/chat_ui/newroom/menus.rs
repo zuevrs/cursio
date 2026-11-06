@@ -48,25 +48,28 @@ fn library(rows: &[f32]) -> f32 {
 }
 
 /// How tall the menu of the mode is (`cards::mode_menu`): each value is a row of its name, which is one line, and under it what it means on as
-/// many lines as that takes at the width of a note (`MODE_NOTE_MAX`).
-pub(in crate::chat_ui) fn mode(control: &ModeControl) -> f32 {
-    let rows: Vec<f32> =
-        control.rows.iter().map(|row| (2.0 * S1 + MENU_WORDS_LINE + lines(&row.note, MODE_NOTE_MAX) * MENU_SMALL_LINE).max(MENU_ROW)).collect();
+/// many lines as that takes at the width of a note (`MODE_NOTE_MAX`, or what is left of the pane's `room` for a menu where it is less than the
+/// menu's widest: a pane under 300 points, `model_menu::room_of`, b973).
+pub(in crate::chat_ui) fn mode(control: &ModeControl, room: Option<f32>) -> f32 {
+    let note = model_menu::within(MODE_MENU_MAX, room) - MENU_ROW_AROUND - MODE_DOT - S2;
+    let rows: Vec<f32> = control.rows.iter().map(|row| (2.0 * S1 + MENU_WORDS_LINE + lines(&row.note, note) * MENU_SMALL_LINE).max(MENU_ROW)).collect();
     library(&rows)
 }
 
 /// How tall the menu of an option besides the model and the mode is (`cards::other_menu`): a switch is one row with its note under its name; a choice
-/// has the name of the option at its head, what the option is for under it, and a row for each value.
-pub(in crate::chat_ui) fn other(control: &OtherControl) -> f32 {
+/// has the name of the option at its head, what the option is for under it, and a row for each value. The notes are counted at the width of the menu
+/// (`OTHER_MENU_MAX`, or the pane's `room` for a menu where it is less: b973).
+pub(in crate::chat_ui) fn other(control: &OtherControl, room: Option<f32>) -> f32 {
+    let wide = model_menu::within(OTHER_MENU_MAX, room);
     match &control.kind {
         OtherKind::Switch { .. } => {
-            let note = control.note.as_deref().map_or(0.0, |note| lines(note, OTHER_MENU_MAX - MENU_ROW_AROUND - SWITCH_W - S2) * MENU_SMALL_LINE);
+            let note = control.note.as_deref().map_or(0.0, |note| lines(note, wide - MENU_ROW_AROUND - SWITCH_W - S2) * MENU_SMALL_LINE);
             library(&[(2.0 * S1 + MENU_WORDS_LINE + note).max(MENU_ROW)])
         }
         OtherKind::Values => {
             let mut rows = vec![MENU_ROW];
             if let Some(note) = &control.note {
-                rows.push((lines(note, OTHER_MENU_MAX - MENU_ROW_AROUND) * MENU_SMALL_LINE + S2).max(MENU_ROW));
+                rows.push((lines(note, wide - MENU_ROW_AROUND) * MENU_SMALL_LINE + S2).max(MENU_ROW));
             }
             rows.extend(control.rows.iter().map(|_| MENU_ROW));
             library(&rows)

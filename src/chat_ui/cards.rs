@@ -835,13 +835,20 @@ pub(super) fn agent_face(who: &str) -> widgets::Face {
     }
 }
 
+/// How wide the list of a setting's own chip may be in the Thread of `view`: the pane's room where the pane is under 300 points (`model_menu::room_of`), as the
+/// model's menu and the lists beside its rows are held to it (`build160_thread_narrow_rest` item 8, b973); none for any other pane, and for one that no frame has
+/// measured yet. Read when the list is built, which is when it opens.
+fn menu_room(view: &WeakEntity<ChatView>, cx: &App) -> Option<f32> {
+    model_menu::room_of(view.upgrade().and_then(|chat| chat.read(cx).rest.marks.pane_span()))
+}
+
 /// The menu of an option that has none of its own (the sandbox, how the agent asks, Fast mode, what an agent adds), which says each thing
 /// once. A choice among values has its name at the head and, under it, what the option is for in the agent's words (`OtherControl::note`,
 /// the one head note); then its values, the one that is in use checked, each with a note of its own only where the agent gave it one that
 /// is not the option's and not another row's (`chat_options::notes_of`), on one line and cut short where it is long. A plain on/off is one
 /// row, a switch with the option's own words and what it is for under them. A value is named `chat-setting-{id}-{value}` for a script to
-/// choose it by, and the row of a switch `chat-setting-{id}-switch`. (The model has a menu of its own with how much it thinks in it and
-/// Fast mode, `model_menu`, and the mode has the one of its kind, `mode_menu`.)
+/// choose it by, and the row of a switch `chat-setting-{id}-switch`. In a pane under 300 points the menu is as wide as the pane's room at most (`menu_room`).
+/// (The model has a menu of its own with how much it thinks in it and Fast mode, `model_menu`, and the mode has the one of its kind, `mode_menu`.)
 pub(super) fn other_menu(
     control: &chat_options::OtherControl,
     live: LiveTheme,
@@ -849,8 +856,9 @@ pub(super) fn other_menu(
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let control = control.clone();
     let view = view.clone();
-    move |mut menu, _, _| {
-        menu = menu.min_w(px(260.0)).max_w(px(OTHER_MENU_MAX)).max_h(px(360.0)).scrollable(true);
+    move |mut menu, _, cx| {
+        let room = menu_room(&view, cx);
+        menu = menu.min_w(px(model_menu::within(260.0, room))).max_w(px(model_menu::within(OTHER_MENU_MAX, room))).max_h(px(360.0)).scrollable(true);
         match &control.kind {
             chat_options::OtherKind::Switch { .. } => {
                 if let Some(row) = switch_row(&view, &control, live.clone()) {
@@ -920,7 +928,7 @@ pub(super) fn switch_item(view: &WeakEntity<ChatView>, control: &chat_options::O
         let note = note.clone().map(|note| {
             let stem = stem.clone();
             named(
-                div().max_w(px(OTHER_MENU_MAX - MENU_ROW_AROUND - SWITCH_W - S2)).text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(theme.text_dim).child(note),
+                div().w_full().min_w_0().max_w(px(OTHER_MENU_MAX - MENU_ROW_AROUND - SWITCH_W - S2)).text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(theme.text_dim).child(note),
                 move || format!("{stem}-note"),
             )
         });
@@ -963,7 +971,8 @@ pub(super) fn switch_look(on: bool, theme: Theme) -> Div {
 
 /// The menu of the mode. Each value is the dot of its kind's colour (`ModeTone`) and its name on one line, and under the name, as far
 /// as the agent has words for it, what it means, in small print on as many lines as it takes, which are two for the longest of the notes
-/// that the agents have: the menu is as wide as that takes (`MODE_MENU_MIN` to `MODE_MENU_MAX`) and a note is never cut with an ellipsis.
+/// that the agents have: the menu is as wide as that takes (`MODE_MENU_MIN` to `MODE_MENU_MAX`, and as wide as the pane's room at most in a pane
+/// under 300 points: `menu_room`) and a note is never cut with an ellipsis.
 /// It has no title: the chip says what it is. A value is named `chat-setting-{id}-{value}`, as it is in every menu of a setting.
 pub(super) fn mode_menu(
     control: &chat_options::ModeControl,
@@ -972,8 +981,9 @@ pub(super) fn mode_menu(
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let control = control.clone();
     let view = view.clone();
-    move |mut menu, _, _| {
-        menu = menu.min_w(px(MODE_MENU_MIN)).max_w(px(MODE_MENU_MAX)).max_h(px(360.0)).scrollable(true);
+    move |mut menu, _, cx| {
+        let room = menu_room(&view, cx);
+        menu = menu.min_w(px(model_menu::within(MODE_MENU_MIN, room))).max_w(px(model_menu::within(MODE_MENU_MAX, room))).max_h(px(360.0)).scrollable(true);
         for row in &control.rows {
             menu = menu.item(mode_item(&view, &control.id, row, live.clone()));
         }
@@ -1027,7 +1037,7 @@ pub(super) fn mode_row_element(id: &str, row: &chat_options::ModeRow, live: Live
         let note = (!note.is_empty()).then(|| {
             let stem = stem.clone();
             named(
-                div().max_w(px(MODE_NOTE_MAX)).text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(theme.text_dim).child(note.clone()),
+                div().w_full().min_w_0().max_w(px(MODE_NOTE_MAX)).text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(theme.text_dim).child(note.clone()),
                 move || format!("{stem}-note"),
             )
         });

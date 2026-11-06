@@ -349,3 +349,4 @@ mod find_all_fold;
 mod table_cells;
 mod numbered_block;
 mod list_lane;
+mod chip_lists_narrow;

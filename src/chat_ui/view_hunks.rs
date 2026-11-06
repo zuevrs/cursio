@@ -68,6 +68,8 @@ impl ChatView {
         let view = cx.entity().downgrade();
         let bare = theme.pill_hover.opacity(0.0);
         let extras = Rc::new(extras);
+        // How wide the list of a chip may be in this pane (a pane under 300 points: `model_menu::room_of`, `cards::menu_room`), for the plan of its height.
+        let room = model_menu::room_of(self.rest.marks.pane_span());
         // What a chip is known by to the window is the place of its setting among the others, told by the id that the agent gave it.
         let at_of = |id: &str| settings.iter().position(|setting| setting.id == id).unwrap_or(settings.len());
         let mut entries = Vec::new();
@@ -104,7 +106,7 @@ impl ChatView {
                 ModeLead::Nothing => {}
             }
             parts.push(chip_words(control.bar.clone()).text_color(ink).into_any_element());
-            let chip = self.setting_chip(cx, at_of(&setting.id), &setting.id, parts, fill, hover, newroom::menus::mode(control), mode_menu(control, live.clone(), &view));
+            let chip = self.setting_chip(cx, at_of(&setting.id), &setting.id, parts, fill, hover, newroom::menus::mode(control, room), mode_menu(control, live.clone(), &view));
             // The mode has no title in its menu (the chip says what it is), and in a list among others it needs one.
             let rows = mode_menu(control, live.clone(), &view);
             let listed_live = live.clone();
@@ -136,7 +138,7 @@ impl ChatView {
                 parts,
                 bare,
                 theme.pill_hover,
-                newroom::menus::other(control),
+                newroom::menus::other(control, room),
                 other_menu(control, live.clone(), &view),
             );
             entries.push(slots::Entry::new(slots::Slot::Other(place), chip.into_any_element()).listed(other_menu(control, live.clone(), &view)));
