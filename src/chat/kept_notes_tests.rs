@@ -106,7 +106,7 @@ fn a_thread_that_is_opened_again_gets_its_notes_back_where_they_stood() {
 #[test]
 fn a_session_that_is_loaded_by_a_new_program_gets_them_back_too_though_its_rows_come_before_the_hello() {
     // The program was started again for the session (`--resume`): the rows are told as the agent says them, which is with no footer, and the `Hello` that says
-    // it is up comes after them. The notes wait from the log's first moment (`Across::to_log`) and come to their places as the rows do.
+    // it is up comes after them. The notes wait from the log's first moment (`Across::make_log`) and come to their places as the rows do.
     let mut fresh = ChatLog::default();
     assert!(fresh.wait_for_notes("s1", notes_of_the_thread()));
     assert!(fresh.items.is_empty(), "nothing is put before the program says a word: a preview may still come first");
