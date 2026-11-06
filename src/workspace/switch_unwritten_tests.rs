@@ -88,7 +88,7 @@ fn write(path: &Path, lines: &[String]) {
 
 /// The file that `product` has written for `session` in `root` once `messages` have been exchanged in it, as that agent writes it. Where
 /// there were none, there is no file at all: it writes one with the first message.
-fn stand_in_wrote(homes: &Homes, root: &Path, product: Product, session: &str, messages: usize) {
+pub(super) fn stand_in_wrote(homes: &Homes, root: &Path, product: Product, session: &str, messages: usize) {
     if messages == 0 {
         return;
     }
@@ -126,7 +126,7 @@ fn stand_in_wrote(homes: &Homes, root: &Path, product: Product, session: &str, m
 
 /// A window with one tab and one pane in it, `pane`: the Thread of `product` in `root`, at `session`, which the stand-in has said. The pane
 /// was started with the command of its Thread, as a Thread's is. Nothing of it is run.
-fn scene(cx: &mut TestAppContext, pane: PaneId, product: Product, session: &str, root: &Path) -> Scene {
+pub(super) fn scene(cx: &mut TestAppContext, pane: PaneId, product: Product, session: &str, root: &Path) -> Scene {
     let (session, root) = (session.to_string(), root.to_path_buf());
     window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
@@ -197,7 +197,7 @@ fn program_stops(ws: &Workspace, pane: PaneId, program: &str, root: &Path, cx: &
 }
 
 /// The Thread's program is gone and the shell is in front: the pane tells an ended Thread (the band of `chat_states::ended`).
-fn thread_ended(ws: &Workspace, pane: PaneId, root: &Path, cx: &mut Context<Workspace>) {
+pub(super) fn thread_ended(ws: &Workspace, pane: PaneId, root: &Path, cx: &mut Context<Workspace>) {
     program_stops(ws, pane, "cursio", root, cx);
 }
 
