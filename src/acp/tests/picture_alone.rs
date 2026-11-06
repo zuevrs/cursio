@@ -199,7 +199,7 @@ fn the_pictures_of_a_message_past_the_most_that_it_holds_go_as_links_and_none_is
 fn the_pictures_of_a_message_go_inside_only_while_their_bytes_together_are_within_the_most() {
     // Four pictures of 4 MiB: each is under what one picture may be, together they are 16 MiB. Two make 8 MiB, which is the most, and the third would make 12.
     let files = shots("acp-pictures-bytes", 4, 4 << 20);
-    assert!(4 << 20 < crate::acp::wire::MOST_IMAGE && 2 * (4 << 20) <= MOST_PICTURE_BYTES && 3 * (4 << 20) > MOST_PICTURE_BYTES);
+    const { assert!(4 << 20 < crate::acp::wire::MOST_IMAGE && 2 * (4 << 20) <= MOST_PICTURE_BYTES && 3 * (4 << 20) > MOST_PICTURE_BYTES) };
     let mut talk = up_taking(true);
     talk.says(chat::Input::Say { text: String::new(), files });
     talk.heard();
