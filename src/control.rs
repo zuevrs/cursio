@@ -4878,6 +4878,12 @@ mod notify_tests;
 #[cfg(test)]
 mod text_folding_tests;
 
+/// `cursio wait` and `pane_wait` for several helpers, read through a line to a test server whose panes say their state: all of them or any one, and one
+/// line for each pane (fix209, item 2).
+#[cfg(test)]
+#[path = "control/wait_several_tests.rs"]
+mod wait_several_tests;
+
 /// The folder that `--cwd` names reaches the server whole (b436).
 #[cfg(test)]
 mod folder_given_tests;
