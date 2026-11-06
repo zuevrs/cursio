@@ -1524,7 +1524,7 @@ impl Workspace {
             let mut hud = hud.borrow_mut();
             let now = Instant::now();
             if let Some(cached) = hud.procs.get(&id)
-                && (cached.pinned_for_test || !should_sample_procs(Some(cached.at), now, force))
+                && (cached.pinned || !should_sample_procs(Some(cached.at), now, force))
             {
                 return cached.list.clone();
             }
@@ -1565,7 +1565,7 @@ impl Workspace {
                     at: now,
                     list: list.clone(),
                     shares,
-                    pinned_for_test: false,
+                    pinned: false,
                 },
             );
             list
@@ -1710,7 +1710,9 @@ struct CachedProcs {
     list: Vec<crate::project::ProcStat>,
     /// What each process of the list used of a core (`shares_of`), so that the rows the head counts can be told apart from the rest.
     shares: Shares,
-    pinned_for_test: bool,
+    /// The list was GIVEN (a test's, or the step `procs` of a scripted run: `pin_pane_procs`): it is read as it is, whatever the clock and
+    /// whatever the force, and the machine is never looked at for this pane.
+    pinned: bool,
 }
 
 #[derive(Default)]
@@ -1799,23 +1801,25 @@ pub(crate) fn set_pane_hud_popover(popover: Option<PaneHudPopover>) {
     });
 }
 
+/// What the pane `id` runs is `procs` and nothing the machine says: the list is read as it is, with no look and no new sample, until the
+/// pane is forgotten. A test gives it so (`set_pane_procs_for_test`), and so does the step `procs` of a scripted run (b949): under the golden
+/// check `cached_pane_procs` never looks at a pane (a look would give a memory word that moves between two draws of one scene), so a scene
+/// that draws the card of a pane's programs gives them.
+#[cfg(any(test, feature = "offscreen"))]
+pub(crate) fn pin_pane_procs(id: PaneId, procs: Vec<crate::project::ProcStat>) {
+    PANE_HUD.with(|hud| {
+        hud.borrow_mut().procs.insert(id, CachedProcs { at: Instant::now(), list: procs, shares: Shares::new(), pinned: true });
+    });
+}
+
 #[cfg(test)]
 pub(crate) fn set_pane_procs_for_test(id: PaneId, shell_pid: u32, procs: Vec<crate::project::ProcStat>) {
-    PANE_HUD.with(|hud| {
-        let mut hud = hud.borrow_mut();
-        if shell_pid > 0 {
-            hud.shell_pids.insert(id, shell_pid);
-        }
-        hud.procs.insert(
-            id,
-            CachedProcs {
-                at: Instant::now(),
-                list: procs,
-                shares: Shares::new(),
-                pinned_for_test: true,
-            },
-        );
-    });
+    if shell_pid > 0 {
+        PANE_HUD.with(|hud| {
+            hud.borrow_mut().shell_pids.insert(id, shell_pid);
+        });
+    }
+    pin_pane_procs(id, procs);
 }
 
 fn cached_pane_services(

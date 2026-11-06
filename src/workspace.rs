@@ -663,6 +663,11 @@ mod paste_picture_note_window_tests;
 mod agent_update_quiet_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_update_not_run_window_tests;
+// What a scripted run says a pane runs (the step `procs`), so that the pictures of a pane's programs are the same in every draw (b949).
+#[cfg(feature = "offscreen")]
+mod proc_seed;
+#[cfg(all(test, feature = "offscreen"))]
+mod proc_seed_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
