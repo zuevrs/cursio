@@ -81,6 +81,7 @@ mod client_terminal;
 mod secret_asks;
 mod tray;
 mod traffic_log;
+mod adapter_env;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
