@@ -80,6 +80,10 @@ const LAG_PATIENCE: Duration = Duration::from_secs(10);
 /// a pane is up to 128 KiB) goes in pieces that a slow line still takes in a few seconds, and one that takes nothing is seen.
 const LINE_PIECE: usize = 4096;
 
+/// The most that a pane holds of what a window typed while its start line waits for the shell (`Server::early`): what the window itself holds for a
+/// shell (`MOST_HELD` in `terminal.rs`). A shell is up in a few seconds, and what does not fit is dropped whole, as there.
+const MOST_EARLY: usize = 16 * 1024;
+
 /// What a window is owed because it could not keep up with the panes it looks at (b480). Each window has a queue of 1,024 frames that its
 /// writer thread empties into its line. A pane that printed more than the line carried filled it, and the thread that reads the pane (which
 /// holds the pane's lock) then waited for room, frame by frame and up to 10 s: the pane was held up by its slowest window, and with it the
@@ -1701,6 +1705,10 @@ pub struct Server {
     overlap: Mutex<overlap::Watch>,
     /// Per-pane inbox of inputs queued with `--when idle` (up to 16 per pane).
     held_inputs: Mutex<HashMap<u32, std::collections::VecDeque<HeldInput>>>,
+    /// What a window typed into a pane whose start line is not typed yet, in order, until it is (`window_typed`, `type_start_line`): a pane that
+    /// is started with a line has an entry from before it can be typed into to the moment its line is typed, so that a key reaches the program
+    /// of the line and not the shell that waits for it (`fix213`).
+    early: Mutex<HashMap<u32, Vec<u8>>>,
     /// Live `cursio wait` registrations: `client_id -> LiveWait`.
     live_waits: Mutex<HashMap<u64, LiveWait>>,
     /// `(parent_pane, child_pane)` pairs where a settled `SubagentWake` was sent with `waited: false`.
@@ -1932,6 +1940,7 @@ impl Server {
             parent_reports: Mutex::new(HashMap::new()),
             overlap: Mutex::new(overlap::Watch::default()),
             held_inputs: Mutex::new(HashMap::new()),
+            early: Mutex::new(HashMap::new()),
             live_waits: Mutex::new(HashMap::new()),
             unwaited_wakes: Mutex::new(std::collections::HashSet::new()),
             feeds: Mutex::new(HashMap::new()),
@@ -2811,6 +2820,11 @@ impl Server {
             #[cfg(test)]
             stop_looks: AtomicU64::new(0),
         });
+        // A pane with a start line holds what a window types until the line is typed. It is held before the pane can be found, or a key could
+        // slip in between (`window_typed`).
+        if spec.input.is_some() {
+            lock(&self.early).insert(spec.pane, Vec::new());
+        }
         lock(&self.panes).insert(spec.pane, pane.clone());
         if let Some(parent) = pane.parent() {
             self.tell_everyone(&Reply::Parent { pane: spec.pane, parent: Some(parent) });
@@ -2848,6 +2862,7 @@ impl Server {
             // would be echoed twice, raw and then by the shell.
             let target = pane.clone();
             let pane_number = spec.pane;
+            let server = self.clone();
             std::thread::Builder::new()
                 .name(format!("pane {} input", spec.pane))
                 .spawn(move || {
@@ -2856,7 +2871,7 @@ impl Server {
                     let text = typed_to_start(text);
                     pty::wait_for_prompt(&target.master, Duration::from_millis(2500));
                     let shell_up = crate::switch_timeline::unix_ms();
-                    target.write(text.into_bytes());
+                    server.type_start_line(&target, text);
                     let typed = crate::switch_timeline::unix_ms();
                     // From here on a shell that is found idle at its prompt `START_GRACE` later means that the program of the line is over (`line_is_over`).
                     lock(&target.inner).start_typed_at = Some(Instant::now());
@@ -3688,6 +3703,45 @@ impl Server {
         }
     }
 
+    /// What a window typed into a pane (an `Incoming::Input` frame) goes to the program in it, and while the line that starts the program waits for
+    /// its shell (`early`) it waits too and goes after the line, in order. Typed at once into a new pane with an agent, the keys would reach the
+    /// shell BEFORE that line: it reads them as a line of its own and runs them (`command not found`), and the agent comes up with an empty field
+    /// (`fix213`).
+    fn window_typed(self: &Arc<Self>, pane: u32, data: Vec<u8>) {
+        let wrote = window_write(&data);
+        if wrote.says_focused() {
+            self.last_focused_pane.store(pane, Ordering::Relaxed);
+        }
+        if let Some(pane) = self.pane(pane) {
+            // A person's key begins the cooldown that an agent's prompt waits out; the window's own `Resend` and its focus reports do not.
+            if wrote.is_typing() {
+                lock(&pane.inner).last_human_key_at = Some(Instant::now());
+            }
+            // The screen is looked at before the keys reach the program, not
+            // after: one that answers at once (a menu that is answered is gone
+            // from the screen in a moment) would else have changed it already,
+            // and what it was before the answer would not be known.
+            self.after_input(&pane);
+            if let Some(held) = lock(&self.early).get_mut(&pane.id) {
+                if held.len() + data.len() <= MOST_EARLY {
+                    held.extend_from_slice(&data);
+                }
+                return;
+            }
+            pane.write(data);
+        }
+    }
+
+    /// Types the line that starts a pane's program and, straight after it, what a window typed while the line waited for the shell (`window_typed`).
+    /// Both go under the lock of the hold, so that no key slips in between, and a key that comes after goes on behind them.
+    fn type_start_line(&self, pane: &Pane, line: String) {
+        let mut early = lock(&self.early);
+        pane.write(line.into_bytes());
+        if let Some(keys) = early.remove(&pane.id) {
+            pane.write(keys);
+        }
+    }
+
     /// Something was typed into a pane whose agent says it is working or
     /// waiting for the user. An agent that does not tell when it is stopped
     /// (Claude Code does not: no hook comes of Escape, nor of a "no" to a
@@ -3793,6 +3847,7 @@ impl Server {
         self.prune_tabs();
         lock(&self.parent_reports).remove(&id);
         lock(&self.held_inputs).remove(&id);
+        lock(&self.early).remove(&id);
         lock(&self.feeds).remove(&id);
         // A helper that finished while its Manager was not waiting is remembered as a pair, until the Manager waits for it. A pane that is
         // closed first (or a Manager that is) is waited for by no one: its pairs go, or a Manager that opens and closes helpers all day fills
@@ -5396,24 +5451,7 @@ impl Server {
                         break;
                     }
                 }
-                Ok(Incoming::Input { pane, data }) => {
-                    let wrote = window_write(&data);
-                    if wrote.says_focused() {
-                        self.last_focused_pane.store(pane, Ordering::Relaxed);
-                    }
-                    if let Some(pane) = self.pane(pane) {
-                        // A person's key begins the cooldown that an agent's prompt waits out; the window's own `Resend` and its focus reports do not.
-                        if wrote.is_typing() {
-                            lock(&pane.inner).last_human_key_at = Some(Instant::now());
-                        }
-                        // The screen is looked at before the keys reach the program, not
-                        // after: one that answers at once (a menu that is answered is gone
-                        // from the screen in a moment) would else have changed it already,
-                        // and what it was before the answer would not be known.
-                        self.after_input(&pane);
-                        pane.write(data);
-                    }
-                }
+                Ok(Incoming::Input { pane, data }) => self.window_typed(pane, data),
                 Err(_) => break,
             }
         }
@@ -6402,6 +6440,11 @@ mod password_tests;
 #[cfg(test)]
 #[path = "server_slow_shell_tests.rs"]
 mod slow_shell_tests;
+
+/// Keys typed into a Terminal pane before its agent's screen is up reach the agent, in order (fix213, B6).
+#[cfg(test)]
+#[path = "server_early_keys_tests.rs"]
+mod early_keys_tests;
 
 /// A pane that is used for a second agent is at work until that agent speaks, at the server as in the window (fix96, p2).
 #[cfg(test)]
