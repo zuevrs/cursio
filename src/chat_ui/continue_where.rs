@@ -151,10 +151,7 @@ mod tests {
 
     #[test]
     fn only_omp_that_ended_is_offered_its_retry() {
-        let mut log = ChatLog::default();
-        log.who = "omp".into();
-        log.items = vec![user("fix the build", false), note()];
-        log.over = true;
+        let mut log = ChatLog { who: "omp".into(), items: vec![user("fix the build", false), note()], over: true, ..ChatLog::default() };
         assert!(died_in_a_turn(&log));
         log.who = "Claude Code".into();
         assert!(!died_in_a_turn(&log), "no other agent's card has a /retry to send");
