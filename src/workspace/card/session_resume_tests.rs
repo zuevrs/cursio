@@ -52,7 +52,12 @@ fn typed(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspa
                     go(ws, window, cx);
                     assert_eq!(ws.tabs.len(), tabs + 1, "a tab was opened for the session");
                     let pane = ws.tabs[ws.active].focused;
-                    without_tools(ws.panes[&pane].terminal.read(cx).initial_command().unwrap_or_default())
+                    let words = without_tools(ws.panes[&pane].terminal.read(cx).initial_command().unwrap_or_default());
+                    // Since fix216 (A596) a session that a pane holds is brought to the front and no second tab is opened for it, and the pane that a
+                    // door opens holds it (`pane_resumes`): closing the tab, as a person does, takes that pane away, so each door is tried on a window
+                    // where no pane holds the session.
+                    ws.close_tab_at(ws.active, window, cx);
+                    words
                 })
             })
             .expect("the window is open")
