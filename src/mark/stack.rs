@@ -30,8 +30,10 @@ pub struct Shape {
 pub const STRIP: Shape = Shape { w: 24.0, h: 20.0, peek: 5.0 };
 
 /// The vertical list: the row's mark column is 20 wide and the title stands at 42 whatever the mark is (`sidebar::MARK_COLUMN`), so the front card is 20 x 20
-/// and the pile peeks 4: 12 + 20 + 2 x 4 = 40, two points before the title, and no row grows or moves its text for a stack.
-pub const LIST: Shape = Shape { w: 20.0, h: 20.0, peek: 4.0 };
+/// and the pile peeks 3: 12 + 20 + 2 x 3 = 38, four points before the title, and no row grows or moves its text for a stack. It peeked 4 and stood two points before
+/// the title, where the last card touched the title's first letter (b991: at 3 and 5 agents); the room is taken from the peek and not from the row's gap, so that
+/// no other row's mark or title moves.
+pub const LIST: Shape = Shape { w: 20.0, h: 20.0, peek: 3.0 };
 
 /// How many cards are drawn for a tab of `panes` panes.
 pub fn shown(panes: usize) -> usize {

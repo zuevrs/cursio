@@ -83,9 +83,10 @@ fn side_mark(row: &Row, status: Option<mark::Status>, number: Option<gpui_kit::A
     // A pile is a row of two programs or more (`is_stacked`, the tab's sign); how many cards stand behind it is told from its programs (`cards_behind`).
     let cards = if model::is_stacked(row) { model::cards_behind(row.programs) } else { 0 };
     if mark::stacked() {
-        // The raised tile (`build147`, t3): the pile is the one stack of the strip in the list's shape (20 x 20, peek 4). The list knows how many programs run in the
+        // The raised tile (`build147`, t3): the pile is the one stack of the strip in the list's shape (20 x 20, peek 3). The list knows how many programs run in the
         // tab and not which, so a card behind is a neutral card with no picture. The mark's column stays the 20 points of one card, and the cards behind spill over
-        // the gap that follows it (two of them take 8 of its 10), so that the titles of the rows stand on one line whatever the tabs hold.
+        // the gap that follows it (two of them take 6 of its 10, so the last stands four points before the title), so that the titles of the rows stand on one line
+        // whatever the tabs hold.
         let mut number = number;
         let pile = mark::stack::stack(mark::stack::LIST, 1 + cards, |slot| {
             if slot.depth == 0 {
@@ -103,7 +104,8 @@ fn side_mark(row: &Row, status: Option<mark::Status>, number: Option<gpui_kit::A
             .flex_none()
             .size(px(tabs::DISC))
             .when(lift > 0.0, |mark| mark.top(px(-lift)))
-            .child(pile.absolute().top_0().left_0())
+            // The pile has a name of its own: its box is wider than the mark's column and a script reads where it ends.
+            .child(probe::named(pile.absolute().top_0().left_0(), { let place = row.place; move || format!("side-pile-{place}") }))
             .into_any_element();
     }
     // While Cmd is held the number of the key that goes to the tab hangs out of the tile's corner (`tab_numbers`).
@@ -819,6 +821,11 @@ impl Workspace {
                 let lead = badges.iter().min_by_key(|badge| {
                     (badge.look.urgency(), agent_of(badge.pane).is_none(), badge.pane != tab.focused)
                 });
+                // The card in front of a pile is the pane that the title names (`float::lead`, as the strip's card in front is), and the dot at its corner stays the pane that
+                // speaks for the tab (`lead`): a person who is asked is told by the dot, and the picture and the name of the row are of one agent (b991). The tile of a lone
+                // program is the pane that speaks for the tab, as it was.
+                let programs = self.tab_programs_inside(ix, &agents, cx);
+                let front = if model::is_pile(programs) { badges.iter().find(|badge| badge.pane == self.float.lead(tab)).or(lead) } else { lead };
                 let agent = lead.and_then(|badge| agent_of(badge.pane));
                 let look = lead.map_or(rail::Look::Idle, |badge| badge.look);
                 let limit = lead.is_some_and(|badge| badge.limit);
@@ -858,8 +865,8 @@ impl Workspace {
                     place: ix,
                     second,
                     folder: folder.filter(|_| agent.is_none()),
-                    face: lead.map_or(widgets::Face::Glyph(assets::PROMPT), |badge| badge.face.clone()),
-                    tint: lead.map_or(SHELL_GREY.into(), |badge| badge.tint),
+                    face: front.map_or(widgets::Face::Glyph(assets::PROMPT), |badge| badge.face.clone()),
+                    tint: front.map_or(SHELL_GREY.into(), |badge| badge.tint),
                     look,
                     limit,
                     agents: agent_count,
@@ -871,11 +878,11 @@ impl Workspace {
                     facts: self.tab_facts(ix, cx),
                     pinned: tab.pinned,
                     started_by: self.tab_started_by(ix, cx),
-                    programs: self.tab_programs_inside(ix, &agents, cx),
+                    programs,
                     idle,
                     each,
-                    // The icon is the pane's that speaks for the tab: it shows its colour as the rule of `tab_icon_colour` says for that pane.
-                    colour: self.tab_in_colour(ix, lead.is_none_or(|badge| badge.pane == tab.focused)),
+                    // The icon is the pane's that speaks for the tab (that the title names, for a pile): it shows its colour as the rule of `tab_icon_colour` says for that pane.
+                    colour: self.tab_in_colour(ix, front.is_none_or(|badge| badge.pane == tab.focused)),
                     // Told only for the rows of another window's list (`far_tabs`): this window's own are asked at the draw (`side_model_line`).
                     model: None,
                     title,

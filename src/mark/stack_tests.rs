@@ -82,7 +82,8 @@ fn the_list_holds_a_pile_in_the_room_of_its_mark_and_the_front_card_is_the_squar
     let room = crate::tabs::DISC + 10.0;
     assert_eq!((LIST.w, LIST.h), (crate::tabs::DISC, crate::tabs::DISC), "the card in front of the list is the square that was there, so the row's text stays where it was");
     for panes in 1..=6 {
-        assert!(width(LIST, panes) <= room - 2.0, "{panes} panes: {} is within the mark's column and 8 points of the gap, two points short of the title", width(LIST, panes));
+        // MENDED (b991): the pile stands THREE points short of the title at least, where it stood two and its last card touched the title's first letter.
+        assert!(width(LIST, panes) <= room - 3.0, "{panes} panes: {} is within the mark's column and 7 points of the gap, three points short of the title", width(LIST, panes));
     }
     assert!(width(STRIP, MOST) > room, "the strip's stack is wider than the list's room, which is why the list has a shape of its own");
 }

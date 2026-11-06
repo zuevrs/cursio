@@ -242,7 +242,12 @@ impl Idle {
 
 /// Whether the mark of a row is drawn as a pile: its tab has more than one program inside it (a tab with many tabs in it, the owner said).
 pub fn is_stacked(row: &Row) -> bool {
-    row.programs >= 2
+    is_pile(row.programs)
+}
+
+/// The same for a tab that holds `programs` programs, before its row is made.
+pub fn is_pile(programs: usize) -> bool {
+    programs >= 2
 }
 
 /// How many cards stand behind the tile of a row that is a pile: one for a tab of two programs, two for three or more. Two are the most that are
