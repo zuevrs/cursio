@@ -185,6 +185,8 @@ struct Glide {
     began: Option<(Instant, f32)>,
     /// The room that the last frame had: what a frame in which the rows are not drawn gives again, so that the room never falls back in the middle of the move.
     last: f32,
+    /// How many items there were in the first frame of the move: a row that comes after them (the answer begins) ends it (`Page::glide_frame`).
+    items: Option<usize>,
 }
 
 /// What the page waits for after the turn of a message whose work folds: the clock of the frame that saw the turn over, where the lowest row
@@ -413,7 +415,7 @@ impl Page {
     pub(super) fn begin_gliding(&mut self, owner: usize, text: &str, margin: f32) {
         self.begin(owner, text, margin);
         if let Some(held) = self.held.as_mut() {
-            held.glide = Some(Glide { began: None, last: 0.0 });
+            held.glide = Some(Glide { began: None, last: 0.0, items: None });
         }
     }
 
@@ -497,9 +499,12 @@ impl Page {
         };
         let (began, from) = *glide.began.get_or_insert((frame.now, top - frame.top));
         let done = frame.now.saturating_duration_since(began).as_secs_f32() / widgets::Tempo::LEAVE.time.as_secs_f32();
-        let line = if done < 1.0 { from + (held.margin - from) * widgets::Tempo::LEAVE.curve.at(done) } else { held.margin };
+        // A row that came after the message (the answer begins) ends the move at once: the list lays the last row out over a move of its own (`glide`), which the
+        // room cannot follow, so the message is put at its line in this frame, as it is where motion is not wanted.
+        let arrived = frame.items > *glide.items.get_or_insert(frame.items);
+        let line = if done < 1.0 && !arrived { from + (held.margin - from) * widgets::Tempo::LEAVE.curve.at(done) } else { held.margin };
         let to = ((frame.bottom - S5) - (frame.top + line + (end - top))).max(0.0);
-        if done < 1.0 {
+        if done < 1.0 && !arrived {
             (glide.last, held.room, held.items) = (to, to, frame.items);
             return Some(to);
         }
