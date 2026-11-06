@@ -530,7 +530,9 @@ fn satellites(kids: &[Look], size: f32, group: &SharedString, theme: &Theme) -> 
 }
 
 /// A slot of the pill: the item of an agent, which is all of it: what the tile is, is told by the bubble that comes when the
-/// pointer rests on it (`TipView`), and not by words under it. The whole slot is what the pointer picks.
+/// pointer rests on it (`TipView`), and not by words under it. The whole slot is what the pointer picks. The tile whose card is open
+/// has no tooltip: a tooltip is drawn inside the window it hangs from, which is the pill's own 68 points, and was cut at its edge
+/// (his picture 17); the card has its own close.
 fn slot(
     ix: usize,
     agent: &Agent,
@@ -552,9 +554,6 @@ fn slot(
             .flex_col()
             .items_center()
             .cursor_pointer()
-            .when(selected, |this| {
-                this.tooltip(widgets::tip("Click again to close", None, None, theme))
-            })
             .child(item(agent, chip, kids, selected, &group, theme, clock)),
         move || format!("rail-slot-{}", ix + 1),
     )
@@ -3814,6 +3813,60 @@ mod tests {
             "{:?}",
             events.borrow()
         );
+        rail::clear_slot_controls();
+    }
+
+    /// His picture 17: the tile whose card is open said `Click again to close` in a tooltip, and a tooltip is drawn inside the window it
+    /// hangs from, which is the pill's own, 68 points wide: the words were cut at its edge. The card has its own close and says `esc close`,
+    /// so the tile has no tooltip at all (what a tile is, is told by the bubble, which is a window of its own).
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn the_open_tile_has_no_tooltip(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+        let _turn = one_at_a_time();
+        rail::clear_slot_controls();
+        let agents = vec![agent(1, Look::Working), agent(2, Look::Idle)];
+        let state = cx.new(|_| RailState {
+            theme: Theme::new(crate::theme::Appearance::Dark),
+            mono: "Menlo".into(),
+            agents: agents.clone(),
+            card: Some(plain_card(agents[0].clone())),
+            side: Side::Right,
+            tucked: false,
+        });
+        let handle = cx.update(|cx| {
+            gpui_kit::init(cx);
+            let (handle, _view) = gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |_, cx| cx.new(|cx| Pill::new(state.clone(), cx)))
+                .expect("a window");
+            handle
+        });
+        let seen = cx
+            .update_window(handle, |_, window, cx| {
+                let (w, h) = rail::rail_size(2);
+                window.resize(gpui_kit::size(px(w as f32), px(h as f32)));
+                window.bounds_changed(cx);
+                crate::probe::forget_named("rail-");
+                window.render_frame(cx);
+                drawn(window, cx, &["rail-slot-1", "rail-slot-2"])
+            })
+            .unwrap();
+        let tile = seen.of("rail-slot-1");
+        // The pointer rests on the open tile as a hand rests, for longer than any tooltip waits.
+        crate::probe::forget_named("tooltip");
+        cx.update_window(handle, |_, window, cx| move_to(window, cx, (tile[0] + tile[2] / 2.0, tile[1] + tile[3] / 2.0))).unwrap();
+        let rest = Duration::from_millis(1500);
+        cx.executor().advance_clock(rest);
+        crate::widgets::advance_clock(rest);
+        cx.run_until_parked();
+        let said = cx
+            .update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                window.render_frame(cx);
+                crate::probe::all()
+            })
+            .unwrap();
+        let tooltips: Vec<&str> = said.lines().filter(|line| line.starts_with("tooltip")).collect();
+        assert!(tooltips.is_empty(), "the open tile says nothing in a tooltip: {tooltips:?}");
         rail::clear_slot_controls();
     }
 
