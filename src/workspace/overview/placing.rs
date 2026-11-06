@@ -5,7 +5,7 @@
 //! fail under Done, or one that is merged under Review. The order, and why:
 //!
 //! 1. What asks today (a question, a failed run, an agent that ended unseen) is in Needs you: a person is asked first.
-//! 2. An agent at work is in Running, also when its pull request is red: it may be mending it, and Stop is the one thing to do.
+//! 2. An agent at work is in Working, also when its pull request is red: it may be mending it, and Stop is the one thing to do.
 //! 3. An open pull request that is not a draft, whose checks fail or where a reviewer asked for changes, is in Needs you: it waits for a
 //!    person and its agent does not.
 //! 4. Any other open pull request that is not a draft is in Review, whether or not files are left in the folder: it is there to be looked

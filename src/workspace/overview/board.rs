@@ -1627,18 +1627,18 @@ mod tests {
             can_stop: false,
             stop: None,
         };
-        assert_eq!(Glance::of(Column::Working, &input).describe(Column::Working), "Running | - | - | no PR | Open");
+        assert_eq!(Glance::of(Column::Working, &input).describe(Column::Working), "Working | - | - | no PR | Open");
         // An agent at work that Stop can reach says so in its buttons, and a Stop that was pressed is what the card says in the place of the
         // rest, plain while it is waited for and in the colour of a warning when the agent did not stop.
         let at_work = Inputs { can_stop: true, ..input };
-        assert_eq!(Glance::of(Column::Working, &at_work).describe(Column::Working), "Running | - | - | no PR | Open, Stop");
+        assert_eq!(Glance::of(Column::Working, &at_work).describe(Column::Working), "Working | - | - | no PR | Open, Stop");
         let waiting = Inputs { stop: Some(stop::Line { words: stop::STOPPING, amber: false }), ..at_work };
         let glance = Glance::of(Column::Working, &waiting);
         assert_eq!((glance.said.as_str(), glance.noted), ("Stopping\u{2026}", false));
         let did_not = Inputs { stop: Some(stop::Line { words: stop::NOT_STOPPED, amber: true }), ..waiting };
         let glance = Glance::of(Column::Working, &did_not);
         assert_eq!((glance.said.as_str(), glance.noted), ("It did not stop. Open it to stop it yourself.", true));
-        assert_eq!(glance.describe(Column::Working), "Running | - | - | no PR | Open, Stop", "the buttons are live again");
+        assert_eq!(glance.describe(Column::Working), "Working | - | - | no PR | Open, Stop", "the buttons are live again");
     }
 
     #[test]

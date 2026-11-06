@@ -617,7 +617,8 @@ impl Column {
     pub(super) fn label(self) -> &'static str {
         match self {
             Column::NeedsInput => "Needs you",
-            Column::Working => "Running",
+            // An agent works and a process runs (`words_running`): the lane was the one place that said Running for an agent.
+            Column::Working => crate::words_running::AGENTS_WORKING.working,
             Column::ReviewReady => "Review",
             Column::IdleDone => "Done",
         }
@@ -2639,7 +2640,8 @@ mod tests {
     #[test]
     fn the_columns_say_what_they_are_in_plain_words() {
         let words: Vec<&str> = Column::ALL.into_iter().map(Column::label).collect();
-        assert_eq!(words, ["Needs you", "Running", "Review", "Done"]);
+        // MENDED to the new fact (build157, item 8): the Board's lane for an agent that works is `Working`.
+        assert_eq!(words, ["Needs you", "Working", "Review", "Done"]);
     }
 
     #[test]
@@ -2821,7 +2823,7 @@ mod tests {
     #[test]
     fn the_head_of_a_tray_says_its_word_and_its_number_and_nothing_of_whose_cards_they_are() {
         assert_eq!(head_words(Column::NeedsInput, 2), "Needs you 2");
-        assert_eq!(head_words(Column::Working, 3), "Running 3");
+        assert_eq!(head_words(Column::Working, 3), "Working 3");
         assert_eq!(head_words(Column::ReviewReady, 0), "Review 0");
         assert_eq!(head_words(Column::IdleDone, 14), "Done 14");
     }

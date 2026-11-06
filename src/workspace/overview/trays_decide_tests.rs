@@ -54,13 +54,13 @@ fn agent_took_it(cx: &mut TestAppContext, (_, _, workspace): &Opened, pane: Pane
 fn the_thread_answers_itself(cx: &mut TestAppContext, pane: PaneId, at: usize, sent: usize, label: &str, ok: bool) {
     let opened = board_with_an_ask(cx, pane);
     let words = described(cx, &opened);
-    assert!(words.lines().any(|line| line == "overview trays: Needs you [0] | Running [] | Done []"), "the card that asks is in the first lane: {words}");
+    assert!(words.lines().any(|line| line == "overview trays: Needs you [0] | Working [] | Done []"), "the card that asks is in the first lane: {words}");
     let said = pressed(cx, &opened, at);
     assert_eq!(said, [Input::Answer { ask: 1, choice: Some(sent) }], "the Thread answered as its own button `{label}` does");
     // The agent takes the answer: the card leaves the lane of what asks for the lane of what is done, and its decision is gone.
     agent_took_it(cx, &opened, pane, label, ok);
     let words = described(cx, &opened);
-    assert!(words.lines().any(|line| line == "overview trays: Needs you [] | Running [] | Done [0]"), "{words}");
+    assert!(words.lines().any(|line| line == "overview trays: Needs you [] | Working [] | Done [0]"), "{words}");
     let drawn = popover_kit::spots(cx, opened.1, "board-choose-");
     assert!(drawn.is_empty(), "nothing is left to decide in the card: {:?}", drawn.keys());
 }

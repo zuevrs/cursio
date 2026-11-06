@@ -103,7 +103,7 @@ fn card_of(cx: &mut TestAppContext, (_, _, workspace): &Opened, ix: usize) -> (S
     })
 }
 
-/// The tab of each lane of the Board, in the order of the lanes (Needs you, Running, Done), as the window lays them.
+/// The tab of each lane of the Board, in the order of the lanes (Needs you, Working, Done), as the window lays them.
 fn lanes_now(cx: &mut TestAppContext, (_, _, workspace): &Opened) -> [Vec<usize>; LANES] {
     workspace.update(cx, |ws, cx| {
         let agents = ws.agents(cx);
@@ -237,7 +237,7 @@ fn an_agent_that_does_not_stop_is_waited_for_four_seconds_then_the_card_says_so_
     let (said, noted, buttons, reading) = card_of(cx, &opened, 0);
     assert_eq!((said.as_str(), noted), ("It did not stop. Open it to stop it yourself.", true), "the wait is over: one amber line");
     assert_eq!((reading, buttons), (None, vec!["Open", "Stop"]), "the buttons are live again, and Stop can be pressed once more");
-    assert_eq!(lanes_now(cx, &opened)[1], [0], "the card stays in Running");
+    assert_eq!(lanes_now(cx, &opened)[1], [0], "the card stays in Working");
     go_on(cx, 7_000);
     assert!(card_of(cx, &opened, 0).1, "7.25 s into the line it is still up");
     go_on(cx, 1_000);
@@ -258,13 +258,13 @@ fn an_agent_that_stops_ends_the_wait_and_the_card_goes_where_its_state_puts_it(c
     point_at(cx, &opened, 0);
     popover_kit::click(cx, opened.1, "board-", "board-stop-0");
     assert_eq!(card_of(cx, &opened, 0).0, "Stopping\u{2026}", "the press was heard");
-    assert_eq!(lanes_now(cx, &opened)[1], [0], "and the card waits in Running");
+    assert_eq!(lanes_now(cx, &opened)[1], [0], "and the card waits in Working");
     go_on(cx, 1_000);
     says_done(cx, &opened, 630);
     go_on(cx, 250);
     let (said, noted, _, reading) = card_of(cx, &opened, 0);
     assert!(said != "Stopping\u{2026}" && !noted && reading.is_none(), "the wait is over: {said:?}");
-    assert!(lanes_now(cx, &opened)[1].is_empty(), "the card is no longer in Running");
+    assert!(lanes_now(cx, &opened)[1].is_empty(), "the card is no longer in Working");
     // Nothing is left to look at: the look has ended with the last card that waited.
     let quiet = opened.2.read_with(cx, |ws, _| ws.overview.as_ref().map(|overview| overview.board.stops.is_quiet()));
     assert_eq!(quiet, Some(true));
@@ -288,12 +288,12 @@ fn stop_on_a_card_of_two_agents_at_work_tells_both_and_the_card_waits_until_neit
     says_done(cx, &opened, 650);
     go_on(cx, 250);
     assert_eq!(card_of(cx, &opened, 0).0, "Stopping\u{2026}", "one pane still works, so the card still waits");
-    assert_eq!(lanes_now(cx, &opened)[1], [0, 1], "and it is still in Running, and not in Needs you for the pane that stopped");
+    assert_eq!(lanes_now(cx, &opened)[1], [0, 1], "and it is still in Working, and not in Needs you for the pane that stopped");
     says_done(cx, &opened, 651);
     go_on(cx, 250);
     let (said, noted, _, reading) = card_of(cx, &opened, 0);
     assert!(said != "Stopping\u{2026}" && !noted && reading.is_none(), "neither works now: {said:?}");
-    assert!(!lanes_now(cx, &opened)[1].contains(&0), "the pair has left Running");
+    assert!(!lanes_now(cx, &opened)[1].contains(&0), "the pair has left Working");
 }
 
 /// The line `overview hint: ...` of the dump: what the bar says of how many tabs call for the person.

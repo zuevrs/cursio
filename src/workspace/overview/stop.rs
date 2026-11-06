@@ -1,8 +1,8 @@
 //! Stop on the card of an agent at work (the owner's way A of `design10_board_card_acts`, 2026-10-21): a red `Stop` beside `Open` in the
-//! foot of an open card in the Running lane and in the row of the List. A press tells the agent as the window's own Stop does
+//! foot of an open card in the Working lane and in the row of the List. A press tells the agent as the window's own Stop does
 //! (`interrupt_pane`: a Thread is cancelled, a Terminal agent is sent Esc), and the card then says `Stopping...` and dims the button until
 //! the agent has stopped. If it has, the card moves by itself to where its state puts it; if it still works when `STOP_WAIT` is over, the
-//! card says so in one amber line for `NOT_STOPPED_FOR`, its buttons live again, and stays in Running.
+//! card says so in one amber line for `NOT_STOPPED_FOR`, its buttons live again, and stays in Working.
 //!
 //! The card's own code only asks this file three things: what a card offers (`board_stop_panes`), what its line says (`Stops::line`) and
 //! what a press does (`board_stop`). What the state is, its words and its clock are plain data (`StopState`) that a test steps by hand.

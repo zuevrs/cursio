@@ -1,4 +1,4 @@
-//! The List: the cards of the Board laid wide, one row for each agent, under the Board's three heads (Needs you, Running, Done). A row says
+//! The List: the cards of the Board laid wide, one row for each agent, under the Board's three heads (Needs you, Working, Done). A row says
 //! what its card says (the title, the sentence under it, how it stands and what its turn counted) and a row that asks has the offers of the
 //! ask as buttons at its end, built and pressed by the same functions as the card's (`ask_buttons`, `board_choose`), so that a decision is
 //! one press from the List as it is from the Board. Where every head and every row lies is said in one place (`ListLayout`): the length of
