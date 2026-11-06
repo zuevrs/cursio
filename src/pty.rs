@@ -622,6 +622,20 @@ mod tests {
         }
     }
 
+    /// fix217 (b878): a proxy is the person's, not the starter's. A Cursio that was started from a shell that exports one hands it to every pane's
+    /// shell, and the shell's own startup files then say what it is in the pane; nothing here may take it out. Only names are looked at.
+    #[test]
+    fn a_proxy_that_cursio_began_with_is_not_the_starters_and_a_pane_keeps_it() {
+        let names = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy"];
+        for name in names {
+            assert!(!belongs_to_the_starter(name), "{name} is taken out of a pane as if it were the starter's");
+        }
+        let mut command = Command::new("/usr/bin/env");
+        forget_the_starter(&mut command, names.map(std::ffi::OsString::from));
+        let forgotten: Vec<String> = command.get_envs().filter(|(_, value)| value.is_none()).map(|(name, _)| name.to_string_lossy().into_owned()).collect();
+        assert!(forgotten.is_empty(), "a pane is told to forget {forgotten:?}");
+    }
+
     #[test]
     fn what_an_agent_reads_for_itself_is_the_persons_and_reaches_a_pane_where_the_ides_word_of_itself_does_not() {
         // The names that Cursor Agent reads: its own help names the key and the endpoint (`cursor-agent --help`), and the folders that it keeps its
