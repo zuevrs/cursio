@@ -33,6 +33,9 @@ pub(in crate::workspace) struct EarlierList {
     total: usize,
     /// The newest ones, the pinned first, at most `EARLIER_SESSIONS` and only while the group is open.
     shown: Vec<(Item, Seen)>,
+    /// How much taller than a tab's row a session of the group is: the room of the line of its agent and model (`session_model_room`), which every one of
+    /// them has with `list_rows = "with_model"` as the sessions of the panel do (b885), and none otherwise.
+    room: f32,
 }
 
 impl EarlierList {
@@ -41,11 +44,13 @@ impl EarlierList {
         model::earlier_rows(self.open, self.total)
     }
 
-    /// How tall a row of the group is: the word is a heading of the list, the others are the rows of a tab.
+    /// How tall a row of the group is: the word is a heading of the list, the others are the rows of a tab, and a session is taller by the room of its line
+    /// of the model where the list says it.
     pub(in crate::workspace) fn row_height(&self, row: EarlierRow) -> f32 {
         match row {
             EarlierRow::Head => HEADING,
-            EarlierRow::Session(_) | EarlierRow::All => crate::scale::row_height(crate::scale::Row::Tab),
+            EarlierRow::Session(_) => crate::scale::row_height(crate::scale::Row::Tab) + self.room,
+            EarlierRow::All => crate::scale::row_height(crate::scale::Row::Tab),
         }
     }
 
@@ -115,7 +120,16 @@ impl Workspace {
         } else {
             Vec::new()
         };
-        Some(EarlierList { open, total: order.len(), shown })
+        Some(EarlierList { open, total: order.len(), shown, room: self.session_model_room() })
+    }
+
+    /// What was read of the file of a session, when it has been (it comes a little after the list): the line of the model is told by it. An agent that keeps no
+    /// file of its own (Cursor Agent, OpenCode) has none.
+    fn earlier_digest(&self, seen: &Seen) -> Option<&crate::sessions::Digest> {
+        match seen {
+            Seen::File(past) => self.files.card.earlier.as_ref().and_then(|earlier| earlier.digests.get(&past.id)),
+            Seen::Said(_) => None,
+        }
     }
 
     /// The rows of the group as the keys see them: none where the list has no group.
@@ -165,8 +179,10 @@ impl Workspace {
             self.areas.earlier().map(|place| format!(" | picked {place}")).unwrap_or_default()
         );
         let now = sessions::wall_now();
-        for (place, (item, _)) in list.shown.iter().enumerate() {
-            out.push_str(&format!("      earlier {place}: {} | {} | {}\n", item.agent, item.title, earlier_age(item, now)));
+        for (place, (item, seen)) in list.shown.iter().enumerate() {
+            // The line under the title is said only for `list_rows = "with_model"`, so that every other report is what it was.
+            let model = self.session_model_words(&item.agent, self.earlier_digest(seen)).map(|line| format!(" [model line: {line}]")).unwrap_or_default();
+            out.push_str(&format!("      earlier {place}: {} | {} | {}{model}\n", item.agent, item.title, earlier_age(item, now)));
         }
         out
     }
@@ -220,9 +236,9 @@ impl Workspace {
         probe::named(head, || "side-earlier-head".to_string()).into_any_element()
     }
 
-    /// The box of a row of the group: a tab's row without what only a tab has. The fill under the pointer is the one the tabs have, and the
-    /// pointer is told by the box that holds the row (the row's own `on_hover` is `lit_on`'s).
-    fn earlier_box(&self, name: &'static str, place: usize, ringed: bool, window: &mut Window, cx: &mut Context<Self>) -> Stateful<gpui_kit::Div> {
+    /// The box of a row of the group: a tab's row without what only a tab has, `taller` than it for the line of a model under a session. The fill under the
+    /// pointer is the one the tabs have, and the pointer is told by the box that holds the row (the row's own `on_hover` is `lit_on`'s).
+    fn earlier_box(&self, name: &'static str, place: usize, taller: f32, ringed: bool, window: &mut Window, cx: &mut Context<Self>) -> Stateful<gpui_kit::Div> {
         let theme = self.theme;
         let body = div()
             .id((name, place))
@@ -230,7 +246,7 @@ impl Workspace {
             .w_full()
             .pl(px(controls::MD))
             .pr(px(controls::SM))
-            .h(px(crate::scale::row_height(crate::scale::Row::Tab)))
+            .h(px(crate::scale::row_height(crate::scale::Row::Tab) + taller))
             .flex_none()
             .flex()
             .items_center()
@@ -272,13 +288,33 @@ impl Workspace {
         let room = width - 2.0 * SIDE - controls::MD - controls::SM - crate::tabs::DISC - 10.0;
         let cut = super::calm::text_width(window, &title, 13.0, gpui_kit::FontWeight::NORMAL) > room;
         let (click, menu) = (seen.clone(), (item.clone(), seen.clone()));
-        let body = self
-            .earlier_box("side-earlier-row", place, ringed, window, cx)
-            .child(widgets::brand_tile(crate::tabs::DISC, design::R_SMALL, crate::mark::auto_rgb(agent), face, None, theme))
-            .child(probe::named(
+        // For `list_rows = "with_model"` (b885): the agent and the model that used most, as one quiet line under the title, as the sessions of the panel have it
+        // (`session_row`). The row is taller by the room of it whether or not the words are there, as the list counted it (`EarlierList::row_height`).
+        let words = match self.session_model_words(&item.agent, self.earlier_digest(seen)) {
+            None => probe::named(
                 div().flex_1().min_w_0().truncate().text_size(px(13.0)).text_color(theme.text_dim).child(SharedString::from(title.clone())),
                 move || format!("side-earlier-title-{place}"),
-            ))
+            )
+            .into_any_element(),
+            Some(said) => div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(probe::named(
+                    div().min_w_0().truncate().text_size(px(13.0)).text_color(theme.text_dim).child(SharedString::from(title.clone())),
+                    move || format!("side-earlier-title-{place}"),
+                ))
+                .child(probe::named(
+                    div().min_w_0().truncate().text_size(px(11.0)).line_height(px(15.0)).text_color(theme.text_faint).child(SharedString::from(said)),
+                    move || format!("side-earlier-model-{place}"),
+                ))
+                .into_any_element(),
+        };
+        let body = self
+            .earlier_box("side-earlier-row", place, self.session_model_room(), ringed, window, cx)
+            .child(widgets::brand_tile(crate::tabs::DISC, design::R_SMALL, crate::mark::auto_rgb(agent), face, None, theme))
+            .child(words)
             .when(under_pointer && !age.is_empty(), |this| {
                 this.child(probe::named(
                     div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(age)),
@@ -305,7 +341,7 @@ impl Workspace {
         let theme = self.theme;
         let pointed = window.use_keyed_state(("side-earlier-pointed", usize::MAX), cx, |_, _| false);
         let body = self
-            .earlier_box("side-earlier-all-row", 0, ringed, window, cx)
+            .earlier_box("side-earlier-all-row", 0, 0.0, ringed, window, cx)
             // The sign stands in the room of a tile, so that the words begin where the names above do.
             .child(div().flex_none().size(px(crate::tabs::DISC)).flex().items_center().justify_center().child(glyph(
                 assets::HISTORY,

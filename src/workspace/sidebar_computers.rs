@@ -29,6 +29,9 @@ pub(super) struct Far {
     reached: bool,
     /// The eye is on in the window that draws the list: it is what the agents do, two lines each.
     activity: bool,
+    /// The list says the model under a Thread (`list_rows = "with_model"`) and has no eye on, whose second line is the state of the agent: a row that
+    /// knows its model (`Row::model`, told by its window) has it as a second line and is as tall as the eye's row (b885).
+    with_model: bool,
 }
 
 /// One thing the list draws for a computer that is not in front, top to bottom.
@@ -61,11 +64,18 @@ impl Far {
         items
     }
 
-    /// How tall one thing of `items` is. Rows are what the window in front would give them: a line, or two while the eye is on.
+    /// The line under the title of the row at this place of `rows`: the agent and the model of its Thread, as the window in front says it for its own rows
+    /// (`side_model_line`). None while the eye is on (the row says how its agent stands), for the default choice, and for a tab that holds no Thread.
+    fn model_line_of(&self, at: usize) -> Option<&str> {
+        self.rows[at].model.as_deref().filter(|_| self.with_model)
+    }
+
+    /// How tall one thing of `items` is. Rows are what the window in front would give them: a line, or two while the eye is on, or where the row has the line
+    /// of its model.
     pub(super) fn height_of(&self, item: &FarItem) -> f32 {
         match item {
             FarItem::Heading(..) => HEADING,
-            FarItem::Row(_) => row_height(self.activity, false),
+            FarItem::Row(at) => row_height(self.activity || self.model_line_of(*at).is_some(), false),
             FarItem::Quiet => QUIET,
         }
     }
@@ -123,7 +133,13 @@ impl Workspace {
         let eye = std::mem::replace(&mut self.sidebar.activity, true);
         let rows = self.sidebar_rows(cx);
         self.sidebar.activity = eye;
-        rows.into_iter().map(model::as_far).collect()
+        // The Thread of a tab is this window's, which the list in front cannot ask: the row carries the words that the list says under it (`list_rows`).
+        rows.into_iter()
+            .map(|row| {
+                let model = self.tab_model_line(row.place, row.tab, cx);
+                model::as_far(Row { model, ..row })
+            })
+            .collect()
     }
 
     /// The tab with this number comes to the front, as a press on its row does. Nothing when the window has no such tab: it was closed since the list that
@@ -168,7 +184,8 @@ impl Workspace {
         let sections = model::sections(&rows, activity, &[]);
         let sections = if activity && self.config.eye_group == crate::config::EyeGroup::NeedsYou { model::by_need(&rows, sections) } else { sections };
         let (sections, away) = if folded { model::put_away(&rows, sections) } else { (sections, 0) };
-        Far { afters: Self::sidebar_after_words(&rows), rows, sections, folded, away, veiled, reached, activity }
+        let with_model = self.config.list_rows.shows_model() && !activity;
+        Far { afters: Self::sidebar_after_words(&rows), rows, sections, folded, away, veiled, reached, activity, with_model }
     }
 
     /// The heading of the computer at `ix` was pressed: a computer that is not in front is gone to, as it always was, and the one in front folds.
@@ -243,7 +260,8 @@ impl Workspace {
     }
 
     /// One tab of a computer that is not in front, as a row of the list: its tile, its name at 13 points and, while the eye is on, how its agent
-    /// stands under it, as the rows of the window in front are. It has nothing at the right, takes no close, no drag and no menu (those are the
+    /// stands under it, as the rows of the window in front are, or, with the eye off and the model asked for (`list_rows`), the agent and model of its
+    /// Thread. It has nothing at the right, takes no close, no drag and no menu (those are the
     /// window's own, of its own tabs), and is lit when pointed at. A press goes through the shell (`far_row_pressed`); a veiled row is drawn faint
     /// and says so to a script by a mark of no size (`side-far-veiled-IX-PLACE`).
     fn side_far_row(&self, ix: usize, far: &Far, at: usize, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -261,6 +279,8 @@ impl Workspace {
             far.afters[at].clone().map(|place| (SharedString::from(place), theme.text_faint)),
             ("side-far-title", ix * 1000 + place),
         );
+        // The agent and the model of the Thread, for `list_rows = "with_model"` where the eye's own second line is not there (`Far::model_line_of`).
+        let model_line = far.model_line_of(at).map(str::to_string);
         let words = div()
             .flex_1()
             .min_w_0()
@@ -281,6 +301,12 @@ impl Workspace {
                             .child(SharedString::from(row.second.clone())),
                     ),
                 )
+            })
+            .when_some(model_line.clone(), |this, line| {
+                this.child(probe::named(
+                    div().min_w_0().truncate().text_size(px(STATE_SIZE)).line_height(px(15.0)).text_color(tone).child(SharedString::from(line)),
+                    move || format!("side-far-model-{ix}-{place}"),
+                ))
             });
         let body = div()
             .id(("side-far-tab", unique))
@@ -288,7 +314,7 @@ impl Workspace {
             .w_full()
             .pl(px(controls::MD))
             .pr(px(controls::SM))
-            .h(px(row_height(far.activity, false)))
+            .h(px(row_height(far.activity || model_line.is_some(), false)))
             .flex_none()
             .flex()
             .items_center()

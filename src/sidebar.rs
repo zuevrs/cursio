@@ -161,6 +161,11 @@ pub struct Row {
     /// Whether the tile of the row shows its colour (`tab_icon_colour`, `build117` t3; `mark::colour_shows`): the window answers it for the pane that
     /// speaks for the tab, which is the pane with the keyboard or another.
     pub colour: bool,
+    /// The agent and the model of the Thread that speaks for the tab, `Claude Code, Sonnet 5.5`, for the row that another window's list draws for it
+    /// (`list_rows = "with_model"`, b885). The window of the tab fills it only for the rows it tells another (`Workspace::far_tabs`) and only while that
+    /// choice is on, for the list in front cannot ask a Thread that is in another window; a window's own rows are asked at the draw (`side_model_line`)
+    /// and carry none.
+    pub model: Option<String>,
 }
 
 /// One busy pane of a tab, as the line under the tab's name says it: a pane the window knows is busy, what it is, and how it stands.
@@ -570,6 +575,7 @@ mod tests {
             idle: Idle::Nothing,
             each: Vec::new(),
             colour: true,
+            model: None,
         }
     }
 

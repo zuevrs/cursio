@@ -242,3 +242,133 @@ fn an_earlier_session_has_the_line_and_the_room_only_with_the_choice(cx: &mut Te
     assert_eq!(room, crate::model_line::session_room());
     assert_eq!(crate::scale::row_height(crate::scale::Row::Session) + room, crate::scale::row_height(crate::scale::Row::Agent), "the one line costs a Session row what it costs a tab's");
 }
+
+// ---- the rows that were left without the line (b885) ----
+
+/// The folder that the panel at the left and the group `Earlier` of the list are of, and where the panes work.
+const WORK: &str = "/tmp/model-rows-b885";
+/// A pane that is a Terminal with an agent in it: the agent says how it is by its hooks, and the pane keeps no Thread.
+const TERM: PaneId = 9206;
+
+/// A session of Claude Code that is over, in the folder of the panel.
+fn over(id: &str, title: &str, minutes: u64) -> crate::sessions::Past {
+    crate::sessions::Past {
+        product: crate::sessions::Product::Claude,
+        id: id.into(),
+        title: title.into(),
+        cwd: std::path::PathBuf::from(WORK),
+        at: std::time::SystemTime::now() - std::time::Duration::from_secs(60 * minutes),
+        file: None,
+        archived: false,
+        named: false,
+    }
+}
+
+/// `open`, with the Sessions panel at the left and the group `Earlier` of the list open, both of the folder `WORK`, where every pane works; `list` are the
+/// sessions that are over.
+fn with_panel(cx: &mut TestAppContext, rows: ListRows, tabs: Vec<(&'static str, Vec<PaneId>)>, list: Vec<crate::sessions::Past>) -> Opened {
+    let opened = open(cx, rows, false, tabs);
+    let view = opened.2.clone();
+    cx.update(|cx| {
+        view.update(cx, |ws, cx| {
+            let root = std::path::PathBuf::from(WORK);
+            for pane in ws.panes.values() {
+                pane.terminal.update(cx, |terminal, _| terminal.cwd = Some(root.clone()));
+            }
+            ws.files.following = ws.current_directory(cx);
+            ws.files.tree = Some(crate::files::Tree::far(root.clone()));
+            ws.files.sessions.open = true;
+            ws.files.sessions.width = Some(244.0);
+            ws.sidebar.earlier_open = true;
+            ws.files.card.set_test_earlier(root, list);
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    opened
+}
+
+#[gpui_kit::test]
+fn the_rows_at_work_and_the_group_earlier_have_the_line_where_they_know_the_model(cx: &mut TestAppContext) {
+    let tabs = vec![("Claude Code", vec![SONNET]), ("Codex", vec![CODEX]), ("term", vec![TERM])];
+    let (_guard, handle, workspace, _clock) = with_panel(cx, ListRows::WithModel, tabs, vec![over("b885-a", "Refactor the parser", 5), over("b885-b", "Add tests", 9)]);
+    // An agent in a Terminal keeps no Thread: its screen says what it says, and its row has no line.
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&TERM].terminal.clone();
+        terminal.update(cx, |terminal, _| {
+            terminal.status = Some(crate::wire::PaneStatus {
+                state: crate::wire::AgentState::Working,
+                message: Some("Writing src/lib.rs".into()),
+                serial: 1,
+                task: Some("Task".into()),
+                activity: None,
+                agent: Some("Cursor Agent".into()),
+                subagents: Vec::new(),
+                session: Some("b885-term".into()),
+                doing: None,
+            });
+        });
+        workspace.update(cx, |_, cx| cx.notify());
+    });
+    cx.run_until_parked();
+    let room = crate::model_line::session_room();
+    let short = crate::scale::row_height(crate::scale::Row::Session);
+    // At work in the panel: the two Threads say their agent and model under their names, and are taller by the room of the line; the third is as it was.
+    let said = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        ws.agents(cx).iter().map(|agent| (agent.name.clone(), ws.running_model_words(agent, cx))).collect::<Vec<_>>()
+    });
+    assert_eq!(
+        said,
+        [
+            ("Claude Code".to_string(), Some("Claude Code, Sonnet 5.5".to_string())),
+            ("Codex".to_string(), Some("Codex, Haiku 5".to_string())),
+            ("Cursor Agent".to_string(), None)
+        ]
+    );
+    let boxes = spots(cx, handle, "session-running-");
+    let rows: Vec<usize> = (0..3).filter(|ix| boxes.contains_key(&format!("session-running-{ix}"))).collect();
+    assert_eq!(rows.len(), 3, "three agents are at work: {:?}", boxes.keys().collect::<Vec<_>>());
+    let lined: Vec<usize> = rows.iter().copied().filter(|ix| boxes.contains_key(&format!("session-running-model-{ix}"))).collect();
+    assert_eq!(lined.len(), 2, "the two Threads have the line, the agent in a Terminal has none: {:?}", boxes.keys().collect::<Vec<_>>());
+    for ix in &rows {
+        let wanted = if lined.contains(ix) { short + room } else { short };
+        assert_eq!(boxes[&format!("session-running-{ix}")][3], wanted, "row {ix} at work");
+    }
+    for ix in &lined {
+        let (line, row) = (boxes[&format!("session-running-model-{ix}")], boxes[&format!("session-running-{ix}")]);
+        assert!(line[1] >= row[1] && line[1] + line[3] <= row[1] + row[3], "the line {line:?} is inside its row {row:?}");
+    }
+    // In the group `Earlier` of the list: every session has the line (the agent alone where its file was not read), and is a tab's row and the room of it.
+    let tab = crate::scale::row_height(crate::scale::Row::Tab);
+    let group = spots(cx, handle, "side-earlier-");
+    for place in 0..2 {
+        assert_eq!(group[&format!("side-earlier-row-{place}")][3], tab + room, "session {place} of the group");
+        assert!(group.contains_key(&format!("side-earlier-model-{place}")), "and it has its line: {:?}", group.keys().collect::<Vec<_>>());
+    }
+    assert_eq!(group["side-earlier-all"][3], tab, "`All sessions` is a row of a tab, as it was");
+    let report = cx.update(|cx| workspace.read(cx).describe_earlier(cx));
+    assert!(report.contains("earlier 0: Claude Code | Refactor the parser |") && report.contains("[model line: Claude Code]"), "{report}");
+    // The default choice draws what it always drew: no line, the old heights, and a report that says nothing of a line.
+    cx.update(|cx| workspace.update(cx, |ws, cx| { ws.config.list_rows = ListRows::Title; cx.notify() }));
+    let boxes = spots(cx, handle, "session-running-");
+    assert!(!boxes.keys().any(|name| name.starts_with("session-running-model-")), "no line at work: {:?}", boxes.keys().collect::<Vec<_>>());
+    assert!(rows.iter().all(|ix| boxes[&format!("session-running-{ix}")][3] == short), "the rows at work are what they were");
+    let group = spots(cx, handle, "side-earlier-");
+    assert!(!group.keys().any(|name| name.starts_with("side-earlier-model-")), "no line in the group: {:?}", group.keys().collect::<Vec<_>>());
+    assert!((0..2).all(|place| group[&format!("side-earlier-row-{place}")][3] == tab), "the sessions of the group are a tab's row");
+    assert!(!cx.update(|cx| workspace.read(cx).describe_earlier(cx)).contains("[model line"));
+}
+
+#[gpui_kit::test]
+fn a_window_tells_the_list_in_front_the_line_of_each_of_its_threads_only_with_the_choice(cx: &mut TestAppContext) {
+    let (_guard, _handle, workspace, _clock) = open(cx, ListRows::Title, false, tabs());
+    let told = |cx: &mut TestAppContext| -> Vec<Option<String>> { cx.update(|cx| workspace.update(cx, |ws, cx| ws.far_tabs(cx))).into_iter().map(|row| row.model).collect() };
+    assert_eq!(told(cx), [None, None, None, None], "the default says nothing of a Thread, and asks no pane");
+    cx.update(|cx| workspace.update(cx, |ws, _| ws.config.list_rows = ListRows::WithModel));
+    let line = |words: &str| Some(words.to_string());
+    assert_eq!(told(cx), [line("Claude Code, Sonnet 5.5"), line("Codex, Haiku 5"), None, line("Claude Code")], "a Terminal has none, a Thread that lists no model has its agent");
+    // The eye is this window's own and the list in front has its own: the rows are told as they are whatever the eye here is.
+    cx.update(|cx| workspace.update(cx, |ws, _| ws.sidebar.activity = true));
+    assert_eq!(told(cx)[0], line("Claude Code, Sonnet 5.5"));
+}

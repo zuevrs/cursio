@@ -876,6 +876,8 @@ impl Workspace {
                     each,
                     // The icon is the pane's that speaks for the tab: it shows its colour as the rule of `tab_icon_colour` says for that pane.
                     colour: self.tab_in_colour(ix, lead.is_none_or(|badge| badge.pane == tab.focused)),
+                    // Told only for the rows of another window's list (`far_tabs`): this window's own are asked at the draw (`side_model_line`).
+                    model: None,
                     title,
                 }
             })
