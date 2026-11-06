@@ -24,7 +24,7 @@ const LONG: [&str; 3] = ["Yes", "Yes, and don't ask again for cargo commands", "
 
 /// A pane that asks `said` and offers `labels` (a Thread's ask), or offers none.
 fn asking(pane: u32, name: &str, said: &str, labels: &[&str]) -> Kin {
-    Kin { pane, name: name.into(), look: Look::Waiting, said: Some(said.into()), offers: Offers::new(crate::waiting::choices(labels), true), how: None }
+    Kin { pane, name: name.into(), look: Look::Waiting, said: Some(said.into()), offers: Offers::new(crate::waiting::choices(labels), true), how: None, mark: None, held: None }
 }
 
 /// The window is told this bar, as the workspace tells it at every drawing.

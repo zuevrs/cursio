@@ -15,7 +15,7 @@ type Boxes = BTreeMap<String, (f32, f32, f32, f32)>;
 
 /// A helper (pane 4) that asks, with `said` for its question and nothing to press: the row has the question and the well to answer in.
 fn asking(said: &str) -> Kin {
-    Kin { pane: 4, name: "reviewer".into(), look: Look::Waiting, said: Some(said.into()), offers: None, how: None }
+    Kin { pane: 4, name: "reviewer".into(), look: Look::Waiting, said: Some(said.into()), offers: None, how: None, mark: None, held: None }
 }
 
 /// The window, with the pane `width` wide and told this bar, drawn three times so that what is laid out has settled.

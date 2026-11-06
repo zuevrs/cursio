@@ -23,7 +23,7 @@ fn cost_of(said: [Option<f64>; 4]) -> family::Cost {
 
 /// The bar of the three panes that the Thread started, with this cost: the head says how they stand, and the sum is at its right end.
 fn bar_with(cost: family::Cost) -> Bar {
-    let kin = |pane: u32, name: &str, look: Look| Kin { pane, name: name.into(), look, said: None, offers: None, how: None };
+    let kin = |pane: u32, name: &str, look: Look| Kin { pane, name: name.into(), look, said: None, offers: None, how: None, mark: None, held: None };
     Bar::new(vec![kin(4, "builder", Look::Working), kin(5, "reviewer", Look::Done), kin(6, "fixer", Look::Done)], None).with_cost(cost)
 }
 

@@ -136,10 +136,19 @@ impl Workspace {
                         let said = said.map(|said| crate::report::redact(&said));
                         let offers = (agent.look == rail::Look::Waiting).then(|| self.offers_of(pane, agent, cx)).flatten();
                         // What it runs on, as its own Thread says it (a pane that is a Terminal has no Thread and says nothing).
-                        let how = shown.terminal.read(cx).chat().and_then(|log| family::how_words(&crate::chat_options::footer(&log.who, &log.settings)));
-                        family::Kin { pane, name, look: agent.look, said, offers, how }
+                        let how = super::super::rail_agents::how_of(shown.terminal.read(cx));
+                        family::Kin { pane, name, look: agent.look, said, offers, how, mark: self.pane_tile(pane, &agents, cx), held: Some(agent.for_secs) }
                     }
-                    None => family::Kin { pane, name: self.name_of(pane, &shown.terminal.read(cx).heading()), look: rail::Look::Idle, said: None, offers: None, how: None },
+                    None => family::Kin {
+                        pane,
+                        name: self.name_of(pane, &shown.terminal.read(cx).heading()),
+                        look: rail::Look::Idle,
+                        said: None,
+                        offers: None,
+                        how: None,
+                        mark: self.pane_tile(pane, &agents, cx),
+                        held: None,
+                    },
                 })
             })
             .collect();

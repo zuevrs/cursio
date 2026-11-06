@@ -147,7 +147,7 @@ fn money_is_whole_nanodollars_so_a_bar_keeps_its_eq_and_a_sum_has_no_float_in_it
     assert_eq!(one_way.sum(), Some(300_000_000));
     assert_eq!(one_way.words(), other_way.words());
     // A bar tells a different cost from another: what a bar says is part of what it is.
-    let kids = vec![Kin { pane: 2, name: "b".into(), look: Look::Working, said: None, offers: None, how: None }];
+    let kids = vec![Kin { pane: 2, name: "b".into(), look: Look::Working, said: None, offers: None, how: None, mark: None, held: None }];
     let (a, b) = (Bar::new(kids.clone(), None).with_cost(one_way), Bar::new(kids, None));
     assert_ne!(a, b);
     assert_eq!(Bar::default().cost, Cost::default());

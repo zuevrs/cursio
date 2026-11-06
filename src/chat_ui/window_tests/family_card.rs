@@ -7,6 +7,7 @@
 
 use super::composer_and_bar::frames_of;
 use super::*;
+use crate::agent_row;
 use crate::design::card as anatomy;
 use crate::family::{Bar, Kin};
 use crate::rail::Look;
@@ -16,7 +17,7 @@ use std::rc::Rc;
 type Boxes = BTreeMap<String, (f32, f32, f32, f32)>;
 
 fn kin(pane: u32, name: &str, look: Look, said: Option<&str>) -> Kin {
-    Kin { pane, name: name.into(), look, said: said.map(str::to_string), offers: None, how: None }
+    Kin { pane, name: name.into(), look, said: said.map(str::to_string), offers: None, how: None, mark: None, held: None }
 }
 
 /// The bar of one agent at work.
@@ -201,4 +202,38 @@ fn the_family_card_is_the_same_card_in_dark_and_in_light(cx: &mut TestAppContext
         })
         .unwrap();
     }
+}
+
+#[gpui_kit::test]
+fn a_row_has_a_tile_and_an_age(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        size_to(window, cx, 900.0);
+        // The window knows the tile of two of the panes (the agent's own mark: its two letters on its colour) and for how long they have stood so; the
+        // third is known by neither, as a pane that nobody told of.
+        let tile = |letters: &str| Some((crate::widgets::Tint::from(0x6b8cae), crate::widgets::Face::Initials(letters.into())));
+        let builder = Kin { mark: tile("cl"), held: Some(4 * 60), ..kin(6, "builder", Look::Working, Some("Writing the settings page")) };
+        let scout = Kin { mark: tile("co"), held: Some(40), ..kin(7, "scout", Look::Working, Some("Reading the lockfile")) };
+        let fixer = kin(8, "fixer", Look::Error, Some("Build failed: missing semicolon"));
+        tell(&view, Bar::new(vec![builder, scout, fixer], None), cx);
+        let boxes = frames_with_card(window, cx, &view, "chat-foot-chip-agents");
+        // The tile stands where the dot did, as large as the mark of every row of an agent's panel: the pane that the window knows nothing of keeps a dot.
+        for pane in [6u32, 7] {
+            let mark = boxes[&format!("chat-family-mark-{pane}")];
+            assert!(near(mark.2, agent_row::MARK) && near(mark.3, agent_row::MARK), "the tile of {pane} is {} points: {mark:?}", agent_row::MARK);
+            let row = boxes[&format!("chat-family-row-{pane}")];
+            assert!(near(mark.0, row.0), "and it is the first thing in its row: {mark:?} in {row:?}");
+        }
+        assert!(!boxes.contains_key("chat-family-mark-8"), "no tile for a pane that is told of none: {:?}", boxes.keys().collect::<Vec<_>>());
+        // The age is said after the state word, on its line, from a minute (the age of a row that nothing redraws is never wrong by a minute).
+        let (word, age) = (boxes["chat-family-word-6"], boxes["chat-family-age-6"]);
+        assert!(age.0 >= right(word) && age.0 - right(word) <= 8.0, "the age follows the word: {word:?} then {age:?}");
+        assert!(near(age.1 + age.3 / 2.0, word.1 + word.3 / 2.0), "on one line: {word:?} then {age:?}");
+        assert!(boxes.contains_key("chat-family-word-7") && boxes.contains_key("chat-family-word-8"), "every row says how its pane stands");
+        assert!(!boxes.contains_key("chat-family-age-7"), "under a minute is no news");
+        assert!(!boxes.contains_key("chat-family-age-8"), "and a pane with no clock says none");
+        // Open and Stop are where they were, at the right end of the row.
+        assert!(right(boxes["chat-family-age-6"]) <= boxes["chat-family-open-6"].0 + 0.5, "the age is before Open");
+    })
+    .unwrap();
 }

@@ -390,7 +390,7 @@ fn foot_height_never_exceeds_one_row(cx: &mut TestAppContext) {
 fn a_family_whose_helpers_are_all_over_keeps_the_chip_of_the_agents_and_its_card_with_open_for_each(cx: &mut TestAppContext) {
     use crate::family::{Bar, Kin};
     use crate::rail::Look;
-    let kin = |pane: u32, name: &str, look: Look, said: &str| Kin { pane, name: name.into(), look, said: Some(said.into()), offers: None, how: None };
+    let kin = |pane: u32, name: &str, look: Look, said: &str| Kin { pane, name: name.into(), look, said: Some(said.into()), offers: None, how: None, mark: None, held: None };
     let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
     cx.update_window(handle, |_, window, cx| {
         let bar = Bar::new(vec![kin(4, "builder", Look::Done, "Settings page written"), kin(5, "fixer", Look::Error, "Build failed: missing semicolon")], None);
