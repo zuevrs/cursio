@@ -25,7 +25,7 @@
 
 use crate::remote::{Executed, Ssh, quote};
 use std::fs::File;
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 /// The symlink that says which build is run, from the home of the other computer.
@@ -426,6 +426,34 @@ fn told(host: &str, done: &Executed, build: &str) -> String {
     }
 }
 
+/// What the system on the other computer says of a disk or a folder that will not take what is written to it, and the kind of fault that
+/// `io_words` has words for, in the order they are looked for (lower case).
+const FAR_REASONS: [(&str, ErrorKind); 4] = [
+    ("no space left on device", ErrorKind::StorageFull),
+    ("permission denied", ErrorKind::PermissionDenied),
+    ("operation not permitted", ErrorKind::PermissionDenied),
+    ("read-only file system", ErrorKind::ReadOnlyFilesystem),
+];
+
+/// What the send of the build said when it ended with a code that is none of the script's own (`told` has those): the UPLOAD failed, never the
+/// login, which worked. The far shell's `Permission denied` is the one phrase that `remote::needs_of` reads as a refused login (`Needs a login`,
+/// `Add your key to ...`) wherever a sentence with it is shown, so a disk that is full or a folder that the login may not write is told in the
+/// words of `io_words` and the sentence says upload (Tern 0.9.12: "SSH setup no longer asks you to sign in when a build download fails for
+/// another reason", `fix213`).
+fn upload_failed(host: &str, done: &Executed) -> String {
+    const ASIDE: &str = "Nothing was switched, and what runs there is as it was.";
+    let said = done.stderr.trim();
+    if said.is_empty() {
+        return format!("The upload to {host} failed (it said {}). {ASIDE}", done.code);
+    }
+    let lower = said.to_lowercase();
+    let why = match FAR_REASONS.iter().find(|(words, _)| lower.contains(words)) {
+        Some((_, kind)) => crate::io_words::why(&std::io::Error::from(*kind)),
+        None => crate::graphemes::head(said, MOST_SAID).trim_end_matches('.').to_string(),
+    };
+    format!("The upload to {host} failed: {why}. {ASIDE}")
+}
+
 /// A reader that says how much of a file has been read.
 struct Counting<'a> {
     file: File,
@@ -474,7 +502,10 @@ pub fn update(
         let mut body = Counting { file, sent: 0, of: size, last: 0, tell };
         let done = job.ssh.put(&send_script(job.dir, &plan.build, size), &mut body)?;
         if done.code != 0 {
-            return Err(told(job.host, &done, &plan.build));
+            return Err(match done.code {
+                NOT_THE_BUILD | SHORT => told(job.host, &done, &plan.build),
+                _ => upload_failed(job.host, &done),
+            });
         }
     }
     tell(Step::Switching);
@@ -867,6 +898,45 @@ mod tests {
         let error = update(&job, &ours, &exe, &[], "bbb", &mut |_| {}).unwrap_err();
         assert!(error.contains("came short") && error.contains("only 10 of 20"), "{error}");
         assert_eq!(ssh.said.borrow().len(), 2);
+        std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
+    }
+
+    /// A disk that is full or a folder that the login may not write is the upload that failed (Tern 0.9.12: "SSH setup no longer asks you to sign
+    /// in when a build download fails for another reason", `fix213`). The far shell's own words for them are the ones that `remote::needs_of`
+    /// reads as a refused login (`Permission denied`: `Needs a login`, `Add your key to ...`) wherever a sentence with them is shown, so the words
+    /// are told in `io_words`' and the sentence says upload.
+    #[test]
+    fn a_failed_upload_does_not_say_sign_in() {
+        let exe = program("upload", "#!/bin/sh\necho bbb\n");
+        let ours = Platform::parse("Linux x86_64").unwrap();
+        for (said, why) in [
+            ("mkdir: cannot create directory '/home/me/.cursio': Permission denied\n", "permission was denied"),
+            ("sh: 1: cannot create /home/me/.cursio/bin/.cursio-new-41: Permission denied\n", "permission was denied"),
+            ("cat: write error: No space left on device\n", "the disk is full"),
+            ("cat: /home/me/.cursio/bin/.cursio-new-41: Read-only file system\n", "the disk is read-only"),
+        ] {
+            // The script ends with a code that is none of its own (`set -e` ends it with 1) when the far disk will not take the file.
+            let ssh = Recording::new(&[(0, "platform Linux x86_64\n", ""), (1, "", said)]);
+            let job = Job { ssh: &ssh, host: "me@devbox", dir: HOME_DIR };
+            let error = update(&job, &ours, &exe, &[], "bbb", &mut |_| {}).unwrap_err();
+            assert!(error.contains("upload") && error.contains("me@devbox") && error.contains(why), "{said:?}: {error}");
+            let lower = error.to_lowercase();
+            assert!(!["sign in", "sign-in", "log in", "login"].iter().any(|word| lower.contains(word)), "{said:?}: {error}");
+            assert_eq!(crate::remote::needs_of(&error), None, "{said:?} is read as something for a person to see to: {error}");
+            assert!(error.contains("Nothing was switched"), "{error}");
+            assert_eq!(ssh.said.borrow().len(), 2, "no switch was asked for");
+        }
+        // What has no words of its own here is still the upload that failed, in the far end's words, and is never made a refusal of the login.
+        let ssh = Recording::new(&[(0, "platform Linux x86_64\n", ""), (2, "", "sh: 1: wc: not found\n")]);
+        let job = Job { ssh: &ssh, host: "me@devbox", dir: HOME_DIR };
+        let error = update(&job, &ours, &exe, &[], "bbb", &mut |_| {}).unwrap_err();
+        assert!(error.starts_with("The upload to me@devbox failed: sh: 1: wc: not found."), "{error}");
+        assert_eq!(crate::remote::needs_of(&error), None, "{error}");
+        // A far end that said nothing is told by its code, still as the upload.
+        let ssh = Recording::new(&[(0, "platform Linux x86_64\n", ""), (7, "", "  \n")]);
+        let job = Job { ssh: &ssh, host: "me@devbox", dir: HOME_DIR };
+        let error = update(&job, &ours, &exe, &[], "bbb", &mut |_| {}).unwrap_err();
+        assert!(error.starts_with("The upload to me@devbox failed (it said 7)."), "{error}");
         std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
     }
 
