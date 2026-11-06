@@ -166,6 +166,18 @@ pub(super) fn address_taken(name: &str) -> String {
     }
 }
 
+/// A name that was typed, cut as a heading says it (b961): a name is read in a chip of the bar and in the heading of a computer in the list of
+/// tabs, and that heading cuts the name of this Mac at `sidebar::THIS_MAC_NAME_MOST` letters, so a typed name stops where it does. A longer one
+/// is cut between whole clusters (`graphemes::head`) and ends with an ellipsis, as a tab's name does (`tabs::clean_name`), so that the cut says it
+/// is one; the ellipsis is one of the letters. Where ssh goes is never cut.
+fn cut_name(name: &str) -> String {
+    let most = crate::sidebar::THIS_MAC_NAME_MOST;
+    if crate::graphemes::head(name, most).len() == name.len() {
+        return name.to_string();
+    }
+    format!("{}\u{2026}", crate::graphemes::head(name, most - 1).trim_end())
+}
+
 /// What a press on Connect makes of what is in the fields: the name and the place to add, or why it adds nothing. A name that was
 /// left empty is made from the place (`name_from_host`). The same place under another name is the same computer twice, so it is
 /// refused and the computer that has it is named; that comes before the name's own refusal, because a person who typed the same address
@@ -181,7 +193,7 @@ pub(super) fn machine_to_add(name: &str, host: &str, existing: &[MachineConfig])
         return Err(Refused { note: address_taken(&one.name), name_made: false });
     }
     let name_made = name.is_empty();
-    let name = if name_made { name_from_host(host) } else { name.to_string() };
+    let name = if name_made { name_from_host(host) } else { cut_name(name) };
     if !name.is_empty() && existing.iter().any(|one| one.name.trim().eq_ignore_ascii_case(&name)) {
         return Err(Refused { note: NAME_TAKEN.to_string(), name_made });
     }
