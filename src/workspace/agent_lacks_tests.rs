@@ -102,7 +102,9 @@ fn a_script_is_told_what_each_agent_lacks_after_its_word_and_the_rows_that_lack_
         let ws = ws.read(cx);
         ws.door_describe(ws.pane_menu.as_ref().and_then(|menu| menu.door.as_ref()).expect("a door"), cx)
     });
-    assert!(said.contains("Claude Code (in use) [Found]; "), "a row that lacks nothing is told as it was, and what follows its brackets is the next row: {said}");
+    // Since build159 item 9 an agent that is open in a pane of this window says how many after its brackets, `(1 open)`: what follows the brackets of this row, which
+    // lacks nothing, is that count and then the next row.
+    assert!(said.contains("Claude Code (in use) [Found] (1 open); "), "a row that lacks nothing is told as it was, and what follows its brackets is its count and then the next row: {said}");
     assert!(said.contains("Cursor Agent [Found] (lacks: stops to send \u{b7} no usage numbers)"), "{said}");
     assert!(said.contains("pi [Found] (lacks: no side questions \u{b7} stops to send \u{b7} no usage numbers)"), "{said}");
     assert!(said.contains("Alpha [Found]") && !said.contains("Alpha [Found] (lacks"), "{said}");
