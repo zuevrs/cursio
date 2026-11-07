@@ -1510,7 +1510,7 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &crate::actions::AddToPrompt, window, cx| this.preview_add_key(window, cx)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.preview_key(event, window, cx)))
             .child(widgets::arrive(
-                widgets::card(theme).size_full().flex().flex_col().child(header).children(note).children(not_pdf).children(at_line).child(body),
+                widgets::card_of(theme, crate::design::CARD).size_full().flex().flex_col().child(header).children(note).children(not_pdf).children(at_line).child(body),
                 "preview-card",
             ))
             .into_any_element()

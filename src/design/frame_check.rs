@@ -38,11 +38,16 @@ pub(crate) fn assert_room(style: &StyleRefinement, wanted: (f32, f32, f32, f32),
     assert_eq!(padding_of(style), [room(wanted.0), room(wanted.1), room(wanted.2), room(wanted.3)], "{what}: the room inside it, left, right, above and below");
 }
 
+/// The box has the corner `radius` in all four.
+pub(crate) fn assert_corner(style: &StyleRefinement, radius: f32, what: &str) {
+    let corner = &style.corner_radii;
+    assert_eq!([corner.top_left, corner.top_right, corner.bottom_right, corner.bottom_left], [points(radius); 4], "{what}: the corner ({radius}), in all four");
+}
+
 /// The box is drawn as `step`: the corner of the step in all four, the fill of what floats, the shadow of the step with the one ring of the step after it and nothing else, and no
 /// border (which would take a point of the room). The room is a separate check (`assert_room`), since a banner of one line says its own height and a list its own rows.
 pub(crate) fn assert_frame(style: &StyleRefinement, theme: &Theme, step: Elevation, what: &str) {
-    let corner = &style.corner_radii;
-    assert_eq!([corner.top_left, corner.top_right, corner.bottom_right, corner.bottom_left], [points(step.radius); 4], "{what}: the corner of its step ({}), in all four", step.radius);
+    assert_corner(style, step.radius, what);
     assert_eq!(style.background, Some(Fill::from(fill(theme, Tone::Floating))), "{what}: filled with what floats");
     let mut wanted = step.shadow.of(theme);
     wanted.push(edge_ring(step.edge(theme, crate::access::increase_contrast())));

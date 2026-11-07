@@ -1075,7 +1075,7 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &crate::actions::AddToPrompt, window, cx| this.peek_add_key(window, cx)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.peek_key(event, window, cx)))
             .child(widgets::arrive(
-                widgets::card(theme)
+                widgets::card_of(theme, crate::design::CARD)
                     .size_full()
                     .child(header)
                     .children(bar)

@@ -733,8 +733,8 @@ impl Render for Sheet {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .rounded(px(controls::RADIUS_SHEET))
-            .sheet_tone(&theme)
+            .elevated(&theme, crate::design::SHEET)
+            .p_0()
             // A click inside is not a click on the scrim; it takes the keyboard back to the sheet, and what was being edited is let go.
             .on_mouse_down(
                 MouseButton::Left,

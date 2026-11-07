@@ -41,8 +41,8 @@ pub enum QuickEvent {
 
 impl EventEmitter<QuickEvent> for QuickEntryView {}
 
-/// How wide the card is inside, what its corners are, and the sizes of what is in it.
-const RADIUS: f32 = crate::design::R_PANEL;
+/// How wide the card is inside, and the sizes of what is in it. Its frame is a card of step 2 (`design::CARD`: the corner of a panel, the ring and the TIGHT shadow: the window
+/// leaves `quick_entry::MARGIN`, 24 points, round the card, and the shadow of a sheet is seen 33 to 45 points out, so it would be cut at the window's edge and show as a line).
 const SIDE: f32 = 14.0;
 const TEXT: f32 = 15.0;
 const SEND: f32 = 28.0;
@@ -720,9 +720,9 @@ impl QuickEntryView {
             .w_full()
             .max_h(px(quick_entry::LIST_MOST as f32))
             .overflow_y_scroll()
-            .pb(px(6.0))
-            .rounded(px(RADIUS))
-            .tone(&theme, Tone::Floating)
+            .elevated(&theme, design::CARD)
+            .p_0()
+            .pb(px(design::HALF))
             .children(rows);
         probe::named(list, || "quick-entry-list".to_string()).into_any_element()
     }
@@ -778,8 +778,8 @@ impl Render for QuickEntryView {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .rounded(px(RADIUS))
-            .tone(&theme, Tone::Floating)
+            .elevated(&theme, design::CARD)
+            .p_0()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .children(self.asking(&target, cx))
             .child(

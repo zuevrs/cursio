@@ -1075,7 +1075,7 @@ impl Render for WelcomeView {
                     }),
             )
             .child(
-                widgets::card(theme)
+                widgets::card_of(theme, crate::design::CARD)
                     .w(px(WIDTH))
                     .max_w(gpui_kit::relative(0.94))
                     .max_h(px(height))

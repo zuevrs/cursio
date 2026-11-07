@@ -1171,10 +1171,9 @@ impl SettingsView {
                 move || probe_id.clone(),
             )
         };
-        let card = widgets::card(theme)
+        let card = widgets::card_of(theme, design::POP)
             .w(px(236.0))
-            .p(px(6.0))
-            .rounded(px(design::R_CONTROL))
+            .p(px(design::HALF))
             .flex()
             .flex_col()
             .gap(px(2.0))

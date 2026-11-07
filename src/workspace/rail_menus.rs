@@ -143,12 +143,12 @@ impl Workspace {
                 .on_mouse_down(MouseButton::Left, close)
                 .on_mouse_down(MouseButton::Right, close_again)
                 .child(widgets::arrive(
-                    widgets::card(theme)
+                    widgets::card_of(theme, crate::design::CARD)
                         .absolute()
                         .top(px(self.bar_height() - 4.0))
                         .left(px(left))
                         .w(px(WIDTH))
-                        .p(px(14.0))
+                        .p(px(crate::design::MD))
                         .gap(px(12.0))
                         // What is inside is not "anywhere else".
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

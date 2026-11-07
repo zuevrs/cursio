@@ -85,6 +85,35 @@ pub(super) fn edge(theme: Theme) -> gpui_kit::Hsla {
     theme.outline_of(ground(theme))
 }
 
+/// The colour of the ring that the card is drawn with (`frame`): the ring of a card of the table (`design::CARD`), 12 per cent of the text mixed into the card's own fill (30
+/// where the system asks for Increase contrast), or the Thread's outline over that fill (`edge`) where that is the stronger line, so that the ring is never fainter than the one
+/// the card had: in a Light look the fill is hardly a step from the pane's, and the outline reads 1.3 : 1 against it where 12 per cent reads 1.27 (build168, s9).
+pub(super) fn ring(theme: Theme) -> gpui_kit::Hsla {
+    let ground = ground(theme);
+    let solid = |colour: gpui_kit::Hsla| gpui_kit::Hsla { a: 1.0, ..colour };
+    let share = if crate::access::increase_contrast() { design::EDGE_STEP_FIRM } else { design::CARD.edge_mix };
+    let table = mix(solid(ground), solid(theme.text), share);
+    let outline = edge(theme);
+    if crate::theme::contrast(table, ground) >= crate::theme::contrast(outline, ground) { table } else { outline }
+}
+
+/// The frame of the card: a card of step 2 with the corner and the room of the anatomy, the parts `GAP` apart, the shadow of a card (the tight one: it docks over the field, and
+/// is seen from the pane's own colour) and the ONE ring after it, which takes no room (a border took a point from the padding at every side, and the box that a script reads was
+/// inside it). The fill is the field's and no tone of the ladder, so the ring is worked out against that fill and not against the floating tone's (`ring`).
+pub(super) fn frame(theme: Theme, id: u64) -> Stateful<Div> {
+    div()
+        .id(("ask-card", id as usize))
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(anatomy::GAP))
+        .p(px(anatomy::PAD))
+        .rounded(px(anatomy::CORNER))
+        .bg(ground(theme))
+        .shadow(design::CARD.shadow.of(&theme))
+        .edged(ring(theme))
+}
+
 // ---- what the card is told ------------------------------------------------------------------
 
 /// One row to choose from.
@@ -1570,20 +1599,8 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
             foot.child(div().flex_1().min_w_0().flex().items_center().gap(px(anatomy::GAP)).children(steps).children(pending).children(note))
         })
         .child(buttons);
-    // The frame of the anatomy: its corner and padding, the parts `GAP` apart, and the edge as the ring, which takes no room (a border
-    // took a point from the padding at every side, and the box that a script reads was inside it). The ring is in the colour of the
-    // Thread's outline and not in a tone's own: the fill is the field's, which is hardly a step from the pane's in a Light look.
-    let card = div()
-        .id(("ask-card", id as usize))
-        .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(anatomy::GAP))
-        .p(px(anatomy::PAD))
-        .rounded(px(anatomy::CORNER))
-        .bg(ground(theme))
-        .edged(edge(theme))
-        .child(head);
+    // The frame of a card of step 2 (`frame`): the anatomy's corner and padding, the tight shadow and the one ring.
+    let card = frame(theme, id).child(head);
     // What is between the words of a card and its buttons scrolls when the card is taller than the window has room for, and the buttons stay
     // in view. A card with pictures is given its room (`room_of`, so that its pictures take what the rows leave); any other card is as tall
     // as it is, up to what the pane leaves it with the field under it (`cap_of`: the least window of the app is the one that has less than

@@ -582,7 +582,6 @@ impl Elevation {
     }
 }
 
-#[cfg(test)]
 impl Elevation {
     /// A list of rows: the step with `XS` round the rows, which carry their own room across (a row stands 4 in from the side) and nothing else changed.
     pub const fn list(self) -> Self {
@@ -596,13 +595,11 @@ pub const POP: Elevation = Elevation { radius: R_CONTROL, edge_mix: EDGE_POP, sh
 
 /// Step 2, a card with a head and parts: usage, update, branch, the side card, a preview, the ask card, the rail's agent card, the welcome. The anatomy of `card`: its corner and
 /// padding, its parts `GAP` apart.
-#[cfg(test)]
 pub const CARD: Elevation =
     Elevation { radius: card::CORNER, edge_mix: EDGE_POP, shadow: SHADOW_POP, pad: Pad::all(card::PAD), gap: card::GAP };
 
 /// Step 3, what comes down over a scrim: the palette, the agent sheet, New Task, the sheets of omp. A card with the room of a sheet and the shadow that keeps it apart from
 /// the window.
-#[cfg(test)]
 pub const SHEET: Elevation =
     Elevation { radius: card::CORNER, edge_mix: EDGE_POP, shadow: SHADOW_SHEET, pad: Pad::all(card::SHEET_PAD), gap: card::GAP };
 
@@ -814,14 +811,12 @@ pub mod motion {
 
     /// How a floating thing arrives: the move, and how many points below its place it starts (it comes from clear to whole on the way as well). Where motion is not wanted
     /// (`widgets::moves()`) it is there at once; a frame says its arrival and the arrival is the same for everything of its kind.
-    #[cfg(test)]
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct Arrival {
         pub motion: Move,
         pub rise: f32,
     }
 
-    #[cfg(test)]
     impl Arrival {
         /// How whole it is and how far below its place, in points, when `done` of its time is gone: what `controls::mounting` and `controls::rising` work out today.
         pub fn at(self, done: f32) -> (f32, f32) {
@@ -834,7 +829,6 @@ pub mod motion {
     #[cfg(test)]
     pub const POP_IN: Arrival = Arrival { motion: MENU_IN, rise: 2.0 };
     /// A card docked above the field (a question, the offers list, the side card): 150 ms outQuint from eight points below, as Cursor's approval tray comes (`Move::ARRIVE`).
-    #[cfg(test)]
     pub const TRAY_IN: Arrival = Arrival { motion: Move::ARRIVE, rise: 8.0 };
     /// What comes down over a scrim (step 3, the palette): 100 ms outStrong from four points below, as `controls::arrive` has it.
     #[cfg(test)]
@@ -1388,3 +1382,5 @@ mod elevation_tests;
 mod halo_tests;
 #[cfg(test)]
 pub(crate) mod frame_check;
+#[cfg(test)]
+mod frame_sites_tests;
