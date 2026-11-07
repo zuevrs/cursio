@@ -731,6 +731,17 @@ use std::time::{Duration, Instant};
 /// Height of the bar with the tabs: everything pressed in it, a tab chip too, is 28 high (`design::rhythm::CONTROL`, `tabs::HEIGHT`) and has 8 points of bar
 /// above and below it. The traffic lights sit in its left end (`traffic_light_position` in `app.rs` is worked out from it).
 pub(crate) const BAR_HEIGHT: f32 = 44.0;
+/// How far above the middle of the bar (in one row, of its first head) the top of the window's three buttons is put. The system draws them, 14 points tall and
+/// not scaled, and puts their top where it is told. Measured on a Retina picture of the bar (the owner's A611): with 5.0 the middle of the three circles stood
+/// two pixels, one point, lower than the middle of the glyphs beside them, so the number is 6.0. The window's first placing (`app.rs`) and each move of the
+/// buttons to one row and back (`one_row.rs`) take it through `lights_top`, so that the two cannot part.
+pub(crate) const LIGHTS_ABOVE_MIDDLE: f32 = 6.0;
+
+/// Where the top of the window's three buttons goes, in real points from the window's top edge, for a row whose middle is `middle` real points down: the one
+/// rule of the first placing and of every placing in one row.
+pub(crate) fn lights_top(middle: f32) -> f32 {
+    middle - LIGHTS_ABOVE_MIDDLE
+}
 /// Space between the window edge and the panes.
 const INSET: f32 = 12.0;
 /// Space between neighbouring panes; a divider lives in it.
