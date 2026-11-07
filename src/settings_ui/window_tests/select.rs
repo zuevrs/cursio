@@ -23,8 +23,11 @@ pub(super) fn choose(cx: &mut TestAppContext, handle: AnyWindowHandle, select: &
     click(cx, handle, row);
 }
 
+/// The choices that were made, whether the window was asked to close, and the subscription that hears both (dropped, it hears nothing).
+type Heard = (Rc<RefCell<Vec<Pick>>>, Rc<std::cell::Cell<bool>>, gpui_kit::Subscription);
+
 /// What the window was told, in the order it was told it: the choices that were made, and whether it was asked to close.
-fn heard(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Rc<RefCell<Vec<Pick>>>, Rc<std::cell::Cell<bool>>, gpui_kit::Subscription) {
+fn heard(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Heard {
     let picked = Rc::new(RefCell::new(Vec::<Pick>::new()));
     let closed = Rc::new(std::cell::Cell::new(false));
     let (heard_picks, heard_close) = (picked.clone(), closed.clone());

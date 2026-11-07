@@ -1442,6 +1442,9 @@ pub fn select(
     Select { name, options, chosen, theme, on_pick: Rc::new(on_pick), within: None, focus: None }
 }
 
+/// What a select does with the index of the row that was taken.
+type Picked = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
 /// What `select` is made of when it is drawn, which is when its keyed state is known.
 #[derive(IntoElement)]
 pub struct Select {
@@ -1449,7 +1452,7 @@ pub struct Select {
     options: Vec<SharedString>,
     chosen: Option<usize>,
     theme: Theme,
-    on_pick: Rc<dyn Fn(usize, &mut Window, &mut App)>,
+    on_pick: Picked,
     within: Option<Bounds<Pixels>>,
     focus: Option<FocusHandle>,
 }
