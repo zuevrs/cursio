@@ -62,6 +62,11 @@ impl Workspace {
                 window,
                 cx,
                 move |this: &mut Workspace, window, cx| this.close_omp_door(id, window, cx),
+                // The head's button leads on to Customize, narrowed to this agent, and the sheet goes first.
+                move |this: &mut Workspace, vendor, window, cx| {
+                    this.close_omp_door(id, window, cx);
+                    cx.emit(WorkspaceEvent::Customize(None, Some(vendor)));
+                },
             );
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.agent_sheet = door;

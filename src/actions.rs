@@ -48,6 +48,8 @@ actions!(
         NextMachine,
         PreviousMachine,
         OpenSettings,
+        // The sheet of what the agents on this Mac can use, in one place (`Customize`, build172).
+        OpenCustomize,
         OpenWelcome,
         About,
         OpenFind,

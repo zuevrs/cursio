@@ -389,6 +389,8 @@ mod move_tab_tests;
 // The settings key pressed again closes the settings (`build96`, t7).
 #[cfg(all(test, feature = "offscreen"))]
 mod settings_toggle_tests;
+#[cfg(test)]
+mod customize_doors_tests;
 
 // Tab takes the row that is lit in the palette and the one search, as Return does (`build96`, t9).
 #[cfg(all(test, feature = "offscreen"))]
@@ -1171,6 +1173,8 @@ pub enum WorkspaceEvent {
     PluginsChanged,
     /// The settings are to be opened at the Plugins page (the palette's row, a chip with no command).
     OpenPlugins,
+    /// The sheet of Customize is to be opened, on a pill and narrowed to an agent where they are named (the palette, the agent's sheet, the `/` menu).
+    Customize(Option<crate::vendors::customize::Kind>, Option<crate::vendors::VendorId>),
     /// A card of the Board pressed an offer of what a Terminal agent asks on its screen: the pane, the offer's place in the dialog, and its
     /// words as the card drew them. The shell answers it as it answers a press on the rail's card (`Shell::answer_from_board`: held for
     /// `[rail] undo` seconds, then typed after the dialog is read again), and tells the card, in its line, when nothing was typed.
@@ -2249,6 +2253,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_toggle_palette))
             .on_action(cx.listener(Self::on_open_settings))
             .on_action(cx.listener(Self::on_open_welcome))
+            .on_action(cx.listener(Self::on_open_customize))
             .on_action(cx.listener(Self::on_open_find))
             .on_action(cx.listener(Self::on_find_next))
             .on_action(cx.listener(Self::on_find_previous))

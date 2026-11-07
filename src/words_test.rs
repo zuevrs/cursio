@@ -741,7 +741,9 @@ fn scan(file: &str, source: &str) -> Vec<Hit> {
 /// 19 since b27: the owner's own words `Quiet 15 min` for a helper that has shown nothing for that long (whole minutes the server measured, not an `elapsed` span).
 /// 21 since b873: the owner's own words `Open repository...` for the palette's command and for the quiet button of the empty window (R24: what a person pastes
 /// is a repository's address, and the word is the one that GitHub and git give them); every other line of that feature says `git repository` or `project`.
-const WORDS_ALLOW_CAP: usize = 21;
+/// 23 since build172 (C6): two markers for the name of the kind `hooks` in Customize, which is the agents' own word for it (the pill says `Hooks`): the palette's
+/// row `Customize: hooks` and the line of the Agents page that lists the seven kinds of what an agent can use.
+const WORDS_ALLOW_CAP: usize = 23;
 const WORDS_ALLOW_TAG: &str = "// words-allow:";
 
 /// Extracts the reason after `// words-allow:` on `line`, if present.

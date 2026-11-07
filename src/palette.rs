@@ -260,6 +260,16 @@ pub enum Command {
     BriefManager,
     /// The settings, at the Plugins page: where plugins are turned on and off, and what each of them is doing.
     OpenPlugins,
+    /// The sheet of Customize: what the agents on this Mac can use (skills, MCP servers, rules, commands, hooks, subagents and plugins), in one place.
+    OpenCustomize,
+    /// The sheet of Customize, on its Skills pill.
+    CustomizeSkills,
+    /// The sheet of Customize, on its MCP pill.
+    CustomizeServers,
+    /// The sheet of Customize, on its Rules pill.
+    CustomizeRules,
+    /// The sheet of Customize, on its Hooks pill.
+    CustomizeHooks,
     /// Starts the agents that were running in the panes when the last session server ended, when `resume_agents` is off.
     ResumeLastSessionAgents,
     /// The folder of the project, or the file the card shows at the line that was picked in it, in Cursor.
@@ -543,6 +553,11 @@ impl Command {
         Command::UnmakeManager,
         Command::BriefManager,
         Command::OpenPlugins,
+        Command::OpenCustomize,
+        Command::CustomizeSkills,
+        Command::CustomizeServers,
+        Command::CustomizeRules,
+        Command::CustomizeHooks,
         Command::ResumeLastSessionAgents,
         Command::OpenInCursor,
         Command::OpenInZed,
@@ -717,6 +732,11 @@ impl Command {
             Command::UnmakeManager => "Unmark this manager",
             Command::BriefManager => "Brief this manager",
             Command::OpenPlugins => "Settings: open plugins page",
+            Command::OpenCustomize => "Customize agents...",
+            Command::CustomizeSkills => "Customize: skills",
+            Command::CustomizeServers => "Customize: MCP",
+            Command::CustomizeRules => "Customize: rules",
+            Command::CustomizeHooks => "Customize: hooks", // words-allow: the name of the kind, as the agents' own documents say it (the pill is `Hooks`)
             Command::ResumeLastSessionAgents => "Resume agents of the last session",
             Command::OpenInCursor => "Open in Cursor",
             Command::OpenInZed => "Open in Zed",
@@ -968,6 +988,11 @@ impl Command {
             | Command::UnmakeManager
             | Command::BriefManager
             | Command::OpenPlugins
+            | Command::OpenCustomize
+            | Command::CustomizeSkills
+            | Command::CustomizeServers
+            | Command::CustomizeRules
+            | Command::CustomizeHooks
             | Command::ResumeLastSessionAgents
             | Command::OpenInCursor
             | Command::OpenInZed
@@ -1155,6 +1180,11 @@ impl Command {
             Command::UnmakeManager => "manager lead unmark remove ordinary agent family children panes started feed badge",
             Command::BriefManager => "manager lead brief tell teach skill presets team teams how to start agents family type words",
             Command::OpenPlugins => "plugins plugin extensions add-ons commands chips tabs turn on off enable disable reload logs write one settings page",
+            Command::OpenCustomize => "customize agents skills mcp servers rules commands hooks subagents plugins one place configure setup sheet claude codex cursor omp opencode",
+            Command::CustomizeSkills => "customize skills skill agents teach folder library give take claude codex cursor omp opencode",
+            Command::CustomizeServers => "customize mcp servers server tools agents model context protocol library give take",
+            Command::CustomizeRules => "customize rules rule agents claude.md agents.md instructions memory cursor rules folder",
+            Command::CustomizeHooks => "customize hooks hook agents events status lifecycle pretooluse notify setup",
             Command::ResumeLastSessionAgents => "resume restore restart session agents carry on continue last reboot crash",
             Command::OpenInCursor => "editor ide project folder file code edit cursor",
             Command::OpenInZed => "editor ide project folder file code edit zed",

@@ -76,9 +76,10 @@ pub(super) fn narrow(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f3
 #[gpui_kit::test]
 fn in_a_narrow_window_the_way_to_the_config_file_is_not_in_the_row_of_the_pages(cx: &mut TestAppContext) {
     for width in [640.0, 420.0] {
-        let (_guard, handle, _view) = settings_window(cx, Page::Customize, &Config::default());
+        // MENDED to the new fact (build172, C6): Customize has no chip in the row of pages (it is a sheet of its own), so another page is the open one.
+        let (_guard, handle, _view) = settings_window(cx, Page::Tools, &Config::default());
         let boxes = narrow(cx, handle, width, 800.0);
-        let chips: Vec<Spot> = Page::ALL.iter().map(|page| boxes.at(&format!("page-{}", page.name()))).collect();
+        let chips: Vec<Spot> = Page::listed_pages().iter().map(|page| boxes.at(&format!("page-{}", page.name()))).collect();
         let (link, body) = (boxes.at("open-config"), boxes.at("settings-body"));
         let lowest = chips.iter().map(|chip| chip.bottom()).fold(0.0, f32::max);
         // It stands under the last row of the pages with a gap, and over the page, at the left edge of the rows above it.

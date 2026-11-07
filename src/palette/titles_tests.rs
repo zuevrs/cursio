@@ -5,7 +5,8 @@ use super::*;
 /// The words that keep their capitals in the middle of a title: names of products, editors and forms (`Thread`, `Terminal`: `fix6_thread_capital`), and initials.
 /// `Worktree` joined the list in build99 for `Clear build output of this Worktree`: the window's word for a Task's checkout is written with its capital
 /// (the owner's words of 2026-10-17), so the pin is mended to that one new fact and every other Title Case word in a title still fails here.
-const KEEP: &[&str] = &["Cursio", "Cursio's", "Cursor", "Zed", "VS", "Code", "Thread", "Threads", "Terminal", "ID", "PR", "Worktree"];
+/// `MCP` joined the list in build172 (C6) for `Customize: MCP`: an initialism, as `ID` and `PR` are.
+const KEEP: &[&str] = &["Cursio", "Cursio's", "Cursor", "Zed", "VS", "Code", "Thread", "Threads", "Terminal", "ID", "PR", "Worktree", "MCP"];
 
 /// The words of `title` after the first that begin with a capital and are not on the list above.
 fn capitals_in(title: &str) -> Vec<&str> {

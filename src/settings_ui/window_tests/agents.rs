@@ -106,6 +106,9 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("state-roots-empty-*", "the title and the hint of the empty block of the folders to look in: words, not a control"),
     ("selection-bg-note", "the line under the fill's field that says why a colour is not used, or nothing (build108, t3): words, not a control"),
     ("selection-fg-note", "the line under the text colour's field that says why a colour is not used, or nothing (build108, t3): words, not a control"),
+    // build172, C6: Customize is a sheet and has no row in the list of pages; the old name of the page, which scripts press, is a box of one point
+    // that opens it in this frame on Skills. A person never meets it.
+    ("page-library", "the alias of the page that was the Library and is Customize now: one point, no look, pressed by old scripts and never by a hand"),
 ];
 
 /// The pages that a person changes things on, as they are drawn with nothing set, by the name that the scripts give them.

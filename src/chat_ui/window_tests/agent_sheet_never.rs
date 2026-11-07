@@ -96,10 +96,12 @@ const READ_ONLY_NAMES: &[&str] = &[
     "agent-sheet", "agent-page", "agent-title", "agent-head-", "agent-file", "agent-file-state", "agent-file-note", "agent-row-", "agent-value-", "agent-unset",
     "agent-unreadable", "agent-note", "agent-no-servers", "agent-server-", "agent-servers-note", "agent-no-rules", "agent-rule-", "agent-foot",
 ];
-const PRESSED: &[&str] = &["agent-close", "agent-open-file", "agent-open-folder"];
+// MENDED to the new fact (build172, C6): the head has a fourth button, `Customize...`, a door to the one place that shows what the agents can
+// use (it sets nothing, and a card that is wide enough has it). It was three: the cross and the two doors of the foot.
+const PRESSED: &[&str] = &["agent-close", "agent-customize", "agent-open-file", "agent-open-folder"];
 
 #[gpui_kit::test]
-fn the_page_has_three_buttons_and_text_and_no_control_that_sets_anything_and_no_way_to_ask_for_no_questions(cx: &mut TestAppContext) {
+fn the_page_has_four_buttons_and_text_and_no_control_that_sets_anything_and_no_way_to_ask_for_no_questions(cx: &mut TestAppContext) {
     let home = TestHome::new("never-controls");
     // A file that says the loosest thing that an agent's file can say. The sheet is to say what the file says, and to offer nothing.
     home.write(".claude/settings.json", "{\"permissions\": {\"defaultMode\": \"bypassPermissions\"}, \"model\": \"opus\"}");
@@ -112,7 +114,7 @@ fn the_page_has_three_buttons_and_text_and_no_control_that_sets_anything_and_no_
         let drawn = names(cx, handle);
         for name in &drawn {
             let known = PRESSED.contains(&name.as_str()) || READ_ONLY_NAMES.iter().any(|known| name == known || (known.ends_with('-') && name.starts_with(known)));
-            assert!(known, "{who}: {name} is a control that the sheet is not to have (it has three buttons and text): {drawn:?}");
+            assert!(known, "{who}: {name} is a control that the sheet is not to have (it has four buttons and text): {drawn:?}");
         }
         for pressed in PRESSED {
             assert!(!drawn.iter().any(|name| name.starts_with(&format!("{pressed}-"))), "{who}: {pressed} is one button: {drawn:?}");

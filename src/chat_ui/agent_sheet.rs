@@ -28,9 +28,15 @@ use std::rc::Rc;
 const WIDTH: f32 = 600.0;
 const HEIGHT: f32 = 660.0;
 const MARGIN: f32 = controls::LG;
+/// The card's width from which its head has the button `Customize...` beside the name: the line under the name (`What it starts with, read from its own
+/// files.`) needs about 300 points, and the head of a card that is narrower would wrap it into a second line (it did, at 488 with the agent's name in the
+/// button, and at 600 for Claude Code: `agent_sheet_customize.rs` looks at all seven at the narrowest card that has it).
+const CUSTOMIZE_FROM: f32 = 560.0;
 
 pub(in crate::chat_ui) enum SheetEvent {
     Close,
+    /// The button in the head: Customize, narrowed to this agent. Whoever hears it puts the sheet away.
+    Customize(VendorId),
 }
 
 pub(in crate::chat_ui) struct AgentSheet {
@@ -135,10 +141,11 @@ pub(in crate::chat_ui) fn state_words(state: &FileState, title: &str, theme: &Th
 
 /// The beginnings of the names that the sheet gives its controls (`agent-row-approval`, `agent-server-files` ...): what it forgets of the
 /// last frame before it draws the next.
-pub(in crate::chat_ui) const OWN_NAMES: [&str; 16] = [
+pub(in crate::chat_ui) const OWN_NAMES: [&str; 17] = [
     "agent-sheet",
     "agent-title",
     "agent-close",
+    "agent-customize",
     "agent-head-",
     "agent-file",
     "agent-foot",
@@ -181,7 +188,9 @@ impl Render for AgentSheet {
             .left_0()
             .size_full()
         };
-        let header = self.header(cx);
+        // The button of the head needs the room of its words beside the title and its line: a card that is narrower has no button, and the pane has the
+        // palette's row instead.
+        let header = self.header(width >= CUSTOMIZE_FROM, cx);
         let page = self.page();
         let foot = self.foot_part(cx);
         // The frame of the anatomy has no padding of its own, and the three parts carry the sheet's: the head and the foot run the card's
@@ -225,7 +234,7 @@ impl Render for AgentSheet {
 }
 
 impl AgentSheet {
-    fn header(&self, cx: &mut Context<Self>) -> Div {
+    fn header(&self, wide: bool, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let title = format!("{} settings", self.facts.title);
         let close = named(
@@ -235,6 +244,15 @@ impl AgentSheet {
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SheetEvent::Close))),
             || "agent-close".to_string(),
         );
+        // The one place that shows what every agent can use, narrowed to this agent (`Customize`, build172). The title says whose sheet it is, so the
+        // button need not: a button with the name (`Customize Claude Code...`) took the room of the line under the title.
+        let customize = wide.then(|| {
+            named(
+                widgets::button("agent-customize", "Customize\u{2026}", widgets::Kind::Quiet, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| cx.emit(SheetEvent::Customize(this.facts.vendor)))),
+                || "agent-customize".to_string(),
+            )
+        });
         let head = anatomy::head(&theme, title, [anatomy::sub(theme.text_dim).child("What it starts with, read from its own files.")]);
         div()
             .flex_none()
@@ -246,6 +264,7 @@ impl AgentSheet {
             .pb(px(anatomy::GAP))
             .child(crate::welcome_ui::agent_tile(theme, self.facts.title, 32.0, None))
             .child(div().flex_1().min_w_0().child(named(head, || "agent-title".to_string())))
+            .children(customize)
             .child(close)
     }
 
@@ -521,6 +540,10 @@ impl ChatView {
         let sheet = cx.new(|cx| AgentSheet::new(theme, mono, facts, false, cx));
         let events = cx.subscribe_in(&sheet, window, |this, _, event: &SheetEvent, window, cx| match event {
             SheetEvent::Close => this.close_agent_sheet(window, cx),
+            SheetEvent::Customize(vendor) => {
+                this.close_agent_sheet(window, cx);
+                cx.emit(super::ChatEvent::Customize(None, Some(*vendor)));
+            }
         });
         let focus = sheet.read(cx).focus.clone();
         window.focus(&focus, cx);
@@ -550,7 +573,8 @@ pub(crate) struct Door {
 
 impl Door {
     /// The sheet over the pane's screen, for `vendor` in `project`; none for an agent that has no sheet. `put_away` is what the pane does
-    /// when the sheet is closed (by its cross, Esc, or the person going to the file to edit it).
+    /// when the sheet is closed (by its cross, Esc, or the person going to the file to edit it), and `customize` what it does when the button
+    /// of the head asks for Customize, narrowed to that agent.
     pub(crate) fn open<T: 'static>(
         theme: Theme,
         vendor: VendorId,
@@ -559,12 +583,14 @@ impl Door {
         window: &mut Window,
         cx: &mut Context<T>,
         put_away: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
+        customize: impl Fn(&mut T, VendorId, &mut Window, &mut Context<T>) + 'static,
     ) -> Option<Self> {
         let facts = Facts::read(vendor, &project)?;
         let mono = SharedString::from(config.font.family.clone());
         let sheet = cx.new(|cx| AgentSheet::new(theme, mono, facts, true, cx));
         let events = cx.subscribe_in(&sheet, window, move |this, _, event: &SheetEvent, window, cx| match event {
             SheetEvent::Close => put_away(this, window, cx),
+            SheetEvent::Customize(vendor) => customize(this, *vendor, window, cx),
         });
         let focus = sheet.read(cx).focus.clone();
         window.focus(&focus, cx);

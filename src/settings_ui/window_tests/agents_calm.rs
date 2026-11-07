@@ -179,8 +179,11 @@ fn a_ready_row_has_no_start_thread_and_its_panel_has_start_thread_check_how_it_o
     assert!(agents_page::change(&places, welcome::Agent::Claude, false).is_empty());
     let agents = entries_named(&["Claude Code", "Codex"]);
     let (_guard, handle, view) = the_list(cx, &Config::default(), agents.into_iter().map(|entry| (entry, State::Ready)).collect(), &home);
-    let boxes = drawn(cx, handle);
+    drawn(cx, handle);
     assert!(said(cx, &view).contains("  stand claude-code: Ready [no button]\n"), "{}", said(cx, &view));
+    // The page has one line more at its head since build172 (C6), so the row is far enough down for `open_panel` to take the page down to it; the page is
+    // taken down first, so that the boxes below are read in the one frame that the panel is compared in.
+    let boxes = scrolled_to(cx, handle, &view, "catalogue-row-claude-code");
     let panel = [
         "catalogue-start-claude-code",
         "catalogue-check-claude-code",
@@ -311,18 +314,20 @@ fn under_the_card_are_two_quiet_lines_one_for_the_agents_that_are_not_installed_
 
 /// The two numbers of the design (`design6_settings_calm/work/counts.md`): the mixed page was 66 controls and is 15, the page with
 /// everything ready was 65 and is 11. Mended to the NEW fact by build122 (the card `Find an agent` has one button, Open, at rest): 16 and 12, and by
-/// build150 t2 (the card `Profiles` has one button, Add, at rest): 17 and 13.
+/// build150 t2 (the card `Profiles` has one button, Add, at rest): 17 and 13, and by build172 C6 (the line `Customize` under the page's first line has one
+/// button, `agents-customize`): 18 and 14.
 #[gpui_kit::test]
-fn the_mixed_page_has_seventeen_controls_at_rest_and_the_page_with_everything_ready_thirteen(cx: &mut TestAppContext) {
+fn the_mixed_page_has_eighteen_controls_at_rest_and_the_page_with_everything_ready_fourteen(cx: &mut TestAppContext) {
     let home = home_of("counts");
     {
         let (_guard, handle, view) = mixed(cx, &with_a_computer(), &home);
         let boxes = drawn(cx, handle);
         let controls = controls_of(&boxes);
-        // Five rows, five chevrons, the two buttons (Set up, Sign in), Show, Computers, the line of More and, since build122, Open of `Find an agent` and, since build150, Add of `Profiles`.
+        // Five rows, five chevrons, the two buttons (Set up, Sign in), Show, Computers, the line of More and, since build122, Open of `Find an agent`, since build150, Add of `Profiles`
+        // and, since build172, the button of the line `Customize`.
         let seen = said(cx, &view);
-        assert_eq!(controls.len(), 17, "{controls:?}\n{}", seen.lines().filter(|line| line.contains("stand ") || line.contains("agent pi")).collect::<Vec<_>>().join("\n"));
-        for name in ["setup-claude-code", "catalogue-signin-codex", "catalogue-all", "agents-open-computers", "settings-advanced-agents", "agents-find-open", "agents-profile-add"] {
+        assert_eq!(controls.len(), 18, "{controls:?}\n{}", seen.lines().filter(|line| line.contains("stand ") || line.contains("agent pi")).collect::<Vec<_>>().join("\n"));
+        for name in ["setup-claude-code", "catalogue-signin-codex", "catalogue-all", "agents-open-computers", "settings-advanced-agents", "agents-find-open", "agents-profile-add", "agents-customize"] {
             assert!(controls.contains(&name), "{name}: {controls:?}");
         }
     }
@@ -335,7 +340,7 @@ fn the_mixed_page_has_seventeen_controls_at_rest_and_the_page_with_everything_re
         put_in(cx, handle, &view, agents.into_iter().zip([State::Ready, State::Ready, State::Ready, State::Found, State::NotFound]).collect(), &home);
         let boxes = drawn(cx, handle);
         let controls = controls_of(&boxes);
-        assert_eq!(controls.len(), 13, "{controls:?}");
+        assert_eq!(controls.len(), 14, "{controls:?}");
     }
     let _ = std::fs::remove_dir_all(&home);
 }

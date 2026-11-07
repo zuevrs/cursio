@@ -1628,6 +1628,7 @@ pub struct NativeItem {
 impl NativeItem {
     /// What the file says after its front matter, read from the file now. The list the menu is drawn from does not keep it: up to 500 files of
     /// up to 256 KiB each were held in memory for a text that only a caller that wants it looks at (`build172_customize_one_place`, C2).
+    #[cfg(test)]
     pub fn body(&self) -> String {
         let Ok(text) = read_capped(&self.path, MAX_NATIVE_FILE) else { return String::new() };
         let text = text.trim_start_matches('\u{feff}');

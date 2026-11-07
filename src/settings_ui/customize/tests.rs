@@ -12,10 +12,10 @@ use std::path::PathBuf;
 
 /// A home that a test made, with what the agents of the picture have in it. It puts the view's world and the library page's test home
 /// back where a process starts them when it ends, so also when an assertion fails.
-pub(super) struct Stand(PathBuf);
+pub(crate) struct Stand(PathBuf);
 
 impl Stand {
-    pub(super) fn new(name: &str) -> Stand {
+    pub(crate) fn new(name: &str) -> Stand {
         let home = std::env::temp_dir().join(format!("cursio-customize-view-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).expect("a home to read");
@@ -25,13 +25,13 @@ impl Stand {
         Stand(home)
     }
 
-    pub(super) fn skill(&self, folder: &str, name: &str, about: &str) {
+    pub(crate) fn skill(&self, folder: &str, name: &str, about: &str) {
         let dir = self.0.join(folder).join("skills").join(name);
         std::fs::create_dir_all(&dir).expect("a folder");
         std::fs::write(dir.join("SKILL.md"), format!("---\nname: {name}\ndescription: {about}\n---\nThe body.\n")).expect("a file");
     }
 
-    pub(super) fn file(&self, relative: &str, text: &str) {
+    pub(crate) fn file(&self, relative: &str, text: &str) {
         let path = self.0.join(relative);
         std::fs::create_dir_all(path.parent().expect("a parent")).expect("a folder");
         std::fs::write(path, text).expect("a file");
