@@ -432,7 +432,7 @@ fn screen_is(wrong: &mut Vec<String>, how: &str, seen: &Seen, product: Product, 
     wrong.extend(seen.wrong.iter().map(|fault| format!("{how}: {fault}")));
 }
 
-/// 1. A fresh screen, nothing typed, the Thread icon pressed: a plain new Thread that says nothing of an earlier session (A619, `fix231`).
+/// Cell 1: A fresh screen, nothing typed, the Thread icon pressed: a plain new Thread that says nothing of an earlier session (A619, `fix231`).
 fn c1_fresh_screen(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     let ground = Ground::new("c1", product, &[]);
     let spec = ground.spec();
@@ -471,7 +471,7 @@ fn real_typed_screen(product: Product) -> Option<&'static crate::vendors::real_s
     crate::vendors::real_screens_tests::screens_of(key).find(|screen| screen.state == "typed" && screen.columns == 110)
 }
 
-/// 2. Words typed in the box of the agent's screen and not sent, the Thread icon pressed. The words go into the field where the card of the agent reads its box
+/// Cell 2: Words typed in the box of the agent's screen and not sent, the Thread icon pressed. The words go into the field where the card of the agent reads its box
 /// (`VendorSpec::draft_frame`: Claude Code, Codex, omp), and no line says that earlier messages were lost, for there were none: nothing was sent, so the agent wrote no file
 /// and lists no session. Where the card reads no box (pi, Cursor Agent, OpenCode, dsh) the words are not carried and the Thread must still not claim a loss that was none.
 fn c2_typed_not_sent(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
@@ -512,7 +512,7 @@ fn c2_typed_not_sent(cx: &mut TestAppContext, product: Product, base: PaneId) ->
     }
 }
 
-/// 3. One turn done, the icon pressed. On the screen: the Thread goes back to the session of that turn, whether the agent said its id by its hooks or said nothing and what it
+/// Cell 3: One turn done, the icon pressed. On the screen: the Thread goes back to the session of that turn, whether the agent said its id by its hooks or said nothing and what it
 /// wrote (the files, or what it says it has) tells which it is. In the Thread: the screen goes back to the session its Thread is in, which is the case of A549, omp's empty screen.
 /// Nothing is said of a beginning in any of the three.
 fn c3_one_turn_done(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
@@ -558,7 +558,7 @@ fn c3_one_turn_done(cx: &mut TestAppContext, product: Product, base: PaneId) -> 
     verdict(wrong)
 }
 
-/// 4. A turn still at work when the icon is pressed, in the Thread and on the screen: the first press asks and breaks nothing, the second (after the question could
+/// Cell 4: A turn still at work when the icon is pressed, in the Thread and on the screen: the first press asks and breaks nothing, the second (after the question could
 /// be read) switches and goes back to the session.
 fn c4_turn_at_work(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     let mut wrong = Vec::new();
@@ -612,7 +612,7 @@ fn c4_turn_at_work(cx: &mut TestAppContext, product: Product, base: PaneId) -> V
     verdict(wrong)
 }
 
-/// 5. The program has exited. A Thread whose program is over has a band with two buttons, `Open in Terminal` and `Resume Thread`: each goes to the right form at the
+/// Cell 5: The program has exited. A Thread whose program is over has a band with two buttons, `Open in Terminal` and `Resume Thread`: each goes to the right form at the
 /// session. A screen whose program has exited has no switch to offer and the press does nothing.
 fn c5_program_exited(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     let mut wrong = Vec::new();
@@ -664,7 +664,7 @@ fn c5_program_exited(cx: &mut TestAppContext, product: Product, base: PaneId) ->
     verdict(wrong)
 }
 
-/// 6. The screen was chosen from the Sessions card (the pane knows the session it was begun to go back to), the Thread icon pressed: the Thread goes back to it.
+/// Cell 6: The screen was chosen from the Sessions card (the pane knows the session it was begun to go back to), the Thread icon pressed: the Thread goes back to it.
 fn c6_screen_from_the_card(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     let ground = Ground::new("c6", product, &[]);
     let spec = ground.spec();
@@ -684,7 +684,7 @@ fn c6_screen_from_the_card(cx: &mut TestAppContext, product: Product, base: Pane
     verdict(wrong)
 }
 
-/// 7. A Thread begun from the Sessions card, to the screen, back to the Thread and to the screen again: each goes back to the session, and nothing is said of a
+/// Cell 7: A Thread begun from the Sessions card, to the screen, back to the Thread and to the screen again: each goes back to the session, and nothing is said of a
 /// beginning that was none.
 fn c7_card_thread_there_and_back(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     let ground = Ground::new("c7", product, &[]);
@@ -724,7 +724,7 @@ fn c7_card_thread_there_and_back(cx: &mut TestAppContext, product: Product, base
     verdict(wrong)
 }
 
-/// 8. Two screens of one agent in one folder, each in a conversation of its own, the Thread icon pressed on each (his picture of three panes in one tab). Where hooks
+/// Cell 8: Two screens of one agent in one folder, each in a conversation of its own, the Thread icon pressed on each (his picture of three panes in one tab). Where hooks
 /// named each id, each Thread goes back to its own. Where nothing named them, nothing in the files tells whose is whose, and a guess gives a screen the conversation of the
 /// other: the screen that is pressed first is not guessed for and says that it begins anew, and the one pressed second never takes the conversation of the first (in
 /// either order of the two presses).
@@ -828,7 +828,7 @@ fn snapshot(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Snapshot {
     })
 }
 
-/// 9. One pane of a tab of three (his picture: a Thread of Claude Code, the screen of pi, a Thread of OpenCode), switched in each direction: the other two are exactly as
+/// Cell 9: One pane of a tab of three (his picture: a Thread of Claude Code, the screen of pi, a Thread of OpenCode), switched in each direction: the other two are exactly as
 /// they were, the same program with the same session, nothing new in their rows, the same scroll and no line, and the tab still has three panes.
 fn c9_one_of_three(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     let mut wrong = Vec::new();
@@ -882,7 +882,7 @@ fn c9_one_of_three(cx: &mut TestAppContext, product: Product, base: PaneId) -> V
     verdict(wrong)
 }
 
-/// 10. The icon pressed twice at once, in each direction. The second press of a double click, and a press inside the time the card takes to come in, do nothing: one pane, one card.
+/// Cell 10: The icon pressed twice at once, in each direction. The second press of a double click, and a press inside the time the card takes to come in, do nothing: one pane, one card.
 /// A press after the card is in is the answer to it and goes back to the form the pane came from, at its session, with no card left over, no note and no loading state.
 fn c10_pressed_twice(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     let mut wrong = Vec::new();
@@ -945,7 +945,7 @@ fn c10_pressed_twice(cx: &mut TestAppContext, product: Product, base: PaneId) ->
     verdict(wrong)
 }
 
-/// 11. The agent keeps its conversation in another folder than the pane's own (omp and pi go from `~` to `/tmp`), in each direction. The screen that has been told its id by its
+/// Cell 11: The agent keeps its conversation in another folder than the pane's own (omp and pi go from `~` to `/tmp`), in each direction. The screen that has been told its id by its
 /// hooks goes to a Thread that goes back to that session; the Thread that says it works in the other folder goes to a screen that goes back to it, found by its id wherever the agent
 /// filed it (`Filed::Another` of the matrix). Neither says anything of a beginning, and the pane keeps its own folder and the project its head reads.
 fn c11_the_folder_moved(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
@@ -1001,7 +1001,7 @@ fn c11_the_folder_moved(cx: &mut TestAppContext, product: Product, base: PaneId)
     verdict(wrong)
 }
 
-/// 12. A pane of a Computer over ssh. What it does is pinned with its words: the Thread of an agent on another Computer goes to the agent's own screen there, at the session its Thread
+/// Cell 12: A pane of a Computer over ssh. What it does is pinned with its words: the Thread of an agent on another Computer goes to the agent's own screen there, at the session its Thread
 /// is in, without looking at files that are on this Mac (the files are over there), and says nothing of a beginning; dsh has no screen there and no icon. The screen of an agent on
 /// another Computer goes to a Thread with no lookup of this Mac's files, a plain new Thread where nothing was typed.
 fn c12_a_computer(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
@@ -1059,10 +1059,66 @@ fn c12_a_computer(cx: &mut TestAppContext, product: Product, base: PaneId) -> Ve
     verdict(wrong)
 }
 
+/// Cell 13, the mirror of cell 1: a Thread that nothing was said in, the screen's icon pressed, and the screen's icon pressed to go back. For an agent that keeps files the screen is
+/// started with no session to go back to (nothing was written, and a session that was never written is not asked for) and the Thread that comes back is a plain new one; an agent that is
+/// only asked what it has is typed the Thread's own session, as its pins say (`an_agent_that_is_asked_what_it_has_goes_back_to_its_session_as_it_did`), and whether it keeps a session
+/// that nothing was said in is the agent's own: CANNOT TELL WITH A STAND-IN (`real_owed.md`, O8). For all seven the screen says no loss, the Thread has no line, and the words that stood
+/// in the field of the Thread before the trip stand in the field of the Thread after it (`fix36_draft_unspoken_switch`, which walks four agents, here for the seven).
+fn c13_a_new_thread_to_the_screen_and_back(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
+    const WORDS: &str = "look at this before you begin";
+    let _drafts = crate::scrollsave::use_test_draft_dir(&format!("states-c13-{}", product.key()));
+    let ground = Ground::new("c13", product, &[]);
+    let spec = ground.spec();
+    let pane = base;
+    let s = spec.clone();
+    let minted = format!("{}-minted-{pane}", product.key());
+    let m = minted.clone();
+    let scene = open(cx, &spec, &[pane], move |ws, cx| thread_up(ws, pane, &s, Some(&m), false, false, cx));
+    with(cx, scene.1, &scene.2, |ws, window, cx| {
+        let chat = ws.panes[&pane].chat.clone().expect("the pane shows a Thread");
+        chat.update(cx, |chat, cx| chat.type_text(WORDS, window, cx));
+    });
+    let mut wrong = Vec::new();
+    // The agents that are asked what they have are typed the Thread's own session; the others have written none and begin anew.
+    let by_ask = asked(product);
+    // To the screen.
+    let before = before_of(cx, &scene, pane);
+    let Some((screen, _)) = press(cx, &scene, pane) else {
+        return verdict(vec!["a new Thread's icon pressed: the press did nothing".to_string()]);
+    };
+    screen_comes_up(cx, &scene, &spec, screen);
+    let seen = read(cx, &scene, &before, screen);
+    let expect = if by_ask { terminal_command(product, Some(&minted)) } else { terminal_command(product, None) };
+    if seen.typed != expect {
+        wrong.push(format!("to the screen: typed {:?}, not {expect:?}", seen.typed));
+    }
+    if seen.said.iter().any(|line| line.contains("could not find")) || seen.says_it_twice() {
+        wrong.push(format!("to the screen: it says a loss, or a thing twice, where nothing was written: {:?}", seen.said));
+    }
+    wrong.extend(seen.wrong.iter().map(|fault| format!("to the screen: {fault}")));
+    // And back.
+    let before = before_of(cx, &scene, screen);
+    let Some((thread, _)) = press(cx, &scene, screen) else {
+        wrong.push("the screen's icon pressed: the press did nothing".to_string());
+        return verdict(wrong);
+    };
+    let typed = thread_comes_up(cx, &scene, &spec, thread);
+    let seen = read(cx, &scene, &before, thread);
+    thread_is(&mut wrong, "and back to the Thread", &seen, &typed, by_ask.then_some(minted.as_str()));
+    let field = cx.update(|cx| scene.2.read(cx).panes[&thread].chat.clone().map(|chat| chat.read(cx).draft(cx)));
+    if field.as_deref() != Some(WORDS) {
+        wrong.push(format!("and back to the Thread: the words of its field are {field:?}, not {WORDS:?}"));
+    }
+    if wrong.is_empty() && by_ask {
+        return Verdict::Cannot("the window types the Thread's own new session to this agent and the words of the field are kept; whether the agent keeps a session that nothing was said in is its own (real_owed.md, O8)");
+    }
+    verdict(wrong)
+}
+
 /// What a cell is for and how it is run: the table.
 type Cell = fn(&mut TestAppContext, Product, PaneId) -> Verdict;
 
-const CELLS: [(&str, Cell); 12] = [
+const CELLS: [(&str, Cell); 13] = [
     ("1_fresh_screen", c1_fresh_screen),
     ("2_typed_not_sent", c2_typed_not_sent),
     ("3_one_turn_done", c3_one_turn_done),
@@ -1075,16 +1131,17 @@ const CELLS: [(&str, Cell); 12] = [
     ("10_icon_pressed_twice", c10_pressed_twice),
     ("11_folder_moved", c11_the_folder_moved),
     ("12_a_computer", c12_a_computer),
+    ("13_new_thread_to_screen_and_back", c13_a_new_thread_to_the_screen_and_back),
 ];
 
-/// The first pane number of the cells of an agent: each cell has eight of its own, each agent a hundred.
+/// The first pane number of the cells of an agent: each cell has eight of its own, each agent a hundred and twenty.
 const FIRST: PaneId = 6200;
 
 /// The whole row of an agent: the verdict of each cell, printed as the line of the table.
 fn walk(cx: &mut TestAppContext, product: Product, agent: PaneId) -> Vec<(&'static str, Verdict)> {
     let mut rows = Vec::new();
     for (n, (name, cell)) in CELLS.iter().enumerate() {
-        let verdict = cell(cx, product, FIRST + 100 * agent + 8 * n as PaneId);
+        let verdict = cell(cx, product, FIRST + 120 * agent + 8 * n as PaneId);
         eprintln!("| {:<8} | {:<28} | {} |", product.key(), name, verdict.show());
         rows.push((*name, verdict));
     }
