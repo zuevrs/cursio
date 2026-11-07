@@ -643,6 +643,25 @@ pub(crate) fn set_last_page_idx(idx: usize) {
 
 #[cfg(all(test, feature = "offscreen"))]
 thread_local! {
+    /// Whether a row says where its control stands (`settings-control-NAME`). Only the tests of the kit's row rule ask, and give it back when
+    /// they end: the tests that read every named box of a page (a count, a hit's size) do not know these boxes and are not to be told them.
+    static PROBE_CONTROLS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the rows are asked to say where their control stands (`PROBE_CONTROLS`): never outside a test.
+fn probing_controls() -> bool {
+    #[cfg(all(test, feature = "offscreen"))]
+    {
+        PROBE_CONTROLS.with(std::cell::Cell::get)
+    }
+    #[cfg(not(all(test, feature = "offscreen")))]
+    {
+        false
+    }
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+thread_local! {
     /// What the controls built for a page would pick, as the window test of the rule "a setting has one control" reads them: a switch says
     /// what it picks on and off, a row of choices one pick for each, a stepper its two. (A key or a field of text is not here: those the
     /// test knows by their titles.)
@@ -2637,7 +2656,12 @@ impl SettingsView {
                     .items_center()
                     .when(told, |control| control.h(px(TITLE_LINE)))
                     .when_some(look, |control, look| control.opacity(look.control))
-                    .child(row.control),
+                    .child(row.control)
+                    // The control's own box, for the tests of the kit's row rule (`window_tests/row_kit.rs`): only a row of one line, the rest
+                    // (a picture tile, chips that wrap) is not of that kind, and only while such a test asks (`probing_controls`).
+                    .when(row.fit == RowFit::Line && probing_controls(), |control| {
+                        named(control, move || format!("settings-control-{}", probe::slug(title, || "row".to_string())))
+                    }),
             )
             // The row's own box for the tests that say a row grew with its chips: `settings-line-NAME`.
             .when(chips, |line| named(line, move || format!("settings-line-{}", probe::slug(title, || "row".to_string()))));
@@ -2837,18 +2861,6 @@ impl SettingsView {
             .text_size(px(12.0))
             .text_color(self.theme.danger)
             .when_some(note, |row, note| row.child(note))
-    }
-
-    /// A word over a section of a page: the same over a group of rows and over a form.
-    fn caption(&self, title: impl AsRef<str>) -> Div {
-        div()
-            .flex_none()
-            .px(px(controls::MD))
-            .text_size(px(13.0))
-            .line_height(px(18.0))
-            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-            .text_color(self.theme.text)
-            .child(SharedString::from(title.as_ref().to_string()))
     }
 
     /// What a section is for, in words that are read once.
@@ -4090,7 +4102,7 @@ impl SettingsView {
                 under = Some(hit.page);
                 let count = found.iter().filter(|other| other.page == hit.page).count();
                 out.push(
-                    self.caption(format!("{}  \u{b7}  {count}", hit.page.title()))
+                    controls::settings_section_header(format!("{}  \u{b7}  {count}", hit.page.title()), "", &theme)
                         .pt(px(if n == 0 { 0.0 } else { SECTION_GAP }))
                         .pb(px(4.0))
                         .into_any_element(),

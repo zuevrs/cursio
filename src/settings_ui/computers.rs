@@ -2269,7 +2269,7 @@ impl SettingsView {
         for (ix, machine) in self.config.machines.iter().enumerate() {
             rows.push(self.computer_row(ix, machine, window, cx));
         }
-        div().flex_none().flex().flex_col().gap(px(8.0)).child(self.caption("Your computers")).child(named(self.list_card(rows), || "machine-list".to_string()))
+        div().flex_none().flex().flex_col().gap(px(8.0)).child(self.block_title("Your computers", "")).child(named(self.list_card(rows), || "machine-list".to_string()))
     }
 
     /// A way to add a computer: where ssh goes, in one field, and the names that the ssh config gives. What it is called is asked for

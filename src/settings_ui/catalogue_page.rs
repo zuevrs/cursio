@@ -843,7 +843,8 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(self.caption(format!("How to get {}", entry.name)))
+                    // The head of the page's own kit, as wide as its words so that Close keeps its place at the right.
+                    .child(controls::settings_section_header(format!("How to get {}", entry.name), "", &theme).w_auto())
                     .child(named(
                         widgets::button(SharedString::from(format!("catalogue-install-close-{id}")), "Close", Kind::Quiet, theme)
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.catalogue_toggle_install(&close, cx))),
