@@ -1775,9 +1775,8 @@ pub(super) fn forget_pane_hud(key: &rail::Key) {
         hud.services.remove(key);
         hud.procs.remove(key);
         hud.shell_pids.remove(key);
-        // The card of programs keeps its own rows (`ROSTERS`, `ASKING` in `proc_card.rs`) by the pane's number alone, so this lets go of the rows of a
-        // pane of another computer with the same number too: they are made again at the next look.
-        proc_card::forget(id);
+        // The card of programs keeps its own rows (`ROSTERS`, `ASKING` in `proc_card.rs`) under the same key (b1003), so this lets go of this pane's only.
+        proc_card::forget(key);
         if matches!(
             &hud.open_popover,
             Some(PaneHudPopover::Services(open) | PaneHudPopover::Processes(open)) if open == key

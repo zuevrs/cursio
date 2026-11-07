@@ -39,10 +39,11 @@ impl Reach {
 }
 
 thread_local! {
-    /// What the window remembers of the rows of each pane between one frame and the next.
-    static ROSTERS: RefCell<HashMap<PaneId, Roster>> = RefCell::new(HashMap::new());
-    /// The agent's row that asks "Stop omp?": its pane and its process.
-    static ASKING: Cell<Option<(PaneId, u32)>> = const { Cell::new(None) };
+    /// What the window remembers of the rows of each pane between one frame and the next, under the computer the pane is on and its number (`Workspace::hud_key`, b1003):
+    /// the server of each computer counts its own panes from 1, and the windows of all of them share this thread, so this Mac's pane 7 and devbox's pane 7 have a roster each.
+    static ROSTERS: RefCell<HashMap<rail::Key, Roster>> = RefCell::new(HashMap::new());
+    /// The agent's row that asks "Stop omp?": its pane (of one computer, as `ROSTERS` has it) and its process.
+    static ASKING: RefCell<Option<(rail::Key, u32)>> = const { RefCell::new(None) };
     static REACH: Cell<Reach> = const { Cell::new(Reach::SYSTEM) };
 }
 
@@ -52,14 +53,14 @@ pub(super) fn set_reach_for_test(reach: Reach) {
     REACH.set(reach);
 }
 
-/// The agent's row that is asking whether to stop, as (pane, process).
-pub(super) fn asking() -> Option<(PaneId, u32)> {
-    ASKING.get()
+/// The agent's row that is asking whether to stop, as (pane of its computer, process).
+pub(super) fn asking() -> Option<(rail::Key, u32)> {
+    ASKING.with_borrow(Clone::clone)
 }
 
 /// Nobody is being asked whether to stop.
 pub(super) fn clear_asking() {
-    ASKING.set(None);
+    ASKING.with_borrow_mut(|asking| *asking = None);
 }
 
 /// The names that the scripts know the controls of a pane's card by are let go while the card is not open: a list that is not open is
@@ -75,13 +76,15 @@ pub(super) fn forget_names(id: PaneId) {
     probe::forget_named(&format!("pane-proc-state-{id}-"));
 }
 
-/// What the window keeps of a pane's rows is let go with the pane.
-pub(super) fn forget(id: PaneId) {
-    ROSTERS.with(|rosters| rosters.borrow_mut().remove(&id));
-    if ASKING.get().is_some_and(|(pane, _)| pane == id) {
-        ASKING.set(None);
-    }
-    forget_names(id);
+/// What the window keeps of a pane's rows is let go with the pane: that pane's, and not the one of another computer that has its number (b1003).
+pub(super) fn forget(key: &rail::Key) {
+    ROSTERS.with(|rosters| rosters.borrow_mut().remove(key));
+    ASKING.with_borrow_mut(|asking| {
+        if asking.as_ref().is_some_and(|(pane, _)| pane == key) {
+            *asking = None;
+        }
+    });
+    forget_names(key.1);
 }
 
 /// The colour that the words of how a program stands are said in.
@@ -157,7 +160,7 @@ impl Workspace {
     pub(super) fn settled_rows(&self, id: PaneId, force: bool, cx: &gpui_kit::App) -> Vec<ProcRow> {
         let rows = self.pane_rows(id, force, cx);
         let now = widgets::now();
-        ROSTERS.with(|rosters| rosters.borrow_mut().entry(id).or_default().settle(rows, now))
+        ROSTERS.with(|rosters| rosters.borrow_mut().entry(self.hud_key(id)).or_default().settle(rows, now))
     }
 
     /// The rows of what runs in the panes of the tab at `ix`, each with its pane, for the card the tab has when it is rested on. An agent
@@ -176,7 +179,7 @@ impl Workspace {
     /// A row that says Done goes after a few seconds, and nothing else changes then: the window is asked to draw again when it does.
     pub(super) fn wake_rows(&self, id: PaneId, cx: &Context<Self>) {
         let now = widgets::now();
-        let after = ROSTERS.with(|rosters| rosters.borrow_mut().get_mut(&id).and_then(|roster| roster.wake_in(now)));
+        let after = ROSTERS.with(|rosters| rosters.borrow_mut().get_mut(&self.hud_key(id)).and_then(|roster| roster.wake_in(now)));
         if let Some(after) = after {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(after).await;
@@ -190,12 +193,12 @@ impl Workspace {
     /// asks about first; Asked to stop while it goes; Stop anyway when it did not.
     pub(super) fn proc_card_rows(&self, id: PaneId, rows: Vec<ProcRow>, cx: &Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let theme = self.theme;
-        let asking = asking();
+        let (asking, here) = (asking(), self.hud_key(id));
         rows.into_iter()
             .map(|row| {
                 let pid = row.pid;
                 let key = u64::from(id) << 32 | u64::from(pid);
-                if asking == Some((id, pid)) && row.state == RowState::Running && row.is_agent() {
+                if asking.as_ref().is_some_and(|(pane, asked)| *pane == here && *asked == pid) && row.state == RowState::Running && row.is_agent() {
                     return self.confirm_row(id, &row, key, cx);
                 }
                 let end = match row.state {
@@ -310,7 +313,7 @@ impl Workspace {
             return;
         };
         if row.is_agent() {
-            ASKING.set(Some((id, pid)));
+            ASKING.with_borrow_mut(|asking| *asking = Some((self.hud_key(id), pid)));
             cx.notify();
         } else {
             self.stop_row(id, &row, false, cx);
@@ -319,7 +322,7 @@ impl Workspace {
 
     /// The press that answers the question of an agent's row: yes, stop it.
     fn confirm_stop(&mut self, id: PaneId, pid: u32, cx: &mut Context<Self>) {
-        ASKING.set(None);
+        clear_asking();
         if let Some(row) = self.settled_rows(id, false, cx).into_iter().find(|row| row.pid == pid && row.state == RowState::Running) {
             self.stop_row(id, &row, false, cx);
         }
@@ -328,7 +331,7 @@ impl Workspace {
 
     /// The press that answers it the other way: nothing changes.
     fn cancel_stop(&mut self, cx: &mut Context<Self>) {
-        ASKING.set(None);
+        clear_asking();
         cx.notify();
     }
 
@@ -342,13 +345,13 @@ impl Workspace {
     /// Tells everything that the row stands for to end: with `SIGTERM`, and with `SIGKILL` for Stop anyway, which a program cannot ignore. The
     /// row says Asked to stop from then on and is watched until the program is gone; if the system refuses, the pane says why and the row stays as it was.
     pub(super) fn stop_row(&mut self, id: PaneId, row: &ProcRow, force: bool, cx: &mut Context<Self>) {
-        ASKING.set(None);
+        clear_asking();
         let shell_pid = panes::pane_shell_pid(&self.hud_key(id));
         let outcome = if shell_pid > 0 { (REACH.get().stop)(shell_pid, &row.members, force) } else { Err("Pane shell PID is unknown".to_string()) };
         match outcome {
             Ok(()) => {
                 let told = widgets::now();
-                ROSTERS.with(|rosters| rosters.borrow_mut().entry(id).or_default().told_to_stop(row.pid, told));
+                ROSTERS.with(|rosters| rosters.borrow_mut().entry(self.hud_key(id)).or_default().told_to_stop(row.pid, told));
                 self.watch_stop(id, row.pid, told, cx);
             }
             Err(err) => self.say_for(id, err, true, SETTLED, cx),
@@ -376,13 +379,13 @@ impl Workspace {
     /// One look of the watch, which says whether there is nothing more to watch (the program is gone, another press took the watch over, or a
     /// minute is up) and whether the row has been drawn again for the time that is up.
     fn stop_watched(&mut self, id: PaneId, pid: u32, told: Instant, said: bool, cx: &mut Context<Self>) -> (bool, bool) {
-        let current = ROSTERS.with(|rosters| rosters.borrow().get(&id).and_then(|roster| roster.told_at(pid)));
+        let current = ROSTERS.with(|rosters| rosters.borrow().get(&self.hud_key(id)).and_then(|roster| roster.told_at(pid)));
         if current != Some(told) {
             return (true, said);
         }
         let waited = widgets::now().saturating_duration_since(told);
         if !(REACH.get().alive)(pid) {
-            let members = ROSTERS.with(|rosters| rosters.borrow().get(&id).and_then(|roster| roster.members_of(pid))).unwrap_or_else(|| vec![pid]);
+            let members = ROSTERS.with(|rosters| rosters.borrow().get(&self.hud_key(id)).and_then(|roster| roster.members_of(pid))).unwrap_or_else(|| vec![pid]);
             panes::drop_cached_procs(&self.hud_key(id), &members);
             cx.notify();
             return (true, said);
