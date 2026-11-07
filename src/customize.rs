@@ -1,0 +1,958 @@
+//! What the agents on this Mac have of the seven kinds that the Customize view lists, read from their files (`build172_customize_one_place`, C2).
+//!
+//! No window code: this is the data, and `settings_ui::customize` draws it. WHERE to look is the cards' business (`vendors::customize`, the last
+//! slice of a card); this reads those places, and the readers that already exist for the rest (the agent sheet's for an agent's servers, the card's
+//! hooks slice for Cursio's own hooks, the library's own states for what it has given).
+//!
+//! The rules of reading, all of them pinned by `customize/tests.rs`:
+//! - A file is read at its HEAD only (`MOST_HEAD`, 4 KiB): a name and one line of what it says. The old scan read up to 256 KiB of every file
+//!   and kept it. A file that cannot be read, or is not text, is a row marked `unreadable`; it is never a panic and never leaves the list.
+//! - At most `MOST_PER_AGENT` things of one kind of one agent (500); the rest is told in a note and not listed. The old scan had one cap of 500.
+//! - A kind that an agent has and Cursio cannot read is NOT read here and gives no entry: the view draws a quiet line for it from the card's
+//!   `Unknown` cell (`vendors::customize::Cell::standing`), so a list that is not read is never taken for one that is empty.
+//! - What is cheap is told apart from what is dear: `stamp_of` only looks at the sizes and times of the files and folders, `read` reads them. A
+//!   caller that wants the list again asks `stamp_of` first (the file of the person's servers, `~/.claude.json`, can be 4 MiB: it is read once for
+//!   each change of its stamp and never once for each frame).
+//! - It reads and never writes. What a hook runs, what a server is given in its environment or headers and what a file says beyond its first
+//!   lines are never kept.
+
+use std::collections::{BTreeMap, HashMap};
+use std::fs::File;
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use serde_json::Value;
+
+use crate::agent_sheet::{Facts, Places};
+use crate::library::{Agent, Folders, Library, State};
+use crate::vendors::customize::{self as cards, Base, HookShape, Kind, Shape, Spot};
+use crate::vendors::{VendorId, VendorSpec};
+
+/// The most bytes of a file that are read: what its head says is a name and a line.
+pub const MOST_HEAD: usize = 4 * 1024;
+/// The most things of one kind of one agent that are listed.
+pub const MOST_PER_AGENT: usize = 500;
+/// The most names that one folder is asked for before it is cut: a folder of a hundred thousand files is not listed.
+const MOST_NAMES: usize = 5000;
+/// The biggest JSON file that is parsed here (Claude Code's own list of plugins is a few KB).
+const MOST_JSON: u64 = 4 * 1024 * 1024;
+/// A line of what a thing says, in letters.
+const MOST_ABOUT: usize = 100;
+/// A name, in letters.
+const MOST_NAME: usize = 64;
+
+/// Where a thing was found, as a person says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Scope {
+    /// In the person's own folders.
+    User,
+    /// In the folder of the project the tab works in.
+    Project,
+    /// In the library, which keeps a thing once and gives it to agents as a link.
+    Library,
+    /// Where an agent's own installer put it: shown only when asked for.
+    BuiltIn,
+}
+
+/// Who made a thing, as far as its place says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Source {
+    /// Cursio's own: its server, its skill, its hooks, its extension.
+    Cursio,
+    /// A thing of the library, given to an agent as a link.
+    Library,
+    /// What an agent installed as a plugin.
+    Plugin,
+    /// A person's, or the agent's own.
+    Own,
+}
+
+/// Whether a file could be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reading {
+    Read,
+    /// It could not, and why, in words that fit after the name (`is not text`, `is not there`).
+    Unreadable(String),
+}
+
+/// One thing found in one place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub kind: Kind,
+    /// What it is called: a skill's name, a rule's file as a person writes it (`AGENTS.md`, `~/.claude/CLAUDE.md`).
+    pub name: String,
+    /// One line of what it says of itself; empty when it says none.
+    pub about: String,
+    pub scope: Scope,
+    pub source: Source,
+    /// Whose place it was found in; none for the library's own copy and for a place that belongs to no agent.
+    pub agent: Option<VendorId>,
+    /// Every agent here that reads it from there: the marks of its row (`vendors::customize::readers_of`).
+    pub readers: Vec<VendorId>,
+    pub file: Option<PathBuf>,
+    /// The size and time of its file when it was read; a change of either is a change of the entry.
+    pub stamp: (u64, u128),
+    pub reading: Reading,
+    /// What one more line of it says: how many programs a hook event runs, an agent's state with Cursio's hooks, a plugin's version.
+    pub note: String,
+}
+
+/// A thing about a list that is not a row: a cut, a file that could not be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Note {
+    pub agent: Option<VendorId>,
+    pub kind: Kind,
+    pub text: String,
+}
+
+/// What the files and folders that were read looked like, so that a read is asked again only when they changed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Stamp(Vec<(PathBuf, u64, u128)>);
+
+/// Where to look: the person's home, the project of the tab, the library and the agents' folders as the window knows them.
+#[derive(Clone, Debug)]
+pub struct World {
+    pub home: PathBuf,
+    pub project: Option<PathBuf>,
+    pub library: Library,
+    pub folders: Folders,
+}
+
+/// Everything that was read.
+#[derive(Clone, Debug, Default)]
+pub struct Customize {
+    /// The agents that were here, in the order of the registry.
+    pub here: Vec<VendorId>,
+    /// The entries of each kind, in the order of `Kind::ALL`.
+    pub entries: [Vec<Entry>; 7],
+    pub notes: Vec<Note>,
+    pub stamp: Stamp,
+}
+
+/// One row of a pill: the entries that are one thing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Row<'a> {
+    pub kind: Kind,
+    pub name: String,
+    pub about: String,
+    /// In the order of `Scope`, each once.
+    pub scopes: Vec<Scope>,
+    /// The strongest: Cursio, then the library, then a plugin, then a person's.
+    pub source: Source,
+    /// The marks: every agent that reads it, in the order of the registry.
+    pub agents: Vec<VendorId>,
+    pub entries: Vec<&'a Entry>,
+}
+
+impl World {
+    /// This person's: their home, their library, their agents where the environment has moved them.
+    pub fn current(project: Option<PathBuf>) -> World {
+        World { home: crate::procinfo::home().unwrap_or_default(), project, library: Library::current(), folders: Folders::current() }
+    }
+
+    /// A home that a test made: the usual layout in it, a library in `.cursio-library` beside the folders, and nothing of the real home.
+    #[cfg(test)]
+    pub fn under(home: &Path, project: Option<&Path>) -> World {
+        World {
+            home: home.to_path_buf(),
+            project: project.map(Path::to_path_buf),
+            library: Library::at(home.join(".cursio-library")),
+            folders: Folders::under(home),
+        }
+    }
+
+    fn is_the_process_home(&self) -> bool {
+        crate::procinfo::home().as_deref() == Some(self.home.as_path())
+    }
+
+    /// The agent's own folder.
+    fn folder_of(&self, card: &VendorSpec) -> PathBuf {
+        match Agent::try_from(card.id) {
+            Ok(agent) => self.folders.folder(agent).to_path_buf(),
+            Err(()) if self.is_the_process_home() => card.current_home(),
+            Err(()) => card.default_home_in(&self.home),
+        }
+    }
+
+    /// The file that lists the agent's servers, when its card has one.
+    fn mcp_file_of(&self, card: &VendorSpec) -> Option<PathBuf> {
+        card.mcp_config_rel?;
+        match Agent::try_from(card.id) {
+            Ok(agent) => Some(self.folders.mcp_file(agent)),
+            Err(()) if self.is_the_process_home() => card.current_mcp_file(),
+            Err(()) => card.mcp_file_under_home(&self.home),
+        }
+    }
+
+    /// Whether the agent has been here: its folder is (the library's own test for the agents it knows).
+    fn here(&self, card: &VendorSpec) -> bool {
+        match Agent::try_from(card.id) {
+            Ok(agent) => self.folders.here(agent),
+            Err(()) => self.folder_of(card).is_dir(),
+        }
+    }
+
+    fn places_of(&self, card: &VendorSpec) -> Places {
+        Places { home: self.home.clone(), folder: self.folder_of(card), user_servers: self.mcp_file_of(card) }
+    }
+
+    /// Where a spot of a card lies, or none when it is counted from a project and the tab has none.
+    fn root_of(&self, card: Option<&VendorSpec>, spot: &Spot) -> Option<PathBuf> {
+        let base = match spot.base {
+            Base::Home => self.home.clone(),
+            Base::Project => self.project.clone()?,
+            Base::Agent | Base::BuiltIn => self.folder_of(card?),
+        };
+        Some(spot.path.split('/').filter(|part| !part.is_empty()).fold(base, |path, part| path.join(part)))
+    }
+
+    /// A path as a person writes it, with `~` for the home folder.
+    fn tilde(&self, path: &Path) -> String {
+        crate::agent_sheet::tilde_in(&self.home, path)
+    }
+}
+
+/// The agents that are here, in the order of the registry.
+pub fn agents_here(world: &World) -> Vec<VendorId> {
+    crate::vendors::all().iter().copied().filter(|id| world.here(id.spec())).collect()
+}
+
+// ---- finding ------------------------------------------------------------------------------------------------------------------------
+
+/// One file that says what a thing is, before its head is read.
+struct Found {
+    kind: Kind,
+    owner: Option<VendorId>,
+    scope: Scope,
+    /// The file whose head says what it is: a `SKILL.md`, a markdown file, the one file of a rule.
+    file: PathBuf,
+    /// What it is called when its head names nothing: the folder's name, the file's stem, a rule's file as a person writes it.
+    name: String,
+    /// Agents that were given it by the library, for what the library keeps (the links are found in their folders too, and are one entry).
+    given_to: Vec<VendorId>,
+}
+
+/// Where the things are, found without reading one: the files, the folders that were looked in, and what was cut.
+#[derive(Default)]
+struct Finding {
+    found: Vec<Found>,
+    /// Every folder and file that was looked at, for the stamp.
+    touched: Vec<PathBuf>,
+    notes: Vec<Note>,
+}
+
+/// The names in a folder that are not hidden, sorted, with their paths. A name that is not text is left out.
+fn names_in(dir: &Path) -> Vec<(String, PathBuf)> {
+    let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut names: Vec<(String, PathBuf)> = read
+        .flatten()
+        .filter_map(|entry| Some((entry.file_name().into_string().ok()?, entry.path())))
+        .filter(|(name, _)| !name.starts_with('.'))
+        .collect();
+    names.sort();
+    names.truncate(MOST_NAMES);
+    names
+}
+
+/// Whether something is there to be read as a file: a file, or a link that is a file or is broken (a broken one is a row that says so), and not a
+/// folder.
+fn is_a_candidate(path: &Path) -> bool {
+    path.symlink_metadata().is_ok() && !path.is_dir()
+}
+
+fn scope_of(base: Base) -> Scope {
+    match base {
+        Base::Project => Scope::Project,
+        Base::BuiltIn => Scope::BuiltIn,
+        Base::Home | Base::Agent => Scope::User,
+    }
+}
+
+/// The folders and files of one place, found. `cap` counts what was listed of the kind for this owner, over all of its places.
+struct Lister {
+    kind: Kind,
+    owner: Option<VendorId>,
+    listed: usize,
+    cut: bool,
+}
+
+impl Lister {
+    fn push(&mut self, found: Found, out: &mut Finding) {
+        if self.listed >= MOST_PER_AGENT {
+            self.cut = true;
+            return;
+        }
+        self.listed += 1;
+        out.touched.push(found.file.clone());
+        out.found.push(found);
+    }
+
+    fn skill_dirs(&mut self, dir: &Path, scope: Scope, out: &mut Finding) {
+        for (name, folder) in names_in(dir) {
+            let skill = folder.join("SKILL.md");
+            if folder.is_dir() && is_a_candidate(&skill) {
+                self.push(Found { kind: self.kind, owner: self.owner, scope, file: skill, name, given_to: Vec::new() }, out);
+            }
+        }
+    }
+
+    fn files(&mut self, dir: &Path, suffixes: &[&str], scope: Scope, label: &dyn Fn(&Path) -> String, out: &mut Finding) {
+        for (file_name, file) in names_in(dir) {
+            let Some(stem) = suffixes.iter().find_map(|suffix| file_name.strip_suffix(suffix)).filter(|stem| !stem.is_empty()) else { continue };
+            if is_a_candidate(&file) {
+                let name = if self.kind == Kind::Rules { label(&file) } else { stem.to_string() };
+                self.push(Found { kind: self.kind, owner: self.owner, scope, file, name, given_to: Vec::new() }, out);
+            }
+        }
+    }
+
+    fn one_file(&mut self, file: &Path, scope: Scope, label: &dyn Fn(&Path) -> String, out: &mut Finding) {
+        if is_a_candidate(file) {
+            let name = label(file);
+            self.push(Found { kind: self.kind, owner: self.owner, scope, file: file.to_path_buf(), name, given_to: Vec::new() }, out);
+        }
+    }
+}
+
+fn find_in(world: &World, card: Option<&VendorSpec>, kind: Kind, spots: &[Spot], out: &mut Finding) {
+    let owner = card.map(|card| card.id);
+    let mut lister = Lister { kind, owner, listed: 0, cut: false };
+    for spot in spots {
+        if !matches!(spot.shape, Shape::SkillDirs | Shape::Files(_) | Shape::File) {
+            continue;
+        }
+        let Some(path) = world.root_of(card, spot) else { continue };
+        out.touched.push(path.clone());
+        let scope = scope_of(spot.base);
+        let label = |file: &Path| match spot.base {
+            Base::Project => file.strip_prefix(world.project.as_deref().unwrap_or(Path::new(""))).unwrap_or(file).display().to_string(),
+            _ => world.tilde(file),
+        };
+        match spot.shape {
+            Shape::SkillDirs => lister.skill_dirs(&path, scope, out),
+            Shape::Files(suffixes) => lister.files(&path, suffixes, scope, &label, out),
+            Shape::File => lister.one_file(&path, scope, &label, out),
+            _ => {}
+        }
+    }
+    if lister.cut {
+        let who = card.map_or("the folders that agents share", |card| card.display_name);
+        out.notes.push(Note { agent: owner, kind, text: format!("Showing the first {MOST_PER_AGENT} of the {} of {who}", kind.title().to_lowercase()) });
+    }
+}
+
+/// What the library keeps of a kind, found as files: its skills (`library/skills/<name>/SKILL.md`) and its prompts (`library/prompts/<name>.md`).
+fn find_library(world: &World, here: &[VendorId], kind: Kind, out: &mut Finding) {
+    let mut lister = Lister { kind, owner: None, listed: 0, cut: false };
+    match kind {
+        Kind::Skills => {
+            let dir = world.library.skills_dir();
+            out.touched.push(dir.clone());
+            for (name, folder) in names_in(&dir) {
+                let skill = folder.join("SKILL.md");
+                if folder.is_dir() && is_a_candidate(&skill) {
+                    let given_to = crate::library_skills::chips(&world.library, &world.folders, &name)
+                        .into_iter()
+                        .filter(|(_, state)| *state == State::Installed)
+                        .map(|(agent, _)| agent.spec().id)
+                        .filter(|id| here.contains(id))
+                        .collect();
+                    lister.push(Found { kind, owner: None, scope: Scope::Library, file: skill, name, given_to }, out);
+                }
+            }
+        }
+        Kind::Commands => {
+            let dir = world.library.prompts_dir();
+            out.touched.push(dir.clone());
+            lister.files(&dir, &[".md"], Scope::Library, &|file| world.tilde(file), out);
+        }
+        _ => {}
+    }
+    if lister.cut {
+        out.notes.push(Note { agent: None, kind, text: format!("Showing the first {MOST_PER_AGENT} of the {} of the library", kind.title().to_lowercase()) });
+    }
+}
+
+fn find(world: &World, cards_here: &[&VendorSpec]) -> Finding {
+    let here: Vec<VendorId> = cards_here.iter().map(|card| card.id).collect();
+    let mut out = Finding::default();
+    for kind in Kind::ALL {
+        // The library's own first, so that a link in an agent's folder that points into it is one thing with it, under the library's name.
+        find_library(world, &here, kind, &mut out);
+        for card in cards_here {
+            let Some(place) = card.customize.cell(kind).place() else { continue };
+            find_in(world, Some(card), kind, place.spots, &mut out);
+        }
+        if cards_here.iter().any(|card| card.customize.cell(kind).place().is_some_and(|place| place.shared)) {
+            find_in(world, None, kind, cards::SHARED.spots(kind), &mut out);
+        }
+    }
+    out
+}
+
+// ---- reading a head -----------------------------------------------------------------------------------------------------------------
+
+/// The head of a file: at most `MOST_HEAD` bytes, as text. Only a plain file is opened (a pipe would be waited for), and a file that holds a zero
+/// byte is no text.
+fn head(path: &Path) -> Result<String, String> {
+    let meta = std::fs::metadata(path).map_err(|error| crate::io_words::why(&error))?;
+    if !meta.is_file() {
+        return Err("is not a plain file".to_string());
+    }
+    let mut bytes = Vec::with_capacity(MOST_HEAD);
+    File::open(path).and_then(|file| file.take(MOST_HEAD as u64).read_to_end(&mut bytes)).map_err(|error| crate::io_words::why(&error))?;
+    if bytes.contains(&0) {
+        return Err("is not text".to_string());
+    }
+    // A head that was cut inside a letter ends in the mark that says so; what is shown never does.
+    Ok(String::from_utf8_lossy(&bytes).trim_end_matches('\u{fffd}').to_string())
+}
+
+fn field<'a>(fields: &'a [(String, String)], key: &str) -> Option<&'a str> {
+    fields.iter().find(|(name, _)| name == key).map(|(_, value)| value.as_str()).filter(|value| !value.trim().is_empty())
+}
+
+/// One line of what a thing says: no control characters, one space between words, cut at a whole letter.
+fn clean(line: &str, most: usize) -> String {
+    let words: Vec<&str> = line.split(|ch: char| ch.is_whitespace() || ch.is_control()).filter(|word| !word.is_empty()).collect();
+    crate::graphemes::head(&words.join(" "), most).to_string()
+}
+
+/// What a head says of itself: the name it gives (a skill's `name:`), and one line.
+fn describe(text: &str) -> (Option<String>, String) {
+    let text = text.trim_start_matches('\u{feff}');
+    if let Some((matter, rest)) = crate::library::split_matter(text) {
+        let fields = crate::library::matter_fields(matter);
+        let about = field(&fields, "description").map(str::to_string).unwrap_or_else(|| crate::library::first_line(rest));
+        return (field(&fields, "name").map(str::to_string), clean(&about, MOST_ABOUT));
+    }
+    // A TOML command says it in a line of its own: `description = "..."`.
+    for line in text.lines().take(20) {
+        if let Some(value) = line.trim().strip_prefix("description").map(str::trim_start).and_then(|rest| rest.strip_prefix('=')) {
+            let value = value.trim().trim_matches(['"', '\'']);
+            if !value.is_empty() {
+                return (None, clean(value, MOST_ABOUT));
+            }
+        }
+    }
+    // A script says it in the comment at its top; the line that marks Cursio's own extension says nothing of a person's.
+    let first = text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
+    if let Some(comment) = first.strip_prefix("//").or_else(|| first.strip_prefix("/*")).or_else(|| first.strip_prefix("#!")) {
+        let comment = comment.trim().trim_end_matches("*/").trim();
+        return (None, if comment.starts_with("cursio-extension") { String::new() } else { clean(comment, MOST_ABOUT) });
+    }
+    (None, clean(&crate::library::first_line(text), MOST_ABOUT))
+}
+
+fn stat_of(path: &Path) -> (u64, u128) {
+    match std::fs::metadata(path) {
+        Ok(meta) => (meta.len(), meta.modified().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok()).map_or(0, |time| time.as_nanos())),
+        Err(_) => (0, 0),
+    }
+}
+
+fn canonical(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Who made a thing, from where it really is and what its head says.
+fn source_of(world: &World, kind: Kind, file: &Path, folder_name: &str, text: &str) -> Source {
+    if kind == Kind::Skills {
+        let kept = canonical(&world.library.skills_dir());
+        if canonical(file).starts_with(&kept) {
+            return if folder_name == crate::library::BUILTIN_CURSIO_SKILL_NAME { Source::Cursio } else { Source::Library };
+        }
+        if folder_name == crate::library::BUILTIN_CURSIO_SKILL_NAME && file.parent().is_some_and(|folder| folder.join(crate::library::MARKER).exists()) {
+            return Source::Cursio;
+        }
+    }
+    // The extension that Cursio writes for pi and OpenCode says so in its first lines.
+    if kind == Kind::Plugins && text.lines().take(3).any(|line| line.contains("cursio-extension")) {
+        return Source::Cursio;
+    }
+    Source::Own
+}
+
+fn readers_here(here: &[VendorId], kind: Kind, owner: Option<VendorId>) -> Vec<VendorId> {
+    cards::readers_of(kind, owner).into_iter().filter(|id| here.contains(id)).collect()
+}
+
+/// What a thing is called: the name its head gives, as an agent would type it, or its folder's or file's own. A rule is called by its file as a
+/// person writes it, and what the library keeps by its folder's name (a link into the library is one thing with it, so they must agree).
+fn name_of(kind: Kind, scope: Scope, own: &str, given: Option<String>) -> String {
+    if matches!(kind, Kind::Rules | Kind::Plugins | Kind::Hooks | Kind::Servers) {
+        return clean(own, MOST_NAME);
+    }
+    let given = if scope == Scope::Library { None } else { given };
+    [given.as_deref(), Some(own)]
+        .into_iter()
+        .flatten()
+        .map(crate::library::sanitize_name)
+        .find(|word| !word.is_empty())
+        .unwrap_or_else(|| clean(own, MOST_NAME))
+}
+
+fn entry_of(world: &World, here: &[VendorId], found: Found) -> Entry {
+    let (reading, text) = match head(&found.file) {
+        Ok(text) => (Reading::Read, text),
+        Err(why) => (Reading::Unreadable(why), String::new()),
+    };
+    let (given, about) = describe(&text);
+    let source = source_of(world, found.kind, &found.file, &found.name, &text);
+    // What `find_library` found is the library's, whatever its kind (a prompt has no marker in its head to say so).
+    let source = if found.scope == Scope::Library && source == Source::Own { Source::Library } else { source };
+    // A thing that the library keeps and an agent was given is the library's, whoever's folder the link is in.
+    let scope = if matches!(source, Source::Library) || found.scope == Scope::Library { Scope::Library } else { found.scope };
+    let name = name_of(found.kind, scope, &found.name, given);
+    // What the library keeps is read by the agents that were given it, not by the agents that read the shared folders.
+    let mut readers = if found.owner.is_none() && found.scope == Scope::Library { Vec::new() } else { readers_here(here, found.kind, found.owner) };
+    for id in &found.given_to {
+        if !readers.contains(id) {
+            readers.push(*id);
+        }
+    }
+    Entry {
+        kind: found.kind,
+        name,
+        about,
+        scope,
+        source,
+        agent: found.owner,
+        readers,
+        stamp: stat_of(&found.file),
+        file: Some(found.file),
+        reading,
+        note: String::new(),
+    }
+}
+
+// ---- the kinds that are not found by their files -----------------------------------------------------------------------------------------
+
+/// The host of an address, with no user, port path or query.
+fn host_of(url: &str) -> String {
+    let rest = url.split("://").nth(1).unwrap_or(url);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    host.rsplit('@').next().unwrap_or_default().to_string()
+}
+
+/// What starts a server, in a word or two and with nothing in it that may be a secret: the program's name, or the host of an address. An
+/// argument, a variable of the environment and a header are never read out.
+fn how_it_runs(entry: &Value, url_key: &str) -> String {
+    let program = match entry.get("command") {
+        Some(Value::String(command)) => command.split_whitespace().find(|word| !word.contains('=')).map(str::to_string),
+        Some(Value::Array(words)) => words.first().and_then(Value::as_str).map(str::to_string),
+        _ => None,
+    };
+    if let Some(program) = program {
+        return Path::new(&program).file_name().map_or(program.clone(), |name| name.to_string_lossy().into_owned());
+    }
+    ["url", url_key, "serverUrl", "httpUrl"].iter().find_map(|key| entry.get(*key).and_then(Value::as_str)).map(host_of).unwrap_or_default()
+}
+
+/// A JSON file's value, or none when the file is not there, or why it cannot be had.
+fn read_json(path: &Path) -> Result<Option<Value>, String> {
+    let meta = match std::fs::metadata(path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(crate::io_words::why(&error)),
+    };
+    if !meta.is_file() {
+        return Err("is not a plain file".to_string());
+    }
+    if meta.len() > MOST_JSON {
+        return Err(format!("is bigger than {} MB", MOST_JSON / (1024 * 1024)));
+    }
+    let text = std::fs::read_to_string(path).map_err(|error| crate::io_words::why(&error))?;
+    serde_json::from_str(&text).map(Some).map_err(|_| "is not valid JSON".to_string())
+}
+
+/// The file's JSON, or a note that says why it is not read.
+fn json_or_note(world: &World, card: &VendorSpec, kind: Kind, file: &Path, notes: &mut Vec<Note>) -> Option<Value> {
+    match read_json(file) {
+        Ok(value) => value,
+        Err(why) => {
+            notes.push(Note { agent: Some(card.id), kind, text: format!("{} {why}", world.tilde(file)) });
+            None
+        }
+    }
+}
+
+fn server_entry(here: &[VendorId], card: &VendorSpec, name: String, how: String, scope: Scope, ours: bool, file: Option<PathBuf>) -> Entry {
+    Entry {
+        kind: Kind::Servers,
+        source: if ours || name == crate::mcp_setup::NAME { Source::Cursio } else { Source::Own },
+        name: clean(&name, MOST_NAME),
+        about: clean(&how, MOST_ABOUT),
+        scope,
+        agent: Some(card.id),
+        readers: readers_here(here, Kind::Servers, Some(card.id)),
+        stamp: file.as_deref().map_or((0, 0), stat_of),
+        file,
+        reading: Reading::Read,
+        note: String::new(),
+    }
+}
+
+fn servers_of(world: &World, card: &VendorSpec, here: &[VendorId], out: &mut Vec<Entry>, notes: &mut Vec<Note>) {
+    let places = world.places_of(card);
+    let project = world.project.clone().unwrap_or_else(|| PathBuf::from("/dev/null/no-project"));
+    if let Some(facts) = Facts::read_in(card.id, &places, &project) {
+        for server in facts.servers.into_iter().take(MOST_PER_AGENT) {
+            let scope = if server.scope == "you" { Scope::User } else { Scope::Project };
+            let file = if scope == Scope::User { places.user_servers.clone() } else { None };
+            out.push(server_entry(here, card, server.name, server.how, scope, server.ours, file));
+        }
+        for text in facts.servers_notes {
+            notes.push(Note { agent: Some(card.id), kind: Kind::Servers, text });
+        }
+        return;
+    }
+    // An agent with no settings sheet (omp): its own file as JSON, names and starts only.
+    let Some(file) = places.user_servers.clone() else { return };
+    let Some(root) = json_or_note(world, card, Kind::Servers, &file, notes) else { return };
+    let Some(servers) = root.get(card.mcp_top_key()).and_then(Value::as_object) else { return };
+    for (name, entry) in servers.iter().take(MOST_PER_AGENT) {
+        out.push(server_entry(here, card, name.clone(), how_it_runs(entry, card.mcp_remote_url_key), Scope::User, false, Some(file.clone())));
+    }
+}
+
+/// How many of an event's entries are programs of the person's: not Cursio's. An entry is `{ "command": ... }` (Cursor Agent's) or a group
+/// `{ "matcher": ..., "hooks": [ { "command": ... } ] }` (Claude Code's).
+fn programs_of(entries: &Value, shape: HookShape, agent: &str) -> usize {
+    let Some(list) = entries.as_array() else { return 0 };
+    let one = |hook: &Value| usize::from(hook.get("command").is_some() && !crate::install::is_ours(hook, agent));
+    match shape {
+        HookShape::Flat => list.iter().map(&one).sum(),
+        HookShape::Nested => list.iter().map(|group| group.get("hooks").and_then(Value::as_array).map_or(0, |hooks| hooks.iter().map(&one).sum::<usize>())).sum(),
+    }
+}
+
+/// The events of one hooks file that the person's own programs are set on, by name and count.
+fn hook_events(world: &World, card: &VendorSpec, spot: &Spot, shape: HookShape, here: &[VendorId], out: &mut Vec<Entry>, notes: &mut Vec<Note>) {
+    let Some(file) = world.root_of(Some(card), spot) else { return };
+    let Some(root) = json_or_note(world, card, Kind::Hooks, &file, notes) else { return };
+    let Some(events) = root.get("hooks").and_then(Value::as_object) else { return };
+    let scope = scope_of(spot.base);
+    for (event, entries) in events.iter().take(MOST_PER_AGENT) {
+        let count = programs_of(entries, shape, card.key);
+        if count == 0 {
+            continue;
+        }
+        out.push(Entry {
+            kind: Kind::Hooks,
+            name: clean(event, MOST_NAME),
+            about: String::new(),
+            scope,
+            source: Source::Own,
+            agent: Some(card.id),
+            readers: readers_here(here, Kind::Hooks, Some(card.id)),
+            stamp: stat_of(&file),
+            file: Some(file.clone()),
+            reading: Reading::Read,
+            note: if count == 1 { "1 program of yours".to_string() } else { format!("{count} programs of yours") },
+        });
+    }
+}
+
+/// How an agent stands with Cursio's hooks, in words: whether they are in, and the line.
+fn hooked_line(hooked: &crate::install::Hooked) -> (bool, String) {
+    use crate::install::Hooked;
+    match hooked {
+        Hooked::NotHere => (false, "Not here".to_string()),
+        Hooked::No => (false, "Not set up".to_string()),
+        Hooked::Partly(have, total) => (true, format!("{have} of {total} events set up")),
+        Hooked::Untrusted(count) => (true, format!("{count} events set up, not trusted by the agent yet")),
+        Hooked::Yes => (true, "Set up".to_string()),
+        Hooked::Old => (true, "An older Cursio's extension is there".to_string()),
+        Hooked::Unreadable(_) => (false, "Its settings cannot be read".to_string()),
+    }
+}
+
+fn cursio_status(card: &VendorSpec, set: bool, note: String) -> Entry {
+    Entry {
+        kind: Kind::Hooks,
+        name: "Cursio status".to_string(),
+        about: "Tells the rail when an agent starts, asks or ends a turn".to_string(),
+        scope: Scope::User,
+        source: Source::Cursio,
+        agent: Some(card.id),
+        readers: if set { vec![card.id] } else { Vec::new() },
+        file: None,
+        stamp: (0, 0),
+        reading: Reading::Read,
+        note,
+    }
+}
+
+/// Cursio's own hooks, one entry for each agent here that has a card for them, and the person's own events where the agent's file says them.
+fn hooks_of(world: &World, card: &VendorSpec, here: &[VendorId], out: &mut Vec<Entry>, notes: &mut Vec<Note>) {
+    if let Some(hooks) = card.hooks {
+        let (hooked, _place) = hooks.is_installed_in(&world.folder_of(card));
+        let (set, line) = hooked_line(&hooked);
+        out.push(cursio_status(card, set, line));
+    } else if card.first_screen.tells_by_itself {
+        // omp tells Cursio how it is by itself: it needs no hook.
+        out.push(cursio_status(card, true, "Needs none: it tells Cursio by itself".to_string()));
+    }
+    if let Some(place) = card.customize.hooks.place() {
+        for spot in place.spots {
+            if let Shape::HookEvents(shape) = spot.shape {
+                hook_events(world, card, spot, shape, here, out, notes);
+            }
+        }
+    }
+}
+
+/// Claude Code's `plugins/installed_plugins.json`: `{ "plugins": { "name@marketplace": [ { "scope": ..., "version": ... } ] } }`.
+fn plugin_list(world: &World, card: &VendorSpec, spot: &Spot, here: &[VendorId], out: &mut Vec<Entry>, notes: &mut Vec<Note>) {
+    let Some(file) = world.root_of(Some(card), spot) else { return };
+    let Some(root) = json_or_note(world, card, Kind::Plugins, &file, notes) else { return };
+    let Some(plugins) = root.get("plugins").and_then(Value::as_object) else { return };
+    for (key, installs) in plugins.iter().take(MOST_PER_AGENT) {
+        let first = installs.as_array().and_then(|list| list.first());
+        let scope = match first.and_then(|install| install.get("scope")).and_then(Value::as_str) {
+            Some("project" | "local") => Scope::Project,
+            _ => Scope::User,
+        };
+        let version = first.and_then(|install| install.get("version")).and_then(Value::as_str).unwrap_or_default();
+        let (name, market) = key.split_once('@').unwrap_or((key.as_str(), ""));
+        out.push(Entry {
+            kind: Kind::Plugins,
+            name: clean(name, MOST_NAME),
+            about: if market.is_empty() { String::new() } else { clean(&format!("From {market}"), MOST_ABOUT) },
+            scope,
+            source: Source::Plugin,
+            agent: Some(card.id),
+            readers: readers_here(here, Kind::Plugins, Some(card.id)),
+            stamp: stat_of(&file),
+            file: Some(file.clone()),
+            reading: Reading::Read,
+            note: clean(version, 20),
+        });
+    }
+}
+
+/// Cursor Agent's `plugins/cache/<marketplace>/<plugin>`.
+fn plugin_cache(world: &World, card: &VendorSpec, spot: &Spot, here: &[VendorId], out: &mut Vec<Entry>, notes: &mut Vec<Note>) {
+    let Some(root) = world.root_of(Some(card), spot) else { return };
+    let mut listed = 0;
+    for (market, market_dir) in names_in(&root) {
+        if !market_dir.is_dir() {
+            continue;
+        }
+        for (name, dir) in names_in(&market_dir) {
+            if !dir.is_dir() {
+                continue;
+            }
+            if listed >= MOST_PER_AGENT {
+                notes.push(Note { agent: Some(card.id), kind: Kind::Plugins, text: format!("Showing the first {MOST_PER_AGENT} of the plugins of {}", card.display_name) });
+                return;
+            }
+            listed += 1;
+            out.push(Entry {
+                kind: Kind::Plugins,
+                name: clean(&name, MOST_NAME),
+                about: clean(&format!("From {market}"), MOST_ABOUT),
+                scope: Scope::User,
+                source: Source::Plugin,
+                agent: Some(card.id),
+                readers: readers_here(here, Kind::Plugins, Some(card.id)),
+                stamp: stat_of(&dir),
+                file: Some(dir),
+                reading: Reading::Read,
+                note: String::new(),
+            });
+        }
+    }
+}
+
+/// The library's servers, with the agents that were given each. Their file may hold a token: it is never offered to be opened.
+fn library_servers(world: &World, here: &[VendorId], out: &mut Vec<Entry>, notes: &mut Vec<Note>) {
+    let servers = match world.library.servers() {
+        Ok(servers) => servers,
+        Err(why) => {
+            notes.push(Note { agent: None, kind: Kind::Servers, text: why });
+            return;
+        }
+    };
+    if servers.is_empty() {
+        return;
+    }
+    let mut standing: Vec<(VendorId, Vec<(String, State)>)> = Vec::new();
+    for agent in Agent::all().iter().copied().filter(|agent| agent.spec().mcp_config_rel.is_some() && here.contains(&agent.spec().id)) {
+        match crate::library_mcp::states(&world.library, &world.folders, agent) {
+            Ok(found) => standing.push((agent.spec().id, found)),
+            Err(why) => notes.push(Note { agent: Some(agent.spec().id), kind: Kind::Servers, text: why }),
+        }
+    }
+    for server in servers.into_iter().take(MOST_PER_AGENT) {
+        let readers = standing
+            .iter()
+            .filter(|(_, found)| found.iter().any(|(name, state)| *name == server.name && *state == State::Installed))
+            .map(|(id, _)| *id)
+            .collect();
+        let how = if server.url.is_empty() {
+            Path::new(&server.command).file_name().map_or(server.command.clone(), |name| name.to_string_lossy().into_owned())
+        } else {
+            host_of(&server.url)
+        };
+        out.push(Entry {
+            kind: Kind::Servers,
+            name: clean(&server.name, MOST_NAME),
+            about: clean(&how, MOST_ABOUT),
+            scope: Scope::Library,
+            source: Source::Library,
+            agent: None,
+            readers,
+            file: None,
+            stamp: (0, 0),
+            reading: Reading::Read,
+            note: if server.enabled { String::new() } else { "Off".to_string() },
+        });
+    }
+}
+
+// ---- the whole read -----------------------------------------------------------------------------------------------------------------
+
+fn cards_of(here: &[VendorId]) -> Vec<&'static VendorSpec> {
+    here.iter().map(|id| id.spec()).collect()
+}
+
+/// Reads everything that the Customize view lists: heads of files, never a whole one. Cheap in memory and meant for a thread that is not the
+/// window's.
+pub fn read(world: &World) -> Customize {
+    let here = agents_here(world);
+    let cards_here = cards_of(&here);
+    let finding = find(world, &cards_here);
+    let mut notes = finding.notes;
+    let mut entries: [Vec<Entry>; 7] = Default::default();
+    // Two places that name the same file (a skill linked into two folders, the AGENTS.md that five read) are one entry with all their marks.
+    let mut by_file: HashMap<(Kind, PathBuf), usize> = HashMap::new();
+    for found in finding.found {
+        let kind = found.kind;
+        let key = (kind, canonical(&found.file));
+        let entry = entry_of(world, &here, found);
+        match by_file.get(&key) {
+            Some(at) => {
+                let known = &mut entries[kind.index()][*at];
+                for reader in entry.readers {
+                    if !known.readers.contains(&reader) {
+                        known.readers.push(reader);
+                    }
+                }
+            }
+            None => {
+                by_file.insert(key, entries[kind.index()].len());
+                entries[kind.index()].push(entry);
+            }
+        }
+    }
+    let registry: Vec<VendorId> = crate::vendors::all().to_vec();
+    for entry in entries.iter_mut().flatten() {
+        entry.readers.sort_by_key(|id| registry.iter().position(|each| each == id));
+    }
+    for card in &cards_here {
+        if card.customize.servers.place().is_some() {
+            servers_of(world, card, &here, &mut entries[Kind::Servers.index()], &mut notes);
+        }
+        hooks_of(world, card, &here, &mut entries[Kind::Hooks.index()], &mut notes);
+        if let Some(place) = card.customize.plugins.place() {
+            for spot in place.spots {
+                match spot.shape {
+                    Shape::PluginList => plugin_list(world, card, spot, &here, &mut entries[Kind::Plugins.index()], &mut notes),
+                    Shape::PluginCache => plugin_cache(world, card, spot, &here, &mut entries[Kind::Plugins.index()], &mut notes),
+                    // The places of an agent's own scripts (OpenCode's `plugins`, pi's `extensions`) are listed by their files, above.
+                    _ => {}
+                }
+            }
+        }
+    }
+    library_servers(world, &here, &mut entries[Kind::Servers.index()], &mut notes);
+    let stamp = stamp_with(world, &cards_here, finding.touched);
+    Customize { here, entries, notes, stamp }
+}
+
+/// The stamp of what a read would look at, without reading a head or parsing a file.
+pub fn stamp_of(world: &World) -> Stamp {
+    let here = agents_here(world);
+    let cards_here = cards_of(&here);
+    let touched = find(world, &cards_here).touched;
+    stamp_with(world, &cards_here, touched)
+}
+
+fn stamp_with(world: &World, cards_here: &[&VendorSpec], mut paths: Vec<PathBuf>) -> Stamp {
+    for card in cards_here {
+        let folder = world.folder_of(card);
+        // The files directly in the agent's folder that say something (its settings, its hooks, its servers).
+        paths.extend(
+            names_in(&folder)
+                .into_iter()
+                .take(200)
+                .map(|(_, path)| path)
+                .filter(|path| path.extension().and_then(|word| word.to_str()).is_some_and(|word| matches!(word, "json" | "jsonc" | "toml"))),
+        );
+        paths.push(folder);
+        paths.extend(world.mcp_file_of(card));
+        for kind in [Kind::Hooks, Kind::Plugins] {
+            if let Some(place) = card.customize.cell(kind).place() {
+                paths.extend(
+                    place
+                        .spots
+                        .iter()
+                        .filter(|spot| matches!(spot.shape, Shape::HookEvents(_) | Shape::PluginList | Shape::PluginCache))
+                        .filter_map(|spot| world.root_of(Some(card), spot)),
+                );
+            }
+        }
+    }
+    paths.extend([world.library.servers_file(), world.library.ledger_file()]);
+    paths.sort();
+    paths.dedup();
+    Stamp(paths.into_iter().map(|path| (path.clone(), stat_of(&path))).map(|(path, (size, time))| (path, size, time)).collect())
+}
+
+impl Customize {
+    /// Whether a read is worth asking for again: what it looked at is not what it is now.
+    pub fn is_stale(&self, world: &World) -> bool {
+        self.stamp != stamp_of(world)
+    }
+
+    /// The rows of one pill: the entries that are one thing, by name.
+    pub fn rows(&self, kind: Kind) -> Vec<Row<'_>> {
+        self.rows_where(kind, |_| true)
+    }
+
+    /// The same, of the entries that `keep` says yes to: a row has the marks and the places of the entries that are kept and no others, so that a
+    /// pill narrowed to one agent or to some places says what is true of what it shows.
+    pub fn rows_where(&self, kind: Kind, keep: impl Fn(&Entry) -> bool) -> Vec<Row<'_>> {
+        let registry: Vec<VendorId> = crate::vendors::all().to_vec();
+        let mut groups: BTreeMap<String, Vec<&Entry>> = BTreeMap::new();
+        for entry in self.entries[kind.index()].iter().filter(|entry| keep(entry)) {
+            groups.entry(entry.name.to_lowercase()).or_default().push(entry);
+        }
+        groups
+            .into_values()
+            .map(|group| {
+                let mut scopes: Vec<Scope> = group.iter().map(|entry| entry.scope).collect();
+                scopes.sort();
+                scopes.dedup();
+                let mut agents: Vec<VendorId> = group.iter().flat_map(|entry| entry.readers.iter().copied()).collect();
+                agents.sort_by_key(|id| registry.iter().position(|each| each == id));
+                agents.dedup();
+                let source = group.iter().map(|entry| entry.source).min().unwrap_or(Source::Own);
+                let about = group.iter().map(|entry| entry.about.as_str()).find(|about| !about.is_empty()).unwrap_or_default().to_string();
+                Row { kind, name: group[0].name.clone(), about, scopes, source, agents, entries: group }
+            })
+            .collect()
+    }
+
+    /// How many rows the pill of a kind has.
+    pub fn count_of(&self, kind: Kind) -> usize {
+        self.rows(kind).len()
+    }
+}
+
+
+#[cfg(test)]
+mod tests;

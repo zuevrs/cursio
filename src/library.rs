@@ -1200,7 +1200,7 @@ impl Library {
             if listing.items.iter().any(|s| s.name == item.name) {
                 continue;
             }
-            let (files, bytes) = measure_tree(&folder).map(|(f, b, _)| (f, b)).unwrap_or((1, item.body.len() as u64));
+            let (files, bytes) = measure_tree(&folder).map(|(f, b, _)| (f, b)).unwrap_or((1, std::fs::metadata(&item.path).map_or(0, |meta| meta.len())));
             listing.items.push(Skill {
                 name: item.name.clone(),
                 description: item.tagged_description(),
@@ -1275,7 +1275,7 @@ impl Library {
                 if item.name == name {
                     let (files, bytes) = measure_tree(&folder)
                         .map(|(f, b, _)| (f, b))
-                        .unwrap_or((1, item.body.len() as u64));
+                        .unwrap_or((1, std::fs::metadata(&item.path).map_or(0, |meta| meta.len())));
                     return Ok(Skill {
                         name: item.name.clone(),
                         description: item.tagged_description(),
@@ -1623,10 +1623,21 @@ pub struct NativeItem {
     /// True when read from the project root rather than the user's home folder.
     pub project_scoped: bool,
     pub path: PathBuf,
-    pub body: String,
 }
 
 impl NativeItem {
+    /// What the file says after its front matter, read from the file now. The list the menu is drawn from does not keep it: up to 500 files of
+    /// up to 256 KiB each were held in memory for a text that only a caller that wants it looks at (`build172_customize_one_place`, C2).
+    pub fn body(&self) -> String {
+        let Ok(text) = read_capped(&self.path, MAX_NATIVE_FILE) else { return String::new() };
+        let text = text.trim_start_matches('\u{feff}');
+        let body = match split_matter(text) {
+            Some((_, rest)) => rest.trim_matches(['\n', '\r']),
+            None => text.trim_matches(['\n', '\r']),
+        };
+        if body.is_empty() { self.description.clone() } else { body.to_string() }
+    }
+
     /// The description prefixed with the source tag (and `[Project]` when a tool-specific artifact is in the project).
     pub fn tagged_description(&self) -> String {
         let prefix = if self.project_scoped && self.source != NativeSource::Project {
@@ -1721,7 +1732,7 @@ fn parse_native_file(
     if trimmed.trim().is_empty() {
         return None;
     }
-    let (name, description, body) = match split_matter(trimmed) {
+    let (name, description) = match split_matter(trimmed) {
         Some((head, rest)) => {
             let fields = matter_fields(head);
             let raw_name = field(&fields, "name").filter(|n| !n.trim().is_empty()).unwrap_or(fallback_stem);
@@ -1729,19 +1740,17 @@ fn parse_native_file(
             if clean_name.is_empty() {
                 clean_name = sanitize_name(fallback_stem);
             }
-            let body_trimmed = rest.trim_matches(['\n', '\r']).to_string();
+            let body_trimmed = rest.trim_matches(['\n', '\r']);
             let desc = field(&fields, "description")
                 .map(str::to_string)
                 .filter(|d| !d.trim().is_empty())
-                .unwrap_or_else(|| first_line(if body_trimmed.is_empty() { trimmed } else { &body_trimmed }));
-            let final_body = if body_trimmed.is_empty() { desc.clone() } else { body_trimmed };
-            (clean_name, desc, final_body)
+                .unwrap_or_else(|| first_line(if body_trimmed.is_empty() { trimmed } else { body_trimmed }));
+            (clean_name, desc)
         }
         None => {
             let clean_name = sanitize_name(fallback_stem);
             let desc = first_line(trimmed);
-            let body_trimmed = trimmed.trim_matches(['\n', '\r']).to_string();
-            (clean_name, desc, body_trimmed)
+            (clean_name, desc)
         }
     };
     if name.is_empty() {
@@ -1754,7 +1763,6 @@ fn parse_native_file(
         source,
         project_scoped,
         path: path.to_path_buf(),
-        body,
     })
 }
 

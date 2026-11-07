@@ -66,6 +66,9 @@ mod kept_pictures;
 mod log_tidy;
 #[cfg(test)]
 mod error_words_tests;
+// dead-allow: the page that draws it arrives in the next commit of the same pack
+#[allow(dead_code)]
+mod customize;
 mod library;
 mod library_cmd;
 mod library_import;

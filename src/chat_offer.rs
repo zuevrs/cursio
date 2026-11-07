@@ -1547,7 +1547,7 @@ mod tests {
     }
 
     fn native(name: &str, kind: NativeKind, source: NativeSource, about: &str) -> NativeItem {
-        NativeItem { name: name.into(), description: about.into(), kind, source, project_scoped: false, path: PathBuf::from(format!("/h/{name}.md")), body: String::new() }
+        NativeItem { name: name.into(), description: about.into(), kind, source, project_scoped: false, path: PathBuf::from(format!("/h/{name}.md")) }
     }
 
     #[test]
