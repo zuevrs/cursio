@@ -1054,16 +1054,9 @@ impl Render for ModelMenu {
                 .w(panel)
                 .relative()
                 .occlude()
-                .child(
-                    div()
-                        .id("chat-model-items")
-                        .flex()
-                        .flex_col()
-                        .gap_y(gpui_kit::px(2.0))
-                        .w_full()
-                        .children(items)
-                        .child(bounds_mark(menu.clone(), false)),
-                ),
+                .child(div().id("chat-model-items").flex().flex_col().gap_y(gpui_kit::px(2.0)).w_full().children(items))
+                // The mark is the ROOT's: the padding of the frame is the root's (the list beside the menu stands from the menu's own edge, not from the rows').
+                .child(bounds_mark(menu.clone(), false)),
             || "chat-model-menu".to_string(),
         );
         Inside::new(pane, EDGE, crate::controls::mount(menu, "chat-model-mount")).into_any_element()
