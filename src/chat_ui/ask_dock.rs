@@ -570,7 +570,8 @@ impl ChatView {
         let (attach, files) = self.ask_files_look(cx);
         let takes_files = attach.is_some();
         let wide = f32::from(crate::scale::viewport(window).width);
-        let look = Look { theme, mono: &self.mono, field, attach, files, focused, on, room: ask_card::room_of(height), cap: ask_card::cap_of(height), wide, door: cx.entity().downgrade() };
+        let below = self.field_at_rest();
+        let look = Look { theme, mono: &self.mono, field, attach, files, focused, on, room: ask_card::room_of(height, below), cap: ask_card::cap_of(height, below), wide, door: cx.entity().downgrade() };
         if draft.shut {
             return Some(div().w_full().pb(px(S2)).child(ask_card::pill(&spec, &look)).into_any_element());
         }
@@ -614,6 +615,7 @@ impl ChatView {
         });
         let height = f32::from(crate::scale::viewport(window).height);
         let wide = f32::from(crate::scale::viewport(window).width);
+        let below = self.field_at_rest();
         let look = Look {
             theme: self.theme,
             mono: &self.mono,
@@ -622,8 +624,8 @@ impl ChatView {
             files: None,
             focused: false,
             on,
-            room: ask_card::room_of(height),
-            cap: ask_card::cap_of(height),
+            room: ask_card::room_of(height, below),
+            cap: ask_card::cap_of(height, below),
             wide,
             door: cx.entity().downgrade(),
         };
@@ -1915,7 +1917,7 @@ mod in_a_window {
                 // The card is no taller than the window has room for, and the picture gave way to the rows: the first two are in the
                 // card's view, above its buttons, and the rest scroll.
                 let (card, picture, send) = (boxed(&boxes, "chat-ask-14"), boxed(&boxes, "chat-ask-14-pic-0"), boxed(&boxes, "chat-ask-14-send"));
-                assert!(card[3] <= ask_card::room_of(height) + 0.5, "the card keeps to its room at {width}x{height}: {card:?}");
+                assert!(card[3] <= ask_card::room_of(height, boxed(&boxes, "chat-field")[3]) + 0.5, "the card keeps to its room at {width}x{height}: {card:?}");
                 assert!(picture[3] >= 72.0 && picture[3] <= 180.5, "a picture between a thumbnail and its box at {width}x{height}: {picture:?}");
                 for at in 0..2 {
                     let row = boxed(&boxes, &format!("chat-ask-14-{at}"));

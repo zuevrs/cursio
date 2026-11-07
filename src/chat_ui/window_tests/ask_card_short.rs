@@ -143,7 +143,7 @@ fn an_open_card_with_a_diff_keeps_its_buttons_and_the_field_whole_in_the_least_w
     assert!(code.1 + code.3 > foot + 0.5, "the change runs on under the buttons: {code:?}, and they begin at {foot}");
     let view = foot - crate::design::card::GAP - code.1;
     assert!(view >= 36.0, "what shows of the change is more than a line or two: {view} from {code:?}");
-    assert!(card.3 <= ask_card::cap_of(360.0) + 0.5, "the card is no taller than the window leaves it: {card:?}");
+    assert!(card.3 <= ask_card::cap_of(360.0, boxes["chat-field"].3) + 0.5, "the card is no taller than the window leaves it: {card:?}");
     // And the head is where it was: the question is the first thing in the card.
     assert!(boxes["chat-ask-1"].1 <= 82.0, "the card begins at the top of the pane: {card:?}");
 }
@@ -158,7 +158,7 @@ fn the_card_is_as_tall_as_it_was_where_it_fitted_and_gives_way_only_where_the_wi
         let boxes = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, width, height)).unwrap();
         the_field_and_the_buttons_are_in_their_places(&boxes, height, &when, &BUTTONS);
         let (card, code) = (boxes["chat-ask-1"], boxes["chat-ask-1-code"]);
-        let (cap, foot) = (ask_card::cap_of(height), foot_top(&boxes, &BUTTONS));
+        let (cap, foot) = (ask_card::cap_of(height, boxes["chat-field"].3), foot_top(&boxes, &BUTTONS));
         if natural.3 <= cap {
             assert!((card.3 - natural.3).abs() < 0.5, "the card is as tall as it is by itself, {} points, {when}: {card:?}", natural.3);
             assert!(code.1 + code.3 <= foot + 0.5, "and nothing of its middle scrolls {when}: {code:?}, the buttons begin at {foot}");

@@ -132,14 +132,14 @@ fn the_field_stays_where_it_stands_while_each_menu_of_the_footer_opens_and_after
             let (field, chip_box) = (at(&before, "chat-field"), at(&before, chip));
             cx.update_window(handle, |_, window, cx| click_named(window, cx, chip)).unwrap();
             cx.run_until_parked();
-            let (open, way, tall) = cx
+            let (open, way, tall, shape) = cx
                 .update_window(handle, |_, window, cx| {
                     let (way, tall) = view.read(cx).open_menu().unwrap_or_else(|| panic!("{chip} at {height}: the menu is open and the Thread knows it"));
-                    (settled(window, cx, 700.0, height), way, tall)
+                    (settled(window, cx, 700.0, height), way, tall, view.read(cx).row.shape)
                 })
                 .unwrap();
             // Where the menu has its place is the rule's own, from the measures of the frame before it opened.
-            assert_eq!(way, menu_place(field.1, height - field.1, tall), "{chip} at {height}: the place is what the rule says of the room");
+            assert_eq!(way, menu_place(field.1, height - field.1, tall, crate::chat_ui::field::chip_under(shape)), "{chip} at {height}: the place is what the rule says of the room");
             match way {
                 MenuPlace::Glide => {
                     came_down += 1;

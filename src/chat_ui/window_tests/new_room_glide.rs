@@ -7,7 +7,7 @@ use super::edit_and_revert::click_named;
 use super::menus_and_slash::{slash_window, write_and_send};
 use super::*;
 use crate::chat_ui::newroom::slide::TEMPO;
-use crate::chat_ui::newroom::{menu_list_for, CHIP_UNDER_CARD, MENU_OVER_CHIP};
+use crate::chat_ui::newroom::{menu_list_for, MENU_OVER_CHIP};
 use crate::widgets;
 use std::time::Duration;
 
@@ -288,6 +288,8 @@ fn a_menu_that_brings_the_field_down_rides_with_its_chip_and_is_held_where_it_is
     assert!(middle.room);
     cx.update_window(handle, |_, window, cx| {
         assert!(view.read(cx).placing.menu, "the menu is open and the Thread knows it");
+        // The chips stand 8 under the top of the card where it is the one row (a pane of 700 is wide enough) and 44 under it where it is stacked.
+        let chip_under = field::chip_under(view.read(cx).row.shape);
         // The boxes that are read are those of the frame that was drawn last, so the menu is measured in each frame as it is drawn.
         let (mut at, mut samples) = (0, Vec::new());
         for ms in TIMES {
@@ -297,14 +299,14 @@ fn a_menu_that_brings_the_field_down_rides_with_its_chip_and_is_held_where_it_is
             samples.push((ms, seen, chip.1 - seen.field.0, chip.1 - (last.1 + last.3)));
         }
         for (ms, seen, under, over) in &samples {
-            assert!((under - CHIP_UNDER_CARD).abs() <= 1.0, "at {ms} ms the chip is on the card: {under} under it: {seen:?}");
+            assert!((under - chip_under).abs() <= 1.0, "at {ms} ms the chip is on the card: {under} under it: {seen:?}");
             assert!((0.0..=MENU_OVER_CHIP + 12.0).contains(over), "at {ms} ms the menu ends {over} over its chip, which it rides with: {seen:?}");
         }
         let tops: Vec<f32> = samples.iter().map(|(_, seen, ..)| seen.field.0).collect();
         assert!(tops.windows(2).all(|pair| pair[1] >= pair[0] - 0.01), "the field goes down: {tops:?}");
         // The card is held where the menu is under the head from the first frame: the card is as far under the top as the menu is tall.
         let tall = view.read(cx).open_menu().expect("the menu is open").1;
-        let need = menu_list_for(tall) + S2;
+        let need = menu_list_for(tall, chip_under) + S2;
         assert!(tops[0] >= need - 1.0 && tops[0] > middle.field.0, "the card is {} under the top and the menu needs {need}: {tops:?}", tops[0]);
         let foot = samples.last().unwrap().1;
         assert!(!foot.room && 520.0 - foot.field.1 < 40.0, "and it ends at the foot: {foot:?}");

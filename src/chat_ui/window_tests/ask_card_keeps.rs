@@ -77,7 +77,7 @@ fn the_pictures_are_given_what_the_room_has_left_so_that_the_card_fills_its_room
     cx.run_until_parked();
     let boxes = cx.update_window(handle, |_, window, cx| drawn_at_height(window, cx, 1100.0, 700.0)).unwrap();
     let card = boxes["chat-ask-1"];
-    let room = ask_card::room_of(700.0);
+    let room = ask_card::room_of(700.0, boxes["chat-field"].3);
     assert!(card.3 <= room + 0.5, "the card is {} high and its room is {room}: it must not be taller", card.3);
     assert!(card.3 > room - 1.5, "the card is {} high and its room is {room}: the picture could have had more of it", card.3);
 }

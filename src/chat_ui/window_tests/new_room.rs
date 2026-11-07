@@ -538,7 +538,8 @@ fn the_rule_that_brings_the_field_down_is_the_height_of_the_list_and_the_room_ov
                     view.offer_close(cx);
                 });
                 let _ = drawn(window, cx, 900.0, height);
-                let card_under_top = (height - 115.0) / 2.0 + 32.0;
+                // The block of the room is the row of 32, 3 more and the card, which is one row of 44 here (the pane is 900 wide).
+                let card_under_top = (height - (35.0 + field::rest_height(view.read(cx).row.shape))) / 2.0 + 32.0;
                 (height, open.contains_key("chat-state-room"), card_under_top - S2 - list >= 0.0)
             })
             .unwrap();
@@ -602,11 +603,13 @@ fn the_chip_of_the_footer_is_where_the_menu_rule_says_it_is(cx: &mut TestAppCont
     // The rule for a menu says how far under the card's top the chips are and how far over a chip a menu ends; a menu that is drawn says the
     // same, for the two that the footer has: the model and the mode (a mode that is the usual has no chip since `build16_form_calm`: this Thread is
     // in Plan).
-    let (_guard, handle, _terminal, _view) = room_window(cx, "/w", vec![claude_settings("plan")]);
+    let (_guard, handle, _terminal, view) = room_window(cx, "/w", vec![claude_settings("plan")]);
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn(window, cx, 900.0, 840.0);
         let (field, chip) = (at(&boxes, "chat-field"), at(&boxes, "chat-setting-mode"));
-        assert!((chip.1 - field.1 - super::super::newroom::CHIP_UNDER_CARD).abs() <= 1.0, "the chip is {} under the card, the rule says so: {field:?} {chip:?}", chip.1 - field.1);
+        // The chips stand 44 under the top of the stacked card and 8 under the top of the one row.
+        let under = field::chip_under(view.read(cx).row.shape);
+        assert!((chip.1 - field.1 - under).abs() <= 1.0, "the chip is {} under the card, the rule says so: {field:?} {chip:?}", chip.1 - field.1);
         click_named(window, cx, "chat-setting-mode");
     })
     .unwrap();
