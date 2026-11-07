@@ -1,7 +1,9 @@
 //! The Automations page of the settings (`Page::Schedules`): "New automation" at the top, at the right of the line that names the
 //! list (the form is `schedule_form.rs`, and takes that line's place while it is open), and under it one row for each automation
-//! of the config. A row is one line: a dot that says how it stands, its name, when it runs in words, how its last run went in one
-//! word, and its switch. A press on the line opens the rest under it: when it comes next, what it starts, how its runs went, and
+//! of the config. A row is one line: a dot that says how it stands, its name, when it runs in words, how long to the next run
+//! (`in 13h`: the line says it at rest, `build171_automation_form_calm`), how its last run went in one word, and its switch; in a narrow
+//! window the words of the time give their place to the next run, and the open row has them. A press on the line opens the rest under
+//! it: when it comes next, what it starts, how its runs went, and
 //! Run now, Edit and Delete. The ones the config's reader refused are a line and the one sentence of what is wrong with them. A
 //! page with none says so in one line and lists four to start from; a press on one opens the form with it filled in. The way to
 //! the file is the link at the foot of the Settings window: the form writes the keys it knows, and the rest is said there.
@@ -24,6 +26,9 @@ const WINDOWED_FROM: usize = 16;
 const RESULT_WIDTH: f32 = 64.0;
 /// How wide the words that say when it runs may be before they are cut with an ellipsis: the name keeps the rest of the line.
 const WHEN_WIDTH: f32 = 220.0;
+/// How wide the words for the next run are in a wide window (`in 13h`, `in 12h 40m`, `Due now`): the same in every row, also in a row that has none, so
+/// that the words of the time and the words for the last run line up whichever row says what. A narrow window gives each its own width.
+const NEXT_WIDTH: f32 = 72.0;
 
 /// What the search of the settings finds the page's blocks by, besides their words over them.
 /// Besides what the blocks said before, it keeps the words of the strip and of the line about the file that this page no longer has
@@ -84,6 +89,8 @@ struct CachedRow {
     result: &'static str,
     /// When it comes next, said first when the row is open (an event has no next time).
     next_line: Option<String>,
+    /// How long to the next run, for the line at rest (`in 13h`, `Due now`): nothing for what has no next time, as `next_line`.
+    next: Option<String>,
     what: String,
 }
 
@@ -174,6 +181,22 @@ fn next_line(schedule: &ScheduleConfig, history: &[Run], now: i64) -> Option<Str
     }
     let next = next_words(schedule, history, now);
     Some(if next.contains(" (in ") { format!("Next: {next}") } else { format!("Next: {}", next.to_lowercase()) })
+}
+
+/// What the line of a row says of the next run, in the room it has: how long to it (`in 13h`, the words that the open row's `Next:` has in its
+/// brackets) or `Due now` for one that missed its time. Nothing for what has no next time (off, an event, a moment that has run, a time that never
+/// comes): its switch and its own words say it. Nothing either for a moment that is still ahead: its words are the moment (`Once, 15 Jun 2031 09:00`),
+/// and `in 1681d 12h` beside them says nothing more (and is another picture every hour).
+fn next_short(schedule: &ScheduleConfig, history: &[Run], now: i64) -> Option<String> {
+    next_line(schedule, history, now)?;
+    let due = crate::schedule_cmd::next_due(schedule, history, now)?;
+    if due <= now {
+        return Some("Due now".to_string());
+    }
+    if schedule.spec().is_ok_and(|spec| matches!(spec, Spec::Once { .. })) {
+        return None;
+    }
+    Some(format!("in {}", crate::elapsed::span_fine(due - now)))
 }
 
 /// What the page says of an automation that the reader of the config left out: a name for its row, and one sentence.
@@ -324,6 +347,7 @@ impl SettingsView {
             when: when_line(schedule, history),
             result: result_of(history, &schedule.name),
             next_line: next_line(schedule, history, now),
+            next: next_short(schedule, history, now),
             what: what_words(schedule),
         };
         if let Some(slot) = cached.rows.get_mut(ix) {
@@ -452,6 +476,17 @@ impl SettingsView {
             Standing::Going => (theme.working(), theme.text_dim),
         };
         let (press_name, switch_name) = (name.clone(), name.clone());
+        // In a narrow window the line has no room for the words of the time and the next run beside a name (a name of seven letters has 57 points at 410): the next
+        // run stays, since it is what the line is for, and the open row has the words.
+        let narrow = self.rows_wrap.get();
+        let when = cached.when.clone();
+        let next = match cached.next.clone() {
+            Some(next) => Some(named(
+                div().flex_none().when(!narrow, |column| column.w(px(NEXT_WIDTH))).whitespace_nowrap().text_right().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(next)),
+                move || format!("schedule-next-{n}"),
+            )),
+            None => None,
+        };
         let press = named(
             self.row_stop(
             self.press_area()
@@ -471,18 +506,23 @@ impl SettingsView {
                         .child(SharedString::from(name.clone())),
                     move || format!("schedule-text-{n}"),
                 ))
-                .child(named(
-                    div()
-                        .min_w_0()
-                        .max_w(px(WHEN_WIDTH))
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .text_size(px(12.0))
-                        .text_color(theme.text_dim)
-                        .child(SharedString::from(cached.when.clone())),
-                    move || format!("schedule-when-{n}"),
-                ))
+                .when(!narrow, |line| {
+                    line.child(named(
+                        div()
+                            .min_w_0()
+                            .max_w(px(WHEN_WIDTH))
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_size(px(12.0))
+                            .text_color(theme.text_dim)
+                            .child(SharedString::from(when)),
+                        move || format!("schedule-when-{n}"),
+                    ))
+                })
+                // A wide window keeps the place of the next run in a row that has none, so that the rows line up.
+                .when(next.is_none() && !narrow, |line| line.child(div().flex_none().w(px(NEXT_WIDTH))))
+                .children(next)
                 .child(named(
                     div().flex_none().w(px(RESULT_WIDTH)).whitespace_nowrap().text_right().text_size(px(12.0)).text_color(ink).child(cached.result),
                     move || format!("schedule-result-{n}"),
@@ -495,12 +535,12 @@ impl SettingsView {
         );
         let switch = self.switch_for(("schedule-on", ix), format!("schedule-switch-{n}"), schedule.enabled, move |on| Pick::ScheduleEnabled(switch_name.clone(), on), cx);
         let line = self.list_row_to_press().child(press).child(div().flex_none().flex().items_center().child(switch));
-        div().flex_none().flex().flex_col().child(line).when(open, |row| row.child(self.schedule_unfolded(ix, schedule, &cached, now, cx)))
+        div().flex_none().flex().flex_col().child(line).when(open, |row| row.child(self.schedule_unfolded(ix, schedule, &cached, narrow, now, cx)))
     }
 
     /// What a row says once it is pressed: when it comes next, what it starts, how its last runs went and what can be done to it.
     /// It is in line with the name of the row, under it.
-    fn schedule_unfolded(&self, ix: usize, schedule: &ScheduleConfig, cached: &CachedRow, now: i64, cx: &mut Context<Self>) -> Div {
+    fn schedule_unfolded(&self, ix: usize, schedule: &ScheduleConfig, cached: &CachedRow, narrow: bool, now: i64, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let history = &self.schedules.history;
         let name = schedule.name.clone();
@@ -547,6 +587,8 @@ impl SettingsView {
             .pl(px(controls::MD + 8.0 + controls::MD))
             .pr(px(controls::MD))
             .pb(px(controls::MD))
+            // The words of the time, where the line of a narrow window had no room for them.
+            .when(narrow, |column| column.child(named(line(cached.when.clone(), theme.text_dim), move || format!("schedule-open-when-{n}"))))
             .children(cached.next_line.clone().map(|next| line(next, theme.text_dim)))
             // What it starts is not cut: this is where a person reads it.
             .child(line(cached.what.clone(), theme.text_faint))
@@ -720,13 +762,15 @@ impl SettingsView {
         }
         for (ix, schedule) in self.config.schedules.list.iter().enumerate() {
             out.push_str(&format!(
-                "    {}: {} | {} | {} | next {} | last {}{}{}\n",
+                "    {}: {} | {} | {} | next {} | last {}{}{}{}\n",
                 ix + 1,
                 schedule.name,
                 if schedule.enabled { "on" } else { "off" },
                 when_line(schedule, history),
                 next_words(schedule, history, now),
                 last_words(history, &schedule.name, now),
+                // What the line has for the next run at rest.
+                next_short(schedule, history, now).map_or(String::new(), |next| format!(" | at rest {next}")),
                 if self.schedules.open.as_deref() == Some(schedule.name.as_str()) { " | history shown" } else { "" },
                 self.schedules
                     .said
@@ -799,6 +843,30 @@ mod tests {
         let every = entries("[[schedule]]\nname = \"s\"\nwhen = \"every 2h\"\ncommand = \"git status -sb\"\n").remove(0);
         assert_eq!(when_words(&every.when), "Every 2 hours");
         assert!(next_line(&every, &[], NOW).is_some_and(|line| line.starts_with("Next: ") && !line.contains("git status")));
+    }
+
+    #[test]
+    fn the_line_says_how_long_to_the_next_run_in_the_brackets_of_the_open_row_and_nothing_where_there_is_none() {
+        // NOW is 08:53 on UTC: the next 03:00 is 18 h 6 min away, and the open row says it in its brackets.
+        let said = next_words(&daily(), &[], NOW);
+        assert_eq!(next_short(&daily(), &[], NOW).as_deref(), Some("in 18h 6m"));
+        assert!(said.ends_with("(in 18h 6m)"), "the line has the words of the open row's brackets: {said}");
+        // What was missed is due now, as the open row says.
+        let missed = [on_time(1, "oops", NOW - 2 * 86_400)];
+        assert_eq!(next_short(&daily(), &missed, NOW).as_deref(), Some("Due now"));
+        // Off, an event and a moment that has run say it by their own words, and the line has none for the next run.
+        let off = ScheduleConfig { enabled: false, ..daily() };
+        assert_eq!(next_short(&off, &[], NOW), None);
+        let event = entries("[[schedule]]\nname = \"watch\"\nwhen = 'on file_changed \"src/**\"'\ncommand = \"true\"\n").remove(0);
+        assert_eq!(next_short(&event, &[], NOW), None);
+        // A moment that is ahead is its own words on the line (`Once, 15 Jun 2031 09:00`); one that was missed an hour ago is made up at once, so it is due now; and one that
+        // is older than the catch-up (`next_due`: twelve hours) is only told as missed when the server starts, so the line has no next run for it.
+        let ahead = entries("[[schedule]]\nname = \"later\"\nwhen = \"at 2031-06-15 09:00\"\ntz = \"UTC\"\ncommand = \"true\"\n").remove(0);
+        assert_eq!(next_short(&ahead, &[], NOW), None);
+        let missed_once = entries("[[schedule]]\nname = \"gone\"\nwhen = \"at 2025-10-09 07:53\"\ntz = \"UTC\"\ncommand = \"true\"\n").remove(0);
+        assert_eq!(next_short(&missed_once, &[], NOW).as_deref(), Some("Due now"));
+        let long_gone = entries("[[schedule]]\nname = \"older\"\nwhen = \"at 2025-10-01 09:00\"\ntz = \"UTC\"\ncommand = \"true\"\n").remove(0);
+        assert_eq!(next_short(&long_gone, &[], NOW), None);
     }
 
     #[test]
