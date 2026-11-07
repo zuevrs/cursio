@@ -84,7 +84,7 @@ fn the_line_under_the_rows_is_in_a_size_of_the_four() {
     use crate::design::frame_check::SIZES;
     assert!(SIZES.contains(&TIP_HINT_SIZE), "{TIP_HINT_SIZE} is none of {SIZES:?}");
     assert_eq!((TIP_HINT_SIZE, TIP_HINT_LINE), (11.0, 14.0));
-    assert!(TIP_HINT_SIZE < 12.0 && TIP_HINT_LINE < 17.0, "the line under the label is the smaller words");
+    const { assert!(TIP_HINT_SIZE < 12.0 && TIP_HINT_LINE < 17.0, "the line under the label is the smaller words") };
 }
 
 /// build168 s8: the card is a frame of step 1 (`design::POP`) with the corner of what is small, as the study of surfaces says a tip is: 12 across and `HALF` above and below,
