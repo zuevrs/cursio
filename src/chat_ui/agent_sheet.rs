@@ -575,6 +575,7 @@ impl Door {
     /// The sheet over the pane's screen, for `vendor` in `project`; none for an agent that has no sheet. `put_away` is what the pane does
     /// when the sheet is closed (by its cross, Esc, or the person going to the file to edit it), and `customize` what it does when the button
     /// of the head asks for Customize, narrowed to that agent.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn open<T: 'static>(
         theme: Theme,
         vendor: VendorId,
