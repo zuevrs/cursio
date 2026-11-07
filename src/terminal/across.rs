@@ -254,6 +254,11 @@ impl Terminal {
 
     /// The session whose file holds the rows above (`file_above`), or else the one whose file holds the window's own notes (`keep_notes`), for a window that lets
     /// go of the pane for good (`Workspace::forget_kept`).
+    ///
+    /// Only the session that the Thread is in now (b998): a Thread that went on in a NEW session files its rows under the new one (`file_above` moves `filed`) and its notes
+    /// under it as soon as it has any, and the files of the session that it left are that session's own, which goes on in the agent's own list and gets its rows and notes
+    /// back when it is resumed from there. They go with the folder's prune (`kept_notes::MOST_FILES`, `MOST_AGE_SECS`; the rows' file is no different), and taking them away
+    /// at the close of the Thread that left it would take them from a session that is not closed.
     pub fn kept_session(&self) -> Option<&str> {
         self.across.filed.as_deref().or_else(|| self.across.notes_filed.as_ref().map(|(session, _)| session.as_str()))
     }
@@ -301,6 +306,10 @@ impl Terminal {
 
     /// The pane goes back to `session`: the window's own notes of it that a file holds (`chat::kept_notes`) wait for the log, which is not made until the
     /// program says something (`Across::make_log`). A log that is there has its own notes, and a file is not read over them.
+    ///
+    /// A pane that has a log already takes no file here, and as the callers stand none reaches it so (b998): `resumes`, `mark_resuming` and `finish_switch_lookup` run on a
+    /// pane that was just spawned and whose program has not said a word, and the log that `seed_chat_meta` makes early is the one of a new tab or of a switch of agent, which
+    /// begins a session of its own and has no file. A log that is there when the program says it is up is given its file by `notes_for_hello`, at the `Hello`.
     fn load_notes(&mut self, session: &str) {
         if self.chat.is_some() || self.across.notes_waiting.as_ref().is_some_and(|(held, _)| held == session) {
             return;

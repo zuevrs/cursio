@@ -156,6 +156,23 @@ fn notes_that_wait_are_not_lost_to_a_replay_from_the_beginning_or_to_a_preview_t
     assert!(!told_already.wait_for_notes("s1", notes_of_the_thread()));
 }
 
+/// b998 (1): the rows of a kept preview are the session's own and no program told them, so a note cannot be put among them (`keep_preview`): the note that stood before the first message
+/// comes after the one message that the rows hold, at the `Hello`, and the note that stood after the second turn waits for it, as in any replay.
+#[test]
+fn after_a_kept_preview_the_notes_that_are_due_come_after_its_rows_and_the_rest_wait_for_their_place() {
+    let mut fresh = ChatLog::default();
+    assert!(fresh.wait_for_notes("s1", notes_of_the_thread()));
+    told(&mut fresh, vec![preview_of(&["one", "A1"]), Event::PreviewKept, hello("s1", true)]);
+    assert_eq!(shape(&fresh), ["you: one", "agent: A1", "note: Model set to Alpha."], "the first note is due at the `Hello` and stands after the rows, which were not told");
+    told(&mut fresh, vec![user("two"), said("A2"), done()]);
+    assert_eq!(
+        shape(&fresh),
+        ["you: one", "agent: A1", "note: Model set to Alpha.", "you: two", "agent: A2", "done", "note: Thinking set to Low."],
+        "the other waited for the footer of the second turn, where it stood"
+    );
+    assert_eq!(fresh.notes_to_keep(), Some(("s1".to_string(), vec![(1, "Model set to Alpha.".to_string()), (2, "Thinking set to Low.".to_string())])), "nothing was lost: the file says both");
+}
+
 #[test]
 fn notes_that_wait_are_of_the_session_they_were_filed_for() {
     let mut fresh = ChatLog::default();
