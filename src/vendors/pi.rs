@@ -165,7 +165,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its own `--help` (`.par/ref/agent_help/pi.help.txt`): `--model <pattern>` (line 17) and `--thinking <level>`, "off, minimal, low, medium, high, xhigh" (line 35).
     terminal_picks: super::terminal_picks::TerminalPicks {
         model: true,
-        effort: Some(super::terminal_picks::EffortFlag { flag: "--thinking", levels: &["off", "minimal", "low", "medium", "high", "xhigh"] }),
+        effort: Some(super::terminal_picks::EffortFlag { flag: "--thinking", key: None, levels: &["off", "minimal", "low", "medium", "high", "xhigh"] }),
     },
     forced_effort: None,
 };

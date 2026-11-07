@@ -184,7 +184,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its own `--help` (`.par/ref/agent_help/claude.help.txt`): `--model <model>` (line 134) and `--effort <level>`, "(low, medium, high, xhigh, max)" (lines 84-85).
     terminal_picks: super::terminal_picks::TerminalPicks {
         model: true,
-        effort: Some(super::terminal_picks::EffortFlag { flag: "--effort", levels: &["low", "medium", "high", "xhigh", "max"] }),
+        effort: Some(super::terminal_picks::EffortFlag { flag: "--effort", key: None, levels: &["low", "medium", "high", "xhigh", "max"] }),
     },
     // Anthropic's order for the level of a session (the Claude Code docs): `CLAUDE_CODE_EFFORT_LEVEL` first, then the level picked in the session, then `--effort`, then the settings' own level,
     // then the model's default. The variable is read from Cursio's own environment and from the `env` object of the person's settings file, the folder's `.claude/settings.json` and its
