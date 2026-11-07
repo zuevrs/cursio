@@ -15,7 +15,7 @@ use crate::panel::{self, Look as PanelLook, Native, Shape};
 use crate::rail::{
     self, ACTIVITY, Agent, Block, CAPTION, CAPTION_GAP, CARD_WIDTH, Card, DOT, DOT_GAP, Dismissal, FOOTER, HAIRLINE,
     HEADER, HELPER, INSET, Key, LABEL, LINE, Look, OPTION, OPTION_GAP, PAD, PILL_PAD, PILL_WIDTH, REPLY, SECTION, Show,
-    Side, Silence, TAIL_LINE, TAIL_PAD, Tally, Tool,
+    Side, Silence, TAIL_LINE, TAIL_PAD, TILE, Tally, Tool,
 };
 use crate::shell::Shell;
 use crate::summon::Frame;
@@ -420,8 +420,8 @@ fn level_tone(level: rail::Level, theme: &Theme) -> Hsla {
     }
 }
 
-/// The item of an agent in the pill: a 36 square with the agent's tile at its middle and how the agent stands as one mark at the tile's
-/// corner. Where the pointer is on its slot (`group`) the square takes a tone, and a stronger one when it is the one whose card is
+/// The item of an agent in the pill: a `DOT` (40) square with the agent's tile (`TILE`, 32) at its middle and how the agent stands as one mark
+/// at the tile's corner. Where the pointer is on its slot (`group`) the square takes a tone, and a stronger one when it is the one whose card is
 /// open: a soft shape under the tile, and no line anywhere. `kids` is how the panes that stand under it are (see
 /// `rail::arrange`): a dot on its lower left for each.
 fn item(
@@ -434,25 +434,16 @@ fn item(
     clock: Duration,
 ) -> gpui_kit::Div {
     let hover = design::hover(&theme, Tone::Floating);
-    let mut item = div()
-        .relative()
-        .size(px(DOT as f32))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(design::R_CONTROL))
-        .when(selected, |this| this.selected_tone(&theme, Tone::Floating))
-        .when(!selected, |this| this.group_hover(group.clone(), move |style| style.bg(hover)))
-        .child(rail_tile(agent, 24.0, status_of(agent), theme, clock));
-    // The computer it is on, when that is not this Mac: a few letters on the corner, for the same pane number and the same
-    // program on two computers are two items that look alike.
+    let mut tile = rail_tile(agent, TILE as f32, status_of(agent), theme, clock);
+    // The computer it is on, when that is not this Mac: a few letters on the tile's top left corner, for the same pane number and the same
+    // program on two computers are two items that look alike. (build161 item 2: they stand on the TILE's corners, as the state's dot and the
+    // ring that turns do, and not on the slot's, which are 4 points farther out now that the tile is a size up in it.)
     if let Some(chip) = chip {
-        item = item.child(
+        tile = tile.child(
             div()
                 .absolute()
-                .left(px(0.0))
-                .top(px(0.0))
+                .left(px(-CORNER))
+                .top(px(-CORNER))
                 .h(px(14.0))
                 .min_w(px(14.0))
                 .px(px(3.0))
@@ -468,14 +459,14 @@ fn item(
                 .child(SharedString::from(chip.to_string())),
         );
     }
-    // The helpers it has at work (its subagents): how many, as a number on the corner of its tile.
+    // The helpers it has at work (its subagents): how many, as a number on the lower right corner of its tile.
     let helpers = agent.helpers_at_work();
     if helpers > 0 {
-        item = item.child(
+        tile = tile.child(
             div()
                 .absolute()
-                .right(px(-1.0))
-                .bottom(px(0.0))
+                .right(px(-CORNER))
+                .bottom(px(-CORNER))
                 .h(px(16.0))
                 .min_w(px(16.0))
                 .px(px(2.0))
@@ -492,11 +483,26 @@ fn item(
                 .child(SharedString::from(helpers.min(99).to_string())),
         );
     }
+    let mut item = div()
+        .relative()
+        .size(px(DOT as f32))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(design::R_CONTROL))
+        .when(selected, |this| this.selected_tone(&theme, Tone::Floating))
+        .when(!selected, |this| this.group_hover(group.clone(), move |style| style.bg(hover)))
+        .child(tile);
     for dot in satellites(kids, DOT as f32, group, &theme) {
         item = item.child(dot);
     }
     item
 }
+
+/// How far the letters of a computer and the number of helpers stand out of the corner of the tile they are on (the ring that turns is 5 out
+/// of its corner too).
+const CORNER: f32 = 5.0;
 
 /// How many dots a tile shows for the panes that stand under it: the rest are in its card.
 const SATELLITES: usize = 3;
