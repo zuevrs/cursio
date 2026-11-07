@@ -845,8 +845,9 @@ const CODEX_OTHER: &[&str] = &[
 ];
 
 /// Whether a line is a single command, with no pipe, list, redirection,
-/// group or background in it: whatever of that there is is in quotes.
-fn one_simple_command(line: &str) -> bool {
+/// group or background in it: whatever of that there is is in quotes. (`Terminal::folder_while_agent` asks it of the line a pane was made with: nothing
+/// in such a line can have moved the shell it is typed into.)
+pub(crate) fn one_simple_command(line: &str) -> bool {
     let mut quote: Option<char> = None;
     let mut chars = line.chars();
     while let Some(ch) = chars.next() {
