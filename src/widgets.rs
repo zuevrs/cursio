@@ -1874,8 +1874,9 @@ const TIP_CHARS: usize = 420;
 const TIP_MARGIN: f32 = 8.0;
 /// What a tooltip takes round its words: the padding on both sides.
 const TIP_AROUND: f32 = 2.0 * TIP_PAD_X;
-/// The room a key cap and the gap before it are given when it is not known how wide the cap is.
-const TIP_KEY: f32 = 70.0;
+/// The room a key cap and the gap before it are given when it is not known how wide the cap is. It was 70 while a card's padding was 10 across; at 12 (build168, s8) it is 66, so that
+/// the room a label has beside its cap, which is what decides whether a card wraps, is what it was (320 less 24 and 66, as it was 320 less 20 and 70: 230).
+const TIP_KEY: f32 = 66.0;
 
 /// What a tooltip says as it is laid out: on one line (a newline or a tab is a space and a run of spaces is one, and what
 /// is not meant for the eye, a control character or a mark that turns text round, is gone), and no more than `most`
