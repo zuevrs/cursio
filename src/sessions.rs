@@ -49,6 +49,9 @@ pub(crate) use filed::off_for_test as by_id_off_for_test;
 mod where_agents_file_it_tests;
 #[cfg(test)]
 mod thread_filed_tests;
+// How far a project's list reaches: the bound is for the project (build164 s2), and the cut to the newest comes after what the card does not list (s5).
+#[cfg(test)]
+mod project_bound_tests;
 // Cursor Agent's Thread store as the bridge sees it (`cursor_store`): whether a Thread has said anything, and the job of bringing a session over.
 pub mod cursor_live;
 // What the last exchanges of a session said, read from the agent's own file at the moment a Thread goes back to it (build89).
