@@ -86,7 +86,7 @@ mod tests {
     use super::*;
     use Button::{Archive, More, Pin};
 
-    /// The narrowest the panel at the left is made (`FILES_LEAST`) and the width it begins at (`FILES_WIDTH`).
+    /// The narrowest the panel at the left is made (`FILES_LEAST`) and the width it begins at (`SESSIONS_WIDTH`; it was `FILES_WIDTH` too until `b868`).
     const NARROWEST: f32 = 180.0;
     const BEGINS: f32 = 244.0;
     /// A pin before the title: its 12 points and the gap.

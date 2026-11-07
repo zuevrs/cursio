@@ -140,6 +140,27 @@ fn the_width_that_is_dragged_is_the_tabs_own_and_goes_into_the_layout_with_it(cx
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// `b868`: the panel begins 280 points wide. MonoCode's is 288 and Zeron's 286, the two other GPUI apps with a files and changes panel, and a panel 40
+/// points narrower than theirs gave the tree's names and the Changes' list less room than they have. The number is written out here on purpose: the
+/// other tests of this file are all against the constant and cannot be red when it moves. A width that a person made with the edge is his own:
+/// the new beginning does not take it, a frame at the same window leaves it, and the layout keeps it.
+#[gpui_kit::test]
+fn the_panel_begins_280_points_wide_in_a_window_of_1440_and_a_width_that_was_dragged_stays(cx: &mut TestAppContext) {
+    let dir = folder("begins-280", false);
+    let scene = scene(cx, &dir, 1);
+    settle(cx, &scene, 1440.0);
+    assert_eq!(shown(cx, &scene), 280.0, "the panel as it begins, in a window of 1440 points");
+
+    // The edge is taken 40 points to the left: the panel is that much wider, and a window drawn again at the same width leaves it so.
+    drag_edge(cx, &scene, -40.0);
+    let dragged = shown(cx, &scene);
+    assert!(dragged > 310.0 && dragged < 330.0, "wider by about 40: 280 to {dragged}");
+    settle(cx, &scene, 1440.0);
+    assert_eq!(shown(cx, &scene), dragged, "a width that was dragged to stays");
+    assert_eq!(kept(cx, &scene, 0).expect("the tab keeps a panel").width, Some(dragged), "and the layout keeps it");
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[gpui_kit::test]
 fn a_tab_that_is_new_takes_the_width_last_used_by_a_key_as_by_a_click(cx: &mut TestAppContext) {
     let dir = folder("new-tab", false);

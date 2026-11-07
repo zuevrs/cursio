@@ -749,8 +749,9 @@ const INSET: f32 = 12.0;
 /// Space between neighbouring panes; a divider lives in it.
 const GAP: f32 = 8.0;
 const HEADER_HEIGHT: f32 = 36.0;
-/// How wide the files' panel (at the right of the panes) is, until it is taken by the edge.
-const FILES_WIDTH: f32 = 244.0;
+/// How wide the files' panel (at the right of the panes) is, until it is taken by the edge. 280 since `b868`: it was 244, and MonoCode's is 288 and
+/// Zeron's 286, the two other GPUI apps with a files and changes panel. A width that a person made with the edge is kept as it was made.
+const FILES_WIDTH: f32 = 280.0;
 /// How wide the sessions are at the other side of the panes, until their edge is taken.
 const SESSIONS_WIDTH: f32 = 244.0;
 /// The least the panel at the left is made, which is also the least a head of a panel is laid out for (the panel at the right has its

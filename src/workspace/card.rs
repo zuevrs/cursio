@@ -2836,7 +2836,8 @@ mod tests {
         const { assert!(3.0 * HEAD_EDGE + HEAD_SWITCH + HEAD_CLOSE <= FILES_LEAST) };
         assert_eq!(head_fit(FILES_LEAST, 2, true), HeadFit { count: false, chip: false });
         assert_eq!(head_fit(FILES_LEAST, 0, false), HeadFit { count: false, chip: false });
-        // The panel as it begins (244): one digit of changes and the chip both fit, with the chip's words cut; two digits take the count away.
+        // The panel at 244 (where it began before `b868`, which made it 280, and a width that a person made it): one digit of changes and the chip
+        // both fit, with the chip's words cut; two digits take the count away.
         assert_eq!(head_fit(244.0, 1, true), HeadFit { count: true, chip: true });
         assert_eq!(head_fit(244.0, 2, true), HeadFit { count: false, chip: true });
         assert_eq!(head_fit(400.0, 3, true), HeadFit { count: true, chip: true });
