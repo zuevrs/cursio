@@ -2351,23 +2351,11 @@ impl SettingsView {
             .child(named(self.note_under_field(address_note.map(SharedString::from)), || "machine-host-note".to_string()))
             .child(named(
                 self.row_stop(
-                    div()
-                        .id("machine-name-open")
-                        .flex_none()
-                        .h(px(24.0))
-                        .px(px(controls::MD))
-                        .flex()
-                        .items_center()
-                        .gap(px(controls::XS))
-                        .cursor_pointer()
-                        .text_size(px(12.0))
-                        .text_color(theme.text_dim)
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.computers.name_open = !this.computers.name_open;
-                            cx.notify();
-                        }))
-                        .child("Name it")
-                        .child(glyph(if name_open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_faint)),
+                    // The chip of the select, with the chevron that says which way the field under it goes: it is read as a control and not as a label.
+                    controls::fold_chip("machine-name-open", "Name it", name_open, &theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.computers.name_open = !this.computers.name_open;
+                        cx.notify();
+                    })),
                     "machine-name-open",
                     cx,
                 ),

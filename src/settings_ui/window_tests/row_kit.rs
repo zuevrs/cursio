@@ -16,19 +16,13 @@ const CONTROL_MOST: f32 = 260.0;
 /// The controls of today that are wider, as the default config draws them on every page: page, the row's name as its probe says it
 /// (`settings-control-NAME`), and what the control is. THE TABLE ONLY SHRINKS: a line is added to it by nobody (a control of this width is a
 /// select, `controls::select`), and a line that is no longer true is taken out, which the second half of the test below makes it say.
-/// (The widths are the test renderer's, whose font is about a tenth wider than the real one: the first three are a few points over.)
+/// Item k2 took out the eight tracks of four words or more (Agent icons, Tab icon colour, Option as Meta, the blink's speed, Scroll speed,
+/// Shape, the fade and the palette's colour for the line): each is a select. (The widths are the test renderer's, whose font is about a
+/// tenth wider than the real one.)
 const WIDE_TODAY: &[(Page, &str, &str)] = &[
-    (Page::Appearance, "agent-icons", "a track of four words or more: item k2 makes it a select"),
     (Page::Appearance, "color-scheme", "the strip of swatches and the name chip: the Appearance page's own item takes it out"),
     (Page::Appearance, "tab-details", "three small switches in one row: the Appearance page's own item takes them out"),
-    (Page::Appearance, "tab-icon-colour", "a track of four words or more: item k2 makes it a select"),
-    (Page::Terminal, "blink-speed", "a track of four words or more: item k2 makes it a select"),
-    (Page::Terminal, "fade-panes-that-are-not-in-front", "a track of four words or more: item k2 makes it a select"),
     (Page::Terminal, "family", "the font chips that wrap: the Terminal page's own item takes them out"),
-    (Page::Terminal, "option-as-meta", "a track of four words or more: item k2 makes it a select"),
-    (Page::Terminal, "palette-colour-for-the-line", "a track of four words or more: item k2 makes it a select"),
-    (Page::Terminal, "scroll-speed", "a track of four words or more: item k2 makes it a select"),
-    (Page::Terminal, "shape", "a track of four words or more: item k2 makes it a select"),
 ];
 
 fn machine(name: &str, host: &str) -> config::MachineConfig {
@@ -36,10 +30,10 @@ fn machine(name: &str, host: &str) -> config::MachineConfig {
 }
 
 /// Asks the rows to draw `settings-control-NAME` for as long as it lives, and gives that back when it ends (also when an assertion fails).
-struct Probing;
+pub(super) struct Probing;
 
 impl Probing {
-    fn on() -> Probing {
+    pub(super) fn on() -> Probing {
         PROBE_CONTROLS.with(|flag| flag.set(true));
         Probing
     }

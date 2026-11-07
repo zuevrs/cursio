@@ -682,6 +682,13 @@ thread_local! {
     static BUILT_SWITCHES: std::cell::RefCell<Vec<(String, Pick, Pick, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+#[cfg(all(test, feature = "offscreen"))]
+thread_local! {
+    /// The choices that a page builds with `choices`, as the kit's rule of the kinds at rest reads them (`settings_kit_rules`): the name of
+    /// the row, how many words it has, and whether it was made a select (four words or more) and not a track.
+    static BUILT_CHOICES: std::cell::RefCell<Vec<(String, usize, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 pub struct SettingsView {
     focus: FocusHandle,
     /// What the file says now: what the controls show.
@@ -2391,6 +2398,24 @@ impl SettingsView {
                 let drawn = (&current as &dyn Any).downcast_ref::<bool>().copied().unwrap_or_default();
                 BUILT_SWITCHES.with(|switches| switches.borrow_mut().push((id.to_string(), on, off, drawn)));
             }
+        }
+        #[cfg(all(test, feature = "offscreen"))]
+        BUILT_CHOICES.with(|built| built.borrow_mut().push((id.to_string(), options.len(), options.len() >= controls::SELECT_FROM)));
+        // Four words or more are a chip and a list under it, not a track as wide as the sentence (`controls::select`): the row keeps the
+        // pitch of its sentence, and the words of the list keep the names they had in the track (`ID-WORD`).
+        if options.len() >= controls::SELECT_FROM {
+            let labels: Vec<SharedString> = options.iter().map(|(label, _)| label.clone()).collect();
+            let this = cx.entity();
+            // A press on a row picks its word, the one that is chosen too, as a press on a word of the track always did.
+            let on_pick = move |at: usize, _: &mut Window, cx: &mut gpui_kit::App| {
+                if let Some(value) = values.get(at) {
+                    let pick = pick(value.clone());
+                    this.update(cx, |this, cx| this.pick(pick, cx));
+                }
+            };
+            return div().flex_none().child(
+                controls::select(id, labels, chosen, self.theme, on_pick).within(self.scroll.bounds()).stop(self.stop(id, cx)),
+            );
         }
         let tabs = options.into_iter().enumerate().map(|(ix, (label, _))| {
             let slug = probe::slug(&label, || ix.to_string());
