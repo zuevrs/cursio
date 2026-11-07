@@ -49,6 +49,8 @@ pub(crate) use filed::off_for_test as by_id_off_for_test;
 mod where_agents_file_it_tests;
 #[cfg(test)]
 mod thread_filed_tests;
+#[cfg(test)]
+mod one_off_cut_tests;
 // How far a project's list reaches: the bound is for the project (build164 s2), and the cut to the newest comes after what the card does not list (s5).
 #[cfg(test)]
 mod project_bound_tests;
@@ -750,6 +752,13 @@ pub(crate) use crate::vendors::omp::omp_sessions;
 /// most `most` of them. A session in a folder inside the project is the
 /// project's.
 pub fn earlier(root: &Path, homes: &Homes, most: usize, now: SystemTime) -> Vec<Past> {
+    earlier_where(root, homes, most, now, |_| true)
+}
+
+/// `earlier`, with the rows that `keep` refuses left out BEFORE the cut to the newest `most`: a project whose newest rows are what the card
+/// does not list (dsh's logs, the one-offs of `Write for me`) would otherwise have them take the places of sessions that are listed, and show
+/// fewer than `most` rows, with no `More sessions`, while real sessions stood behind them (build164 s5).
+fn earlier_where(root: &Path, homes: &Homes, most: usize, now: SystemTime, keep: impl Fn(&Past) -> bool) -> Vec<Past> {
     // The agents say where they were as the system tells them (a program's folder never goes through a
     // link), and the shell may say it as it was typed: both are the project.
     let mut roots = vec![root.to_path_buf()];
@@ -787,6 +796,7 @@ pub fn earlier(root: &Path, homes: &Homes, most: usize, now: SystemTime) -> Vec<
     for dir in dsh_session_dirs(homes) {
         all.extend(crate::vendors::dsh::dsh_past_sessions(&roots, &dir, now));
     }
+    all.retain(|past| keep(past));
     all.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
     all.truncate(most);
     all
@@ -797,11 +807,10 @@ pub fn earlier(root: &Path, homes: &Homes, most: usize, now: SystemTime) -> Vec<
 /// gives). dsh is one. `earlier` keeps dsh's logs for `Spend`, which reads what a session used; as rows of the card they shadowed what
 /// dsh says of the same session with a row named `dsh session`, and with the id of the log's own event, which is not the one that dsh
 /// resumes (the card lost its times and its fold, and `dsh_history_gui.sh` saw `session/resume` asked for another id). The one-off sessions of
-/// `Write for me` are left out as well (`one_off`): `earlier` keeps them for `Spend`, which reads what a session used.
+/// `Write for me` are left out as well (`one_off`): `earlier` keeps them for `Spend`, which reads what a session used. They are left out
+/// BEFORE the cut to the newest `most`, so that a project of 150 one-offs and 100 sessions lists its 100 (build164 s5).
 pub fn earlier_listed(root: &Path, homes: &Homes, most: usize, now: SystemTime) -> Vec<Past> {
-    let mut all = earlier(root, homes, most, now);
-    all.retain(|past| past.product.spec().asked_sessions.is_none() && !one_off::hidden(past));
-    all
+    earlier_where(root, homes, most, now, |past| past.product.spec().asked_sessions.is_none() && !one_off::hidden(past))
 }
 
 fn dsh_session_dirs(homes: &Homes) -> Vec<PathBuf> {
