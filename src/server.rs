@@ -1662,6 +1662,19 @@ impl Said {
             && self.subagent.is_none()
             && self.act.is_none()
     }
+
+    /// Whether this is only Claude Code's notice that a permission is asked (`vendors::claude::is_permission_notice`), told to a pane that already
+    /// waits with words of its own. Claude Code tells a card twice (b1013): `PermissionRequest` at once, with what the tool wants (`Wants to run
+    /// touch x`) and the typed ask that goes with it, and its `Notification` some seconds after, with no more than that it needs a permission. The
+    /// notice adds nothing to that, so the pane keeps its words and its typed ask (`apply_said`). A notice that comes to a pane with no words (an
+    /// older Claude Code says it alone) is all there is of the card and is applied as it is.
+    fn only_repeats_the_ask(&self, before: Option<&PaneStatus>) -> bool {
+        self.state == Some(AgentState::Waiting)
+            && self.task.is_none()
+            && self.act.is_none()
+            && self.message.as_deref().is_some_and(crate::vendors::claude::is_permission_notice)
+            && before.is_some_and(|before| before.state == AgentState::Waiting && before.message.is_some())
+    }
 }
 
 /// What a pane that is replacing another (`Request::ReplacePane`) inherits when its `Spawn` reaches the server.
@@ -3089,7 +3102,13 @@ impl Server {
         if said.subagent.as_ref().is_none_or(|note| note.done) {
             inner.done_held = None;
         }
-        let message = said.message.as_deref().and_then(|text| wire::tidy_said(said.state, text));
+        // A notice that only repeats that a permission is asked leaves the pane's words, and the typed ask that the tracker holds, as they are.
+        let repeats_ask = said.only_repeats_the_ask(inner.status.as_ref());
+        let message = if repeats_ask {
+            inner.status.as_ref().and_then(|before| before.message.clone())
+        } else {
+            said.message.as_deref().and_then(|text| wire::tidy_said(said.state, text))
+        };
         let task = said.task.as_deref().and_then(wire::tidy_task);
         let step = said.activity.as_deref().and_then(wire::tidy_message);
         let agent = said.agent.as_deref().and_then(wire::tidy_name_of_agent);
@@ -3120,7 +3139,9 @@ impl Server {
             }
         }
         // What the agent does, typed: the tracker of the pane hears each word in the order it came, and a new turn begins with a task.
-        inner.tracker.hear(said.state, message.as_deref(), task.is_some(), said.act.clone());
+        if !repeats_ask {
+            inner.tracker.hear(said.state, message.as_deref(), task.is_some(), said.act.clone());
+        }
         let doing = Some(inner.tracker.doing()).filter(|doing| *doing != Doing::default());
         let status = said.state.map(|state| PaneStatus {
             state,
