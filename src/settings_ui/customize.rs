@@ -485,7 +485,7 @@ impl SettingsView {
             .child(pills)
             .children(agents)
             .child(controls::settings_card(&theme).child(body))
-            .child(self.customize_foot())
+            .child(self.customize_foot(sort, cx))
             .when(self.customize.menu, |page| page.child(self.customize_scope_menu(cx)))
     }
 
@@ -931,8 +931,11 @@ impl SettingsView {
     }
 
     /// The words under the list: the one rule of what Cursio writes, and where these files are when the tab is on another computer.
-    fn customize_foot(&self) -> Div {
+    fn customize_foot(&self, sort: Sort, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
+        // Cursio's own plugins are not an agent's: they have a page of their own in the settings, and the Plugins pill says where.
+        let plugins = (sort == Sort::Plugins)
+            .then(|| self.customize_action("customize-plugins-link", "Cursio's own plugins are in Settings", cx, |this, window, cx| this.customize_go(Go::Plugins, window, cx)));
         let computer = self.customize.computer.as_ref().map(|name| format!("These are this Mac's files, not {name}'s."));
         div()
             .w_full()
@@ -940,6 +943,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::XS))
+            .children(plugins)
             .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_faint).child(FOOT))
             .children(computer.map(|line| named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_faint).child(SharedString::from(line)), || "customize-computer".to_string())))
     }

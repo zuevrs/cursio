@@ -246,7 +246,11 @@ fn the_page_of_the_automations_keeps_the_name_that_scripts_know_it_by() {
     // Since k3 of build83_keys_layer the page is titled Keyboard (it lists every command and its keys); scripts still open it as `shortcuts`.
     assert_eq!(Page::Shortcuts.title(), "Keyboard");
     assert_eq!(Page::Shortcuts.name(), "shortcuts");
-    for page in Page::ALL.into_iter().filter(|page| !matches!(page, Page::Schedules | Page::Shortcuts)) {
+    // Since build172 (C7) the page is titled Cursio plugins (it lists Cursio's own, and the plugins an agent has are in Customize); scripts still open
+    // it as `plugins` (`page-plugins`, `page: plugins`).
+    assert_eq!(Page::Plugins.title(), "Cursio plugins");
+    assert_eq!(Page::Plugins.name(), "plugins");
+    for page in Page::ALL.into_iter().filter(|page| !matches!(page, Page::Schedules | Page::Shortcuts | Page::Plugins)) {
         assert_eq!(page.name(), page.title().to_lowercase(), "{}", page.title());
     }
 }

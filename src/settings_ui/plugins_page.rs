@@ -109,6 +109,11 @@ fn shown_number(value: &Value) -> String {
     }
 }
 
+/// What the page says of itself, in its lead line: these are Cursio's own plugins, which are not the ones that an agent installs for itself (those
+/// are listed in Customize, under Plugins).
+pub(super) const LEAD: &str =
+    "Cursio's own plugins: small programs that add commands, chips and tabs to Cursio. An agent can write one for you. The plugins that agents install for themselves are in Customize.";
+
 impl SettingsView {
     /// The window says what the plugins are (and whether the server hosts them at all).
     pub fn set_plugins(&mut self, list: Vec<PluginSummary>, known: bool, cx: &mut Context<Self>) {
@@ -258,7 +263,7 @@ impl SettingsView {
             items.push(Item::Block {
                 label: "Plugins",
                 words: "plugins plugin small programs commands chips tabs extensions older server app quit end sessions",
-                body: self.lead("Small programs that add commands, chips and tabs to Cursio. An agent can write one for you.").into_any_element(),
+                body: self.lead(LEAD).into_any_element(),
             });
             items.push(Item::Trouble(SharedString::from(plugin_words::OLDER_SERVER)));
             return items;
@@ -314,7 +319,7 @@ impl SettingsView {
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.plugin_do(PluginDo::ReloadAll, cx))),
             || "plugins-reload-all".to_string(),
         );
-        let lead = self.lead("Small programs that add commands, chips and tabs to Cursio. An agent can write one for you.");
+        let lead = self.lead(LEAD);
         let buttons = div().flex_none().flex().items_center().gap(px(controls::SM)).child(reload).child(new);
         if Self::plugins_stacked(window) {
             // The lead has the whole width, and its buttons are on the line under it.

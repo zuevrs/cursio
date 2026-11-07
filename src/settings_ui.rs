@@ -369,7 +369,8 @@ impl Page {
             Page::Computers => "Computers",
             Page::Customize => "Customize",
             Page::Schedules => "Automations",
-            Page::Plugins => "Plugins",
+            // Cursio's own, as the lead of the page says: what each agent installs for itself is in Customize (`build172`, C7).
+            Page::Plugins => "Cursio plugins",
             Page::Rail => "Rail",
             Page::About => "About",
         }
@@ -382,6 +383,8 @@ impl Page {
             Page::Schedules => "schedules".to_string(),
             // The Keyboard page keeps the name it had as the Shortcuts page: the scripts click `page-shortcuts`.
             Page::Shortcuts => "shortcuts".to_string(),
+            // The Plugins page keeps its name too, now that its title says whose plugins they are: `page-plugins`, `page: plugins`.
+            Page::Plugins => "plugins".to_string(),
             _ => self.title().to_lowercase(),
         }
     }
