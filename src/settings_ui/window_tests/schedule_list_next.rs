@@ -34,7 +34,7 @@ fn a_row_at_rest_names_the_next_run_beside_how_the_last_one_went(cx: &mut TestAp
 
     let told = said(cx, &view);
     let first = at_rest(&told, 1).unwrap_or_else(|| panic!("the line says what it has for the next run: {told}"));
-    assert!(first.starts_with("in ") && first.ends_with(|c: char| c == 'h' || c == 'm' || c == 's'), "how long to it, as the open row says it in its brackets: {first}");
+    assert!(first.starts_with("in ") && first.ends_with(['h', 'm', 's']), "how long to it, as the open row says it in its brackets: {first}");
     assert!(told.contains(&format!("(in {})", first.trim_start_matches("in "))), "the same words as the `Next:` of the open row: {told}");
 
     // One that is off has no next run, and an event has its own words on the line: the place stays empty, and has no control.
