@@ -341,6 +341,7 @@ mod omp_sheet_foot;
 mod send_flip;
 mod model_stars;
 mod model_notes;
+mod note_first_message;
 mod paste_picture_file;
 mod start_table;
 mod hunk_head_narrow;
