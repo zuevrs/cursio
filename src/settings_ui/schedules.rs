@@ -480,13 +480,12 @@ impl SettingsView {
         // run stays, since it is what the line is for, and the open row has the words.
         let narrow = self.rows_wrap.get();
         let when = cached.when.clone();
-        let next = match cached.next.clone() {
-            Some(next) => Some(named(
+        let next = cached.next.clone().map(|next| {
+            named(
                 div().flex_none().when(!narrow, |column| column.w(px(NEXT_WIDTH))).whitespace_nowrap().text_right().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(next)),
                 move || format!("schedule-next-{n}"),
-            )),
-            None => None,
-        };
+            )
+        });
         let press = named(
             self.row_stop(
             self.press_area()
