@@ -228,6 +228,14 @@ const ROWS: &[Row] = &[
         reason: "`remember` is true once for a change of the height and false at the frame after, so a body that stands asks nothing",
     },
     Row {
+        file: "src/chat_ui/slots/row.rs",
+        calls: 1,
+        what: "the bar of the field: one more frame when what it measured (the widths of its chips, its text and its room) is not what the last frame measured, because the card decides its shape from the last frame's numbers",
+        when: When::Change,
+        rate: Rate::Once,
+        reason: "`remember` is true once for a change of what is measured and false at the frame after, so a bar that stands asks nothing",
+    },
+    Row {
         file: "src/frame_watch.rs",
         calls: 1,
         what: "a probe frame: the window asks whether the display link still draws it, after a wake, a display change or a change to visible (b945), and once more after a nudge",
