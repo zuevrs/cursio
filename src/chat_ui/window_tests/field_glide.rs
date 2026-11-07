@@ -194,7 +194,7 @@ fn a_list_that_fills_the_pane_keeps_its_last_row_the_same_distance_from_the_card
         .unwrap();
     let (rest_height, rest_distance) = at_rest;
     assert_eq!(rest_height, field::ONE_ROW, "the card of a Thread at rest is the one row: {rest_height}");
-    assert!(rest_distance >= 0.0 && rest_distance < 80.0, "the end of the list rests on the card, which is what is tested: the last row is {rest_distance} over it");
+    assert!((0.0..80.0).contains(&rest_distance), "the end of the list rests on the card, which is what is tested: the last row is {rest_distance} over it");
     // A second line, and then no line: the last row stays where it was over the card at every frame of the move, which takes the list's room away
     // (or gives it back) by what the card takes, so the text at the end of the list does not jump.
     for (text, name) in [("one\ntwo", "grows"), ("", "shrinks")] {
