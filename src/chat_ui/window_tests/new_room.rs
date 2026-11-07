@@ -774,6 +774,8 @@ fn written_in(view: &Entity<ChatView>, text: &str, window: &mut Window, cx: &mut
     for _ in 0..4 {
         window.render_frame(cx);
     }
+    // The card goes between the one row and the stacked card over a glide (`field_row`), and the room round the middle follows it: the clock goes past it.
+    super::field_glide::settle(window, cx);
     crate::probe::forget();
     window.render_frame(cx);
     boxes_drawn()
@@ -792,9 +794,11 @@ fn the_field_grows_round_the_middle_so_the_row_rises_and_the_starters_go_down_by
             let room = at(boxes, "chat-state-room");
             room.1 + room.3 / 2.0
         };
-        for (rows, grown_by) in [(5usize, 4.0 * field::LINE), (14, 9.0 * field::LINE)] {
+        // The card is the one row of 44 at rest and the stacked card from two lines: it grows by what the rows make it, less the 44 it was.
+        for (rows, shown) in [(5usize, 5usize), (14, field::MAX_ROWS)] {
             let now = written_in(&view, &super::composer_and_bar::written(rows), window, cx);
             let (before, after) = (at(&rest, "chat-field"), at(&now, "chat-field"));
+            let grown_by = field::height(shown, 1, field::LINE) - field::ONE_ROW;
             assert!((after.3 - before.3 - grown_by).abs() <= 1.0, "{rows} rows: the card grew from {} to {}, by {grown_by}", before.3, after.3);
             let half = grown_by / 2.0;
             let row = |boxes: &Boxes| at(boxes, "chat-new-folder").1;
@@ -827,7 +831,8 @@ fn an_attached_file_grows_the_card_round_the_middle_and_stays_inside_it(cx: &mut
         })
         .unwrap();
     cx.update_window(handle, |_, window, cx| {
-        let now = drawn(window, cx, 900.0, 800.0);
+        // A file makes the card the stacked one, which it goes to over a glide: read at its end.
+        let now = settled(window, cx, 900.0, 800.0);
         let (before, card, file) = (at(&rest, "chat-field"), at(&now, "chat-field"), at(&now, "chat-file-0"));
         assert!(card.3 > before.3 + 20.0, "the card grew for the file: {} then {}", before.3, card.3);
         assert!(file.0 >= card.0 && file.1 >= card.1 && file.0 + file.2 <= card.0 + card.2 + 0.5 && bottom(file) <= bottom(card), "the file is inside the card: {file:?} in {card:?}");

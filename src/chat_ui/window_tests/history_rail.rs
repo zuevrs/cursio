@@ -205,7 +205,8 @@ fn a_thread_that_fits_on_one_screen_has_no_strip_and_has_it_when_the_window_is_t
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(3, 1));
     size_to(cx, handle, 1280.0, 1100.0);
     assert!(!boxes(cx, handle).contains_key("history-rail"), "all of it is in view: there is nothing to move through");
-    size_to(cx, handle, 1280.0, 420.0);
+    // The field is one row of 44 and not the 80 that it was, so the window that is too low for three short turns is 36 lower than it was (420 then).
+    size_to(cx, handle, 1280.0, 360.0);
     assert!(boxes(cx, handle).contains_key("history-rail"), "in a low window it is not all in view");
     size_to(cx, handle, 1280.0, 1100.0);
     assert!(!boxes(cx, handle).contains_key("history-rail"), "and when the window is tall again it goes");
