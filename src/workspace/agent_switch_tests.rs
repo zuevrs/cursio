@@ -17,6 +17,8 @@ use gpui_kit::TestAppContext;
 const THREAD: PaneId = 61;
 const SHELL: PaneId = 62;
 
+/// An entry of the catalogue. No card knows these names, so each stands for an agent of the person's own config (`own`): the list has an agent that no card knows
+/// only where the person added it (`is_a_row`, the pin of which agents are rows is `the_rows_are_the_agents_that_are_here_and_have_a_card_or_are_the_persons_own`).
 fn entry(id: &str, name: &str, kind: EntryKind, install: Option<&str>) -> Entry {
     Entry {
         id: id.to_string(),
@@ -29,7 +31,7 @@ fn entry(id: &str, name: &str, kind: EntryKind, install: Option<&str>) -> Entry 
         notes: String::new(),
         cwd: None,
         needs: id.to_string(),
-        own: false,
+        own: true,
     }
 }
 
@@ -56,37 +58,21 @@ fn here() -> impl Fn(&Entry) -> State {
 }
 
 #[test]
-fn the_list_has_the_agents_that_are_here_in_the_order_of_use_and_the_ones_that_are_not_here_behind_one_fold() {
-    // MENDED to the new fact (build126): the agent in use is first, then the default where it can start, then the ones that are ready, the sign-in, the found
-    // one; the one that is not here is no row, it is in `more`, the fold. It was: the default, the ready ones, the sign-in, the found, the one that is not here.
+fn the_list_has_the_agents_that_are_here_in_the_order_of_use_and_not_the_ones_that_are_not_here() {
+    // MENDED to the new fact (`build162_agent_list_plain`, A610): the agent in use is first, then the default where it can start, then the ones that are ready, the
+    // sign-in, the found one; the one that is not here is not in the list at all (it was in `more`, behind the fold `More agents (N)`), and what the row says at the
+    // right is a word only where there is something to do (it said `Ready`, `Sign in`, `Found`).
     let entries = five_and_a_screen();
     let config = Config { default_chat_agent: Some("Beta".to_string()), ..Config::default() };
     let list = agent_rows(&entries, config.default_chat_agent.as_deref(), None, "Alpha", &here(), &|_| None, &|_| 0);
     let ids = |rows: &[crate::chat_ui::agent_list::AgentRow]| rows.iter().map(|row| row.id.clone()).collect::<Vec<_>>();
-    assert_eq!(ids(&list.rows), ["alpha", "beta", "gamma", "echo"], "the one in use, the default, the sign-in, the found one; an agent with only its own screen is not in it");
-    assert_eq!(ids(&list.more), ["delta"], "the one that is not here is behind the fold, and is not a row");
+    assert_eq!(ids(&list.rows), ["alpha", "beta", "gamma", "echo"], "the one in use, the default, the sign-in, the found one; an agent with only its own screen is not in it, nor is the one that is not here");
     assert_eq!(list.current, "Alpha");
     assert_eq!(list.rows.iter().filter(|row| row.in_use).map(|row| row.id.as_str()).collect::<Vec<_>>(), ["alpha"], "the agent in use is ticked and no other is");
     let words: Vec<&str> = list.rows.iter().map(|row| row.word.as_str()).collect();
     assert_eq!(words, ["", "", "Sign in", ""], "a word only where there is something to do: Alpha and Beta are ready, Echo is found, and Gamma waits for a sign-in");
     assert_eq!(list.rows[1].note, "The default", "the tip says that Beta is the default, which no row says in its line");
     assert_eq!(list.rows[0].command, "alpha", "the command that starts it is the first line of the tip, not of the row");
-    assert!(list.rows.iter().all(|row| row.install.is_none()), "an agent that is here has no install line");
-    assert_eq!(list.more[0].install.as_deref(), Some("npm install -g delta"), "the line is there to be copied, and only to be copied");
-    assert_eq!(list.more[0].not_here_line(), "not installed \u{b7} npm install -g delta", "an agent that is not here says so and what installs it");
-}
-
-#[test]
-fn the_agent_used_last_in_the_folder_comes_after_the_default_and_before_the_rest() {
-    let entries = five_and_a_screen();
-    let list = agent_rows(&entries, Some("Beta"), Some("echo"), "Alpha", &here(), &|_| None, &|_| 0);
-    let ids: Vec<&str> = list.rows.iter().map(|row| row.id.as_str()).collect();
-    assert_eq!(ids, ["alpha", "beta", "echo", "gamma"], "in use, the default, the one used last (a found one before a sign-in), then the rest by how ready each is");
-    // A last agent that is not here, or is not known, changes nothing.
-    for last in [Some("delta"), Some("nobody"), Some("  "), None] {
-        let list = agent_rows(&entries, Some("Beta"), last, "Alpha", &here(), &|_| None, &|_| 0);
-        assert_eq!(list.rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), ["alpha", "beta", "gamma", "echo"], "{last:?}");
-    }
 }
 
 #[test]
@@ -117,9 +103,7 @@ fn a_default_that_is_not_here_has_no_place_at_the_head_of_what_can_be_chosen() {
     let state = states(&[("alpha", State::Found)]);
     let list = agent_rows(&entries, config.default_chat_agent.as_deref(), None, "Alpha", &state, &|_| None, &|_| 0);
     let ids: Vec<&str> = list.rows.iter().map(|row| row.id.as_str()).collect();
-    assert_eq!(ids, ["alpha"]);
-    assert_eq!(list.more.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), ["delta"], "the default that is not here is one of the ones that are not, in the fold");
-    assert!(list.more[0].not_here_line().starts_with("not installed"), "{}", list.more[0].not_here_line());
+    assert_eq!(ids, ["alpha"], "the default that is not here is no row at all, since the list has no fold of the ones that are not here");
 }
 
 #[test]
@@ -149,15 +133,15 @@ fn the_agent_in_use_stays_a_ticked_row_when_it_is_no_longer_here() {
     let alpha = list.rows.iter().find(|row| row.id == "alpha").expect("the Thread's own agent is a row, not hidden in the fold");
     assert!(alpha.in_use, "ticked");
     assert_eq!(alpha.word, "Not installed", "and it says what it is: the person uninstalled it under an open Thread");
-    assert!(list.more.is_empty());
+    assert_eq!(alpha.command, "", "no command is said for a program that is not there");
+    assert_eq!(list.rows.len(), 2, "and the list is that row and Beta: nothing else of the catalogue is in it");
 }
 
 #[test]
-fn a_list_with_no_agent_that_is_here_has_all_of_them_in_the_fold() {
+fn a_list_with_no_agent_that_is_here_has_only_the_threads_own_name() {
     let entries = five_and_a_screen();
     let list = agent_rows(&entries, None, None, "Nobody", &states(&[]), &|_| None, &|_| 0);
-    assert_eq!(list.rows.iter().map(|row| row.name.as_str()).collect::<Vec<_>>(), ["Nobody"], "the Thread's own name stands first, ticked");
-    assert_eq!(list.more.len(), 5, "and every agent of the catalogue that has a Thread is in the fold");
+    assert_eq!(list.rows.iter().map(|row| row.name.as_str()).collect::<Vec<_>>(), ["Nobody"], "the Thread's own name stands first, ticked, and no agent that is not here is a row");
 }
 
 #[test]
@@ -231,9 +215,9 @@ fn the_name_in_the_head_of_a_thread_is_the_door_of_the_list_of_agents_and_a_shel
             said.starts_with("agent list: open (pane 61): Terminal [a plain shell, no agent]; Alpha (in use) (1 open); Beta"),
             "the row Terminal is first, then the agent in use, ticked: {said}"
         );
-        let (alpha, beta, delta) = (said.find("Alpha"), said.find("Beta"), said.find("Delta ["));
-        assert!(alpha < beta && beta < delta, "the agents are in the order of the list: {said}");
-        assert!(said.contains("Delta [not installed"), "the one that is not here says so: {said}");
+        // MENDED (`build162_agent_list_plain`): the agent that is not here (Delta, whose program is nowhere) is not in the list, and nothing says `not installed`.
+        assert!(said.find("Alpha") < said.find("Beta"), "the agents are in the order of the list: {said}");
+        assert!(!said.contains("Delta") && !said.contains("not installed") && !said.contains("More agents"), "the one that is not here is not in the list: {said}");
         assert!(!said.contains("goes along"), "a Thread that has said nothing has no switch of what goes along: {said}");
     });
 }

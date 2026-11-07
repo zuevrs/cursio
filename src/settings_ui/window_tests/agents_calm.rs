@@ -562,3 +562,19 @@ fn tab_comes_to_each_rows_button_and_chevron_and_enter_and_space_open_and_shut_t
     assert_eq!(*closes.borrow(), 1, "with nothing open, Escape closes the settings");
     let _ = std::fs::remove_dir_all(&home);
 }
+
+#[gpui_kit::test]
+fn add_an_agent_in_the_threads_list_takes_the_page_to_every_agent_with_the_ones_that_are_not_installed_and_the_button_that_gets_each(cx: &mut TestAppContext) {
+    // `build162_agent_list_plain` item 3 (the owner's A610): the Thread's list of agents has only the agents that are here, and its last line, `Add an agent…`, goes
+    // to the place where the whole catalogue lives, this page. The door lists every agent Cursio knows (`catalogue.all`, the page's own `Show`), each that is not
+    // installed with its Install button: nothing is installed or run by the door.
+    let home = home_of("add-an-agent");
+    let agents = entries_named(&["Claude Code", "Gemini CLI"]);
+    let (_guard, handle, view) = the_list(cx, &Config::default(), agents.into_iter().zip([State::Ready, State::NotFound]).collect(), &home);
+    assert!(!drawn(cx, handle).has("catalogue-install-gemini-cli"), "the page at rest hides the agents that are not installed");
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.show_agent_catalogue(window, cx))).unwrap();
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("catalogue-install-gemini-cli"), "the door lists the agent that is not installed, with the button that gets it");
+    assert!(cx.update(|cx| view.read(cx).catalogue.all), "every agent that Cursio knows is listed, as the page's own Show lists them");
+    let _ = std::fs::remove_dir_all(&home);
+}

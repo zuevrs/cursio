@@ -12,7 +12,6 @@ fn row(name: &str, open: usize) -> AgentRow {
         note: String::new(),
         lacks: String::new(),
         in_use: false,
-        install: None,
         open,
     }
 }

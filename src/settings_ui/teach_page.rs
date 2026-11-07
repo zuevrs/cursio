@@ -351,6 +351,11 @@ impl SettingsView {
         // The caps are behind More on the calm page: they are open, since that is what a refused start points at.
         self.open_more();
         window.focus(&self.focus, cx);
+        self.flash_agent_list(cx);
+    }
+
+    /// The list of agents of the Agents page is lit for a moment, as when a search is gone to it (`show_teach`, `show_agent_catalogue`).
+    pub(super) fn flash_agent_list(&mut self, cx: &mut Context<Self>) {
         self.flash_epoch = self.flash_epoch.wrapping_add(1);
         let epoch = self.flash_epoch;
         self.flash = Some(Flash::new(Page::Agents, catalogue_page::AGENT_LIST, epoch));
