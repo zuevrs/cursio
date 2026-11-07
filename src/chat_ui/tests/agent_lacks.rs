@@ -1,8 +1,9 @@
-//! What the list of agents says an agent lacks (`fix186` t6, b766; research29 F5: the owner found `Ask on the side` by pressing it and being refused, and
-//! `Send now` by seeing the turn he had running end). The words are facts of the agents' cards, one line for each agent, and an agent that lacks nothing its
-//! card knows of, or that no card knows, says nothing. Pure: no window and no agent.
+//! What the list of agents knows an agent lacks (`fix186` t6, b766; research29 F5: the owner found `Ask on the side` by pressing it and being refused, and
+//! `Send now` by seeing the turn he had running end). The words are facts of the agents' cards and stay as DATA; since `build162_agent_list_plain` (the owner's
+//! A610) no row shows them, and the tip of the row says each as a sentence. An agent that lacks nothing its card knows of, or that no card knows, says nothing.
+//! Pure: no window and no agent.
 
-use crate::chat_ui::agent_list::{lacks_in, lacks_line, lacks_of};
+use crate::chat_ui::agent_list::{AgentRow, lacks_in, lacks_line, lacks_of};
 use crate::vendors::{self, VendorId};
 
 /// What each of the nine cards says today, written out. A card that gains a way (a side question, a steer into the turn) loses its word and the line here
@@ -71,4 +72,21 @@ fn only_claude_code_and_codex_tell_how_much_of_their_plan_is_used() {
     for name in ["omp", "Cursor Agent", "OpenCode", "Gemini CLI", "pi", "Grok", "dsh", "Alpha", ""] {
         assert!(!crate::limits::tells_plan_usage(name), "{name}");
     }
+}
+
+#[test]
+fn the_tip_of_a_row_says_each_thing_the_card_says_its_agent_lacks_as_a_sentence_that_names_it() {
+    // The row has no line of these facts any more (`build162_agent_list_plain`); the tip of the row is where they are said, and none may be dropped or made up.
+    for vendor in vendors::all() {
+        let spec = vendor.spec();
+        let name = spec.display_name;
+        let row = AgentRow { id: spec.key.into(), name: name.into(), word: String::new(), command: "the-command".into(), note: String::new(), lacks: lacks_line(name), in_use: false, install: None, open: 0 };
+        let tip = row.tip_lines();
+        assert_eq!(tip[0], "the-command", "{}: the command is the first line of the tip", spec.key);
+        assert_eq!(tip.len(), 1 + lacks_of(name).len(), "{}: one sentence for each thing it lacks: {tip:?}", spec.key);
+        assert!(tip[1..].iter().all(|line| line.contains(name)), "{}: each sentence names the agent: {tip:?}", spec.key);
+    }
+    // An agent in use that no entry of the catalogue is has no command, and its sentences are all its tip says.
+    let alone = AgentRow { id: String::new(), name: "omp".into(), word: String::new(), command: String::new(), note: String::new(), lacks: lacks_line("omp"), in_use: true, install: None, open: 0 };
+    assert_eq!(alone.tip_lines(), ["omp does not tell how much of its plan is left"]);
 }

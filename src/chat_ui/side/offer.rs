@@ -66,7 +66,9 @@ impl Why {
             Why::DidNotOpen => "the Thread did not open".to_string(),
             Why::NothingSaid => "nothing has been said in this Thread yet".to_string(),
             Why::CannotFork => format!("{who} did not say it can fork a session"),
-            Why::NoWay => format!("{who} has no mode in which it only reads"),
+            // The words of the tip of the agent's row in the list of agents say the same fact (`agent_list::lack_sentence`), so that a person who is refused
+            // here has been told it there: what the side needs, a mode in which the agent only reads, is the card's, not a thing for a person to know.
+            Why::NoWay => format!("{who} has no side questions"),
             Why::NoSession => "this Thread has no session of the agent's to ask beside".to_string(),
             Why::NoLine => "this Thread was started in a way that a side cannot follow".to_string(),
             Why::Far => "a side is not built for an agent on another computer".to_string(),
