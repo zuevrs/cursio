@@ -72,7 +72,7 @@ impl Workspace {
             Tail::More => self.files.card.more = !self.files.card.more,
             Tail::OnlyArchived => self.files.card.show_archived = true,
             Tail::Archived => self.files.card.show_archived = !self.files.card.show_archived,
-            Tail::Ask(name) => self.ask_by_click(name, cx),
+            Tail::Ask(name) => self.press_ask(name, cx),
         }
         cx.notify();
     }
