@@ -161,10 +161,14 @@ mod tests {
             let line = Product::Codex.terminal_with(None, &picks(&level.to_ascii_uppercase())).expect("a screen");
             assert_eq!(line, format!("codex --model M -c model_reasoning_effort={level}"), "level {level:?}");
         }
-        // The agent's own `default` is no level, and a word that is not a stop of its Thread never reaches the line: the model still does.
-        for level in ["default", "turbo", "xhigh; rm -rf ~", "$(reboot)", "-c", "", "  "] {
+        // The agent's own `default` is no level, `minimal` is no stop of the Thread that its adapter offers (a Thread at it begins as it did), and a word that is not a stop
+        // never reaches the line: the model still does.
+        for level in ["default", "minimal", "turbo", "xhigh; rm -rf ~", "$(reboot)", "-c", "", "  "] {
             assert_eq!(Product::Codex.terminal_with(Some("abc-1"), &picks(level)).as_deref(), Some("codex --model M resume abc-1"), "level {level:?}");
         }
+        // The plain line, which a start that a person typed and a Thread with no picks are given, is not changed by any of it.
+        assert_eq!(Product::Codex.terminal(Some("abc-1")).as_deref(), Some("codex resume abc-1"));
+        assert_eq!(Product::Codex.terminal_with(Some("abc-1"), &[]), Product::Codex.terminal(Some("abc-1")));
         // Cursor Agent and OpenCode have no such key: the level of their Thread is not on their line.
         for product in [Product::OpenCode, Product::Cursor] {
             let line = product.terminal_with(None, &picks("high")).expect("a screen");
