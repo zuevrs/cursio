@@ -1565,6 +1565,7 @@ impl Terminal {
     fn apply_process(&mut self, process: String, cwd: Option<String>, cx: &mut Context<Self>) {
         // An agent that moves its own process has said where its session is filed, and nothing of where the pane is (`across::folder_while_agent`).
         let cwd = self.folder_while_agent(&process, cwd.map(PathBuf::from));
+        self.hears_program(&process);
         // A look that could not tell where the program works (`project::cwd_of` has none for a process that is gone or is not ours) says nothing of where
         // the pane is: the folder it had stays, and a look that says another folder still wins (`fix179` b699; the chip of the head and every switch read it).
         let cwd = cwd.or_else(|| self.cwd.clone());

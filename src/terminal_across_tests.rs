@@ -342,6 +342,71 @@ fn a_pane_that_does_not_know_its_folder_takes_what_an_agent_says_of_it(cx: &mut 
     assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/app")));
 }
 
+/// A pane as the window makes it with a line of its own (`Terminal::spawn`: the agent's own screen after a trip from a Thread, a Task's agent), in the folder
+/// that the window gave it. Its program is not started: the tests say what the server tells of it.
+fn made_with(cx: &mut TestAppContext, id: u32, folder: &str, line: &str) -> (Session, Entity<Terminal>) {
+    let session = Session::connect(false).expect("a server inside the test");
+    session.close();
+    let palette = Theme::new(Appearance::Dark).term;
+    let (folder, line) = (PathBuf::from(folder), line.to_string());
+    let terminal = cx.update(|cx| cx.new(|cx| Terminal::spawn(&session, id, Some(folder), Some(line), 100, palette, cx)));
+    session.unregister(id);
+    (session, terminal)
+}
+
+/// `fix229`: the t8 lines of `thread_across_agents_gui.sh` (`tabs7`, `tabs8`) failed on about every second run. The agent's own screen after a trip from a
+/// Thread is a pane that the window makes WITH the line `opencode --session ID`. The server tells the window that made a pane the shell as the pane is seated
+/// (`Server::tell_the_maker`, b950: the first word of every pane is a shell), and the next word is the poll that first sees the agent in front. When that poll
+/// came after the agent had moved itself to `/tmp` (omp does at its start; the script's stand-in does in its first moments) the shell before it made the word
+/// "a line of the person's moved the shell", the pane was `/tmp`, and the Thread that the way back made was `| tmp`. A poll that comes before the move said the
+/// project's folder, so the same run passed or failed by the speed of the poll: the pane is where it was made in both orders. (The pin above this one, with no
+/// word before the agent's, is what a server of the build before b950 says: it kept the folder by the same reasoning.)
+#[gpui_kit::test]
+fn the_first_agent_word_of_a_pane_made_with_the_agents_line_keeps_the_folder_after_the_shell_that_was_told_as_it_was_seated(cx: &mut TestAppContext) {
+    for (n, (first_said, order)) in [("/private/tmp", "the poll that sees the agent comes after its move"), ("/work/app", "the poll comes before its move")]
+        .into_iter()
+        .enumerate()
+    {
+        let (_session, terminal) = made_with(cx, 7340 + n as u32, "/work/app", "opencode --session s-1\r");
+        info(cx, &terminal, "sh", Some("/work/app"), None);
+        assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/app")), "{order}: the shell is where the pane was made");
+        info(cx, &terminal, "opencode", Some(first_said), None);
+        assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/app")), "{order}: the line that the window typed moved nothing");
+        info(cx, &terminal, "opencode", Some("/private/tmp"), None);
+        assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/app")), "{order}: and what the agent does to its own process after that is not the pane's");
+        info(cx, &terminal, "opencode", Some("/private/tmp/deeper"), None);
+        assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/app")), "{order}: nor is any later word");
+    }
+}
+
+/// The exception stays where the line can have moved the shell: a split that goes back to a session in another folder types `cd FOLDER && agent --resume ID`
+/// into a shell that began where the pane in front is (`resume_found_pane`, `cd_then`), so the first word of the agent says the folder that the `cd` made,
+/// and that is the pane's (r164). The same after a shell was told as the pane was seated.
+#[gpui_kit::test]
+fn the_first_agent_word_of_a_pane_made_with_a_line_that_moves_the_shell_carries_the_folder_the_line_moved_to(cx: &mut TestAppContext) {
+    let (_session, terminal) = made_with(cx, 7342, "/work/beta", "cd /work/alpha && opencode --session s-2\r");
+    info(cx, &terminal, "sh", Some("/work/beta"), None);
+    assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/beta")), "the shell began where the pane in front was");
+    info(cx, &terminal, "opencode", Some("/work/alpha"), None);
+    assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/alpha")), "the line moved the shell first");
+    info(cx, &terminal, "opencode", Some("/private/tmp"), None);
+    assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/alpha")), "and the agent's own move after that is not the pane's");
+}
+
+/// The pane's own line runs once: when its program has been in front and the shell is back, an agent that a person starts from that shell is the person's
+/// line, and the first word of it carries the folder the shell was in (`cd ~/work/app && claude`, the Board's case of r164), as in a tab made with no line.
+#[gpui_kit::test]
+fn a_pane_whose_own_program_has_run_takes_the_folder_that_a_line_of_the_person_moved_to(cx: &mut TestAppContext) {
+    let (_session, terminal) = made_with(cx, 7343, "/work/app", "htop\r");
+    info(cx, &terminal, "sh", Some("/work/app"), None);
+    info(cx, &terminal, "htop", Some("/work/app"), None);
+    info(cx, &terminal, "sh", Some("/work/app"), None);
+    info(cx, &terminal, "claude", Some("/work/other"), None);
+    assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/other")), "the person's own line moved the shell before it started the agent");
+    info(cx, &terminal, "claude", Some("/private/tmp"), None);
+    assert_eq!(folder_of(cx, &terminal), Some(PathBuf::from("/work/other")), "and the agent's own move after that is not the pane's");
+}
+
 // ---- t4: the rows above the session ------------------------------------------------------------------------------------------------------
 
 /// The words of the rows that have words, each with the agent that said it.

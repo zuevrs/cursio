@@ -47,6 +47,9 @@ pub(super) struct Across {
     notes_filed: Option<(String, chat::kept_notes::Notes)>,
     /// The notes that the file of a session gave before the Thread's log was there to take them (`load_notes`): the log that is made next waits for them.
     notes_waiting: Option<(String, chat::kept_notes::Notes)>,
+    /// A program that is no shell has been told of the pane (`hears_program`): the line that the pane was made with has run, so a shell that is in front
+    /// again is a person's (`own_line_is_next`, t8).
+    program_heard: bool,
 }
 
 impl Across {
@@ -344,14 +347,37 @@ impl Terminal {
     /// nothing has been said of yet (the server tells what CHANGES, so the first word of a new tab is the program that was started in it) is a shell
     /// when it was made with no command of its own. An agent that is the pane's own program (a Thread's, made with its command, in front of
     /// `cursio acp`) and one that is in front already keep the folder.
+    ///
+    /// Every pane that a window makes is told the shell before any program (`Server::tell_the_maker`, b950), so the word before the agent's is a shell
+    /// for the pane that was made with the agent's own line too, and the rule above took the agent's folder for the folder of a line of a person's. The
+    /// agent's own screen after a trip from a Thread is such a pane (`opencode --session ID`), and when the poll that first saw the agent came after the
+    /// agent had moved itself to `/tmp` (omp does, at its start) the pane was `/tmp` and the Thread that the way back made was in `/tmp`; a poll a moment
+    /// earlier said the project's folder, so a run of `thread_across_agents_gui.sh` passed or failed by the poll's speed (`fix229`). A shell is a person's
+    /// again once a program has run in the pane, and the line is no exception where it can have moved the shell itself (`cd FOLDER && agent`, which a
+    /// split that goes back to a session types): see `own_line_is_next`.
     pub(super) fn folder_while_agent(&self, process: &str, said: Option<PathBuf>) -> Option<PathBuf> {
         let started_from_a_line = match self.process.as_deref() {
-            Some(before) => crate::procinfo::is_shell(before),
+            Some(before) => crate::procinfo::is_shell(before) && !self.own_line_is_next(),
             None => self.initial_command.is_none() && self.chat_command.is_none(),
         };
         match (&self.cwd, crate::vendors::by_binary(process)) {
             (Some(kept), Some(_)) if !started_from_a_line => Some(kept.clone()),
             _ => said,
+        }
+    }
+
+    /// The line that the window made the pane with has not run yet: the pane has one, it is ONE plain command (nothing in it can have moved the shell that
+    /// it is typed into), and no program but the shell has been told of the pane (`hears_program`). The shell in front is then the line's carrier and the
+    /// first program is the line's own, which stands where the pane was made.
+    fn own_line_is_next(&self) -> bool {
+        !self.across.program_heard
+            && self.initial_command.as_deref().is_some_and(|line| crate::agents::one_simple_command(line.trim_end_matches(['\r', '\n'])))
+    }
+
+    /// Takes note that a program that is no shell has been in front of the pane (for `own_line_is_next`).
+    pub(super) fn hears_program(&mut self, process: &str) {
+        if !crate::procinfo::is_shell(process) {
+            self.across.program_heard = true;
         }
     }
 
