@@ -33,9 +33,11 @@ pub(super) struct Bridging {
     fresh: Option<String>,
     /// The agent as the card names it, for the words a pane says.
     who: String,
-    /// Whether anything was asked in the Thread that goes to its screen, read from the old pane before it is taken away (it is gone when the bridge has run):
-    /// the words of a screen that begins anew say which of the two cases it is (`Workspace::begins_anew_words`).
-    asked: bool,
+    /// Whether anything was said in the form that is left, read from the old pane before it is taken away (it is gone when the bridge has run). Of a
+    /// Thread that goes to its screen: whether anything was asked in it, since the words of a screen that begins anew say which of the two cases it
+    /// is (`Workspace::begins_anew_words`). Of a screen that goes to a Thread: whether the screen was used (`Workspace::screen_is_untouched`), since a
+    /// screen that nobody typed into has no earlier session for the Thread to say it could not find (A619).
+    said: bool,
 }
 
 impl Bridging {
@@ -66,18 +68,19 @@ pub(super) struct Release {
 /// A conversation that is there in the new form's store (`Copied`, `AlreadyThere`) is gone back to. Where the old form had nothing to bring
 /// (`NothingToCopy`) the new one begins anew: a Thread says it has begun anew, and a screen says so in words, since it would open as empty
 /// as one that was asked for a session it does not know, in the words that a switch says for a Thread with nothing written (`Workspace::begins_anew_words`,
-/// for what was `asked`): one fact has one voice (b707). Where the copy was refused (`Refused`), a Thread is not started on a session it
+/// for what was `said`): one fact has one voice (b707). A Thread that comes from a screen that nobody used says nothing of a beginning (`said` is false:
+/// a plain new Thread, A619), as a switch does not either. Where the copy was refused (`Refused`), a Thread is not started on a session it
 /// cannot load (which would end in the agent's own `Session ... not found`): a Thread of its own begins and says why, and the conversation
 /// stays in the agent's screen, which the card's way back still opens. A screen that cannot be given the conversation is still started on the
 /// session (the agent may know something of it) and says that it may open empty and that the Thread has the conversation.
-pub(super) fn release_for(way: BridgeWay, outcome: &Outcome, who: &str, asked: bool) -> Release {
+pub(super) fn release_for(way: BridgeWay, outcome: &Outcome, who: &str, said: bool) -> Release {
     match (way, outcome) {
         (_, Outcome::Copied | Outcome::AlreadyThere) => Release { fresh: false, begins_anew: false, says: None },
-        (BridgeWay::ToThread, Outcome::NothingToCopy) => Release { fresh: true, begins_anew: true, says: None },
+        (BridgeWay::ToThread, Outcome::NothingToCopy) => Release { fresh: true, begins_anew: said, says: None },
         (BridgeWay::ToScreen, Outcome::NothingToCopy) => Release {
             fresh: true,
             begins_anew: false,
-            says: Some(Workspace::begins_anew_words(who, asked)),
+            says: Some(Workspace::begins_anew_words(who, said)),
         },
         (BridgeWay::ToThread, Outcome::Refused(words)) => Release {
             fresh: true,
@@ -139,9 +142,13 @@ impl Workspace {
         if (way == BridgeWay::ToScreen && folder.is_none()) || !crate::sessions::cursor_live::can_bridge(way) {
             return None;
         }
-        // Read here, from the old pane, because the pane is gone when the bridge has run: the words of a screen that begins anew name which case it is.
-        let asked = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()).is_some_and(crate::chat_states::something_was_asked);
-        Some(Bridging { way, folder, old_pid: self.session.shell_pid(id), fresh, who: switch.product.name().to_string(), asked })
+        // Read here, from the old pane, because the pane is gone when the bridge has run: the words of a screen that begins anew name which case it is,
+        // and a screen that nobody used goes to a Thread that says nothing of a beginning (`Bridging::said`).
+        let said = match way {
+            BridgeWay::ToScreen => self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()).is_some_and(crate::chat_states::something_was_asked),
+            BridgeWay::ToThread => !self.screen_is_untouched(id, cx),
+        };
+        Some(Bridging { way, folder, old_pid: self.session.shell_pid(id), fresh, who: switch.product.name().to_string(), said })
     }
 
     /// What a pane is while its switch is on its way and the window has not yet learned what runs in it: the screen's program is named a little later
@@ -187,7 +194,7 @@ impl Workspace {
         if !self.panes.contains_key(&id) {
             return;
         }
-        let release = release_for(bridging.way, outcome, &bridging.who, bridging.asked);
+        let release = release_for(bridging.way, outcome, &bridging.who, bridging.said);
         let (input, session) = if release.fresh { (bridging.fresh.clone(), None) } else { (resume, session) };
         if let Some(words) = release.says.clone() {
             // The card of a switch says it once, when it goes out; a pane that has none says it as a note.
@@ -287,15 +294,19 @@ pub(super) mod tests {
 
     #[test]
     fn a_thread_with_nothing_to_go_back_to_begins_anew_and_a_screen_says_it_in_the_words_of_the_switch() {
-        let thread = release_for(BridgeWay::ToThread, &Outcome::NothingToCopy, "Cursor Agent", false);
+        // Mended to the new fact (A619, `fix231`): the Thread says that it began anew only for a screen that was used (`said`). This pinned the line for a
+        // screen that nobody typed into, which has no earlier session to lose: that Thread is a plain new one.
+        let thread = release_for(BridgeWay::ToThread, &Outcome::NothingToCopy, "Cursor Agent", true);
         assert_eq!(thread, Release { fresh: true, begins_anew: true, says: None }, "the Thread's own line says that it began anew");
+        let plain = release_for(BridgeWay::ToThread, &Outcome::NothingToCopy, "Cursor Agent", false);
+        assert_eq!(plain, Release { fresh: true, begins_anew: false, says: None }, "a screen that nobody used goes to a Thread that says nothing");
         // Mended to the new fact (b707): these were "Cursor Agent began a new session: the Thread had nothing written yet to go back to.", a second voice for
         // what a switch already says (fix174 t3) when it finds the same out; the pin of the two being one is `switch_unwritten_tests`.
-        for asked in [false, true] {
-            let screen = release_for(BridgeWay::ToScreen, &Outcome::NothingToCopy, "Cursor Agent", asked);
+        for said in [false, true] {
+            let screen = release_for(BridgeWay::ToScreen, &Outcome::NothingToCopy, "Cursor Agent", said);
             assert!(screen.fresh && !screen.begins_anew, "{screen:?}");
             let words = screen.says.expect("a screen that begins anew says so: it looks the same as one that lost the conversation");
-            assert_eq!(words, Workspace::begins_anew_words("Cursor Agent", asked));
+            assert_eq!(words, Workspace::begins_anew_words("Cursor Agent", said));
         }
     }
 

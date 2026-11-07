@@ -2051,6 +2051,14 @@ impl Terminal {
         self.typed_at.get().map(|at| now.saturating_duration_since(at))
     }
 
+    /// Whether anything a person does (a key, a paste, a click, the wheel: what `typed_since` counts) went into the program in front since it began.
+    /// What was typed before the program was in front went to the shell, and the line that starts an agent travels with the start (`Spawn::input`),
+    /// not through `write`, so an agent that was only started has not been typed into. A Thread that finds no earlier session says so only for a
+    /// screen that was (`Workspace::screen_is_untouched`).
+    pub fn typed_into_program(&self) -> bool {
+        self.typed_at.get().is_some_and(|at| self.running_since.is_none_or(|began| at >= began))
+    }
+
     /// Whether the program is running and is not being brought back: it was asked for, it is not held for its slot in a line of agents that
     /// start one after another, and it is not in the first moments of resuming a session.
     pub fn is_up(&self) -> bool {

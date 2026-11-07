@@ -454,6 +454,8 @@ impl Workspace {
         // The words half typed in the box of the agent's own screen are read from it before the pane is let go of, and go into the field of the Thread
         // that takes its place (`vendors::draft_frame`): nothing is typed into the agent, and a screen that is not known whole gives none.
         let screen_words = if switch.from == Form::Terminal { self.words_in_agents_box(id, switch.product, cx) } else { None };
+        // Whether anything was done on the screen that goes to a Thread, read before the pane is let go of (`screen_is_untouched`).
+        let touched = switch.from == Form::Terminal && !self.screen_is_untouched(id, cx);
         let new = self.replace_for_switch(id, format!("{command}\r"), switch.cwd, session.clone(), window, cx);
         if let (Some(new), Some(words)) = (new, screen_words) {
             ChatView::carry_screen_words(self.machine.as_deref().unwrap_or(""), new, session.as_deref(), &words);
@@ -470,13 +472,27 @@ impl Workspace {
         if let (Some(new), Some(held)) = (new, held) {
             self.begin_switching(new, held, cx);
         }
-        // Not found: the chat begins anew, and it says so (the agent in its own screen starts as it does, and is plainly new).
+        // Not found: the chat begins anew, and it says so (the agent in its own screen starts as it does, and is plainly new). Not for a screen that
+        // nobody used: there was no earlier session to find, and the Thread is a plain new one (his picture of 2026-11-07, A619, `fix231`).
         if back == sessions::Back::New
             && switch.from.other() == Form::Chat
+            && touched
             && let Some(pane) = new.and_then(|new| self.panes.get(&new))
         {
             pane.terminal.update(cx, |terminal, _| terminal.begins_anew());
         }
+    }
+
+    /// Whether the agent's own screen in pane `id` is one that nobody has used, so that a Thread that finds no earlier session for it has lost nothing
+    /// and says nothing of one: no key was typed into the agent since it began (`Terminal::typed_into_program`), no other agent started the pane
+    /// (`cursio agent start --prompt` puts a prompt in that no key of this window typed), and it knows no session (it was not begun to go back to one,
+    /// and the agent has not said one by its hooks). Where any of these holds the agent may have filed a session that its files do not show, and the line stays.
+    pub(super) fn screen_is_untouched(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
+        self.session.parent_pane(id).is_none()
+            && self.panes.get(&id).is_some_and(|pane| {
+                let terminal = pane.terminal.read(cx);
+                !terminal.typed_into_program() && terminal.session().is_none()
+            })
     }
 
     /// The agent of a conversation in its own screen, at the session the conversation is of: the way out of one that could not show it.
@@ -1108,6 +1124,11 @@ mod switch_words_tests;
 #[path = "switch_failed_tests.rs"]
 mod switch_failed_tests;
 
+// A screen nobody typed into goes to a plain new Thread and says nothing of an earlier session (`fix231`, A619).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_fresh_screen_tests.rs"]
+mod switch_fresh_screen_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1607,6 +1628,7 @@ mod tests {
                 (30u32, 300u32, "cursor-agent", root_for_ws.as_str()),
                 (31u32, 301u32, "opencode", root_for_ws.as_str()),
                 (32u32, 302u32, "cursor-agent", empty_for_ws.as_str()),
+                (33u32, 303u32, "opencode", empty_for_ws.as_str()),
             ] {
                 let info = PaneInfo {
                     pid,
@@ -1628,11 +1650,16 @@ mod tests {
                     zoomed: None,
                 });
             }
-            // Pane 32 uses a recorded chat command whose stand-in returns an empty session list.
+            // Pane 32 uses a recorded chat command whose stand-in returns an empty session list. A key was typed into it (A619: the line that a
+            // Thread begun anew says is for a screen that was used; pane 33 is the same agent's screen of the same folder that nobody typed into).
             ws.panes[&32].terminal.update(cx, |terminal, _| {
                 terminal.remember_chat_command(Some(format!(
                     "\"$CURSIO_BIN\" acp --name \"Cursor Agent\" -- {stand_in_for_ws} none"
                 )));
+                terminal.typed_for_test(Duration::ZERO);
+            });
+            ws.panes[&33].terminal.update(cx, |terminal, _| {
+                terminal.remember_chat_command(Some(format!("\"$CURSIO_BIN\" acp --name \"OpenCode\" -- {stand_in_for_ws} none")));
             });
             // The level of the tools is given by hand: a test reads no real config, and a Thread that a switch opens is given the
             // tools as any Thread is (`--tools panes` is the level of a config that says nothing).
@@ -1646,6 +1673,7 @@ mod tests {
                 ws.switch_form_with(30, None, false, window, cx);
                 ws.switch_form_with(31, None, false, window, cx);
                 ws.switch_form_with(32, None, false, window, cx);
+                ws.switch_form_with(33, None, false, window, cx);
                 let ids: Vec<PaneId> = ws.panes.keys().copied().collect();
                 for id in ids {
                     ws.session.unregister(id);
@@ -1676,9 +1704,17 @@ mod tests {
             let p_empty = ws.tabs[2].focused;
             let t_empty = ws.panes[&p_empty].terminal.read(cx);
             assert_eq!(t_empty.session(), None);
-            assert!(t_empty.began_anew(), "When session/list returns no session for the folder, the Thread begins anew");
+            assert!(t_empty.began_anew(), "When session/list returns no session for the folder, the Thread of a screen that was typed into begins anew");
             let empty_cmd = t_empty.initial_command().unwrap_or_default();
             assert!(!empty_cmd.contains("--resume"), "{empty_cmd}");
+
+            // The same agent's screen that nobody typed into: there was no earlier session to find, and the Thread is a plain new one.
+            let p_plain = ws.tabs[3].focused;
+            let t_plain = ws.panes[&p_plain].terminal.read(cx);
+            assert_eq!(t_plain.session(), None);
+            assert!(!t_plain.began_anew(), "A screen that nobody typed into goes to a plain new Thread, with no line about an earlier session");
+            let plain_cmd = t_plain.initial_command().unwrap_or_default();
+            assert!(!plain_cmd.contains("--resume"), "{plain_cmd}");
         });
 
         let data_dir = crate::config::data_dir();
