@@ -1129,6 +1129,11 @@ mod switch_failed_tests;
 #[path = "switch_fresh_screen_tests.rs"]
 mod switch_fresh_screen_tests;
 
+// Every state of the switch that a person reaches, for each of the seven agents, run as one table (`pack_screen_thread_states_a`, A623).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_states_tests.rs"]
+mod switch_states_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
