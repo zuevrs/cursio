@@ -1,0 +1,400 @@
+//! The kit's rules for the settings window (`build169_settings_kit_select`, k3). The pages of the settings are made of one kit (a switch, a
+//! track, a select, a stepper, a picture tile, a key well) and of what a page drew for itself; the items of the form take the second away
+//! one page at a time, and these three rules read the sources and what the pages build, so that the next row does not bring it back. Each
+//! has a table of what stands today with its reason, and every table only shrinks: a line that says more than there is fails, and so does
+//! what is not in it.
+//!
+//! 1. A choice is made by one of the kit's controls. A `Button::new`, a `widgets::chip` or a `controls::chip` in `src/settings_ui/` is a
+//!    fifth way: each file may have as many as `CHOICE_LOOKS` says (an action that is drawn as a chip is in it too, so that the line is
+//!    one a person looks at once), and `PRIMARY_SITES` does the same for a Primary button that does not wait for its form to be ready.
+//! 2. A page is cards, and a card is two to eight rows under a head: every card after a page's first has a head and no card has fewer than
+//!    two rows or more than eight, outside `LATER_CARDS` (`window_tests/kit_rules.rs` builds each page and reads it by `cards_of`).
+//! 3. The kinds of control at rest on the eight pages that do not depend on what is installed (`KINDS_AT_REST`, read by
+//!    `window_tests/kit_rules.rs`): no track of four words or more (`controls::SELECT_FROM`: it is a select), and no more rows that lay out
+//!    chips or tiles of their own than the table says. A Primary button that stands at rest is one, in `PRIMARY_SITES`.
+//!
+//! The reading of the sources is a grep like `accent_rules`: lines of the program (not its `mod tests`, not a comment) are counted, a file
+//! that is not in a table has none, and the files of tests are not read.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Where a chip is drawn in the settings: file, how many `Button::new`, `widgets::chip` and `controls::chip` the program has in it, and
+/// why. THE TABLE ONLY SHRINKS. A new chip that is a choice is a select (`controls::select`), a track, a stepper, a picture tile or a key
+/// well; one that is an action is a button (`widgets::button`).
+pub(crate) const CHOICE_LOOKS: &[(&str, usize, &str)] = &[
+    ("src/settings_ui.rs", 1, "the strip of the pages in a narrow window: a chip for each page, the lit one selected (a way to a page, not a setting)"),
+    ("src/settings_ui/browser_card.rs", 1, "the browsers that were found, a chip each with the chosen one lit (the Tools page's own item takes it out)"),
+    ("src/settings_ui/computers.rs", 10, "chips that are acts or a pick on the Computers page: Reconnect now, Roll back, Try again, Open, the offers of a far folder, Go on and Cancel of a move, Details, and the ssh hosts"),
+    ("src/settings_ui/library_page.rs", 2, "what a change installs, and the kind of a new entry (Prompt, Skill, MCP server) as three text chips with no track (the Library's own item)"),
+    ("src/settings_ui/roots.rs", 1, "the folders offered to add (`~/Projects`): a suggestion chip is an act, and it wears the chip so that it is not read as a word"),
+    ("src/settings_ui/schedule_form.rs", 3, "the form's time pills and agent chips, one raw `Button` each (the Automation form's own item takes them out)"),
+    ("src/settings_ui/small_job_model.rs", 1, "the models offered for the small jobs, a chip each with the chosen one lit"),
+    ("src/settings_ui/terminal_page.rs", 1, "the font families, eight chips that wrap (the Terminal page's own item takes them out)"),
+    ("src/settings_ui/theme_pair.rs", 1, "Light and Dark: the schemes of a side, ten and fifteen chips that wrap (the Appearance page's own item takes them out)"),
+];
+
+/// Where a Primary button is drawn that does not wait for its form to be ready (the commit of a form is `if ready { Primary } else
+/// { Secondary }` and is not counted): file, how many, and when it is on the screen. The reason of a line that stands at REST on a page
+/// begins `at rest:`, and only one line may. THE TABLE ONLY SHRINKS.
+pub(crate) const PRIMARY_SITES: &[(&str, usize, &str)] = &[
+    ("src/settings_ui.rs", 1, "when macOS has not been asked: Allow for the microphone and speech (the Dictation page)"),
+    ("src/settings_ui/catalogue_page/account_row.rs", 1, "while the form is open: Add of the account form of an agent"),
+    ("src/settings_ui/keyboard_page.rs", 1, "while a preset is picked: Apply of a preset of keys"),
+    ("src/settings_ui/library_page.rs", 1, "while a change is looked at: Apply of the Library"),
+    ("src/settings_ui/plugins_get.rs", 1, "while the Plugins page is open: Install of a plugin from a line, dim until something is typed"),
+    ("src/settings_ui/plugins_page.rs", 1, "while it is asked: Turn on, the confirm step of a plugin"),
+    ("src/settings_ui/schedule_form.rs", 1, "at rest: New automation, the one Primary button that stands at rest on any page (the list of Automations)"),
+];
+
+/// The kinds of control at rest on Appearance, Notifications, Keyboard, Dictation, Projects, Terminal, Rail and About, as the settings start
+/// (`Config::default()`): what it is, how many today, and why it stays. THE TABLE ONLY SHRINKS.
+pub(crate) const KINDS_AT_REST: &[(&str, usize, &str)] = &[
+    (TRACK_OF_FOUR, 0, "a track of four words or more is a select (`choices` makes it one): there were eight rows of 255 to 376 points"),
+    (CHIP_ROWS, 3, "Light and Dark (ten and fifteen schemes that wrap) and the cards of the interface style: the Appearance page's own item takes them out"),
+];
+
+/// The names of the kinds in `KINDS_AT_REST`, which the measure in `window_tests/kit_rules.rs` counts by.
+pub(crate) const TRACK_OF_FOUR: &str = "tracks of four words or more";
+pub(crate) const CHIP_ROWS: &str = "rows that lay out chips or tiles of their own";
+
+/// The cards that are not two to eight rows under a head, as the pages build them at the default settings (`cards_of`): page, the head of
+/// the card (`first` for the first card of a page, which has none, `no head, from TITLE` for another that has none, named by the title of its
+/// first row, and `fold ID` for a fold that holds rows), how many rows it has, and why. THE TABLE ONLY SHRINKS: the card that is mended is taken
+/// out, and a card that has another count is a new fault. Written from the pages as `window_tests/kit_rules.rs` builds them (2026-11-07).
+const KEYS_TO_SCAN: &str = "a list of every key of the group, to scan and not to read as a card: the Shortcuts page's own item";
+pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
+    ("Appearance", "Tabs and menu bar", 12, "one card for the icons of the tabs, the menu bar, login, keep awake, tab details, new tab, the swipe and the list: the Appearance page's own item splits it"),
+    ("Appearance", "no head, from Import from another terminal", 1, "the act at the end of the page, alone and with no word over it: the Appearance page's own item"),
+    ("Notifications", "no head, from Bell", 8, "the eight rows under the grid of states have no word over them: the Notifications page's own item"),
+    ("Shortcuts", "no head, from Prefix", 1, "the prefix key stands alone under the presets of keys, with no word over it: the Shortcuts page's own item"),
+    ("Shortcuts", "Tabs", 23, KEYS_TO_SCAN),
+    ("Shortcuts", "Panes", 23, KEYS_TO_SCAN),
+    ("Shortcuts", "Terminal", 10, KEYS_TO_SCAN),
+    ("Shortcuts", "Go to", 19, KEYS_TO_SCAN),
+    ("Shortcuts", "Cursio", 9, KEYS_TO_SCAN),
+    ("Shortcuts", "no head, from Restore all defaults", 1, "the act after the last group of keys, alone and with no word over it: the Shortcuts page's own item"),
+    ("Projects", "first", 1, "the Editor row stands alone after the list of folders: the Projects page's own item"),
+    ("Projects", "Worktrees", 1, "one row under its head, the switch that cleans a merged Task's Worktree away: the Projects page's own item"),
+    ("Terminal", "first", 13, "thirteen rows under no head (copy, paste, colours, Option as Meta, secure input, the bell, the scrollback, padding): the Terminal page's own item splits them"),
+    ("Terminal", "Computers", 1, "one row under its head, Echo at once on remote panes: the Terminal page's own item"),
+    ("Terminal", "Selection", 1, "one row and a block of colours under its head: the Terminal page's own item"),
+    ("Agents", "fold agents", 22, "the fold More holds the rows of what agents are told, Undo, Threads, restarts and search, and three forms: the Agents page's own item splits it"),
+];
+
+// ---- the cards of a page ------------------------------------------------------------------------------------------------------------
+
+/// What a page is made of, as far as the rules care: the window test turns the `Item`s of a page into these, and a test of the rule itself
+/// writes them by hand.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Piece {
+    /// A word over the card that follows.
+    Head(String),
+    /// A setting, a row of a card, by its title.
+    Row(String),
+    /// What says that the rows after it are a card of their own with no word over it.
+    Break,
+    /// Anything else that stands between cards (a block, a list, a form, a line about what is wrong).
+    Other,
+    /// A fold: a card of its own that a line opens, by its name, with this many rows in it.
+    Fold(String, usize),
+}
+
+/// A card of rows, as the page lays it out: the word over it (none for the first of a page, and after a `Break`), the title of its first
+/// row and how many rows it holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CardOf {
+    pub(crate) head: Option<String>,
+    pub(crate) first: String,
+    pub(crate) rows: usize,
+}
+
+/// The cards of a page, in order: the rows that follow one another are one card, closed by whatever is not a row, and a head is the word over
+/// the card that comes next (not over one after something else). A fold is a card of its own.
+pub(crate) fn cards_of(pieces: &[Piece]) -> Vec<CardOf> {
+    let mut cards = Vec::new();
+    let mut open: Option<CardOf> = None;
+    let mut head: Option<String> = None;
+    for piece in pieces {
+        match piece {
+            Piece::Row(title) => match open.as_mut() {
+                Some(card) => card.rows += 1,
+                None => open = Some(CardOf { head: head.take(), first: title.clone(), rows: 1 }),
+            },
+            Piece::Head(word) => {
+                cards.extend(open.take());
+                head = Some(word.clone());
+            }
+            Piece::Break | Piece::Other => {
+                cards.extend(open.take());
+                head = None;
+            }
+            Piece::Fold(name, inside) => {
+                cards.extend(open.take());
+                cards.push(CardOf { head: Some(format!("fold {name}")), first: String::new(), rows: *inside });
+                head = None;
+            }
+        }
+    }
+    cards.extend(open.take());
+    cards
+}
+
+/// The fewest rows a card may have, and the most.
+pub(crate) const CARD_ROWS: (usize, usize) = (2, 8);
+
+/// What is wrong with the cards of a page that is not in `later`: a card after the first with no head, a card of fewer rows than
+/// `CARD_ROWS.0` or more than `CARD_ROWS.1`, a line of `later` for a card that is right, and a line of `later` for this page that names a
+/// card that is not there (it is mended, or has another count).
+pub(crate) fn card_faults(page: &str, pieces: &[Piece], later: &[(&str, &str, usize, &str)]) -> Vec<String> {
+    let mut faults = Vec::new();
+    let mut used = Vec::new();
+    for (at, card) in cards_of(pieces).iter().enumerate() {
+        let name = match (&card.head, at) {
+            (Some(head), _) => head.clone(),
+            (None, 0) => "first".to_string(),
+            (None, _) => format!("no head, from {}", card.first),
+        };
+        let rows = format!("{} row{}", card.rows, if card.rows == 1 { "" } else { "s" });
+        let headless = at > 0 && card.head.is_none();
+        let wrong = headless || card.rows < CARD_ROWS.0 || card.rows > CARD_ROWS.1;
+        let listed = later.iter().position(|(p, c, n, _)| *p == page && *c == name && *n == card.rows);
+        used.extend(listed);
+        match (wrong, listed) {
+            (true, None) => faults.push(format!(
+                "{page}: the card `{name}` has {rows}{} (a card is {} to {} rows under a head): mend the page, or say why in LATER_CARDS",
+                if headless { " and no head" } else { "" },
+                CARD_ROWS.0,
+                CARD_ROWS.1
+            )),
+            (false, Some(line)) => faults.push(format!("{page}: the card `{name}` is right now ({rows}): take line {line} out of LATER_CARDS")),
+            _ => {}
+        }
+    }
+    for (line, (p, c, rows, why)) in later.iter().enumerate() {
+        if *p == page && !used.contains(&line) {
+            faults.push(format!("{page}: LATER_CARDS names the card `{c}` of {rows} rows, which the page does not have (take line {line} out; it was: {why})"));
+        }
+    }
+    faults
+}
+
+// ---- the sources ---------------------------------------------------------------------------------------------------------------
+
+/// The part of a file that is the program: what is before its module of unit tests, as `accent_rules` reads it.
+fn program_lines(text: &str) -> Vec<&str> {
+    let lines: Vec<&str> = text.lines().collect();
+    let end = lines
+        .iter()
+        .position(|line| line.starts_with("mod tests") && line.contains('{'))
+        .map(|at| if at > 0 && lines[at - 1].starts_with("#[cfg(test)]") { at - 1 } else { at })
+        .or_else(|| lines.windows(2).position(|pair| pair[0].starts_with("#[cfg(test)]") && pair[1].starts_with("mod ") && pair[1].contains('{')))
+        .unwrap_or(lines.len());
+    lines[..end].to_vec()
+}
+
+/// How many times the program of this text draws a chip or a raw button: `Button::new(`, `widgets::chip(` and `controls::chip(`, on
+/// lines that are not comments.
+pub(crate) fn count_chips(text: &str) -> usize {
+    program_lines(text)
+        .into_iter()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .map(|line| ["Button::new(", "widgets::chip(", "controls::chip("].iter().map(|pattern| line.matches(pattern).count()).sum::<usize>())
+        .sum()
+}
+
+/// How many Primary buttons the program of this text draws that do not wait for their form to be ready: a line that names `Kind::Primary` and
+/// does not go on to an `else` is one.
+pub(crate) fn count_primary(text: &str) -> usize {
+    program_lines(text)
+        .into_iter()
+        .filter(|line| !line.trim_start().starts_with("//") && !line.contains("else"))
+        .map(|line| line.matches("Kind::Primary").count())
+        .sum()
+}
+
+/// What is wrong with a count against its table: a file that has more than its line says (or has no line), and a line that says more than
+/// the file has. `what` is what is counted, `way` what to do instead.
+pub(crate) fn budget_faults(what: &str, way: &str, found: &BTreeMap<String, usize>, table: &[(&str, usize, &str)]) -> Vec<String> {
+    let mut faults = Vec::new();
+    for (file, count) in found {
+        let allowed = table.iter().find(|(path, ..)| path == file).map_or(0, |(_, count, _)| *count);
+        if *count > allowed {
+            faults.push(format!("{file}: {count} {what}, and the table says {allowed}: {way}"));
+        }
+    }
+    for (file, allowed, why) in table {
+        let count = found.get(*file).copied().unwrap_or(0);
+        if count < *allowed {
+            faults.push(format!("{file}: the table says {allowed} {what} and the file has {count}: lower the line (it was: {why})"));
+        }
+        if why.split_whitespace().count() < 4 {
+            faults.push(format!("{file}: the reason of its line is not a reason: {why:?}"));
+        }
+    }
+    faults
+}
+
+/// The `.rs` files of the settings window that are the program: `src/settings_ui.rs` and what is under `src/settings_ui/`, but not a file of tests.
+fn settings_sources(root: &Path) -> Vec<PathBuf> {
+    fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
+        let Ok(entries) = fs::read_dir(dir) else { return };
+        let mut entries: Vec<PathBuf> = entries.filter_map(|entry| entry.ok().map(|entry| entry.path())).collect();
+        entries.sort();
+        for path in entries {
+            if path.is_dir() {
+                walk(&path, found);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                found.push(path);
+            }
+        }
+    }
+    let mut found = vec![root.join("src/settings_ui.rs")];
+    walk(&root.join("src/settings_ui"), &mut found);
+    found
+        .into_iter()
+        .filter(|path| {
+            let shown = path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/");
+            !crate::words_test::is_test_file(&shown)
+        })
+        .collect()
+}
+
+/// What `count` makes of each source of the settings window, by file, and only the files that have some.
+fn counted_by_file(count: fn(&str) -> usize) -> BTreeMap<String, usize> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut found = BTreeMap::new();
+    for path in settings_sources(root) {
+        let Ok(text) = fs::read_to_string(&path) else { continue };
+        let n = count(&text);
+        if n > 0 {
+            found.insert(path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/"), n);
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rows(n: usize) -> Vec<Piece> {
+        (0..n).map(|at| Piece::Row(format!("row {at}"))).collect()
+    }
+
+    fn page(parts: &[(&str, usize)]) -> Vec<Piece> {
+        parts.iter().flat_map(|(head, n)| std::iter::once(Piece::Head(head.to_string())).chain(rows(*n))).collect()
+    }
+
+    // ---- the fixtures: a page that breaks each rule is refused ----
+
+    #[test]
+    fn a_raw_chip_in_a_file_with_no_line_in_the_table_is_refused_and_said_how_to_mend() {
+        let text = "fn pick() {\n    widgets::chip((\"x\", 1), \"A\", false, theme);\n}\n";
+        assert_eq!(count_chips(text), 1);
+        let found = BTreeMap::from([("src/settings_ui/fixture_page.rs".to_string(), count_chips(text))]);
+        // A table with no line for the fixture's file (the real one has lines for other files, which a fixture does not have).
+        let faults = budget_faults("chips", "make it a select, a track, a stepper, a picture tile or a key well", &found, &[]);
+        assert_eq!(faults.len(), 1, "{faults:?}");
+        assert!(faults[0].contains("fixture_page.rs") && faults[0].contains("1 chips") && faults[0].contains("the table says 0"), "{faults:?}");
+    }
+
+    #[test]
+    fn a_card_of_twelve_rows_is_refused_and_so_is_a_card_with_no_head_after_the_first_and_a_card_of_one() {
+        let faults = card_faults("Fixture", &page(&[("Twelve", 12)]), &[]);
+        assert_eq!(faults.len(), 1, "{faults:?}");
+        assert!(faults[0].contains("`Twelve` has 12 rows"), "{faults:?}");
+        // The first card has no head and that is right; the second has none and is wrong; the third has one row.
+        let mut pieces = rows(3);
+        pieces.push(Piece::Break);
+        pieces.extend(rows(3));
+        pieces.extend(page(&[("Alone", 1)]));
+        let faults = card_faults("Fixture", &pieces, &[]);
+        assert_eq!(faults.len(), 2, "{faults:?}");
+        assert!(faults[0].contains("`no head, from row 0` has 3 rows and no head"), "{faults:?}");
+        assert!(faults[1].contains("`Alone` has 1 row ("), "{faults:?}");
+    }
+
+    #[test]
+    fn a_page_of_cards_of_two_to_eight_rows_under_heads_is_clean_and_a_fold_is_a_card_of_its_own() {
+        let mut pieces = rows(4);
+        pieces.extend(page(&[("Size and text", 2), ("Tabs", 8)]));
+        pieces.push(Piece::Fold("more".into(), 5));
+        assert!(card_faults("Fixture", &pieces, &[]).is_empty());
+        assert_eq!(cards_of(&pieces).len(), 4);
+        // A card that is only a form or a list (`Other`) has no rows and is no card of rows; the rows after it open a card with no head.
+        let mut pieces = vec![Piece::Head("Add".into()), Piece::Other];
+        pieces.extend(rows(2));
+        assert_eq!(cards_of(&pieces), vec![CardOf { head: None, first: "row 0".into(), rows: 2 }]);
+    }
+
+    #[test]
+    fn a_card_that_is_in_the_table_is_let_through_and_a_line_that_is_not_true_any_more_is_refused() {
+        let later: &[(&str, &str, usize, &str)] = &[("Fixture", "Twelve", 12, "to be split by the page's item")];
+        assert!(card_faults("Fixture", &page(&[("Twelve", 12)]), later).is_empty());
+        // Another count is a new fault, and the old line names a card that is gone.
+        let faults = card_faults("Fixture", &page(&[("Twelve", 13)]), later);
+        assert_eq!(faults.len(), 2, "{faults:?}");
+        assert!(faults.iter().any(|fault| fault.contains("`Twelve` has 13 rows")), "{faults:?}");
+        assert!(faults.iter().any(|fault| fault.contains("take line 0 out")), "{faults:?}");
+        // The card is mended: the line has to go.
+        let faults = card_faults("Fixture", &page(&[("Twelve", 6)]), later);
+        assert_eq!(faults.len(), 1, "{faults:?}");
+        assert!(faults[0].contains("take line 0 out"), "{faults:?}");
+        // A line of another page is not this page's business.
+        assert!(card_faults("Other", &page(&[("Twelve", 6)]), later).is_empty());
+    }
+
+    #[test]
+    fn chips_in_comments_and_in_the_unit_tests_of_a_file_are_not_counted_and_a_line_that_says_more_than_the_file_has_is_refused() {
+        let text = "// widgets::chip( is what this does not use\nfn a() { Button::new(id); }\n#[cfg(test)]\nmod tests {\n    fn b() { widgets::chip(1); }\n}\n";
+        assert_eq!(count_chips(text), 1);
+        let found = BTreeMap::from([("a.rs".to_string(), 1)]);
+        let faults = budget_faults("chips", "make it a select", &found, &[("a.rs", 2, "kept for a few more rows"), ("b.rs", 1, "a file that has none now")]);
+        assert_eq!(faults.len(), 2, "{faults:?}");
+        assert!(faults[0].contains("a.rs") && faults[0].contains("lower the line"), "{faults:?}");
+        assert!(faults[1].contains("b.rs") && faults[1].contains("has 0"), "{faults:?}");
+    }
+
+    #[test]
+    fn a_primary_button_that_waits_for_its_form_is_not_counted_and_one_that_does_not_is() {
+        let text = "let a = widgets::button(\"x\", \"Add\", if ready { Kind::Primary } else { Kind::Secondary }, theme);\nlet b = widgets::button(\"y\", \"Go\", Kind::Primary, theme);\n";
+        assert_eq!(count_primary(text), 1);
+    }
+
+    #[test]
+    fn a_reason_in_a_table_is_a_sentence_and_not_a_word() {
+        let found = BTreeMap::from([("a.rs".to_string(), 1)]);
+        let faults = budget_faults("chips", "make it a select", &found, &[("a.rs", 1, "later")]);
+        assert_eq!(faults.len(), 1, "{faults:?}");
+        assert!(faults[0].contains("not a reason"), "{faults:?}");
+        // The table of cards is read by the window test, which does not look at the reason, so it is looked at here.
+        for (page, card, rows, why) in LATER_CARDS {
+            assert!(why.split_whitespace().count() >= 4, "{page}, {card}: the reason is not a reason: {why:?}");
+            assert!(*rows < CARD_ROWS.0 || *rows > CARD_ROWS.1 || card.starts_with("no head"), "{page}, {card}: {rows} rows is a card that is right");
+        }
+    }
+
+    // ---- what stands today ----
+
+    #[test]
+    fn the_settings_draw_chips_and_raw_buttons_only_where_the_table_says() {
+        let found = counted_by_file(count_chips);
+        let faults = budget_faults("chips", "a choice is a select, a track, a stepper, a picture tile or a key well; an act is a button: or say why in CHOICE_LOOKS", &found, CHOICE_LOOKS);
+        assert!(faults.is_empty(), "{}", faults.join("\n"));
+    }
+
+    #[test]
+    fn only_one_primary_button_stands_at_rest_on_any_page_and_the_table_only_shrinks() {
+        let at_rest: usize = PRIMARY_SITES.iter().filter(|(_, _, why)| why.starts_with("at rest:")).map(|(_, count, _)| *count).sum();
+        assert_eq!(at_rest, 1, "the one Primary at rest is New automation: no other stands at rest, and when it goes the line goes");
+    }
+
+    #[test]
+    fn the_settings_draw_a_primary_button_that_does_not_wait_for_its_form_only_where_the_table_says() {
+        let found = counted_by_file(count_primary);
+        let faults = budget_faults("Primary buttons", "one Primary at rest is the page's one act: say why in PRIMARY_SITES", &found, PRIMARY_SITES);
+        assert!(faults.is_empty(), "{}", faults.join("\n"));
+    }
+}
