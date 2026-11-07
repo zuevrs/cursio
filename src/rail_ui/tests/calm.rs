@@ -14,14 +14,11 @@ fn told(mut part: gpui_kit::Div) -> StyleRefinement {
 }
 
 #[test]
-fn the_two_hairlines_between_the_sections_of_the_card_are_room_and_draw_no_line_in_either_look() {
-    // They are called hairlines for what they were, a line of one point. `rail::card_height_with` counts the point (`HAIRLINE`) of each, so
-    // they stay, and what they hold between the head, the body and the composer is room: nothing is filled, drawn round or cast.
-    let style = told(hairline());
-    assert!(style.background.is_none(), "a spacer is not filled");
-    assert!(style.box_shadow.is_none(), "and casts nothing");
-    let widths = &style.border_widths;
-    assert!(widths.top.is_none() && widths.right.is_none() && widths.bottom.is_none() && widths.left.is_none(), "and has no border");
+fn the_sections_of_the_card_are_apart_by_the_ladder_and_have_no_spacer_between_them() {
+    // MENDED to the new fact (design21_rail_card_calm): the two hairlines (empty boxes of a point, `hairline()`) that stood between the head, the body and the
+    // composer are gone, and with them the 17 points (8, 1, 8) that no step of the ladder says. The sections stand `PART` apart, the things of the body `BLOCK`,
+    // the head's line and its facts `HEAD_GAP`: 12, 8 and 4, the ladder's own steps (`design.rs`).
+    assert_eq!((rail::PART as f32, rail::BLOCK as f32, rail::HEAD_GAP as f32), (design::MD, design::SM, design::XS));
 }
 
 #[test]

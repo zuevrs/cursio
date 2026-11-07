@@ -65,9 +65,11 @@ fn a_rail_card_of_a_thread_whose_usage_says_cny_has_no_dollar_figure_and_one_tha
     let cny_card = card_for(cny_agent.clone());
     let cny_blocks = rail::blocks_of(&cny_card, rail::limits_told(&cny_card.agent));
     assert!(!cny_blocks.contains(&rail::Block::Limits), "no Limits block when only CNY was reported");
+    // MENDED to the new fact (design21_rail_card_calm): the facts are no block of the body any more, they are the line under the head (`rail::facts_line`).
     assert!(
-        !cny_blocks.iter().any(|block| matches!(block, rail::Block::Facts(facts) if facts.contains('$'))),
-        "a CNY Thread's line of facts has no `$` figure: {cny_blocks:?}"
+        !rail::facts_line(&cny_card.agent).is_some_and(|line| line.text().contains('$')),
+        "a CNY Thread's line of facts has no `$` figure: {:?}",
+        rail::facts_line(&cny_card.agent)
     );
 
     let theme = crate::theme::Theme::new(crate::theme::Appearance::Dark);
@@ -92,6 +94,7 @@ fn a_rail_card_of_a_thread_whose_usage_says_cny_has_no_dollar_figure_and_one_tha
         crate::probe::forget_named("rail-");
         window.render_frame(cx);
         assert_eq!(crate::probe::centre("rail-card-cost"), None, "no Thread draws a cost chip on the rail card any more");
+        assert_eq!(crate::probe::centre("rail-card-facts-cost"), None, "and a CNY Thread has no cost text in the line of facts");
     })
     .unwrap();
 
@@ -101,9 +104,10 @@ fn a_rail_card_of_a_thread_whose_usage_says_cny_has_no_dollar_figure_and_one_tha
     assert_eq!(usd_agent.cost_words().as_deref(), Some("$0.42"));
     let usd_card = card_for(usd_agent.clone());
     let usd_blocks = rail::blocks_of(&usd_card, rail::limits_told(&usd_card.agent));
-    assert!(
-        usd_blocks.iter().any(|block| matches!(block, rail::Block::Facts(facts) if facts.ends_with("$0.42"))),
-        "USD cost is a fact of the rail card: {usd_blocks:?}"
+    assert_eq!(
+        rail::facts_line(&usd_card.agent).and_then(|line| line.cost).as_deref(),
+        Some("$0.42"),
+        "USD cost is the last fact of the rail card's line"
     );
     assert!(!usd_blocks.contains(&rail::Block::Limits), "and it makes no strip of limits: {usd_blocks:?}");
 
@@ -117,6 +121,8 @@ fn a_rail_card_of_a_thread_whose_usage_says_cny_has_no_dollar_figure_and_one_tha
         window.render_frame(cx);
         assert!(crate::probe::centre("rail-card-facts").is_some(), "a USD Thread draws the `$0.42` in the line of facts of the rail card");
         assert_eq!(crate::probe::centre("rail-card-cost"), None, "and no chip");
+        // The cost's own text in that line has its own name (its tip is `Session cost`): it is words, never the black chip that was here.
+        assert!(crate::probe::centre("rail-card-facts-cost").is_some(), "and the `$0.42` is the text that is named for it");
     })
     .unwrap();
 

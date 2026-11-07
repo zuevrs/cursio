@@ -13,7 +13,7 @@ use crate::field::{Field, FieldEvent};
 use crate::menu::Kind as MenuKind;
 use crate::panel::{self, Look as PanelLook, Native, Shape};
 use crate::rail::{
-    self, ACTIVITY, Agent, Block, CAPTION, CAPTION_GAP, CARD_WIDTH, Card, DOT, DOT_GAP, Dismissal, FOOTER, HAIRLINE,
+    self, ACTIVITY, Agent, Block, CAPTION, CAPTION_GAP, CARD_WIDTH, Card, DOT, DOT_GAP, Dismissal, FOOTER,
     HEADER, HELPER, INSET, Key, LABEL, LINE, Look, OPTION, OPTION_GAP, PAD, PILL_PAD, PILL_WIDTH, REPLY, SECTION, Show,
     Side, Silence, TAIL_LINE, TAIL_PAD, TILE, Tally, Tool,
 };
@@ -183,20 +183,18 @@ fn worded(agent: &Agent) -> SharedString {
     worded_with(agent, agent.word().to_string())
 }
 
-/// How many characters of `Needs you: a permission` the head of a card has room for: the whole of the longest.
-const WHY_MOST: usize = 24;
-
 /// Why an agent that needs the person does, where the window knows (`reason.rs`): the head of a card has room to say it after the bare word.
 fn why_of(agent: &Agent) -> Option<crate::reason::Reason> {
     rail::reason_of(&agent.key).filter(|_| agent.look == Look::Waiting && agent.gone.is_none())
 }
 
-/// `worded` for the head of a card: `Needs you: a password` where `why_of` knows, else the word as `worded` has it. The words of a card that
-/// has a reason are named for the scripts (`rail-reason-password`, `-answer`, `-permission`).
-fn worded_in_head(agent: &Agent) -> gpui_kit::AnyElement {
+/// `worded` for the head of a card: the state's ONE word. Where `why_of` knows why the agent needs the person, the word has the reason as its tip
+/// (`Needs you` over `a permission`) and is named for the scripts (`rail-reason-password`, `-answer`, `-permission`): the reason used to stand after the
+/// word (`Needs you: a permission`), and the one line of the head, which is the quietest line of the card, has room for a word and not for a phrase.
+fn worded_in_head(agent: &Agent, theme: Theme) -> gpui_kit::AnyElement {
     match why_of(agent) {
         Some(reason) => crate::probe::named(
-            div().flex_none().child(worded_with(agent, agent.told_word(WHY_MOST))),
+            div().id("rail-state-why").flex_none().tooltip(widgets::tip(agent.word(), Some(reason.words()), None, theme)).child(worded(agent)),
             move || format!("rail-reason-{}", reason.slug()),
         )
         .into_any_element(),
@@ -430,10 +428,63 @@ fn open_tile(
     }
 }
 
-/// The tile of an agent at the head of its card, the one the pill has: how it stands is said in the line under its name, so the tile
-/// has no mark of its own.
+/// The tile of an agent at the head of the Schedules card, the one the pill has: how it stands is said in the line under its name, so the tile
+/// has no mark of its own. (An agent's own card has the bare mark, `bare_mark`.)
 fn badge(agent: &Agent, theme: Theme) -> gpui_kit::Div {
     rail_tile(agent, HEADER as f32 - 2.0, None, theme, Duration::ZERO, false)
+}
+
+/// The mark of an agent at the head of its card: the picture alone, `ICON_LARGE` across, with no tile under it. The tile is the pill's, beside the card, and
+/// the card said it again at 36 points, so that the head's first thing said nothing that was not just seen; here the mark only says whose card it is. It is
+/// drawn in the ink the tile draws it in on the card's own ground (`widgets::ink_on`), and an entry of a computer that cannot be reached is in the quiet ink.
+fn bare_mark(agent: &Agent, theme: Theme) -> gpui_kit::Div {
+    let size = crate::controls::ICON_LARGE;
+    let ground = design::fill(&theme, Tone::Floating);
+    let face = face_of(agent);
+    let ink = if agent.gone.is_some() {
+        theme.text_faint
+    } else {
+        widgets::ink_on(crate::mark::ink_of(&face, agent.tint()), ground, theme)
+    };
+    let holder = div().size(px(size)).flex_none().flex().items_center().justify_center();
+    match face {
+        Face::Initials(letters) => holder.text_size(px(size * 0.6)).font_weight(FontWeight::SEMIBOLD).text_color(ink).child(SharedString::from(letters)),
+        Face::Glyph(path) | Face::Logo(path) => holder.child(glyph(path, crate::controls::ICON_LARGE, ink)),
+    }
+}
+
+/// The line of facts under the head: its parts with a middle dot between each, as plain text in the quiet size and the quiet ink, no pill and no label. The
+/// first part, where the agent is, is the one that gives way when the line is long; the cost is last, is never cut, and has `Session cost` as its tip.
+fn facts_view(line: &rail::FactsLine, theme: Theme) -> gpui_kit::Div {
+    let dot = || div().flex_none().child("\u{b7}");
+    let mut row = div()
+        .w_full()
+        .h(px(rail::FACTS as f32))
+        .flex_none()
+        .overflow_hidden()
+        .flex()
+        .items_center()
+        .gap(px(design::XS))
+        .text_size(px(11.0))
+        .line_height(px(rail::FACTS as f32))
+        .text_color(theme.text_dim);
+    for (ix, text) in line.parts.iter().enumerate() {
+        if ix > 0 {
+            row = row.child(dot());
+        }
+        let part = if ix == 0 { div().min_w_0().truncate() } else { div().flex_none() };
+        row = row.child(part.child(SharedString::from(text.clone())));
+    }
+    if let Some(cost) = &line.cost {
+        if !line.parts.is_empty() {
+            row = row.child(dot());
+        }
+        row = row.child(crate::probe::named(
+            div().id("rail-card-facts-cost").flex_none().tooltip(widgets::tip("Session cost", None, None, theme)).child(SharedString::from(cost.clone())),
+            || "rail-card-facts-cost".into(),
+        ));
+    }
+    crate::probe::named(row, || "rail-card-facts".into())
 }
 
 /// The colour of a limit's bar and arc, from how full it is and whether it is going faster than its time.
@@ -808,6 +859,8 @@ pub struct CardView {
     focus: FocusHandle,
     /// The agent the field was made ready for, and whether it is asked for words of the user's own.
     prepared: Option<(Key, bool)>,
+    /// Whether the keyboard is in the card: a key opened it (`take_keyboard`) or one was pressed in it. The line of keys says `esc` only then.
+    keyed: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -820,7 +873,7 @@ impl CardView {
             cx.subscribe(&field, |_, _, _: &FieldEvent, cx| cx.notify()),
         ];
         let focus = cx.focus_handle();
-        let mut this = CardView { state, field, focus, prepared: None, _subscriptions: subscriptions };
+        let mut this = CardView { state, field, focus, prepared: None, keyed: false, _subscriptions: subscriptions };
         this.prepare(window, cx);
         cx.defer_in(window, |this, window, cx| {
             let focus = this.focus.clone();
@@ -838,6 +891,7 @@ impl CardView {
         };
         let Some(card) = &card else {
             self.prepared = None;
+            self.keyed = false;
             if self.typing(window, cx) {
                 window.focus(&self.focus, cx);
             }
@@ -893,6 +947,7 @@ impl CardView {
         }
         let focus = if typing { self.field.read(cx).focus.clone() } else { self.focus.clone() };
         window.focus(&focus, cx);
+        self.keyed = true;
         cx.notify();
     }
 
@@ -908,6 +963,11 @@ impl CardView {
         let Some(card) = self.state.read(cx).card.clone() else {
             return;
         };
+        // A key that is heard here is a key pressed with the keyboard in the card: the line of keys may say `esc` from now on.
+        if !self.keyed {
+            self.keyed = true;
+            cx.notify();
+        }
         let key = card.agent.key.clone();
         let said = keystroke.key.as_str();
         if said == "escape" {
@@ -960,8 +1020,10 @@ impl CardView {
     }
 }
 
-/// The keys the card answers to, in a few words for the line under the capsule.
-fn hint_of(card: &Card) -> String {
+/// The keys the card answers to, in a few words for the line under the field: what the person can do here (`r reply`, `e seen` where there is something to
+/// mark seen, or what answers an ask) and, once the keyboard is in the card (`keyed`: a key opened it, or one was pressed in it), `esc close`. A person who
+/// opened the card with the pointer has the keyboard somewhere else, and a line of keys is no use to them: it said four things, `j/k` with no word, always.
+fn hint_of(card: &Card, keyed: bool) -> String {
     let mut parts: Vec<String> = Vec::new();
     match &card.menu {
         Some(menu) => parts.push(match (menu.kind, menu.options.len()) {
@@ -975,8 +1037,9 @@ fn hint_of(card: &Card) -> String {
     if matches!(card.agent.look, Look::Done | Look::Error) {
         parts.push("e seen".to_string());
     }
-    parts.push("j/k".to_string());
-    parts.push("esc close".to_string());
+    if keyed {
+        parts.push("esc close".to_string());
+    }
     parts.join(" \u{b7} ")
 }
 
@@ -1209,8 +1272,8 @@ fn silence_note(silence: Silence, key: &Key, theme: Theme, pill: &Entity<RailSta
 }
 
 /// What the card shows of the agent's limits (`5h` and `7d`), with a bar for each, a dot where it is going faster than
-/// its time, and when it resets. What the session cost is not here: it was a black chip in this strip, and it is a fact of the quiet line
-/// that closes the words (`Block::Facts`).
+/// its time, and when it resets. What the session cost is not here: it was a black chip in this strip, and it is the last fact of the quiet line
+/// under the head (`facts_view`).
 fn limits_block(said: Option<&crate::limits::Said>, theme: Theme) -> gpui_kit::Div {
     // Limits that were read a while ago are said in quieter colours (a figure that may have moved), and not in a dimmer card.
     let stale = said.is_some_and(|s| s.old.is_some());
@@ -1295,14 +1358,10 @@ fn card_beak(side: Side, theme: Theme) -> gpui_kit::Div {
     }
 }
 
-/// The room a line between two sections of the card was, which is all of it now: the sections of the one surface are told apart by space.
-fn hairline() -> gpui_kit::Div {
-    div().w_full().h(px(HAIRLINE as f32)).flex_none()
-}
-
 /// What the agent said: prose in the card's own voice, as many lines as `rail::lines_of` counted (a line more would be
-/// cut off at the bottom of the card), with a thin bar of the colour of how it stands at its side.
-fn prose(text: String, theme: Theme, tone: Hsla) -> gpui_kit::Div {
+/// cut off at the bottom of the card). It has a thin bar of the colour of how it stands at its side only where `bar` says: the card that waits for the person
+/// (the bar is what says "this is what it needs"); in a card that is done, at work or has failed, the head's dot and word have said it already.
+fn prose(text: String, theme: Theme, tone: Hsla, bar: bool) -> gpui_kit::Div {
     // The cut is made here, by the count the card's height was made with, so that the box has nothing left to cut and its own ellipsis never
     // follows the one a cut line carries (`rail::one_mark`).
     let text = rail::one_mark(&text, rail::SAID_LINES);
@@ -1312,8 +1371,10 @@ fn prose(text: String, theme: Theme, tone: Hsla) -> gpui_kit::Div {
         .h(px(LINE as f32 * lines as f32))
         .flex_none()
         .flex()
-        .gap(px(10.0))
-        .child(div().w(px(2.0)).h_full().flex_none().rounded_full().bg(tone))
+        .gap(px(design::SM))
+        .when(bar, |this| {
+            this.child(crate::probe::named(div().w(px(2.0)).h_full().flex_none().rounded_full().bg(tone), || "rail-card-bar".into()))
+        })
         .child(
             div()
                 .flex_1()
@@ -1327,23 +1388,24 @@ fn prose(text: String, theme: Theme, tone: Hsla) -> gpui_kit::Div {
         )
 }
 
-/// What the agent was asked to do: a title, and the words in the quieter voice.
+/// What the agent was asked to do, as the person's line of the exchange: a faint `You` before the words, which are in the quiet ink and in the type of
+/// the answer under them (it was a bold title, `Asked`, over a line of its own).
 fn asked(text: String, theme: Theme) -> gpui_kit::Div {
     let lines = rail::lines_of(&text, rail::TASK_LINES);
-    div().flex_none().flex().flex_col().gap(px(rail::LABEL_GAP as f32)).child(label("Asked", theme)).child(
-        div()
-            .w_full()
-            .h(px(LINE as f32 * lines as f32))
-            .text_size(px(12.5))
-            .line_height(px(LINE as f32))
-            .text_color(theme.text_dim)
-            .line_clamp(lines)
-            .text_ellipsis()
-            .child(SharedString::from(text)),
-    )
+    div()
+        .w_full()
+        .h(px(LINE as f32 * lines as f32))
+        .flex_none()
+        .flex()
+        .gap(px(design::SM))
+        .text_size(px(12.5))
+        .line_height(px(LINE as f32))
+        .child(div().flex_none().text_color(theme.text_faint).child("You"))
+        .child(div().flex_1().min_w_0().text_color(theme.text_dim).line_clamp(lines).text_ellipsis().child(SharedString::from(text)))
 }
 
-/// The question the agent asks, over its answers.
+/// The question the agent asks, over its answers: in the type of the rest of the words (it was semibold, louder than what the agent said), for the answers
+/// under it are what is pressed.
 fn question_of(text: String, theme: Theme) -> gpui_kit::Div {
     let lines = rail::lines_of(&text, rail::QUESTION_LINES);
     div()
@@ -1352,7 +1414,6 @@ fn question_of(text: String, theme: Theme) -> gpui_kit::Div {
         .flex_none()
         .text_size(px(12.5))
         .line_height(px(LINE as f32))
-        .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.text)
         .line_clamp(lines)
         .text_ellipsis()
@@ -1562,15 +1623,16 @@ fn block_view(
         Block::Said(text) => {
             // What the slot's last reply says keeps the name it has always had for the scripts.
             let name = if *text == agent.last_reply_lines().join("\n") { "rail-card-last-reply" } else { "rail-card-said" };
-            crate::probe::named(prose(text.clone(), theme, tone), move || name.to_string()).into_any_element()
+            // The bar is for the card that waits for the person.
+            crate::probe::named(prose(text.clone(), theme, tone, agent.look == Look::Waiting), move || name.to_string()).into_any_element()
         }
+        // What it does now or has done (`Thought`, `Reading rail.rs`), as a quiet row with the chevron of a row that opens, as the Thread's own thought has.
         Block::Activity(text) => div()
             .h(px(ACTIVITY as f32))
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(7.0))
-            .child(glyph(assets::ZAP, crate::controls::ICON, theme.text_faint))
+            .gap(px(design::SM))
             .child(
                 div()
                     .flex_1()
@@ -1581,6 +1643,7 @@ fn block_view(
                     .text_color(theme.text_dim)
                     .child(SharedString::from(text.clone())),
             )
+            .child(div().flex_none().child(glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, theme.text_faint)))
             .into_any_element(),
         Block::Helpers => helpers_of(agent, tone, pill, theme).into_any_element(),
         Block::Question(text) => question_of(text.clone(), theme).into_any_element(),
@@ -1598,20 +1661,6 @@ fn block_view(
         Block::Command(lines) => {
             crate::probe::named(screen_view(lines, mono.clone(), theme), || "rail-card-command".into()).into_any_element()
         }
-        // What it runs on and what the session cost, in ONE quiet line of the size of a label: the last of the words, over the reply field.
-        Block::Facts(text) => crate::probe::named(
-            div().h(px(rail::FACTS as f32)).w_full().flex_none().flex().items_center().child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(11.0))
-                    .line_height(px(rail::FACTS as f32))
-                    .text_color(theme.text_dim)
-                    .child(SharedString::from(text.clone())),
-            ),
-            || "rail-card-facts".into(),
-        )
-        .into_any_element(),
     }
 }
 
@@ -1725,7 +1774,8 @@ fn kids_view(head: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Di
         })
 }
 
-/// A button inside the well the reply is written in: a picture, as big as the well leaves room for, and a tone under the pointer.
+/// A quiet button after the field the reply is written in (open, seen): a picture of the ladder's `ICON` in a box of `ICON_BUTTON`, nothing round it at rest and
+/// a tone under the pointer. It stands on the card itself, as the head's buttons do, and not inside the field, which holds only the send.
 fn tool(id: &'static str, icon: &'static str, color: Hsla, theme: Theme) -> Stateful<gpui_kit::Div> {
     tool_with(id, glyph(icon, crate::controls::ICON, color), theme)
 }
@@ -1734,22 +1784,24 @@ fn tool(id: &'static str, icon: &'static str, color: Hsla, theme: Theme) -> Stat
 fn tool_with(id: &'static str, picture: gpui_kit::Svg, theme: Theme) -> Stateful<gpui_kit::Div> {
     div()
         .id(id)
-        .size(px(28.0))
+        .size(px(crate::controls::ICON_BUTTON))
         .flex_none()
         .flex()
         .items_center()
         .justify_center()
         .rounded(px(design::R_SMALL))
         .cursor_pointer()
-        .hover_tone(&theme, Tone::Sunken)
-        .pressed_tone(&theme, Tone::Sunken)
+        .hover_tone(&theme, Tone::Floating)
+        .pressed_tone(&theme, Tone::Floating)
         .child(picture)
 }
 
-/// The well of the card's own shape that an answer in flight is told in, in place of the one the reply is written in: it is as tall,
-/// so that the card does not change its height for it.
+/// The field the reply is written in, at the card's scale: the Thread's own field (`Theme::field_ground`, one step lighter than the card it stands on, as the
+/// Thread's stands on its page; it was the sunken tone, darker than the card) with its one edge and the radius of a control. An answer in flight is told in
+/// the same box in place of the reply, as tall, so that the card does not change its height for it.
 fn capsule(theme: Theme) -> gpui_kit::Div {
-    div().h(px(REPLY as f32)).w_full().flex_none().flex().items_center().rounded(px(design::R_CONTROL)).tone(&theme, Tone::Sunken)
+    let ground = theme.field_ground();
+    div().h(px(REPLY as f32)).flex_none().flex().items_center().rounded(px(design::R_CONTROL)).bg(ground).edged(design::edge_on(&theme, ground))
 }
 
 impl CardView {
@@ -1759,52 +1811,19 @@ impl CardView {
         let key = agent.key.clone();
         let pill = self.state.clone();
 
-        // Under the name: where it is and how long it has been so, and then how it stands (`tmp · 4h 39m · ● Idle`).
-        // What it says of the place gives way when the card is narrow; how it stands is never cut short.
-        let about = {
-            let mut parts: Vec<String> = Vec::new();
-            if let Some(machine) = crate::tabs::non_empty(agent.machine()) {
-                parts.push(machine.to_string());
-            }
-            if let Some(place) = crate::tabs::non_empty(agent.place.as_deref()) {
-                parts.push(rail::folder_words(place));
-            }
-            // A seat is what it is called; what it is goes in the line under.
-            if crate::tabs::non_empty(agent.seat.as_deref()).is_some()
-                && let Some(name) = crate::tabs::non_empty(Some(agent.name.as_str()))
-            {
-                parts.push(name.to_string());
-            }
-            if agent.look != Look::Idle || agent.for_secs >= 60 {
-                parts.push(crate::elapsed::span(agent.for_secs));
-            }
-            if agent.guessed {
-                parts.push("from its screen".to_string());
-            }
-            parts.join(" \u{b7} ")
-        };
-        let subtitle = div()
+        // At the right of the one line of the head: how it stands, as a dot and ONE word in the colour that reads as text, never bold. Where the agent
+        // needs the person the word is still `Needs you`, and why (`a permission`) is its tip, named for the scripts as it was (`rail-reason-*`).
+        let state = div()
+            .flex_none()
             .flex()
             .items_center()
-            .gap(px(5.0))
+            .gap(px(design::XS))
             .text_size(px(anatomy::SUB))
             .line_height(px(anatomy::SUB_LINE))
-            .text_color(theme.text_dim)
-            .when(!about.is_empty(), |this| {
-                this.child(div().min_w_0().truncate().child(SharedString::from(about.clone())))
-                    .child(div().flex_none().child("\u{b7}"))
-            })
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(5.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(word_tone(agent.look, &theme))
-                    .child(div().size(px(6.0)).flex_none().rounded_full().bg(tone))
-                    .child(worded_in_head(agent)),
-            );
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(word_tone(agent.look, &theme))
+            .child(div().size(px(6.0)).flex_none().rounded_full().bg(tone))
+            .child(worded_in_head(agent, theme));
 
         let (pinned_now, muted_now) = (agent.is_pinned(), agent.is_muted());
         let pin = {
@@ -1966,34 +1985,30 @@ impl CardView {
         let kept = pinned_now || muted_now;
         let tools = div().flex_none().flex().items_center().gap(px(2.0)).child(dismiss).child(sort).child(pin).child(mute);
         let (in_row, over_row) = if kept { (Some(tools), None) } else { (None, Some(tools)) };
-        div()
+        // The head is ONE line: the mark with no tile under it, the name at the size of a row and semibold, how it stands at the right, and the way out.
+        let line = div()
             .group("rail-card-head")
             .relative()
-            .h(px(HEADER as f32))
+            .h(px(rail::HEAD_ROW as f32))
             .w_full()
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(10.0))
-            .child(badge(agent, theme))
+            .gap(px(design::SM))
+            .child(crate::probe::named(bare_mark(agent, theme), || "rail-card-mark".into()))
             .child(crate::probe::named(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(anatomy::HEAD))
-                            .line_height(px(anatomy::HEAD_LINE))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme.text)
-                            .child(SharedString::from(agent.title().to_string())),
-                    )
-                    .child(subtitle),
+                    .truncate()
+                    .text_size(px(anatomy::SUB))
+                    .line_height(px(anatomy::SUB_LINE))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.text)
+                    .child(SharedString::from(agent.title().to_string())),
                 || "rail-card-title".into(),
             ))
+            .child(crate::probe::named(state, || "rail-card-state".into()))
             .child(div().flex_none().flex().items_center().gap(px(2.0)).children(in_row).child(close))
             .children(over_row.map(|tools| {
                 // The tone of the card, and a short fade at the start of the piece, as the buttons of a session row have: the end of
@@ -2016,7 +2031,16 @@ impl CardView {
                     .group_hover("rail-card-head", |style| style.visible())
                     .child(div().flex_none().w(px(design::SM)).h_full().bg(veil))
                     .child(div().flex_none().h_full().flex().items_center().bg(card).child(tools))
-            }))
+            }));
+        // Under it ONE line of facts in the quiet size: where it is, for how long, what its Thread runs on and, last, what the session cost.
+        div()
+            .w_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(rail::HEAD_GAP as f32))
+            .child(line)
+            .children(rail::facts_line(agent).map(|facts| facts_view(&facts, theme)))
     }
 
     /// What is under the body. An agent has a capsule to write its answer in, with what belongs to it inside (to open
@@ -2086,6 +2110,7 @@ impl CardView {
                 let failed = matches!(held.stage, rail::Stage::Failed(_) | rail::Stage::Kept(_));
                 let kept = matches!(held.stage, rail::Stage::Kept(_));
                 capsule(theme)
+                    .w_full()
                     .gap(px(8.0))
                     .pl(px(if failed { 5.0 } else { 14.0 }))
                     .pr(px(14.0))
@@ -2112,6 +2137,7 @@ impl CardView {
             }
             // An answer is on its way, and can be taken back until it goes.
             Some(held) => capsule(theme)
+                .w_full()
                 .gap(px(10.0))
                 .pl(px(5.0))
                 .pr(px(14.0))
@@ -2144,21 +2170,53 @@ impl CardView {
                             ),
                         ),
                 ),
-            None => crate::probe::named(
-                capsule(theme)
-                    .gap(px(2.0))
-                    .pr(px(5.0))
-                    .child(
-                        div()
-                            .h_full()
-                            .pl(px(14.0))
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .items_center()
-                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.take_keyboard(true, window, cx)))
-                            .child(self.field.clone()),
-                    )
+            // The reply: the Thread's field at the card's scale, with the send as the ONE thing inside it, and after it two quiet buttons, the arrow that
+            // opens the pane and the one that stops the agent or marks what it did as seen.
+            None => {
+                let send = crate::probe::named(
+                    div()
+                        .id("rail-send")
+                        .size(px(crate::controls::CONTROL))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(design::R_SMALL))
+                        // The one thing to do once there are words: the primary; before that a quiet wash that says it is not yet.
+                        .bg(if has_text { design::primary(&theme).fill } else { design::wash(&theme) })
+                        .when(has_text, |this| this.cursor_pointer())
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)))
+                        .child(glyph(assets::SEND, crate::controls::ICON, if has_text { design::primary(&theme).ink } else { theme.text_faint })),
+                    || "rail-send".into(),
+                );
+                let field = crate::probe::named(
+                    capsule(theme)
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(design::XS))
+                        .pr(px(design::XS))
+                        .child(
+                            div()
+                                .h_full()
+                                .pl(px(design::MD))
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .items_center()
+                                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.take_keyboard(true, window, cx)))
+                                .child(self.field.clone()),
+                        )
+                        .child(send),
+                    || "rail-reply".into(),
+                );
+                div()
+                    .w_full()
+                    .h(px(REPLY as f32))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(design::XS))
+                    .child(field)
                     .child(open)
                     .when(tools.contains(&Tool::Stop), |this| {
                         this.child(
@@ -2175,44 +2233,22 @@ impl CardView {
                     })
                     .when(tools.contains(&Tool::Seen), |this| {
                         this.child(
-                            crate::probe::named(
-                                tool("rail-seen", assets::CHECK, tone, theme),
-                                || "rail-seen".into(),
-                            )
-                            .tooltip(widgets::tip("Seen", Some("Takes it off the rail"), None, theme))
-                            .on_click({
-                                let (pill, key) = (pill.clone(), key.clone());
-                                move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Clear(key.clone()), cx)
-                            }),
+                            crate::probe::named(tool("rail-seen", assets::CHECK, theme.text_dim, theme), || "rail-seen".into())
+                                .tooltip(widgets::tip("Seen", Some("Takes it off the rail"), None, theme))
+                                .on_click({
+                                    let (pill, key) = (pill.clone(), key.clone());
+                                    move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Clear(key.clone()), cx)
+                                }),
                         )
                     })
-                    .child(
-                        crate::probe::named(
-                            div()
-                                .id("rail-send")
-                                .size(px(28.0))
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded(px(design::R_SMALL))
-                                // The one thing to do once there are words: the primary; before that a tone that says it is not yet.
-                                .bg(if has_text { design::primary(&theme).fill } else { design::selected(&theme, Tone::Sunken) })
-                                .when(has_text, |this| this.cursor_pointer())
-                                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)))
-                                .child(glyph(assets::SEND, crate::controls::ICON, if has_text { design::primary(&theme).ink } else { theme.text_faint })),
-                            || "rail-send".into(),
-                        ),
-                    ),
-                || "rail-reply".into(),
-            ),
+            }
         };
         // What the keys are, while nothing is in flight; what the one that matters does, while something is.
         let keys = match &card.pending {
             Some(held) if matches!(held.stage, rail::Stage::Held | rail::Stage::Kept(_)) => "esc take it back".to_string(),
             Some(held) if matches!(held.stage, rail::Stage::Failed(_)) => "esc dismiss".to_string(),
             Some(_) => String::new(),
-            None => hint_of(card),
+            None => hint_of(card, self.keyed),
         };
         div().w_full().flex_none().flex().flex_col().gap(px(CAPTION_GAP as f32)).child(inside).child(
             div()
@@ -2250,8 +2286,8 @@ impl Render for CardView {
         let has_text = !self.field.read(cx).text().trim().is_empty();
         let pill = self.state.clone();
 
-        // The card is a column of sections with a hairline between them: the head, the body (when the agent has anything
-        // to say) and the composer. `rail::card_height_with` counts the same sections.
+        // The card is a column of sections with `PART` between them and no line: the head (its line and the line of facts), the body (when the agent
+        // has anything to say) and the composer. `rail::card_height_with` counts the same sections.
         let blocks = rail::blocks_of(&card, rail::limits_told(&agent));
         let header = self.header(&card, tone, theme, cx);
         let composer = self.composer(&card, tone, theme, has_text, cx);
@@ -2280,11 +2316,7 @@ impl Render for CardView {
             }))
             .child(card_beak(side, theme))
             .child(crate::probe::named(
-                frame(&theme)
-                    .child(header)
-                    .child(hairline())
-                    .when_some(body, |this, body| this.child(body).child(hairline()))
-                    .child(composer),
+                frame(&theme).gap(px(rail::PART as f32)).child(header).when_some(body, |this, body| this.child(body)).child(composer),
                 || "rail-card".into(),
             ))
             .into_any_element()
@@ -3256,6 +3288,8 @@ mod tests {
     mod keys;
     #[cfg(feature = "offscreen")]
     mod facts_line;
+    #[cfg(feature = "offscreen")]
+    mod quiet_card;
 
     fn agent(pane: u32, look: Look) -> Agent {
         rail::reset_slot(&(None, pane));
@@ -3638,7 +3672,7 @@ mod tests {
                 window.bounds_changed(cx);
                 crate::probe::forget_named("rail-");
                 window.render_frame(cx);
-                let seen = drawn(window, cx, &["rail-card", "rail-card-title", "rail-card-close"]);
+                let seen = drawn(window, cx, &["rail-card", "rail-card-title", "rail-card-state", "rail-card-close"]);
                 let blocks = rail::blocks_of(card, rail::limits_told(&card.agent));
                 let tools = rail::tools_of(&card.agent);
 
@@ -3651,19 +3685,23 @@ mod tests {
                 );
                 let inner_bottom = bottom(surface) - INSET as f32;
 
-                // The head is not crowded: the title has all the room up to the close button and the gap before it, because the
+                // The head is not crowded: the title has all the room up to the word of how it stands and the gap before it, because the
                 // tools that nobody asked for lie over its end and take none, and they follow one another from there to the
                 // close button, with the long place of one of the cards cut short and not pushed on.
+                // MENDED to the new fact (design21_rail_card_calm): the head is ONE line, the title then the state (a dot and one word) at the right
+                // and then the way out, a gap of the ladder (`SM`) between each; the title ended a gap of 10 before the close button when nothing stood between them.
                 let (title, pin, mute, close) =
                     (seen.of("rail-card-title"), seen.of("rail-card-pin"), seen.of("rail-card-mute"), seen.of("rail-card-close"));
-                assert!(is(right(title), f64::from(close[0]) - 10.0), "{name}: {title:?} {close:?}");
+                let state_word = seen.of("rail-card-state");
+                assert!(is(right(title), f64::from(state_word[0]) - design::SM as f64), "{name}: {title:?} {state_word:?}");
+                assert!(is(right(state_word), f64::from(close[0]) - design::SM as f64), "{name}: {state_word:?} {close:?}");
                 assert!(
                     pin[0] > title[0] && right(pin) <= mute[0] + 1.0 && right(mute) <= close[0] + 1.0,
                     "{name}: {title:?} {pin:?} {mute:?} {close:?}"
                 );
                 assert!(is(right(close), f64::from(right(surface)) - INSET), "{name}: {close:?} in {surface:?}");
 
-                // The body is what the blocks add up to, under the head and its hairline, or it is not there.
+                // The body is what the blocks add up to, under the head and the room that parts them (no hairline: design21_rail_card_calm), or it is not there.
                 if blocks.is_empty() {
                     assert!(!seen.has("rail-card-body"), "{name}");
                 } else {
@@ -3672,7 +3710,7 @@ mod tests {
                     assert!(is(body[3], counted), "{name}: {body:?} for {counted}");
                     assert!(is(column[3], counted - rail::BODY_SLACK), "{name}: {column:?} for {counted}");
                     assert!(bottom(column) <= bottom(body) + 1.0, "{name}: {column:?} outgrows {body:?}");
-                    let top = f64::from(surface[1]) + INSET + HEADER + SECTION + HAIRLINE + SECTION;
+                    let top = f64::from(surface[1]) + INSET + rail::head_height(&card.agent) + rail::PART;
                     assert!(is(body[1], top), "{name}: {body:?} should begin at {top}");
                 }
 
@@ -3688,13 +3726,20 @@ mod tests {
                         is(bottom(reply), f64::from(inner_bottom) - CAPTION_GAP - CAPTION),
                         "{name}: {reply:?} in {surface:?}"
                     );
-                    let mut edge = reply[0];
-                    for tool in &tools {
+                    // MENDED to the new fact (design21_rail_card_calm): the send is the ONE thing inside the field, at its right end; the arrow and then the stop
+                    // or the check are quiet buttons AFTER the field, in its row, in this order, and the last of them ends at the card's inside edge.
+                    let send = seen.of("rail-send");
+                    assert!(
+                        send[0] >= reply[0] - 1.0 && right(send) <= right(reply) + 1.0 && send[1] >= reply[1] - 1.0 && bottom(send) <= bottom(reply) + 1.0,
+                        "{name}: Send {send:?} in {reply:?}"
+                    );
+                    let mut edge = right(reply);
+                    for tool in tools.iter().filter(|tool| **tool != Tool::Send) {
                         let at = seen.of(&format!("rail-{}", tool.name()));
-                        assert!(at[0] >= edge - 1.0 && at[1] >= reply[1] - 1.0 && bottom(at) <= bottom(reply) + 1.0, "{name}: {tool:?} {at:?} in {reply:?}");
+                        assert!(at[0] >= edge - 1.0 && at[1] >= reply[1] - 1.0 && bottom(at) <= bottom(reply) + 1.0, "{name}: {tool:?} {at:?} after {reply:?}");
                         edge = right(at);
                     }
-                    assert!(edge <= right(reply) + 1.0, "{name}: {edge} past {reply:?}");
+                    assert!(edge <= right(surface) - INSET as f32 + 1.0, "{name}: {edge} past the card's inside {surface:?}");
                     assert_eq!(tools.last(), Some(&Tool::Send), "{name}");
                     for tool in [Tool::Stop, Tool::Seen] {
                         assert_eq!(seen.has(&format!("rail-{}", tool.name())), tools.contains(&tool), "{name}: {tool:?}");
@@ -3706,8 +3751,9 @@ mod tests {
                 assert_eq!(seen.has("rail-card-screen"), *name == "shell", "{name}");
                 assert_eq!(seen.has("rail-card-said"), *name == "said", "{name}");
                 assert_eq!(seen.has("rail-card-last-reply"), *name == "busy", "{name}");
-                // MENDED to the new fact (build167, s5): the cost is a word of the facts line, and the chip it was is gone from every card.
-                assert_eq!(seen.has("rail-card-facts"), *name == "busy", "{name}");
+                // MENDED to the new fact (build167, s5; design21_rail_card_calm): the cost is a word of the facts line, and the chip it was is gone from every card; the
+                // line is under the head of every card that has a place, a time or a model to say (it was the one card that ran on a model).
+                assert_eq!(seen.has("rail-card-facts"), rail::facts_line(&card.agent).is_some(), "{name}");
                 assert!(!seen.has("rail-card-cost"), "{name}");
             })
             .unwrap();
@@ -4537,9 +4583,12 @@ mod tests {
     #[test]
     fn hint_of_names_esc_close_across_card_states() {
         let working = Card { agent: agent(1, Look::Working), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Default::default() };
-        assert_eq!(hint_of(&working), "r reply \u{b7} j/k \u{b7} esc close");
+        // MENDED to the new fact (design21_rail_card_calm): the line has two hints at most and no `j/k`, and `esc close` only once the keyboard is in the card.
+        assert_eq!(hint_of(&working, false), "r reply");
+        assert_eq!(hint_of(&working, true), "r reply \u{b7} esc close");
         let done = Card { agent: agent(2, Look::Done), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Default::default() };
-        assert_eq!(hint_of(&done), "r reply \u{b7} e seen \u{b7} j/k \u{b7} esc close");
+        assert_eq!(hint_of(&done, false), "r reply \u{b7} e seen");
+        assert_eq!(hint_of(&done, true), "r reply \u{b7} e seen \u{b7} esc close");
     }
 
     /// Work is told by motion, not by the accent: in every scheme the colour of Working is not the accent, is not the faint dot of an idle
