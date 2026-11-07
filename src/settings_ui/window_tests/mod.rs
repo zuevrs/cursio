@@ -370,3 +370,5 @@ mod schedule_list_next;
 mod appearance_calm;
 // Buttons and a line of help, calmed (`build170_settings_pages_calm` p2): one filled button on About, one kind of Set up, one line of help under Profiles.
 mod buttons_calm;
+// Notifications, calmed (`build170_settings_pages_calm` p3): the sentence under the grid of states is one line.
+mod notifications_calm;
