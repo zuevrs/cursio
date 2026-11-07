@@ -2246,7 +2246,7 @@ impl Terminal {
         self.light = true;
         let offset = {
             let mut term = self.term.lock();
-            let offset = lighten_term(&mut term);
+            let offset = self.without_title_news(|| lighten_term(&mut term));
             self.sink.found.changed();
             offset
         };
@@ -2265,7 +2265,7 @@ impl Terminal {
         // came up to it may have lost lines (and the server has them).
         let cut = {
             let mut term = self.term.lock();
-            let cut = prepare_restore_term(&mut term, self.scrollback);
+            let cut = self.without_title_news(|| prepare_restore_term(&mut term, self.scrollback));
             self.sink.found.changed();
             cut
         };
@@ -2289,6 +2289,24 @@ impl Terminal {
     /// Whether most of the history is let go of at the moment.
     pub fn is_light(&self) -> bool {
         self.light
+    }
+
+    /// Runs `set`, which changes the options of the emulator while the screen is locked (`lighten_term`, `prepare_restore_term`), and takes back the news
+    /// about the title that the change made. The emulator says its title again whenever its options change, and says that it has none (`ResetTitle`) when it
+    /// holds none: that is no word of the program. A Thread's title that was put back from the file (`keep_thread_title`) is the pane's and the emulator never
+    /// heard it, so the reset took it away once the tab had waited behind another for `LIGHT_AFTER`, and the tab and the head said the agent's name (`fix256b`).
+    /// What a program says is in the inbox before the change or comes after it: nothing can say a title while the screen is locked.
+    fn without_title_news<R>(&self, set: impl FnOnce() -> R) -> R {
+        let before = self.inbox.lock().map_or(0, |inbox| inbox.len());
+        let done = set();
+        if let Ok(mut inbox) = self.inbox.lock() {
+            let mut at = 0;
+            inbox.retain(|news| {
+                at += 1;
+                at <= before || !matches!(news, Incoming::Pty(PtyEvent::Title(_) | PtyEvent::ResetTitle))
+            });
+        }
+        done
     }
 
     /// How many lines of history are held here.

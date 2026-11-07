@@ -9,7 +9,8 @@
 use super::*;
 use crate::chat::Event;
 use crate::theme::{Appearance, Theme};
-use crate::wire::pane_info_for_test;
+use crate::wire::{PaneInfo, pane_info_for_test};
+use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::{AppContext as _, Entity, TestAppContext};
 
 fn pane(id: u32, cx: &mut TestAppContext) -> (Session, Entity<Terminal>) {
@@ -147,4 +148,119 @@ fn a_thread_that_went_on_with_another_agent_keeps_its_own_title_and_not_the_one_
     let (_third_session, third) = pane(105, cx);
     opens(cx, &third, "OpenCode", "s-3");
     assert_eq!(named(cx, &third).0, "Continue Codex handoff");
+}
+
+// A tab that waits behind another (`fix256b`). Claude Code named a Thread `PONG reply test`, `+` opened another Thread of the same agent, and the first tab and
+// its head said `Claude Code`. The title that is put back from the file is the pane's and not the emulator's, and the emulator says its title again, or says
+// that it has none (`ResetTitle`), whenever its options change: `lighten` (a tab that waited for `LIGHT_AFTER`) and `restore` (it is come back to) change them.
+
+/// A pane that keeps as many lines of history as a window's own panes do. The panes above keep 100, fewer than a pane that is let go of keeps (`LIGHT_LINES`), so
+/// none of them was ever let go of; the panes of a tab that waits behind another have 10,000.
+fn deep_pane(id: u32, cx: &mut TestAppContext) -> (Session, Entity<Terminal>) {
+    let session = Session::connect(false).expect("a server inside the test");
+    session.close();
+    let info = PaneInfo { scrollback: 10_000, ..pane_info_for_test(id) };
+    let palette = Theme::new(Appearance::Dark).term;
+    let terminal = cx.update(|cx| cx.new(|cx| Terminal::attach(&session, &info, palette, cx)));
+    session.unregister(id);
+    (session, terminal)
+}
+
+/// The agent names the session, or takes the name away on purpose: the event of the conversation and the title of the screen that the engine says with it
+/// (`learn_title`), the second one through the pane's own emulator as the output of a program reaches it.
+fn says_title(cx: &mut TestAppContext, terminal: &Entity<Terminal>, title: Option<&str>) {
+    hear(cx, terminal, &[Event::Titled { title: title.map(str::to_string) }]);
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            let osc = format!("\x1b]2;{}\x07", title.unwrap_or_default());
+            Processor::<StdSyncHandler>::new().advance(&mut *terminal.term.lock(), osc.as_bytes());
+            terminal.flush_incoming(cx);
+        })
+    });
+}
+
+/// The tab waits behind another until the window lets go of its history (`Workspace::tune_history`), and then the person comes back to it. What the emulator
+/// says on the way reaches the pane as the pump hands it over. What the pane is called while it waits, and after it is come back to.
+fn waits_behind_another_tab(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> [(String, Option<String>); 2] {
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            assert!(terminal.lighten(), "a pane that keeps 10,000 lines is let go of when its tab waits");
+            terminal.flush_incoming(cx);
+        })
+    });
+    let waiting = named(cx, terminal);
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.restore();
+            terminal.flush_incoming(cx);
+        })
+    });
+    [waiting, named(cx, terminal)]
+}
+
+#[gpui_kit::test]
+fn a_title_that_was_put_back_stays_while_its_tab_waits_behind_another_and_when_it_is_come_back_to(cx: &mut TestAppContext) {
+    let _titles = crate::thread_usage::use_test_dir("thread-titles-waits");
+    // The agent named the session once and the window wrote that down: a Thread that went to the agent's screen and came back, or a window opened again.
+    crate::thread_titles::remember("Claude Code", "s-1", "PONG reply test");
+    let (_first_session, first) = deep_pane(106, cx);
+    opens(cx, &first, "Claude Code", "s-1");
+    let kept = ("PONG reply test".to_string(), Some("PONG reply test".to_string()));
+    assert_eq!(named(cx, &first), kept, "the title that was kept is put back");
+
+    // `+` opens another Thread of the same agent, and a Thread of another agent opens too: the first tab is behind them until the window lets go of its history.
+    let (_second_session, second) = deep_pane(107, cx);
+    opens(cx, &second, "Claude Code", "s-2");
+    let (_third_session, third) = deep_pane(108, cx);
+    opens(cx, &third, "Codex", "s-1");
+    let [waiting, back] = waits_behind_another_tab(cx, &first);
+    assert_eq!(waiting, kept, "the Thread is still called by the title that the agent gave it while its tab waits");
+    assert_eq!(back, kept, "and when its tab is come back to");
+
+    // A Thread that was never named is called by its agent in the background too, and each Thread has the title that is its own.
+    let [waiting, back] = waits_behind_another_tab(cx, &second);
+    assert_eq!(waiting, ("Claude Code".to_string(), None), "a Thread that was never named stays the agent's name while its tab waits");
+    assert_eq!(back, ("Claude Code".to_string(), None), "and when it is come back to");
+    let [waiting, _] = waits_behind_another_tab(cx, &third);
+    assert_eq!(waiting, ("Codex".to_string(), None), "a Thread of another agent has the name of its own agent");
+    assert_eq!(named(cx, &first), kept, "and what the others did does not touch the first Thread's title");
+}
+
+#[gpui_kit::test]
+fn what_the_agent_says_of_the_title_counts_while_the_tab_waits_too(cx: &mut TestAppContext) {
+    let _titles = crate::thread_usage::use_test_dir("thread-titles-says");
+    let (_session, pane) = deep_pane(109, cx);
+    opens(cx, &pane, "Claude Code", "s-3");
+    // The agent names the session: the title is kept while the tab waits, and until the agent says another.
+    says_title(cx, &pane, Some("First name"));
+    let [waiting, back] = waits_behind_another_tab(cx, &pane);
+    assert_eq!((waiting.0.as_str(), back.0.as_str()), ("First name", "First name"));
+    says_title(cx, &pane, Some("Second name"));
+    assert_eq!(named(cx, &pane).0, "Second name", "a title that the agent says wins");
+    let [waiting, back] = waits_behind_another_tab(cx, &pane);
+    assert_eq!((waiting.0.as_str(), back.0.as_str()), ("Second name", "Second name"));
+
+    // The agent takes the name away on purpose: the Thread is called by the agent again, and waiting does not put the old name back.
+    says_title(cx, &pane, None);
+    assert_eq!(named(cx, &pane), ("Claude Code".to_string(), None));
+    let [waiting, back] = waits_behind_another_tab(cx, &pane);
+    assert_eq!(waiting, ("Claude Code".to_string(), None), "a title that the agent took away is not given back by waiting");
+    assert_eq!(back, ("Claude Code".to_string(), None), "nor by coming back");
+}
+
+#[gpui_kit::test]
+fn a_title_that_the_program_said_before_the_tab_waited_is_heard_when_the_tab_waits(cx: &mut TestAppContext) {
+    // What lighten takes back is the emulator's own news about its title, made by the change of its options: what the program said before is in the
+    // inbox already and the pump has not handed it over yet when the window lets go of the history.
+    let _titles = crate::thread_usage::use_test_dir("thread-titles-said");
+    let (_session, pane) = deep_pane(110, cx);
+    opens(cx, &pane, "Claude Code", "s-4");
+    cx.update(|cx| {
+        pane.update(cx, |terminal, cx| {
+            terminal.inbox.lock().expect("the inbox").push(Incoming::Pty(PtyEvent::Title("From the program".to_string())));
+            assert!(terminal.lighten(), "a pane that keeps 10,000 lines is let go of when its tab waits");
+            terminal.flush_incoming(cx);
+        })
+    });
+    assert_eq!(named(cx, &pane).0, "From the program", "what the program said is heard");
 }
