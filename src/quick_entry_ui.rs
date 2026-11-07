@@ -722,8 +722,7 @@ impl QuickEntryView {
             .overflow_y_scroll()
             .pb(px(6.0))
             .rounded(px(RADIUS))
-            .bg(design::fill(&theme, Tone::Floating))
-            .shadow(cast(&theme))
+            .tone(&theme, Tone::Floating)
             .children(rows);
         probe::named(list, || "quick-entry-list".to_string()).into_any_element()
     }
@@ -741,22 +740,6 @@ fn quiet_tile(path: &'static str, size: f32, theme: Theme) -> AnyElement {
         .bg(widgets::quiet_tile(theme))
         .child(glyph(path, crate::controls::in_tile(size), theme.text_dim))
         .into_any_element()
-}
-
-/// What the card and the list cast: the soft shadow of what floats, kept inside the window's margin.
-fn cast(theme: &Theme) -> Vec<gpui_kit::BoxShadow> {
-    let dark = theme.appearance == crate::theme::Appearance::Dark;
-    let (near, far) = if dark { (0.34, 0.30) } else { (0.08, 0.16) };
-    [(1.0, 2.0, near), (4.0, 12.0, far)]
-        .into_iter()
-        .map(|(down, blur, alpha)| gpui_kit::BoxShadow {
-            color: gpui_kit::hsla(0.0, 0.0, 0.0, alpha),
-            offset: gpui_kit::point(px(0.0), px(down)),
-            blur_radius: px(blur),
-            spread_radius: px(0.0),
-            inset: false,
-        })
-        .collect()
 }
 
 impl Render for QuickEntryView {
@@ -796,8 +779,7 @@ impl Render for QuickEntryView {
             .flex_col()
             .overflow_hidden()
             .rounded(px(RADIUS))
-            .bg(design::fill(&theme, Tone::Floating))
-            .shadow(cast(&theme))
+            .tone(&theme, Tone::Floating)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .children(self.asking(&target, cx))
             .child(

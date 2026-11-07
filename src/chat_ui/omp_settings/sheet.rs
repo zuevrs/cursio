@@ -734,7 +734,7 @@ impl Render for Sheet {
             .flex_col()
             .overflow_hidden()
             .rounded(px(controls::RADIUS_SHEET))
-            .tone(&theme, Tone::Floating)
+            .sheet_tone(&theme)
             // A click inside is not a click on the scrim; it takes the keyboard back to the sheet, and what was being edited is let go.
             .on_mouse_down(
                 MouseButton::Left,

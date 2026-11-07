@@ -1,6 +1,6 @@
 //! The card of an agent in the one anatomy of the cards (`design::card`, the calm way of `design11_cards`): its frame is the floating tone
-//! with the 14-point corner, the padding and the gap of the anatomy, the soft shadow that the window's margin leaves room for, and the ring
-//! after it; a word of it has nothing round it until it is pointed at and its one main action is a tone; and a row of its foot that has two
+//! with the 14-point corner, the padding and the gap of the anatomy, what the tone casts (the tight shadow of a step, which the window's margin
+//! leaves room for: `rail_ui` had a `cast` of its own until `halo_and_line`), and the ring after it; a word of it has nothing round it until it is pointed at and its one main action is a tone; and a row of its foot that has two
 //! ways on is at its right with the main one last, as the foot of every card is.
 
 use super::*;
@@ -25,13 +25,14 @@ fn the_two_hairlines_between_the_sections_of_the_card_are_room_and_draw_no_line_
 }
 
 #[test]
-fn the_bubble_of_a_tip_is_a_tray_of_the_anatomy_with_the_soft_shadow_of_its_margin_and_the_ring_after_it_in_both_looks() {
+fn the_bubble_of_a_tip_is_a_tray_of_the_anatomy_with_what_its_tone_casts_and_the_ring_after_it_in_both_looks() {
     for appearance in [Appearance::Dark, Appearance::Light] {
         let theme = Theme::new(appearance);
         let style = told(tray(&theme));
-        let mut wanted = cast(&theme);
+        // Mended by `halo_and_line`: the `cast` of the rail is gone, and the bubble casts what its tone casts (the tight shadow, seen out to 11 points, inside the margin of 10).
+        let mut wanted = design::shadow(&theme, Tone::Floating);
         wanted.push(design::edge_ring(design::edge(&theme, Tone::Floating)));
-        assert_eq!(style.box_shadow, Some(wanted), "{appearance:?}: the bubble casts inside its margin, and the ring is the last of it");
+        assert_eq!(style.box_shadow, Some(wanted), "{appearance:?}: the bubble casts what its tone casts, and the ring is the last of it");
         assert_eq!(style.background, Some(Fill::from(design::fill(&theme, Tone::Floating))), "{appearance:?}");
         let corner = &style.corner_radii;
         let want = Some(AbsoluteLength::from(px(anatomy::CORNER_IN)));
@@ -60,13 +61,14 @@ fn the_card_keeps_the_numbers_of_the_anatomy_in_its_own_constants() {
 }
 
 #[test]
-fn the_frame_is_the_floating_tone_with_the_soft_shadow_of_its_margin_and_one_ring_after_it_and_no_border_in_both_looks() {
+fn the_frame_is_the_floating_tone_with_what_the_tone_casts_and_one_ring_after_it_and_no_border_in_both_looks() {
     for appearance in [Appearance::Dark, Appearance::Light] {
         let theme = Theme::new(appearance);
         let style = told(frame(&theme));
-        let mut wanted = cast(&theme);
+        // Mended by `halo_and_line`, as the bubble's: what the tone casts, in the place of the rail's own `cast`.
+        let mut wanted = design::shadow(&theme, Tone::Floating);
         wanted.push(design::edge_ring(design::edge(&theme, Tone::Floating)));
-        assert_eq!(style.box_shadow, Some(wanted), "{appearance:?}: the card casts inside its margin, and the ring is the last of it");
+        assert_eq!(style.box_shadow, Some(wanted), "{appearance:?}: the card casts what its tone casts, and the ring is the last of it");
         assert_eq!(style.background, Some(Fill::from(design::fill(&theme, Tone::Floating))), "{appearance:?}");
         let corner = &style.corner_radii;
         let want = Some(AbsoluteLength::from(px(anatomy::CORNER)));

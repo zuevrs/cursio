@@ -464,7 +464,7 @@ impl Render for PickerSheet {
         let head = self.head(width, window, cx);
         let body = self.body(side, width, cx);
         let foot = self.foot(width, window, cx);
-        let card = anatomy::frame(&theme, Tone::Floating)
+        let card = anatomy::sheet_frame(&theme)
             .w(px(width))
             .h(px(height))
             .overflow_hidden()

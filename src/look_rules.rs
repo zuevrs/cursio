@@ -883,12 +883,12 @@ const CARD_FILES: &[(&str, usize, usize, &str)] = &[
         0,
         "the plan strip draws no border or shadow of its own; the three borders are the dot of a pending step and the two quiet buttons of a helper's row",
     ),
-    // MENDED to the new fact (build161 item 3): 4 -> 5. The fifth is the 1 px inset ring of the open tile (`open_ring`), which the landing's open tile has.
+    // MENDED to the new fact (r205: build161 item 3 made it 4 -> 5, the fifth being the 1 px inset ring of the open tile (`open_ring`); build166 s3 took the four `cast` ones away: 5 -> 1, and the ring is the one left).
     (
         "src/rail_ui.rs",
         0,
-        5,
-        "the pill, the card and the tip cast `cast`, which keeps the shadow inside the window's margin of 10 points, and `cast` builds it once; the fifth is the ring of the open tile",
+        1,
+        "the pill, the card and the tip take what their tone casts (the tight `SHADOW_POP`, under one per cent at the window's margin of 10 points) and no shadow of their own: the `cast` they had is gone; the one left is the 1 px ring of the open tile",
     ),
     (
         "src/rail_ui/runs.rs",
@@ -979,9 +979,9 @@ fn a_card_of_the_calm_way_has_the_edge_of_its_frame_and_no_border_and_no_shadow_
         }
     }
     for (path, text) in &all {
-        let builds = ["anatomy::frame(", "design::card::frame("].iter().any(|call| text.contains(call));
+        let builds = ["anatomy::frame(", "design::card::frame(", "anatomy::sheet_frame(", "design::card::sheet_frame("].iter().any(|call| text.contains(call));
         if builds && !CARD_FILES.iter().any(|(listed, ..)| listed == path) {
-            wrong.push(format!("{path}: builds a card with `design::card::frame` and is not in `CARD_FILES`: add its row, with what it still draws by hand"));
+            wrong.push(format!("{path}: builds a card with `design::card::frame` (or `sheet_frame`) and is not in `CARD_FILES`: add its row, with what it still draws by hand"));
         }
     }
     for &(path, slice) in CARDS_OWED {

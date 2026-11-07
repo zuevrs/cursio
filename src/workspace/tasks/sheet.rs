@@ -20,11 +20,11 @@ pub(in crate::workspace) use cleanup::CleanSheet;
 /// How high the well of the prompt is at the least: three lines of it.
 const PROMPT_ROOM: f32 = 92.0;
 
-/// The panel that the sheet and the question are in: the frame of a card that floats (`design::card::frame`: the corner of a card, the tone
-/// with what it casts, and the one ring that is its edge) with the padding of a sheet all round and `MD` between its parts. It does not
+/// The panel that the sheet and the question are in: the frame of a sheet (`design::card::sheet_frame`: the corner of a card, the fill of what
+/// floats with the far shadow of a sheet, and the one ring that is its edge) with the padding of a sheet all round and `MD` between its parts. It does not
 /// clip: what opens under a button in the sheet is in the flow of the body that scrolls, and is reached by scrolling and not cut by an edge.
 pub(super) fn panel(theme: &Theme) -> Div {
-    anatomy::frame(theme, Tone::Floating).gap(px(controls::MD)).p(px(anatomy::SHEET_PAD))
+    anatomy::sheet_frame(theme).gap(px(controls::MD)).p(px(anatomy::SHEET_PAD))
 }
 
 /// The one sentence that Details opens with: where the task goes.

@@ -213,8 +213,9 @@ fn cast(down: f32, blur: f32, alpha: f32) -> BoxShadow {
 
 /// What a tone casts. The window and the wells cast nothing; a pane is lit on a dark scheme and so casts nothing there,
 /// and on a paper one a point of blur of 4 per cent black lifts it off the grey (and no halo round it: a card is a line and
-/// a point of lift, the same for every card); what floats casts a soft one, a close shadow and a far one, as a menu does
-/// on a Mac.
+/// a point of lift, the same for every card); what floats casts the tight shadow of a step (`SHADOW_POP`, three close layers that
+/// are gone about 12 points from the box, as the menus of Cursor cast), and only a sheet that comes down over a scrim keeps the far one
+/// (`SHADOW_SHEET`, asked for by `Surface::sheet_tone`).
 pub fn shadow(theme: &Theme, tone: Tone) -> Vec<BoxShadow> {
     shadow_in(theme.appearance == Appearance::Dark, tone)
 }
@@ -225,8 +226,7 @@ pub fn shadow_in(dark: bool, tone: Tone) -> Vec<BoxShadow> {
         Tone::Ground | Tone::Sunken | Tone::Card | Tone::Well => Vec::new(),
         Tone::Raised | Tone::Panel if dark => Vec::new(),
         Tone::Raised | Tone::Panel => vec![cast(1.0, 1.0, 0.04)],
-        // What a sheet casts (`SHADOW_SHEET`, the numbers that were written here): the tight shadow of the steps (`SHADOW_POP`) takes this place in `halo_and_line`.
-        Tone::Floating => SHADOW_SHEET.cast_in(dark),
+        Tone::Floating => SHADOW_POP.cast_in(dark),
     }
 }
 
@@ -237,6 +237,13 @@ pub trait Surface: Styled + Sized {
         let shadow = shadow(theme, tone);
         let this = self.bg(fill(theme, tone));
         if shadow.is_empty() { this } else { this.shadow(shadow) }
+    }
+
+    /// Filled with what floats and casting what a sheet casts (`SHADOW_SHEET`, the far shadow that keeps it apart from the window it comes down over): for the palette and
+    /// the sheets that stand over a scrim. It is what `tone(theme, Tone::Floating)` was until the steps gave what floats the tight shadow, so a sheet does not move; the ring is
+    /// said after it as for any tone (`edge`), and a shadow said later replaces both.
+    fn sheet_tone(self, theme: &Theme) -> Self {
+        self.bg(fill(theme, Tone::Floating)).shadow(SHADOW_SHEET.of(theme))
     }
 
     /// The edge of a box that is filled with this tone (`edge`): one point just inside its outline, in one solid colour. It is a shadow
@@ -448,7 +455,18 @@ pub fn edge(theme: &Theme, on: Tone) -> Hsla {
     if theme.glass && on == Tone::Well {
         return theme.glass_fills.rim;
     }
+    // What floats has the one ring of the steps (`EDGE_POP`, 12 per cent), clearer than the 7 per cent of a card on a pane or a field.
+    if on == Tone::Floating {
+        return floating_edge(theme, EDGE_POP, crate::access::increase_contrast());
+    }
     edge_on(theme, fill(theme, on))
+}
+
+/// The ring round what floats: `share` of the text's colour mixed into the solid fill of `Floating`, one opaque colour (law 3), and `EDGE_STEP_FIRM` where the system asks for
+/// Increase contrast (`firm`). `edge` of `Floating` and `Elevation::edge` are this.
+fn floating_edge(theme: &Theme, share: f32, firm: bool) -> Hsla {
+    let share = if firm { EDGE_STEP_FIRM } else { share };
+    mix(Hsla { a: 1.0, ..fill(theme, Tone::Floating) }, Hsla { a: 1.0, ..theme.text }, share)
 }
 
 /// The hairline of a panel of the Glass, the sidebar and the panels beside the panes: the edge of the design (`edge_on`, 7 per cent of the text
@@ -494,14 +512,14 @@ impl Shadow {
     }
 
     /// The same for a theme.
-    #[cfg(test)]
     pub fn of(self, theme: &Theme) -> Vec<BoxShadow> {
         self.cast_in(theme.appearance == Appearance::Dark)
     }
 }
 
 /// What a sheet casts, and what every floating thing cast until the steps: a point of fall and a far shadow of 33 to 45 points on a dark scheme (10 down and 28 soft), which
-/// keeps a sheet apart from the window it comes down over. It stays the sheet's (`halo_and_line` gives the other floating things `SHADOW_POP`).
+/// keeps a sheet apart from the window it comes down over. It is the sheet's alone since `halo_and_line`: the palette and the sheets over a scrim ask for it (`Surface::sheet_tone`,
+/// `card::sheet_frame`), and what else floats casts `SHADOW_POP`.
 pub const SHADOW_SHEET: Shadow = Shadow {
     dark: &[Layer { down: 1.0, blur: 3.0, alpha: 0.30 }, Layer { down: 10.0, blur: 28.0, alpha: 0.44 }],
     light: &[Layer { down: 1.0, blur: 3.0, alpha: 0.06 }, Layer { down: 8.0, blur: 24.0, alpha: 0.18 }],
@@ -509,20 +527,19 @@ pub const SHADOW_SHEET: Shadow = Shadow {
 
 /// What a menu, a popover, a tip or a card casts: three tight layers that are gone about 12 points from the box, where `SHADOW_SHEET` is seen 33 to 45. They are Cursor's
 /// `popupDark` (`0 3px 8px`, `0 2px 5px`, `0 1px 1px`) and `popupLight` (`0 6px 18px`, `0 3px 9px`, `0 1px 1px` at 2, 4 and 4 per cent) with the blur halved, because CSS's
-/// blur is twice the deviation and GPUI's is the deviation. Cursor's file has no alpha for the dark look: the study fitted 10 per cent a layer on a picture of Cursor's menu and
-/// has not read it on a render of ours, so `halo_and_line` reads it there (`work/halo.py` of the study) and mends it until the pane is 25 (give or take 5) per cent darker at the
-/// edge and under 10 within 6 points below. The far layer of the light look is 2 per cent and cannot be seen; the other two reach 12.
-#[cfg(test)]
+/// blur is twice the deviation and GPUI's is the deviation. Cursor's file has no alpha for the dark look: the study fitted 10 per cent a layer on a picture of Cursor's menu, and
+/// `halo_and_line` mended it to 12 on the shader's own arithmetic (the `erf` of the deviation, `gpui-pre-wgpu` `shaders.wgsl`, in `halo_tests.rs`): 10 left the pane 21 per cent
+/// darker at the box's own edge below it, the low end of the 25 (give or take 5) that Cursor's menu reads (27 on its picture); 12 leaves 25, 12 at the side and 4 above, and the pane
+/// is under 10 per cent darker from 3 points below and 1 point at the side. The far layer of the light look is 2 per cent and cannot be seen; the other two reach 12.
 pub const SHADOW_POP: Shadow = Shadow {
-    dark: &[Layer { down: 1.0, blur: 0.5, alpha: 0.10 }, Layer { down: 2.0, blur: 2.5, alpha: 0.10 }, Layer { down: 3.0, blur: 4.0, alpha: 0.10 }],
+    dark: &[Layer { down: 1.0, blur: 0.5, alpha: 0.12 }, Layer { down: 2.0, blur: 2.5, alpha: 0.12 }, Layer { down: 3.0, blur: 4.0, alpha: 0.12 }],
     light: &[Layer { down: 1.0, blur: 0.5, alpha: 0.04 }, Layer { down: 3.0, blur: 4.5, alpha: 0.04 }, Layer { down: 6.0, blur: 9.0, alpha: 0.02 }],
 };
 
 /// How much of the text's colour the ring of a floating frame is, plain: 12 per cent. In the version of Cursor that he looks at (3.24.18) the line of a floating menu reads
 /// 1.42 : 1 over its fill (`#3a3a3a` on `#212121`, three pictures; the token alone, 9.4 per cent, would give 1.27), where `EDGE_STEP`, 7 per cent, reads 1.20 : 1 on Cursio
 /// Dark. 12 per cent reads 1.40 : 1 there (25.8 levels of 255 from the fill) and 1.27 : 1 on Cursio Light (27.1 levels the other way); the tests hold the ring to at least 22
-/// levels on Cursio Dark and at most -24 on Cursio Light. The firm ring that Increase contrast asks for stays `EDGE_STEP_FIRM`.
-#[cfg(test)]
+/// levels on Cursio Dark and at most -24 on Cursio Light. The firm ring that Increase contrast asks for stays `EDGE_STEP_FIRM`. `edge` of `Floating` is this ring.
 pub const EDGE_POP: f32 = 0.12;
 
 /// The room inside a frame: across (at the left and the right) and above and below.
@@ -572,8 +589,7 @@ impl Elevation {
     /// The colour of the ring round a frame of this step: its share of the text's colour mixed into the solid fill of what floats, one opaque colour (law 3), and
     /// `EDGE_STEP_FIRM` where the system asks for Increase contrast (`firm`).
     pub fn edge(self, theme: &Theme, firm: bool) -> Hsla {
-        let share = if firm { EDGE_STEP_FIRM } else { self.edge_mix };
-        mix(Hsla { a: 1.0, ..fill(theme, Tone::Floating) }, Hsla { a: 1.0, ..theme.text }, share)
+        floating_edge(theme, self.edge_mix, firm)
     }
 }
 
@@ -1032,11 +1048,14 @@ mod tests {
             assert!(shadow(&theme, Tone::Ground).is_empty() && shadow(&theme, Tone::Sunken).is_empty(), "{name}");
             assert!(!shadow(&theme, Tone::Floating).is_empty(), "{name}");
             assert_eq!(!shadow(&theme, Tone::Raised).is_empty(), theme.appearance == Appearance::Light, "{name}");
-            // The far shadow of what floats is soft: 16 to 32 points of blur, and no darker than it takes.
-            let far = shadow(&theme, Tone::Floating).pop().expect("a shadow");
+            // The far shadow is the sheet's since `halo_and_line` (what else floats casts the three tight layers of `SHADOW_POP`, none of them over 9 points of blur): it is soft,
+            // 16 to 32 points of blur, and no darker than it takes. This line asked it of `Floating`, and is mended to ask it of the sheet's.
+            let far = SHADOW_SHEET.of(&theme).pop().expect("a shadow");
             let blur = f32::from(far.blur_radius) / f32::from(px(1.0));
             assert!((16.0..=32.0).contains(&blur), "{name}: a blur of {blur}");
             assert!(far.color.a <= 0.5, "{name}: {}", far.color.a);
+            let tight = shadow(&theme, Tone::Floating).pop().expect("a shadow");
+            assert!(f32::from(tight.blur_radius) / f32::from(px(1.0)) <= 9.0, "{name}: what floats casts the tight layers");
         }
     }
 
@@ -1101,9 +1120,13 @@ mod tests {
     const EDGE_LEAST: f32 = 1.10;
     const EDGE_MOST: f32 = 1.30;
 
+    /// What floats has the ring of the steps (`EDGE_POP`, 12 per cent) and not the 7 of a card: Cursor's own reads 1.42 : 1 over its fill, Cursio's 12 reads 1.40 on Dark and 1.27 on
+    /// Light, so the most the eye should find in it is a little over what a card's may be. A bound for `Floating` only: the 1.30 of every other tone stands.
+    const EDGE_MOST_FLOATING: f32 = 1.45;
+
     /// The table the report of the slice quotes: the edge on every tone of every scheme (`cargo test ... the_edge -- --nocapture`).
     #[test]
-    fn the_edge_is_one_solid_colour_of_seven_per_cent_text_and_reads_between_1_10_and_1_30_on_every_tone_of_every_scheme() {
+    fn the_edge_is_one_solid_colour_of_seven_per_cent_text_and_of_twelve_on_what_floats_and_reads_between_1_10_and_1_30_on_every_tone_of_every_scheme() {
         let mut misses = String::new();
         let mut table = String::new();
         for (name, theme) in themes() {
@@ -1112,12 +1135,16 @@ mod tests {
                 let own = Hsla { a: 1.0, ..fill(&theme, tone) };
                 let edge = edge(&theme, tone);
                 assert_eq!(edge.a, 1.0, "{name}: the edge on {tone:?} is one solid colour, so that nothing shines through it");
-                assert_eq!(edge, mix(own, Hsla { a: 1.0, ..theme.text }, 0.07), "{name}: the edge on {tone:?} is 7 per cent of the text in the fill");
-                assert_eq!(edge, edge_on(&theme, fill(&theme, tone)), "{name}: `edge` is `edge_on` the fill of the tone");
+                // Mended by `halo_and_line`: what floats has 12 per cent of the text (`EDGE_POP`), every other tone the 7 it had.
+                let (share, most) = if tone == Tone::Floating { (EDGE_POP, EDGE_MOST_FLOATING) } else { (0.07, EDGE_MOST) };
+                assert_eq!(edge, mix(own, Hsla { a: 1.0, ..theme.text }, share), "{name}: the edge on {tone:?} is {share} of the text in the fill");
+                if tone != Tone::Floating {
+                    assert_eq!(edge, edge_on(&theme, fill(&theme, tone)), "{name}: `edge` is `edge_on` the fill of the tone");
+                }
                 let got = contrast(edge, own);
                 table.push_str(&format!(" {tone:?} {got:.3}"));
-                if !(EDGE_LEAST..=EDGE_MOST).contains(&got) {
-                    misses.push_str(&format!("{name:<18} the edge on {tone:?} reads {got:.3} on its own fill (wanted {EDGE_LEAST} to {EDGE_MOST})\n"));
+                if !(EDGE_LEAST..=most).contains(&got) {
+                    misses.push_str(&format!("{name:<18} the edge on {tone:?} reads {got:.3} on its own fill (wanted {EDGE_LEAST} to {most})\n"));
                 }
             }
             table.push('\n');
@@ -1361,3 +1388,5 @@ mod wash_tests;
 mod pane_head_tests;
 #[cfg(test)]
 mod elevation_tests;
+#[cfg(test)]
+mod halo_tests;

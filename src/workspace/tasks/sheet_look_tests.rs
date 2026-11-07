@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::design::card as anatomy;
-use crate::design::{Tone, edge, edge_ring, shadow};
+use crate::design::{SHADOW_SHEET, Tone, edge, edge_ring};
 use crate::theme::{Appearance, schemes};
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit::spots;
@@ -145,9 +145,10 @@ fn the_panel_of_the_sheet_is_the_frame_of_a_floating_card_with_a_padding_of_16_a
             "{}: the corner of a card that stands alone, in all four",
             scheme.name
         );
-        let mut wanted = shadow(&theme, Tone::Floating);
+        // Mended by `halo_and_line`: a sheet keeps the far shadow of `SHADOW_SHEET`, which what else floats no longer casts (the tight one of `SHADOW_POP`).
+        let mut wanted = SHADOW_SHEET.of(&theme);
         wanted.push(edge_ring(edge(&theme, Tone::Floating)));
-        assert_eq!(style.box_shadow, Some(wanted), "{}: what a floating tone casts and the one ring, and no shadow of its own", scheme.name);
+        assert_eq!(style.box_shadow, Some(wanted), "{}: what a sheet casts and the one ring, and no shadow of its own", scheme.name);
         let border = &style.border_widths;
         assert!(border.top.is_none() && border.right.is_none() && border.bottom.is_none() && border.left.is_none(), "{}: no border", scheme.name);
         let padding = &style.padding;

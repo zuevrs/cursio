@@ -186,7 +186,7 @@ impl Render for AgentSheet {
         let foot = self.foot_part(cx);
         // The frame of the anatomy has no padding of its own, and the three parts carry the sheet's: the head and the foot run the card's
         // width, and the page's scroll runs it too, so that its bar stands at the card's edge and not 16 points inside it.
-        let card = anatomy::frame(&theme, Tone::Floating)
+        let card = anatomy::sheet_frame(&theme)
             .w(px(width))
             .h(px(height))
             .overflow_hidden()
