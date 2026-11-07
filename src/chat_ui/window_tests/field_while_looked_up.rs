@@ -1,8 +1,10 @@
 //! The field of a Thread whose session is looked up stands where it ends (`b207`). An agent that loads a session and tells nothing of it
-//! (`Event::Resumed { loaded: true, told: 0 }`) is the plain room, with the field in the middle, or the room that says the agent keeps what
-//! was said (`State::Silent`), with the field at the foot, and which of the two it is only the files of the agent say, by a lookup that
-//! `States::find_out` makes once, on another thread. Until it answered, the room was the plain one and its field stood in the middle, and then
-//! it went down to the foot by itself where the session had something in it: a twitch of the field that the person did not cause.
+//! (`Event::Resumed { loaded: true, told: 0 }`) is the plain room or the room that says the agent keeps what was said (`State::Silent`), and
+//! which of the two it is only the files of the agent say, by a lookup that `States::find_out` makes once, on another thread. Until it answered,
+//! the room was the plain one and its field stood in the middle, and then it went down to the foot by itself where the session had something in
+//! it: a twitch of the field that the person did not cause. Both rooms have the field at the foot (`b51`: a Thread that was asked to go back to
+//! a session holds its field where the wait had it, also where the session turns out to be empty, `field_wants_middle`); the plain room used to
+//! send it up to the middle once the files had answered.
 //!
 //! Each test tells the window what the program of the pane tells it (no agent runs) and says what the files hold (`files_hold_in_test`).
 //! The lookup is pending until the test pumps its executor, so the frames before it are the frames of the lookup, and every frame is written
@@ -158,24 +160,25 @@ fn the_field_of_a_session_that_has_something_in_it_but_tells_nothing_never_leave
 }
 
 #[gpui_kit::test]
-fn the_field_of_a_session_with_nothing_in_it_goes_up_to_the_middle_once_when_the_files_have_answered(cx: &mut TestAppContext) {
-    // The files say that the session is an empty one: the room is the plain one and its field is in the middle. It stays at the foot, where
-    // it stood in the wait, while the files are looked into, and goes up once when they have answered: never to the middle and down again.
+fn the_field_of_a_session_with_nothing_in_it_stays_at_the_foot_when_the_files_have_answered(cx: &mut TestAppContext) {
+    // MENDED to the new fact (b51): the files say that the session is an empty one, so the room is the plain one, and this Thread was asked to go
+    // back to a session, so its field stays at the foot where it stood in the wait: while the files are looked into, when they have answered and
+    // after. It went up to the middle once, when they had answered, and a person who asked for a session that is there saw the field jump for
+    // nothing (`omp_field_stays::a_session_that_was_asked_for_and_loads_with_nothing_in_it_keeps_its_field_at_the_foot_...`).
     let seen = go_back(cx, false);
     let first = &seen[0];
     assert!(!first.middle && HEIGHT - first.bottom < 40.0, "the wait for the session has the field at the foot:\n{}", timeline(&seen));
-    for frame in seen.iter().filter(|frame| !frame.answered) {
+    for frame in &seen {
         assert!(
             (frame.top - first.top).abs() <= SAME && !frame.middle && !frame.moving,
-            "the field moved before the files answered, at {} ms ({}):\n{}",
+            "the field moved by itself at {} ms ({}); it stood at {:.1}..{:.1} in the first frame:\n{}",
             frame.at,
             frame.when,
+            first.top,
+            first.bottom,
             timeline(&seen)
         );
     }
     let last = seen.last().unwrap();
-    assert!(last.middle && last.top > HEIGHT / 3.0 && last.bottom < HEIGHT * 2.0 / 3.0 && !last.moving, "it ends in the middle:\n{}", timeline(&seen));
-    assert!(seen.iter().any(|frame| frame.moving), "it glides up, and does not jump:\n{}", timeline(&seen));
-    let tops: Vec<f32> = seen.iter().map(|frame| frame.top).collect();
-    assert!(tops.windows(2).all(|pair| pair[1] <= pair[0] + 0.01), "it only goes up: {tops:?}\n{}", timeline(&seen));
+    assert!(!last.silent && !last.loading, "the room is the plain one: it says neither the wait nor what the agent keeps:\n{}", timeline(&seen));
 }

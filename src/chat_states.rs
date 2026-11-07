@@ -198,10 +198,12 @@ pub fn starts_quietly(log: &ChatLog) -> bool {
 /// Whether the room asks for the field to stand in the middle of the pane: the empty room that is the plain one (`plain_fresh`), or the start of
 /// a Thread in which nothing was said (`starting`: `starts_quietly`) that no state covers (`covered`). A Thread that began anew (`anew`) is
 /// not new: it is the room that it always had, with the field at the foot, and it has it there from its first frame, so that the field is not
-/// in the middle while the agent starts and down at the foot once it is up. The field of a Thread in which nothing was said stays where it
-/// first stood.
-pub fn field_wants_middle(plain_fresh: bool, starting: bool, covered: bool, anew: bool) -> bool {
-    plain_fresh || (starting && !covered && !anew)
+/// in the middle while the agent starts and down at the foot once it is up. Nor is a Thread that was asked to go back to a session and is in it
+/// still (`went_back`, `States::went_back`): the wait for the session had its field at the foot, and a session that loads with nothing in it (the
+/// plain room) is held there until the Thread has rows, and does not send it up to the middle for nothing (`b51`). The field of a Thread in which
+/// nothing was said stays where it first stood.
+pub fn field_wants_middle(plain_fresh: bool, starting: bool, covered: bool, anew: bool, went_back: bool) -> bool {
+    (plain_fresh && !went_back) || (starting && !covered && !anew)
 }
 
 /// Whether the pill on the top edge of the field says `Starting NAME...` in a Thread that has no row yet and whose agent is not up (b50).
@@ -905,7 +907,8 @@ impl States {
             State::Plain if !log.ready && !log.over && !log.login && terminal.resumed_from().is_some() && !log.previewing() => State::Loading { waiting: None },
             // The agent loaded the session and told nothing, and its files are being looked into (`find_out`): which room this is, the plain one
             // or the one that says what the agent keeps, is not known until they answer, so the wait goes on. The field stays at the foot where it
-            // stood in it and goes where the answer puts it, once, and not up to the middle for the moments of the lookup and down after them.
+            // stood in it, and the answer keeps it there (the plain room of a Thread that went back to a session has its field at the foot,
+            // `field_wants_middle`), not up to the middle for the moments of the lookup and down after them.
             State::Plain if self.looking && awaits_the_look(log) => State::Loading { waiting: None },
             state => state,
         });
@@ -933,6 +936,14 @@ impl States {
     /// (`chat_ui::newroom`), and what is drawn here for it is only what hangs under the field: the starters.
     pub fn plain_fresh(&self, cx: &App) -> bool {
         self.fresh(cx) && matches!(self.state(cx), State::Plain)
+    }
+
+    /// Whether the Thread was asked to go back to a session and is in it still: the pane was started for it (`Terminal::resumes`) and its agent has
+    /// named no other (a `/new` makes the agent say another, and the room of a new conversation is a new Thread's). Its field stood at the foot
+    /// while the session loaded, and stays there (`field_wants_middle`).
+    pub fn went_back(&self, cx: &App) -> bool {
+        let terminal = self.terminal.read(cx);
+        terminal.resumed_from().is_some_and(|asked| terminal.chat().is_none_or(|log| log.session.as_deref().is_none_or(|told| told == asked)))
     }
 
     /// Whether what is drawn here is all that is shown, the list of messages not being: while the session is asked for (what the
@@ -2300,13 +2311,15 @@ mod tests {
 
     #[test]
     fn the_field_stands_in_the_middle_for_the_plain_room_and_for_a_new_start_and_not_for_a_thread_that_began_anew() {
-        // `plain_fresh, starting, covered, anew`
-        assert!(field_wants_middle(true, false, false, false), "the plain room with nothing said");
-        assert!(field_wants_middle(false, true, false, false), "a new Thread whose agent starts");
-        assert!(!field_wants_middle(false, true, true, false), "a state covers the start (the wait for a session)");
-        assert!(!field_wants_middle(false, true, false, true), "a Thread that began anew has the field at the foot from its first frame, and keeps it there");
-        assert!(!field_wants_middle(false, false, false, false), "a Thread with something said in it");
-        assert!(!field_wants_middle(false, false, true, true), "and one that is covered or began anew with nothing starting");
+        // `plain_fresh, starting, covered, anew, went_back`
+        assert!(field_wants_middle(true, false, false, false, false), "the plain room with nothing said");
+        assert!(field_wants_middle(false, true, false, false, false), "a new Thread whose agent starts");
+        assert!(!field_wants_middle(false, true, true, false, false), "a state covers the start (the wait for a session)");
+        assert!(!field_wants_middle(false, true, false, true, false), "a Thread that began anew has the field at the foot from its first frame, and keeps it there");
+        assert!(!field_wants_middle(false, false, false, false, false), "a Thread with something said in it");
+        assert!(!field_wants_middle(false, false, true, true, false), "and one that is covered or began anew with nothing starting");
+        assert!(!field_wants_middle(true, false, false, false, true), "b51: a session that was asked for and loaded with nothing in it keeps its field at the foot");
+        assert!(field_wants_middle(false, true, false, false, true), "and the start of a Thread is the start's, which `went_back` does not touch");
     }
 
     #[test]

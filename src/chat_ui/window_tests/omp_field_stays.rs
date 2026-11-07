@@ -448,21 +448,6 @@ fn told_none(script: &mut [Moment], loaded: bool) {
     also(script, 1000, vec![Event::Resumed { loaded, told: 0 }]);
 }
 
-/// The field first stands at the foot, goes up to the middle on a move and stays there.
-fn goes_up_gliding(frames: &[Frame], what: &str) {
-    let (first, last) = (&frames[0], frames.last().unwrap());
-    assert!(!first.middle && HEIGHT - first.bottom() < 40.0, "{what}: it first stands at the foot:\n{}", timeline(frames));
-    assert!(last.middle && last.top() > HEIGHT / 3.0 && last.bottom() < HEIGHT * 2.0 / 3.0, "{what}: it ends in the middle:\n{}", timeline(frames));
-    assert!(frames.iter().any(|frame| frame.moving), "{what}: it glides, and does not jump:\n{}", timeline(frames));
-    let tops: Vec<f32> = frames.iter().map(Frame::top).collect();
-    assert!(tops.windows(2).all(|pair| pair[1] <= pair[0] + 0.01), "{what}: it only goes up: {tops:?}\n{}", timeline(frames));
-    assert!(
-        frames.iter().any(|frame| frame.top() < first.top() - 20.0 && frame.top() > last.top() + 5.0),
-        "{what}: a frame of it is on the way:\n{}",
-        timeline(frames)
-    );
-}
-
 #[gpui_kit::test]
 fn a_session_that_the_agent_only_goes_on_from_has_its_field_at_the_foot_from_the_first_frame_to_the_last_with_its_line_in_the_room(cx: &mut TestAppContext) {
     // An agent that does not tell what was said in a session (`loaded` false) leaves a room that says so (`State::Silent`): it is no empty room,
@@ -478,26 +463,36 @@ fn a_session_that_the_agent_only_goes_on_from_has_its_field_at_the_foot_from_the
 }
 
 #[gpui_kit::test]
-fn a_session_that_was_asked_for_and_loads_with_nothing_in_it_is_an_empty_room_and_its_field_goes_up_to_the_middle_once_when_the_agent_is_up(cx: &mut TestAppContext) {
-    // b51. A session that the agent told and that had nothing in it is an empty conversation (`chat_states::state_of`, pinned there), and the room of
-    // an empty conversation has its field in the middle (`plain_fresh`). While the session loads the room is the wait, which has the field at the
-    // foot, so the one move is the wait giving way to the empty room, once, when the agent says that it is up. That is what a person sees today.
-    // Whether such a Thread should keep the foot, as one that began anew does, changes what the owner sees and is asked in the report of fix82:
-    // if he turns it, this is the test to turn.
+fn a_session_that_was_asked_for_and_loads_with_nothing_in_it_keeps_its_field_at_the_foot_from_the_first_frame_to_the_last(cx: &mut TestAppContext) {
+    // b51, TURNED (his answer of 2026-11-02 14:33, taken as the recommended one: the field is held at the foot until the Thread has rows). A session that
+    // the agent told and that had nothing in it is an empty conversation (`chat_states::state_of`, pinned there) with the plain room, and the plain room of
+    // a NEW Thread has its field in the middle (`plain_fresh`). This Thread was asked to go back to a session, though (`Terminal::resumes`): while it
+    // loaded the field stood at the foot under the wait, and it went up to the middle once, when the agent said that it was up, which a person who had
+    // asked for a session that is there saw as the field jumping for nothing. It stays where the wait had it (`field_wants_middle`, `went_back`); the
+    // room has no row over the field and no starters under it, as a room whose field is at the foot never has, and the first message comes in over the
+    // field where it stands, so nothing glides at any time (`at_the_foot` reads that every frame is on no move).
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = omp_window(cx, Begins::Asked("omp-old"), vec![Event::Reset, hello(false, Some("omp-old"))]);
     let mut script = start(Some("omp-old"));
     told_none(&mut script, true);
+    also(&mut script, 2000, vec![user("Begin with the tests."), Event::Started, Event::Working { doing: None, secs: 0 }]);
     let frames = play(cx, handle, &terminal, &view, script);
+    let (empty, said): (Vec<Frame>, Vec<Frame>) = frames.iter().cloned().partition(|frame| frame.at < 2000);
+    at_the_foot(&empty, "a session that was asked for and loaded with nothing in it");
     let loading = before(&frames, 1000);
-    at_the_foot(&loading, "while the session that has nothing in it loads");
     assert!(loading.iter().all(|frame| frame.line.contains("chat-state-loading")), "the wait is in the room until the agent is up:\n{}", timeline(&frames));
-    goes_up_gliding(&from(&frames, 1000), "a session that loaded with nothing in it, when the agent is up");
-    // Once: nothing after the glide moves it again, down or up.
-    let settled: Vec<Frame> = frames.iter().filter(|frame| frame.at >= 1300).cloned().collect();
-    in_the_middle(&settled, "the empty room of a session that was gone back to");
-    let last = frames.last().unwrap();
-    assert!(last.line.contains("state \"plain\"") && last.line.contains("wants_middle true"), "its room is the plain one:\n{}", timeline(&frames));
+    assert!(
+        empty.iter().filter(|frame| frame.at >= 1000).all(|frame| frame.line.contains("state \"plain\"") && frame.line.contains("wants_middle false")),
+        "once it is up the room is the plain one, and it asks for no middle:\n{}",
+        timeline(&frames)
+    );
+    // The first message comes in over the field where it stands: the field is at the foot in every frame of it, and on no move.
+    assert!(!said.is_empty(), "frames after the message");
+    assert!(
+        said.iter().all(|frame| !frame.middle && !frame.moving && HEIGHT - frame.bottom() < 40.0),
+        "the first message does not take the field anywhere:\n{}",
+        timeline(&frames)
+    );
 }
 
 // ---- 4. the first message that is not the person's --------------------------------------------------------------------------------

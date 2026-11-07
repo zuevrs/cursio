@@ -383,12 +383,13 @@ impl ChatView {
 
     /// Whether the room asks for the field in the middle of the pane in this frame (`chat_states::field_wants_middle`): the empty room that is
     /// the plain one, or the start of a Thread in which nothing was said, as long as no state covers it. Whatever the start puts into the log
-    /// by itself (a quiet note, the notice of an extension) is no word said, and a Thread that began anew has the field at the foot from its
-    /// first frame: the field of a Thread in which nothing was said stays where it first stood.
+    /// by itself (a quiet note, the notice of an extension) is no word said, and a Thread that began anew, or that was asked to go back to a
+    /// session and is in it still (`b51`), has the field at the foot from its first frame: the field of a Thread in which nothing was said
+    /// stays where it first stood.
     pub(super) fn wants_middle(&self, cx: &App) -> bool {
         let (states, terminal) = (self.states.read(cx), self.terminal.read(cx));
         let starting = terminal.chat().is_some_and(chat_states::starts_quietly);
-        chat_states::field_wants_middle(states.plain_fresh(cx), starting, states.covers(cx), terminal.began_anew())
+        chat_states::field_wants_middle(states.plain_fresh(cx), starting, states.covers(cx), terminal.began_anew(), states.went_back(cx))
     }
 
     /// Where the field stands in this frame (see `stand`): the last frame's measures say how far under the top of the pane the list of
