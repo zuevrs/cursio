@@ -1,5 +1,5 @@
-//! An Automation that runs once (R13), in the window: the pill `Once` of the form writes tomorrow at nine, the line under the field says the one time, a moment that
-//! has gone by or is too far ahead is told and not saved, and the list says `Once, 6 Nov 09:00` before the run and `Ran once, 6 Nov 09:00` after it.
+//! An Automation that runs once (R13), in the window: the kind `Once` of the form begins on tomorrow at nine (build171, f2: it was the pill `Once`), the line under the fields says
+//! the one time, a moment that has gone by or is too far ahead is told and not saved, and the list says `Once, 6 Nov 09:00` before the run and `Ran once, 6 Nov 09:00` after it.
 //! The clock is the wall clock of the test, so every date here is worked out from it (tomorrow, yesterday) and none is written down.
 
 use super::*;
@@ -22,25 +22,29 @@ fn once(when: &str, more: &str) -> Config {
     Config::parse(&format!("[[schedule]]\nname = \"remind\"\nwhen = \"{when}\"\ncommand = \"make\"\nproject = \"~/app\"\n{more}")).unwrap()
 }
 
+/// The kind `Once` is chosen from the list of kinds, as a person does it.
+fn pick_once(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    click(cx, handle, "select-schedule-form-when-kind");
+    drawn(cx, handle);
+    click(cx, handle, "schedule-form-when-kind-once");
+}
+
 #[gpui_kit::test]
-fn the_pill_once_writes_tomorrow_at_nine_and_the_line_under_the_field_says_the_one_time(cx: &mut TestAppContext) {
+fn the_kind_once_begins_on_tomorrow_at_nine_and_the_line_under_the_fields_says_the_one_time(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &a_schedule());
     let (picked, _listening) = listen(cx, &view);
     drawn(cx, handle);
     click(cx, handle, "schedule-new");
     let open = drawn(cx, handle);
-    assert!(open.has("schedule-form-time-once"), "the pill is there; what is: {:?}", open.0.keys().collect::<Vec<_>>());
-    let last = open.at("schedule-form-time-change");
-    let pill = open.at("schedule-form-time-once");
-    assert!(pill.w > 0.0 && pill.h > 0.0, "{pill:?}");
-    assert!(pill.x > last.x || pill.y > last.y, "it stands after the pills that were there: {last:?} {pill:?}");
+    // Mended to the NEW fact of build171 (f2), not loosened: `Once` is the sixth kind of the list and not a pill after five others.
+    assert!(open.has("select-schedule-form-when-kind") && !open.has("schedule-form-time-once"), "the kind is in the list, not a pill; what is: {:?}", open.0.keys().collect::<Vec<_>>());
     for (field, text) in [("name", "remind"), ("agent", "claude")] {
         type_schedule(cx, handle, &view, field, text);
     }
-    click(cx, handle, "schedule-form-time-once");
+    pick_once(cx, handle);
     let (tomorrow, _) = day(1);
     let told = said(cx, &view);
-    assert!(told.contains(&format!("when \"at {tomorrow} 09:00\"")), "{told}");
+    assert!(told.contains(&format!("when \"at {tomorrow} 09:00\"")) && told.contains(&format!("when kind: Once | date \"{tomorrow}\" | time \"09:00\"")), "{told}");
     assert!(told.contains("when comes next, 1 time:"), "{told}");
     let listed = told.lines().filter(|line| line.starts_with("      ") && line.contains("(in ")).count();
     assert_eq!(listed, 1, "one moment is one line: {told}");
@@ -71,10 +75,13 @@ fn a_moment_that_has_gone_by_or_is_too_far_ahead_is_told_under_the_field_and_is_
     type_schedule(cx, handle, &view, "when", &format!("at {yesterday} 09:00"));
     let told = said(cx, &view);
     assert!(told.contains(&format!("when is wrong: \"at {yesterday} 09:00\": ")) && told.contains("gone by."), "{told}");
-    drawn(cx, handle);
+    // Mended to the NEW fact of build171 (f2), not loosened: typed, the moment is read back into the kind Once, so what is wrong is told under its DATE, as a sentence.
+    let wrong = drawn(cx, handle);
+    assert!(wrong.has("schedule-form-date") && wrong.at("schedule-form-when-check").y >= wrong.at("schedule-form-date").bottom(), "the sentence is under the date");
     click(cx, handle, "schedule-form-save");
     assert!(picked.borrow().is_empty(), "a moment that has gone by is not written: {:?}", picked.borrow());
-    assert!(said(cx, &view).contains(&format!("note: Not read: \"at {yesterday} 09:00\": ")), "{}", said(cx, &view));
+    let told = said(cx, &view);
+    assert!(told.contains("when line: ") && told.contains("gone by.") && told.contains("note: "), "{told}");
 
     // A date that the calendar does not have is told at its own part, as the language says it.
     type_schedule(cx, handle, &view, "when", "at 2027-02-30 09:00");
@@ -135,7 +142,7 @@ fn a_moment_that_has_gone_by_and_was_not_used_is_said_as_once_and_not_as_ran(cx:
 }
 
 #[gpui_kit::test]
-fn a_moment_that_is_edited_opens_the_form_with_its_words_and_the_pill_lit(cx: &mut TestAppContext) {
+fn a_moment_that_is_edited_opens_the_form_with_its_words_and_the_kind_once(cx: &mut TestAppContext) {
     let (tomorrow, _) = day(1);
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &once(&format!("at {tomorrow} 09:00"), ""));
     drawn(cx, handle);
@@ -144,24 +151,32 @@ fn a_moment_that_is_edited_opens_the_form_with_its_words_and_the_pill_lit(cx: &m
     let told = said(cx, &view);
     assert!(told.contains(&format!("when \"at {tomorrow} 09:00\"")), "{told}");
     assert!(told.contains("when comes next, 1 time:"), "{told}");
-    assert!(drawn(cx, handle).has("schedule-form-time-once"));
+    // Mended to the NEW fact of build171 (f2), not loosened: the pill was lit; the list of kinds says Once, with the date and the time in their fields.
+    assert!(told.contains(&format!("when kind: Once | date \"{tomorrow}\" | time \"09:00\"")), "{told}");
+    assert!(drawn(cx, handle).has("schedule-form-date"));
 }
 
 /// The form of an Automation at every width. At b927 Name stood beside When with 190 points of its own, so at 410 what was left to the field of the time was about 160, and the one
-/// moment that the pill `Once` writes (`at 2026-11-06 09:00`) was cut to `at 2026-11-06 09:0`; under 520 the two went on two lines. Since build171 (f1) Name has a line of its own
-/// (the form is Name, What, Agent, When, Where), so When is under Name and as wide as the form at EVERY width, from 860 down to 300: mended to that fact, not loosened (the cut of
-/// b927 is still what is pinned: the field of the time has the width of the form where it was too narrow).
+/// moment that the pill `Once` writes (`at 2026-11-06 09:00`) was cut to `at 2026-11-06 09:0`; under 520 the two went on two lines. Since build171 Name has a line of its own (f1: the
+/// form is Name, What, Agent, When, Where) and the moment is the kind `Once` with a date field and a time field of their own (f2: the typed line is under More options), so the kind,
+/// the date and the time are under Name and INSIDE the form at EVERY width, from 860 down to 300, and each field is as wide as its text needs (a date of ten characters, a time of
+/// five): mended to that fact, not loosened (what b927 pinned, that the moment is shown whole at 410, is still what is pinned).
 #[gpui_kit::test]
-fn name_has_a_line_of_its_own_and_when_has_the_width_of_the_form_at_every_width(cx: &mut TestAppContext) {
+fn name_has_a_line_of_its_own_and_the_moment_is_shown_whole_inside_the_form_at_every_width(cx: &mut TestAppContext) {
     use super::welcome_settings::narrow;
     let (_guard, handle, _view) = settings_window(cx, Page::Schedules, &a_schedule());
     drawn(cx, handle);
     click(cx, handle, "schedule-new");
-    click(cx, handle, "schedule-form-time-once");
+    pick_once(cx, handle);
     for width in [860.0, 520.0, 519.0, 410.0, 300.0] {
         let boxes = narrow(cx, handle, width, 836.0);
-        let (name, when, form) = (boxes.at("schedule-form-name"), boxes.at("schedule-form-when"), boxes.at("schedule-form"));
-        assert!(when.y >= name.bottom(), "at {width} When is under Name: {name:?} {when:?}");
-        assert!(when.x >= form.x - 0.5 && when.right() <= form.right() + 0.5 && when.w >= form.w - 1.0, "at {width} When has the width of the form: {when:?} in {form:?}");
+        let (name, kind, form) = (boxes.at("schedule-form-name"), boxes.at("select-schedule-form-when-kind"), boxes.at("schedule-form"));
+        assert!(kind.y >= name.bottom(), "at {width} When is under Name: {name:?} {kind:?}");
+        for probe in ["select-schedule-form-when-kind", "schedule-form-date", "schedule-form-time"] {
+            let part = boxes.at(probe);
+            assert!(part.x >= form.x - 0.5 && part.right() <= form.right() + 0.5, "at {width} {probe} is inside the form: {part:?} in {form:?}");
+        }
+        let (date, time) = (boxes.at("schedule-form-date"), boxes.at("schedule-form-time"));
+        assert!(date.w >= 100.0 && time.w >= 70.0, "at {width} the moment is not cut: the date is {date:?}, the time {time:?}");
     }
 }

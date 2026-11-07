@@ -2,22 +2,25 @@
 //! is made, changed and taken out here as a `[[schedule]]` of the config file, with what else the file says left as it is.
 //!
 //! The form asks in the order a person thinks it (`build171_automation_form_calm`): a Name; What it starts (An agent or A command, and the one thing
-//! that goes with it, the first message of an agent or the command line); the Agent, as the chips of the agents that are here; When (with its times to
-//! pick from, as words); and Where, as the projects that are known and `Choose…`, with the folder typed under them. What is typed is checked as it is
-//! typed: under the field for the time one line says when it comes next, or what is wrong with it in one sentence (`unread_time`, from what
-//! `schedule::Spec::parse` says). Everything else is under "More options": the start line of an agent, for flags, the next five times on the clock of
-//! the schedule, and what to do when a run is due while the one before it goes on. Save and Cancel are the foot of the page and stay in sight. A schedule
-//! that the config's reader would leave out is not saved (the form says why, and `config_edit` refuses it again if this check and the reader ever
-//! differ). Nothing here starts anything: Save only writes the file.
+//! that goes with it, the first message of an agent or the command line); the Agent, as the chips of the agents that are here; When, as a KIND of time
+//! chosen from a list (`schedule_when`: every few minutes, hourly, daily, weekdays, some days, once, on file change) with only the fields that kind needs;
+//! and Where, as the projects that are known and `Choose…`, with the folder typed under them. What is stored is the words of the language of `schedule.rs`
+//! and nothing else: the kinds write them and read them back, and a time that no kind can say stays as it was typed under "More options" (`Type it
+//! yourself`). What is wrong is a sentence under the field that it is about (`Refusal`, `Place`): under the time one line says when it comes next in
+//! words, or what is wrong with it (`unread_time`, from what `schedule::Spec::parse` says). Everything else is under "More options": the start line of an
+//! agent, for flags, the time as it is typed, the next five times on the clock of the schedule, and what to do when a run is due while the one before it
+//! goes on. Save and Cancel are the foot of the page and stay in sight. A schedule that the config's reader would leave out is not saved (the form says
+//! why, and `config_edit` refuses it again if this check and the reader ever differ). Nothing here starts anything: Save only writes the file.
 //!
 //! The rules and the text sit in `Draft` and `check_when`, plain values with tests; `schedule_form/view.rs` only draws a `Draft` and hands what was
-//! typed to them. So are the pills under the fields (`QUICK_TIMES`, `QUICK_AIMS`: one click writes a time, or the command that is run) and the
+//! typed to them. So are the pills under the field of a command (`QUICK_AIMS`: one click writes the command that is run) and the
 //! templates of the empty page (`TEMPLATES`): each is data that makes a `Draft`. The agents are chips (`schedule_agents`: the agents that are here, the
 //! same list as the `+` menu has); a press CHOOSES one and writes no field (`Draft::picking`), the start line is typed for flags and wins over the chip
 //! when it names the agent, and a word that no card names is told under it (`schedule_agent_word::agent_note`), as `cursio schedule list` tells it.
 
 use super::*;
 use super::schedule_agents;
+use super::schedule_when::{self, Asked, Parts, Refused, WhenKind};
 use crate::config::{Overlap, ScheduleConfig};
 use crate::config_edit::ScheduleFields;
 use crate::schedule::{self, Spec};
@@ -92,6 +95,8 @@ impl Aim {
 pub(super) struct Draft {
     name: String,
     when: String,
+    /// The part of the time that cannot be read, when the time is one of the kinds (`schedule_when::compose`): it is told at its part and comes first.
+    when_refusal: Option<Refused>,
     project: String,
     /// The start line that was typed (`claude --model opus`): what is run when it is not blank, and what a chip does not write.
     agent: String,
@@ -108,7 +113,9 @@ impl Draft {
     fn blank() -> Draft {
         Draft {
             name: String::new(),
-            when: String::new(),
+            // A new automation runs every day at nine until it is told otherwise: a time that is always there, and that the kinds show.
+            when: "daily 09:00".to_string(),
+            when_refusal: None,
             project: String::new(),
             agent: String::new(),
             agent_pick: String::new(),
@@ -132,6 +139,7 @@ impl Draft {
         Draft {
             name: schedule.name.clone(),
             when: schedule.when.clone(),
+            when_refusal: None,
             project: text(schedule.project_dir()),
             agent,
             agent_pick,
@@ -197,65 +205,77 @@ impl Draft {
         fields
     }
 
-    /// What is wrong with it, in a line, or nothing when the config's reader would keep it. `others` are the names of the other
-    /// schedules there are.
-    fn problem(&self, others: &[String]) -> Option<String> {
+    /// What is wrong with it, and where, or nothing when the config's reader would keep it. `others` are the names of the other schedules there are.
+    fn refusal(&self, others: &[String]) -> Option<Refusal> {
+        let said = |at: Place, text: String| Some(Refusal { at, text });
         let name = config::rig_word(&self.name);
         if name.is_empty() {
-            return Some("It needs a name".to_string());
+            return said(Place::Name, "It needs a name".to_string());
         }
         if name.chars().count() > config::MOST_SCHEDULE_NAME {
-            return Some(format!("The name is the front of the names of its panes: {} characters at most", config::MOST_SCHEDULE_NAME));
+            return said(Place::Name, format!("The name is the front of the names of its panes: {} characters at most", config::MOST_SCHEDULE_NAME));
         }
         if others.iter().any(|other| config::rig_word(other).to_lowercase() == name.to_lowercase()) {
-            return Some(format!("An automation called {name} is there already"));
+            return said(Place::Name, format!("An automation called {name} is there already"));
+        }
+        // A part of a kind that cannot be read is told at its part, before the words that it would have made.
+        if let Some(wrong) = &self.when_refusal {
+            return said(Place::When(wrong.at), wrong.text.clone());
         }
         if self.when.trim().is_empty() {
-            return Some("It needs a time".to_string());
+            return said(Place::When(Asked::Typed), "It needs a time".to_string());
         }
         if let Err(error) = Spec::parse(&self.when) {
-            return Some(format!("Not read: {}", unread_time(&self.when, &error)));
+            return said(Place::When(Asked::Typed), format!("Not read: {}", unread_time(&self.when, &error)));
         }
         match self.starts {
-            Starts::Agent if self.agent_line().trim().is_empty() => Some("It needs an agent to start".to_string()),
-            Starts::Command if self.command.trim().is_empty() => Some("It needs a command to run".to_string()),
+            Starts::Agent if self.agent_line().trim().is_empty() => said(Place::Agent, "It needs an agent to start".to_string()),
+            Starts::Command if self.command.trim().is_empty() => said(Place::Command, "It needs a command to run".to_string()),
             _ => None,
         }
     }
 
-    /// `problem`, and the one thing that only the clock knows: a moment (`at 2026-11-06 09:00`) that has gone by, or is more than ten years ahead,
+    /// The sentence of `refusal`, for the tests that read what is said and not where.
+    #[cfg(test)]
+    fn problem(&self, others: &[String]) -> Option<String> {
+        self.refusal(others).map(|refusal| refusal.text)
+    }
+
+    /// `refusal`, and the one thing that only the clock knows: a moment (`at 2026-11-06 09:00`) that has gone by, or is more than ten years ahead,
     /// on the clock of `zone` as of `now`. The reader of the config keeps a moment that has gone by (an entry that ran stays in the file), so the
     /// form is where one that was never to run is refused.
-    pub(super) fn problem_as_of(&self, others: &[String], zone: &Zone, now: i64) -> Option<String> {
-        if let Some(problem) = self.problem(others) {
-            return Some(problem);
+    pub(super) fn refusal_as_of(&self, others: &[String], zone: &Zone, now: i64) -> Option<Refusal> {
+        if let Some(refusal) = self.refusal(others) {
+            return Some(refusal);
         }
-        Spec::parse_as_of(&self.when, now, zone).err().map(|error| format!("Not read: {}", unread_time(&self.when, &error)))
+        Spec::parse_as_of(&self.when, now, zone)
+            .err()
+            .map(|error| Refusal { at: Place::When(Asked::Typed), text: format!("Not read: {}", unread_time(&self.when, &error)) })
     }
 }
 
-/// What the pill `Once` writes: tomorrow at 09:00 on the clock of `zone`, as `at 2026-11-06 09:00`, which a person then changes into the date and the
-/// time that they want. It is always a moment that is still to come.
-pub(super) fn once_when(zone: &Zone, now: i64) -> String {
+/// Where a sentence of the form is drawn: under the field that it is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Place {
+    Name,
+    Command,
+    Agent,
+    /// Under the parts of When: the one that is wrong, or the words that were typed.
+    When(Asked),
+}
+
+/// What is wrong and where it is told.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Refusal {
+    pub(super) at: Place,
+    pub(super) text: String,
+}
+
+/// The day after today on the clock of `zone`, as `2026-11-06`: what the date of `Once` begins as. It is always a day that is still to come.
+pub(super) fn tomorrow(zone: &Zone, now: i64) -> String {
     let (year, month, day) = civil_from_days(zone.local_of(now).div_euclid(DAY) + 1);
-    format!("at {year:04}-{month:02}-{day:02} 09:00")
+    format!("{year:04}-{month:02}-{day:02}")
 }
-
-/// Whether what is typed in the field for the time is one moment, or begins to be (the pill of `Once` is lit by it).
-fn is_a_moment(when: &str) -> bool {
-    let word = when.split_whitespace().next().unwrap_or("");
-    word.eq_ignore_ascii_case("at")
-}
-
-/// The times that one click puts in the field for the time: the id that scripts know the pill by, what the pill says, and what is
-/// written. Each is a time that the reader of the config accepts (a test sees to it).
-const QUICK_TIMES: [(&str, &str, &str); 5] = [
-    ("30m", "Every 30m", "every 30m"),
-    ("hourly", "Hourly", "every 1h"),
-    ("daily", "Daily 09:00", "daily 09:00"),
-    ("weekdays", "Weekdays 09:00", "weekdays 09:00"),
-    ("change", "On file change", "on file_changed \"src/**\""),
-];
 
 /// What one click runs: the id that scripts know the pill by, and the command. The pill says it as it is typed. The agents are not here: they
 /// are the chips over the field of the agent (`schedule_agents`), the ones that are on this computer, where these three words were a guess
@@ -362,13 +382,40 @@ pub(super) fn check_when(text: &str, zone: &Zone, now: i64) -> WhenCheck {
     }
 }
 
+/// When the time that was typed comes next, as an instant: the first of the times that `check_when` lists. An event has none.
+fn next_instant(text: &str, zone: &Zone, now: i64) -> Option<i64> {
+    let spec = Spec::parse_as_of(text, now, zone).ok().filter(|spec| !spec.is_event())?;
+    schedule::upcoming(&spec, now, zone, 1).into_iter().next()
+}
+
+/// The one line under the parts of When.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum WhenLine {
+    /// Nothing is said yet.
+    Nothing,
+    /// When it comes next, in words: `Next: Mon 9 Nov, 09:00 (Moscow time)`.
+    Next(String),
+    /// An event has no time: what starts it.
+    Event(String),
+    /// What is wrong, and the part of the time that it is about.
+    Wrong(Refused),
+}
+
 /// What the form keeps between frames.
 pub(super) struct ScheduleForm {
     /// Whether the form is on the page, and the schedule it changes (none: a new one).
     pub(super) open: bool,
     editing: Option<String>,
     name: Entity<Field>,
+    /// The time as it is typed (`Type it yourself`): the words that are stored. A kind writes them and a person's typing is read back into a kind.
     when: Entity<Field>,
+    /// The kind of time that the words are, with the fields of the parts it has (`schedule_when`) and the days of `Some days`.
+    kind: WhenKind,
+    minutes: Entity<Field>,
+    time: Entity<Field>,
+    date: Entity<Field>,
+    glob: Entity<Field>,
+    days: u8,
     project: Entity<Field>,
     /// The start line.
     agent: Entity<Field>,
@@ -380,8 +427,8 @@ pub(super) struct ScheduleForm {
     queue: bool,
     /// The clock the next times are told on: the zone the schedule names, or this computer's.
     zone: Zone,
-    /// What a try to save said was wrong.
-    note: Option<String>,
+    /// What a try to save said was wrong, and where it is told.
+    note: Option<Refusal>,
     /// The schedule whose Delete was pressed once: a second press takes it out.
     pub(super) sure: Option<String>,
     /// Whether "More options" is open.
@@ -399,11 +446,15 @@ impl ScheduleForm {
         // The label over a field says what it is for and stays while it is filled; the hint inside is only an example of what goes in.
         let name = field("nightly-review", theme, window, cx);
         let when = field("every 30m, weekdays 09:00", theme, window, cx);
+        let minutes = field("30", theme, window, cx);
+        let time = field("09:00", theme, window, cx);
+        let date = field("2026-11-09", theme, window, cx);
+        let glob = field("src/**", theme, window, cx);
         let project = field("Optional, like ~/app", theme, window, cx);
         let agent = field("claude", theme, window, cx);
         let prompt = field("Optional", theme, window, cx);
         let command = field("make test", theme, window, cx);
-        let watch = [&name, &when, &project, &agent, &prompt, &command]
+        let mut watch: Vec<gpui_kit::Subscription> = [&name, &project, &agent, &prompt, &command]
             .into_iter()
             .map(|one| {
                 cx.subscribe(one, |this, _, _: &FieldEvent, cx| {
@@ -412,11 +463,32 @@ impl ScheduleForm {
                 })
             })
             .collect();
+        // What is typed as the words of the time is read back into a kind and its parts; what is typed in a part writes the words (a field that is put a text in by the
+        // form itself announces nothing, so neither can start the other).
+        watch.push(cx.subscribe_in(&when, window, |this, when, _: &FieldEvent, window, cx| {
+            let typed = when.read(cx).text().to_string();
+            this.schedules.form.note = None;
+            this.schedules.form.read_when(&typed, window, cx);
+            cx.notify();
+        }));
+        for part in [&minutes, &time, &date, &glob] {
+            watch.push(cx.subscribe_in(part, window, |this, _, _: &FieldEvent, window, cx| {
+                this.schedules.form.note = None;
+                this.schedules.form.write_when(window, cx);
+                cx.notify();
+            }));
+        }
         ScheduleForm {
             open: false,
             editing: None,
             name,
             when,
+            kind: WhenKind::Daily,
+            minutes,
+            time,
+            date,
+            glob,
+            days: Parts::default().days,
             project,
             agent,
             agent_pick: String::new(),
@@ -433,8 +505,85 @@ impl ScheduleForm {
     }
 
     /// Every field, for the theme to be told of.
-    pub(super) fn fields(&self) -> [&Entity<Field>; 6] {
-        [&self.name, &self.when, &self.project, &self.agent, &self.prompt, &self.command]
+    pub(super) fn fields(&self) -> [&Entity<Field>; 10] {
+        [&self.name, &self.when, &self.project, &self.agent, &self.prompt, &self.command, &self.minutes, &self.time, &self.date, &self.glob]
+    }
+
+    /// What the fields of the parts say.
+    fn parts(&self, cx: &App) -> Parts {
+        let text = |field: &Entity<Field>| field.read(cx).text().to_string();
+        Parts { minutes: text(&self.minutes), time: text(&self.time), date: text(&self.date), glob: text(&self.glob), days: self.days }
+    }
+
+    /// The fields of the parts say this. Nothing is announced: the form is the one that writes them.
+    fn show_parts(&mut self, parts: &Parts, window: &mut Window, cx: &mut Context<SettingsView>) {
+        for (field, text) in [(&self.minutes, &parts.minutes), (&self.time, &parts.time), (&self.date, &parts.date), (&self.glob, &parts.glob)] {
+            field.update(cx, |field, cx| field.preset(text, window, cx));
+        }
+        self.days = parts.days;
+    }
+
+    /// The words of the time are what the kind and its parts say, when they can be said (a part that cannot be read leaves the words as they were, and the form
+    /// refuses them until it is put right: `when_refusal`). A kind that is typed has no words of its own.
+    fn write_when(&mut self, window: &mut Window, cx: &mut Context<SettingsView>) {
+        if self.kind == WhenKind::Typed {
+            return;
+        }
+        if let Ok(words) = schedule_when::compose(self.kind, &self.parts(cx)) {
+            self.when.update(cx, |field, cx| field.preset(&words, window, cx));
+        }
+    }
+
+    /// The words of the time were typed: the kind that they are, with what they say in its parts, or `Type it yourself` for words that no kind says. The words
+    /// stay as they were typed.
+    fn read_when(&mut self, typed: &str, window: &mut Window, cx: &mut Context<SettingsView>) {
+        match schedule_when::read(typed) {
+            Some((kind, parts)) => {
+                self.kind = kind;
+                self.show_parts(&parts, window, cx);
+            }
+            None => self.kind = WhenKind::Typed,
+        }
+    }
+
+    /// The part of the time that cannot be read now, for the kinds that write the words: what it says is wrong, or a moment that has gone by.
+    fn when_refusal(&self, cx: &App) -> Option<Refused> {
+        if self.kind == WhenKind::Typed {
+            return None;
+        }
+        match schedule_when::compose(self.kind, &self.parts(cx)) {
+            Err(wrong) => Some(wrong),
+            Ok(words) if self.kind == WhenKind::Once => Spec::parse_as_of(&words, unix_now(), &self.zone).err().map(|error| Refused {
+                at: Asked::Date,
+                text: schedule_when::sentence(&error.message),
+            }),
+            Ok(_) => None,
+        }
+    }
+
+    /// What a try to save said about this place, if it said anything.
+    pub(super) fn said_at(&self, at: Place) -> Option<String> {
+        self.note.as_ref().filter(|note| note.at == at).map(|note| note.text.clone())
+    }
+
+    /// The line under When: what is wrong (a part, or the words that were typed), else when it comes next in words.
+    pub(super) fn when_line(&self, draft: &Draft, now: i64) -> WhenLine {
+        if let Some(wrong) = &draft.when_refusal {
+            return WhenLine::Wrong(wrong.clone());
+        }
+        // A try to save found the time wrong in a way that only a try tells (no time at all).
+        if let Some(Refusal { at: Place::When(at), text }) = &self.note {
+            return WhenLine::Wrong(Refused { at: *at, text: text.clone() });
+        }
+        match check_when(&draft.when, &self.zone, now) {
+            WhenCheck::Empty => WhenLine::Nothing,
+            WhenCheck::Wrong(text) => WhenLine::Wrong(Refused { at: Asked::Typed, text }),
+            WhenCheck::Event(words) => WhenLine::Event(words),
+            WhenCheck::Times(_) => match next_instant(&draft.when, &self.zone, now) {
+                Some(at) => WhenLine::Next(format!("Next: {}", schedule_when::next_words(at, &self.zone, now))),
+                None => WhenLine::Nothing,
+            },
+        }
     }
 
     /// What is typed now.
@@ -443,6 +592,7 @@ impl ScheduleForm {
         Draft {
             name: text(&self.name),
             when: text(&self.when),
+            when_refusal: self.when_refusal(cx),
             project: text(&self.project),
             agent: text(&self.agent),
             agent_pick: self.agent_pick.clone(),
@@ -475,6 +625,9 @@ impl ScheduleForm {
         self.agent_pick = draft.agent_pick.clone();
         self.starts = draft.starts.clone();
         self.queue = draft.queue;
+        // The kind that the words are, and the parts of it that they say; a kind that the words do not say has the parts a kind begins with.
+        self.show_parts(&Parts::default(), window, cx);
+        self.read_when(&draft.when, window, cx);
     }
 
     /// What the form says, for tests and scripts.
@@ -501,6 +654,22 @@ impl ScheduleForm {
         if !draft.agent_pick.is_empty() {
             out.push_str(&format!("    agent picked: {:?}\n", draft.agent_pick));
         }
+        let parts = self.parts(cx);
+        let of_kind = match self.kind {
+            WhenKind::Minutes => format!(" | minutes {:?}", parts.minutes),
+            WhenKind::Hourly | WhenKind::Typed => String::new(),
+            WhenKind::Daily | WhenKind::Weekdays => format!(" | time {:?}", parts.time),
+            WhenKind::SomeDays => format!(" | days {} | time {:?}", schedule_when::day_words(parts.days), parts.time),
+            WhenKind::Once => format!(" | date {:?} | time {:?}", parts.date, parts.time),
+            WhenKind::FileChange => format!(" | files {:?}", parts.glob),
+        };
+        out.push_str(&format!("    when kind: {}{of_kind}\n", self.kind.words()));
+        // The one line under the parts of When, as it is drawn.
+        match self.when_line(&draft, unix_now()) {
+            WhenLine::Nothing => {}
+            WhenLine::Next(said) | WhenLine::Event(said) => out.push_str(&format!("    when line: {said}\n")),
+            WhenLine::Wrong(wrong) => out.push_str(&format!("    when line: {}\n", wrong.text)),
+        }
         match check_when(&draft.when, &self.zone, unix_now()) {
             WhenCheck::Empty => out.push_str("    when says: nothing yet\n"),
             WhenCheck::Wrong(why) => out.push_str(&format!("    when is wrong: {why}\n")),
@@ -519,7 +688,7 @@ impl ScheduleForm {
         out.push_str(&format!("    more options: {}\n", if self.more { "open" } else { "shut" }));
         out.push_str(&format!("    overlap asks: {OVERLAP_ASK} Skip | Wait\n"));
         if let Some(note) = &self.note {
-            out.push_str(&format!("    note: {note}\n"));
+            out.push_str(&format!("    note: {}\n", note.text));
         }
         out
     }
@@ -579,6 +748,10 @@ impl SettingsView {
         // What the options hold is shown when the automation that is changed has it set; a new one has the defaults.
         form.more = editing_has_options(&draft, form.editing.is_some());
         form.fill(&draft, window, cx);
+        // The words of a time that no kind says are shown where they are typed.
+        if form.kind == WhenKind::Typed && !draft.when.trim().is_empty() {
+            form.more = true;
+        }
         let focus = form.name.read(cx).focus.clone();
         window.focus(&focus, cx);
         // The form is at the top of the page, where the click on a row was not.
@@ -605,7 +778,7 @@ impl SettingsView {
     /// Save: what was typed is checked as the reader of the config would, and only what it would keep is written.
     pub(super) fn schedule_submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let draft = self.schedules.form.draft(cx);
-        if let Some(why) = draft.problem_as_of(&self.other_schedules(), &self.schedules.form.zone, unix_now()) {
+        if let Some(why) = draft.refusal_as_of(&self.other_schedules(), &self.schedules.form.zone, unix_now()) {
             self.schedules.form.note = Some(why);
             cx.notify();
             return;
@@ -661,11 +834,56 @@ impl SettingsView {
         if form.starts == Starts::Agent && !chips {
             shown.push(form.agent.clone());
         }
-        shown.extend([form.when.clone(), form.project.clone()]);
-        if form.more && form.starts == Starts::Agent && chips {
-            shown.push(form.agent.clone());
+        // The fields of the parts of the kind that is chosen, as they are drawn.
+        match form.kind {
+            WhenKind::Minutes => shown.push(form.minutes.clone()),
+            WhenKind::Hourly | WhenKind::Typed => {}
+            WhenKind::Daily | WhenKind::Weekdays | WhenKind::SomeDays => shown.push(form.time.clone()),
+            WhenKind::Once => shown.extend([form.date.clone(), form.time.clone()]),
+            WhenKind::FileChange => shown.push(form.glob.clone()),
+        }
+        shown.push(form.project.clone());
+        if form.more {
+            if form.starts == Starts::Agent && chips {
+                shown.push(form.agent.clone());
+            }
+            shown.push(form.when.clone());
         }
         shown
+    }
+
+    /// The kind of time was chosen from the list: the words follow it (`Once` begins tomorrow, as `Once` did when it was a pill), and `Type it yourself` opens the
+    /// place where the words are typed.
+    pub(super) fn schedule_pick_kind(&mut self, kind: WhenKind, window: &mut Window, cx: &mut Context<Self>) {
+        let was_in_a_field = self.schedule_has_keyboard(window, cx);
+        let form = &mut self.schedules.form;
+        if form.kind == kind {
+            return;
+        }
+        form.note = None;
+        form.kind = kind;
+        match kind {
+            WhenKind::Typed => form.more = true,
+            WhenKind::Once if form.date.read(cx).text().trim().is_empty() => {
+                let day = tomorrow(&form.zone, unix_now());
+                form.date.update(cx, |field, cx| field.preset(&day, window, cx));
+            }
+            _ => {}
+        }
+        form.write_when(window, cx);
+        // A field that was in sight and is not any more (the minutes of the kind that was) gives the keyboard back to the name.
+        if was_in_a_field && !self.schedule_has_keyboard(window, cx) {
+            let focus = self.schedules.form.name.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        }
+        cx.notify();
+    }
+
+    /// A day of `Some days` was pressed: it is in the words, or it is not.
+    pub(super) fn schedule_toggle_day(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let form = &mut self.schedules.form;
+        form.days ^= 1 << ix;
+        form.write_when(window, cx);
     }
 
     /// Whether the keyboard is in a field of the form.
@@ -717,11 +935,17 @@ impl SettingsView {
 
 impl SettingsView {
     /// Types into a field of the form of an Automation as a script does (the step `settingsautomation`, b893) and as the window tests do: `name`, `when`, `project`,
+    /// the fields of the parts of a time (`minutes`, `time`, `date`, `glob`),
     /// `agent` (the start line), `prompt` or `command`. What was in the field is replaced, so no text empties it. False for a field that the form has not, and nothing is
     /// typed: a typo in a scene is a line on stderr, not a panic that takes the app down.
     pub fn type_schedule(&mut self, which: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // A start line is under More options where agents are chips, so it is opened for the line that is typed.
-        let opens_more = which == "agent" && !text.is_empty() && !self.schedule_agent_list(&self.schedules.form.draft(cx)).is_empty();
+        let opens_more = match which {
+            "agent" => !text.is_empty() && !self.schedule_agent_list(&self.schedules.form.draft(cx)).is_empty(),
+            // The words of a time that a kind says are shown by the kind; the ones that none says are shown where they are typed.
+            "when" => !text.trim().is_empty() && schedule_when::read(text).is_none(),
+            _ => false,
+        };
         let form = &mut self.schedules.form;
         let field = match which {
             "name" => form.name.clone(),
@@ -730,6 +954,10 @@ impl SettingsView {
             "agent" => form.agent.clone(),
             "prompt" => form.prompt.clone(),
             "command" => form.command.clone(),
+            "minutes" => form.minutes.clone(),
+            "time" => form.time.clone(),
+            "date" => form.date.clone(),
+            "glob" => form.glob.clone(),
             _ => return false,
         };
         if opens_more {
@@ -888,15 +1116,22 @@ mod tests {
         assert_eq!(flagged.fields().agent.as_deref(), Some("codex --profile fast"));
     }
 
+    /// Mended to the NEW fact of build171 (f2), not loosened: there are no pills for the time any more (`QUICK_TIMES` is gone): each KIND of time writes, from what it begins
+    /// with, a time that the reader of the config keeps, and only the one for files is an event. The pills that are left are the commands, which are still told apart.
     #[test]
-    fn every_time_a_pill_writes_is_one_the_reader_of_the_config_keeps_and_the_pills_are_told_apart() {
-        for (id, label, when) in QUICK_TIMES {
-            assert!(Spec::parse(when).is_ok(), "{label} ({id}): `{when}` is not a schedule");
+    fn every_time_a_kind_writes_is_one_the_reader_of_the_config_keeps_and_the_pills_left_are_told_apart() {
+        let begins = Parts { date: "2031-06-15".into(), ..Parts::default() };
+        let mut events: Vec<&str> = Vec::new();
+        for kind in schedule_when::KINDS.into_iter().filter(|kind| *kind != WhenKind::Typed) {
+            let when = schedule_when::compose(kind, &begins).unwrap_or_else(|wrong| panic!("{}: {wrong:?}", kind.words()));
+            let spec = Spec::parse(&when).unwrap_or_else(|error| panic!("{}: `{when}` is not a schedule: {error}", kind.words()));
+            if spec.is_event() {
+                events.push(kind.words());
+            }
         }
-        let ids: std::collections::HashSet<&str> = QUICK_TIMES.iter().map(|(id, ..)| *id).collect();
-        assert_eq!(ids.len(), QUICK_TIMES.len(), "scripts know a pill by its id");
-        let events: Vec<&str> = QUICK_TIMES.iter().filter(|(.., when)| Spec::parse(when).is_ok_and(|spec| spec.is_event())).map(|(id, ..)| *id).collect();
-        assert_eq!(events, ["change"], "the one for files is an event, the others are times on the clock");
+        assert_eq!(events, ["On file change"], "the one for files is an event, the others are times on the clock");
+        let names: std::collections::HashSet<&str> = schedule_when::KINDS.iter().map(|kind| kind.words()).collect();
+        assert_eq!(names.len(), schedule_when::KINDS.len(), "the list says each kind in words of its own");
         let aims: std::collections::HashSet<&str> = QUICK_AIMS.iter().map(|(id, _)| *id).collect();
         assert_eq!(aims.len(), QUICK_AIMS.len());
         let said: Vec<&str> = QUICK_AIMS.iter().map(|(_, aim)| aim.words()).collect();

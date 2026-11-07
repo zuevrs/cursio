@@ -1,14 +1,21 @@
 //! What the form of an Automation draws (`build171_automation_form_calm`): the card in the order a person thinks it (Name, What, Agent, When, Where and then
-//! More options) and the foot that does not scroll away. The rules and what the form keeps are in `schedule_form.rs`; this only draws a `Draft` and hands what
-//! is pressed back to it. Every control keeps the name a script knows it by (`schedule-form-*`).
+//! More options) and the foot that does not scroll away. The rules and what the form keeps are in `schedule_form.rs` (and the kinds of a time in
+//! `schedule_when.rs`); this only draws a `Draft` and hands what is pressed back to it. Every control keeps the name a script knows it by (`schedule-form-*`).
+//! What is wrong is a sentence under the field that it is about (`said_at`), and never a line beside the buttons.
 
 use super::schedule_agents::{self, AgentChip};
+use super::schedule_when::{Asked, DAYS, KINDS, WhenKind};
 use super::*;
 use gpui_kit::component::Selectable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 
 /// How many of the known projects are chips under Where: the rest are reached by `Choose…` and by typing.
 const PROJECT_CHIPS: usize = 6;
+/// How wide the small fields of the time are: minutes, the time of day, a date and the files.
+const MINUTES_WIDTH: f32 = 56.0;
+const TIME_WIDTH: f32 = 76.0;
+const DATE_WIDTH: f32 = 112.0;
+const GLOB_WIDTH: f32 = 200.0;
 
 impl SettingsView {
     /// The top of the page: the line that has the button that makes a schedule at its right, or the form once it is open. The form
@@ -227,6 +234,27 @@ impl SettingsView {
         div().flex().flex_col().gap(px(4.0)).min_w_0().child(self.schedule_label(key, label)).child(field)
     }
 
+    /// A sentence under a field of the form (what a press on Save found wrong with it): red, in the room it has, and named for a script. Nothing is drawn
+    /// where there is nothing to say.
+    fn schedule_said(&self, probe: &'static str, at: Place) -> Option<AnyElement> {
+        let said = self.schedules.form.said_at(at)?;
+        Some(
+            named(
+                div()
+                    .id(probe)
+                    .flex_none()
+                    .min_w_0()
+                    .px(px(controls::MD))
+                    .text_size(px(12.0))
+                    .line_height(px(17.0))
+                    .text_color(self.theme.danger)
+                    .child(SharedString::from(said)),
+                move || probe.to_string(),
+            )
+            .into_any_element(),
+        )
+    }
+
     /// The row that is under a group and keeps its height when it has nothing to say, so that the card does not jump as one types: a sentence of the
     /// group, in the colour of what it says.
     fn schedule_line(&self, probe: &'static str, said: Option<String>, color: Hsla) -> impl IntoElement {
@@ -249,7 +277,14 @@ impl SettingsView {
     /// Name.
     fn schedule_name_group(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let form = &self.schedules.form;
-        self.schedule_labelled("name", "Name", self.text_box("schedule-form-name", &form.name, false, window, cx)).flex_none().w(px(FORM_NAME))
+        let refused = form.said_at(Place::Name).is_some();
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(controls::XS))
+            .child(self.schedule_labelled("name", "Name", self.text_box("schedule-form-name", &form.name, refused, window, cx)).flex_none().w(px(FORM_NAME)))
+            .children(self.schedule_said("schedule-form-name-note", Place::Name))
     }
 
     /// What it starts: an agent or a command as the kit's track, and under it the one field of that kind (what an agent is asked first, or the command), with
@@ -273,7 +308,7 @@ impl SettingsView {
         );
         let asked = match form.starts {
             Starts::Agent => self.text_box("schedule-form-prompt", &form.prompt, false, window, cx),
-            Starts::Command => self.text_box("schedule-form-command", &form.command, false, window, cx),
+            Starts::Command => self.text_box("schedule-form-command", &form.command, form.said_at(Place::Command).is_some(), window, cx),
         };
         div()
             .flex_none()
@@ -283,6 +318,7 @@ impl SettingsView {
             .child(self.schedule_label("what", "What"))
             .child(div().flex().items_center().child(track))
             .child(asked)
+            .children(self.schedule_said("schedule-form-command-note", Place::Command))
             .when(has_aims, |group| group.child(aims))
     }
 
@@ -292,14 +328,17 @@ impl SettingsView {
         let form = &self.schedules.form;
         let group = div().flex_none().flex().flex_col().gap(px(controls::XS));
         if chips.is_empty() {
+            let refused = form.said_at(Place::Agent).is_some();
             return group
-                .child(self.schedule_labelled("agent", "Agent", self.text_box("schedule-form-agent", &form.agent, false, window, cx)).flex_none().w(px(FORM_NAME)))
-                .child(self.unknown_agent_line(draft));
+                .child(self.schedule_labelled("agent", "Agent", self.text_box("schedule-form-agent", &form.agent, refused, window, cx)).flex_none().w(px(FORM_NAME)))
+                .child(self.unknown_agent_line(draft))
+                .children(self.schedule_said("schedule-form-agent-refusal", Place::Agent));
         }
         let chosen = |chip: &AgentChip| schedule_agents::is_chosen(draft.agent_line(), chip);
         group
             .child(self.schedule_label("agent", "Agent"))
             .child(div().flex().flex_wrap().items_center().gap(px(6.0)).children(chips.iter().enumerate().map(|(ix, chip)| self.schedule_agent_chip(ix, chip, chosen(chip), cx))))
+            .children(self.schedule_said("schedule-form-agent-refusal", Place::Agent))
     }
 
     /// The one line under the start line that keeps its room: it says something only of a word that no card names, and that the word is run as a command.
@@ -313,32 +352,58 @@ impl SettingsView {
         })
     }
 
-    /// When: the field for the time, the times that one click writes under it, and one line (when it comes next, what an event is, or what is wrong).
-    fn schedule_when_group(&self, draft: &Draft, window: &Window, cx: &mut Context<Self>) -> Div {
-        let (theme, form) = (self.theme, &self.schedules.form);
-        let check = check_when(&draft.when, &form.zone, unix_now());
-        let times = div()
+    /// A field of the time, as wide as what goes in it, with a word before it: a number of minutes, the time of day, a date, the files. Its well is red while
+    /// what is in it cannot be read.
+    fn schedule_part(&self, before: &'static str, probe: &'static str, field: &Entity<Field>, width: f32, refused: bool, window: &Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        div()
+            .flex_none()
             .flex()
-            .flex_wrap()
             .items_center()
             .gap(px(6.0))
-            .children(QUICK_TIMES.iter().enumerate().map(|(ix, &(id, label, when))| {
-                let (name, chosen) = (format!("schedule-form-time-{id}"), draft.when.trim() == when);
-                self.schedule_pill(("schedule-form-time", ix), name, label, chosen, move |draft| draft.at(when), cx)
-            }))
-            // One moment, once: tomorrow at nine to begin with, written as the words the person changes (the date is the one thing that no
-            // fixed pill can hold).
-            .child({
-                let once = once_when(&form.zone, unix_now());
-                self.schedule_pill(("schedule-form-time", QUICK_TIMES.len()), "schedule-form-time-once".to_string(), "Once", is_a_moment(&draft.when), move |draft| draft.at(&once), cx)
-            });
-        // Under the time: one line. It says when it comes next, what an event is, or what is wrong with it, and nothing while nothing is typed (the field's own hint
-        // and the pills are the examples).
-        let (said, color) = match &check {
-            WhenCheck::Empty => (None, theme.text_faint),
-            WhenCheck::Wrong(why) => (Some(why.clone()), theme.danger),
-            WhenCheck::Event(words) => (Some(words.clone()), theme.ok),
-            WhenCheck::Times(times) => (times.first().map(|first| format!("Next: {first}")), theme.ok),
+            .when(!before.is_empty(), |part| part.child(div().text_size(px(12.5)).text_color(theme.text_dim).child(before)))
+            .child(div().flex_none().w(px(width)).child(self.text_box(probe, field, refused, window, cx)))
+    }
+
+    /// When: the kind of time as a select, and beside it only the fields that kind needs (`schedule_when`), with one line under them: when it comes next in words
+    /// (`Next: Mon 9 Nov, 09:00 (Moscow time)`), what an event is, or what is wrong, said at the part it is about.
+    fn schedule_when_group(&self, draft: &Draft, window: &Window, cx: &mut Context<Self>) -> Div {
+        let (theme, form) = (self.theme, &self.schedules.form);
+        let this = cx.entity();
+        let options: Vec<SharedString> = KINDS.iter().map(|kind| SharedString::from(kind.words())).collect();
+        let pick = move |at: usize, window: &mut Window, cx: &mut gpui_kit::App| {
+            if let Some(kind) = KINDS.get(at).copied() {
+                this.update(cx, |this, cx| this.schedule_pick_kind(kind, window, cx));
+            }
+        };
+        let kind = controls::select("schedule-form-when-kind", options, Some(form.kind.index()), theme, pick)
+            .within(self.scroll.bounds())
+            .stop(self.stop("schedule-form-when-kind", cx));
+        let line = form.when_line(draft, unix_now());
+        let wrong_at = |asked: Asked| matches!(&line, WhenLine::Wrong(wrong) if wrong.at == asked);
+        let word = |text: &'static str| div().flex_none().text_size(px(12.5)).text_color(theme.text_dim).child(text);
+        let days = div().flex_none().flex().flex_wrap().items_center().gap(px(4.0)).children(DAYS.iter().enumerate().map(|(ix, &(slug, label))| {
+            let chosen = form.days & (1 << ix) != 0;
+            self.schedule_chip(("schedule-form-day", ix), label, chosen, format!("schedule-form-day-{slug}"), move |this, window, cx| this.schedule_toggle_day(ix, window, cx), cx)
+        }));
+        let parts = div().flex().flex_wrap().items_center().gap(px(8.0)).child(div().flex_none().child(kind));
+        let parts = match form.kind {
+            WhenKind::Minutes => parts
+                .child(self.schedule_part("", "schedule-form-minutes", &form.minutes, MINUTES_WIDTH, wrong_at(Asked::Minutes), window, cx))
+                .child(word("minutes")),
+            WhenKind::Hourly | WhenKind::Typed => parts,
+            WhenKind::Daily | WhenKind::Weekdays => parts.child(self.schedule_part("at", "schedule-form-time", &form.time, TIME_WIDTH, wrong_at(Asked::Time), window, cx)),
+            WhenKind::SomeDays => parts.child(days).child(self.schedule_part("at", "schedule-form-time", &form.time, TIME_WIDTH, wrong_at(Asked::Time), window, cx)),
+            WhenKind::Once => parts
+                .child(self.schedule_part("on", "schedule-form-date", &form.date, DATE_WIDTH, wrong_at(Asked::Date), window, cx))
+                .child(self.schedule_part("at", "schedule-form-time", &form.time, TIME_WIDTH, wrong_at(Asked::Time), window, cx)),
+            WhenKind::FileChange => parts.child(self.schedule_part("", "schedule-form-glob", &form.glob, GLOB_WIDTH, wrong_at(Asked::Glob), window, cx)),
+        };
+        // Under the parts: one line, which keeps its height so that the form does not jump as one types.
+        let (said, color) = match line {
+            WhenLine::Nothing => (None, theme.text_faint),
+            WhenLine::Wrong(wrong) => (Some(wrong.text), theme.danger),
+            WhenLine::Next(said) | WhenLine::Event(said) => (Some(said), theme.ok),
         };
         div()
             .flex_none()
@@ -346,8 +411,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(controls::XS))
             .child(self.schedule_label("when", "When"))
-            .child(self.text_box("schedule-form-when", &form.when, matches!(check, WhenCheck::Wrong(_)), window, cx))
-            .child(times)
+            .child(parts)
             .child(self.schedule_line("schedule-form-when-check", said, color))
     }
 
@@ -431,6 +495,7 @@ impl SettingsView {
             WhenCheck::Times(times) => Some(times),
             _ => None,
         };
+        let typed_wrong = matches!(form.when_line(&draft, unix_now()), WhenLine::Wrong(wrong) if wrong.at == Asked::Typed);
         let options = div()
             .flex_none()
             .flex()
@@ -442,6 +507,9 @@ impl SettingsView {
                     .child(self.schedule_labelled("start-line", "Start line", self.text_box("schedule-form-agent", &form.agent, false, window, cx)))
                     .child(self.unknown_agent_line(&draft))
             })
+            // The words of the time as the language says them: what a kind writes is here, and what is typed here is read back into a kind, or stays as it
+            // was typed (`every 2h`, two times a day, a cron line).
+            .child(self.schedule_labelled("typed-when", "Type it yourself", self.text_box("schedule-form-when", &form.when, typed_wrong, window, cx)))
             .when_some(times, |options, times| {
                 options.child(named(
                     div()
@@ -496,20 +564,16 @@ impl SettingsView {
         )
     }
 
-    /// The foot of the form: Save and Cancel, and what was wrong. It is under the page and not in it, so it stays where it is however far the form is scrolled, and with
-    /// More options open or the window at 410 points it is still the last thing a person sees. Nothing while the form is shut.
+    /// The foot of the form: Save and Cancel. It is under the page and not in it, so it stays where it is however far the form is scrolled, and with More
+    /// options open or the window at 410 points it is still the last thing a person sees. What was wrong is under its field, never beside these. Nothing while
+    /// the form is shut.
     pub(in crate::settings_ui) fn schedule_foot(&self, cx: &mut Context<Self>) -> Option<Div> {
         let form = &self.schedules.form;
         if !form.open {
             return None;
         }
         let theme = self.theme;
-        let problem = form.draft(cx).problem_as_of(&self.other_schedules(), &form.zone, unix_now());
-        let (said, shown) = match (&form.note, &problem) {
-            (Some(note), _) => (Some(note.clone()), theme.danger),
-            (None, Some(problem)) => (Some(problem.clone()), theme.text_faint),
-            (None, None) => (None, theme.text_faint),
-        };
+        let ready = form.draft(cx).refusal_as_of(&self.other_schedules(), &form.zone, unix_now()).is_none();
         Some(
             div()
                 .flex_none()
@@ -524,7 +588,7 @@ impl SettingsView {
                         .px(px(controls::XL))
                         .py(px(controls::MD))
                         .child(named(
-                            widgets::button("schedule-form-save", "Save automation", if problem.is_none() { Kind::Primary } else { Kind::Secondary }, theme)
+                            widgets::button("schedule-form-save", "Save automation", if ready { Kind::Primary } else { Kind::Secondary }, theme)
                                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.schedule_submit(window, cx))),
                             || "schedule-form-save".to_string(),
                         ))
@@ -532,17 +596,7 @@ impl SettingsView {
                             widgets::button("schedule-form-cancel", "Cancel", Kind::Quiet, theme)
                                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.schedule_close_form(window, cx))),
                             || "schedule-form-cancel".to_string(),
-                        ))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .min_h(px(NOTE_HEIGHT))
-                                .px(px(2.0))
-                                .text_size(px(12.0))
-                                .text_color(shown)
-                                .when_some(said, |line, said| line.child(SharedString::from(said))),
-                        ),
+                        )),
                 ),
         )
     }

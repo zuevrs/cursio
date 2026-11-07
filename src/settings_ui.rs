@@ -48,6 +48,7 @@ pub(crate) mod plugins_get;
 pub(crate) mod plugins_page;
 mod schedules;
 mod schedule_form;
+mod schedule_when;
 mod browser_card;
 pub(crate) mod agents_page;
 mod catalogue_page;
