@@ -186,7 +186,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // high, xhigh, max, auto" (line 45).
     terminal_picks: super::terminal_picks::TerminalPicks {
         model: true,
-        effort: Some(super::terminal_picks::EffortFlag { flag: "--thinking", levels: &["off", "minimal", "low", "medium", "high", "xhigh", "max", "auto"] }),
+        effort: Some(super::terminal_picks::EffortFlag { flag: "--thinking", key: None, levels: &["off", "minimal", "low", "medium", "high", "xhigh", "max", "auto"] }),
     },
     // No setting of omp's own was seen to force a level over a session's pick: Seen, not mended.
     forced_effort: None,

@@ -163,10 +163,12 @@ fn the_screen_of_claude_code_begins_with_the_model_and_the_effort_of_its_thread_
 }
 
 #[gpui_kit::test]
-fn the_screen_of_an_agent_whose_help_has_no_effort_flag_begins_with_the_model_only_before_its_subcommand(cx: &mut TestAppContext) {
-    // Codex's help names `--model` and no flag for how much it thinks, and its `resume` is a subcommand: the program's own flags stand before it.
+fn the_screen_of_codex_begins_with_the_model_and_the_level_of_its_thread_before_its_subcommand(cx: &mut TestAppContext) {
+    // Mended to the new fact (fix255, rule 8): this said that Codex's help names `--model` and no flag for how much it thinks, and pinned `codex --model opus resume ID`. Its help names
+    // `-c, --config <key=value>` and `model_reasoning_effort` is its key for the level, so the screen begins at the Thread's level (`xhigh` of `picked()`, a stop of Codex's too). Its
+    // `resume` is a subcommand: the program's own flags stand before it.
     let trip = there_and_back(cx, "line-codex", Product::Codex, 1, picked(), defaults(), None);
-    assert_eq!(trip.screen, format!("codex --model opus resume {}\r", session_of(Product::Codex)));
+    assert_eq!(trip.screen, format!("codex --model opus -c model_reasoning_effort=xhigh resume {}\r", session_of(Product::Codex)));
 }
 
 #[gpui_kit::test]

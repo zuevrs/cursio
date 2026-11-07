@@ -11,8 +11,11 @@ use crate::chat::Setting;
 /// The flag with which an agent's CLI takes how much the model thinks, and the levels it takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EffortFlag {
-    /// The flag, as the agent's `--help` writes it (`--effort`).
+    /// The flag, as the agent's `--help` writes it (`--effort`; Codex's `-c`).
     pub flag: &'static str,
+    /// The key that the level is the value of, where the flag is a general `key=value` one and not the level's own (Codex's `-c, --config <key=value>` and the key of its
+    /// config file, `model_reasoning_effort`, `fix255`): the two words are then the flag and `key=level`. None: the flag and the level (Claude's `--effort xhigh`).
+    pub key: Option<&'static str>,
     /// The levels, as that help words them. A pick that is not among them (the agent's own `default`, a level of another agent) is not put on the line.
     pub levels: &'static [&'static str],
 }
@@ -42,7 +45,11 @@ impl TerminalPicks {
         if let Some(effort) = &self.effort {
             let level = picks.iter().find(|pick| is_effort(pick)).map(|pick| pick.current.trim().to_ascii_lowercase());
             if let Some(level) = level.filter(|level| effort.levels.contains(&level.as_str())) {
-                words.extend([effort.flag.to_string(), level]);
+                let value = match effort.key {
+                    Some(key) => format!("{key}={level}"),
+                    None => level,
+                };
+                words.extend([effort.flag.to_string(), value]);
             }
         }
         words
@@ -128,14 +135,40 @@ mod tests {
         assert_eq!(line, r#"claude --model 'a;b$c'\''d' --resume abc-1"#);
     }
 
+    /// Mended to the new fact (`fix255`, rule 8): this test said that Codex's help names no effort flag and pinned `codex --model opus resume abc-1`. Codex's help names the general
+    /// `-c, --config <key=value>` and `model_reasoning_effort` is its key for the level, so Codex has its own test below; the two agents left with no way to give the level on the
+    /// line are Cursor Agent (its effort is inside the model word) and OpenCode.
     #[test]
-    fn an_agent_whose_help_names_no_effort_flag_is_started_with_the_model_only_and_before_its_subcommand() {
-        // Codex: `-m, --model` is a flag of the program, and its `resume` is a subcommand that comes after the program's own flags. Its help names no effort flag.
-        assert_eq!(Product::Codex.terminal_with(Some("abc-1"), &claude_picks()).as_deref(), Some("codex --model opus resume abc-1"));
-        // OpenCode and Cursor Agent: the model only too.
+    fn an_agent_whose_help_names_no_way_to_set_the_effort_is_started_with_the_model_only() {
         for product in [Product::OpenCode, Product::Cursor] {
             let line = product.terminal_with(None, &claude_picks()).expect("the agent has a screen");
             assert_eq!(words(&line), [product.key(), "--model", "opus"], "{product:?}");
+        }
+    }
+
+    /// Codex's help has no flag of its own for the level, but its `-c, --config <key=value>` takes any key of its config file and `model_reasoning_effort` is the key of the
+    /// level (`fix255`; A635, A549 (3)): its screen began at the level of the person's `config.toml` (`GPT-6.1-Sol ultra`) while the Thread had been set to High, and the
+    /// person read another level than the one they had set. Like `--model` the flag is the program's own and stands before its `resume` subcommand.
+    #[test]
+    fn codex_is_started_at_the_level_of_its_thread_through_its_config_flag_and_before_its_subcommand() {
+        let picks = |level: &str| vec![pick("model", "model", "M"), pick("reasoning_effort", "thought_level", level)];
+        let line = Product::Codex.terminal_with(Some("abc-1"), &picks("high")).expect("the agent has a screen");
+        assert_eq!(line, "codex --model M -c model_reasoning_effort=high resume abc-1");
+        // A screen that begins anew (nothing written to go back to) takes the level as well.
+        assert_eq!(Product::Codex.terminal_with(None, &picks("high")).as_deref(), Some("codex --model M -c model_reasoning_effort=high"));
+        // Every stop that its Thread offers (the adapter's `reasoning_effort`, `fixtures/codex.json`) goes on as the one word `key=level`, in the case that the card has it.
+        for level in ["low", "medium", "high", "xhigh", "max", "ultra"] {
+            let line = Product::Codex.terminal_with(None, &picks(&level.to_ascii_uppercase())).expect("a screen");
+            assert_eq!(line, format!("codex --model M -c model_reasoning_effort={level}"), "level {level:?}");
+        }
+        // The agent's own `default` is no level, and a word that is not a stop of its Thread never reaches the line: the model still does.
+        for level in ["default", "turbo", "xhigh; rm -rf ~", "$(reboot)", "-c", "", "  "] {
+            assert_eq!(Product::Codex.terminal_with(Some("abc-1"), &picks(level)).as_deref(), Some("codex --model M resume abc-1"), "level {level:?}");
+        }
+        // Cursor Agent and OpenCode have no such key: the level of their Thread is not on their line.
+        for product in [Product::OpenCode, Product::Cursor] {
+            let line = product.terminal_with(None, &picks("high")).expect("a screen");
+            assert_eq!(words(&line), [product.key(), "--model", "M"], "{product:?}");
         }
     }
 
@@ -166,11 +199,12 @@ mod tests {
     }
 
     #[test]
-    fn six_cards_take_the_model_and_three_take_the_level() {
+    fn six_cards_take_the_model_and_four_take_the_level() {
         let with_model: Vec<&str> = VendorId::ALL.iter().map(|id| id.spec()).filter(|card| card.terminal_picks.model).map(|card| card.key).collect();
         assert_eq!(with_model, ["claude", "codex", "omp", "pi", "cursor", "opencode"], "the agents whose help was read for `--model`");
         let with_level: Vec<&str> = VendorId::ALL.iter().map(|id| id.spec()).filter(|card| card.terminal_picks.effort.is_some()).map(|card| card.key).collect();
-        assert_eq!(with_level, ["claude", "omp", "pi"], "the agents whose help names a flag for it");
+        // Mended to the new fact (`fix255`, rule 8): Codex joined the three, through the `-c` of its `key=value` flag.
+        assert_eq!(with_level, ["claude", "codex", "omp", "pi"], "the agents whose help names a flag for it");
     }
 
     #[test]
@@ -181,7 +215,10 @@ mod tests {
                 assert!(card.terminal_model_flag.is_some_and(|flag| flag.starts_with('-')), "{id:?}: the model goes on the line with the card's own flag");
             }
             if let Some(effort) = card.terminal_picks.effort {
-                assert!(effort.flag.starts_with("--") && !effort.levels.is_empty(), "{id:?}");
+                // Mended to the new fact (`fix255`, rule 8): a flag is a long one (`--effort`) or the short `-c` of Codex's `key=value` flag, which has a plain config key beside it.
+                let typed = effort.flag.starts_with("--") || (effort.flag.len() == 2 && effort.flag.starts_with('-') && effort.key.is_some());
+                assert!(typed && !effort.levels.is_empty(), "{id:?}");
+                assert!(effort.key.is_none_or(|key| !key.is_empty() && key.chars().all(|ch| ch.is_ascii_lowercase() || ch == '_')), "{id:?}: a config key is plain words");
                 assert!(effort.levels.iter().all(|level| !level.is_empty() && level.chars().all(|ch| ch.is_ascii_lowercase())), "{id:?}: the levels are plain words");
                 assert!(!effort.levels.contains(&"default"), "{id:?}: `default` is the agent's own choice and no level to give it");
             }

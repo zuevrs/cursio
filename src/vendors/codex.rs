@@ -167,9 +167,14 @@ pub const SPEC: VendorSpec = VendorSpec {
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     customize: CUSTOMIZE,
-    // Its own `--help` (`.par/ref/agent_help/codex.help.txt`): `-m, --model <MODEL>` (line 76). It names no flag for how much the model thinks: `-c key=value` overrides a key of the
-    // config file and the help does not say which key is the level, so the level is not put on the line (Seen, not mended).
-    terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None },
+    // Its own `--help` (`.par/ref/agent_help/codex.help.txt`): `-m, --model <MODEL>` (line 76) for the model. For how much it thinks it names the general `-c, --config <key=value>`
+    // (line 46: the value is parsed as TOML and, if that fails, taken as the raw string), and `model_reasoning_effort` is the key of its own config file that the settings sheet below
+    // reads (`SHEET`, `effort`) (fix255): the screen begins at the Thread's level and not at the one in the person's `config.toml`. The levels are the stops that its Thread offers
+    // (`fixtures/codex.json`: `reasoning_effort`).
+    terminal_picks: super::terminal_picks::TerminalPicks {
+        model: true,
+        effort: Some(super::terminal_picks::EffortFlag { flag: "-c", key: Some("model_reasoning_effort"), levels: &["low", "medium", "high", "xhigh", "max", "ultra"] }),
+    },
     // No setting of Codex's own was seen to force a level over a session's pick: Seen, not mended.
     forced_effort: None,
 };
