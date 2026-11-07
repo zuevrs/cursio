@@ -441,6 +441,20 @@ impl Workspace {
     }
 }
 
+/// What the line is made of: a frame of step 1 (`design::POP`: a control's corner, `MD` across, `HALF` above and below, the one ring and the tight shadow) that is `HEIGHT`
+/// high, with `design::MD` at its right too, or 2 points where a button stands in a well of its own (build168, s8).
+fn frame(theme: &Theme, button: bool) -> gpui_kit::Div {
+    div()
+        .elevated(theme, design::POP)
+        .h(px(HEIGHT))
+        .pr(px(if button { 2.0 } else { design::MD }))
+        .flex()
+        .items_center()
+        .gap(px(design::SM))
+        .text_size(px(12.0))
+        .text_color(theme.text)
+}
+
 /// The line as it is drawn: a floating banner of 28 points (a control's corner, 10) with the words, and the button when there is one, at the foot of the middle of
 /// `area`. It takes the pointer where it is (what is under it is not clicked through it) and no keyboard: nothing in it can be focused.
 /// The words are not selectable. It comes in over `widgets::FADE`, and a line that goes by itself fades out over `Motion::SLOW` before it
@@ -465,19 +479,9 @@ fn line(
         });
         div().flex_none().rounded(px(crate::controls::RADIUS)).tone(&theme, Tone::Sunken).child(probe::named(chip, || name.to_string()))
     });
-    let body = div()
+    let body = frame(&theme, button.is_some())
         .id("window-notice")
-        .h(px(HEIGHT))
         .max_w(px(WIDTH_MOST.min((area.w - 2.0 * design::MD).max(0.0))))
-        .pl(px(design::MD))
-        .pr(px(if button.is_some() { 2.0 } else { design::MD }))
-        .flex()
-        .items_center()
-        .gap(px(design::SM))
-        .rounded(px(crate::controls::RADIUS_CARD))
-        .tone(&theme, Tone::Floating)
-        .text_size(px(12.0))
-        .text_color(theme.text)
         .occlude()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(away)
@@ -509,6 +513,21 @@ fn line(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// build168 s8: the line is a banner of step 1 (`design::POP`: a control's corner, `MD` across, `HALF` above and below, the one ring and the tight shadow), of the height
+    /// that it was, in every scheme; the room at its right is the step's `MD` or the 2 points that a button stands in from the edge.
+    #[test]
+    fn the_line_is_a_step_one_banner_in_every_scheme() {
+        use crate::design::frame_check::{assert_frame, assert_room, themes, told};
+        for (name, theme) in themes() {
+            for (button, right) in [(false, design::MD), (true, 2.0)] {
+                let style = told(&mut frame(&theme, button));
+                assert_frame(&style, &theme, design::POP, name);
+                assert_room(&style, (design::MD, right, design::HALF, design::HALF), name);
+                assert_eq!(style.size.height, Some(px(HEIGHT).into()), "{name}: still {HEIGHT} high, which is more than the step's two rooms and a line");
+            }
+        }
+    }
 
     fn remove(path: &str) -> Action {
         Action::RemoveWorktree(PathBuf::from(path))

@@ -322,6 +322,20 @@ impl Workspace {
     }
 }
 
+/// What the note is made of: a frame of step 1 (`design::POP`: a control's corner, `MD` across, `HALF` above and below, the one ring and the tight shadow) that is `HEIGHT`
+/// high, with 2 points at its right, where the Go button stands (build168, s8).
+fn frame(theme: &Theme) -> gpui_kit::Div {
+    div()
+        .elevated(theme, design::POP)
+        .h(px(HEIGHT))
+        .pr(px(2.0))
+        .flex()
+        .items_center()
+        .gap(px(design::SM))
+        .text_size(px(12.0))
+        .text_color(theme.text)
+}
+
 /// The note as it is drawn: a floating banner of 28 points (a control's corner, 10) with the words and a Go button, at the foot of the middle of `area`, `lift`
 /// points higher than that where the messages of plugins stand. It takes the pointer where it is (what is under it is not clicked
 /// through it) and no keyboard: nothing in it can be focused. It comes in over `widgets::FADE` where motion is wanted.
@@ -335,19 +349,9 @@ fn note(
 ) -> gpui_kit::AnyElement {
     let words = SharedString::from(pill_words(pill.who.as_deref(), &pill.tabs));
     let button = probe::named(controls::chip("tab-pill-go", "Go", theme).on(Tone::Floating).bright(true).on_click(go), || "tab-pill-go".to_string());
-    let body = div()
+    let body = frame(&theme)
         .id("tab-pill")
-        .h(px(HEIGHT))
         .max_w(px(WIDTH_MOST.min((area.w - 2.0 * design::MD).max(0.0))))
-        .pl(px(design::MD))
-        .pr(px(2.0))
-        .flex()
-        .items_center()
-        .gap(px(design::SM))
-        .rounded(px(crate::controls::RADIUS_CARD))
-        .tone(&theme, Tone::Floating)
-        .text_size(px(12.0))
-        .text_color(theme.text)
         .occlude()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_hover(pointed)
@@ -363,6 +367,19 @@ mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// build168 s8: the note is a banner of step 1 (`design::POP`: a control's corner, `MD` across, `HALF` above and below, the one ring and the tight shadow), of the height
+    /// that it was, in every scheme; the Go button stands 2 points in from its right edge.
+    #[test]
+    fn the_note_is_a_step_one_banner_in_every_scheme() {
+        use crate::design::frame_check::{assert_frame, assert_room, themes, told};
+        for (name, theme) in themes() {
+            let style = told(&mut frame(&theme));
+            assert_frame(&style, &theme, design::POP, name);
+            assert_room(&style, (design::MD, 2.0, design::HALF, design::HALF), name);
+            assert_eq!(style.size.height, Some(px(HEIGHT).into()), "{name}: still {HEIGHT} high, which is more than the step's two rooms and a line");
+        }
+    }
 
     const SECOND: Duration = Duration::from_secs(1);
 

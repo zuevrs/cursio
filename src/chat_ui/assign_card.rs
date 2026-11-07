@@ -15,11 +15,9 @@ pub(super) const REST: Duration = Duration::from_millis(400);
 pub(super) const MOST_LINES: usize = 24;
 /// The most characters the card sets, so that a few very long lines do not make a card that is taller than its 24 lines (some 60 characters fill a line).
 const MOST_CHARS: usize = 1_400;
-/// How wide the card is at most, the room it keeps from the edges of the window, and its padding.
+/// How wide the card is at most, and the room it keeps from the edges of the window.
 const WIDTH: f32 = 440.0;
 const MARGIN: f32 = 8.0;
-const PAD_X: f32 = 14.0;
-const PAD_Y: f32 = 10.0;
 
 /// What the card sets of the words, and how many lines it leaves out: the first `MOST_LINES` lines that fit in `MOST_CHARS`, a line that does not fit
 /// cut at its last whole word with an ellipsis. None for words that are nothing but blanks (a call that was sent nothing has no card).
@@ -83,21 +81,19 @@ struct Card {
     door: WeakEntity<ChatView>,
 }
 
+/// What the card is made of: a box `wide` points across, its parts one over the other, as a frame of step 1 (`design::POP`: a control's corner, 12 across and `HALF` above and
+/// below, the one ring and the tight shadow, its parts the step's `gap` apart). It was a tip's corner with the room of a card, 14 and 10 (build168, s8).
+fn frame(theme: &Theme, wide: f32) -> gpui_kit::Div {
+    div().w(px(wide)).flex().flex_col().gap(px(crate::design::POP.gap)).elevated(theme, crate::design::POP)
+}
+
 impl Render for Card {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let wide = WIDTH.min(f32::from(crate::scale::viewport(window).width) - 2.0 * (widgets::TIP_GAP + MARGIN)).max(160.0);
         // GPUI puts what it is given a point from the pointer and flips it at the window's edge: the gap is part of what it is given, as a control's tip has it.
         div().p(px(widgets::TIP_GAP)).child(named(
-            div()
-                .w(px(wide))
-                .flex()
-                .flex_col()
-                .gap(px(S1))
-                .px(px(PAD_X))
-                .py(px(PAD_Y))
-                .rounded(px(widgets::TIP_RADIUS))
-                .tone(&theme, Tone::Floating)
+            frame(&theme, wide)
                 .child(div().w_full().child(prose_view_shared(("assign-card-words", 0), self.words.clone(), theme, &self.door)))
                 .when_some(self.rest.clone(), |this, rest| {
                     this.child(named(div().text_size(px(THREAD_META)).text_color(dim(theme)).child(rest), || "assign-card-more".to_string()))
@@ -113,6 +109,18 @@ mod tests {
 
     fn lines(count: usize) -> String {
         (1..=count).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n")
+    }
+
+    /// build168 s8: the card is a frame of step 1 (`design::POP`: a control's corner, 12 across and `HALF` above and below), as a tip is but for its corner, with the one ring and
+    /// the tight shadow, in every scheme; it had a tip's corner with the padding of a card, 14 and 10.
+    #[test]
+    fn the_card_is_a_frame_of_step_one_in_every_scheme() {
+        use crate::design::frame_check::{assert_frame, assert_room, themes, told};
+        for (name, theme) in themes() {
+            let style = told(&mut frame(&theme, WIDTH));
+            assert_frame(&style, &theme, crate::design::POP, name);
+            assert_room(&style, (12.0, 12.0, 6.0, 6.0), name);
+        }
     }
 
     #[test]

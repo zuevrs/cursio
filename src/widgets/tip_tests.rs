@@ -65,15 +65,41 @@ fn the_run_of_tooltips_is_warm_while_one_is_up_and_for_the_warm_window_after_the
 #[test]
 fn the_card_is_made_of_the_smaller_of_cursios_numbers_and_cursors() {
     // Corner: Cursor 4 (hover card), Cursio 10 -> the nearest rung of the ladder under Cursio's, which is 6.
-    assert_eq!(TIP_RADIUS, design::R_SMALL);
-    const { assert!(TIP_RADIUS < design::R_CONTROL, "smaller than the 10 it was") };
+    assert_eq!(TIP_STEP.radius, design::R_SMALL);
+    const { assert!(TIP_STEP.radius < design::R_CONTROL, "smaller than the 10 it was") };
     // The gap to its element: Cursor 8, Cursio 12 -> 8, and a card that is set from the pointer keeps the 12 that clears the element.
     assert_eq!((TIP_BESIDE, TIP_GAP), (8.0, 12.0));
     // It fades in over Cursor's 100 ms, which is `Dur::FAST`, and is there at once where nothing moves (`render`).
     assert_eq!(crate::design::motion::TIP_IN.time, Dur::FAST);
     assert_eq!((crate::design::motion::TIP_IN.curve.at(0.0), crate::design::motion::TIP_IN.curve.at(1.0)), (0.0, 1.0));
-    // Its rows: the label's line is 17, a row takes no more, and the padding is what it was.
-    assert_eq!((TIP_PAD_X, TIP_PAD_Y, TIP_ROW_GAP), (10.0, 7.0, 3.0));
+    // Its rows: the label's line is 17, a row takes no more, and the padding is the room of step 1 (`design::POP`), which a card of text has: 12 across and `HALF` above and below.
+    // build168 s8: it was 10 and 7, Cursio's own numbers and the two rungs that are none of the ladder; the rows stay 3 apart.
+    assert_eq!((TIP_PAD_X, TIP_PAD_Y, TIP_ROW_GAP), (12.0, 6.0, 3.0));
+    assert_eq!((TIP_PAD_X, TIP_PAD_Y), (design::MD, design::HALF), "and those are rungs");
+}
+
+/// build168 s8: the line under the rows is set in one of the four sizes of a floating thing, 11 on a line of 14 (it was 11.5 on 16), under the label's 12 on 17.
+#[test]
+fn the_line_under_the_rows_is_in_a_size_of_the_four() {
+    use crate::design::frame_check::SIZES;
+    assert!(SIZES.contains(&TIP_HINT_SIZE), "{TIP_HINT_SIZE} is none of {SIZES:?}");
+    assert_eq!((TIP_HINT_SIZE, TIP_HINT_LINE), (11.0, 14.0));
+    assert!(TIP_HINT_SIZE < 12.0 && TIP_HINT_LINE < 17.0, "the line under the label is the smaller words");
+}
+
+/// build168 s8: the card is a frame of step 1 (`design::POP`) with the corner of what is small, as the study of surfaces says a tip is: 12 across and `HALF` above and below,
+/// the one ring and the tight shadow, whether it has a line under its label or not, in every scheme.
+#[test]
+fn the_card_of_a_tooltip_is_the_step_one_frame_with_the_small_corner_in_every_scheme() {
+    use crate::design::frame_check::{assert_frame, assert_room, themes, told};
+    for (name, theme) in themes() {
+        for hint in [None, Some(SharedString::from("A line under the label"))] {
+            let mut card = tip_box_rows(theme, &[("Split right".into(), Some("\u{2318}D".into()))], hint, false, 280.0);
+            let style = told(&mut card);
+            assert_frame(&style, &theme, design::POP.small(), name);
+            assert_room(&style, (12.0, 12.0, 6.0, 6.0), name);
+        }
+    }
 }
 
 /// A card that stands on the pane or on the sidebar is told apart from it in every scheme, light and dark: the fill is solid and is not
@@ -202,23 +228,24 @@ mod drawn {
         }
         // A case: its name, its rows (words and key), the line under them, whether the title was cut, the height the card has, and whether it is as wide as the widest card (none: not asked).
         type Case<'a> = (&'a str, Vec<(&'a str, Option<&'a str>)>, Option<&'a str>, bool, f32, Option<bool>);
-        let (one, two, three) = (31.0, 51.0, 7.0 + 3.0 * 17.0 + 2.0 * 3.0 + 7.0);
+        // The room above and below the rows is `TIP_PAD_Y`, 6 (build168 s8: it was 7), and a line under them is 14 high (it was 16, in 11.5).
+        let (one, two, three) = (29.0, 49.0, 6.0 + 3.0 * 17.0 + 2.0 * 3.0 + 6.0);
         let six_lines = 6.0 * 17.0;
         let cases: Vec<Case> = vec![
             ("one row, no key", vec![row("Close the tab", None)], None, false, one, Some(false)),
             ("one row with a key", vec![row("Split right", Some("\u{2318}D"))], None, false, one, Some(false)),
-            ("one row, a key and a line under it", vec![row("New tab", Some("\u{2318}T"))], Some("Right click: closed tabs"), false, one + 3.0 + 16.0, Some(false)),
+            ("one row, a key and a line under it", vec![row("New tab", Some("\u{2318}T"))], Some("Right click: closed tabs"), false, one + 3.0 + 14.0, Some(false)),
             ("two rows", vec![row("Send", Some("\u{21a9}")), row("New line", Some("\u{21e7}\u{21a9}"))], None, false, two, Some(false)),
             ("two rows, the second with no key", vec![row("Send", Some("\u{21a9}")), row("New line", None)], None, false, two, Some(false)),
             ("three rows", vec![row("One", Some("A")), row("Two", Some("B")), row("Three", Some("C"))], None, false, three, Some(false)),
-            ("three rows and a line under them", vec![row("One", Some("A")), row("Two", Some("B")), row("Three", Some("C"))], Some("A line"), false, three + 3.0 + 16.0, Some(false)),
+            ("three rows and a line under them", vec![row("One", Some("A")), row("Two", Some("B")), row("Three", Some("C"))], Some("A line"), false, three + 3.0 + 14.0, Some(false)),
             // What names a control is cut to a line of its own (`TIP_LINE_CHARS`), also in a row after the first.
             ("a long second row is cut to a line", vec![row("Send", Some("\u{21a9}")), row(&long, Some("\u{21e7}\u{21a9}"))], None, false, two, None),
             // A title that was cut short says all of what it has, wraps at the widest card and is cut at the last of its lines; its keys stay.
-            ("a cut title", vec![row(&long, None)], None, true, 7.0 + six_lines + 7.0, Some(true)),
-            ("a cut title with a key", vec![row(&long, Some("\u{2318}D"))], None, true, 7.0 + six_lines + 7.0, Some(true)),
-            ("a cut title that is a line for each word", vec![row(&broken, None)], None, true, 7.0 + six_lines + 7.0, Some(true)),
-            ("a cut title and a row after it", vec![row(&long, Some("\u{2318}D")), row("New line", Some("\u{21e7}\u{21a9}"))], None, true, 7.0 + six_lines + 3.0 + 17.0 + 7.0, Some(true)),
+            ("a cut title", vec![row(&long, None)], None, true, 6.0 + six_lines + 6.0, Some(true)),
+            ("a cut title with a key", vec![row(&long, Some("\u{2318}D"))], None, true, 6.0 + six_lines + 6.0, Some(true)),
+            ("a cut title that is a line for each word", vec![row(&broken, None)], None, true, 6.0 + six_lines + 6.0, Some(true)),
+            ("a cut title and a row after it", vec![row(&long, Some("\u{2318}D")), row("New line", Some("\u{21e7}\u{21a9}"))], None, true, 6.0 + six_lines + 3.0 + 17.0 + 6.0, Some(true)),
         ];
         for (what, rows, hint, cut, high, wide) in cases {
             let boxes = drawn_boxes(cx, tip_of_rows(&rows, hint, cut));
