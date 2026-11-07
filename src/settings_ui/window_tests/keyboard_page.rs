@@ -49,6 +49,41 @@ pub(super) fn touch(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Ent
     super::press(cx, handle, x, y);
 }
 
+/// The page is taken so that the control called `name` is in sight, and the pointer is put on the middle of it (the `+` of a command is drawn for
+/// the row that the pointer is on: `plus` and the tests of `shortcuts_calm` use it).
+pub(super) fn point_at(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) {
+    for _ in 0..4 {
+        let boxes = drawn(cx, handle);
+        let (spot, body) = (boxes.at(name), boxes.at("settings-body"));
+        if spot.y >= body.y && spot.bottom() <= body.bottom() {
+            break;
+        }
+        let delta = spot.middle() - (body.y + body.h / 2.0);
+        cx.update(|cx| {
+            let scroll = view.read(cx).scroll.clone();
+            let at = scroll.offset();
+            scroll.set_offset(gpui_kit::point(at.x, at.y - px(delta)));
+        });
+    }
+    drawn(cx, handle);
+    let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is not drawn"));
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position: gpui_kit::point(px(x), px(y)), pressed_button: None, modifiers: gpui_kit::Modifiers::none() }),
+            cx,
+        );
+    })
+    .expect("the window is open");
+    drawn(cx, handle);
+}
+
+/// A press on the `+` of a command, as a person makes it: the pointer comes onto the row (its keys, which are there at rest) and the button
+/// that is drawn for it is pressed where it is.
+pub(super) fn plus(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, id: &str) {
+    point_at(cx, handle, view, &format!("key-row-{id}"));
+    touch(cx, handle, view, &format!("key-record-{id}"));
+}
+
 /// The window with the Keyboard page open, the keys of the app bound (a conflict is found by asking them) and the page given the keyboard.
 pub(super) fn open(cx: &mut TestAppContext, config: &Config) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
     let (guard, handle, view) = settings_window(cx, Page::Shortcuts, config);
@@ -69,12 +104,16 @@ pub(super) fn words(list: &[&str]) -> Vec<String> {
 
 #[gpui_kit::test]
 fn every_command_of_the_table_is_a_row_with_a_cap_for_each_of_its_keys_and_a_button_for_one_more(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = open(cx, &Config::default());
+    let (_guard, handle, view) = open(cx, &Config::default());
     let boxes = drawn(cx, handle);
     for row in ROWS.iter() {
         let id = row.id;
         assert!(boxes.has(&format!("key-row-{id}")), "{id} is not a row of the page");
         assert!(boxes.has(&format!("settings-row-{}", crate::probe::slug(row.words, || "row".to_string()))), "{id}: the row has its name {:?}", row.words);
+        // The `+` is drawn for the row that the pointer is on (`shortcuts_calm` says it is not drawn at rest): put on a row, it is there for a command
+        // that can be changed and for no other.
+        point_at(cx, handle, &view, &format!("key-row-{id}"));
+        let boxes = drawn(cx, handle);
         assert_eq!(boxes.has(&format!("key-record-{id}")), row.rebindable, "{id}: only a command that can be changed has the button that adds a key");
         let caps = crate::keymap::edit::tokens_of(row, &Default::default()).len();
         for at in 0..caps {
@@ -98,7 +137,7 @@ fn a_key_is_recorded_in_the_place_of_another_and_what_is_picked_is_the_whole_new
     assert_eq!(*picked.borrow(), [Pick::Keys(vec![("new-tab", Some(words(&["cmd-shift-x"])))])]);
     // A second key is added with the plus and stands beside the first.
     picked.borrow_mut().clear();
-    touch(cx, handle, &view, "key-record-new-tab");
+    plus(cx, handle, &view, "new-tab");
     assert!(said(cx, &view).contains("keys: recording new-tab (adding)"), "{}", said(cx, &view));
     hit(cx, handle, "alt-cmd-j");
     assert_eq!(*picked.borrow(), [Pick::Keys(vec![("new-tab", Some(words(&["cmd-t", "alt-cmd-j"])))])]);
@@ -147,7 +186,7 @@ fn escape_leaves_the_key_as_it_was_and_backspace_takes_it_away(cx: &mut TestAppC
 fn a_plain_key_is_refused_with_its_reason_and_the_recording_goes_on(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    touch(cx, handle, &view, "key-record-new-tab");
+    plus(cx, handle, &view, "new-tab");
     for plain in ["x", "shift-x", "enter", "space"] {
         hit(cx, handle, plain);
         assert!(said(cx, &view).contains("(refused: Hold"), "{plain} is not a shortcut of the window: {}", said(cx, &view));
@@ -167,7 +206,7 @@ fn a_plain_key_is_refused_with_its_reason_and_the_recording_goes_on(cx: &mut Tes
 fn f6_is_the_next_areas_and_is_named_when_another_command_is_given_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    touch(cx, handle, &view, "key-record-new-tab");
+    plus(cx, handle, &view, "new-tab");
     hit(cx, handle, "f6");
     assert!(picked.borrow().is_empty(), "nothing is written before the question is answered: {:?}", picked.borrow());
     assert!(said(cx, &view).contains("keys: asking whether new-tab takes F6 from focus-next-area"), "{}", said(cx, &view));
@@ -179,7 +218,7 @@ fn f6_is_the_next_areas_and_is_named_when_another_command_is_given_it(cx: &mut T
 fn a_key_that_another_command_has_names_it_and_is_given_only_when_replace_is_pressed(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    touch(cx, handle, &view, "key-record-split-right");
+    plus(cx, handle, &view, "split-right");
     hit(cx, handle, "cmd-t");
     assert!(picked.borrow().is_empty(), "nothing is written before the question is answered: {:?}", picked.borrow());
     assert!(said(cx, &view).contains("keys: asking whether split-right takes \u{2318}T from new-tab"), "{}", said(cx, &view));
@@ -189,7 +228,7 @@ fn a_key_that_another_command_has_names_it_and_is_given_only_when_replace_is_pre
     touch(cx, handle, &view, "key-cancel-split-right");
     assert!(!said(cx, &view).contains("asking") && picked.borrow().is_empty(), "{}", said(cx, &view));
     // Replace writes both commands in one pick: the other loses the key and this one gets it.
-    touch(cx, handle, &view, "key-record-split-right");
+    plus(cx, handle, &view, "split-right");
     hit(cx, handle, "cmd-t");
     touch(cx, handle, &view, "key-replace-split-right");
     let mut mine = row_of("split-right").expect("a command").default_chords().iter().map(|chord| chord.to_string()).collect::<Vec<_>>();
@@ -205,7 +244,7 @@ fn a_key_that_cannot_be_changed_is_not_offered_to_another_command(cx: &mut TestA
     // Quote selection is fixed: its key stays, and a command that is given it is told that it is taken and cannot be.
     let quote = row_of("quote-selection").expect("a command");
     let key = quote.default_chords().first().expect("it has a key").to_string();
-    touch(cx, handle, &view, "key-record-new-tab");
+    plus(cx, handle, &view, "new-tab");
     hit(cx, handle, &key);
     assert!(said(cx, &view).contains("from quote-selection"), "{}", said(cx, &view));
     let boxes = drawn(cx, handle);
@@ -225,7 +264,7 @@ fn a_recorded_key_is_not_run_by_the_window(cx: &mut TestAppContext) {
     hit(cx, handle, "cmd-w");
     assert_eq!(closed.get(), 1, "a press of Command W in this window closes a pane");
     // In a recording it is the page's, whoever has it.
-    touch(cx, handle, &view, "key-record-find");
+    plus(cx, handle, &view, "find");
     hit(cx, handle, "cmd-w");
     assert_eq!(closed.get(), 1, "a key that is recorded is not run");
     assert!(said(cx, &view).contains("asking whether find takes \u{2318}W from close-pane"), "{}", said(cx, &view));
@@ -234,20 +273,20 @@ fn a_recorded_key_is_not_run_by_the_window(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_key_that_programs_use_is_told_once_under_its_row_and_not_the_second_time(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &Config::default());
-    touch(cx, handle, &view, "key-record-new-tab");
+    plus(cx, handle, &view, "new-tab");
     hit(cx, handle, "ctrl-j");
     let said_now = said(cx, &view);
     assert!(said_now.contains("keys: note under new-tab: \u{2303}J is a key that a shell or an editor in a pane uses too"), "{said_now}");
     // The same key for another command: the person knows by now.
-    touch(cx, handle, &view, "key-record-find");
+    plus(cx, handle, &view, "find");
     assert!(!said(cx, &view).contains("note under new-tab"), "a new recording begins with no notes under any row: {}", said(cx, &view));
     hit(cx, handle, "ctrl-j");
     assert!(!said(cx, &view).contains("note under find"), "the second time it is not said again: {}", said(cx, &view));
     // Option alone is how a shell moves by a word: it is told too, once, and a key with Command is not.
-    touch(cx, handle, &view, "key-record-find-next");
+    plus(cx, handle, &view, "find-next");
     hit(cx, handle, "alt-b");
     assert!(said(cx, &view).contains("note under find-next: \u{2325}B is a key"), "{}", said(cx, &view));
-    touch(cx, handle, &view, "key-record-find-previous");
+    plus(cx, handle, &view, "find-previous");
     hit(cx, handle, "cmd-shift-b");
     assert!(!said(cx, &view).contains("note under find-previous"), "{}", said(cx, &view));
 }

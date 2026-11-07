@@ -72,6 +72,11 @@ impl SettingsView {
         self.stops.by_key.get() && self.stops.on.borrow().as_ref() == Some(stop)
     }
 
+    /// Whether the keyboard is on this stop, however it came there (a press of the pointer too): what the `+` of a command waits for.
+    pub(super) fn held(&self, stop: &FocusHandle) -> bool {
+        self.stops.on.borrow().as_ref() == Some(stop)
+    }
+
     /// At the start of a frame: where the keyboard is, and whether a key put it there.
     pub(super) fn note_keyboard(&self, window: &Window, cx: &gpui_kit::App) {
         let on = window.focused(cx);

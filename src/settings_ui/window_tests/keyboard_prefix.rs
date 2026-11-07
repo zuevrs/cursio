@@ -4,7 +4,7 @@
 //!
 //! As in the other tests of the page, a pick is only heard: a test that wants the page to show a prefix gives it that config in the first place.
 
-use super::keyboard_page::{given, hit, open, tap, touch, words};
+use super::keyboard_page::{given, hit, open, plus, tap, touch, words};
 use super::welcome_settings::narrow;
 use super::*;
 
@@ -17,9 +17,9 @@ fn the_prefix_is_off_to_begin_with_and_a_shortcut_pressed_over_the_plus_becomes_
     let (_guard, handle, view) = open(cx, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let boxes = drawn(cx, handle);
-    assert!(boxes.has("key-row-prefix") && boxes.has("key-record-prefix") && boxes.has("settings-row-prefix"), "the row of the prefix is there");
+    assert!(boxes.has("key-row-prefix") && !boxes.has("key-record-prefix") && boxes.has("settings-row-prefix"), "the row of the prefix is there, and its `+` is drawn when the pointer is on it");
     assert!(!boxes.has("key-chord-prefix-0") && !boxes.has("key-reset-prefix"), "no prefix, so no cap and nothing to turn off");
-    touch(cx, handle, &view, "key-record-prefix");
+    plus(cx, handle, &view, "prefix");
     assert!(said(cx, &view).contains("keys: recording prefix (adding)"), "{}", said(cx, &view));
     // A plain key would take typing from the program in a pane: it is refused, and the recording goes on.
     hit(cx, handle, "c");
@@ -62,7 +62,7 @@ fn with_a_prefix_a_command_has_a_cap_for_its_key_after_it_and_one_is_added_by_pr
     let boxes = drawn(cx, handle);
     assert!(boxes.has("key-chord-new-tab-0") && boxes.has("key-chord-new-tab-1"), "its own key and the one after the prefix");
     assert!(!boxes.has("key-reset-new-tab"), "the keys after the prefix are the table's own once a prefix is set: nothing is changed");
-    touch(cx, handle, &view, "key-record-new-tab");
+    plus(cx, handle, &view, "new-tab");
     hit(cx, handle, "ctrl-b");
     assert!(said(cx, &view).contains("keys: recording new-tab (adding, after the prefix)"), "{}", said(cx, &view));
     assert!(picked.borrow().is_empty(), "the prefix alone writes nothing");
@@ -95,7 +95,7 @@ fn the_key_after_the_prefix_is_recorded_over_taken_away_or_left(cx: &mut TestApp
 fn a_key_after_the_prefix_that_another_command_has_is_asked_about_and_replaced_on_a_yes(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &with_prefix());
     let (picked, _listening) = listen(cx, &view);
-    touch(cx, handle, &view, "key-record-zoom-pane");
+    plus(cx, handle, &view, "zoom-pane");
     hit(cx, handle, "ctrl-b");
     hit(cx, handle, "c");
     assert!(said(cx, &view).contains("keys: asking whether zoom-pane takes Prefix C from new-tab"), "{}", said(cx, &view));

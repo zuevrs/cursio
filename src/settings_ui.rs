@@ -380,6 +380,10 @@ enum Item {
 /// What a press does that is not the press on a control itself: the row of a switch hears the press on its words as a press on the switch.
 type Flip = Rc<dyn Fn(&ClickEvent, &mut Window, &mut gpui_kit::App)>;
 
+/// What a row tells the page when the pointer comes onto it (`true`) and when it leaves it (`false`): the keys page draws the `+` of a command
+/// only for the row that is pointed at (`keyboard_page.rs`).
+type Pointed = Rc<dyn Fn(bool, &mut Window, &mut gpui_kit::App)>;
+
 // dead-allow: the words of a row are read only by searchable in tests
 #[allow(dead_code)]
 struct Row {
@@ -394,6 +398,8 @@ struct Row {
     flip: Option<Flip>,
     /// Whether a project may say this setting for itself, and the mark beside the title where it does (`project_scope`).
     differs: project_scope::Differs,
+    /// What the row does when the pointer comes onto it and leaves it, for a row that draws a control only for the pointed row (`Pointed`).
+    pointed: Option<Pointed>,
 }
 
 /// How the control of a row stands against its words.
@@ -1116,6 +1122,8 @@ impl SettingsView {
             self.stop_recording(cx);
         }
         self.keys_stop(cx);
+        // A row that is gone from under the pointer cannot say that the pointer left it.
+        self.keys_page.pointed = None;
         self.page = page;
         // A page that Back or Forward walked to is the one the list stands on, so it is no new visit.
         self.visits.visit(page);
@@ -2534,7 +2542,7 @@ impl SettingsView {
     ) -> Item {
         // A switch is told by its type: its row is pressed anywhere to flip it, as the row of a checkbox is.
         let flip = (&control as &dyn Any).downcast_ref::<Switched>().map(|switched| switched.flip.clone());
-        Item::Row(Row { title, detail, words, control: control.into_any_element(), fit: RowFit::Line, flip, differs: project_scope::Differs::Never })
+        Item::Row(Row { title, detail, words, control: control.into_any_element(), fit: RowFit::Line, flip, differs: project_scope::Differs::Never, pointed: None })
     }
 
     /// A row whose control is taller than a line: cards with a picture on each. Its words are in the middle of it.
@@ -2592,7 +2600,7 @@ impl SettingsView {
         let chips = row.fit == RowFit::Chips;
         let tall = row.fit == RowFit::Tall;
         let wrap = self.rows_wrap.get();
-        let (title, flip) = (row.title, row.flip.clone());
+        let (title, flip, pointed) = (row.title, row.flip.clone(), row.pointed.clone());
         // Where `This project` is chosen: the row of a setting that no project may say is dimmed and says so, and the row of one that the
         // project says itself carries the mark that takes it away (`project_scope`). Everywhere else the row is drawn as it always was.
         let (dim, mark) = match row.differs {
@@ -2702,7 +2710,14 @@ impl SettingsView {
                 .cursor_pointer()
                 .on_click(move |event: &ClickEvent, window, cx| flip(event, window, cx))
                 .into_any_element(),
-            None => line.into_any_element(),
+            None => match pointed {
+                // A row that is told when the pointer is on it needs an id to be hovered at all; the keys page draws its `+` by it.
+                Some(pointed) => line
+                    .id(SharedString::from(format!("settings-pointed-{title}")))
+                    .on_hover(move |on: &bool, window, cx| pointed(*on, window, cx))
+                    .into_any_element(),
+                None => line.into_any_element(),
+            },
         }
     }
 
@@ -3083,13 +3098,7 @@ impl SettingsView {
         };
         let recording = self.recording == Some(which);
         let valid = hotkey::parse(spec).is_ok();
-        let shown = if recording {
-            "Press the keys\u{2026}".to_string()
-        } else if !on {
-            "Off".to_string()
-        } else {
-            describe_key(true, spec)
-        };
+        let shown = shortcut_shown(recording, on, spec);
         // The key box and its cross are stops of the Tab key, in the order they are drawn: Enter or Space on the box begins recording the
         // key, as a click does (Esc then leaves it as it is, `record_key`), and on the cross turns the key off.
         let well = named(
@@ -3374,6 +3383,8 @@ impl SettingsView {
         ));
         // What the system said of the keys that work from anywhere comes before the long list under them.
         items.extend(self.trouble.iter().map(|line| Item::Trouble(SharedString::from(line.clone()))));
+        // The presets choose every key of the groups at once, so they stand before the groups and not among them (build170 p4).
+        items.push(self.key_preset_item(cx));
         items.push(Item::Heading("In the window"));
         items.extend(self.keyboard_items(cx));
         items
@@ -4549,6 +4560,18 @@ pub(crate) fn describe_key(on: bool, spec: &str) -> String {
     match hotkey::parse(spec) {
         Ok(key) => key.describe(),
         Err(_) => format!("{spec:?} (not valid)"),
+    }
+}
+
+/// What the well of a shortcut holds (build170 p4): what to do while it is recorded, the keys while it is on, and nothing while it is off: an
+/// empty well says that as well as the word `Off` did, and every well of the page is then one look, a well with keys in it or none.
+fn shortcut_shown(recording: bool, on: bool, spec: &str) -> String {
+    if recording {
+        "Press the keys\u{2026}".to_string()
+    } else if !on {
+        String::new()
+    } else {
+        describe_key(true, spec)
     }
 }
 

@@ -40,6 +40,15 @@ fn seconds_step_by_five_and_land_on_the_steps() {
 }
 
 #[test]
+fn the_well_of_a_shortcut_that_is_off_is_empty_and_the_others_hold_what_a_person_presses_or_reads() {
+    assert_eq!(shortcut_shown(false, false, "ctrl-alt-i"), "", "off is an empty well, not the word");
+    assert_eq!(shortcut_shown(false, true, "ctrl-alt-i"), "\u{2303}\u{2325}I");
+    // While it is recorded the well says what to do, whether the shortcut was on or off.
+    assert_eq!(shortcut_shown(true, false, ""), "Press the keys\u{2026}");
+    assert_eq!(shortcut_shown(true, true, "ctrl-alt-i"), "Press the keys\u{2026}");
+}
+
+#[test]
 fn a_shortcut_is_told_as_a_person_reads_it() {
     assert_eq!(describe_key(true, "ctrl-alt-i"), "\u{2303}\u{2325}I");
     assert_eq!(describe_key(false, "ctrl-alt-i"), "off");
@@ -189,7 +198,7 @@ fn the_more_of_the_tools_page_opens_for_either_thing_in_it_that_is_not_as_it_sta
 #[test]
 fn a_search_looks_into_a_group_that_is_shut_and_says_which_it_is_in() {
     let row = |title: &'static str, words: &'static str| {
-        Item::Row(Row { title, detail: None, words, control: div().into_any_element(), fit: crate::settings_ui::RowFit::Line, flip: None, differs: crate::settings_ui::project_scope::Differs::Never })
+        Item::Row(Row { title, detail: None, words, control: div().into_any_element(), fit: crate::settings_ui::RowFit::Line, flip: None, differs: crate::settings_ui::project_scope::Differs::Never, pointed: None })
     };
     let items = vec![
         Item::Heading("A heading is not looked for"),
