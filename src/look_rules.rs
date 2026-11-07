@@ -626,6 +626,11 @@ fn worth(expr: &str, file: &str, at: usize, all: &Reading, depth: usize) -> Opti
     if e == "place.radius" {
         return Some(vec![6.0, 10.0]);
     }
+    // The corner of a step of what floats (`design::Elevation`, drawn by `Surface::elevated`) is handed in from the step: `POP`'s is a control's, `CARD`'s and `SHEET`'s are a
+    // panel's, and `small` takes the small rung. `design/elevation_tests.rs` holds every step to one of the three, so the grep reads it as the three and leaves no corner handed.
+    if e == "step.radius" {
+        return Some(vec![6.0, 10.0, 14.0]);
+    }
     if let Some(rest) = e.strip_prefix("if ") {
         let open = rest.find('{')?;
         let close = closing(rest, open)?;
@@ -834,6 +839,7 @@ fn the_grep_for_corners_works_out_a_radius_through_names_sums_ifs_and_lets_and_l
     assert_eq!(in_part("px(SOMETHING_UNKNOWN)", 0), None);
     assert_eq!(in_part("px(widgets::tile_corner(size))", 0), Some(vec![6.0, 10.0]), "the mark's rule is worth its two rungs");
     assert_eq!(in_part("px(tile_corner(size))", 0), Some(vec![6.0, 10.0]), "named from inside widgets.rs");
+    assert_eq!(in_part("px(step.radius)", 0), Some(vec![6.0, 10.0, 14.0]), "the corner of a step of what floats (`Surface::elevated`) is one of the three rungs");
     assert_eq!(in_part("px(not_tile_corner(size))", 0), None, "and only that one function");
     let text = "a.rounded(px(4.0)).rounded_full().rounded_t(px(R))\n// .rounded(px(3.0))\n.rounded_lg()\n.rounded(\n    px(6.0),\n)";
     let read: Vec<String> = corners_of(text).into_iter().map(|(_, radius)| radius).collect();
