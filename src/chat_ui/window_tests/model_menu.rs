@@ -660,3 +660,5 @@ fn an_agent_with_one_row_opens_its_list_at_once_with_the_keys_of_every_menu(cx: 
 
 // Tab in the menu takes what Return takes (`build96_tabs_panes_keys_moves`, t9).
 mod tab_tests;
+// The menu's frame is step 1 of what floats and it comes in as a menu does (`build166_surfaces_halo_menus`, s6).
+mod frame_tests;

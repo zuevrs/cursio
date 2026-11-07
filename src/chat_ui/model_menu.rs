@@ -34,7 +34,7 @@ use stand::{Flank, Stands};
 use gpui_kit::base::POPUP_PRIORITY;
 use gpui_kit::base::actions::{Cancel, Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
 use gpui_kit::component::popover::Popover;
-use gpui_kit::component::{ActiveTheme as _, ThemeStyled as _};
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{Bounds, DismissEvent, Edges, ElementId, Focusable, MouseDownEvent, Pixels, RenderOnce, Task, anchored, canvas, deferred};
 use std::rc::Rc;
 
@@ -868,6 +868,13 @@ fn bounds_mark(menu: Entity<ModelMenu>, side: bool) -> AnyElement {
     .into_any_element()
 }
 
+/// The first menu's frame: step 1 of what floats (`design::POP`) with the room of a list of rows (`list`: 4 round the rows, which carry their own room across): its corner, its fill, its three tight
+/// layers and the one ring after them. The root of the menu says nothing else of its look and never asks the library for a frame of its own (the library's is a ring outside and two thin
+/// shadows, a second frame on the menu, which this menu wore until `build166_surfaces_halo_menus`).
+pub(in crate::chat_ui) fn frame(theme: &Theme) -> Div {
+    div().flex().flex_col().elevated(theme, design::POP.list())
+}
+
 impl Render for ModelMenu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if std::mem::take(&mut self.light_first) && self.side.is_some() {
@@ -876,6 +883,7 @@ impl Render for ModelMenu {
         }
         self.read_values(cx);
         let theme = self.live.get();
+        let dark = theme.appearance == crate::theme::Appearance::Dark;
         // The rows have the corners and the wash of the library's own, so that this menu and the lists beside it read as one.
         let radius = cx.theme().radius.min(gpui_kit::px(8.0));
         let wash = design::wash(&theme);
@@ -983,7 +991,9 @@ impl Render for ModelMenu {
                     // stand level with the middle of its row and not with its top. The box is where the list's corner is to be (the row's top,
                     // beside the menu: the menu's left edge where the list stands over the menu), so that where the window has no room the list is
                     // moved to fit by what the window knows of it.
-                    let list = named(div().id("chat-model-side").occlude().child(list).child(bounds_mark(menu.clone(), true)), || "chat-model-side".to_string());
+                    // The list is the library's own menu, which draws its fill, its ring and two thin shadows: it stands in the wrapper that every such menu has (`pop_wrapper`) and comes in as a menu does.
+                    let list = named(crate::controls::pop_wrapper(dark).id("chat-model-side").occlude().child(list).child(bounds_mark(menu.clone(), true)), || "chat-model-side".to_string());
+                    let list = crate::controls::mount(list, "chat-model-side-mount");
                     let (left, held) = match list_place {
                         Place::Beside(anchor, left) => (left, deferred(anchored().anchor(anchor).child(list).snap_to_window_with_margin(Edges::all(gpui_kit::px(EDGE))))),
                         Place::Over => (px(-PAD), deferred(Stands::new(REACH, MENU_ROW, pane, EDGE, list))),
@@ -1029,10 +1039,8 @@ impl Render for ModelMenu {
         }
         let panel = px(panel);
         let menu = named(
-            div()
+            frame(&theme)
                 .id("chat-model-menu")
-                .flex()
-                .flex_col()
                 .key_context("PopupMenu")
                 .track_focus(&self.focus)
                 .capture_action(cx.listener(Self::cancel_side))
@@ -1043,7 +1051,7 @@ impl Render for ModelMenu {
                 .on_action(cx.listener(Self::select_right))
                 .on_action(cx.listener(Self::confirm))
                 .on_mouse_down_out(cx.listener(Self::pressed_away))
-                .popover_style(cx)
+                .w(panel)
                 .relative()
                 .occlude()
                 .child(
@@ -1051,15 +1059,14 @@ impl Render for ModelMenu {
                         .id("chat-model-items")
                         .flex()
                         .flex_col()
-                        .p(gpui_kit::px(4.0))
                         .gap_y(gpui_kit::px(2.0))
-                        .w(panel)
+                        .w_full()
                         .children(items)
                         .child(bounds_mark(menu.clone(), false)),
                 ),
             || "chat-model-menu".to_string(),
         );
-        Inside::new(pane, EDGE, menu).into_any_element()
+        Inside::new(pane, EDGE, crate::controls::mount(menu, "chat-model-mount")).into_any_element()
     }
 }
 
