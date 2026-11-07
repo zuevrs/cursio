@@ -264,6 +264,7 @@ impl Customize {
 }
 
 /// The seven cells of a card, in the order of `Kind::ALL`.
+#[cfg(test)]
 pub fn cells(card: &VendorSpec) -> [Cell; 7] {
     card.customize.cells()
 }
@@ -394,6 +395,7 @@ fn read_of(base: &Path, spot: &Spot, kind: Kind, owner: Option<VendorId>, projec
 }
 
 /// Whether `card` reads the places of `other` for `kind`: its own are not counted.
+#[cfg(test)]
 pub fn also_reads(card: &VendorSpec, kind: Kind, other: VendorId) -> bool {
     card.customize.cell(kind).place().is_some_and(|place| place.also_reads.contains(&other))
 }

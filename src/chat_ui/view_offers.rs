@@ -592,6 +592,35 @@ impl ChatView {
             return None;
         };
         let theme = self.theme;
+        // The `/` menu names what the agent can be told by name; where those skills are seen, and handed from one agent to another, is the
+        // sheet of Customize, a line away at the foot of the menu (`build172`, C6). The Thread's agent narrows it when it is one the card knows.
+        let manage = (offering.word.kind == chat_offer::Kind::Command).then(|| {
+            let agent = self.terminal.read(cx).chat().and_then(|chat| crate::vendors::by_name(&chat.who));
+            named(
+                div()
+                    .id("chat-offers-manage")
+                    .flex_none()
+                    .cursor_pointer()
+                    .px(px(S1))
+                    .text_color(dim(theme))
+                    .hover(move |this| this.text_color(theme.text))
+                    // The field keeps the keyboard, as it does for a row of the list.
+                    .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                        window.prevent_default();
+                        gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
+                    })
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.offering = None;
+                        cx.emit(ChatEvent::Customize(Some(crate::vendors::customize::Kind::Skills), agent));
+                        cx.notify();
+                    }))
+                    .child("Manage skills\u{2026}"),
+                || "chat-offers-manage".to_string(),
+            )
+        });
+        if manage.is_none() {
+            forget_named("chat-offers-manage");
+        }
         let top = if offering.at < OFFERS_SHOWN { 0 } else { offering.at + 1 - OFFERS_SHOWN };
         // A quiet head over each part of the list, where it has more than one, and over the earlier Threads under the files (see `Section::parted`).
         let parted = chat_offer::Section::parted(&offering.rows);
@@ -672,9 +701,13 @@ impl ChatView {
                     .px(px(S3))
                     .pt(px(S1))
                     .pb(px(1.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(S2))
                     .text_size(px(META))
                     .text_color(dim(theme))
-                    .child("\u{2191}\u{2193} to choose  \u{b7}  Enter or Tab to take it  \u{b7}  Esc to leave it"),
+                    .child(div().flex_1().min_w_0().truncate().child("\u{2191}\u{2193} to choose  \u{b7}  Enter or Tab to take it  \u{b7}  Esc to leave it"))
+                    .children(manage),
             );
         // It comes up from a little below, as the card it docks over does (`design::motion::TRAY_IN`): the box stands on its foot, so it is lowered by taking from its margin.
         Some(super::motion::tray_in(super::motion::tray_moves(), list, "chat-offers-in", move |list, below| list.mb(px(S2 + lift - below))))

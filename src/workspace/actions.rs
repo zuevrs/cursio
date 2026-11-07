@@ -241,6 +241,11 @@ impl Workspace {
             Command::AddChatAgent => cx.emit(WorkspaceEvent::ChatAgents),
             Command::TeachAgents => cx.emit(WorkspaceEvent::TeachAgents),
             Command::OpenPlugins => cx.emit(WorkspaceEvent::OpenPlugins),
+            Command::OpenCustomize => cx.emit(WorkspaceEvent::Customize(None, None)),
+            Command::CustomizeSkills => cx.emit(WorkspaceEvent::Customize(Some(crate::vendors::customize::Kind::Skills), None)),
+            Command::CustomizeServers => cx.emit(WorkspaceEvent::Customize(Some(crate::vendors::customize::Kind::Servers), None)),
+            Command::CustomizeRules => cx.emit(WorkspaceEvent::Customize(Some(crate::vendors::customize::Kind::Rules), None)),
+            Command::CustomizeHooks => cx.emit(WorkspaceEvent::Customize(Some(crate::vendors::customize::Kind::Hooks), None)),
             Command::OpenInCursor => self.open_in_editor_door(crate::editor::Which::Is(crate::editor::Editor::Cursor), cx),
             Command::OpenInZed => self.open_in_editor_door(crate::editor::Which::Is(crate::editor::Editor::Zed), cx),
             Command::OpenInVsCode => self.open_in_editor_door(crate::editor::Which::Is(crate::editor::Editor::VsCode), cx),
@@ -473,6 +478,10 @@ impl Workspace {
 
     pub(super) fn on_open_settings(&mut self, _: &OpenSettings, window: &mut Window, cx: &mut Context<Self>) {
         self.run_command(Command::OpenSettings, window, cx);
+    }
+
+    pub(super) fn on_open_customize(&mut self, _: &OpenCustomize, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::OpenCustomize, window, cx);
     }
 
     pub(super) fn on_open_welcome(&mut self, _: &OpenWelcome, window: &mut Window, cx: &mut Context<Self>) {

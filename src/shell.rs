@@ -956,6 +956,7 @@ impl Shell {
                     settings.update(cx, |settings, cx| settings.show_schedules(*template, window, cx));
                 }
             }
+            WorkspaceEvent::Customize(sort, agent) => self.open_customize(*sort, *agent, window, cx),
             WorkspaceEvent::TeachAgents => {
                 self.open_settings(window, cx);
                 if let Some(settings) = &self.settings {
@@ -1230,13 +1231,49 @@ impl Shell {
     /// it puts them away, as the palette's key does (`build96`, t7).
     pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(settings) = &self.settings {
-            if settings.read(cx).has_keyboard(window, cx) {
-                self.close_settings(window, cx);
-            } else {
-                settings.update(cx, |settings, cx| settings.take_keyboard(window, cx));
+            // The sheet of Customize stands in the same place: the key of the settings puts it away and opens them.
+            if !settings.read(cx).is_sheet() {
+                if settings.read(cx).has_keyboard(window, cx) {
+                    self.close_settings(window, cx);
+                } else {
+                    settings.update(cx, |settings, cx| settings.take_keyboard(window, cx));
+                }
+                return;
             }
-            return;
+            self.close_settings(window, cx);
         }
+        self.open_the_settings(None, window, cx);
+    }
+
+    /// Opens Customize, the sheet of what the agents on this Mac can use (`build172_customize_one_place`): on the pill that is asked for and
+    /// narrowed to an agent where one is named. It is the settings' own view with no pages beside it, so it has the same handle and only one of
+    /// the two is ever open. With the sheet open and the keyboard in it, the key that opens it puts it away; with the keyboard elsewhere the key
+    /// gives it back, as the settings' does (`build96`, t7); a pill or an agent that is asked for is shown at once.
+    pub fn open_customize(&mut self, sort: Option<crate::vendors::customize::Kind>, agent: Option<crate::vendors::VendorId>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(settings) = &self.settings {
+            if settings.read(cx).is_sheet() {
+                let asked = sort.is_some() || agent.is_some();
+                if settings.read(cx).has_keyboard(window, cx) && !asked {
+                    self.close_settings(window, cx);
+                } else {
+                    settings.update(cx, |settings, cx| {
+                        if asked {
+                            settings.customize_show(sort.map(|sort| sort.slug()), agent.map(|id| id.spec().key), cx);
+                        }
+                        settings.take_keyboard(window, cx);
+                    });
+                }
+                return;
+            }
+            // The settings with their pages are put away for it: the sheet is what is open, never both.
+            self.close_settings(window, cx);
+        }
+        self.open_the_settings(Some((sort, agent)), window, cx);
+    }
+
+    /// Makes the view that stands over the window: the settings with their pages, or (with the pill and the agent it was asked for) the sheet of
+    /// Customize.
+    fn open_the_settings(&mut self, sheet: Option<(Option<crate::vendors::customize::Kind>, Option<crate::vendors::VendorId>)>, window: &mut Window, cx: &mut Context<Self>) {
         self.close_welcome(window, cx);
         let local = self.local();
         let (theme, choice, standing, updates) = {
@@ -1255,12 +1292,18 @@ impl Shell {
         };
         // The project the front tab is in, for the pages with a setting that a project may say for itself (`This project`).
         let front = self.workspace().and_then(|workspace| workspace.read(cx).front_project());
+        // The Computer that the front tab runs on: what the sheet of Customize shows is this Mac's whichever it is, and says so.
+        let computer = (self.active != 0).then(|| self.list[self.active].name.clone());
         let settings = cx.new(|cx| {
             let mut view = SettingsView::new(&config, theme, choice, window, cx);
             view.set_trouble(trouble, cx);
             view.set_plugins(plugins, hosted, cx);
             view.set_plugin_progress(progress, cx);
             view.set_project(front, cx);
+            if let Some((sort, agent)) = sheet {
+                view.show_customize(sort, agent, window, cx);
+                view.customize_set_computer(computer, cx);
+            }
             // A download that waits or goes is only the window's to say; what the folder says, the page reads itself.
             if matches!(standing, crate::update_check::download::Standing::Waiting | crate::update_check::download::Standing::Going) {
                 view.update_standing(standing, cx);
@@ -1370,6 +1413,22 @@ impl Shell {
                 let (key, seen) = (*key, self.active == 0);
                 self.local().update(cx, |workspace, cx| workspace.agent_update_by_key(key, seen, window, cx));
             }
+            SettingsEvent::Show(place) => {
+                // The sheet is put away and the settings opened where its door leads, as the palette's rows for those places do.
+                self.close_settings(window, cx);
+                self.open_settings(window, cx);
+                if matches!(place, crate::settings_ui::Place::Plugins) {
+                    self.show_plugins_in_settings(cx);
+                }
+                if let Some(settings) = &self.settings {
+                    settings.update(cx, |settings, cx| match place {
+                        crate::settings_ui::Place::Tools => settings.show_tools(window, cx),
+                        crate::settings_ui::Place::Teach => settings.show_teach(window, cx),
+                        crate::settings_ui::Place::Plugins => settings.show_plugins(window, cx),
+                    });
+                }
+            }
+            SettingsEvent::OpenCustomize => self.open_customize(None, None, window, cx),
             SettingsEvent::OpenPath(path) => {
                 // What a row of Customize points at is shown in this Mac's window, as `cursio PATH` shows it, so the settings are put away.
                 self.close_settings(window, cx);
@@ -4070,6 +4129,7 @@ impl Shell {
             .on_action(|_: &Minimize, window, _| window.minimize_window())
             .on_action(|_: &Zoom, window, _| window.zoom_window())
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)))
+            .on_action(cx.listener(|this, _: &OpenCustomize, window, cx| this.open_customize(None, None, window, cx)))
             .on_action(cx.listener(|this, _: &ToggleSecureKeyboardEntry, window, cx| this.toggle_secure_keyboard_entry(window, cx)))
             .on_action(cx.listener(|this, _: &ReleaseNotes, _, cx| this.release_notes(cx)))
             .on_action(cx.listener(|this, _: &CopyVersionInfo, _, cx| this.copy_version_info(cx)))
@@ -4139,6 +4199,7 @@ impl Render for Shell {
             // in front, and from any machine's page: the pane that would
             // answer is not where the keyboard is then.
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)))
+            .on_action(cx.listener(|this, _: &OpenCustomize, window, cx| this.open_customize(None, None, window, cx)))
             .on_action(cx.listener(|this, _: &ToggleSecureKeyboardEntry, window, cx| this.toggle_secure_keyboard_entry(window, cx)))
             .on_action(cx.listener(|this, _: &ReleaseNotes, _, cx| this.release_notes(cx)))
             .on_action(cx.listener(|this, _: &CopyVersionInfo, _, cx| this.copy_version_info(cx)))

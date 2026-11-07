@@ -161,6 +161,7 @@ mod page_fold;
 mod tool_rows;
 mod tool_pictures;
 mod omp_sheet_kit;
+mod agent_sheet_customize;
 mod omp_sheet_start;
 mod omp_sheet_roles;
 mod omp_sheet_tab;

@@ -14,21 +14,17 @@ use gpui_kit::App;
 /// A prompt of the library, as its row says it.
 struct PromptRow {
     name: String,
-    about: String,
-    asks: usize,
 }
 
 /// A skill, and how each agent that is here stands with it.
 struct SkillRow {
     name: String,
-    about: String,
     chips: Vec<(Who, Has)>,
 }
 
 /// A server with its secrets left out, and how each agent that is here stands with it.
 struct ServerRow {
     name: String,
-    about: String,
     chips: Vec<(Who, Has)>,
 }
 
@@ -151,14 +147,14 @@ impl Snapshot {
         let prompts = prompts
             .items
             .iter()
-            .map(|prompt| PromptRow { name: prompt.name.clone(), about: prompt.description.clone(), asks: prompt.asks().len() })
+            .map(|prompt| PromptRow { name: prompt.name.clone() })
             .collect();
         let skills = library.skills();
         problems.extend(skills.problems);
         let skills = skills
             .items
             .into_iter()
-            .map(|skill| SkillRow { chips: library_skills::chips(library, folders, &skill.name), name: skill.name, about: skill.description })
+            .map(|skill| SkillRow { chips: library_skills::chips(library, folders, &skill.name), name: skill.name })
             .collect();
         let mut standing: Vec<(Who, Vec<(String, Has)>)> = Vec::new();
         for agent in &here {
@@ -175,7 +171,6 @@ impl Snapshot {
                 .iter()
                 .map(|server| ServerRow {
                     name: server.name.clone(),
-                    about: server.summary(),
                     chips: standing
                         .iter()
                         .filter_map(|(agent, found)| found.iter().find(|(name, _)| *name == server.name).map(|(_, has)| (*agent, has.clone())))

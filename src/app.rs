@@ -487,6 +487,8 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::action("About Cursio", About),
             MenuItem::action("Check for Updates…", CheckForUpdates),
             MenuItem::separator(),
+            // Customize stands over Settings, so that Secure Keyboard Entry stays right under the Settings it belongs to.
+            MenuItem::action("Customize Agents…", OpenCustomize),
             MenuItem::action("Settings…", OpenSettings),
             MenuItem::action("Secure Keyboard Entry", ToggleSecureKeyboardEntry).checked(SECURE_MENU_CHECK.get()),
             MenuItem::separator(),
@@ -1062,6 +1064,8 @@ mod tests {
                 "About Cursio",
                 "Check for Updates…",
                 "---",
+                // MENDED to the new fact (build172, C6): the door to Customize is a line of this menu, over Settings.
+                "Customize Agents…",
                 "Settings…",
                 "Secure Keyboard Entry",
                 "---",
@@ -1079,6 +1083,7 @@ mod tests {
         assert!(menu_action(cx, "Cursio", "Hide Others").partial_eq(&HideOthers));
         assert!(menu_action(cx, "Cursio", "Show All").partial_eq(&ShowAll));
         assert!(menu_action(cx, "Cursio", "Check for Updates…").partial_eq(&CheckForUpdates), "the look for a newer Cursio, under About, as a Mac app has it");
+        assert!(menu_action(cx, "Cursio", "Customize Agents…").partial_eq(&OpenCustomize), "the one place for what the agents can use");
         assert!(menu_action(cx, "Help", "Welcome and Setup…").partial_eq(&OpenWelcome));
         assert!(menu_action(cx, "Help", "Open Config File").partial_eq(&OpenConfigFile));
         assert!(menu_action(cx, "Help", "Release Notes").partial_eq(&ReleaseNotes), "the Help menu has the page of the version that runs");

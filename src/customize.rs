@@ -919,6 +919,7 @@ impl Customize {
     }
 
     /// The rows of one pill: the entries that are one thing, by name.
+    #[cfg(test)]
     pub fn rows(&self, kind: Kind) -> Vec<Row<'_>> {
         self.rows_where(kind, |_| true)
     }
@@ -948,6 +949,7 @@ impl Customize {
     }
 
     /// How many rows the pill of a kind has.
+    #[cfg(test)]
     pub fn count_of(&self, kind: Kind) -> usize {
         self.rows(kind).len()
     }

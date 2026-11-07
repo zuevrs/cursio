@@ -50,8 +50,13 @@ fn every_group_of_rows_is_a_card_in_the_margin_of_the_page_and_a_section_has_its
         let mut cards: Vec<Spot> = (0..).map_while(|n| boxes.0.get(&format!("settings-card-{n}")).copied()).collect();
         cards.sort_by(|a, b| a.y.total_cmp(&b.y));
         let heads: Vec<Spot> = boxes.0.iter().filter(|(name, _)| name.starts_with("settings-header-")).map(|(_, spot)| *spot).collect();
+        // MENDED to the new fact (build172, C6): the Agents page has the line `Customize` in a card of its own over the card of the list, which is no
+        // `settings-card-N` (it is `agent-list`, and `agents-find` and `agents-profiles` follow it): two of the numbered cards with such a card between
+        // them are not two cards with nothing between them, and the 16 is not asked of them.
+        let others: Vec<Spot> =
+            ["agent-list", "agents-find", "agents-profiles"].iter().filter_map(|name| boxes.0.get(*name).copied()).collect();
         for pair in cards.windows(2) {
-            let named_between = heads.iter().any(|head| head.y >= pair[0].bottom() && head.bottom() <= pair[1].y + 0.5);
+            let named_between = heads.iter().chain(others.iter()).any(|head| head.y >= pair[0].bottom() && head.bottom() <= pair[1].y + 0.5);
             if !named_between {
                 bare_pairs += 1;
                 assert!(same(pair[1].y - pair[0].bottom(), 16.0), "{page:?}: {:?} and {:?} are not 16 apart", pair[0], pair[1]);
@@ -201,7 +206,9 @@ fn the_pages_are_down_the_side_in_groups_that_room_keeps_apart_and_the_file_is_b
     let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
     let boxes = drawn(cx, handle);
     let page = |page: Page| boxes.at(&format!("page-{}", page.name()));
-    let words = Page::ALL.iter().map(|page| page.group()).fold(Vec::<&str>::new(), |mut seen, group| {
+    // MENDED to the new fact (build172, C6): Customize is a sheet of its own and has no row in the list, so the list is the pages that are `listed`.
+    let listed = Page::listed_pages();
+    let words = listed.iter().map(|page| page.group()).fold(Vec::<&str>::new(), |mut seen, group| {
         if !seen.contains(&group) {
             seen.push(group);
         }
@@ -212,7 +219,7 @@ fn the_pages_are_down_the_side_in_groups_that_room_keeps_apart_and_the_file_is_b
     // The groups have no word over them: the room between the last page of one and the first of the next is more than the room
     // between two pages of a group, and that is all that tells them apart.
     let (mut within, mut between) = (Vec::<f32>::new(), Vec::<f32>::new());
-    for pair in Page::ALL.windows(2) {
+    for pair in listed.windows(2) {
         assert!(page(pair[0]).bottom() <= page(pair[1]).y + 0.5, "{:?} is not over {:?}", pair[0], pair[1]);
         assert!(same(page(pair[0]).x, page(pair[1]).x), "the pages are one column");
         let room = page(pair[1]).y - page(pair[0]).bottom();
@@ -222,7 +229,7 @@ fn the_pages_are_down_the_side_in_groups_that_room_keeps_apart_and_the_file_is_b
         (within.iter().cloned().fold(f32::MIN, f32::max), between.iter().cloned().fold(f32::MAX, f32::min));
     assert!(most_within < least_between, "within a group {most_within}, between groups {least_between}");
     assert!(!boxes.0.keys().any(|name| name.starts_with("settings-group-")), "a group has no word over it");
-    assert!(page(*Page::ALL.last().unwrap()).bottom() <= boxes.at("open-config").y, "the list runs into the file under it");
+    assert!(page(*listed.last().unwrap()).bottom() <= boxes.at("open-config").y, "the list runs into the file under it");
 }
 /// The words of the settings changed (Automation for Schedule, Thread for Chat): a person who types an old word finds the row that
 /// has the new one, and the new word finds it too.
@@ -358,7 +365,8 @@ fn at_the_smallest_window_the_pages_are_one_row_the_file_is_beside_the_search_an
     // The way to the file is in the row of the search, after the field and on its line.
     assert!(same(search.middle(), link.middle()) && search.right() <= link.x + 0.5, "{search:?} {link:?}");
     // The pages are one row, over the page, with the one that is open in view although the row is longer than the card.
-    let chips: Vec<Spot> = Page::ALL.iter().map(|page| boxes.at(&format!("page-{}", page.name()))).collect();
+    // (Customize has no chip: it is a sheet of its own, build172, C6.)
+    let chips: Vec<Spot> = Page::listed_pages().iter().map(|page| boxes.at(&format!("page-{}", page.name()))).collect();
     assert!(chips.iter().all(|chip| same(chip.y, chips[0].y)), "{chips:?}: not one row");
     assert!(chips[0].bottom() <= body.y, "the row is over the page");
     let open = boxes.at("page-plugins");

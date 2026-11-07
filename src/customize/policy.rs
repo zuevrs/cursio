@@ -47,6 +47,7 @@ impl Shelf {
     }
 
     /// A shelf that starts with the list of the last time: a later open has something to draw at once.
+    #[cfg(test)]
     pub fn kept(list: Arc<Customize>) -> Shelf {
         Shelf { list: Some(list), ..Shelf::default() }
     }
@@ -57,10 +58,12 @@ impl Shelf {
     }
 
     /// Nothing to draw yet and a read is on its way: the view says so, in the words of `state_block(Loading)`.
+    #[cfg(test)]
     pub fn is_loading(&self) -> bool {
         self.list.is_none()
     }
 
+    #[cfg(test)]
     pub fn is_busy(&self) -> bool {
         self.busy
     }
@@ -104,6 +107,7 @@ impl Shelf {
     }
 
     /// Whether a read is waiting for the next frame.
+    #[cfg(test)]
     pub fn is_forced(&self) -> bool {
         self.forced
     }

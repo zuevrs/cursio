@@ -13,14 +13,14 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::time::Duration;
 
-struct Opened {
+pub(super) struct Opened {
     _guard: crate::probe::WindowGuard,
-    handle: AnyWindowHandle,
-    shell: Entity<Shell>,
+    pub(super) handle: AnyWindowHandle,
+    pub(super) shell: Entity<Shell>,
 }
 
 /// The window's shell over a workspace that starts nothing, with the app's keys and menus.
-fn opened(cx: &mut TestAppContext) -> Opened {
+pub(super) fn opened(cx: &mut TestAppContext) -> Opened {
     let guard = crate::probe::lock_window();
     crate::welcome_ui::stand_in_agents(Vec::new());
     let (handle, shell) = cx.update(|cx| {
@@ -40,7 +40,7 @@ fn opened(cx: &mut TestAppContext) -> Opened {
     o
 }
 
-fn settle(cx: &mut TestAppContext, o: &Opened) {
+pub(super) fn settle(cx: &mut TestAppContext, o: &Opened) {
     let time = Duration::from_millis(600);
     cx.executor().advance_clock(time);
     crate::widgets::advance_clock(time);
@@ -48,12 +48,12 @@ fn settle(cx: &mut TestAppContext, o: &Opened) {
     cx.update_window(o.handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
 }
 
-fn press(cx: &mut TestAppContext, o: &Opened, keys: &str) {
+pub(super) fn press(cx: &mut TestAppContext, o: &Opened, keys: &str) {
     cx.simulate_keystrokes(o.handle, keys);
     settle(cx, o);
 }
 
-fn settings_open(cx: &mut TestAppContext, o: &Opened) -> bool {
+pub(super) fn settings_open(cx: &mut TestAppContext, o: &Opened) -> bool {
     o.shell.read_with(cx, |shell, _| shell.settings_view().is_some())
 }
 

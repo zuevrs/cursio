@@ -22,6 +22,10 @@ use gpui_kit::App;
 use std::time::Instant;
 
 mod empty;
+#[cfg(test)]
+mod sheet_tests;
+#[cfg(test)]
+pub(crate) use tests::Stand;
 
 /// What the page says of itself, at its head.
 const LEAD: &str = "What your agents can use, in one place.";
@@ -49,6 +53,7 @@ pub(super) enum Door {
 enum Go {
     Tools,
     Teach,
+    Plugins,
 }
 
 /// The one door of a pill: its words, and what it does. Rules have the folder, hooks have the page that sets Cursio's own up, and the two
@@ -173,16 +178,6 @@ impl CustomizePage {
         }
     }
 
-    /// The list of the last time, for a view that opens later: it has something to draw from its first frame.
-    pub(super) fn keep(&mut self, list: std::sync::Arc<Customize>) {
-        self.shelf = Shelf::kept(list);
-    }
-
-    /// What was read last, for the window to keep.
-    pub(super) fn last_list(&self) -> Option<std::sync::Arc<Customize>> {
-        self.shelf.list().cloned()
-    }
-
     pub(super) fn field(&self) -> &Entity<Field> {
         &self.search
     }
@@ -261,7 +256,7 @@ impl SettingsView {
         self.library_open(cx);
     }
 
-    /// The page opened on a pill, narrowed to an agent where one is asked for (`Customize <Agent>...` of the agent's sheet, the palette).
+    /// The page opened on a pill, narrowed to an agent where one is asked for (`Customize...` of the agent's sheet, the palette).
     pub fn customize_show(&mut self, sort: Option<&str>, agent: Option<&str>, cx: &mut Context<Self>) {
         if let Some(sort) = sort.and_then(Sort::from_slug) {
             self.customize.sort = sort;
@@ -335,9 +330,19 @@ impl SettingsView {
 
     /// A row of Cursio's own points to the page that already does what it says.
     fn customize_go(&mut self, go: Go, window: &mut Window, cx: &mut Context<Self>) {
+        // In the sheet there is no page to go to: the window puts it away and opens the settings there.
+        if self.sheet {
+            cx.emit(SettingsEvent::Show(match go {
+                Go::Tools => Place::Tools,
+                Go::Teach => Place::Teach,
+                Go::Plugins => Place::Plugins,
+            }));
+            return;
+        }
         match go {
             Go::Tools => self.go(Page::Tools, window, cx),
             Go::Teach => self.show_teach(window, cx),
+            Go::Plugins => self.show_plugins(window, cx),
         }
     }
 
@@ -353,7 +358,11 @@ impl SettingsView {
             return String::new();
         }
         let state = &self.customize;
-        let mut out = format!("  customize pill: {}\n", state.sort.slug());
+        let mut out = String::new();
+        if self.sheet {
+            out.push_str("  customize sheet: yes\n");
+        }
+        out.push_str(&format!("  customize pill: {}\n", state.sort.slug()));
         out.push_str(&format!(
             "  customize agent: {}\n",
             state.filter.map(|id| id.spec().key).unwrap_or("all")

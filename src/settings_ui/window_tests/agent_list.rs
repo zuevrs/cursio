@@ -84,8 +84,9 @@ fn the_rail_has_a_page_of_its_own_under_agents_with_its_five_rows_in_one_card(cx
     let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
     let boxes = drawn(cx, handle);
     // In the list of pages it comes right after Agents, and has the same left edge.
-    let (agents, rail, customize) = (boxes.at("page-agents"), boxes.at("page-rail"), boxes.at("page-customize"));
-    assert!(agents.bottom() <= rail.y + 1.0 && rail.bottom() <= customize.y + 1.0, "Agents, Rail, Customize in that order: {agents:?} {rail:?} {customize:?}");
+    // MENDED to the new fact (build172, C6): Customize is a sheet of its own and has no row in the list, so Tools follows Rail (it was Library, then Customize).
+    let (agents, rail, tools) = (boxes.at("page-agents"), boxes.at("page-rail"), boxes.at("page-tools"));
+    assert!(agents.bottom() <= rail.y + 1.0 && rail.bottom() <= tools.y + 1.0, "Agents, Rail, Tools in that order: {agents:?} {rail:?} {tools:?}");
     assert!(same(agents.x, rail.x), "{agents:?} {rail:?}");
     assert!(said(cx, &view).contains("page: rail\n"));
     // The five rows are on it, each with the control it had on the Agents page (a script presses them by these names), in a card, and in no other.
@@ -336,6 +337,8 @@ fn the_set_up_button_writes_the_skill_and_the_hooks_and_turns_the_note_on_and_ta
     open_again(cx, handle, &view, &on);
     put_in(cx, handle, &view, agents(), &home);
     open_more(cx, handle, &view);
+    // The page has one line more at its head since build172 (C6), which takes the switch under the fold: it is taken down to, as a script would scroll.
+    scrolled_to(cx, handle, &view, "tell-agents");
     click(cx, handle, "tell-agents");
     assert_eq!(picked.borrow().last(), Some(&Pick::TellAgents(false)));
     assert!(home.join(".claude/skills/cursio/SKILL.md").exists());

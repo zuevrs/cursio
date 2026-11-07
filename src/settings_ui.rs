@@ -44,6 +44,9 @@ pub(crate) use schedules::NOTHING_RUNS;
 mod checkpoints_page;
 mod clean_rows;
 mod customize;
+/// A throwaway home for a window test outside this module that opens the sheet: the sheet reads that, never the home of whoever runs the test.
+#[cfg(test)]
+pub(crate) use customize::Stand as CustomizeStand;
 mod library_page;
 pub(crate) mod plugins_get;
 pub(crate) mod plugins_page;
@@ -147,6 +150,21 @@ pub enum SettingsEvent {
     /// A folder or a file that a row of Customize points at is to be shown in this Mac's window, and the settings put away to let it be seen
     /// (`Open file`, `Open folder`; `build172_customize_one_place`).
     OpenPath(std::path::PathBuf),
+    /// The sheet of Customize is to be put away and the settings opened at a page that already does what a door of the sheet says (`Place`).
+    Show(Place),
+    /// The settings' own door to Customize was pressed (the button at the head of the Agents page): the settings are put away and the sheet opens.
+    OpenCustomize,
+}
+
+/// Where a door of the sheet of Customize leads in the settings themselves (`SettingsEvent::Show`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// The Tools page, where Cursio's own tools are given to the agents.
+    Tools,
+    /// The Agents page, where the agents are set up and taught about Cursio.
+    Teach,
+    /// The page of Cursio's own plugins.
+    Plugins,
 }
 
 impl EventEmitter<SettingsEvent> for SettingsView {}
@@ -312,6 +330,18 @@ impl Page {
         Page::Plugins,
         Page::About,
     ];
+
+    /// Whether the list of pages has a row for it. Customize has none: it is a sheet of its own (`Shell::open_customize`). The page stays in its
+    /// slot of `ALL`, so that the place a person kept (`last_page_idx`) of every page is where it was, and `page-library` is what an old script
+    /// presses to get to it.
+    fn listed(self) -> bool {
+        self != Page::Customize
+    }
+
+    /// The pages that have a row in the list, in its order: what the arrows walk.
+    fn listed_pages() -> Vec<Page> {
+        Page::ALL.into_iter().filter(|page| page.listed()).collect()
+    }
 
     /// The group a page is listed in: the pages of a group are side by side, and the list leaves room between one group and the
     /// next. (The group has no word of its own: the name of a page says what it is, and the room says which belong together.)
@@ -836,6 +866,9 @@ pub struct SettingsView {
     library: library_page::LibraryPage,
     /// The Customize page: what was read of the agents' files, which pill, agent and places are shown, and the row that is open.
     customize: customize::CustomizePage,
+    /// The sheet of Customize: this view with no pages beside it (`Shell::open_customize`). Escape closes it, and what a door of the page opens
+    /// that is a page of the settings is the window's to open (`SettingsEvent::Show`).
+    sheet: bool,
     /// The Plugins page: what the window last said of the plugins, which cards are open, and the card that asks before one is turned on.
     plugins: plugins_page::PluginsPage,
     /// The Chat agents list of the Agents page: how each agent stands, and the form of one of your own.
@@ -899,7 +932,11 @@ impl SettingsView {
         });
         let computers = computers::Extras::new(theme, window, cx);
         let schedules = schedules::Extras::new(theme, window, cx);
-        let initial_page = Page::ALL[last_page_idx().min(Page::ALL.len() - 1)];
+        // A person who last had the Library open (the slot of Customize) is taken to the Agents page, which has the door to Customize.
+        let initial_page = match Page::ALL[last_page_idx().min(Page::ALL.len() - 1)] {
+            Page::Customize => Page::Agents,
+            page => page,
+        };
         // Coming back from System Settings, where the screen was switched on, is a reason to ask macOS again.
         let screen_back = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
@@ -981,6 +1018,7 @@ impl SettingsView {
             expanded_advanced: HashSet::new(),
             library,
             customize,
+            sheet: false,
             catalogue,
             setup: Default::default(),
             plugins: Default::default(),
@@ -1138,7 +1176,9 @@ impl SettingsView {
         // A page that Back or Forward walked to is the one the list stands on, so it is no new visit.
         self.visits.visit(page);
         self.pages_follow.set(true);
-        set_last_page_idx(Page::ALL.iter().position(|known| *known == page).unwrap_or(0));
+        if page.listed() && !self.sheet {
+            set_last_page_idx(Page::ALL.iter().position(|known| *known == page).unwrap_or(0));
+        }
         if page == Page::Appearance {
             self.login_item = login_item::current_status();
         }
@@ -1372,6 +1412,18 @@ impl SettingsView {
 
     pub fn take_keyboard(&self, window: &mut Window, cx: &mut gpui_kit::App) {
         window.focus(&self.focus, cx);
+    }
+
+    /// Makes this view the sheet of Customize (`Shell::open_customize`): the one page, on a pill and narrowed to an agent where they are asked for.
+    pub fn show_customize(&mut self, sort: Option<crate::vendors::customize::Kind>, agent: Option<crate::vendors::VendorId>, window: &mut Window, cx: &mut Context<Self>) {
+        self.sheet = true;
+        self.go(Page::Customize, window, cx);
+        self.customize_show(sort.map(|sort| sort.slug()), agent.map(|id| id.spec().key), cx);
+    }
+
+    /// Whether this view is the sheet of Customize and not the settings.
+    pub fn is_sheet(&self) -> bool {
+        self.sheet
     }
 
     /// Whether the keyboard is in the settings, in a field of them or on the sheet itself: the key that opens them closes them only then.
@@ -2294,9 +2346,10 @@ impl SettingsView {
             // The pages, one after the other, with the arrows, while the window itself has the keyboard: a control that has it
             // (a switch, a row of choices) is not turned away from its page by them.
             "down" | "up" if bare && !in_field && self.focus.is_focused(window) && self.search.read(cx).text().is_empty() => {
-                let at = Page::ALL.iter().position(|page| *page == self.page).unwrap_or(0);
-                if let Some(to) = keys::page_key(event.keystroke.key.as_str(), at, Page::ALL.len(), event.is_held) {
-                    self.go(Page::ALL[to], window, cx);
+                let listed = Page::listed_pages();
+                let at = listed.iter().position(|page| *page == self.page).unwrap_or(0);
+                if let Some(to) = keys::page_key(event.keystroke.key.as_str(), at, listed.len(), event.is_held) {
+                    self.go(listed[to], window, cx);
                 }
                 cx.stop_propagation();
             }
@@ -3194,6 +3247,19 @@ impl SettingsView {
         Item::Pointer(row)
     }
 
+    /// The line of the Agents page that opens Customize: the settings are put away and the sheet opens (`SettingsEvent::OpenCustomize`). A search
+    /// does not list it: the sheet is found by its own name.
+    fn customize_pointer(&self, cx: &mut Context<Self>) -> Item {
+        let link = named(
+            widgets::button("agents-customize", "Customize agents\u{2026}", Kind::Quiet, self.theme)
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenCustomize))),
+            || "agents-customize".to_string(),
+        );
+        const ABOUT: &str = "Skills, MCP servers, rules, commands, hooks, subagents and plugins of every agent, in one place"; // words-allow: the names of the seven kinds, as the agents' own documents say them
+        let Item::Row(row) = self.row("Customize", ABOUT, "", link) else { unreachable!("a row is a row") };
+        Item::Pointer(row)
+    }
+
     /// The row about what macOS lets Cursio listen to, when it does not yet:
     /// what it says, and a button to be asked now if it has not been asked.
     fn access_row(&self, cx: &mut Context<Self>) -> Option<Item> {
@@ -3579,6 +3645,9 @@ impl SettingsView {
         // The calm Agents page (build6_settings_agents): the one list of agents, and everything else behind one line, More.
         let mut items = self.catalogue_items(window, cx);
         items.push(self.agents_more(window, cx));
+        // The door to Customize stands under the page's first line: what the agents can use, they have in one place.
+        let at = items.iter().position(|item| matches!(item, Item::About(_))).map_or(0, |at| at + 1);
+        items.insert(at, self.customize_pointer(cx));
         // Where `This project` is chosen the page says first what the default agent comes to for the project (the list below makes the choice).
         if self.in_project() {
             items.insert(0, self.default_agent_row(cx));
@@ -4310,7 +4379,7 @@ impl SettingsView {
         let group = self.stop("pages", cx);
         let group_ring = self.ringed(&group);
         if shape.narrow {
-            let chips = Page::ALL.iter().enumerate().map(|(ix, page)| {
+            let chips = Page::ALL.iter().enumerate().filter(|(_, page)| page.listed()).map(|(ix, page)| {
                 let page = *page;
                 let lit = page == self.page && !searching;
                 div()
@@ -4397,7 +4466,7 @@ impl SettingsView {
         }
         // A page is a row of its own: the one that is open is lit as a row of a list is, the one that is pointed at a little less.
         // While a search runs each says how many of its settings were found, and a page with none is the faintest.
-        let pages = Page::ALL.into_iter().enumerate().flat_map(|(ix, page)| {
+        let pages = Page::ALL.into_iter().enumerate().filter(|(_, page)| page.listed()).flat_map(|(ix, page)| {
             let active = page == self.page && !searching;
             let count = self.counts[ix];
             let none = searching && count == 0;
@@ -4529,8 +4598,9 @@ const PAGE_LIST_FADE: f32 = 24.0;
 /// Where a page is among the children of the list of pages: its place, and one more for each group before it, which has a gap of its own
 /// over its first page.
 fn page_child_index(page: Page) -> usize {
-    let at = Page::ALL.iter().position(|known| *known == page).unwrap_or(0);
-    at + (1..=at).filter(|&ix| Page::ALL[ix - 1].group() != Page::ALL[ix].group()).count()
+    let listed = Page::listed_pages();
+    let at = listed.iter().position(|known| *known == page).unwrap_or(0);
+    at + (1..=at).filter(|&ix| listed[ix - 1].group() != listed[ix].group()).count()
 }
 
 /// What a shortcut is called: the title of its row, and what the message says when another shortcut has its keys. One list, so
@@ -4634,8 +4704,10 @@ impl Render for SettingsView {
         let raised = Hsla { a: 1.0, ..design::fill(&theme, Tone::Raised) };
 
         let narrow = shape.narrow;
-        let sidebar = self.sidebar(shape, window, cx);
-        let visit_buttons = self.visit_buttons(cx);
+        // The sheet of Customize has no pages beside it and nothing to go back or forward through.
+        let sidebar = (!self.sheet).then(|| self.sidebar(shape, window, cx));
+        let visit_buttons: Vec<AnyElement> = if self.sheet { Vec::new() } else { self.visit_buttons(cx).into_iter().collect() };
+        let in_rows = narrow && !self.sheet;
         if shape.compact {
             // The row of pages scrolls: the one that is open is brought into view when it changes, and asked for once more in the frame after
             // the row first stands (a window that came down to this size with a late page open: the first request is spent for nothing).
@@ -4739,9 +4811,10 @@ impl Render for SettingsView {
             )
             .child(widgets::arrive(
                 widgets::card(theme)
+                    .relative()
                     .rounded(px(controls::RADIUS_BIG))
                     .flex_row()
-                    .when(narrow, |card| card.flex_col())
+                    .when(in_rows, |card| card.flex_col())
                     .w(px(WIDTH))
                     .max_w(gpui_kit::relative(0.94))
                     .h(px(shape.card))
@@ -4751,14 +4824,27 @@ impl Render for SettingsView {
                         window.focus(&this.focus, cx);
                         cx.stop_propagation();
                     }))
-                    .child(sidebar)
+                    .children(sidebar)
+                    // The old name of the page that Customize replaced, for the scripts that press it: it opens Customize on Skills. It is one
+                    // point wide and high and has no look, so that a person never meets it.
+                    .when(!self.sheet, |card| {
+                        card.child(named(
+                            div().id("page-library").absolute().top_0().left_0().size(px(1.0)).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                this.go(Page::Customize, window, cx);
+                                this.customize_show(Some("skills"), None, cx);
+                            })),
+                            || "page-library".to_string(),
+                        ))
+                    })
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .min_h_0()
-                            .when(!narrow, |column| column.h_full().rounded_r(px(controls::RADIUS_BIG)))
-                            .when(narrow, |column| column.rounded_b(px(controls::RADIUS_BIG)))
+                            .when(!in_rows, |column| column.h_full())
+                            .when(!in_rows && !self.sheet, |column| column.rounded_r(px(controls::RADIUS_BIG)))
+                            .when(in_rows, |column| column.rounded_b(px(controls::RADIUS_BIG)))
+                            .when(self.sheet, |column| column.rounded(px(controls::RADIUS_BIG)))
                             .flex()
                             .flex_col()
                             .bg(raised)

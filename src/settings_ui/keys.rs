@@ -157,9 +157,10 @@ impl SettingsView {
             return;
         }
         let key = event.keystroke.key.as_str();
-        let at = Page::ALL.iter().position(|page| *page == self.page).unwrap_or(0);
-        if let Some(to) = page_key(key, at, Page::ALL.len(), event.is_held) {
-            self.go(Page::ALL[to], window, cx);
+        let listed = Page::listed_pages();
+        let at = listed.iter().position(|page| *page == self.page).unwrap_or(0);
+        if let Some(to) = page_key(key, at, listed.len(), event.is_held) {
+            self.go(listed[to], window, cx);
         } else if matches!(key, "enter" | "space") {
             self.go(self.page, window, cx);
         } else {

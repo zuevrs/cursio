@@ -841,6 +841,10 @@ pub enum ChatEvent {
     ModelStars { agent: &'static str, values: Vec<String> },
     /// `Zoom pane` on the card of a Thread that gave up for want of room (`give_up`): the window gives this pane the whole of its tab.
     ZoomPane,
+    /// The sheet of Customize is wanted, on a pill and narrowed to an agent where they are named: `Manage skills...` at the foot of the `/` menu
+    /// (the Skills pill, this Thread's agent) and `Customize ...` in the head of the agent's sheet (no pill, that agent). The window opens it
+    /// (`Shell::open_customize`).
+    Customize(Option<crate::vendors::customize::Kind>, Option<crate::vendors::VendorId>),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
