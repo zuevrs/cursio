@@ -25,3 +25,13 @@ fn the_wrapper_of_a_menu_of_the_library_carries_exactly_the_three_layers_of_the_
         assert!(style.background.is_none(), "dark {dark}: no fill: the library's menu has its own, and a second one would show at the corners");
     }
 }
+
+/// `popup_layer` is the frame of the right-click menus and of the `+` menu: it asks the wrapper for it and no longer casts the shadow of the tone of what floats by itself.
+#[test]
+fn the_popup_layer_is_wrapped_in_the_step_and_casts_no_shadow_of_its_own() {
+    let source = include_str!("../controls.rs");
+    let layer = &source[source.find("impl RenderOnce for PopupLayer").expect("the layer is drawn here")..];
+    let layer = &layer[..layer.find("\n}\n").expect("an end of the impl")];
+    assert!(layer.contains("pop_wrapper(dark)"), "the layer's wrapper is the step's");
+    assert!(!layer.contains("shadow_in(") && !layer.contains("Tone::Floating") && !layer.contains(".shadow("), "and no shadow of its own beside it: {layer}");
+}
