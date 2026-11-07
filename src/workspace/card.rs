@@ -1432,10 +1432,16 @@ impl Workspace {
     /// shown at once, and then the agents that are due are asked: here, or over the connection to the computer that the
     /// project is on, whose agents they are.
     fn card_hear_agents(&mut self, root: &Path, cx: &mut Context<Self>) {
+        self.card_hear(root, HEARD_FOR, true, cx);
+    }
+
+    /// Reads what was kept of the agents' answers, believing what was read for `within`; and asks the agents that are due after it when
+    /// `ask` says so. The list of tabs reads them with no panel open and asks nobody (`earlier_follow`, build164 s9).
+    pub(super) fn card_hear(&mut self, root: &Path, within: Duration, ask: bool, cx: &mut Context<Self>) {
         if self.files.card.hearing.is_some() {
             return;
         }
-        if self.machine.is_some() && !self.card_know_askers(cx) {
+        if ask && self.machine.is_some() && !self.card_know_askers(cx) {
             return;
         }
         let askers = self.card_askers();
@@ -1446,7 +1452,7 @@ impl Workspace {
             .card
             .heard
             .as_ref()
-            .is_some_and(|heard| heard.root == root && heard.of == of && heard.at.elapsed() < HEARD_FOR);
+            .is_some_and(|heard| heard.root == root && heard.of == of && heard.at.elapsed() < within);
         if fresh {
             return;
         }
@@ -1497,7 +1503,9 @@ impl Workspace {
                 if !same {
                     cx.notify();
                 }
-                this.card_ask_due(&root, cx);
+                if ask {
+                    this.card_ask_due(&root, cx);
+                }
             });
         }));
     }

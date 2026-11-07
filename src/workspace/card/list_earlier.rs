@@ -5,9 +5,9 @@
 //! (`session_default_go`), a right press has the panel's menu for that session (`open_session_menu`), and the keys walk on into the rows from the
 //! last tab (`focus_areas.rs`). The panel at the left (filter, funnel, pins, the archive) is not touched: this is its first rows, nothing more.
 //!
-//! The sessions are read while the list is drawn even when no panel is open (`earlier_follow`), by the files only and once a minute: what the
-//! agents that keep no file of their own say they have (Cursor Agent, OpenCode) is asked by the panel when it is open, and shows here once the
-//! panel has heard it. A closed panel asks no agent, and neither does this.
+//! The sessions are read while the list is drawn even when no panel is open (`earlier_follow`), by the files only and once a minute, and so is
+//! what the agents that keep no file of their own (Cursor Agent, OpenCode, dsh) said they had the last time they were asked: that is on the disk as
+//! they left it, and is read from there with no panel open (build164 s9). Asking them is the open panel's, and a closed panel asks no agent.
 
 use super::session_rows::{Filter, Item, arrange_noted};
 use super::*;
@@ -84,6 +84,11 @@ impl Workspace {
         let Some(root) = self.earlier_root() else { return };
         self.card_read_marks(cx);
         self.card_read_earlier_within(&root, LIST_EARLIER_FOR, cx);
+        // What the agents said the last time is read from the disk, and no agent is asked: the group lists those sessions as the panel's list does.
+        // (A computer's agents are known by asking the computer, which a closed panel does not do.)
+        if self.machine.is_none() {
+            self.card_hear(&root, LIST_EARLIER_FOR, false, cx);
+        }
     }
 
     /// The sessions the list can offer in this project, the newest first with the pinned ones over the others and the archived left out: what files

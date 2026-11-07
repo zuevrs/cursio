@@ -118,6 +118,38 @@ fn a_project_with_two_sessions_lists_both_and_the_last_row(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
+fn the_earlier_group_lists_what_agents_said_before_the_panel_was_opened(cx: &mut TestAppContext) {
+    // An agent that keeps no file of its own said of a session the last time it was asked (the answer is kept on disk), and no panel has been
+    // open since: the group of the tab list shows it with the sessions that the files tell of, and asks nobody.
+    let told = asked::Said { agent: String::new(), id: "told-1".to_string(), cwd: ROOT.to_string(), title: Some("Said by the agent".to_string()), at: Some(asked::unix_now() - 120) };
+    let kept = asked::Cache { agent: "Kept agent".to_string(), root: ROOT.to_string(), machine: None, when: asked::unix_now(), sessions: vec![told] };
+    asked::save(&crate::config::data_dir(), &kept).expect("the answer is kept");
+    let (_guard, handle, view) = column(cx, 240.0, true, sessions_of("kept", 2));
+    cx.update(|cx| {
+        view.update(cx, |ws, cx| {
+            ws.candidates = vec![crate::agents::Agent {
+                name: "Kept agent".to_string(),
+                command: "\"$CURSIO_BIN\" acp --name \"Kept agent\" -- kept-agent".to_string(),
+                listed: true,
+                twin: None,
+            }];
+            ws.found = ["kept-agent".to_string()].into_iter().collect();
+            // What an open panel heard is not here: no panel was open.
+            ws.files.card.heard = None;
+            cx.notify();
+        })
+    });
+    // The first frame starts the read (`earlier_follow`, in the background), and what it finds is drawn in the frames after it.
+    settle(cx, handle);
+    cx.run_until_parked();
+    settle(cx, handle);
+    let text = described(cx, &view);
+    assert!(text.contains("earlier: open | 3 sessions |"), "the two of the files and the one the agent said: {text}");
+    assert!(text.contains("Said by the agent"), "{text}");
+    assert_eq!(view.read_with(cx, |ws, _| ws.files.card.asking.len()), 0, "and no agent was asked for it");
+}
+
+#[gpui_kit::test]
 fn a_project_with_no_session_has_no_group_not_even_the_word(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = column(cx, 240.0, true, Vec::new());
     settle(cx, handle);
