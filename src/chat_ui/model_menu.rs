@@ -101,6 +101,13 @@ pub(super) fn rows(control: &chat_options::ModelControl) -> Vec<Row> {
     rows
 }
 
+/// What the first menu says in the block's place where the agent's own settings force the level of effort (`ModelControl::forced`, `build176_switch_keeps_the_picks` s3): the level in
+/// the agent's own name for it, and under it where it is set. The menu has no row of Effort and no slider then (the control has no levels), and this one quiet line is all it says of it.
+/// None where nothing is forced.
+pub(super) fn quiet_line(control: &chat_options::ModelControl) -> Option<(String, String)> {
+    control.forced.as_ref().map(|forced| (forced.name.clone(), forced.words.clone()))
+}
+
 /// What the chip of the model opens, for the rows that `rows` says: nothing, one list at once, or the first menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Opens {
@@ -537,7 +544,7 @@ impl ModelMenu {
         let Some(chat) = self.view.upgrade() else { return };
         let terminal = chat.read(cx).terminal.clone();
         let Some(log) = terminal.read(cx).chat() else { return };
-        let Some(live) = chat_options::footer(&log.who, &log.settings).model else { return };
+        let Some(live) = chat_options::footer_in(&log.who, &log.settings, &log.cwd).model else { return };
         let mut fresh = rows(&live);
         if self.block.is_some() {
             fresh.retain(|row| row.part != Part::Effort);
@@ -1031,6 +1038,23 @@ impl Render for ModelMenu {
                     .child(block.clone())
                     .into_any_element(),
             );
+        } else if let Some((name, words)) = quiet_line(&self.control) {
+            // A level that the agent's own settings force is no slider: ONE quiet line stands in the block's place, the level's name and under it where it is set
+            // (`quiet_line`; a script knows the hairline as `chat-effort-forced-rule` and the line as `chat-effort-forced`).
+            if !items.is_empty() {
+                items.push(named(design::divider(&theme, Tone::Floating).my(gpui_kit::px(2.0)), || "chat-effort-forced-rule".to_string()).into_any_element());
+            }
+            let said = div()
+                .id("chat-effort-forced")
+                .w_full()
+                .px(gpui_kit::px(8.0))
+                .py(px(S1))
+                .flex()
+                .flex_col()
+                .gap(px(S1 / 2.0))
+                .child(named(div().text_size(px(MENU_WORDS)).text_color(theme.text).child(SharedString::from(name)), || "chat-effort-forced-name".to_string()))
+                .child(named(div().text_size(px(META)).text_color(theme.text_dim).child(SharedString::from(words)), || "chat-effort-forced-words".to_string()));
+            items.push(named(said, || "chat-effort-forced".to_string()).into_any_element());
         }
         // The panel is as wide as the block needs (it is as wide as the card was, and the air of the panel at each side of it) where there is one.
         let panel = within(if self.block.is_some() { effort_card::CARD_W + 8.0 } else { PANEL }, room);

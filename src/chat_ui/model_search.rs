@@ -206,6 +206,7 @@ mod tests {
             levels_note: note.map(str::to_string),
             fast: None,
             context: None,
+            forced: None,
         }
     }
 

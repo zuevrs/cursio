@@ -79,16 +79,16 @@ fn there_and_back(cx: &mut TestAppContext, label: &str, product: Product, messag
         ws.tabs[0].focused
     });
     assert_ne!(thread, opening, "{label}: the Thread takes the place of the screen");
-    comes_up(cx, &workspace, handle, thread, came_to, comes_back_with, &session, &root);
+    // What a program that starts says: that the conversation begins, its options, and that it is ready with this session.
+    let said = [Event::Reset, Event::Settings { items: comes_back_with }, Event::Hello { who: came_to.name().into(), cwd: root.to_string_lossy().into_owned(), ready: true, session: Some(session) }];
+    comes_up(cx, &workspace, handle, thread, &said);
     let _ = std::fs::remove_dir_all(&dir);
     Trip { screen, asked: asked_for(thread, label) }
 }
 
-/// What a program that starts says: that the conversation begins, its options, and that it is ready with this session. The window then has all the
-/// time it needs to look at the Thread (`settle`).
-fn comes_up(cx: &mut TestAppContext, workspace: &Entity<Workspace>, handle: gpui_kit::AnyWindowHandle, pane: PaneId, product: Product, settings: Vec<Setting>, session: &str, root: &std::path::Path) {
-    let said = [Event::Reset, Event::Settings { items: settings }, Event::Hello { who: product.name().into(), cwd: root.to_string_lossy().into_owned(), ready: true, session: Some(session.into()) }];
-    with(cx, handle, workspace, |ws, _, cx| ws.panes[&pane].terminal.update(cx, |terminal, cx| terminal.hears(&said, cx)));
+/// What the agent of the Thread in `pane` says when it is up. The window then has all the time it needs to look at the Thread (`settle`).
+fn comes_up(cx: &mut TestAppContext, workspace: &Entity<Workspace>, handle: gpui_kit::AnyWindowHandle, pane: PaneId, said: &[Event]) {
+    with(cx, handle, workspace, |ws, _, cx| ws.panes[&pane].terminal.update(cx, |terminal, cx| terminal.hears(said, cx)));
     for _ in 0..3 {
         settle(cx, handle);
     }
@@ -180,4 +180,20 @@ fn a_pick_that_is_the_agents_own_choice_is_not_on_the_line_of_the_screen(cx: &mu
 /// The line that begins the agent's screen at `session` as it always was, as the window types it.
 fn terminal_line(product: Product, session: &str) -> String {
     super::switch_unwritten_tests::terminal_command(product, Some(session))
+}
+
+// ---- a level that the agent's own settings force (s3) -----------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn a_level_that_the_agents_own_settings_force_is_not_asked_of_the_thread_that_comes_back(cx: &mut TestAppContext) {
+    // Claude Code's own settings say `max` for every session (`vendors::forced_effort`): the agent takes no notice of a level, so the model is the only
+    // thing that the Thread that comes back is asked for. The person's home is a folder of this test, with a settings file of its own in it.
+    let person = folder("picks-forced-person");
+    std::fs::create_dir_all(person.join("home/.claude")).unwrap();
+    std::fs::write(person.join("home/.claude/settings.json"), r#"{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max"}}"#).unwrap();
+    let _home = crate::procinfo::pin_home_in_test(person.join("home"));
+    let _environment = crate::vendors::forced_effort::pin_environment_in_test(&[]);
+    let trip = there_and_back(cx, "forced", Product::Claude, 1, picked(), defaults(), None);
+    assert_eq!(trip.asked, [pair("model", "opus")], "the level that the agent's settings force is not asked for");
+    let _ = std::fs::remove_dir_all(&person);
 }

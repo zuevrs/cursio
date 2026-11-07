@@ -59,6 +59,13 @@ pub(super) fn to_repeat(parent: &[Setting], fork: &[Setting], asked: &[String]) 
     })
 }
 
+/// What a look at a Thread leaves alone: what was asked for already, and the level that the agent's own settings force (`chat_options::footer_in`, `build176_switch_keeps_the_picks`
+/// s3), which the agent would take no notice of.
+fn left_alone(asked: &[String], log: &chat::ChatLog) -> Vec<String> {
+    let forced = crate::chat_options::footer_in(&log.who, &log.settings, &log.cwd).model.and_then(|model| model.forced).map(|forced| forced.id);
+    asked.iter().cloned().chain(forced).collect()
+}
+
 /// What one look at a fork decides.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Look {
@@ -170,7 +177,7 @@ impl Workspace {
                     let terminal = terminal.read(cx);
                     match terminal.chat() {
                         Some(log) if log.over => Look::Over,
-                        Some(log) if log.ready => match to_repeat(&wanted, &log.settings, &asked) {
+                        Some(log) if log.ready => match to_repeat(&wanted, &log.settings, &left_alone(&asked, log)) {
                             Some((id, value)) => {
                                 // No agent runs in a window test and nothing is sent there: what would have been is written down.
                                 #[cfg(test)]

@@ -1,0 +1,116 @@
+//! The first menu of an agent whose own settings force the level of effort, as data with no window (`build176_switch_keeps_the_picks`, s3; A635 and A636):
+//! where `CLAUDE_CODE_EFFORT_LEVEL` is set (in Cursio's own environment, or in the `env` of a settings file) the menu has NO row `Effort` and no block of levels, and
+//! says the level and where it is set in one quiet line in the block's place; where it is not set, or says `auto`, the plan is exactly what it always was.
+
+use crate::chat_options::{self, ModelControl, fixtures};
+use crate::chat_ui::effort_card;
+use crate::chat_ui::model_menu::{self, Part};
+use crate::vendors::forced_effort::{EnvPin, pin_environment_in_test};
+use std::path::PathBuf;
+
+const KEY: &str = "CLAUDE_CODE_EFFORT_LEVEL";
+const IN_SETTINGS: &str = "Set in your Claude settings (CLAUDE_CODE_EFFORT_LEVEL)";
+
+/// A person's home folder for one test: the Claude settings file with `env` in it (none: no file), held as the home of this test thread, and the environment of the
+/// process held at `process` and nothing else. The folder is gone and both are put back when it is dropped, also when the test panics.
+struct Person {
+    dir: PathBuf,
+    _home: crate::procinfo::HomePin,
+    _env: EnvPin,
+}
+
+impl Person {
+    fn new(name: &str, env: Option<&str>, process: &[(&str, &str)]) -> Person {
+        let dir = std::env::temp_dir().join(format!("cursio-forced-plan-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("home/.claude")).unwrap();
+        std::fs::create_dir_all(dir.join("project")).unwrap();
+        if let Some(env) = env {
+            std::fs::write(dir.join("home/.claude/settings.json"), format!(r#"{{"model":"x","env":{env}}}"#)).unwrap();
+        }
+        Person { _home: crate::procinfo::pin_home_in_test(dir.join("home")), _env: pin_environment_in_test(process), dir }
+    }
+
+    /// The folder that a Thread of this person works in: it has no settings of its own.
+    fn project(&self) -> String {
+        self.dir.join("project").to_string_lossy().into_owned()
+    }
+
+    fn says(level: &str) -> String {
+        format!(r#"{{"{KEY}":"{level}"}}"#)
+    }
+}
+
+impl Drop for Person {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn control(who: &str, said: &serde_json::Value, cwd: &str) -> ModelControl {
+    chat_options::footer_in(who, &fixtures::learned(said), cwd).model.expect("a chip of the model")
+}
+
+/// The rows of the first menu, as (row, what it says is on).
+fn plan(control: &ModelControl) -> Vec<(Part, String)> {
+    model_menu::rows(control).into_iter().map(|row| (row.part, row.value)).collect()
+}
+
+#[test]
+fn a_level_that_the_settings_of_the_person_force_is_said_in_one_line_and_not_offered() {
+    let person = Person::new("forced", Some(&Person::says("max")), &[]);
+    let control = control("Claude Code", &fixtures::claude_code(), &person.project());
+    // The menu has no row of Effort and no block of levels: the plan of the rows is the model's alone.
+    assert_eq!(plan(&control), [(Part::Model, "Default (recommended)".to_string())]);
+    assert!(control.levels.is_empty() && control.levels_id.is_none() && control.level.is_none(), "{control:?}");
+    assert!(!effort_card::takes_a_card(&control), "no slider for a level that nothing can move");
+    // In the block's place stands one line: the level in the agent's own name for it, and where it is set.
+    assert_eq!(model_menu::quiet_line(&control), Some(("Max".to_string(), IN_SETTINGS.to_string())));
+    assert_eq!(control.forced.as_ref().map(|forced| forced.id.as_str()), Some("effort"), "the id of the option, so that a pick of it is not sent");
+}
+
+#[test]
+fn without_the_key_the_plan_is_exactly_what_it_always_was() {
+    let person = Person::new("free", None, &[]);
+    let (who, said, cwd) = ("Claude Code", fixtures::claude_code(), person.project());
+    let today = chat_options::footer(who, &fixtures::learned(&said));
+    assert_eq!(chat_options::footer_in(who, &fixtures::learned(&said), &cwd), today, "the whole footer is the same");
+    let control = control(who, &said, &cwd);
+    assert_eq!(plan(&control), [(Part::Effort, "Default".to_string()), (Part::Model, "Default (recommended)".to_string())]);
+    assert_eq!(model_menu::quiet_line(&control), None);
+    assert!(effort_card::takes_a_card(&control), "the slider is there");
+    // A settings file that has other keys and no such one forces nothing either.
+    let other = Person::new("other-keys", Some(r#"{"ANTHROPIC_MODEL":"x"}"#), &[]);
+    assert_eq!(chat_options::footer_in(who, &fixtures::learned(&said), &other.project()), today);
+}
+
+#[test]
+fn a_word_that_is_no_level_forces_nothing_in_a_file_or_in_the_environment() {
+    for word in ["auto", "unset", "", "ultrathink"] {
+        let person = Person::new("no-level", Some(&Person::says(word)), &[]);
+        let (who, said) = ("Claude Code", fixtures::claude_code());
+        let today = chat_options::footer(who, &fixtures::learned(&said));
+        assert_eq!(chat_options::footer_in(who, &fixtures::learned(&said), &person.project()), today, "{word:?} in the file");
+        drop(person);
+        // The environment says it and the file says a level: the environment is first, and it forces none.
+        let person = Person::new("no-level-env", Some(&Person::says("max")), &[(KEY, word)]);
+        assert_eq!(chat_options::footer_in(who, &fixtures::learned(&said), &person.project()), today, "{word:?} in the environment, over a file that says max");
+    }
+}
+
+#[test]
+fn the_environment_of_cursio_is_first_and_says_so() {
+    let person = Person::new("env-first", Some(&Person::says("max")), &[(KEY, "Low")]);
+    let control = control("Claude Code", &fixtures::claude_code(), &person.project());
+    assert_eq!(model_menu::quiet_line(&control), Some(("Low".to_string(), format!("Set in your environment ({KEY})"))));
+    assert_eq!(plan(&control), [(Part::Model, "Default (recommended)".to_string())]);
+}
+
+#[test]
+fn an_agent_whose_card_knows_no_such_setting_is_never_forced_by_the_one_that_does() {
+    let person = Person::new("another", Some(&Person::says("max")), &[(KEY, "max")]);
+    for (who, said) in [("Codex", fixtures::codex()), ("omp", fixtures::omp_reasoning()), ("Pi", fixtures::pi())] {
+        let today = chat_options::footer(who, &fixtures::learned(&said));
+        assert_eq!(chat_options::footer_in(who, &fixtures::learned(&said), &person.project()), today, "{who}");
+    }
+}

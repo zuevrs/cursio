@@ -231,6 +231,7 @@ mod tests {
             levels_note: None,
             fast: None,
             context: None,
+            forced: None,
         }
     }
 

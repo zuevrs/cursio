@@ -32,6 +32,7 @@ pub mod draft_frame;
 // What each agent keeps of the seven kinds of the Customize view, and where (build172, C1).
 pub mod customize;
 pub mod terminal_picks;
+pub mod forced_effort;
 #[cfg(test)]
 mod effort_look_tests;
 #[cfg(test)]
@@ -405,6 +406,9 @@ pub struct VendorSpec {
     /// (with `terminal_model_flag`) and how much it thinks, each only where the agent's own `--help` names a flag for it (the saved helps are in `.par/ref/agent_help/`).
     /// `TerminalPicks::NONE` where it names none: the screen of that agent begins as it always did, at the agent's own defaults.
     pub terminal_picks: terminal_picks::TerminalPicks,
+    /// A level of effort that the agent's own settings force on every session, whatever a Thread or a flag asks (`forced_effort`, `build176_switch_keeps_the_picks` s3): the key, the levels it
+    /// takes and the files it is read from. A Thread of such an agent says the level and where it is set instead of offering a slider that does nothing. None where no such setting was seen.
+    pub forced_effort: Option<forced_effort::ForcedEffort>,
 }
 
 /// What a card's `typical_start_secs` is when its agent has no start that is known to take long.

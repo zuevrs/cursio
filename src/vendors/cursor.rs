@@ -160,6 +160,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     customize: CUSTOMIZE,
     // Its own `--help` (`.par/ref/agent_help/cursor-agent.help.txt`): `--model <model>` (line 34). It names no flag for how much the model thinks (a thinking model is another model id).
     terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None },
+    forced_effort: None,
 };
 
 /// What the words of a Cursor Agent start line mean for its power (`power`). It is at least `Safe`: its Plan and Ask modes are read only

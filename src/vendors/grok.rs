@@ -121,6 +121,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     customize: CUSTOMIZE,
     // No saved `--help` of Grok to read a flag from (`.par/ref/agent_help/` has none): nothing is put on its line (Seen, not mended).
     terminal_picks: super::terminal_picks::TerminalPicks::NONE,
+    forced_effort: None,
 };
 
 impl VendorHooks for GrokHooks {

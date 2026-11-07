@@ -188,6 +188,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         model: true,
         effort: Some(super::terminal_picks::EffortFlag { flag: "--thinking", levels: &["off", "minimal", "low", "medium", "high", "xhigh", "max", "auto"] }),
     },
+    // No setting of omp's own was seen to force a level over a session's pick: Seen, not mended.
+    forced_effort: None,
 };
 
 /// How omp's own screen draws what is typed and not sent (`draft_frame`, `fix203` t8c; read on the real screens of omp 18.16.0 that were captured on

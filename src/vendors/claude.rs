@@ -186,6 +186,17 @@ pub const SPEC: VendorSpec = VendorSpec {
         model: true,
         effort: Some(super::terminal_picks::EffortFlag { flag: "--effort", levels: &["low", "medium", "high", "xhigh", "max"] }),
     },
+    // Anthropic's order for the level of a session (the Claude Code docs): `CLAUDE_CODE_EFFORT_LEVEL` first, then the level picked in the session, then `--effort`, then the settings' own level,
+    // then the model's default. The variable is read from Cursio's own environment and from the `env` object of the person's settings file, the folder's `.claude/settings.json` and its
+    // `.claude/settings.local.json` (a local file wins over the folder's, and both over the person's); `auto` and `unset` say no level. Its key is the one that was seen in the owner's own
+    // `~/.claude/settings.json` (`cfg_keys`, the value never read out) and forced `max` over his Thread's pick (A635, A636).
+    forced_effort: Some(super::forced_effort::ForcedEffort {
+        key: "CLAUDE_CODE_EFFORT_LEVEL",
+        levels: &["low", "medium", "high", "xhigh", "max"],
+        home_file: "settings.json",
+        folder_files: &[".claude/settings.local.json", ".claude/settings.json"],
+        settings_name: "Claude",
+    }),
 };
 
 /// How Claude Code's own screen draws what is typed and not sent (`draft_frame`, `build140` t1; looked at on the real screens of Claude Code 2.1.295

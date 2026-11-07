@@ -72,6 +72,20 @@ pub struct ModelControl {
     /// How big a window of what was said the model reads, for an agent that has a choice of it: the first row of the model's menu. None
     /// where the agent has no such choice (no agent of `fixtures` has one).
     pub context: Option<ContextControl>,
+    /// A level of effort that the agent's own settings force (`footer_in`, `vendors::forced_effort`): the levels are then no choice, and `levels`, `levels_id`, `levels_note` and
+    /// `level` are empty, so the menu has no row of Effort and no slider and the chip says no level; the menu says this in one quiet line instead. None everywhere else.
+    pub forced: Option<ForcedLevel>,
+}
+
+/// What the Thread says of a level that the agent's own settings force (`ModelControl::forced`), where it would have offered levels (`build176_switch_keeps_the_picks`, s3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForcedLevel {
+    /// The level in the agent's own name for it, as its list has it (`Max`).
+    pub name: String,
+    /// Where it is set and by which key, in the words of the line under the name (`Set in your Claude settings (CLAUDE_CODE_EFFORT_LEVEL)`).
+    pub words: String,
+    /// The id of the agent's option that the level is of: a pick of it is not sent (`ChatView::change`), for the agent would take no notice.
+    pub id: String,
 }
 
 /// The choice of the size of the window (`ModelControl::context`), from one of two things that an agent says: an option of its own for it
@@ -603,6 +617,7 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
             levels_note,
             fast,
             context: context_of(settings, context_at, Some(setting), window),
+            forced: None,
         })
     } else if !who.is_empty() {
         Some(ModelControl {
@@ -618,6 +633,7 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
             levels_note,
             fast,
             context: context_of(settings, context_at, None, None),
+            forced: None,
         })
     } else {
         None
@@ -658,6 +674,32 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
     });
 
     Footer { model, mode, others }
+}
+
+/// `footer` for a Thread that works in `cwd` (`build176_switch_keeps_the_picks`, s3): where the agent's own settings force a level of effort (`vendors::forced_effort`:
+/// Claude Code's `CLAUDE_CODE_EFFORT_LEVEL`, which outranks every pick and every flag) the levels are no choice, so the control has none. It has no levels, no id for them, no note
+/// and no level on the chip, which would be the Thread's own and not what the agent does, and it says the level and where it is set (`ModelControl::forced`) for the menu to
+/// say in one line. A Thread that was offered no levels, an agent whose card knows no such setting, and a setting that is not set (or says `auto`) give `footer` exactly.
+pub fn footer_in(who: &str, settings: &[chat::Setting], cwd: &str) -> Footer {
+    let mut footer = footer(who, settings);
+    let Some(model) = footer.model.as_mut() else { return footer };
+    if model.levels.is_empty() {
+        return footer;
+    }
+    let Some(id) = model.levels_id.clone() else { return footer };
+    let Some(forced) = crate::vendors::forced_effort::forced_effort_of(who, cwd) else { return footer };
+    // The level's own name, as the agent's list has it (`Max`), or its word where the list does not have it (a level newer than the list).
+    let name = model
+        .levels
+        .iter()
+        .find(|row| row.value.eq_ignore_ascii_case(&forced.level))
+        .map_or_else(|| capitalize_first(&forced.level), |row| row.label.clone());
+    model.forced = Some(ForcedLevel { name, words: forced.words, id });
+    model.levels.clear();
+    model.levels_id = None;
+    model.levels_note = None;
+    model.level = None;
+    footer
 }
 
 /// Whether a legacy `modes` list merely repeats the values of the agent's own `thought_level`
@@ -1372,6 +1414,7 @@ mod tests {
                     levels_note: Some("This model has no thinking levels".into()),
                     fast: None,
                     context: None,
+                    forced: None,
                 }),
                 mode: Some(ModeControl {
                     id: "mode".into(),
@@ -1522,6 +1565,7 @@ mod tests {
                     levels_note: None,
                     fast: None,
                     context: None,
+                    forced: None,
                 }),
                 mode: None,
                 others: vec![],
