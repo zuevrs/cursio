@@ -284,6 +284,21 @@ class Notices(unittest.TestCase):
         for said in ("SIL Open Font License 1.1", "Apache License 2.0", "Creative Commons Attribution 4.0"):
             self.assertIn(said, notice)
 
+    def test_the_real_notices_md_names_enkia_as_the_origin_of_the_colours_of_tokyo_night_day_and_keeps_folkes_repository_as_the_one_the_numbers_were_read_from(self):
+        # b999: the licence file of folke/tokyonight.nvim is the plain Apache-2.0 text with its copyright line left as the boilerplate, so it names no
+        # holder; the colours are Tokyo Night's, by enkia (tokyo-night/tokyo-night-vscode-theme, MIT, "Copyright (c) 2018-present Enkia"). The line named
+        # him in four words and gave neither his repository nor his licence's copyright line, which is what an MIT licence asks to be carried.
+        lines = [line for line in (gen.ROOT / "NOTICES.md").read_text().splitlines() if line.startswith("- Tokyo Night Day:")]
+        self.assertEqual(len(lines), 1, "one line for the look")
+        line = lines[0]
+        self.assertIn("https://github.com/tokyo-night/tokyo-night-vscode-theme", line, "enkia's repository is linked")
+        self.assertIn("enkia", line, "and he is named")
+        self.assertIn("MIT licence", line, "with his licence")
+        self.assertIn("Copyright (c) 2018-present Enkia", line, "and its copyright line")
+        self.assertIn("https://github.com/folke/tokyonight.nvim", line, "folke's repository stays, as the one that the numbers were read from")
+        self.assertIn("Apache License 2.0", line, "with his licence")
+        self.assertLess(line.index("tokyo-night-vscode-theme"), line.index("tokyonight.nvim"), "the origin of the colours comes before where the numbers were read")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
