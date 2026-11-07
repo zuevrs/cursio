@@ -1,0 +1,73 @@
+//! The kit's rules read off what the pages build (`settings_kit_rules`, `build169_settings_kit_select` k3): a card is two to eight rows under a
+//! head, and the kinds of control at rest only get fewer. The pages are built at the default settings and not drawn, so the rules do not wait
+//! for a font; the table of what stands today is `LATER_CARDS`, and a card that is mended or a kind that is gone must be taken out of it.
+
+use crate::settings_kit_rules::{self as rules, Piece};
+
+use super::*;
+
+/// What a page builds, as the rules read it: a heading with the line about it that follows is one head, a row is a row, and the rest
+/// (a form, a list, a line that says what is wrong) stands between cards.
+fn pieces_of(items: &[Item]) -> Vec<Piece> {
+    let mut pieces = Vec::new();
+    let mut after_heading = false;
+    for item in items {
+        let heading = matches!(item, Item::Heading(_));
+        pieces.extend(match item {
+            Item::Heading(word) => Some(Piece::Head(word.to_string())),
+            Item::About(_) if after_heading => None,
+            Item::Row(row) | Item::Pointer(row) => Some(Piece::Row(row.title.to_string())),
+            Item::Break => Some(Piece::Break),
+            // A fold of rows is a card of its own; a fold that holds only a block (the Terminal page's history file) has no rows to count.
+            Item::Advanced(group) => match group.items.iter().filter(|inner| matches!(inner, Item::Row(_) | Item::Pointer(_))).count() {
+                0 => Some(Piece::Other),
+                rows => Some(Piece::Fold(group.id.to_string(), rows)),
+            },
+            Item::About(_) | Item::Block { .. } | Item::Card { .. } | Item::Trouble(_) => Some(Piece::Other),
+        });
+        after_heading = heading;
+    }
+    pieces
+}
+
+/// The pages that do not depend on what is installed (`today.md` of research40, section 3).
+const AT_REST: [Page; 8] =
+    [Page::Appearance, Page::Notifications, Page::Shortcuts, Page::Dictation, Page::Projects, Page::Terminal, Page::Rail, Page::About];
+
+#[gpui_kit::test]
+fn every_card_of_every_page_has_a_head_and_two_to_eight_rows_outside_the_table(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let mut faults = Vec::new();
+    // A line of the table for a page that is not there would never be looked at by the loop below.
+    for (page, card, ..) in rules::LATER_CARDS {
+        assert!(Page::ALL.iter().any(|known| format!("{known:?}") == *page), "LATER_CARDS names a page that does not exist: {page} ({card})");
+    }
+    for page in Page::ALL {
+        let pieces = cx
+            .update_window(handle, |_, window, cx| view.update(cx, |view, cx| pieces_of(&view.items(page, window, cx))))
+            .expect("the window is open");
+        faults.extend(rules::card_faults(&format!("{page:?}"), &pieces, rules::LATER_CARDS));
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+#[gpui_kit::test]
+fn the_kinds_of_control_at_rest_on_the_default_pages_are_what_the_table_says_and_it_only_shrinks(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    BUILT_CHOICES.with(|built| built.borrow_mut().clear());
+    let mut chip_rows = 0;
+    for page in AT_REST {
+        let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(page, window, cx))).expect("the window is open");
+        chip_rows += items.iter().filter(|item| matches!(item, Item::Row(row) if row.fit == RowFit::Chips)).count();
+    }
+    let choices: Vec<(String, usize, bool)> = BUILT_CHOICES.with(|built| built.borrow().clone());
+    assert!(choices.len() > 10, "the pages were built: {choices:?}");
+    let tracks = choices.iter().filter(|(_, words, select)| *words >= controls::SELECT_FROM && !*select).count();
+    let selects = choices.iter().filter(|(_, words, select)| *words >= controls::SELECT_FROM && *select).count();
+    assert!(selects > 0, "the choices of four words or more are selects: {choices:?}");
+    for (kind, now) in [(rules::TRACK_OF_FOUR, tracks), (rules::CHIP_ROWS, chip_rows)] {
+        let (_, said, why) = rules::KINDS_AT_REST.iter().find(|(name, ..)| *name == kind).expect("a line of KINDS_AT_REST for each kind");
+        assert!(now <= *said, "more {kind} at rest than the table says ({now}, the table says {said}): a new one is not made; {why}");
+        assert!(now >= *said, "fewer {kind} at rest than the table says ({now}, the table says {said}): lower the line, the table only shrinks");
+    }
+}

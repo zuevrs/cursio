@@ -360,3 +360,5 @@ mod automation_field_step;
 mod row_kit;
 // The select (`build169_settings_kit_select`, k2): a choice of four words or more is one chip and a list.
 mod select;
+// The kit's rules read off what the pages build (`build169_settings_kit_select`, k3): the cards of a page and the kinds of control at rest.
+mod kit_rules;

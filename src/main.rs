@@ -989,6 +989,9 @@ mod hover_rules;
 mod look_rules;
 
 #[cfg(test)]
+mod settings_kit_rules;
+
+#[cfg(test)]
 mod docs_gif_tests;
 
 #[cfg(test)]
