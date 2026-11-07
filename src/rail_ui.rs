@@ -983,7 +983,7 @@ fn hint_of(card: &Card) -> String {
 fn label(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
     div()
         .h(px(LABEL as f32))
-        .text_size(px(10.5))
+        .text_size(px(11.0))
         .line_height(px(LABEL as f32))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.text_faint)
@@ -1059,7 +1059,7 @@ fn helpers_of(agent: &Agent, tone: Hsla, pill: &Entity<RailState>, theme: Theme)
                 .flex()
                 .items_center()
                 .pl(px(crate::agent_row::MARK + 8.0))
-                .text_size(px(11.5))
+                .text_size(px(12.0))
                 .line_height(px(16.0))
                 .text_color(theme.text_faint)
                 .child(SharedString::from(format!("+{left} more"))),
@@ -1088,7 +1088,7 @@ fn action(id: &'static str, icon: &'static str, text: &'static str, theme: Theme
         .cursor_pointer()
         .hover(move |style| style.bg(wash))
         .active(move |style| style.bg(press))
-        .text_size(px(11.5))
+        .text_size(px(12.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(theme.text)
         .child(glyph(icon, crate::controls::ICON, theme.text))
@@ -1209,13 +1209,9 @@ fn silence_note(silence: Silence, key: &Key, theme: Theme, pill: &Entity<RailSta
 }
 
 /// What the card shows of the agent's limits (`5h` and `7d`), with a bar for each, a dot where it is going faster than
-/// its time, when it resets, and an optional quiet session cost badge (`$0.04`).
-fn limits_block(
-    said: Option<&crate::limits::Said>,
-    cost: Option<&str>,
-    mono: SharedString,
-    theme: Theme,
-) -> gpui_kit::Div {
+/// its time, and when it resets. What the session cost is not here: it was a black chip in this strip, and it is a fact of the quiet line
+/// that closes the words (`Block::Facts`).
+fn limits_block(said: Option<&crate::limits::Said>, theme: Theme) -> gpui_kit::Div {
     // Limits that were read a while ago are said in quieter colours (a figure that may have moved), and not in a dimmer card.
     let stale = said.is_some_and(|s| s.old.is_some());
     let track = design::fill(&theme, Tone::Sunken);
@@ -1250,7 +1246,7 @@ fn limits_block(
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(10.5))
+                            .text_size(px(11.0))
                             .text_color(theme.text_faint)
                             .child(SharedString::from(part.at.clone())),
                     ),
@@ -1271,24 +1267,6 @@ fn limits_block(
                     ),
             )
     };
-    let cost_badge = cost.map(|words| {
-        crate::probe::named(
-            div()
-                .h(px(20.0))
-                .px(px(7.0))
-                .flex_none()
-                .flex()
-                .items_center()
-                .rounded_full()
-                .tone(&theme, Tone::Sunken)
-                .font_family(mono)
-                .text_size(px(10.5))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme.text_dim)
-                .child(SharedString::from(words.to_string())),
-            || "rail-card-cost".into(),
-        )
-    });
     // A strip with nothing round it: the bars are what is drawn, and the card is the one surface.
     div()
         .h(px(rail::LIMITS as f32))
@@ -1299,17 +1277,6 @@ fn limits_block(
         .gap(px(14.0))
         .children(said.and_then(|s| s.five.as_ref()).map(|part| gauge("5h", part)))
         .children(said.and_then(|s| s.week.as_ref()).map(|part| gauge("7d", part)))
-        .when(said.is_none(), |this| {
-            this.child(
-                div()
-                    .flex_1()
-                    .text_size(px(11.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme.text_dim)
-                    .child("Session cost"),
-            )
-        })
-        .children(cost_badge)
 }
 
 /// The small pointer tab on the side of the card that faces the rail, level with the tile the card opened from.
@@ -1336,6 +1303,9 @@ fn hairline() -> gpui_kit::Div {
 /// What the agent said: prose in the card's own voice, as many lines as `rail::lines_of` counted (a line more would be
 /// cut off at the bottom of the card), with a thin bar of the colour of how it stands at its side.
 fn prose(text: String, theme: Theme, tone: Hsla) -> gpui_kit::Div {
+    // The cut is made here, by the count the card's height was made with, so that the box has nothing left to cut and its own ellipsis never
+    // follows the one a cut line carries (`rail::one_mark`).
+    let text = rail::one_mark(&text, rail::SAID_LINES);
     let lines = rail::lines_of(&text, rail::SAID_LINES);
     div()
         .w_full()
@@ -1532,7 +1502,7 @@ fn stack_view(stack: &rail::Stack, pill: &Entity<RailState>, theme: Theme) -> gp
                 .child(
                     div()
                         .flex_none()
-                        .text_size(px(11.5))
+                        .text_size(px(12.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme.text)
                         .child(row.kind.word()),
@@ -1542,7 +1512,7 @@ fn stack_view(stack: &rail::Stack, pill: &Entity<RailState>, theme: Theme) -> gp
                         .flex_none()
                         .max_w(px(120.0))
                         .truncate()
-                        .text_size(px(11.5))
+                        .text_size(px(12.0))
                         .text_color(theme.text_dim)
                         .child(SharedString::from(row.who.clone())),
                 )
@@ -1551,7 +1521,7 @@ fn stack_view(stack: &rail::Stack, pill: &Entity<RailState>, theme: Theme) -> gp
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(11.5))
+                        .text_size(px(12.0))
                         .text_color(theme.text_faint)
                         .child(SharedString::from(row.title.clone())),
                 ),
@@ -1564,7 +1534,7 @@ fn stack_view(stack: &rail::Stack, pill: &Entity<RailState>, theme: Theme) -> gp
                 .pl(px(23.0))
                 .flex()
                 .items_center()
-                .text_size(px(11.5))
+                .text_size(px(12.0))
                 .text_color(theme.text_faint)
                 .child(SharedString::from(format!("+{left} more"))),
         );
@@ -1583,10 +1553,7 @@ fn block_view(
 ) -> AnyElement {
     let agent = &card.agent;
     match block {
-        Block::Limits => {
-            limits_block(crate::limits::said_for(&agent.name).as_ref(), agent.cost_words().as_deref(), mono.clone(), theme)
-                .into_any_element()
-        }
+        Block::Limits => limits_block(crate::limits::said_for(&agent.name).as_ref(), theme).into_any_element(),
         Block::Silence => match agent.silence {
             Some(silence) => silence_note(silence, &agent.key, theme, pill).into_any_element(),
             None => div().into_any_element(),
@@ -1609,22 +1576,12 @@ fn block_view(
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(11.5))
+                    .text_size(px(12.0))
                     .line_height(px(16.0))
                     .text_color(theme.text_dim)
                     .child(SharedString::from(text.clone())),
             )
             .into_any_element(),
-        Block::How(text) => crate::probe::named(
-            div()
-                .h(px(rail::HOW as f32))
-                .flex_none()
-                .flex()
-                .items_center()
-                .child(div().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(text.clone()))),
-            || "rail-card-how".into(),
-        )
-        .into_any_element(),
         Block::Helpers => helpers_of(agent, tone, pill, theme).into_any_element(),
         Block::Question(text) => question_of(text.clone(), theme).into_any_element(),
         Block::Options => match &card.menu {
@@ -1641,6 +1598,20 @@ fn block_view(
         Block::Command(lines) => {
             crate::probe::named(screen_view(lines, mono.clone(), theme), || "rail-card-command".into()).into_any_element()
         }
+        // What it runs on and what the session cost, in ONE quiet line of the size of a label: the last of the words, over the reply field.
+        Block::Facts(text) => crate::probe::named(
+            div().h(px(rail::FACTS as f32)).w_full().flex_none().flex().items_center().child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(11.0))
+                    .line_height(px(rail::FACTS as f32))
+                    .text_color(theme.text_dim)
+                    .child(SharedString::from(text.clone())),
+            ),
+            || "rail-card-facts".into(),
+        )
+        .into_any_element(),
     }
 }
 
@@ -1686,7 +1657,7 @@ fn kids_view(head: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Di
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(11.5))
+                        .text_size(px(12.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(if asking { theme.warn } else { theme.text_dim })
                         .child(SharedString::from(rail::kids_words(&kids))),
@@ -1725,12 +1696,12 @@ fn kids_view(head: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Di
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(11.5))
+                        .text_size(px(12.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme.text)
                         .child(SharedString::from(kid.title().to_string())),
                 )
-                .child(div().flex_none().text_size(px(11.5)).text_color(tone).child(worded(kid))),
+                .child(div().flex_none().text_size(px(12.0)).text_color(tone).child(worded(kid))),
             move || format!("rail-kid-{}", ix + 1),
         )
     });
@@ -1747,7 +1718,7 @@ fn kids_view(head: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Di
                     .pl(px(26.0))
                     .flex()
                     .items_center()
-                    .text_size(px(11.5))
+                    .text_size(px(12.0))
                     .text_color(theme.text_faint)
                     .child(SharedString::from(format!("+{left} more"))),
             )
@@ -1796,7 +1767,7 @@ impl CardView {
                 parts.push(machine.to_string());
             }
             if let Some(place) = crate::tabs::non_empty(agent.place.as_deref()) {
-                parts.push(place.to_string());
+                parts.push(rail::folder_words(place));
             }
             // A seat is what it is called; what it is goes in the line under.
             if crate::tabs::non_empty(agent.seat.as_deref()).is_some()
@@ -1906,7 +1877,7 @@ impl CardView {
                         if muted {
                             this.px(px(8.0))
                                 .selected_tone(&theme, Tone::Floating)
-                                .text_size(px(10.5))
+                                .text_size(px(11.0))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme.warn)
                                 .child("Muted")
@@ -1932,7 +1903,7 @@ impl CardView {
                     .items_center()
                     .justify_center()
                     .rounded(px(design::R_SMALL))
-                    .text_size(px(10.5))
+                    .text_size(px(11.0))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.text_dim)
                     .cursor_pointer()
@@ -2099,6 +2070,15 @@ impl CardView {
         }
 
         let tools = rail::tools_of(agent);
+        // The arrow that shows the pane says what it shows: the tip of a Thread's is `Open in Thread`, and it has a second name for scripts,
+        // `rail-open-thread` (the arrow stood among a check and a send with no word, and nobody could say what it did).
+        let open = {
+            let (pill, key) = (pill.clone(), key.clone());
+            let open = crate::probe::named(tool("rail-open", assets::OPEN, theme.text_dim, theme), || "rail-open".into());
+            let open = if agent.how.is_some() { crate::probe::named(open, || "rail-open-thread".into()) } else { open };
+            open.tooltip(widgets::tip(rail::open_words(agent), None, None, theme))
+                .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Reveal(key.clone()), cx))
+        };
         let inside = match &card.pending {
             // An answer said to another computer is on its way, and cannot be taken back: it says so, and when it did
             // not get there it says why, with a way to put the words away.
@@ -2179,14 +2159,7 @@ impl CardView {
                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.take_keyboard(true, window, cx)))
                             .child(self.field.clone()),
                     )
-                    .child(
-                        crate::probe::named(tool("rail-open", assets::OPEN, theme.text_dim, theme), || "rail-open".into())
-                            .tooltip(widgets::tip("Open in Cursio", None, None, theme))
-                            .on_click({
-                                let (pill, key) = (pill.clone(), key.clone());
-                                move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Reveal(key.clone()), cx)
-                            }),
-                    )
+                    .child(open)
                     .when(tools.contains(&Tool::Stop), |this| {
                         this.child(
                             crate::probe::named(
@@ -3281,6 +3254,8 @@ mod tests {
     mod idle_rings;
     #[cfg(feature = "offscreen")]
     mod keys;
+    #[cfg(feature = "offscreen")]
+    mod facts_line;
 
     fn agent(pane: u32, look: Look) -> Agent {
         rail::reset_slot(&(None, pane));
@@ -3584,7 +3559,10 @@ mod tests {
             window.render_frame(cx);
             assert!(crate::probe::centre("rail-card-pin").is_some(), "expected rail-card-pin control");
             assert!(crate::probe::centre("rail-card-mute").is_some(), "expected rail-card-mute control");
-            assert!(crate::probe::centre("rail-card-cost").is_some(), "expected rail-card-cost control");
+            // MENDED to the new fact (build167_surfaces_strip_and_rail_card, s5): the session cost was a black chip named `rail-card-cost` in the
+            // strip of the limits; it is a word of the one quiet line of facts now (`rail-card-facts`), and the chip is gone.
+            assert!(crate::probe::centre("rail-card-facts").is_some(), "expected rail-card-facts control");
+            assert!(crate::probe::centre("rail-card-cost").is_none(), "the cost chip is gone");
             assert!(crate::probe::centre("rail-card-last-reply").is_some(), "expected rail-card-last-reply control");
 
             // Toggle pin via RailState and verify slot ordering updates (Pinned Idle moves before unpinned Working).
@@ -3728,7 +3706,9 @@ mod tests {
                 assert_eq!(seen.has("rail-card-screen"), *name == "shell", "{name}");
                 assert_eq!(seen.has("rail-card-said"), *name == "said", "{name}");
                 assert_eq!(seen.has("rail-card-last-reply"), *name == "busy", "{name}");
-                assert_eq!(seen.has("rail-card-cost"), *name == "busy", "{name}");
+                // MENDED to the new fact (build167, s5): the cost is a word of the facts line, and the chip it was is gone from every card.
+                assert_eq!(seen.has("rail-card-facts"), *name == "busy", "{name}");
+                assert!(!seen.has("rail-card-cost"), "{name}");
             })
             .unwrap();
         }

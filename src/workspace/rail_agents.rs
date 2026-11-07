@@ -154,6 +154,8 @@ impl Workspace {
                     place: self.own_name(id)
                         .or_else(|| tabs::non_empty(tab.and_then(|tab| tab.name.as_deref())))
                         .map(str::to_string)
+                        // A pane in a project is where its project is: the folder deep inside it tells less than the project does (the owner's A613).
+                        .or_else(|| pane.project.as_ref().map(|found| crate::projects::name_of(&found.root)))
                         .or_else(|| terminal.folder().filter(|folder| !folder.trim().is_empty()))
                         // The row says where it is: parked, with the name or the folder it has.
                         .map(|place| if tab.is_none() { format!("Parked \u{b7} {place}") } else { place })
@@ -1190,6 +1192,10 @@ mod tests {
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "rail_currency_tests.rs"]
 mod rail_currency_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "rail_place_tests.rs"]
+mod rail_place_tests;
 
 
 
