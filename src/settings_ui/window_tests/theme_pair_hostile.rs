@@ -27,10 +27,7 @@ fn with_looks(more: impl IntoIterator<Item = (String, Appearance)>) -> &'static 
 
 /// A file that wears the look `light` on the Light side and the look `dark` on the Dark side.
 fn wearing(light: &'static str, dark: &'static str) -> Config {
-    let mut config = Config::default();
-    config.theme_light = ThemeChoice::Scheme(light);
-    config.theme_dark = ThemeChoice::Scheme(dark);
-    config
+    Config { theme_light: ThemeChoice::Scheme(light), theme_dark: ThemeChoice::Scheme(dark), ..Config::default() }
 }
 
 /// The window on this list of looks and this file, looked at everywhere that `theme_pair_fit` looks, with the list put back at the end.

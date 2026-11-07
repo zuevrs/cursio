@@ -1554,7 +1554,7 @@ impl RenderOnce for Select {
 
         // The thing that leads the option that is chosen stands on the chip, in a box of its own that a script can find.
         let lead_on_chip = leading.as_ref().zip(chosen).map(|(lead, at)| {
-            crate::probe::named(div().flex_none().size(px(SELECT_LEAD)).child((&**lead)(at)), move || format!("select-{name}-lead"))
+            crate::probe::named(div().flex_none().size(px(SELECT_LEAD)).child((**lead)(at)), move || format!("select-{name}-lead"))
         });
         let face = match lead_on_chip {
             Some(lead) => chip_face_led(child("chip"), Some(lead), value, open, assets::CHEVRON_DOWN, &theme),
@@ -1689,7 +1689,7 @@ impl RenderOnce for Select {
                             .flex()
                             .items_center()
                             .gap(px(SM))
-                            .child(crate::probe::named(div().flex_none().size(px(SELECT_LEAD)).child((&**lead)(ix)), {
+                            .child(crate::probe::named(div().flex_none().size(px(SELECT_LEAD)).child((**lead)(ix)), {
                                 let slug = slug.clone();
                                 move || format!("{name}-{slug}-lead")
                             }))
