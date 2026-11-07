@@ -354,6 +354,7 @@ impl SettingsView {
 
     /// A field of the time, as wide as what goes in it, with a word before it: a number of minutes, the time of day, a date, the files. Its well is red while
     /// what is in it cannot be read.
+    #[allow(clippy::too_many_arguments)]
     fn schedule_part(&self, before: &'static str, probe: &'static str, field: &Entity<Field>, width: f32, refused: bool, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         div()

@@ -329,7 +329,7 @@ mod tests {
 
     #[test]
     fn a_time_of_the_seven_is_read_back_into_its_kind_and_its_fields() {
-        let read_as = |when: &str| read(when).map(|(kind, fields)| (kind, fields));
+        let read_as = read;
         assert_eq!(read_as("every 30m"), Some((WhenKind::Minutes, Parts { minutes: "30".into(), ..Parts::default() })));
         assert_eq!(read_as("every 1h"), Some((WhenKind::Hourly, Parts::default())));
         assert_eq!(read_as("every 60m"), Some((WhenKind::Hourly, Parts::default())), "an hour is an hour however it was said");
