@@ -1,8 +1,8 @@
 //! What a Thread's pane says of what runs in it, in a window of GPUI's test platform. The agent of a Thread is the pane itself, and the Thread
 //! has the agent's Stop, so the agent is no row of the pane's programs, in the card and in the card of the tab alike; what the agent started is
-//! a row with a Stop, as in any pane. The head of a Thread has no word for them and its menu no line (the chip at its foot counts them,
-//! `build157`, item 4). The processes are given (nothing is started); the one place that says which is a row is `proc_rows::rows_of`, and its
-//! table is in `proc_rows_tests`.
+//! a row with a Stop, as in any pane. The head of a Thread has no word for them (the chip at its foot counts them, `build157`, item 4), and its
+//! menu has a line only where the foot has no chip to say it: a program that the agent started and did not tell of (`b948`). The processes are
+//! given (nothing is started); the one place that says which is a row is `proc_rows::rows_of`, and its table is in `proc_rows_tests`.
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{click, drawn, window};
@@ -10,6 +10,7 @@ use super::proc_card_window_tests::{AGENT, SERVER, SHELL, a_pane_with};
 use super::proc_rows_tests::{proc, thread_with_a_server};
 use super::*;
 use crate::project::ProcStat;
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 /// The pane that shows the Thread.
@@ -117,13 +118,14 @@ fn a_thread_that_runs_only_its_agent_has_no_word_no_card_and_no_line_in_its_menu
 fn a_thread_whose_agent_runs_a_build_has_the_build_to_stop_in_the_card_that_a_row_of_the_tab_opens(cx: &mut TestAppContext) {
     // MENDED to the new fact (build157, item 4): this test said that the head of a Thread counts the build (`1 running`), has a line of it in the
     // menu and opens the card by its word. A Thread has the foot's chip for that (`a_thread_has_no_head_chip_when_its_foot_has_one`), so the head
-    // says nothing and the menu has no line; what is kept is the card, which a press on the build's row in the card of the tab still opens
-    // (`open_pane_proc_popover`), with the build and its Stop and not the agent.
+    // says nothing; what is kept is the card, which a press on the build's row in the card of the tab still opens (`open_pane_proc_popover`), with
+    // the build and its Stop and not the agent. MENDED again (b948): the agent told nothing of the build, so the foot has no chip, and the menu has
+    // the line that opens the card (`a_thread_at_384_points_whose_foot_has_no_chip_...` draws and presses it).
     let (_guard, handle, workspace) = a_thread_that_runs(cx, the_agent_with_a_build());
     let shown = drawn(cx, handle, "pane-proc-");
     assert!(!shown.contains(&format!("pane-proc-{THREAD}")), "no word in the head: {shown:?}");
     assert_eq!(cx.update(|cx| workspace.read(cx).pane_running(THREAD, 800.0, false, cx)), None, "nothing is counted in the head");
-    assert_eq!(menu_line(cx, &workspace, THREAD), None, "and the menu has no line");
+    assert_eq!(menu_line(cx, &workspace, THREAD).as_deref(), Some("Processes \u{b7} 1"), "and the menu has the line, where the foot has no chip");
     cx.update(|cx| workspace.update(cx, |ws, cx| ws.open_pane_proc_popover(THREAD, cx)));
     let shown = drawn(cx, handle, "pane-proc-");
     assert!(shown.contains(&format!("pane-proc-popover-{THREAD}")), "the row of the tab opened the card: {shown:?}");
@@ -136,7 +138,8 @@ fn a_thread_whose_agent_runs_a_build_has_the_build_to_stop_in_the_card_that_a_ro
 #[gpui_kit::test]
 fn the_card_and_the_card_of_the_tab_agree_in_a_thread_and_the_head_says_nothing(cx: &mut TestAppContext) {
     // MENDED to the new fact (build157, item 4): the word of the head and the line of the menu were two more places that agreed with the card
-    // and the card of the tab (`Some(1)` and a line that ended `1 running`); a Thread has neither, and the other two still list the build.
+    // and the card of the tab (`Some(1)` and a line that ended `1 running`); a Thread has no word, and the other two still list the build.
+    // MENDED again (b948): the line of the menu is back where the foot has no chip, and here it has none (the agent told nothing of the build).
     let (_guard, handle, workspace) = a_thread_that_runs(cx, the_agent_with_a_build());
     drawn(cx, handle, "pane-proc-");
     let (card, word, tab, line) = cx.update(|cx| {
@@ -151,7 +154,7 @@ fn the_card_and_the_card_of_the_tab_agree_in_a_thread_and_the_head_says_nothing(
     assert_eq!(card, [BUILD], "the card");
     assert_eq!(word, None, "no word in the head");
     assert_eq!(tab, [BUILD], "the card of the tab");
-    assert!(!line, "no line in the menu");
+    assert!(line, "the line in the menu, which the foot's chip would have said");
 }
 
 #[gpui_kit::test]
@@ -167,6 +170,75 @@ fn the_same_agent_on_a_terminal_screen_keeps_its_row_and_its_question(cx: &mut T
     click(cx, handle, "pane-proc-", &format!("pane-proc-stop-{pane}-{AGENT}"));
     let asked = drawn(cx, handle, "pane-proc-");
     assert!(asked.contains(&format!("pane-proc-confirm-{pane}-{AGENT}")), "its Stop asks first: {asked:?}");
+}
+
+/// The window `width` points wide (and 700 high), drawn once: what a person's drag of its edge does.
+fn resize_to(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32) {
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(700.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+}
+
+/// The menu that the button of the Thread's head opens.
+fn open_head_menu(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| ws.open_head_menu(THREAD, gpui_kit::point(gpui_kit::px(200.0), gpui_kit::px(120.0)), window, cx))
+    })
+    .expect("the window is open");
+}
+
+#[gpui_kit::test]
+fn a_thread_at_384_points_whose_foot_has_no_chip_has_the_line_of_processes_in_its_menu_and_it_opens_the_card(cx: &mut TestAppContext) {
+    // b948 (fix218, Seen, not mended 1): build157 took the word out of a Thread's head and its line out of the menu, because the chip at the Thread's
+    // foot counts what the agent left running. That chip is the agent's own account (`chat::Event::Running`); a program that the agent started and did
+    // not tell of has no chip, and in a window of 384 points the card of the tab, which also opens the pane's card, is not there either (the strip is
+    // one button). So the person had no way to the build and its Stop. The menu has the line where the foot has not the chip, and not before.
+    let (_guard, handle, workspace) = a_thread_that_runs(cx, the_agent_with_a_build());
+    resize_to(cx, handle, 384.0);
+    let foot = drawn(cx, handle, "chat-foot-chip-");
+    assert!(!foot.iter().any(|name| name == "chat-foot-chip-running"), "the agent told of nothing that it left running, so the foot has no chip: {foot:?}");
+    assert!(!drawn(cx, handle, "pane-proc-").contains(&format!("pane-proc-{THREAD}")), "and the head has no word, as the head of a Thread has none");
+    assert_eq!(menu_line(cx, &workspace, THREAD).as_deref(), Some("Processes \u{b7} 1"), "the menu has the line, with how many run");
+    open_head_menu(cx, handle, &workspace);
+    let lines = drawn(cx, handle, "pane-menu-");
+    assert!(lines.iter().any(|name| name == "pane-menu-processes"), "the line is drawn in the menu at 384 points: {lines:?}");
+    click(cx, handle, "pane-menu-", "pane-menu-processes");
+    let shown = drawn(cx, handle, "pane-proc-");
+    assert!(shown.contains(&format!("pane-proc-popover-{THREAD}")), "the line opened the card: {shown:?}");
+    assert!(shown.contains(&format!("pane-proc-row-{THREAD}-{BUILD}")) && shown.contains(&format!("pane-proc-stop-{THREAD}-{BUILD}")), "with the build and its Stop: {shown:?}");
+    assert!(!shown.iter().any(|name| name.ends_with("-300")), "and not the agent, whose Stop is the Thread's: {shown:?}");
+}
+
+#[gpui_kit::test]
+fn a_thread_at_384_points_has_no_line_of_processes_where_its_foot_has_the_chip(cx: &mut TestAppContext) {
+    // The line is for the want of the chip: where the foot counts the build the card is its chip's, and the menu does not say it a second time
+    // (`a_thread_has_no_head_chip_when_its_foot_has_one`, at the width that the test above draws).
+    let (_guard, handle, workspace) = a_thread_that_runs(cx, the_agent_with_a_build());
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&THREAD].terminal.clone();
+        terminal.update(cx, |terminal, cx| terminal.hears(&[crate::chat::Event::Running { items: vec![the_build_left()] }], cx));
+    });
+    cx.run_until_parked();
+    resize_to(cx, handle, 384.0);
+    let foot = drawn(cx, handle, "chat-foot-chip-");
+    assert!(foot.iter().any(|name| name == "chat-foot-chip-running"), "the foot has its chip at 384 points: {foot:?}");
+    assert_eq!(menu_line(cx, &workspace, THREAD), None, "so the menu has no line");
+    open_head_menu(cx, handle, &workspace);
+    let lines = drawn(cx, handle, "pane-menu-");
+    assert!(!lines.iter().any(|name| name == "pane-menu-processes"), "and none is drawn: {lines:?}");
+}
+
+#[gpui_kit::test]
+fn a_thread_at_384_points_that_runs_only_its_agent_has_no_line_of_processes(cx: &mut TestAppContext) {
+    // Nothing to list is no line, whatever the width: the agent is no row of the pane's programs (`proc_rows::rows_of`).
+    let (_guard, handle, workspace) = a_thread_that_runs(cx, the_agent_alone());
+    resize_to(cx, handle, 384.0);
+    assert_eq!(menu_line(cx, &workspace, THREAD), None, "no line at 384 points");
+    open_head_menu(cx, handle, &workspace);
+    assert!(!drawn(cx, handle, "pane-menu-").iter().any(|name| name == "pane-menu-processes"), "and none is drawn");
 }
 
 /// What a Thread's agent keeps for itself is no running program of the person's (`fix181_agents_by_hand`, t4).
