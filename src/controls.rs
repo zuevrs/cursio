@@ -1220,16 +1220,25 @@ pub fn arrive(card: Div, id: &'static str) -> AnyElement {
 
 /// What opens beside the thing that asked for it (a popover, a menu) mounts: quicker and shorter than a sheet arrives. Where motion is
 /// not wanted it is there at once.
-pub fn mount(card: Div, id: &'static str) -> AnyElement {
+pub fn mount<E: Styled + IntoElement + 'static>(card: E, id: &'static str) -> AnyElement {
     come_up(card, id, MOUNT, mounting)
 }
 
-/// What `arrive` and `mount` share: the card fades in and rises, along the way `way` says, over `time`.
-fn come_up(card: Div, id: &'static str, time: Duration, way: fn(f32) -> (f32, f32)) -> AnyElement {
+/// What `arrive` and `mount` share: the card fades in and rises, along the way `way` says, over `time`. A card is a `Div` or a `Stateful<Div>`: the probe reads its motion off either.
+fn come_up<E: Styled + IntoElement + 'static>(card: E, id: &'static str, time: Duration, way: fn(f32) -> (f32, f32)) -> AnyElement {
     widgets::eased(widgets::moves(), card, id, time, move |card, done| {
         let (clear, below) = way(done);
         card.opacity(clear).mt(px(below))
     })
+}
+
+/// The frame that a menu of the library is given from outside: the corner and the three layers of step 1 (`design::POP`), no fill and no ring. The library's own menu has a fill and
+/// draws a ring and two thin shadows of its own, and there is no way to turn them off from outside (`popover_style` is called by `PopupMenu::render` whatever the theme says, and a
+/// clip would leave a dark wedge at each rounded corner), so a menu in this wrapper shows ITS ring and layers and these three under them. The halo is the tight one of a step and
+/// no longer the far one of a sheet; the stack of the two is what a wrapper cannot take away (`build166_surfaces_halo_menus`, s6 and s7).
+pub fn pop_wrapper(dark: bool) -> Div {
+    // The corner is `design::POP.radius`, which is `R_CONTROL` (`pop_wrapper_tests` holds the two together): written as the rung so that the corner lint reads it.
+    div().rounded(px(design::R_CONTROL)).shadow(design::POP.shadow.cast_in(dark))
 }
 
 /// A menu of the library where it was asked for, over the whole window: what is behind it takes no clicks, and a click on the
@@ -1356,6 +1365,9 @@ mod hostile_tests;
 #[cfg(test)]
 #[path = "controls/chrome_rest_tests.rs"]
 mod chrome_rest_tests;
+#[cfg(test)]
+#[path = "controls/pop_wrapper_tests.rs"]
+mod pop_wrapper_tests;
 
 /// What the tests of the hit areas ask of a frame: the controls it drew under their names for the scripts (`probe::all`) that are under
 /// `HIT` in a side, as `name: width x height` lines, but the ones that `excused` names, each with the reason that it is not hit with

@@ -40,7 +40,6 @@ pub const XL: f32 = 24.0;
 /// The half-rung between `XS` and `SM`: the room above and below the words of a tip, a pill or a note, which is more than the 4 that a row keeps and less than the 8 that
 /// the parts of a card stand apart. It spaces no parts: six surfaces already had a 6 with no name (`workspace::popover_kit::PAD`, the rail's `PILL_PAD`) and take this one
 /// by name when they take their step (`POP`).
-#[cfg(test)]
 pub const HALF: f32 = 6.0;
 
 // The corners are four, and a shape takes the one of what it is and never a number of its own (`look_rules.rs` reads the sources and
@@ -292,7 +291,6 @@ pub trait Surface: Styled + Sized {
     /// shadow is replaced by a shadow said later, so say none after this), and the room inside, across and above and below. It takes the place of `tone(.., Floating)` with
     /// `edge` and a corner and a padding said by hand. A list of rows asks for `step.list()` (4 round the rows) and a tip of one line for `step.small()`; a frame whose
     /// content brings its own room (the library's menu) says `.p_0()` after this. The scrim under a sheet is the caller's.
-    #[cfg(test)]
     fn elevated(self, theme: &Theme, step: Elevation) -> Self {
         let mut shadows = step.shadow.of(theme);
         shadows.push(edge_ring(step.edge(theme, crate::access::increase_contrast())));
@@ -543,14 +541,12 @@ pub const SHADOW_POP: Shadow = Shadow {
 pub const EDGE_POP: f32 = 0.12;
 
 /// The room inside a frame: across (at the left and the right) and above and below.
-#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pad {
     pub across: f32,
     pub down: f32,
 }
 
-#[cfg(test)]
 impl Pad {
     /// The same room on every side.
     pub const fn all(room: f32) -> Self {
@@ -559,7 +555,6 @@ impl Pad {
 }
 
 /// A step of what floats: everything a frame is made of but what it holds.
-#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Elevation {
     /// The corner, a rung of the ladder.
@@ -570,13 +565,14 @@ pub struct Elevation {
     pub shadow: Shadow,
     /// The room round what it holds, of a card of text: a list of rows has less (`list`).
     pub pad: Pad,
-    /// The room between the parts of what it holds.
+    /// The room between the parts of what it holds. A menu has no parts apart: the steps of a card (`CARD`, `SHEET`) read it when they land.
+    #[allow(dead_code)]
     pub gap: f32,
 }
 
-#[cfg(test)]
 impl Elevation {
     /// A tip of one line, a pill or a note up to 26 points tall: the step with the corner of what is small (`R_SMALL`) and nothing else changed.
+    #[cfg(test)]
     pub const fn small(self) -> Self {
         Self { radius: R_SMALL, edge_mix: self.edge_mix, shadow: self.shadow, pad: self.pad, gap: self.gap }
     }
@@ -595,7 +591,6 @@ impl Elevation {
 
 /// Step 1, what comes up beside the thing that asked for it: a menu, a list popover, a tip, a toast, a pill, a hint bar. The corner of what is clicked or typed in (10); a tip of
 /// one line takes `small`. A card of text has 12 across and `HALF` above and below, 4 between its parts; a list of rows takes `list`.
-#[cfg(test)]
 pub const POP: Elevation = Elevation { radius: R_CONTROL, edge_mix: EDGE_POP, shadow: SHADOW_POP, pad: Pad { across: MD, down: HALF }, gap: XS };
 
 /// Step 2, a card with a head and parts: usage, update, branch, the side card, a preview, the ask card, the rail's agent card, the welcome. The anatomy of `card`: its corner and
