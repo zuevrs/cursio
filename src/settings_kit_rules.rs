@@ -374,6 +374,11 @@ mod tests {
             assert!(why.split_whitespace().count() >= 4, "{page}, {card}: the reason is not a reason: {why:?}");
             assert!(*rows < CARD_ROWS.0 || *rows > CARD_ROWS.1 || card.starts_with("no head"), "{page}, {card}: {rows} rows is a card that is right");
         }
+        // The same for the table of kinds, which has a line for each kind that the window test counts (a build with no window reads it here).
+        for kind in [TRACK_OF_FOUR, CHIP_ROWS] {
+            let line = KINDS_AT_REST.iter().find(|(name, ..)| *name == kind);
+            assert!(line.is_some_and(|(_, _, why)| why.split_whitespace().count() >= 4), "{kind}: no line in KINDS_AT_REST, or its reason is not a reason");
+        }
     }
 
     // ---- what stands today ----
