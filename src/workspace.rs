@@ -1199,6 +1199,9 @@ pub enum WorkspaceEvent {
     /// What the updates of agents that the window follows say now (`agent_update.rs`): told to the Agents page of Settings when an update begins and
     /// whenever one goes to another stage, in the words of the notice's list (b918).
     AgentUpdates(Vec<crate::update_check::follow::Said>),
+    /// The settings are to be opened at the Agents page with every agent that Cursio knows listed, the ones that are not installed with the line that installs
+    /// each: the last line of the Thread's list of agents, `Add an agent…` (`build162_agent_list_plain`).
+    AgentCatalogue,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

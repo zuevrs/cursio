@@ -391,7 +391,7 @@ pub(super) fn list_menu(
 }
 
 /// The list of agents as the list that opens beside the row `Agent` (`agent_list::fill_menu`): what the window says of the agents now, and a pick told to the
-/// Thread as `ChatEvent::PickAgent` (the window does the rest). The list is given its own menu, which its fold of the agents that are not here fills again.
+/// Thread as `ChatEvent::PickAgent` (the window does the rest). The list is given its own menu.
 fn agent_side(source: AgentsSource, live: LiveTheme, view: &WeakEntity<ChatView>) -> SideList {
     let view = view.clone();
     Rc::new(move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| -> PopupMenu {
@@ -405,7 +405,7 @@ fn agent_side(source: AgentsSource, live: LiveTheme, view: &WeakEntity<ChatView>
         let menu = menu.max_h(px(360.0)).scrollable(true);
         // In a pane under 300 points the list is as wide as the pane's room (`room_of`), and the rows cut their words to it.
         let room = room_of(view.upgrade().and_then(|chat| chat.read(cx).rest.marks.pane_span()));
-        agent_list::fill_menu_in(menu, &list, pick, cx.entity().downgrade(), live.get(), within(agent_list::WIDTH, room))
+        agent_list::fill_menu_in(menu, &list, pick, live.get(), within(agent_list::WIDTH, room))
     })
 }
 

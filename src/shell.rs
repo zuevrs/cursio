@@ -962,6 +962,12 @@ impl Shell {
                     settings.update(cx, |settings, cx| settings.show_teach(window, cx));
                 }
             }
+            WorkspaceEvent::AgentCatalogue => {
+                self.open_settings(window, cx);
+                if let Some(settings) = &self.settings {
+                    settings.update(cx, |settings, cx| settings.show_agent_catalogue(window, cx));
+                }
+            }
             // Only this Mac's plugins are on the page: the rest of the window is told when the chips are drawn again.
             WorkspaceEvent::PluginsChanged => {
                 if *source == self.local() {

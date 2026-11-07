@@ -1,14 +1,17 @@
-//! The list of agents shows the agents that are here and ONE folded row, `More agents (N)`, for the ones that are not (`build126_menus_and_cards_plain`, t2:
-//! the owner asked why the list had "a million agents, even those that are not there"), says in one quiet line at its foot what a choice carries (t4: the
-//! block `What goes along` with its switch is gone from the list; the level is the hand-off door's and Settings') and fits its own width at 300, 410 and 700
-//! points (t4). No agent runs and nothing real is started: the panes are stand-ins whose session is closed, and the catalogue is the config's own
-//! (`own_catalogue`: Alpha and Beta, whose program is `sh`, and Delta, whose program is nowhere).
+//! The list of agents shows ONLY the agents that are here and ends in one quiet line, `Add an agent…` (`build162_agent_list_plain`, the owner's A610: "зачем все 22
+//! агента еще если мы под них ничего не настраивали и не тестили"; before it, since `build126_menus_and_cards_plain`, the ones that were not here stood behind ONE folded
+//! row, `More agents (N)`, which this file pinned: it is gone). It says in one quiet line at its foot what a choice carries (t4: the block `What goes along` with its switch
+//! is gone from the list; the level is the hand-off door's and Settings') and fits its own width at 300, 410 and 700 points (t4). No agent runs and nothing real is
+//! started: the panes are stand-ins whose session is closed, and the catalogue is the config's own (`own_catalogue`: Alpha and Beta, whose program is `sh`, and Delta,
+//! whose program is nowhere).
 
 use super::super::agent_door_tests::{begins_a_thread, window_of};
 use super::super::agent_switch_tests::own_catalogue;
 use super::super::popover_kit::{click, spots};
 use super::*;
 use crate::agent_sheet::test_home::TestHome;
+use std::cell::RefCell;
+use std::rc::Rc;
 use crate::chat::{Event as Said, How};
 use crate::chat_ui::agent_list::foot_words;
 use crate::handoff::HandoffMode;
@@ -60,58 +63,54 @@ fn level(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> HandoffMode {
 }
 
 #[gpui_kit::test]
-fn the_list_has_the_agents_that_are_here_and_one_folded_row_for_the_one_that_is_not(cx: &mut TestAppContext) {
+fn the_list_has_only_the_agents_that_are_here_and_its_last_line_is_add_an_agent(cx: &mut TestAppContext) {
     let home = TestHome::new("fold-rows");
     let (_guard, handle, ws) = a_thread(cx, &home, "Alpha");
     open_list(cx, handle, &ws);
     let seen = spots(cx, handle, "");
-    for name in ["agent-list", "agent-list-alpha", "agent-list-beta", "chat-agent-more"] {
+    for name in ["agent-list", "agent-list-alpha", "agent-list-beta", "chat-agent-add"] {
         assert!(seen.contains_key(name), "{name} is drawn: {:?}", seen.keys().collect::<Vec<_>>());
     }
-    assert!(!seen.contains_key("agent-list-delta"), "Delta is not here: it is no row of the list at rest");
+    assert!(!seen.contains_key("agent-list-delta"), "Delta is not here: it is no row of the list");
+    assert!(!seen.contains_key("chat-agent-more"), "and there is no folded row for it any more: {:?}", seen.keys().collect::<Vec<_>>());
     let said = cx.update(|cx| {
         let ws = ws.read(cx);
         ws.door_describe(ws.pane_menu.as_ref().and_then(|menu| menu.door.as_ref()).expect("a door"), cx)
     });
-    assert!(said.contains("; More agents (1): Delta [not installed]"), "the fold says how many and what each is: {said}");
-    // Since build159 item 9 the one that is open in a pane of this window says `(1 open)` after its brackets; the one that is not open says nothing more.
-    assert!(said.contains("Alpha (in use) (1 open); Beta"), "the ones that are here say no word, they are only found: {said}");
-    let (more, beta) = (seen["chat-agent-more"], seen["agent-list-beta"]);
-    assert!(more[1] >= beta[1] + beta[3] - 0.5, "the fold is below the rows that are here: {more:?} {beta:?}");
-
-    // A press opens it: Delta is a row now, below the fold's row, and the list is still open.
-    click(cx, handle, "chat-agent-more", "chat-agent-more");
-    let open = spots(cx, handle, "");
-    let (more, delta) = (open.get("chat-agent-more").copied().expect("the fold's row stays"), open.get("agent-list-delta").copied().expect("Delta is a row once the fold is open"));
-    assert!(delta[1] >= more[1] + more[3] - 0.5, "below the fold's row: {delta:?} {more:?}");
-    assert!(open.contains_key("agent-list-alpha"), "and the list is still there: it was not put away by the press on the fold");
-    cx.update(|cx| assert!(ws.read(cx).pane_menu.is_some(), "the menu of the pane is still open"));
-
-    // A second press shuts it again.
-    click(cx, handle, "chat-agent-more", "chat-agent-more");
-    let shut = spots(cx, handle, "");
-    assert!(!shut.contains_key("agent-list-delta") && shut.contains_key("chat-agent-more"), "{:?}", shut.keys().collect::<Vec<_>>());
+    assert!(!said.contains("More agents") && !said.contains("Delta") && !said.contains("not installed"), "a script is told of the agents that are here and nothing else: {said}");
+    // Since build159 item 9 the one that is open in a pane of this window says `(1 open)`; since build162 an agent that is only found has no word and no brackets.
+    assert!(said.contains("Alpha (in use) (1 open); Beta"), "the ones that are here are told by their names: {said}");
+    let (add, beta) = (seen["chat-agent-add"], seen["agent-list-beta"]);
+    assert!(add[1] >= beta[1] + beta[3] - 0.5, "`Add an agent…` is under the rows that are here: {add:?} {beta:?}");
+    assert!((add[3] - beta[3]).abs() < 0.5, "and is one line tall, as they are: {add:?} {beta:?}");
 }
 
 #[gpui_kit::test]
-fn a_press_on_a_row_of_the_fold_says_what_it_did_and_never_starts_the_agent(cx: &mut TestAppContext) {
+fn a_press_on_add_an_agent_goes_to_the_agents_page_and_starts_and_changes_nothing(cx: &mut TestAppContext) {
     let home = TestHome::new("fold-press");
     let (_guard, handle, ws) = a_thread(cx, &home, "Alpha");
+    let heard: Rc<RefCell<Vec<&'static str>>> = Rc::default();
+    let _listening = cx.update(|cx| {
+        let heard = heard.clone();
+        cx.subscribe(&ws, move |_, event: &WorkspaceEvent, _| {
+            if matches!(event, WorkspaceEvent::AgentCatalogue) {
+                heard.borrow_mut().push("the Agents page");
+            }
+        })
+    });
     open_list(cx, handle, &ws);
-    click(cx, handle, "chat-agent-more", "chat-agent-more");
     let panes_before = cx.update(|cx| ws.read(cx).panes.keys().copied().collect::<Vec<_>>());
-    click(cx, handle, "agent-list-delta", "agent-list-delta");
-    // Delta has no install line that Cursio knows, so the pane says so in a plain line, and nothing else happened.
-    let note = cx.update(|cx| ws.read(cx).panes[&THREAD].note.as_ref().map(|note| (note.text.clone(), note.bad)));
-    let (text, bad) = note.expect("a row of the fold that is pressed says what it did");
-    assert!(text.starts_with("Delta is not installed"), "{text}");
-    assert!(bad, "an agent with no install line known says it as a trouble: {text}");
+    click(cx, handle, "chat-agent-add", "chat-agent-add");
+    assert_eq!(*heard.borrow(), ["the Agents page"], "the window is asked for the Agents page of Settings, once");
     assert_eq!(cx.update(|cx| ws.read(cx).panes.keys().copied().collect::<Vec<_>>()), panes_before, "no pane was opened or closed by it");
+    assert!(cx.update(|cx| ws.read(cx).panes[&THREAD].note.is_none()), "nothing was said in the pane: this is no choice of an agent and no refusal");
     cx.update(|cx| assert!(ws.read(cx).pane_menu.is_none(), "a choice puts the list away, as it always did"));
+    let list = cx.update(|cx| ws.read(cx).agent_list_for(THREAD, cx)).expect("the Thread has the list");
+    assert_eq!(list.current, "Alpha", "the Thread is with the agent it was with");
 }
 
 #[gpui_kit::test]
-fn a_list_in_which_no_agent_is_here_has_all_of_them_open_and_says_so_in_one_line(cx: &mut TestAppContext) {
+fn a_list_in_which_no_agent_is_here_says_so_in_one_line_and_has_add_an_agent_under_it(cx: &mut TestAppContext) {
     let home = TestHome::new("fold-none");
     // The Thread's agent names nobody, so no row is the one in use, and the catalogue's own agents are: Delta only, which is nowhere.
     let (_guard, handle, ws) = window_of(cx, &home, &[(THREAD, "claude")], false);
@@ -125,9 +124,9 @@ fn a_list_in_which_no_agent_is_here_has_all_of_them_open_and_says_so_in_one_line
     open_list(cx, handle, &ws);
     let seen = spots(cx, handle, "");
     assert!(seen.contains_key("agent-list-none"), "the words that say that no agent is here are drawn: {:?}", seen.keys().collect::<Vec<_>>());
-    assert!(!seen.contains_key("chat-agent-more"), "there is nothing to fold away where nothing is here: {:?}", seen.keys().collect::<Vec<_>>());
-    let (words, delta) = (seen["agent-list-none"], seen.get("agent-list-delta").copied().expect("the agents that could be installed stand there at once"));
-    assert!(words[1] + words[3] <= delta[1] + 0.5, "the words are over the rows: {words:?} {delta:?}");
+    assert!(!seen.contains_key("agent-list-delta") && !seen.contains_key("chat-agent-more"), "Delta is not here and is no row, nothing is folded: {:?}", seen.keys().collect::<Vec<_>>());
+    let (words, add) = (seen["agent-list-none"], seen.get("chat-agent-add").copied().expect("the line that goes to the agents that could be installed stands there"));
+    assert!(words[1] + words[3] <= add[1] + 0.5, "the words are over `Add an agent…`: {words:?} {add:?}");
 }
 
 #[gpui_kit::test]
@@ -174,10 +173,11 @@ fn what_a_choice_carries_is_the_thread_s_own_level_and_else_the_one_in_settings(
 fn the_list_and_what_stands_in_it_fit_the_list_at_three_widths_of_the_window(cx: &mut TestAppContext) {
     let home = TestHome::new("fold-fit");
     let (_guard, handle, ws) = a_thread(cx, &home, "Alpha");
-    // A name that is longer than a row has room for: it ends in an ellipsis and does not make the row, or the list, wider.
+    // A name that is longer than a row has room for (the longest the catalogue takes, 40 characters, `catalogue::MOST_NAME`: a longer one is a problem of the config and
+    // no agent, so the name that stood here before, of 57, was never a row): it ends in an ellipsis and does not make the row, or the list, wider.
     cx.update(|cx| {
         ws.update(cx, |ws, _| {
-            ws.config.own_acp.push(crate::config::AcpAgentConfig { name: "An agent whose name is much longer than a row has room for".to_string(), command: "sh".to_string(), ..Default::default() });
+            ws.config.own_acp.push(crate::config::AcpAgentConfig { name: "An agent whose name is much too long for".to_string(), command: "sh".to_string(), ..Default::default() });
         })
     });
     says_something(cx, &ws);
@@ -189,7 +189,6 @@ fn the_list_and_what_stands_in_it_fit_the_list_at_three_widths_of_the_window(cx:
         .unwrap();
         cx.run_until_parked();
         open_list(cx, handle, &ws);
-        click(cx, handle, "chat-agent-more", "chat-agent-more");
         let seen = spots(cx, handle, "");
         let card = seen.get("pane-menu").copied().unwrap_or_else(|| panic!("the list is drawn at {width}: {:?}", seen.keys().collect::<Vec<_>>()));
         let inner = card[2] - 12.0;
@@ -199,7 +198,7 @@ fn the_list_and_what_stands_in_it_fit_the_list_at_three_widths_of_the_window(cx:
             assert!(child[2] <= inner + 0.5, "{name} is {} wide at {width}: wider than the list's inside, {inner}", child[2]);
             assert!(child[0] >= card[0] - 0.5 && child[0] + child[2] <= card[0] + card[2] + 0.5, "{name} stands out of the list at {width}: {child:?} in {card:?}");
         }
-        assert!(checked >= 6, "the head, the rows, the fold and the foot were looked at: {checked}");
+        assert!(checked >= 6, "the head, the rows, `Add an agent…` and the foot were looked at: {checked}");
         cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.close_pane_menu(window, cx))).unwrap();
     }
 }

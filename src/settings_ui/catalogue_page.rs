@@ -187,6 +187,15 @@ impl SettingsView {
         self.bring_into_sight(Page::Agents, "catalogue-add-name");
     }
 
+    /// The Agents page with every agent that Cursio knows listed (`catalogue.all`), the ones that are not installed too, each with the line that installs it and
+    /// the list lit for a moment: what the last line of the Thread's list of agents, `Add an agent…`, asks for (`build162_agent_list_plain`; the Thread's list has
+    /// only the agents that are here and that Cursio has a card for, and this page is where the rest of the catalogue lives). Nothing is installed or run.
+    pub fn show_agent_catalogue(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(Page::Agents, window, cx);
+        self.catalogue.all = true;
+        self.flash_agent_list(cx);
+    }
+
     /// The file says this now: a new agent is in the list, one that was taken out is not.
     pub(super) fn catalogue_refresh(&mut self) {
         self.catalogue.refresh(&self.config);

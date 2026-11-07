@@ -113,7 +113,7 @@ pub(super) fn same_agent(entry: &catalogue::Entry, who: &str) -> bool {
 }
 
 /// The one word at the right of a row (`AgentRow::word`): said only where there is something to do or something wrong, never for an agent that is ready or only
-/// found (`build162_agent_list_plain` item 2, the owner's A610). The Automation form's chips say every state (`State::short_word`) and are not this.
+/// found. The Automation form's chips say every state (`State::short_word`) and are not this.
 fn word_of(state: &catalogue::State) -> &'static str {
     match state {
         catalogue::State::NeedsSignIn => "Sign in",
@@ -123,10 +123,10 @@ fn word_of(state: &catalogue::State) -> &'static str {
     }
 }
 
-/// The list of agents for a Thread that is with `who`: the agents of the catalogue that speak to a Thread and are HERE, in the order of use (build126): the
-/// one in use, the default where it can be started, the one used last in the folder (`last`, an id), and then the ones that are ready, those that wait for a
-/// sign-in and those that are only found; what is equally good keeps the order of the catalogue. The agents that are not here are not rows: they are
-/// `more`, behind one folded row, each with the line that installs it. The agent in use is ticked, and stays a row where it is not here (the person
+/// The list of agents for a Thread that is with `who`: the agents of the catalogue that speak to a Thread and are here, in the
+/// order of use (build126): the one in use, the default where it can be started, the one used last in the folder (`last`, an id), and then the ones that are ready,
+/// those that wait for a sign-in and those that are only found; what is equally good keeps the order of the catalogue. The agents that are not rows are not in the
+/// list at all (the last line of it, `Add an agent…`, is the way to them). The agent in use is ticked, and stays a row where it is not a row (the person
 /// uninstalled it under an open Thread); one that is not in the catalogue (`who` names a program of its own) stands first, ticked.
 /// `left_of` is how much of its plan an agent has told it has left, where it has, and `open_of` how many panes of the window run it now.
 pub(super) fn agent_rows(
@@ -144,13 +144,11 @@ pub(super) fn agent_rows(
     // The default leads only where it can be started: one that is not installed has no place at the head of what can be chosen.
     listed.sort_by_key(|(entry, state, default)| (!same_agent(entry, who), !(*default && state.can_start()), last.is_none_or(|id| entry.id != id), state.rank()));
     let mut in_use_found = false;
-    let (mut rows, mut more): (Vec<AgentRow>, Vec<AgentRow>) = (Vec::new(), Vec::new());
+    let mut rows: Vec<AgentRow> = Vec::new();
     for (entry, state, default) in listed {
         let in_use = same_agent(entry, who);
         in_use_found |= in_use;
-        let install = entry.how_to_install.first().map(|hint| hint.command.clone());
-        if !state.can_start() && !in_use {
-            more.push(AgentRow { id: entry.id.clone(), name: entry.name.clone(), word: String::new(), command: String::new(), note: String::new(), lacks: String::new(), in_use, install, open: 0 });
+        if !in_use && !state.can_start() {
             continue;
         }
         // What the row's tip says under the command: that it is the default, how much of its plan it has told it has left, why its check failed.
@@ -165,16 +163,14 @@ pub(super) fn agent_rows(
         let command = if state.can_start() { catalogue::shown_line(&entry.command) } else { String::new() };
         // What it lacks is a fact of its card (`agent_list::lacks_line`): nothing is said of an agent that no card knows.
         let lacks = agent_list::lacks_line(&entry.name);
-        // The word at the right of a row of an agent that is here: said only where there is something to do or something wrong (`word_of`); the rest of what
-        // is known stands in the row's tip.
-        rows.push(AgentRow { id: entry.id.clone(), name: entry.name.clone(), word: word_of(&state).to_string(), command, note: notes.join(" \u{b7} "), lacks, in_use, install: if state.can_start() { None } else { install }, open: open_of(entry) });
+        rows.push(AgentRow { id: entry.id.clone(), name: entry.name.clone(), word: word_of(&state).to_string(), command, note: notes.join(" \u{b7} "), lacks, in_use, open: open_of(entry) });
     }
     let who = who.trim();
     if !in_use_found && !who.is_empty() {
-        rows.insert(0, AgentRow { id: String::new(), name: who.to_string(), word: String::new(), command: String::new(), note: String::new(), lacks: agent_list::lacks_line(who), in_use: true, install: None, open: 0 });
+        rows.insert(0, AgentRow { id: String::new(), name: who.to_string(), word: String::new(), command: String::new(), note: String::new(), lacks: agent_list::lacks_line(who), in_use: true, open: 0 });
     }
     let current = rows.iter().find(|row| row.in_use).map(|row| row.name.clone()).unwrap_or_default();
-    AgentList { rows, more, current, carries: false, level: HandoffMode::Full, terminal: false }
+    AgentList { rows, current, carries: false, level: HandoffMode::Full, terminal: false }
 }
 
 impl Workspace {
@@ -392,7 +388,7 @@ impl Workspace {
             .ok();
         });
         let theme = self.theme;
-        Some(PopupMenu::build(window, cx, move |menu, _, cx| agent_list::fill_menu(menu, &list, pick, cx.entity().downgrade(), theme)))
+        Some(PopupMenu::build(window, cx, move |menu, _, _| agent_list::fill_menu(menu, &list, pick, theme)))
     }
 
     /// Notes that `agent` is the one used last in the project of `dir`: a new Thread there takes it.
@@ -412,11 +408,16 @@ impl Workspace {
         self.say_note(pane, text, bad, if bad { TROUBLED } else { SETTLED }, true, cx);
     }
 
-    /// A row of the list of agents was chosen for the Thread in `pane`. Where the agent is not here, its install line is copied and said (nothing is
-    /// run). A Manager and a Thread at work are refused in a plain line. A Thread that has said nothing goes on with the agent at once, in the same
+    /// A row of the list of agents was chosen for the Thread in `pane`. Where the agent is not here (a list that was out of date: the list has only the agents
+    /// that are here), its install line is copied and said (nothing is run). A Manager and a Thread at work are refused in a plain line. A Thread that has said nothing goes on with the agent at once, in the same
     /// pane; one that has said something goes on with it in the same pane too, with a brief of what was said (`continue_in_place`), or in a new tab
     /// as a hand-off always did where `alt` says so.
     pub(super) fn pick_agent(&mut self, pane: PaneId, agent: &str, alt: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // The last line of the list is no agent: the Agents page of Settings, where the whole catalogue is (nothing is installed or run, and the Thread is as it was).
+        if agent == agent_list::ADD_AGENT {
+            cx.emit(WorkspaceEvent::AgentCatalogue);
+            return;
+        }
         let Some((who, working, said, cwd)) = self.panes.get(&pane).and_then(|held| {
             let terminal = held.terminal.read(cx);
             let log = terminal.chat()?;
