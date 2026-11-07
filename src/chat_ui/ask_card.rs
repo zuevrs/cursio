@@ -1272,8 +1272,8 @@ pub(crate) fn fades(spec: &Spec, draft: &Draft) -> bool {
 /// Whether the card comes up from a little below (`design::motion::TRAY_IN`, what every card docked over the field does when it comes): a question that is asked alone and the first one
 /// of a set do. A question that the pager came to (`fades`) does not: the pager keeps the card where it is and only clears its rows in (`pager_mix`), so nothing slides, and a set that is
 /// asked as asks of its own (the fields of a form, a program that keeps no answers) gives each question an id, so its card would otherwise rise again at every question.
-pub(crate) fn comes_up(_spec: &Spec, _draft: &Draft) -> bool {
-    true
+pub(crate) fn comes_up(spec: &Spec, draft: &Draft) -> bool {
+    !fades(spec, draft)
 }
 
 /// The rows of a question that the pager came to, coming as `pager_mix` says. The first question of a set comes with its card in one
