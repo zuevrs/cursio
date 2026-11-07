@@ -44,8 +44,9 @@ pub(super) fn boxes(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
     cx.update_window(handle, |_, window, cx| frames_of(window, cx)).unwrap()
 }
 
+/// How many ticks the strip draws (`history-tick-lit` is a second name of one of them and is not counted).
 pub(super) fn dashes_in(boxes: &Boxes) -> usize {
-    boxes.keys().filter(|name| name.starts_with("history-rail-dash-")).count()
+    boxes.keys().filter(|name| name.strip_prefix("history-tick-").is_some_and(|rest| rest.parse::<usize>().is_ok())).count()
 }
 
 /// The boxes of the words of the Thread that are in view: what the agent said and the cards of the person's own messages.
@@ -69,7 +70,7 @@ fn at_950_870_850_766_678_and_420_the_strip_is_in_the_edge_and_the_words_stop_sh
         size_to(cx, handle, width, 700.0);
         let drawn = boxes(cx, handle);
         assert!(drawn.contains_key("history-rail"), "at {width} the strip is there: {:?}", drawn.keys().filter(|name| name.starts_with("history")).collect::<Vec<_>>());
-        assert_eq!(dashes_in(&drawn), 6, "at {width}: one dash for each message of his");
+        assert_eq!(dashes_in(&drawn), 6, "at {width}: one tick for each message of his");
         let frame = drawn["history-rail"];
         assert_eq!(frame.2, FRAME, "at {width} the frame is {FRAME} points wide: {frame:?}");
         assert!(frame.2 >= crate::controls::HIT && frame.3 >= crate::controls::HIT, "at {width} a thumb finds {} points each way: {frame:?}", crate::controls::HIT);
@@ -91,36 +92,37 @@ fn at_950_870_850_766_678_and_420_the_strip_is_in_the_edge_and_the_words_stop_sh
 }
 
 #[gpui_kit::test]
-fn two_messages_have_a_strip_of_two_dashes_at_400_700_900_and_1400_and_the_words_stop_short_of_it(cx: &mut TestAppContext) {
+fn two_messages_have_a_strip_of_two_ticks_at_400_700_900_and_1400_and_the_words_stop_short_of_it(cx: &mut TestAppContext) {
     // Two messages whose answers do not fit one screen (a Thread that fits has no strip at any number of messages: `Hidden::Fits`).
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(2, 12));
     for width in [400.0_f32, 700.0, 900.0, 1400.0] {
         size_to(cx, handle, width, 700.0);
         let drawn = boxes(cx, handle);
-        assert_eq!(dashes_in(&drawn), 2, "at {width}: a dash for each of his two messages: {:?}", drawn.keys().filter(|name| name.starts_with("history")).collect::<Vec<_>>());
+        assert_eq!(dashes_in(&drawn), 2, "at {width}: a tick for each of his two messages: {:?}", drawn.keys().filter(|name| name.starts_with("history")).collect::<Vec<_>>());
         let frame = drawn["history-rail"];
         assert_eq!(frame.2, FRAME, "at {width} the frame is {FRAME} points wide: {frame:?}");
         assert!(frame.2 >= crate::controls::HIT && frame.3 >= crate::controls::HIT, "at {width} a thumb finds {} points each way: {frame:?}", crate::controls::HIT);
         assert!((frame.0 - INSET).abs() <= 0.5, "at {width} it begins {INSET} points from the pane's left edge: {frame:?}");
-        let (first, second) = (drawn["history-rail-dash-0"], drawn["history-rail-dash-1"]);
-        assert!(second.1 > first.1 + first.3, "at {width} the dashes do not touch: {first:?} {second:?}");
+        let (first, second) = (drawn["history-tick-0"], drawn["history-tick-1"]);
+        assert!(second.1 > first.1 + first.3, "at {width} the ticks do not touch: {first:?} {second:?}");
         assert_eq!(drawn["history-rail-active"], second, "at {width} the second is read, as the Thread is at its end");
-        assert!(second.2 > first.2, "at {width} the one that is read is the longer: {first:?} {second:?}");
+        // Mended for build167: the ticks are all 6 long at rest (Cursor's) and the one that is read is the plain text, not a longer one.
+        assert_eq!(second.2, first.2, "at {width} the one that is read is as long as the other at rest: {first:?} {second:?}");
         let (left, _) = extent(&drawn);
         assert!(left >= frame.0 + frame.2 + AIR - 0.5, "at {width} the words begin at {left} and the frame ends at {}: never over the words", frame.0 + frame.2);
     }
 }
 
 #[gpui_kit::test]
-fn every_dash_has_a_frame_of_at_least_24_points_in_height_in_the_narrowest_pane_that_has_the_strip(cx: &mut TestAppContext) {
-    // Two messages: the fewest that have a strip, and so the smallest frame (2 x 11 + 2 x 6 = 34 points: a press anywhere in it goes to the nearest dash).
+fn every_tick_has_a_frame_of_at_least_the_hit_size_in_height_in_the_narrowest_pane_that_has_the_strip(cx: &mut TestAppContext) {
+    // Two messages: the fewest that have a strip, and so the smallest frame (2 x 10 + 2 x 6 = 32 points: a press anywhere in it goes to the nearest tick).
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(2, 8));
     size_to(cx, handle, NARROWEST, 700.0);
     let drawn = boxes(cx, handle);
     assert_eq!(dashes_in(&drawn), 2, "the strip is there at {NARROWEST}: {:?}", drawn.keys().filter(|name| name.starts_with("history")).collect::<Vec<_>>());
     let frame = drawn["history-rail"];
     assert!(frame.3 >= crate::controls::HIT, "the frame is {} points tall at the narrowest: {frame:?}", crate::controls::HIT);
-    assert!((frame.3 - 34.0).abs() <= 0.5, "and it is the 34 points of two dashes: {frame:?}");
+    assert!((frame.3 - 32.0).abs() <= 0.5, "and it is the 32 points of two ticks: {frame:?}");
     let (left, right) = extent(&drawn);
     assert!((right - left - 344.0).abs() <= 0.5, "344 points of words are left: {left} to {right}");
 }
@@ -188,12 +190,12 @@ fn the_layout_is_the_same_at_the_next_frame_so_that_the_room_for_the_strip_does_
 }
 
 #[gpui_kit::test]
-fn a_press_on_a_dash_in_a_narrow_pane_goes_to_its_message(cx: &mut TestAppContext) {
+fn a_press_on_a_tick_in_a_narrow_pane_goes_to_its_message(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, turns(12, 6));
     size_to(cx, handle, 678.0, 700.0);
     let drawn = boxes(cx, handle);
     assert_eq!(dashes_in(&drawn), 12);
-    let dash = drawn["history-rail-dash-4"];
+    let dash = drawn["history-tick-4"];
     let (x, y) = (dash.0 + dash.2 / 2.0, dash.1 + dash.3 / 2.0);
     cx.update_window(handle, |_, window, cx| {
         let at = gpui_kit::point(px(x), px(y));

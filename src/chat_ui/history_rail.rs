@@ -1,19 +1,25 @@
-//! The strip at the side of a Thread: a short stack of faint dashes at the pane's left edge, one for each message the person wrote. A
-//! pointer on it brings a panel with the list of the messages in two tabs (what the person wrote, what the agent answered), and a press
-//! on a dash or on a row takes the Thread there (`ChatView::reveal`). It is variant B of the study of 2026-10-19, drawn after bb. It stands
-//! at the left, as Cursor's own strip does, which leaves the right edge to the scroll bar alone.
+//! The strip at the side of a Thread: a ruler of fine ticks at the pane's left edge, one for each message the person wrote. A pointer on it lights the
+//! tick under it, which grows with its neighbours after it, and brings ONE small card beside it that says what the person wrote there and how the agent
+//! began its answer; a press on a tick takes the Thread there (`ChatView::reveal`). It is Cursor's own strip, built from the owner's pictures of it (the
+//! study `research39`, `build167`), and it took the place of a panel with the list of the messages in two tabs: the list of all of them is in Find and in the
+//! Sessions panel. It stands at the left, which leaves the right edge to the scroll bar alone.
 //!
 //! What the strip shows comes from the items of the log (`log.items`) and never from the rows that are drawn: the list is virtual and a
-//! long Thread is built from its last items only (`chat_msgs::FIRST`), so the dashes of a Thread of 500 are all there, and a press on
-//! one of the older ones builds the earlier rows first (`reveal` does). This file has two layers: the plain rules (no drawing: what
-//! counts as a message, where the person is, when the strip hides, what a row says), which the unit tests of
-//! `tests/history_rail.rs` hold, and the strip's own view.
+//! long Thread is built from its last items only (`chat_msgs::FIRST`), so the ticks of a Thread of 500 are all there (thinned to what the room holds), and
+//! a press on one of the older ones builds the earlier rows first (`reveal` does). This file has three layers: the plain rules (no drawing: what counts as a
+//! message, where the person is, when the strip hides, what a row says), which the unit tests of `tests/history_rail.rs` hold; the ticks as numbers
+//! (`ticks.rs`, held by `tests/strip_ticks.rs`); and the strip's own view, with its card (`card.rs`).
 
 use super::*;
-use gpui_kit::{ScrollStrategy, UniformListScrollHandle, canvas, uniform_list};
+use gpui_kit::canvas;
 use std::cell::Cell;
-use std::ops::Range;
 use std::rc::Rc;
+
+mod card;
+mod ticks;
+
+pub(super) use card::*;
+pub(super) use ticks::*;
 
 // ---- the numbers -------------------------------------------------------------------------------------------------------------------
 
@@ -22,16 +28,16 @@ use std::rc::Rc;
 /// `WIDTH = 4 * 2 + 8`) when the strip stood beside the scroll bar at the right; the right edge is the scroll bar's alone now, and the rows keep
 /// their own margin there (`S4`).
 pub(super) const INSET: f32 = 8.0;
-/// The one named frame of the strip: a press anywhere on it goes to the nearest dash, so the 24-point rule of controls holds for it.
+/// The one named frame of the strip: a press anywhere on it goes to the nearest tick, so the 24-point rule of controls holds for it.
 pub(super) const FRAME: f32 = 28.0;
 /// A few points of air between the frame and the column of the Thread.
 pub(super) const AIR: f32 = 4.0;
 /// How many messages there must be for the strip to be of any use: two, a message and the one to move to (a Thread of one has nowhere to go,
 /// and a pane that holds no Thread has none). DSH Desktop, the program the owner named first, draws its strip from two messages as well.
 pub(super) const LEAST: usize = 2;
-/// How many dashes the stack has at most: more messages are thinned (`thinned`).
-pub(super) const MOST: usize = 20;
-/// The fewest dashes that a thinned stack is cut to: the first, the last and the one that is read. It is a rule of thinning and not of how
+/// How many ticks the stack has at most: more messages are thinned (`thinned`). Cursor's strip has 31.
+pub(super) const MOST: usize = 31;
+/// The fewest ticks that a thinned stack is cut to: the first, the last and the one that is read. It is a rule of thinning and not of how
 /// many messages the strip needs (`LEAST`): a stack cut to fewer could not keep all of them, and a Thread of `LEAST` messages is never cut.
 const THINNEST: usize = 3;
 /// How close to the end of the list the person is, in points, for the strip to say that the person is at the last message.
@@ -180,7 +186,7 @@ pub(super) fn older_than_cut(ix: usize, from: usize) -> bool {
     ix < from
 }
 
-/// At most `most` of the `n` dashes, evenly spread, with the first, the last and the active one always among them.
+/// At most `most` of the `n` ticks, evenly spread, with the first, the last and the active one always among them.
 pub(super) fn thinned(n: usize, active: usize, most: usize) -> Vec<usize> {
     if n <= most || most < THINNEST {
         return (0..n).collect();
@@ -196,28 +202,6 @@ pub(super) fn thinned(n: usize, active: usize, most: usize) -> Vec<usize> {
         keep.dedup();
     }
     keep
-}
-
-// ---- the panel's two lists --------------------------------------------------------------------------------------------------------
-
-/// The panel's two lists: what the person wrote, and what the agent answered.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum Tab {
-    #[default]
-    You,
-    Agent,
-}
-
-/// The tab that is shown for the one that was asked for: the agent's list only where the agent has said something (`answers` of them), as the
-/// tab cannot be pressed without; the panel opens on the person's own.
-pub(super) fn tab_shown(asked: Tab, answers: usize) -> Tab {
-    if answers == 0 { Tab::You } else { asked }
-}
-
-/// How many rows the panel is made tall for: the longer of the two lists, so that a press on the other tab does not make the panel taller or
-/// shorter, which, as it stands centred, would move the tabs from under the pointer that pressed one.
-pub(super) fn panel_rows(you: usize, agent: usize) -> usize {
-    you.max(agent)
 }
 
 // ---- where the person is ----------------------------------------------------------------------------------------------------------
@@ -436,37 +420,22 @@ fn without_list_mark(line: &str) -> &str {
 
 // ---- the geometry ------------------------------------------------------------------------------------------------------------------
 
-/// The room above the first dash and under the last, inside the frame.
+/// The room above the first tick and under the last, inside the frame.
 const PAD: f32 = 6.0;
-/// The distance between the middles of two dashes.
-const PITCH: f32 = 11.0;
-/// A dash is this wide and `THICK` high; the one that the person is at is `DASH_ON` wide.
-const DASH: f32 = 12.0;
-const DASH_ON: f32 = 20.0;
-const THICK: f32 = 3.0;
 /// The least air between the frame and the top or the foot of the room it stands in.
 const EDGE: f32 = 12.0;
-/// The panel: how wide it is, how tall a row and the head (the tabs) are, how far it stands from the frame, and how high the fade is where its
-/// list goes on past an end.
-pub(super) const PANEL: f32 = 292.0;
-pub(super) const ROW_H: f32 = 40.0;
-pub(super) const HEAD: f32 = 44.0;
-pub(super) const GAP: f32 = 8.0;
-const PANEL_FADE: f32 = 18.0;
-/// How long the panel stays when the pointer has left it and its frame, where motion is wanted: long enough for a hand that slipped.
-const LINGER: Duration = Duration::from_millis(150);
 /// The wash on the row of a message that a press went to while it was in sight (`go`): how long it takes to come and go, how much of the text's
 /// own colour it is at the most, and how much of a tall message it covers (the first lines, which is where the eye is brought to).
 pub(super) const FLASH: Duration = Duration::from_millis(700);
 const FLASH_LEVEL: f32 = 0.10;
 const FLASH_MAX: f32 = 72.0;
 
-/// The height of the frame for `shown` dashes: the dashes, and the room above the first and under the last.
+/// The height of the frame for `shown` ticks: the ticks, and the room above the first and under the last.
 pub(super) fn frame_height(shown: usize) -> f32 {
     shown as f32 * PITCH + 2.0 * PAD
 }
 
-/// How many dashes a room `height` points tall holds, so that the stack, centred in it, never runs into its top or its foot (a card or a
+/// How many ticks a room `height` points tall holds, so that the stack, centred in it, never runs into its top or its foot (a card or a
 /// strip that is docked over the composer takes room from the Thread, and the room is what is left): at most `MOST`, and never fewer
 /// than `THINNEST` (and not `LEAST`): a stack of two is drawn whole at any height, and a longer one that is cut keeps its first, its last and
 /// the one that is read at the least.
@@ -474,22 +443,25 @@ pub(super) fn fit_most(height: f32) -> usize {
     (((height - 2.0 * (PAD + EDGE)) / PITCH).floor().max(0.0) as usize).clamp(THINNEST, MOST)
 }
 
-/// Which of the `shown` dashes a press `y` points under the top of the frame is nearest to.
+/// Which of the `shown` ticks a point `y` points under the top of the frame is nearest to.
 pub(super) fn nearest(y: f32, shown: usize) -> usize {
     (((y - PAD) / PITCH).floor().max(0.0) as usize).min(shown.saturating_sub(1))
 }
 
-/// How tall the panel's list is for `rows` rows in a room `height` tall: all of them, or as many as the room leaves air round the panel for,
-/// and never less than one row.
-pub(super) fn body_height(rows: usize, height: f32) -> f32 {
-    let cap = (height - 112.0).max(200.0) - HEAD - 2.0 * S1;
-    (rows as f32 * ROW_H).min(cap).max(ROW_H)
+/// The tick that a pointer `y` points under the top of the frame lights, and which half of it the pointer is in (the half that is on the tick's side
+/// of the pointer is the one whose neighbours grow a little more, as in Cursor's picture).
+pub(super) fn lit_at(y: f32, shown: usize) -> Lighted {
+    let tick = nearest(y, shown);
+    Lighted { tick, above: y <= PAD + (tick as f32 + 0.5) * PITCH }
 }
 
-/// How far from the pane a dash at rest is, as the web counts it: 3 to 1, the least that a mark which is no words is asked to be. It was 1.4 to 1
-/// (0.14 of the text's colour, in every scheme alike): the strip was there in the first look at it and could not be found at rest in Dark, Light
-/// or Tokyo Night (the third audit, T3-7). It is still three points thick and twelve wide: it is the colour that was too faint, not the size.
-pub(super) const REST_CONTRAST: f32 = 3.0;
+/// How much of the lit tick's own distance from the pane a tick at rest keeps: Cursor's rest `#525252` over its `#141515`, against its lit `#f0f0f0`, is 28 per cent.
+/// It replaces the 3 to 1 that the third audit asked for when the dashes were 12 wide and 3 thick (T3-7: 1.4 to 1 could not be found at rest): a tick is 2 thick and 6
+/// long now and is a ruler, a texture, which is the owner's point (A613); the floor below keeps it findable in every scheme.
+pub(super) const REST_SHARE: f32 = 0.28;
+/// The least a tick at rest is from the pane, as the web counts contrast, in every scheme: where 28 per cent of the text's colour reads less than this (Cursio
+/// Light does, 1.8 to 1), the tick has as much of it as makes this.
+pub(super) const REST_FLOOR: f32 = 2.0;
 
 /// How much of the text's colour, mixed into the pane (`ink`), is `ratio` to 1 against the pane in `theme`: as little as does it, found by halving
 /// (the contrast grows with the part, as the text lies farther from the pane than the pane from itself). 1 where not even the plain text is as
@@ -511,38 +483,27 @@ pub(super) fn reaching(theme: Theme, ratio: f32) -> f32 {
     high
 }
 
-/// How much of the text's colour a dash is, by what is true of it: at rest (the stack is there to be found, 3 to 1 against the pane in every
-/// scheme: `REST_CONTRAST`), the one that the person is at, and any of them while the pointer is in the strip's column. What lies above the
-/// rest level is shared out of the scheme's own room (how far its text is from its pane), so that the order is the same in every one of them,
-/// and the one that is read, with the pointer on the strip or without it, is the strongest: it is plain with the pointer there (7 to 1).
+/// How much of the text's colour a tick is, by what is true of it: the one that the pointer is on and the one that the person is at are the plain text
+/// of the scheme (near white on a dark one); every other is at rest, `REST_SHARE` of the way there and never under `REST_FLOOR` against the pane.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Levels {
     pub(super) rest: f32,
-    pub(super) pointed: f32,
-    pub(super) read: f32,
-    pub(super) pointed_read: f32,
+    pub(super) lit: f32,
 }
 
-/// The four levels of a dash in `theme`.
+/// The two levels of a tick in `theme`.
 pub(super) fn levels(theme: Theme) -> Levels {
-    let rest = reaching(theme, REST_CONTRAST);
-    let room = 1.0 - rest;
-    Levels { rest, pointed: rest + 0.35 * room, read: rest + 0.65 * room, pointed_read: rest + 0.92 * room }
+    Levels { rest: REST_SHARE.max(reaching(theme, REST_FLOOR)), lit: 1.0 }
 }
 
 impl Levels {
-    /// The level of a dash that is `pointed` (the pointer is in the strip's column) and `at` (it is the message that is read).
-    pub(super) fn of(self, pointed: bool, at: bool) -> f32 {
-        match (pointed, at) {
-            (false, false) => self.rest,
-            (false, true) => self.read,
-            (true, false) => self.pointed,
-            (true, true) => self.pointed_read,
-        }
+    /// The level of a tick that is `lit` (the pointer is on it, or it is the message that is read).
+    pub(super) fn of(self, lit: bool) -> f32 {
+        if lit { self.lit } else { self.rest }
     }
 }
 
-/// The ink of a dash: the text of the theme over the pane at `level` (never the accent, never a box with some of it let through).
+/// The ink of a tick: the text of the theme over the pane at `level` (never the accent, never a box with some of it let through).
 pub(super) fn ink(theme: Theme, level: f32) -> gpui_kit::Hsla {
     mix(pane(theme), theme.text, level)
 }
@@ -568,8 +529,6 @@ pub(super) struct Told {
 struct Reading {
     /// Which of the person's messages is read: an index into `marks`.
     you: usize,
-    /// Which of the agent's answers: an index into `says`.
-    said: usize,
     /// The whole Thread is in view.
     fits: bool,
 }
@@ -579,6 +538,8 @@ struct Reading {
 /// the strip, centred in what is left, goes up with it.
 pub(super) fn draw(view: &ChatView, has_todos: bool, cx: &mut Context<ChatView>) -> AnyElement {
     forget_named("history-rail");
+    forget_named("history-tick-");
+    crate::probe::forget_exact("history-card");
     let told = Told {
         theme: view.theme,
         from: view.from,
@@ -590,8 +551,8 @@ pub(super) fn draw(view: &ChatView, has_todos: bool, cx: &mut Context<ChatView>)
     view.rail.clone().into_any_element()
 }
 
-/// The strip's view. It keeps what it needs of the Thread (the items that are the person's messages), what it measured of the
-/// transcript it lies over, and where the pointer is.
+/// The strip's view. It keeps what it needs of the Thread (the items that are the person's messages, and the items that are the agent's answers: the card
+/// says how the first of them began), what it measured of the transcript it lies over, and where the pointer is.
 pub(super) struct HistoryRail {
     terminal: Entity<Terminal>,
     chat: WeakEntity<ChatView>,
@@ -606,33 +567,25 @@ pub(super) struct HistoryRail {
     room: Option<(f32, f32)>,
     /// The frame as last drawn: left, top, width and height in the window.
     frame: Rc<Cell<(f32, f32, f32, f32)>>,
-    /// The pointer is on the frame, or on the panel.
+    /// The pointer is on the frame, and where it was at its last move there: how far under the top of the frame (none before its first move).
     over_frame: bool,
-    over_panel: bool,
-    /// The pointer has left both and the panel stays a moment (see `LINGER`), and the timer that ends it.
-    lingering: bool,
-    linger: Option<gpui_kit::Task<()>>,
-    /// Escape shut the panel: it stays shut until the pointer has left.
+    pointer: Option<f32>,
+    /// How many ticks the last frame drew, which a move of the pointer is read against, and how the lengths of the ticks glide (`ticks::Growth`).
+    drawn: usize,
+    growth: Growth,
+    /// Escape shut the card: it stays shut until the pointer has left.
     shut: bool,
-    /// Whether the panel was drawn at the last frame, to know when it opens.
+    /// Whether the card was up at the last frame, to know when it comes.
     was_open: bool,
-    /// The keyboard: the frame is a stop of the Tab key (`focus`), `focused` is whether it has the keyboard as of the last frame, `cursor` the row
-    /// that the arrow keys moved to or that was pressed (the marked row until the Thread moves on by itself), `pressed` whether `cursor` was set by a
-    /// press that has not yet been settled by `measure`, and `seen` the row that was read at the last frame.
+    /// The keyboard: the frame is a stop of the Tab key (`focus`), `focused` is whether it has the keyboard as of the last frame, `cursor` the message
+    /// that the arrow keys moved to or that was pressed (the marked one until the Thread moves on by itself), `pressed` whether `cursor` was set by a
+    /// press that has not yet been settled by `measure`, and `seen` the message that was read at the last frame.
     focus: FocusHandle,
     focused: bool,
     cursor: Option<usize>,
     pressed: bool,
     seen: usize,
-    /// The tab that was asked for (the panel opens on the person's own list), the panel's list, and whether it was brought to the message that
-    /// is read since the panel opened or the tab changed.
-    tab: Tab,
-    handle: UniformListScrollHandle,
-    centred: bool,
-    /// The message the panel's list was last brought to (an index into `marks`): when the marked row changes while the panel is up (a press took the
-    /// Thread to another message, a new message came), the list shows it with as little scrolling as it takes.
-    shown_at: Option<usize>,
-    /// The message that a press went to, until the Thread moves on by itself: the dash that is drawn long is that one, also where the press moved
+    /// The message that a press went to, until the Thread moves on by itself: the tick that is read is that one, also where the press moved
     /// nothing (the message was in sight and the list had nowhere to go), and `was` says what was read when the press was made, to tell when the
     /// Thread reads another message (the press took it there, or the reader moved it since).
     picked: Option<Picked>,
@@ -659,13 +612,6 @@ struct Flash {
     since: Instant,
 }
 
-/// Where the pointer came onto or left.
-#[derive(Clone, Copy)]
-enum Place {
-    Frame,
-    Panel,
-}
-
 impl HistoryRail {
     pub(super) fn entity(
         terminal: &Entity<Terminal>,
@@ -689,9 +635,9 @@ impl HistoryRail {
             room: None,
             frame: Rc::default(),
             over_frame: false,
-            over_panel: false,
-            lingering: false,
-            linger: None,
+            pointer: None,
+            drawn: 0,
+            growth: Growth::default(),
             shut: false,
             was_open: false,
             focus,
@@ -699,10 +645,6 @@ impl HistoryRail {
             cursor: None,
             pressed: false,
             seen: 0,
-            tab: Tab::You,
-            handle: UniformListScrollHandle::new(),
-            centred: false,
-            shown_at: None,
             picked: None,
             flash: None,
             origin: Rc::default(),
@@ -770,73 +712,51 @@ impl HistoryRail {
         });
     }
 
-    /// The pointer came onto the frame or the panel, or left it.
-    fn over(&mut self, place: Place, over: bool, cx: &mut Context<Self>) {
-        match place {
-            Place::Frame => self.over_frame = over,
-            Place::Panel => self.over_panel = over,
-        }
-        if self.over_frame || self.over_panel {
-            // It is on one of the two: whatever was about to close the panel is called off.
-            self.lingering = false;
-            self.linger = None;
-        } else {
-            // It left both: Escape's word is over. The panel goes at once where there is no motion, and after a moment where there is.
+    /// The pointer came onto the frame or left it.
+    fn over(&mut self, over: bool, cx: &mut Context<Self>) {
+        self.over_frame = over;
+        if !over {
+            // Where it was is not known now, and Escape's word is over: the card comes again at the next visit.
+            self.pointer = None;
             self.shut = false;
-            if widgets::moves() && self.was_open {
-                self.lingering = true;
-                self.linger = Some(cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(LINGER).await;
-                    this.update(cx, |this, cx| {
-                        this.lingering = false;
-                        this.linger = None;
-                        cx.notify();
-                    })
-                    .ok();
-                }));
-            }
         }
         cx.notify();
     }
 
-    /// Whether the panel is up: the pointer is on the strip or its panel (or has just left) or the keyboard is on the strip, and Escape has not
-    /// shut it. What opens for the pointer opens for the keyboard.
-    fn open(&self) -> bool {
-        !self.shut && (self.over_frame || self.over_panel || self.lingering || self.focused)
+    /// The pointer moved on the frame, `y` points under the top of the window. A frame is asked for only when it lights another tick or the other half of
+    /// the one that was lit: the moves in between change nothing that is drawn.
+    fn moved(&mut self, y: f32, cx: &mut Context<Self>) {
+        let y = y - self.frame.get().1;
+        let before = self.pointer.map(|before| lit_at(before, self.drawn));
+        self.pointer = Some(y);
+        if before != Some(lit_at(y, self.drawn)) {
+            cx.notify();
+        }
     }
 
-    /// Escape: the panel that is up goes, and stays shut until the pointer has left. False where there is none, so that the key goes on.
+    /// Whether the card is up: the pointer is on the strip or the keyboard is on it, and Escape has not shut it. What opens for the pointer opens for the keyboard.
+    fn open(&self) -> bool {
+        !self.shut && (self.over_frame || self.focused)
+    }
+
+    /// Escape: the card that is up goes, and stays shut until the pointer has left. False where there is none, so that the key goes on.
     pub(super) fn shut(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.open() {
             return false;
         }
         self.shut = true;
-        self.lingering = false;
-        self.linger = None;
         cx.notify();
         true
     }
 
-    /// One more frame after the one that is being drawn: what the panel's list does with a scroll that was asked for in a frame is known
-    /// only when the frame is over, and the fades at its ends are drawn from it.
-    fn again(&self, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            this.update(cx, |_, cx| cx.notify()).ok();
-        })
-        .detach();
-    }
-
-    /// The Thread goes to the item `item`: a message of the person or an answer of the agent.
+    /// The Thread goes to the item `item`, a message of the person.
     fn go(&mut self, item: usize, cx: &mut Context<Self>) {
-        let list = if self.tab_now() == Tab::You { &self.marks } else { &self.says };
-        if let Some(at) = list.iter().position(|&ix| ix == item) {
-            self.cursor = Some(at);
-            self.pressed = true;
-        }
         // A message of his that is pressed is the one that the strip marks, also where the press moves nothing: it was in sight and the Thread
-        // is at its end, so the list has nowhere to go and the dash that is read would stay where it was. Where motion is wanted, and the row is
+        // is at its end, so the list has nowhere to go and the tick that is read would stay where it was. Where motion is wanted, and the row is
         // in sight, it flashes once, so that the press is seen to have gone somewhere.
         if let Some(at) = self.marks.iter().position(|&ix| ix == item) {
+            self.cursor = Some(at);
+            self.pressed = true;
             self.picked = Some(Picked { at, was: self.reading.you });
         }
         self.flash = (widgets::moves() && self.in_sight(item)).then(|| Flash { item, since: widgets::now() });
@@ -851,63 +771,51 @@ impl HistoryRail {
         spans.rows().iter().any(|&(ix, from, to)| ix == item && from >= top - 0.5 && to <= top + height + 0.5)
     }
 
-    /// The message that is marked in his list: the one that a press went to while the Thread has not moved on, or else the one that is read.
+    /// The message that the strip marks: the one that a press went to while the Thread has not moved on, or else the one that is read.
     fn read_you(&self) -> usize {
         self.picked.map_or(self.reading.you, |picked| picked.at)
     }
 
-    /// A tab was pressed: the list it holds is brought to where the person is.
-    fn pick(&mut self, tab: Tab, cx: &mut Context<Self>) {
-        if self.tab != tab {
-            self.tab = tab;
-            self.centred = false;
-            self.shown_at = None;
-            self.cursor = None;
-            self.pressed = false;
+    /// The message that is marked for the keys: the one that the arrow keys moved to, or else the one that is read.
+    fn marked(&self) -> usize {
+        self.cursor.unwrap_or_else(|| self.read_you()).min(self.marks.len().saturating_sub(1))
+    }
+
+    /// The tick that is lit while the card is up: the one under the pointer, or, where only the keyboard is on the strip, the one of the marked message
+    /// (the nearest that is drawn, where the stack is thinned).
+    fn lit(&self, shown: &[usize]) -> Lighted {
+        match self.pointer.filter(|_| self.over_frame) {
+            Some(y) => lit_at(y, shown.len()),
+            None => {
+                let marked = self.marked();
+                let tick = shown.iter().enumerate().min_by_key(|(_, k)| k.abs_diff(marked)).map_or(0, |(tick, _)| tick);
+                Lighted { tick, above: true }
+            }
         }
-        cx.notify();
     }
 
-    /// The list that the panel shows, and the row in it that is marked: the one that the arrow keys moved to, or else the one that is read.
-    fn shown_list(&self) -> (Rc<Vec<usize>>, usize) {
-        let (list, read) = if self.tab_now() == Tab::You { (self.marks.clone(), self.read_you()) } else { (self.says.clone(), self.reading.said) };
-        let at = self.cursor.unwrap_or(read).min(list.len().saturating_sub(1));
-        (list, at)
-    }
-
-    /// Enter or Space on the frame: the Thread goes to the marked row.
+    /// Enter or Space on the frame: the Thread goes to the marked message.
     fn go_marked(&mut self, cx: &mut Context<Self>) {
-        let (list, at) = self.shown_list();
-        if let Some(&item) = list.get(at) {
+        if let Some(&item) = self.marks.get(self.marked()) {
             self.go(item, cx);
         }
     }
 
-    /// A key while the frame has the keyboard: Up and Down, Home and End move the marked row (round the ends, as every list of the window does:
-    /// `controls::walk`), Left and Right change the tab. Enter and Space press the frame (`go_marked`), Escape is the Thread's (a step back to the
-    /// field), and a key with a modifier is not ours.
+    /// A key while the frame has the keyboard: Up and Down, Home and End move the marked message (round the ends, as every list of the window does:
+    /// `controls::walk`). Enter and Space press the frame (`go_marked`), Escape is the Thread's (a step back to the field), and a key with a modifier is
+    /// not ours.
     fn key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let keys = &event.keystroke;
         if keys.modifiers.control || keys.modifiers.platform || keys.modifiers.alt || keys.modifiers.shift {
             return;
         }
-        match keys.key.as_str() {
-            "up" | "down" | "home" | "end" => {
-                let (list, at) = self.shown_list();
-                if let Some(to) = crate::controls::walk(&keys.key, at, list.len(), event.is_held) {
-                    self.cursor = Some(to);
-                    self.pressed = false;
-                    cx.notify();
-                }
-                cx.stop_propagation();
+        if matches!(keys.key.as_str(), "up" | "down" | "home" | "end") {
+            if let Some(to) = crate::controls::walk(&keys.key, self.marked(), self.marks.len(), event.is_held) {
+                self.cursor = Some(to);
+                self.pressed = false;
+                cx.notify();
             }
-            "left" | "right" => {
-                if !self.says.is_empty() {
-                    self.pick(if keys.key == "left" { Tab::You } else { Tab::Agent }, cx);
-                }
-                cx.stop_propagation();
-            }
-            _ => {}
+            cx.stop_propagation();
         }
     }
 
@@ -915,7 +823,7 @@ impl HistoryRail {
     /// asks for one more frame when either is not what the frame that is being drawn was made with (the first frame knows neither).
     fn measure(&self, cx: &mut Context<Self>) -> AnyElement {
         let (rail, spans, list) = (cx.entity().downgrade(), self.spans.clone(), self.list.clone());
-        let (marks, says, told) = (self.marks.clone(), self.says.clone(), self.told);
+        let (marks, told) = (self.marks.clone(), self.told);
         let (room_then, reading_then, this_pressed, origin) = (self.room, self.reading, self.pressed, self.origin.clone());
         let measured = self.measured.clone();
         canvas(
@@ -931,7 +839,6 @@ impl HistoryRail {
                     let end = at_end(scrolled_up, below);
                     Reading {
                         you: reading_at(&marks, told.from, spans.rows(), line, end).unwrap_or(0),
-                        said: reading_at(&says, told.from, spans.rows(), line, end).unwrap_or(0),
                         fits: fits_on_screen(told.from, told.first, spans.rows(), spans.top(), below),
                     }
                 };
@@ -947,12 +854,12 @@ impl HistoryRail {
                                 this.lay_out_again(cx);
                             }
                             if this.pressed {
-                                this.seen = if this.tab_now() == Tab::You { reading.you } else { reading.said };
+                                this.seen = reading.you;
                                 this.pressed = false;
                             }
                             if this.picked.is_some_and(|picked| picked.was != reading.you) {
                                 // The Thread reads another message than it did when the press was made (the press took it there, or the reader
-                                // moved it since): the dash that is read is the dash of what is read again.
+                                // moved it since): the tick that is read is the tick of what is read again.
                                 this.picked = None;
                             }
                             cx.notify();
@@ -973,11 +880,6 @@ impl HistoryRail {
 }
 
 impl HistoryRail {
-    /// The tab that is shown: the one asked for, where the agent has said something to list.
-    fn tab_now(&self) -> Tab {
-        tab_shown(self.tab, self.says.len())
-    }
-
     /// The wash over the row of the message that a press went to while it was in sight, which says which one it was: the text's own colour at a
     /// tenth, coming in a moment and going slowly, over the first lines of the row. It is put from where the row was drawn at the last frame,
     /// so that it goes with the row if the press moved the list too. None when it is over, or where no motion is wanted.
@@ -1005,159 +907,13 @@ impl HistoryRail {
         Some(named(wash, || "history-rail-flash".to_string()).into_any_element())
     }
 
-    /// The panel: the head with its two tabs, and the list of the tab that is shown, one row for each message or answer, of which only the rows
-    /// in sight are built. The row of the one that is read is marked and the list is brought to it when the panel opens or the tab changes. The
-    /// panel opens to the right of the frame with a bridge of its own (no gap between them for the pointer to fall through) and is opaque, so that
-    /// what is under it is not pointed at. It is as tall for one tab as for the other.
-    fn panel(&mut self, room: (f32, f32), cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.told.theme;
-        let tab = self.tab_now();
-        let (list, at) = self.shown_list();
-        let body = body_height(panel_rows(self.marks.len(), self.says.len()), room.1);
-        let panel_h = HEAD + body + 2.0 * S1;
-        let top = ((room.1 - panel_h) / 2.0).max(S2);
-        let handle = self.handle.clone();
-        let scrolls = list.len() as f32 * ROW_H > body;
-        if !self.centred {
-            handle.scroll_to_item_strict(at, ScrollStrategy::Center);
-            self.centred = true;
-            self.shown_at = Some(at);
-            if scrolls {
-                self.again(cx);
-            }
-        } else if self.shown_at != Some(at) {
-            handle.scroll_to_item(at, ScrollStrategy::Nearest);
-            self.shown_at = Some(at);
-            if scrolls {
-                self.again(cx);
-            }
-        }
-        let ground = design::fill(&theme, Tone::Floating);
-        let rail = cx.entity().downgrade();
-        let terminal = self.terminal.clone();
-        let words = words_on(theme);
-        let rows = uniform_list("history-rail-list", list.len(), {
-            let (rail, list) = (rail.clone(), list.clone());
-            move |range: Range<usize>, _window, cx| {
-                let texts: Vec<String> = terminal.read(cx).chat().map_or_else(Vec::new, |log| {
-                    range
-                        .clone()
-                        .map(|n| match log.items.get(list[n]) {
-                            Some(Item::User { text, files, .. }) => your_words(text, files),
-                            Some(Item::Said(text)) => answer_words(text),
-                            _ => String::new(),
-                        })
-                        .collect()
-                });
-                range
-                    .zip(texts)
-                    .map(|(n, text)| {
-                        let (rail, to, on) = (rail.clone(), list[n], n == at);
-                        let row = div()
-                            .id(("history-rail-row", n))
-                            .w_full()
-                            .h(px(ROW_H))
-                            .px(px(S2 + 2.0))
-                            .flex()
-                            .items_center()
-                            .rounded(px(design::R_SMALL))
-                            .cursor_pointer()
-                            .when(on, |this| this.bg(design::selected(&theme, Tone::Floating)))
-                            .hover(move |style| style.bg(design::hover(&theme, Tone::Floating)))
-                            .child(div().min_w_0().text_size(px(ROW)).line_height(px(16.0)).text_color(if on { theme.text } else { words }).line_clamp(2).text_ellipsis().child(text))
-                            .on_click(move |_: &ClickEvent, _, cx| {
-                                rail.update(cx, |this, cx| this.go(to, cx)).ok();
-                            });
-                        let row = named(row, move || format!("history-rail-row-{n}"));
-                        if on { named(row, || "history-rail-marked".to_string()) } else { row }.into_any_element()
-                    })
-                    .collect()
-            }
-        })
-        .track_scroll(&handle)
-        .w_full()
-        .h(px(body));
-        let (scrolled, to_end) = {
-            let state = handle.0.borrow();
-            let (offset, max) = (state.base_handle.offset().y, state.base_handle.max_offset().y);
-            (f32::from(offset) < -0.5, f32::from(-offset) < f32::from(max) - 0.5)
-        };
-        let tab_of = |label: &'static str, mine: Tab, name: &'static str| {
-            let rail = rail.clone();
-            let on = tab == mine;
-            let segment = crate::controls::segment(name, label, on, theme).on_click(move |_: &ClickEvent, _, cx| {
-                rail.update(cx, |this, cx| this.pick(mine, cx)).ok();
-            });
-            let segment = named(segment, move || name.to_string());
-            if on { named(segment, || "history-rail-tab-active".to_string()).into_any_element() } else { segment.into_any_element() }
-        };
-        // The agent's tab is there to be pressed where it has a list; where it has none it is greyed, and says why when it is rested on.
-        let agent_tab = if self.says.is_empty() {
-            named(dead_tab("Agent messages", theme), || "history-rail-tab-agent".to_string()).into_any_element()
-        } else {
-            tab_of("Agent messages", Tab::Agent, "history-rail-tab-agent")
-        };
-        let tabs = crate::controls::segmented(theme).child(tab_of("Your messages", Tab::You, "history-rail-tab-you")).child(agent_tab);
-        let inner = named(div(), || "history-rail-panel".to_string())
-            .relative()
-            .w(px(PANEL))
-            .h(px(panel_h))
-            .overflow_hidden()
-            .flex()
-            .flex_col()
-            .rounded(px(design::R_PANEL))
-            .tone(&theme, Tone::Floating)
-            .edge(&theme, Tone::Floating)
-            .child(div().flex_none().h(px(HEAD)).px(px(S3)).flex().items_center().child(tabs))
-            .child(div().flex_1().min_h_0().px(px(S1)).pb(px(S1)).child(rows))
-            .when(scrolls && scrolled, |this| this.child(panel_fade(ground, true)))
-            .when(scrolls && to_end, |this| this.child(panel_fade(ground, false)));
-        let bridge = div()
-            .id("history-rail-panel")
-            .absolute()
-            .top(px(top))
-            .left(px(FRAME))
-            .h(px(panel_h))
-            .pl(px(GAP))
-            .occlude()
-            .child(inner)
-            .hover_listener_mode(gpui_kit::HoverListenerMode::InputModalityIndependent)
-            .on_hover(cx.listener(|this, over: &bool, _, cx| this.over(Place::Panel, *over, cx)));
-        bridge.into_any_element()
-    }
 }
 
-/// The colour of the words of a row: the quiet words of the theme where they can be read on the panel's ground, and its plain text where
-/// they cannot (`dim` is made for the pane, the chips and the cards, and the panel is a lighter ground than those).
+/// The colour of the quiet words of the card and of a row: the quiet words of the theme where they can be read on the ground of what floats, and its plain text
+/// where they cannot (`dim` is made for the pane, the chips and the cards, and what floats is a lighter ground than those).
 pub(super) fn words_on(theme: Theme) -> gpui_kit::Hsla {
     let ground = design::fill(&theme, Tone::Floating);
     if contrast(dim(theme), ground) >= READABLE { dim(theme) } else { theme.text }
-}
-
-/// A tab that cannot be pressed (the agent has said nothing yet): the same shape as a tab, in the faint ink of what is off, and when it is rested
-/// on it says why.
-fn dead_tab(label: &'static str, theme: Theme) -> gpui_kit::Stateful<Div> {
-    div()
-        .id("history-rail-tab-off")
-        .h(px(crate::controls::ICON_BUTTON))
-        .px(px(design::MD))
-        .mx(px(1.0))
-        .flex()
-        .items_center()
-        .rounded(px(crate::controls::RADIUS))
-        .text_size(px(12.5))
-        .font_weight(gpui_kit::FontWeight::MEDIUM)
-        .text_color(crate::controls::ink(crate::controls::State::Disabled, &theme))
-        .tooltip(widgets::tip("No answers yet", None, None, theme))
-        .child(label)
-}
-
-/// A fade at one end of the panel's list, under the tabs or at its foot, where the list goes on past it.
-fn panel_fade(ground: gpui_kit::Hsla, top: bool) -> Div {
-    let (solid, clear) = (ground, design::fade(ground, 0.0));
-    let (from, to) = if top { (solid, clear) } else { (clear, solid) };
-    let shade = div().absolute().left_0().right_0().h(px(PANEL_FADE)).bg(gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(from, 0.0), gpui_kit::linear_color_stop(to, 1.0)));
-    if top { shade.top(px(HEAD)) } else { shade.bottom(px(S1)) }
 }
 
 impl Render for HistoryRail {
@@ -1168,15 +924,13 @@ impl Render for HistoryRail {
         if hidden_for(self.marks.len(), self.room.map(|(width, _)| width), self.reading.fits).is_some() {
             // What the pointer was on is not there, and so it is not on it any more.
             self.over_frame = false;
-            self.over_panel = false;
-            self.lingering = false;
-            self.linger = None;
+            self.pointer = None;
             self.shut = false;
             self.was_open = false;
-            self.centred = false;
             self.cursor = None;
             self.picked = None;
             self.flash = None;
+            self.growth = Growth::default();
             if self.focused {
                 // The stop the keyboard was on is gone (the window lets go of a focus that has no element in the frame): it goes back to the
                 // field, where it came from, unless it has gone somewhere of its own in the meantime.
@@ -1193,19 +947,13 @@ impl Render for HistoryRail {
         let room = self.room.unwrap_or_default();
         let open = self.open();
         if open != self.was_open {
-            // The panel opens at the message that is read, on the list of the person's own, and what it was closed by is forgotten.
-            self.centred = false;
-            self.tab = Tab::You;
-            self.shown_at = None;
+            // The card comes, or goes: it comes at the message that is read, and what the keys moved to before is forgotten.
             self.cursor = None;
             self.pressed = false;
         }
         self.was_open = open;
-        if !open {
-            self.over_panel = false;
-        }
-        // The Thread moved on by itself: the marked row is the one that is read again, wherever the arrow keys or a press had left it.
-        let read = if self.tab_now() == Tab::You { self.reading.you } else { self.reading.said };
+        // The Thread moved on by itself: the marked message is the one that is read again, wherever the arrow keys or a press had left it.
+        let read = self.reading.you;
         if read != self.seen {
             self.seen = read;
             if !self.pressed && self.cursor != Some(read) {
@@ -1214,7 +962,15 @@ impl Render for HistoryRail {
         }
         let at = self.read_you().min(self.marks.len() - 1);
         let shown = thinned(self.marks.len(), at, fit_most(room.1));
-        // What a press on the frame goes to: the item of the message of the dash that is nearest.
+        self.drawn = shown.len();
+        // The tick that is lit, how long every tick is for it, and the lengths as they glide there (a frame is asked for while they do).
+        let lit = open.then(|| self.lit(&shown));
+        let (long, gliding) = self.growth.at(&lengths(shown.len(), lit), widgets::moves(), widgets::now());
+        if gliding && !widgets::step_mode() {
+            window.request_animation_frame();
+        }
+        let card = lit.and_then(|lit| self.card(lit, shown[lit.tick], room, shown.len(), cx));
+        // What a press on the frame goes to: the item of the message of the tick that is nearest.
         let items: Vec<usize> = shown.iter().map(|&k| self.marks[k]).collect();
         let bounds = self.frame.clone();
         let frame = div()
@@ -1232,37 +988,39 @@ impl Render for HistoryRail {
                     move |now, _, _| bounds.set((f32::from(now.left()), f32::from(now.top()), f32::from(now.size.width), f32::from(now.size.height))),
                     |_, _, _, _| {},
                 )
-                // At the frame's own corner, and not where the padding that is left for the dashes would put it.
+                // At the frame's own corner, and not where the padding that is left for the ticks would put it.
                 .absolute()
                 .top_0()
                 .left_0()
                 .size_full(),
             )
-            // The pointer is on the strip whether or not a key was pressed since it moved: Escape shuts the panel for as long as the pointer rests
+            // The pointer is on the strip whether or not a key was pressed since it moved: Escape shuts the card for as long as the pointer rests
             // there, and a key that is pressed does not count as the pointer leaving (the default of a hover listener).
             .hover_listener_mode(gpui_kit::HoverListenerMode::InputModalityIndependent)
-            .on_hover(cx.listener(|this, over: &bool, _, cx| this.over(Place::Frame, *over, cx)))
+            .on_hover(cx.listener(|this, over: &bool, _, cx| this.over(*over, cx)))
+            .on_mouse_move(cx.listener(|this, event: &gpui_kit::MouseMoveEvent, _, cx| this.moved(f32::from(event.position.y), cx)))
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| match event.mouse_position() {
                 Some(at) => {
                     let y = f32::from(at.y) - this.frame.get().1;
                     this.go(items[nearest(y, items.len())], cx);
                 }
-                // Enter or Space: the keyboard has no point to press at, so it is the row that is marked.
+                // Enter or Space: the keyboard has no point to press at, so it is the message that is marked.
                 None => this.go_marked(cx),
             }));
         let mut frame = crate::controls::key_stop(frame, &self.focus, "history-rail", &theme).on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.key(event, cx)));
         let levels = levels(theme);
-        for &k in &shown {
-            let on = k == at;
-            let dash = div().w(px(if on { DASH_ON } else { DASH })).h(px(THICK)).rounded_full().bg(ink(theme, levels.of(open, on)));
-            let dash = named(dash, move || format!("history-rail-dash-{k}"));
-            let dash = if on { named(dash, || "history-rail-active".to_string()) } else { dash };
-            frame = frame.child(div().flex_none().w_full().h(px(PITCH)).flex().items_center().justify_center().child(dash));
+        for (t, &k) in shown.iter().enumerate() {
+            let (on, under) = (k == at, lit.is_some_and(|lit| lit.tick == t));
+            let tick = div().w(px(long[t])).h(px(THICK)).rounded_full().bg(ink(theme, levels.of(on || under)));
+            let tick = named(tick, move || format!("history-tick-{k}"));
+            let tick = if on { named(tick, || "history-rail-active".to_string()) } else { tick };
+            let tick = if under { named(tick, || "history-tick-lit".to_string()) } else { tick };
+            frame = frame.child(div().flex_none().w_full().h(px(PITCH)).pl(px(LEFT)).flex().items_center().child(tick));
         }
         // Centred in the room, at the pane's left edge inside the inset.
         let mut side = div().absolute().top_0().bottom_0().left(px(INSET)).w(px(FRAME)).flex().flex_col().justify_center().child(named(frame, || "history-rail".to_string()));
-        if open {
-            side = side.child(self.panel(room, cx));
+        if let Some(card) = card {
+            side = side.child(card);
         }
         match self.wash(room, window) {
             Some(wash) => root.child(wash).child(side),
