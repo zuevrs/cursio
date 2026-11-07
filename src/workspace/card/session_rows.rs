@@ -25,6 +25,12 @@ const SHOWN: usize = 12;
 pub(super) fn rest_shown(more: bool, filter: &Filter, rest: usize) -> usize {
     if more || filter.narrows() { rest } else { SHOWN.min(rest) }
 }
+
+/// Whether the list that `More sessions` listed has a way back, `Show fewer` (build164 s4): more than the first `SHOWN` rows are listed and no
+/// filter is at work, for the filter looks through all of them and there is no shorter list to go back to.
+pub(super) fn folds_back(more: bool, filter: &Filter, rest: usize) -> bool {
+    more && !filter.narrows() && rest > SHOWN
+}
 /// How many of them are read for what they used and how they ended: the newest ones, which are the ones that are seen.
 pub(super) const DIGESTS: usize = 24;
 /// How long a click on a row waits to see whether it is the first of two: a double click names the session, and a click goes back to it.
@@ -1195,7 +1201,8 @@ impl Workspace {
         card.sessions_rows_drawn.set(built_rows);
         // The rows under the last session that a key stops at, and the one that has the ring: they come after the sessions in the walk
         // (`sessions_list_key`), in the order that they are drawn here.
-        let tail = tail_of(arranged.rest.len() > most, only_in_archived(filter, arranged), self.asked_stops(root), arranged.archived > 0);
+        let folds = folds_back(card.more, filter, arranged.rest.len());
+        let tail = tail_of(arranged.rest.len() > most || folds, only_in_archived(filter, arranged), self.asked_stops(root), arranged.archived > 0);
         let ring_on = |stop: &Tail| ringed && tail.iter().position(|one| one == stop).is_some_and(|at| card.session_pick == running_len + ix + at);
         let ask_ring = tail.iter().find(|stop| matches!(stop, Tail::Ask(_)) && ring_on(stop)).and_then(|stop| match stop {
             Tail::Ask(name) => Some(name.clone()),
@@ -1203,6 +1210,8 @@ impl Workspace {
         });
         if arranged.rest.len() > most {
             list = list.child(self.more_row(arranged.rest.len() - most, ring_on(&Tail::More), cx));
+        } else if folds {
+            list = list.child(self.fewer_row(ring_on(&Tail::More), cx));
         }
         list = list.children(self.asked_notes(root, ask_ring.as_deref(), cx));
         if arranged.archived > 0 {
@@ -1224,6 +1233,23 @@ impl Workspace {
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_tail(&Tail::More, cx)))
                 .child(fold_row(format!("More sessions ({count})"), theme)),
             || "session-more".to_string(),
+        )
+        .into_any_element()
+    }
+
+    /// The row that folds the list back to its first rows once `More sessions` listed the rest (build164 s4): the same stop and the same look.
+    fn fewer_row(&self, focused: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        probe::named(
+            div()
+                .id("session-fewer")
+                .cursor_pointer()
+                .rounded(px(design::R_CONTROL))
+                .hover_tone(&theme, Tone::Raised)
+                .when(focused, |row| ringed_stop(row, theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_tail(&Tail::More, cx)))
+                .child(fold_row("Show fewer", theme)),
+            || "session-fewer".to_string(),
         )
         .into_any_element()
     }
@@ -1664,7 +1690,10 @@ impl Workspace {
                 } else if let Some(stop) = tail.get(pick - sessions) {
                     self.press_tail(stop, cx);
                     if matches!(stop, Tail::Archived | Tail::OnlyArchived) {
-                        self.ring_follows_the_fold(&root, running.len(), cx);
+                        self.ring_follows(&root, running.len(), &Tail::Archived, cx);
+                    } else if matches!(stop, Tail::More) && !self.files.card.more {
+                        // `Show fewer` was pressed: the rows it folded away were under the ring, and `More sessions` is where they began.
+                        self.ring_follows(&root, running.len(), &Tail::More, cx);
                     }
                 }
             }

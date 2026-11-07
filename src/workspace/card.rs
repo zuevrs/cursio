@@ -906,6 +906,12 @@ fn untitled_note(count: usize, theme: Theme) -> gpui_kit::AnyElement {
     probe::named(said(untitled_words(count), theme), || "state-sessions-untitled".to_string()).into_any_element()
 }
 
+/// What the last row says when the read of the sessions stopped at its bound (build164 s4): the list is the newest of what there is, and
+/// older sessions are in the one search and in the agent's own screen, not here. The number is the bound itself.
+fn cut_words(bound: usize) -> String {
+    format!("Newest {bound} shown")
+}
+
 /// How far the foot of the usage is from the sides of the panel: as far as the list of sessions above it is from the sides, so that the
 /// rows and the foot have one edge.
 const USAGE_INSET: f32 = 6.0;
@@ -2101,6 +2107,14 @@ impl Workspace {
         widgets::eased(widgets::moves(), shown, ("session-running-in", pane as usize), widgets::FADE, |row, done| row.opacity(done))
     }
 
+    /// How many sessions the read of the files kept when it stopped at its bound (the newest `READ_PROJECT`, or `READ_ALL` for All folders): the
+    /// list says so (`cut_words`). None while the read ended by itself, or is not there.
+    fn read_cut(&self, root: &Path) -> Option<usize> {
+        let earlier = self.files.card.earlier.as_ref().filter(|earlier| earlier.root == root && earlier.trouble.is_none())?;
+        let bound = if earlier.all { session_rows::READ_ALL } else { session_rows::READ_PROJECT };
+        (earlier.list.len() >= bound).then_some(bound)
+    }
+
     /// What goes under the earlier sessions about the agents that were asked: how many sessions with no title are not
     /// shown, which agents are being asked, why one did not tell (one quiet line), and a row for each agent that is asked
     /// only when a click says so.
@@ -2108,6 +2122,10 @@ impl Workspace {
         let theme = self.theme;
         let mut notes: Vec<gpui_kit::AnyElement> = Vec::new();
         let card = &self.files.card;
+        // That the read stopped at its bound (build164 s4): a quiet line.
+        if let Some(bound) = self.read_cut(root) {
+            notes.push(probe::named(said(cut_words(bound), theme), || "state-sessions-cut".to_string()).into_any_element());
+        }
         // The sessions with no title that are not shown, said quietly: there are more of them than rows are worth. A line and not a row:
         // the row that is pressed to list the rest is `More sessions`, above, and these are not among the ones it lists.
         if let Some(shown) = self.asked_shown(root)
@@ -2272,6 +2290,10 @@ impl Workspace {
             .collect();
         if !told.is_empty() {
             out.push_str(&format!("sessions asked: {}\n", told.join("; ")));
+        }
+        // That the read stopped at its bound (build164 s4).
+        if let Some(bound) = self.read_cut(root) {
+            out.push_str(&format!("sessions cut: {}\n", cut_words(bound)));
         }
         out
     }

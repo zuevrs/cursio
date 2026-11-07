@@ -9,7 +9,8 @@ use super::*;
 /// A row after the last session that a key can stop at.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Tail {
-    /// The line that lists the older days that were left out: `More sessions (N)`.
+    /// The line that lists the older days that were left out, `More sessions (N)`, and, once they are listed, folds them away again, `Show fewer`
+    /// (build164 s4): one stop in the walk, which is where the row is, and a press that turns the one into the other.
     More,
     /// The line that says that what was searched for is among the archived sessions only: `Only in Archived (N)`.
     OnlyArchived,
@@ -61,13 +62,14 @@ impl Workspace {
         let Some(cached) = self.cached_sessions(root, cx) else { return Vec::new() };
         let (filter, arranged) = (&cached.filter, &cached.arranged);
         let most = session_rows::rest_shown(self.files.card.more, filter, arranged.rest.len());
-        tail_of(arranged.rest.len() > most, only_in_archived(filter, arranged), self.asked_stops(root), arranged.archived > 0)
+        let folds = session_rows::folds_back(self.files.card.more, filter, arranged.rest.len());
+        tail_of(arranged.rest.len() > most || folds, only_in_archived(filter, arranged), self.asked_stops(root), arranged.archived > 0)
     }
 
     /// What a press does on a stop (the click of its row, and Enter and Space on it).
     pub(super) fn press_tail(&mut self, stop: &Tail, cx: &mut Context<Self>) {
         match stop {
-            Tail::More => self.files.card.more = true,
+            Tail::More => self.files.card.more = !self.files.card.more,
             Tail::OnlyArchived => self.files.card.show_archived = true,
             Tail::Archived => self.files.card.show_archived = !self.files.card.show_archived,
             Tail::Ask(name) => self.ask_by_click(name, cx),
@@ -75,11 +77,11 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The ring stays on the fold after a key opened or shut it: the rows that it lists come among the others, and the place that the key
-    /// was on is not the fold's any more.
-    pub(super) fn ring_follows_the_fold(&mut self, root: &Path, running: usize, cx: &mut Context<Self>) {
+    /// The ring stays on the row that a key pressed after the press changed the list: the fold of the archived ones lists its rows among the
+    /// others, and `Show fewer` takes the rows it folds away from under the ring; the place that the key was on is not the row's any more.
+    pub(super) fn ring_follows(&mut self, root: &Path, running: usize, stop: &Tail, cx: &mut Context<Self>) {
         let earlier = self.shown_earlier_rows(root, cx).len();
-        if let Some(at) = self.sessions_tail(root, cx).iter().position(|stop| *stop == Tail::Archived) {
+        if let Some(at) = self.sessions_tail(root, cx).iter().position(|one| one == stop) {
             self.files.card.session_pick = running + earlier + at;
         }
     }

@@ -122,12 +122,15 @@ fn the_panel_has_one_row_that_is_pressed_for_more_and_the_sessions_with_no_title
     assert_eq!(drawn(cx, handle, "session-more"), ["session-more"], "and the row that does is still there");
     assert_eq!(cx.update(|cx| view.read(cx).files.card.asking.len()), asked_for, "and it asked nobody");
 
-    // A press on the row lists the rest. The line is a fact of the agent and stays; there is no press in the place where the row was.
+    // A press on the row lists the rest. The line is a fact of the agent and stays; in the place where the row was there is `Show fewer`.
     click(cx, handle, "session-", "session-more");
     assert!(cx.update(|cx| view.read(cx).files.card.more), "the row listed the rest");
     assert!(drawn(cx, handle, "session-more").is_empty(), "and it is not needed any more");
     assert_eq!(drawn(cx, handle, "state-sessions-untitled"), ["state-sessions-untitled"], "the line stays: those are not among the rows that came");
-    assert_eq!(stops(cx, &view), [Tail::Ask("Fetched".to_string())], "the one row that was pressed is gone from the walk");
+    // Mended to the NEW fact of build164 s4: the row that was pressed is not gone from the walk, it says `Show fewer` now (the same stop, which
+    // folds the list back); it used to be gone because nothing was left to press in its place.
+    assert_eq!(stops(cx, &view), [Tail::More, Tail::Ask("Fetched".to_string())], "the row that was pressed stays in the walk, as `Show fewer`");
+    assert_eq!(drawn(cx, handle, "session-fewer"), ["session-fewer"]);
 }
 
 #[gpui_kit::test]
