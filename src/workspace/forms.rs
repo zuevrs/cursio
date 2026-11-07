@@ -423,9 +423,12 @@ impl Workspace {
         let back = self.back_of(id, &switch, cx);
         let session = back.session().map(str::to_string);
         let recorded = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat_command().map(str::to_string));
+        // What the person picked in the Thread (the model, how much it thinks) is on the line of the agent's own screen where the agent's card has a flag for it
+        // (`Product::terminal_with`, `build176_switch_keeps_the_picks`): the screen that was started with them says them, and a Thread that comes back is asked for them.
+        let picks = self.picks_to_carry(id, cx).map(|picks| picks.settings).unwrap_or_default();
         let command = match switch.from.other() {
             Form::Chat => self.chat_command_for(switch.product, recorded.as_deref(), session.as_deref()),
-            Form::Terminal => switch.product.terminal(session.as_deref()),
+            Form::Terminal => switch.product.terminal_with(session.as_deref(), &picks),
         };
         let Some(command) = command else {
             return;
@@ -434,7 +437,7 @@ impl Workspace {
         // with it, until the other form has drawn (`switch_cover`).
         let way_back = match switch.from {
             Form::Chat => self.chat_command_for(switch.product, recorded.as_deref(), session.as_deref()),
-            Form::Terminal => switch.product.terminal(session.as_deref()),
+            Form::Terminal => switch.product.terminal_with(session.as_deref(), &picks),
         }
         .map(|command| switch_cover::WayBack { command, cwd: switch.cwd.clone(), session: session.clone() });
         let mut held = self.hold_for_switch(id, &switch, way_back, cx);
@@ -921,12 +924,14 @@ impl Workspace {
                         .map(|cmd| format!("{}\r", crate::agents::with_chat_tools(&cmd, tools)))
                 });
                 let session = found.map(|past| past.id);
+                // The screen that the pane goes back to is started with what the Thread had picked, as the one that was left is (`Product::terminal_with`).
+                let picks = this.picks_to_carry(id, cx).map(|picks| picks.settings).unwrap_or_default();
                 let Some(pane) = this.panes.get_mut(&id) else {
                     return;
                 };
                 if let Some(id) = session.as_deref()
                     && let Some(back) = pane.switching.as_mut().and_then(|switching| switching.back.as_mut())
-                    && let Some(command) = product.terminal(Some(id))
+                    && let Some(command) = product.terminal_with(Some(id), &picks)
                 {
                     back.command = command;
                     back.session = Some(id.to_string());

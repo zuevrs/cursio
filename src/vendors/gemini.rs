@@ -134,6 +134,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     customize: CUSTOMIZE,
+    // No saved `--help` of Gemini CLI to read a flag from (`.par/ref/agent_help/` has none) and its program is fenced for a worker: nothing is put on its line (Seen, not mended).
+    terminal_picks: super::terminal_picks::TerminalPicks::NONE,
 };
 
 /// What the words of a Gemini CLI start line mean for its power (`power`). Gemini's default mode "Prompts for approval" (`chat_options.rs`

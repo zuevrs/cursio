@@ -168,6 +168,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     customize: CUSTOMIZE,
+    // Its own `--help` (`.par/ref/agent_help/opencode.help.txt`): `-m, --model` (line 46). It names no flag for how much the model thinks.
+    terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None },
 };
 
 /// What the words of an OpenCode start line mean for its power (`power`). It is at least `Safe`: its plan agent has the edit tools off

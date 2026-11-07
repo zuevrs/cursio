@@ -174,6 +174,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     customize: CUSTOMIZE,
+    // Its own `--help` (`.par/ref/agent_help/dsh.help.txt`) names no flag for the model or how much it thinks (its screen is a profile): nothing is put on its line.
+    terminal_picks: super::terminal_picks::TerminalPicks::NONE,
 };
 
 /// The profile that is dsh's screen. dsh runs nothing bare (`dsh` alone ends with `error: --profile <name> is required`) and its own
