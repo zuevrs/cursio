@@ -168,3 +168,53 @@ fn a_key_folds_the_list_back_with_show_fewer_and_the_ring_goes_to_more_sessions(
     let boxes = spots(cx, handle, "session-");
     assert_eq!(boxes.get("session-ringed").map(|ring| ring[1]), Some(boxes["session-more"][1]), "and that is `More sessions`: {boxes:?}");
 }
+
+// ---- s6
+/// An agent of a person's own that is asked by itself: its program is not one that a package runner fetches.
+fn by_itself(name: &str, program: &str) -> crate::agents::Agent {
+    crate::agents::Agent { name: name.to_string(), command: format!("\"$CURSIO_BIN\" acp --name \"{name}\" -- {program}"), listed: true, twin: None }
+}
+
+#[test]
+fn the_words_of_the_failed_line_name_every_agent_that_did_not_tell() {
+    assert_eq!(failed_words(&["Cursor Agent"]), "Couldn\u{2019}t load Cursor Agent sessions");
+    assert_eq!(failed_words(&["Cursor Agent", "OpenCode"]), "Couldn\u{2019}t load Cursor Agent, OpenCode sessions");
+}
+
+#[gpui_kit::test]
+fn two_failed_agents_are_one_line_and_are_not_asked_again_by_themselves(cx: &mut TestAppContext) {
+    assert!(!crate::widgets::deterministic_clock(), "this test needs a run whose clock is not the golden's: `card_ask_due` does nothing in one");
+    let (_guard, handle, view) = panel(cx, 380.0, many("failed", 3));
+    let root = PathBuf::from(ROOT);
+    cx.update(|cx| {
+        view.update(cx, |ws, cx| {
+            ws.candidates = vec![by_itself("Alpha agent", "alpha-agent"), by_itself("Beta agent", "beta-agent")];
+            ws.found = ["alpha-agent", "beta-agent"].iter().map(|program| program.to_string()).collect();
+            // Both were asked a long while ago (the ten minutes are over) and neither said anything.
+            let long_ago = Instant::now().checked_sub(asked::EVERY + Duration::from_secs(60)).expect("the clock has run for ten minutes");
+            for name in ["Alpha agent", "Beta agent"] {
+                ws.files.card.tried.insert((name.to_string(), root.clone()), long_ago);
+                ws.files.card.unsaid.insert((name.to_string(), root.clone()), "first try".to_string());
+            }
+            cx.notify();
+        })
+    });
+    settle(cx, handle);
+    // ONE line for both, and ONE Retry on it.
+    assert_eq!(drawn(cx, handle, "state-sessions-ask-failed"), ["state-sessions-ask-failed"], "one line says that they did not tell");
+    assert_eq!(drawn(cx, handle, "sessions-retry-failed"), ["sessions-retry-failed"], "and it has one Retry");
+    let said = card_says(cx, &view);
+    assert!(said.contains("sessions failed: Couldn\u{2019}t load Alpha agent, Beta agent sessions\n"), "{said}");
+    // The ten minutes are over, and a failed agent is not asked again for that: nothing starts by itself.
+    cx.update(|cx| view.update(cx, |ws, cx| ws.card_ask_due(&root, cx)));
+    assert_eq!(view.read_with(cx, |ws, _| ws.files.card.asking.len()), 0, "an agent that did not tell is asked again by Retry or at an open, not by the clock");
+    // Retry asks them both: each is being asked, or has said again (and then it is not what it said the first time).
+    click(cx, handle, "sessions-retry", "sessions-retry-failed");
+    view.read_with(cx, |ws, _| {
+        for name in ["Alpha agent", "Beta agent"] {
+            let asking = ws.files.card.asking.iter().any(|asking| asking.name == name);
+            let again = ws.files.card.unsaid.get(&(name.to_string(), root.clone())).is_some_and(|why| why != "first try");
+            assert!(asking || again, "{name} was asked again by Retry");
+        }
+    });
+}

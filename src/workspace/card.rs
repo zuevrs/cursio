@@ -872,6 +872,29 @@ fn ask_offer(asking: bool, failed: bool, kept: bool) -> Option<&'static str> {
     }
 }
 
+/// What the one line says when agents that are asked by themselves did not tell: all their names, as the line of one of them said its own.
+fn failed_words(names: &[&str]) -> String {
+    format!("Couldn\u{2019}t load {} sessions", names.join(", "))
+}
+
+/// The tooltip's first words for them, and what it adds: why each did not tell.
+fn failed_tip_title(failed: &[(&str, &String)]) -> String {
+    match failed {
+        [(name, _)] => format!("{name} did not list its sessions"),
+        _ => format!("{} did not list their sessions", failed.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(", ")),
+    }
+}
+
+fn failed_tip_body(failed: &[(&str, &String)]) -> String {
+    match failed {
+        [(_, why)] => format!("{} Check that it starts in a terminal, then try again.", controls::reason_line(why)),
+        _ => {
+            let each: Vec<String> = failed.iter().map(|(name, why)| format!("{name}: {}", controls::reason_line(why))).collect();
+            format!("{} Check that they start in a terminal, then try again.", each.join(" "))
+        }
+    }
+}
+
 /// A row that stands for the ones that are not listed: the three dots where a mark would be, and how many there are. It is the look of a
 /// press, and what builds it gives it one (`more_row`, `only_in_archived_row`, `archived_row`): a line that only SAYS something about
 /// what is left out is no such row, and is `said` (`untitled_words`).
@@ -1131,6 +1154,8 @@ impl Workspace {
                 if self.files.card.earlier.as_ref().is_some_and(|earlier| earlier.trouble.is_some()) {
                     self.files.card.earlier = None;
                 }
+                // The agents that did not tell the last time are asked again at an open (build164 s6): this and `Retry` are the only ways.
+                self.ask_failed_again();
             }
             self.card_follow(cx);
         } else {
@@ -1488,6 +1513,9 @@ impl Workspace {
             let tried =
                 self.files.card.tried.get(&(asker.name.clone(), root.to_path_buf())).is_some_and(|at| at.elapsed() < asked::EVERY);
             let busy = self.files.card.asking.iter().any(|asking| asking.name == asker.name && asking.root == root);
+            // One that did not tell is asked again by `Retry` and when the panel is opened, and by nothing else: a program that cannot answer
+            // was started again every ten minutes behind a person's back, and the red line for it went out for each start (build164 s6).
+            let failed = self.files.card.unsaid.contains_key(&(asker.name.clone(), root.to_path_buf()));
             let kept = self
                 .files
                 .card
@@ -1495,7 +1523,7 @@ impl Workspace {
                 .as_ref()
                 .filter(|heard| heard.root == root)
                 .and_then(|heard| heard.caches.iter().find(|cache| cache.agent == asker.name));
-            if tried || busy || !asked::due(kept, now) {
+            if tried || busy || failed || !asked::due(kept, now) {
                 continue;
             }
             self.card_ask(asker, root, asked::WITHIN_AUTO, cx);
@@ -1556,6 +1584,38 @@ impl Workspace {
         });
         self.files.card.asking.push(Asking { name, root, _task: task });
         cx.notify();
+    }
+
+    /// The panel is opened: the agents that are asked by themselves and did not tell the last time are asked again, as `card_ask_due` does
+    /// for the ones that are due (it leaves a failed one alone, so that this and `Retry` are the only ways).
+    fn ask_failed_again(&mut self) {
+        let own: Vec<String> = self.card_askers().into_iter().filter(|asker| !asker.on_click).map(|asker| asker.name).collect();
+        self.files.card.unsaid.retain(|(name, _), _| !own.contains(name));
+        self.files.card.tried.retain(|(name, _), _| !own.contains(name));
+    }
+
+    /// `Retry` on the line that says which agents did not tell: every one of them is asked again, as a click on a line of its own would.
+    fn retry_failed(&mut self, cx: &mut Context<Self>) {
+        let Some(root) = self.sessions_root() else { return };
+        let failed: Vec<String> = self
+            .card_askers()
+            .into_iter()
+            .filter(|asker| !asker.on_click && self.files.card.unsaid.contains_key(&(asker.name.clone(), root.clone())))
+            .map(|asker| asker.name)
+            .collect();
+        for name in failed {
+            self.ask_by_click(&name, cx);
+        }
+    }
+
+    /// What a press on the line of an agent does (`Tail::Ask`): ask it, or, on the line that says that agents asked by themselves did not
+    /// tell, ask all of them again.
+    pub(super) fn press_ask(&mut self, name: &str, cx: &mut Context<Self>) {
+        if self.card_askers().iter().any(|asker| !asker.on_click && asker.name == name) {
+            self.retry_failed(cx);
+        } else {
+            self.ask_by_click(name, cx);
+        }
     }
 
     /// A click on the row of an agent that is not asked by itself: it is asked now, and the row says so.
@@ -2149,30 +2209,26 @@ impl Workspace {
         if !asking.is_empty() {
             notes.push(said(format!("Asking {}\u{2026}", asking.join(", ")), theme).into_any_element());
         }
+        // ONE line for every agent that did not tell, with one `Retry` that asks them all (build164 s6): a line for the first of them only
+        // hid the others, and each of them was asked again behind the person's back.
         let unsaid = |name: &str| card.unsaid.get(&(name.to_string(), root.to_path_buf()));
-        if let Some((name, why)) = by_themselves().find_map(|asker| unsaid(&asker.name).map(|why| (asker.name.as_str(), why))) {
-            let again = name.to_string();
-            let slug = probe::slug(name, || "agent".to_string());
+        let failed: Vec<(&str, &String)> = by_themselves().filter_map(|asker| unsaid(&asker.name).map(|why| (asker.name.as_str(), why))).collect();
+        if let Some(&(first, _)) = failed.first() {
             let action = probe::named(
-                controls::chip(format!("sessions-ask-again-{slug}"), "Retry", theme)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.ask_by_click(&again, cx))),
-                move || format!("sessions-ask-again-{slug}"),
+                controls::chip("sessions-retry-failed", "Retry", theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.retry_failed(cx))),
+                || "sessions-retry-failed".to_string(),
             );
             notes.push(
                 probe::named(
                     calm::note_line(
                         glyph(assets::ALERT, controls::ICON, theme.danger).into_any_element(),
-                        format!("Couldn\u{2019}t load {name} sessions"),
+                        failed_words(&failed.iter().map(|(name, _)| *name).collect::<Vec<_>>()),
                         Some(action.into_any_element()),
                         theme,
                     )
                     .id("sessions-ask-failed")
-                    .when(ringed == Some(name), |line| session_rows::ringed_stop(line, theme))
-                    .tooltip(widgets::tip_with(
-                        format!("{name} did not list its sessions"),
-                        format!("{} Check that it starts in a terminal, then try again.", controls::reason_line(why)),
-                        theme,
-                    )),
+                    .when(ringed == Some(first), |line| session_rows::ringed_stop(line, theme))
+                    .tooltip(widgets::tip_with(failed_tip_title(&failed), failed_tip_body(&failed), theme)),
                     || "state-sessions-ask-failed".to_string(),
                 )
                 .into_any_element(),
@@ -2290,6 +2346,16 @@ impl Workspace {
             .collect();
         if !told.is_empty() {
             out.push_str(&format!("sessions asked: {}\n", told.join("; ")));
+        }
+        // The one line for the agents that did not tell, in its own words (`asked_notes`, build164 s6).
+        let failed: Vec<String> = self
+            .card_askers()
+            .into_iter()
+            .filter(|asker| !asker.on_click && card.unsaid.contains_key(&(asker.name.clone(), root.to_path_buf())))
+            .map(|asker| asker.name)
+            .collect();
+        if !failed.is_empty() {
+            out.push_str(&format!("sessions failed: {}\n", failed_words(&failed.iter().map(String::as_str).collect::<Vec<_>>())));
         }
         // That the read stopped at its bound (build164 s4).
         if let Some(bound) = self.read_cut(root) {
