@@ -150,6 +150,31 @@ fn in_one_row_the_first_card_is_the_window_less_the_same_rim_on_all_four_sides_a
     assert_eq!(lights(cx), BAR_HEIGHT / 2.0, "the bar is back, and so is the middle of its row");
 }
 
+/// b1010 (fix226's report: «read in code, not seen»): the system does not scale the window's buttons and the bar does, so where they go is told in REAL points, and a change of
+/// the interface scale, which moves the bar's middle with the same design points, moves them. It cannot be SEEN in a window of the test platform (its `set_traffic_light_position`
+/// does nothing), so the test reads what the window keeps of where it last told the platform (`one_row.lights`, the middle in real points) at two scales, and the first placing
+/// (`app.rs`) asks `lens_for` for the scale that is not set yet. Was red: `lights` stayed at 22 at 125 per cent, where the bar's middle is 27.5 points down, because
+/// `put_the_lights` compared the design middle, which is the same at every scale.
+#[gpui_kit::test]
+fn the_windows_buttons_follow_the_middle_of_the_bar_when_the_interface_scale_changes(cx: &mut TestAppContext) {
+    use crate::config::{Density, UiScale};
+    let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |_| {});
+    let told = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).sidebar.one_row.lights.get());
+    boxes(cx, handle);
+    assert_eq!(told(cx), BAR_HEIGHT / 2.0, "at 100 per cent the bar's middle is 22 points down, where the window first put its buttons");
+    crate::scale::set(UiScale(125), Density::Comfortable);
+    cx.update(|cx| workspace.update(cx, |_, cx| cx.notify()));
+    boxes(cx, handle);
+    let middle = crate::scale::lens(BAR_HEIGHT / 2.0);
+    assert_eq!(middle, 27.5, "the bar is 55 real points high at 125 per cent, so its middle is 27.5 down");
+    assert_eq!(told(cx), middle, "the window's buttons were told to follow the middle of the bar when the scale changed");
+    assert_eq!(crate::scale::lens_for(BAR_HEIGHT / 2.0, UiScale(125)), middle, "and the first placing of a window, before the scale is set, asks for the same middle");
+    crate::scale::set(UiScale(100), Density::Comfortable);
+    cx.update(|cx| workspace.update(cx, |_, cx| cx.notify()));
+    boxes(cx, handle);
+    assert_eq!(told(cx), BAR_HEIGHT / 2.0, "and back to the bar's middle at 100 per cent");
+}
+
 #[gpui_kit::test]
 fn the_first_head_wears_the_room_of_the_windows_buttons_and_the_two_buttons_before_its_own_mark_and_no_other_head_does(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100, 101], |_| {});

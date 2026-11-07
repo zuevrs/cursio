@@ -205,8 +205,12 @@ pub fn run() {
                 title: Some("Cursio".into()),
                 appears_transparent: true,
                 // The lights keep their place in the bar: their top is `LIGHTS_ABOVE_MIDDLE`, six points, above its middle (it was five and on a
-                // Retina picture the three circles stood a point low), so it follows the bar's height; `lights_top` is the rule one row shares.
-                traffic_light_position: Some(point(px(18.0), px(crate::workspace::lights_top(crate::workspace::BAR_HEIGHT / 2.0)))),
+                // Retina picture the three circles stood a point low), so it follows the bar's height; `lights_top` is the rule one row shares. The system does not scale them
+                // and the bar does (`BAR_HEIGHT` is design points), so the middle is told in real points at the scale that the config names (b1010).
+                traffic_light_position: Some(point(
+                    px(18.0),
+                    px(crate::workspace::lights_top(crate::scale::lens_for(crate::workspace::BAR_HEIGHT / 2.0, config.ui_scale))),
+                )),
             }),
             focus: !scripted,
             show: true,
