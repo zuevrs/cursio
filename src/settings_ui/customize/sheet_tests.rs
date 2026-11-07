@@ -137,3 +137,30 @@ fn the_agents_page_has_a_button_under_its_first_line_that_opens_the_sheet(cx: &m
     // The settings' own search does not list the row twice: the page that it is a door to is found by its own name.
     assert!(cx.update(|cx| view.read(cx).describe(cx)).contains("page: agents"), "the press only asks the window; it does not leave the page");
 }
+
+#[gpui_kit::test]
+fn the_plugins_pill_says_where_cursios_own_plugins_are_and_its_door_goes_there(cx: &mut TestAppContext) {
+    let stand = Stand::new("sheet-plugins-door");
+    stand.skill(".claude", "review", "Reads a change");
+    let (_guard, handle, view) = settings_window(cx, Page::Customize, &Config::default());
+    cx.background_executor.run_until_parked();
+    assert!(!drawn(cx, handle).has("customize-plugins-link"), "only the Plugins pill has the line: Skills is the pill that opens first");
+    click(cx, handle, "customize-pill-plugins");
+    assert!(drawn(cx, handle).has("customize-plugins-link"), "the Plugins pill says where Cursio's own plugins are");
+    click(cx, handle, "customize-plugins-link");
+    assert!(said(cx, &view).contains("page: plugins"), "in the frame the door is the page itself: {}", said(cx, &view));
+    // In the sheet the window is asked, and it puts the sheet away and opens the settings there.
+    let (heard, _listening) = heard_of(cx, &view);
+    become_the_sheet(cx, handle, &view, Some(Sort::Plugins), None);
+    assert!(drawn(cx, handle).has("customize-plugins-link"));
+    click(cx, handle, "customize-plugins-link");
+    assert_eq!(*heard.borrow(), ["show plugins"]);
+}
+
+#[test]
+fn the_settings_page_of_plugins_is_named_as_cursios_own_and_keeps_the_name_that_scripts_know_it_by() {
+    assert_eq!(Page::Plugins.title(), "Cursio plugins");
+    assert_eq!(Page::Plugins.name(), "plugins", "`page-plugins` and `page: plugins` do not change");
+    assert!(super::super::plugins_page::LEAD.starts_with("Cursio's own plugins"), "the lead says whose plugins these are");
+    assert!(super::super::plugins_page::LEAD.contains("Customize"), "and where an agent's are");
+}
