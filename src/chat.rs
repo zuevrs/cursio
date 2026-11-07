@@ -2431,6 +2431,12 @@ impl ChatLog {
     /// The agent could not tell the session (`Event::PreviewKept`): where it told nothing the rows of the preview stay as the session's own rows, and
     /// are no preview any more, so that the `Hello` that follows takes nothing away and a Thread that went back to a long session is not left empty.
     /// Where it did tell something that is the session, and takes their place as it always does.
+    ///
+    /// The notes that wait (`carried`) cannot be put among the rows that stay: they were told by no program, so no message of theirs is a place a note comes back at
+    /// (`put_carried_back`), and `put` adds at the end, where a note put among them would also move the numbers that the rows are kept by (`told_at`, `history`). So the
+    /// notes that are due by the count of the messages that the rows hold (`told_messages` counts them) come after the rows, at the `Hello`, and the rest wait for the
+    /// message of the person that each stood before, as in any replay; nothing is lost, and a note that stood among these rows stands after them (b998, pinned by
+    /// `kept_notes_tests`).
     fn keep_preview(&mut self) {
         if self.preview.as_ref().is_some_and(|preview| !preview.behind.items.is_empty()) {
             self.end_preview();
