@@ -609,6 +609,7 @@ fn the_chip_of_the_footer_is_where_the_menu_rule_says_it_is(cx: &mut TestAppCont
         let (field, chip) = (at(&boxes, "chat-field"), at(&boxes, "chat-setting-mode"));
         // The chips stand 44 under the top of the stacked card and 8 under the top of the one row.
         let under = field::chip_under(view.read(cx).row.shape);
+        assert_eq!(under, 8.0, "the card of an empty Thread in a pane of 900 is the one row");
         assert!((chip.1 - field.1 - under).abs() <= 1.0, "the chip is {} under the card, the rule says so: {field:?} {chip:?}", chip.1 - field.1);
         click_named(window, cx, "chat-setting-mode");
     })
