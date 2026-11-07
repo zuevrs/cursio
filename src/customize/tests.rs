@@ -324,7 +324,9 @@ fn plugins_are_read_where_an_agent_lists_them_and_the_rest_are_not_read() {
     let list = read(&world(&home, None));
 
     let context = named(&list, Kind::Plugins, "context-mode");
-    assert_eq!((context.agent, context.source, context.scope, context.about.as_str(), context.note.as_str()), (Some(VendorId::Claude), Source::Plugin, Scope::User, "From context-mode", "1.2.3"));
+    // MENDED (fix239): this home has no settings.json, so Claude Code has the plugin OFF (`claude plugin list` says disabled): the note is `Off` and the
+    // version, which was the note, is in the line of what it says. The version as the note of a plugin that is ON is pinned by the test below.
+    assert_eq!((context.agent, context.source, context.scope, context.about.as_str(), context.note.as_str()), (Some(VendorId::Claude), Source::Plugin, Scope::User, "From context-mode \u{b7} 1.2.3", "Off"));
     assert_eq!(named(&list, Kind::Plugins, "lint").scope, Scope::Project);
     assert_eq!(named(&list, Kind::Plugins, "helper").agent, Some(VendorId::Cursor));
     assert_eq!(named(&list, Kind::Plugins, "mine").about, "Adds a thing");
@@ -341,6 +343,60 @@ fn plugins_are_read_where_an_agent_lists_them_and_the_rest_are_not_read() {
     fs::write(of(VendorId::Claude, &home).join("plugins/installed_plugins.json"), vec![b' '; MOST_JSON as usize + 1]).unwrap();
     let list = read(&world(&home, None));
     assert!(list.notes.iter().any(|note| note.kind == Kind::Plugins && note.text.ends_with("is bigger than 4 MB")), "{:?}", list.notes);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// fix239: `installed_plugins.json` only lists what was installed. Claude Code has a plugin ON when `enabledPlugins` in its settings says `true` and
+/// `claude plugin list` says `disabled` for the rest, so the page says `Off` where the agent does, and the version of an off plugin moves from the
+/// note to the line of what it says. A project's or local record is also read from its own project's two settings files, the later file winning.
+#[test]
+fn a_claude_plugin_is_off_unless_the_settings_of_the_agent_turn_it_on() {
+    let dir = folder("plugins-off");
+    let (home, proj) = (dir.join("home"), dir.join("proj"));
+    let claude = of(VendorId::Claude, &home);
+    let record = |scope: &str, version: &str| serde_json::json!([{ "scope": scope, "projectPath": proj.to_str().unwrap(), "version": version }]);
+    // a and b are the person's own; p and r are a project's and q a local one, all of the one project that the tab does not work in.
+    let installed = serde_json::json!({ "version": 2, "plugins": {
+        "a@m": record("user", "1.2.3"), "b@m": record("user", "4.5"), "p@m": record("project", "0.1"), "q@m": record("local", "0.2"),
+        "r@m": record("project", "0.3"),
+    } });
+    put(&claude.join("plugins/installed_plugins.json"), &installed.to_string());
+    let enabled = |words: serde_json::Value| serde_json::json!({ "enabledPlugins": words }).to_string();
+    // The note of a, b, p, q and r in that order: the version when the plugin is on, `Off` when it is not.
+    let read_notes = || -> Vec<String> {
+        let list = read(&world(&home, None));
+        ["a", "b", "p", "q", "r"].iter().map(|name| named(&list, Kind::Plugins, name).note.clone()).collect()
+    };
+    let about_of = |name: &str| named(&read(&world(&home, None)), Kind::Plugins, name).about.clone();
+
+    // No settings file at all: nothing is on, and a file that is not there is no fault to tell.
+    assert_eq!(read_notes(), ["Off", "Off", "Off", "Off", "Off"]);
+    assert_eq!(about_of("a"), "From m \u{b7} 1.2.3");
+    let list = read(&world(&home, None));
+    assert!(!list.notes.iter().any(|note| note.kind == Kind::Plugins), "{:?}", list.notes);
+
+    // The agent's own settings: `true` is on and keeps the version for its note; `false`, a word that is not a boolean and silence are off. A
+    // record of a project is turned on by the person's own word too, when no file of its project is there.
+    put(&claude.join("settings.json"), &enabled(serde_json::json!({ "a@m": true, "b@m": false, "p@m": "yes", "r@m": true })));
+    assert_eq!(read_notes(), ["1.2.3", "Off", "Off", "Off", "0.3"]);
+    assert_eq!((about_of("a"), about_of("b")), ("From m".to_string(), "From m \u{b7} 4.5".to_string()));
+
+    // A project's and a local record are read from the project's own two files as well, the later file over the earlier: the person's, the
+    // project's, then the local one. A record of the person's own is never turned on by a file of a project, even one that carries its path.
+    put(&proj.join(".claude/settings.json"), &enabled(serde_json::json!({ "b@m": true, "p@m": true, "q@m": true })));
+    put(&proj.join(".claude/settings.local.json"), &enabled(serde_json::json!({ "q@m": false })));
+    assert_eq!(read_notes(), ["1.2.3", "Off", "0.1", "Off", "0.3"]);
+    // The project's word wins over the person's both ways, and a file that says nothing of a plugin leaves what the earlier one said.
+    put(&claude.join("settings.json"), &enabled(serde_json::json!({ "a@m": true, "p@m": true, "q@m": false })));
+    put(&proj.join(".claude/settings.json"), &enabled(serde_json::json!({ "p@m": false, "q@m": true })));
+    put(&proj.join(".claude/settings.local.json"), "{}");
+    assert_eq!(read_notes(), ["1.2.3", "Off", "Off", "0.2", "Off"]);
+
+    // A settings file that is not JSON is a note and turns nothing on; the project's files are still read.
+    put(&claude.join("settings.json"), "{ no");
+    assert_eq!(read_notes(), ["Off", "Off", "Off", "0.2", "Off"]);
+    let list = read(&world(&home, None));
+    assert!(list.notes.iter().any(|note| note.kind == Kind::Plugins && note.text.ends_with("settings.json is not valid JSON")), "{:?}", list.notes);
     let _ = fs::remove_dir_all(&dir);
 }
 
