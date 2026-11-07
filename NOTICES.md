@@ -33,7 +33,7 @@ The looks that come with Cursio are written out in `src/theme/schemes.rs`, each 
 
 - One Light: the One Light theme of [Atom](https://github.com/atom/atom) (MIT licence).
 - Rose Pine Dawn: [Rosé Pine](https://github.com/rose-pine/rose-pine-theme) (MIT licence).
-- Tokyo Night Day: the day style of [tokyonight.nvim](https://github.com/folke/tokyonight.nvim) by Folke Lemaitre (Apache License 2.0), which follows Tokyo Night by enkia (MIT licence).
+- Tokyo Night Day: the colours are those of Tokyo Night by enkia ([tokyo-night/tokyo-night-vscode-theme](https://github.com/tokyo-night/tokyo-night-vscode-theme), MIT licence, Copyright (c) 2018-present Enkia), in the day style of [tokyonight.nvim](https://github.com/folke/tokyonight.nvim) by Folke Lemaitre (Apache License 2.0), the repository that the numbers were read from.
 - Everforest Light: [Everforest](https://github.com/sainnhe/everforest) by sainnhe (MIT licence).
 - Kanagawa Lotus: [kanagawa.nvim](https://github.com/rebelot/kanagawa.nvim) (MIT licence).
 - Ayu Light: [Ayu](https://github.com/ayu-theme/ayu-colors) (MIT licence).
