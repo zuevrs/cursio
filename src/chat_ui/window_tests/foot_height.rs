@@ -50,6 +50,8 @@ pub(super) fn drawn_in(window: &mut Window, cx: &mut App, width: f32, height: f3
     for _ in 0..3 {
         window.render_frame(cx);
     }
+    // A card that was the one row and is the stacked card now (a file is attached) goes there over a glide (`field_row`): the clock goes past it.
+    super::field_glide::settle(window, cx);
     crate::probe::forget();
     window.render_frame(cx);
     boxes_drawn()

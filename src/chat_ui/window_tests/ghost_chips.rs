@@ -101,6 +101,8 @@ fn suggested_files_are_one_chip_of_the_row_whose_card_lists_them_as_ghost_chips_
 
         // A press takes the first chip: a card in the frame now, a solid one, and the two chips that are left stay in the list over the frame.
         click_on(window, cx, "chat-suggest-file-0");
+        // A file in the card makes it the stacked one, which it goes to over a glide: read at its end.
+        super::field_glide::settle(window, cx);
         let after = drawn_again(window, cx);
         let (frame, card) = (after["chat-field"], after.get("chat-file-0").copied().unwrap_or_else(|| panic!("the file is a card: {:?}", names_with(&after, "chat-"))));
         assert!(
