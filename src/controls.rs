@@ -692,6 +692,7 @@ pub fn settings_card(theme: &Theme) -> Div {
 pub fn settings_section_header(title: impl Into<SharedString>, about: impl Into<SharedString>, theme: &Theme) -> Div {
     let (title, about) = (title.into(), about.into());
     let name = format!("settings-header-{}", crate::probe::slug(&title, || "section".to_string()));
+    let about_name = format!("settings-about-{}", crate::probe::slug(&title, || "section".to_string()));
     div()
         .w_full()
         .flex_none()
@@ -709,7 +710,8 @@ pub fn settings_section_header(title: impl Into<SharedString>, about: impl Into<
             move || name,
         ))
         .when(!about.is_empty(), |header| {
-            header.child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(about))
+            // The line's own box, `settings-about-NAME`, for the tests that say it is one line (`window_tests/notifications_calm.rs`).
+            header.child(crate::probe::named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(about), move || about_name))
         })
 }
 

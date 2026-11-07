@@ -10,8 +10,9 @@ use crate::config::grid::{STATES, State, WAYS, Way};
 
 /// What the grid is called, over it, and in a search.
 pub(super) const GRID_TITLE: &str = "How each state is told";
-/// The line under that, which names the four ways.
-pub(super) const GRID_ABOUT: &str = "Mark is the dot on a tab. Banner, Badge (the number on the Dock icon) and Sound speak while you are elsewhere";
+/// The line under that, which names the four ways. ONE line where the page is 624 points wide, which leaves 552 for it (build170 p3): it was two,
+/// and nothing else moved. What Badge counts is said by the rows under the grid (`dock-badge`), so this line does not.
+pub(super) const GRID_ABOUT: &str = "Mark is the dot on a tab. Banner, Badge and Sound reach you elsewhere";
 /// The words that find the grid besides its name.
 pub(super) const GRID_WORDS: &str = "notifications grid states ways working needs you waiting error failed done finished mark tab dot ring banner dock badge number sound tone chime beep quiet";
 
