@@ -147,25 +147,21 @@ fn a_moment_that_is_edited_opens_the_form_with_its_words_and_the_pill_lit(cx: &m
     assert!(drawn(cx, handle).has("schedule-form-time-once"));
 }
 
-/// The form of an Automation under 520 points (b927): Name stood beside When with 190 points of its own, so at 410 what was left to the field of the
-/// time was about 160, and the one moment that the pill `Once` writes (`at 2026-11-06 09:00`) was cut to `at 2026-11-06 09:0`. Under 520 the two are
-/// on two lines and When is as wide as the form; from 520 they stand side by side, as they did.
+/// The form of an Automation at every width. At b927 Name stood beside When with 190 points of its own, so at 410 what was left to the field of the time was about 160, and the one
+/// moment that the pill `Once` writes (`at 2026-11-06 09:00`) was cut to `at 2026-11-06 09:0`; under 520 the two went on two lines. Since build171 (f1) Name has a line of its own
+/// (the form is Name, What, Agent, When, Where), so When is under Name and as wide as the form at EVERY width, from 860 down to 300: mended to that fact, not loosened (the cut of
+/// b927 is still what is pinned: the field of the time has the width of the form where it was too narrow).
 #[gpui_kit::test]
-fn under_520_points_name_and_when_are_on_two_lines_and_when_has_the_width_of_the_form(cx: &mut TestAppContext) {
+fn name_has_a_line_of_its_own_and_when_has_the_width_of_the_form_at_every_width(cx: &mut TestAppContext) {
     use super::welcome_settings::narrow;
     let (_guard, handle, _view) = settings_window(cx, Page::Schedules, &a_schedule());
     drawn(cx, handle);
     click(cx, handle, "schedule-new");
     click(cx, handle, "schedule-form-time-once");
-    for width in [519.0, 410.0, 300.0] {
+    for width in [860.0, 520.0, 519.0, 410.0, 300.0] {
         let boxes = narrow(cx, handle, width, 836.0);
         let (name, when, form) = (boxes.at("schedule-form-name"), boxes.at("schedule-form-when"), boxes.at("schedule-form"));
         assert!(when.y >= name.bottom(), "at {width} When is under Name: {name:?} {when:?}");
         assert!(when.x >= form.x - 0.5 && when.right() <= form.right() + 0.5 && when.w >= form.w - 1.0, "at {width} When has the width of the form: {when:?} in {form:?}");
-    }
-    for width in [520.0, 860.0] {
-        let boxes = narrow(cx, handle, width, 836.0);
-        let (name, when) = (boxes.at("schedule-form-name"), boxes.at("schedule-form-when"));
-        assert!(same(name.y, when.y) && when.x >= name.right(), "at {width} they stand side by side: {name:?} {when:?}");
     }
 }

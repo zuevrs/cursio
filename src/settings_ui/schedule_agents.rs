@@ -37,7 +37,18 @@ pub(super) fn chips(entries: &[Entry], named: Option<&str>, state_of: &dyn Fn(&E
     list.into_iter().map(|(chip, _)| chip).collect()
 }
 
-/// Whether what is typed in the field of the agent names the agent of the chip: the same card, however it is spelled.
+/// Whether what is typed in the start line names the agent whose program is `word`: the same card, however it is spelled.
+pub(super) fn names(typed: &str, word: &str) -> bool {
+    crate::vendors::by_name(typed).is_some_and(|card| card.spec().tui_binary == word)
+}
+
+/// Whether what is typed names the agent of the chip: the same card, however it is spelled.
 pub(super) fn is_chosen(typed: &str, chip: &AgentChip) -> bool {
-    crate::vendors::by_name(typed).is_some_and(|card| card.spec().tui_binary == chip.word)
+    names(typed, chip.word)
+}
+
+/// Whether `word` is exactly the program that a card says starts its agent (`claude`, `codex`): what a chip chooses, as against a start line with flags or
+/// a name of a card that is spelled another way.
+pub(super) fn is_a_binary(word: &str) -> bool {
+    !word.is_empty() && names(word, word)
 }

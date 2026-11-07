@@ -1,3 +1,4 @@
+use super::schedule_form_order::scrolled_to_end;
 use super::*;
 
 #[gpui_kit::test]
@@ -24,7 +25,9 @@ fn a_schedule_is_made_in_the_form_once_its_time_is_one_and_a_wrong_one_is_told_a
     ] {
         assert!(open.has(name), "{name} is not in the form; what is: {:?}", open.0.keys().collect::<Vec<_>>());
     }
-    for name in ["schedule-form-prompt", "schedule-form-overlap", "schedule-form-next"] {
+    // Mended to the NEW fact of build171 (f1), not loosened: what an agent is asked first is no option, it is under What in the first screen; the wait and the next times are the options.
+    assert!(open.has("schedule-form-prompt"), "the first message is the field of What, which is not behind More options");
+    for name in ["schedule-form-overlap", "schedule-form-next"] {
         assert!(!open.has(name), "{name} is under More options, which is shut");
     }
     assert!(!open.has("schedule-form-command"), "a new schedule starts an agent, so no command is asked for");
@@ -101,7 +104,8 @@ fn edit_opens_the_form_with_what_the_schedule_says_and_delete_takes_two_presses(
     type_schedule(cx, handle, &view, "when", "weekdays 18:30");
     drawn(cx, handle);
     click(cx, handle, "schedule-form-more");
-    drawn(cx, handle);
+    // Mended for build171 (f1): the form is longer than the window with the options open, and Wait is at its end (Save is the foot of the page, which does not move).
+    scrolled_to_end(cx, handle, &view);
     click(cx, handle, "schedule-form-overlap-queue");
     drawn(cx, handle);
     click(cx, handle, "schedule-form-save");
@@ -149,23 +153,26 @@ fn the_options_of_a_rule_that_has_some_are_open_when_it_is_changed_and_shut_for_
     click(cx, handle, "schedule-row-1");
     click(cx, handle, "schedule-edit-ask");
     let open = drawn(cx, handle);
+    // Mended to the NEW fact of build171 (f1), not loosened: the first message is in the form whether the options are open or not (it is under What), and the wait is the option
+    // that this rule has set, so the options are open for it.
     assert!(open.has("schedule-form-prompt") && open.has("schedule-form-overlap"), "it has a first message and a wait, so they are shown");
     assert!(said(cx, &view).contains("more options: open"));
-    // The form with its options open is longer than the window, so Cancel is under its edge: the form is put away as Cancel does it.
-    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.schedule_close_form(window, cx))).expect("the window is open");
+    // The form with its options open is longer than the window, but Cancel is the foot of the page: it is in sight, and it puts the form away.
+    click(cx, handle, "schedule-form-cancel");
     click(cx, handle, "schedule-new");
     let new = drawn(cx, handle);
-    assert!(!new.has("schedule-form-prompt") && !new.has("schedule-form-overlap"), "a new rule has the defaults, and the options are shut");
+    assert!(new.has("schedule-form-prompt") && !new.has("schedule-form-overlap") && !new.has("schedule-form-next"), "a new rule has the defaults: its message is asked, and the options are shut");
     assert!(said(cx, &view).contains("more options: shut"));
     // The next runs are told once there is a time to tell them from: a pill on the time gives one.
     click(cx, handle, "schedule-form-time-daily");
     click(cx, handle, "schedule-form-more");
     let more = drawn(cx, handle);
     assert!(more.has("schedule-form-prompt") && more.has("schedule-form-overlap") && more.has("schedule-form-next"), "a press on More options opens them");
-    assert!(more.at("schedule-form-more").bottom() <= more.at("schedule-form-prompt").y, "under the press");
-    assert!(more.at("schedule-form-prompt").bottom() <= more.at("schedule-form-save").y, "and over the buttons");
+    assert!(more.at("schedule-form-prompt").bottom() <= more.at("schedule-form-more").y, "the message is over the press");
+    assert!(more.at("schedule-form-more").bottom() <= more.at("schedule-form-next").y && more.at("schedule-form-next").bottom() <= more.at("schedule-form-overlap").y, "under the press, the next times and then the wait");
     click(cx, handle, "schedule-form-more");
-    assert!(!drawn(cx, handle).has("schedule-form-prompt"), "and the same press puts them away");
+    let shut = drawn(cx, handle);
+    assert!(!shut.has("schedule-form-overlap") && !shut.has("schedule-form-next") && shut.has("schedule-form-prompt"), "and the same press puts them away, and the message stays");
 }
 
 #[gpui_kit::test]
@@ -207,10 +214,12 @@ fn the_empty_automations_page_keeps_its_words_and_lists_four_templates_that_open
     click(cx, handle, "schedule-tpl-triage");
     let told = said(cx, &view);
     let asked = "Summarize open PRs and failing checks";
+    // Mended to the NEW fact of build171 (f1), not loosened: the agent of a card is CHOSEN (its chip is lit, `agent picked`) and the start line stays empty.
     assert!(
-        told.contains(&format!("name \"morning-triage\" | when \"weekdays 09:00\" | starts agent | project \"\" | agent \"claude\" | prompt \"{asked}\" | command \"\"")),
+        told.contains(&format!("name \"morning-triage\" | when \"weekdays 09:00\" | starts agent | project \"\" | agent \"\" | prompt \"{asked}\" | command \"\"")),
         "{told}"
     );
+    assert!(told.contains("agent picked: \"claude\""), "{told}");
     drawn(cx, handle);
     click(cx, handle, "schedule-form-save");
     assert_eq!(
@@ -249,10 +258,14 @@ fn the_form_has_pills_for_the_time_and_for_what_starts_and_a_click_on_one_fills_
     }
     let (when, check, time) = (open.at("schedule-form-when"), open.at("schedule-form-when-check"), open.at("schedule-form-time-30m"));
     assert!(time.y >= when.bottom() && time.bottom() <= check.y, "the times are under the field for the time and over the line about it");
-    let (label, project, chip) = (open.at("schedule-form-label-agent"), open.at("schedule-form-project"), open.at("schedule-form-agent-chip-claude"));
-    assert!(chip.bottom() <= label.y && label.bottom() <= project.y, "what starts is over the field for it, and the folder is under it");
+    // Mended to the NEW fact of build171 (f1), not loosened: the agents are the chips UNDER the label Agent (they were over the field of the agent) and over When, the folder is
+    // under When, and Save is the foot of the page, under the body that scrolls (it was the last row of the form, in the first screen).
+    let (label, when_label, chip) = (open.at("schedule-form-label-agent"), open.at("schedule-form-label-when"), open.at("schedule-form-agent-chip-claude"));
+    assert!(label.bottom() <= chip.y && chip.bottom() <= when_label.y, "the agents are under their label and over When");
+    assert!(open.at("schedule-form-label-where").y >= check.bottom(), "and Where is under When");
+    assert!(!open.has("schedule-form-agent"), "the start line is under More options, which is shut: the chips are what chooses the agent");
     assert!(open.at("schedule-form-time-change").right() <= open.at("schedule-form").right(), "a row that is inside the card");
-    assert!(open.at("schedule-form-save").bottom() <= open.at("settings-body").bottom(), "Save is in the first screen");
+    assert!(open.at("schedule-form-save").y >= open.at("settings-body").bottom() - 0.5, "Save is the foot of the page: under the body, in sight");
 
     // One click writes the time, and the line under it says what it comes to.
     click(cx, handle, "schedule-form-time-weekdays");
@@ -282,9 +295,9 @@ fn the_form_has_pills_for_the_time_and_for_what_starts_and_a_click_on_one_fills_
     drawn(cx, handle);
     click(cx, handle, "schedule-form-agent-chip-codex");
     let told = said(cx, &view);
-    assert!(told.contains("starts agent") && told.contains("agent \"codex\"") && told.contains("command \"cargo test\""), "{told}");
+    assert!(told.contains("starts agent") && told.contains("agent picked: \"codex\"") && told.contains("command \"cargo test\""), "{told}");
     let agent = drawn(cx, handle);
-    assert!(agent.has("schedule-form-agent") && !agent.has("schedule-form-command"), "and an agent again");
+    assert!(agent.has("schedule-form-prompt") && agent.has("schedule-form-agent-chip-codex") && !agent.has("schedule-form-command"), "and an agent again: its message is where the command was");
 
     // What the pills wrote is saved as it is.
     type_schedule(cx, handle, &view, "name", "tidy");
@@ -308,16 +321,16 @@ fn the_form_has_one_title_and_a_label_over_each_field_that_stays_when_the_field_
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &a_schedule());
     drawn(cx, handle);
     click(cx, handle, "schedule-new");
-    // The first message is under More options: it has its label when they are open.
-    click(cx, handle, "schedule-form-more");
+    // Mended to the NEW fact of build171 (f1), not loosened: the labels are those of the groups (Name, What, Agent, When, Where), so the first message is under the label What, which is
+    // in the first screen with no More options, and the folder is under Where. No agent is here in this test, so the start line stands in the place of the chips, under Agent.
     let open = drawn(cx, handle);
     assert!(!open.has("schedule-new"), "one title: the button that opened the form is not drawn over its heading");
     let asked = [
         ("name", "schedule-form-name"),
-        ("when", "schedule-form-when"),
+        ("what", "schedule-form-prompt"),
         ("agent", "schedule-form-agent"),
-        ("prompt", "schedule-form-prompt"),
-        ("project", "schedule-form-project"),
+        ("when", "schedule-form-when"),
+        ("where", "schedule-form-project"),
     ];
     for (key, field) in asked {
         let (label, text) = (open.at(&format!("schedule-form-label-{key}")), open.at(field));
@@ -338,8 +351,11 @@ fn the_form_has_one_title_and_a_label_over_each_field_that_stays_when_the_field_
     }
     click(cx, handle, "schedule-form-starts-command");
     let command = drawn(cx, handle);
-    let (label, text) = (command.at("schedule-form-label-command"), command.at("schedule-form-command"));
-    assert!(label.bottom() <= text.y && !command.has("schedule-form-label-agent"), "a command has its label, and the agent's is put away with its field");
+    let (label, text) = (command.at("schedule-form-label-what"), command.at("schedule-form-command"));
+    assert!(
+        label.bottom() <= text.y && !command.has("schedule-form-label-agent") && !command.has("schedule-form-label-command"),
+        "a command is typed under the label What, where the first message was, and the label of the agent is put away with its field"
+    );
 }
 
 /// The line under the time was the hint of the field said again, in two lines that broke the glob in the middle, and then one line of
@@ -395,7 +411,8 @@ fn a_page_with_rules_has_the_button_over_the_list_and_the_form_over_both(cx: &mu
     click(cx, handle, "schedule-new");
     let open = drawn(cx, handle);
     assert!(open.at("schedule-form").bottom() <= open.at("schedule-row-1").y, "the form is over the list");
-    assert!(open.at("schedule-form-save").bottom() <= open.at("settings-body").bottom(), "Save is in the first screen");
+    // Mended to the NEW fact of build171 (f1), not loosened: Save is the foot of the page, under the body that scrolls (it was the last row of the form), and the window holds it.
+    assert!(open.at("schedule-form-save").y >= open.at("settings-body").bottom() - 0.5, "Save is the foot of the page: under the body, in sight");
 }
 
 /// A row used to hold Run now, Show history, Edit, Delete and the switch, which left its own words 130 points and cut the ones that say

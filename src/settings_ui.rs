@@ -4758,6 +4758,8 @@ impl Render for SettingsView {
                             // The choice of `All projects` and `This project` stands under the head and does not scroll away with the rows.
                             .children(scope)
                             .child(named(widgets::scrolling(body, &self.scroll), || "settings-body".to_string()))
+                            // The foot of the form of an Automation does not scroll away: Save and Cancel stay in sight under a long form (build171, f1).
+                            .children(if self.page == Page::Schedules && !searching { self.schedule_foot(cx) } else { None })
                             .when_some(self.problem.clone(), |column, problem| {
                                 // What went wrong takes the red of a refused field, as a strip at the foot of the page.
                                 column.child(

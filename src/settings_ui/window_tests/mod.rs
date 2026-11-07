@@ -362,3 +362,5 @@ mod row_kit;
 mod select;
 // The kit's rules read off what the pages build (`build169_settings_kit_select`, k3): the cards of a page and the kinds of control at rest.
 mod kit_rules;
+// The form of an Automation in the order a person thinks it, and a foot that stays (build171_automation_form_calm, f1).
+mod schedule_form_order;

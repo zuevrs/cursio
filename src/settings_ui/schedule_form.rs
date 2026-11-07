@@ -1,22 +1,23 @@
 //! The form of a schedule, on the Schedules page: New automation at the top of the page, and Edit on an open row of it. A schedule
 //! is made, changed and taken out here as a `[[schedule]]` of the config file, with what else the file says left as it is.
 //!
-//! The form asks four things: a name, when (with its times to pick from, as words), what to run, and a folder. What is typed is
-//! checked as it is typed: under the field for the time (`when`) one line says when it comes next, or what is wrong with it in
-//! one sentence (`unread_time`, from what `schedule::Spec::parse` says). Everything else is under "More options": the first message
-//! an agent is asked, the next five times on the clock of the schedule, and what to do when a run is due while the one before it
-//! goes on. A schedule that the config's reader would leave out is not saved (the form says why, and `config_edit` refuses it again if
-//! this check and the reader ever differ). Nothing here starts anything: Save only writes the file.
+//! The form asks in the order a person thinks it (`build171_automation_form_calm`): a Name; What it starts (An agent or A command, and the one thing
+//! that goes with it, the first message of an agent or the command line); the Agent, as the chips of the agents that are here; When (with its times to
+//! pick from, as words); and Where, as the projects that are known and `Choose…`, with the folder typed under them. What is typed is checked as it is
+//! typed: under the field for the time one line says when it comes next, or what is wrong with it in one sentence (`unread_time`, from what
+//! `schedule::Spec::parse` says). Everything else is under "More options": the start line of an agent, for flags, the next five times on the clock of
+//! the schedule, and what to do when a run is due while the one before it goes on. Save and Cancel are the foot of the page and stay in sight. A schedule
+//! that the config's reader would leave out is not saved (the form says why, and `config_edit` refuses it again if this check and the reader ever
+//! differ). Nothing here starts anything: Save only writes the file.
 //!
-//! The rules and the text sit in `Draft` and `check_when`, plain values with tests; the window code below them only
-//! draws a `Draft` and hands what was typed to them. So are the pills under the fields (`QUICK_TIMES`, `QUICK_AIMS`: one click
-//! writes a time, or the command that is run) and the templates of the empty page (`TEMPLATES`): each is data that makes a `Draft`.
-//! The agents are chips over the field of the agent (`schedule_agents`: the agents that are here, the same list as the `+` menu has); a
-//! press writes the program that starts one, the word can be typed over for anything else, and a word that no card names is told under
-//! the field (`schedule_agent_word::agent_note`), as `cursio schedule list` tells it.
+//! The rules and the text sit in `Draft` and `check_when`, plain values with tests; `schedule_form/view.rs` only draws a `Draft` and hands what was
+//! typed to them. So are the pills under the fields (`QUICK_TIMES`, `QUICK_AIMS`: one click writes a time, or the command that is run) and the
+//! templates of the empty page (`TEMPLATES`): each is data that makes a `Draft`. The agents are chips (`schedule_agents`: the agents that are here, the
+//! same list as the `+` menu has); a press CHOOSES one and writes no field (`Draft::picking`), the start line is typed for flags and wins over the chip
+//! when it names the agent, and a word that no card names is told under it (`schedule_agent_word::agent_note`), as `cursio schedule list` tells it.
 
 use super::*;
-use super::schedule_agents::{self, AgentChip};
+use super::schedule_agents;
 use crate::config::{Overlap, ScheduleConfig};
 use crate::config_edit::ScheduleFields;
 use crate::schedule::{self, Spec};
@@ -25,19 +26,14 @@ use crate::schedule_words::{unix_now, when_words};
 use crate::elapsed::span_fine;
 use crate::zone::{DAY, Zone, civil_from_days};
 use gpui_kit::App;
-use gpui_kit::component::Selectable as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+
+mod view;
 
 /// How many of the next times of a `when` the form lists.
 const NEXT_TIMES: usize = 5;
 
 /// The width of the fields that hold one word (a name, an agent), beside the one that holds a sentence.
 const FORM_NAME: f32 = 190.0;
-
-/// Under this width of the window Name and When are on two lines (b927): side by side Name keeps `FORM_NAME` and the time is left what is over, about
-/// 130 points at 410, where the one moment that the pill `Once` writes (`at 2026-11-06 09:00`) was cut to `at 2026-11-06 09:0`. From it the time has
-/// 240 points or more beside Name, and the two stand in one row as they did.
-const TWO_LINES_UNDER: f32 = 520.0;
 
 /// The line under the buttons keeps its height when it has nothing to say, so that the card does not jump as one types.
 const NOTE_HEIGHT: f32 = 17.0;
@@ -97,7 +93,10 @@ pub(super) struct Draft {
     name: String,
     when: String,
     project: String,
+    /// The start line that was typed (`claude --model opus`): what is run when it is not blank, and what a chip does not write.
     agent: String,
+    /// The program of the chip that was pressed (`claude`), which is what runs while no start line is typed.
+    agent_pick: String,
     prompt: String,
     command: String,
     starts: Starts,
@@ -112,6 +111,7 @@ impl Draft {
             when: String::new(),
             project: String::new(),
             agent: String::new(),
+            agent_pick: String::new(),
             prompt: String::new(),
             command: String::new(),
             starts: Starts::Agent,
@@ -126,11 +126,15 @@ impl Draft {
             None => Starts::Agent,
         };
         let text = |said: Option<&str>| said.unwrap_or_default().to_string();
+        // A bare program of an agent's card is the chip that is lit; anything else (flags, a path, a word that no card names) is the start line, as it was written.
+        let word = text(schedule.agent_name());
+        let (agent, agent_pick) = if schedule_agents::is_a_binary(&word) { (String::new(), word) } else { (word, String::new()) };
         Draft {
             name: schedule.name.clone(),
             when: schedule.when.clone(),
             project: text(schedule.project_dir()),
-            agent: text(schedule.agent_name()),
+            agent,
+            agent_pick,
             prompt: text(schedule.prompt_text()),
             command: text(schedule.command_text()),
             starts,
@@ -143,11 +147,24 @@ impl Draft {
         Draft { when: when.to_string(), ..self }
     }
 
+    /// The program that starts the agent: the start line when one is typed (flags, or a word of its own), else the one that a chip chose.
+    pub(super) fn agent_line(&self) -> &str {
+        if self.agent.trim().is_empty() { &self.agent_pick } else { &self.agent }
+    }
+
+    /// The same draft with the agent of a chip chosen: nothing is written into the start line. A start line that names the same agent keeps its flags,
+    /// and one that was typed for another agent is taken away, so that the chip says what runs.
+    pub(super) fn picking(self, word: &str) -> Draft {
+        let keeps = schedule_agents::names(&self.agent, word);
+        Draft { starts: Starts::Agent, agent: if keeps { self.agent } else { String::new() }, agent_pick: word.to_string(), ..self }
+    }
+
     /// The same draft starting this: the kind of it, and the one field of that kind. What the other kind has typed in its fields
-    /// stays, for when that kind is asked for again, and `fields` leaves it out of what is written.
+    /// stays, for when that kind is asked for again, and `fields` leaves it out of what is written. An agent is CHOSEN (the chip), so a start line typed
+    /// for another one is dropped.
     fn aiming(self, aim: Aim) -> Draft {
         match aim {
-            Aim::Agent(agent) => Draft { starts: Starts::Agent, agent: agent.to_string(), ..self },
+            Aim::Agent(agent) => Draft { starts: Starts::Agent, agent: String::new(), agent_pick: agent.to_string(), ..self },
             Aim::Command(command) => Draft { starts: Starts::Command, command: command.to_string(), ..self },
         }
     }
@@ -155,7 +172,7 @@ impl Draft {
     /// Whether it starts this already, which the pill of it says by being the one that is picked.
     fn aims_at(&self, aim: Aim) -> bool {
         match (aim, &self.starts) {
-            (Aim::Agent(agent), Starts::Agent) => self.agent.trim() == agent,
+            (Aim::Agent(agent), Starts::Agent) => self.agent_line().trim() == agent,
             (Aim::Command(command), Starts::Command) => self.command.trim() == command,
             _ => false,
         }
@@ -168,7 +185,7 @@ impl Draft {
             ScheduleFields { name: self.name.trim().to_string(), when: self.when.trim().to_string(), queue: self.queue, ..Default::default() };
         match &self.starts {
             Starts::Agent => {
-                fields.agent = some(&self.agent);
+                fields.agent = some(self.agent_line());
                 fields.prompt = some(&self.prompt);
                 fields.project = some(&self.project);
             }
@@ -200,7 +217,7 @@ impl Draft {
             return Some(format!("Not read: {}", unread_time(&self.when, &error)));
         }
         match self.starts {
-            Starts::Agent if self.agent.trim().is_empty() => Some("It needs an agent to start".to_string()),
+            Starts::Agent if self.agent_line().trim().is_empty() => Some("It needs an agent to start".to_string()),
             Starts::Command if self.command.trim().is_empty() => Some("It needs a command to run".to_string()),
             _ => None,
         }
@@ -353,7 +370,10 @@ pub(super) struct ScheduleForm {
     name: Entity<Field>,
     when: Entity<Field>,
     project: Entity<Field>,
+    /// The start line.
     agent: Entity<Field>,
+    /// The program of the chip that was pressed: no field holds it (a chip writes none).
+    agent_pick: String,
     prompt: Entity<Field>,
     command: Entity<Field>,
     starts: Starts,
@@ -399,6 +419,7 @@ impl ScheduleForm {
             when,
             project,
             agent,
+            agent_pick: String::new(),
             prompt,
             command,
             starts: Starts::Agent,
@@ -416,20 +437,6 @@ impl ScheduleForm {
         [&self.name, &self.when, &self.project, &self.agent, &self.prompt, &self.command]
     }
 
-    /// The fields that are on the screen, in the order Tab goes through them.
-    fn shown(&self) -> Vec<&Entity<Field>> {
-        let mut shown = vec![&self.name, &self.when];
-        match self.starts {
-            Starts::Agent => shown.extend([&self.agent, &self.project]),
-            Starts::Command => shown.extend([&self.command, &self.project]),
-        }
-        // The first message is under "More options", and is reached by Tab only while that is open.
-        if self.more && self.starts == Starts::Agent {
-            shown.push(&self.prompt);
-        }
-        shown
-    }
-
     /// What is typed now.
     fn draft(&self, cx: &App) -> Draft {
         let text = |field: &Entity<Field>| field.read(cx).text().to_string();
@@ -438,6 +445,7 @@ impl ScheduleForm {
             when: text(&self.when),
             project: text(&self.project),
             agent: text(&self.agent),
+            agent_pick: self.agent_pick.clone(),
             prompt: text(&self.prompt),
             command: text(&self.command),
             starts: self.starts.clone(),
@@ -464,6 +472,7 @@ impl ScheduleForm {
                 }
             });
         }
+        self.agent_pick = draft.agent_pick.clone();
         self.starts = draft.starts.clone();
         self.queue = draft.queue;
     }
@@ -489,6 +498,9 @@ impl ScheduleForm {
             draft.command,
             if draft.queue { "queue" } else { "skip" },
         );
+        if !draft.agent_pick.is_empty() {
+            out.push_str(&format!("    agent picked: {:?}\n", draft.agent_pick));
+        }
         match check_when(&draft.when, &self.zone, unix_now()) {
             WhenCheck::Empty => out.push_str("    when says: nothing yet\n"),
             WhenCheck::Wrong(why) => out.push_str(&format!("    when is wrong: {why}\n")),
@@ -501,7 +513,7 @@ impl ScheduleForm {
             }
         }
         // What is under the field of the agent: a word that no card names (the line is drawn only for it).
-        if let Some(note) = agent_note(&draft.agent).filter(|_| draft.starts == Starts::Agent) {
+        if let Some(note) = agent_note(draft.agent_line()).filter(|_| draft.starts == Starts::Agent) {
             out.push_str(&format!("    agent says: {note}\n"));
         }
         out.push_str(&format!("    more options: {}\n", if self.more { "open" } else { "shut" }));
@@ -513,10 +525,10 @@ impl ScheduleForm {
     }
 }
 
-/// Whether the options under "More options" hold something the person set, so that a form that changes it shows them: a first
-/// message, or a wait for the run that is going.
+/// Whether the options under "More options" hold something the person set, so that a form that changes it shows them: a start line (flags, or a
+/// word of its own), or a wait for the run that is going. The first message is no option any more: it is under What.
 fn editing_has_options(draft: &Draft, editing: bool) -> bool {
-    editing && (draft.queue || !draft.prompt.trim().is_empty())
+    editing && (draft.queue || !draft.agent.trim().is_empty())
 }
 
 impl SettingsView {
@@ -571,6 +583,10 @@ impl SettingsView {
         window.focus(&focus, cx);
         // The form is at the top of the page, where the click on a row was not.
         self.scroll.set_offset(point(px(0.0), px(0.0)));
+        // Where offers the projects that are known: the ones found in the folders of the settings are read when the form opens and the Projects page has not.
+        if self.roots_found.is_none() && self.roots_looking.is_none() {
+            self.look_in_roots(cx);
+        }
         cx.notify();
     }
 
@@ -620,26 +636,46 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// "More options": the options of the form are shown, or put away again (and the keyboard goes back to the window if it was in
-    /// one of them, which is not on the screen any more).
+    /// "More options": the options of the form are shown, or put away again (and the keyboard goes back to the name if it was in a field
+    /// of them, which is not on the screen any more).
     pub(super) fn schedule_toggle_more(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let form = &mut self.schedules.form;
-        form.more = !form.more;
-        if !form.more && form.prompt.read(cx).focus.is_focused(window) {
-            let focus = form.name.read(cx).focus.clone();
+        let was_in_a_field = self.schedule_has_keyboard(window, cx);
+        self.schedules.form.more = !self.schedules.form.more;
+        if was_in_a_field && !self.schedule_has_keyboard(window, cx) {
+            let focus = self.schedules.form.name.read(cx).focus.clone();
             window.focus(&focus, cx);
         }
         cx.notify();
     }
 
+    /// The fields that are on the screen, in the order Tab goes through them: the order the form is drawn in.
+    fn schedule_shown(&self, cx: &App) -> Vec<Entity<Field>> {
+        let form = &self.schedules.form;
+        let chips = !self.schedule_agent_list(&form.draft(cx)).is_empty();
+        let mut shown = vec![form.name.clone()];
+        shown.push(match form.starts {
+            Starts::Agent => form.prompt.clone(),
+            Starts::Command => form.command.clone(),
+        });
+        // Where no agent is here the start line is in the place of the chips, and where one is it is under "More options", which Tab reaches only while that is open.
+        if form.starts == Starts::Agent && !chips {
+            shown.push(form.agent.clone());
+        }
+        shown.extend([form.when.clone(), form.project.clone()]);
+        if form.more && form.starts == Starts::Agent && chips {
+            shown.push(form.agent.clone());
+        }
+        shown
+    }
+
     /// Whether the keyboard is in a field of the form.
     pub(super) fn schedule_has_keyboard(&self, window: &Window, cx: &App) -> bool {
-        self.schedules.form.open && self.schedules.form.shown().into_iter().any(|field| field.read(cx).focus.is_focused(window))
+        self.schedules.form.open && self.schedule_shown(cx).into_iter().any(|field| field.read(cx).focus.is_focused(window))
     }
 
     /// Escape in a field of the form empties it; in an empty one it puts the form away, and not the settings.
     pub(super) fn schedule_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let typed = self.schedules.form.shown().into_iter().find(|field| field.read(cx).focus.is_focused(window) && !field.read(cx).text().is_empty()).cloned();
+        let typed = self.schedule_shown(cx).into_iter().find(|field| field.read(cx).focus.is_focused(window) && !field.read(cx).text().is_empty());
         match typed {
             Some(field) => field.update(cx, |field, cx| field.clear(window, cx)),
             None => self.schedule_close_form(window, cx),
@@ -648,420 +684,57 @@ impl SettingsView {
 
     /// Tab goes to the next field of the form that is on the screen, and Shift-Tab to the one before it.
     pub(super) fn schedule_tab(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let fields = self.schedules.form.shown();
+        let fields = self.schedule_shown(cx);
         let at = fields.iter().position(|field| field.read(cx).focus.is_focused(window)).unwrap_or(0);
-        let to = fields[if back { (at + fields.len() - 1) % fields.len() } else { (at + 1) % fields.len() }];
+        let to = &fields[if back { (at + fields.len() - 1) % fields.len() } else { (at + 1) % fields.len() }];
         let focus = to.read(cx).focus.clone();
         window.focus(&focus, cx);
     }
 
-    /// The top of the page: the line that has the button that makes a schedule at its right, or the form once it is open. The form
-    /// has a title of its own (New automation, or Change and the name), so the button that opened it is not drawn over it: that was the
-    /// same words twice. At the left of the line is the one sentence of a page that has none ("Nothing runs on its own yet."), or the
-    /// word over the list that is under it.
-    pub(super) fn schedule_top(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme;
-        let top = div().flex_none().flex().flex_col().gap(px(12.0));
-        if self.schedules.form.open {
-            return top.child(self.schedule_form(window, cx));
-        }
-        let empty = self.config.schedules.list.is_empty() && self.config.schedules.problems.is_empty();
-        let left = if empty {
-            named(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .px(px(controls::MD))
-                    .text_size(px(13.0))
-                    .line_height(px(18.0))
-                    .text_color(theme.text_dim)
-                    .child(schedules::NOTHING_RUNS),
-                || "schedules-empty".to_string(),
-            )
-        } else {
-            div().flex_1().min_w_0().child(self.block_title("Your automations", ""))
-        };
-        // The button ends where the switches of the rows do: the room of one row at the right of it, as the title has at the left.
-        top.child(named(
-            div().flex().items_center().gap(px(12.0)).child(left).child(named(
-                div().flex_none().pr(px(controls::MD)).child(named(
-                    widgets::button("schedule-new", "New automation", Kind::Primary, theme)
-                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.schedule_new(window, cx))),
-                    || "schedule-new".to_string(),
-                )),
-                || "schedule-head-end".to_string(),
-            )),
-            || "schedule-head".to_string(),
-        ))
+    /// A chip of a known project: the folder is written into the field under the chips as it is typed (`~/app`).
+    fn schedule_pick_project(&mut self, shown: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.schedules.form.project.update(cx, |field, cx| field.preset(shown, window, cx));
     }
 
-    /// A choice of the form that is a row of chips, one of them picked.
-    fn schedule_chip(&self, id: &'static str, label: &'static str, chosen: bool, set: impl Fn(&mut SettingsView) + 'static, cx: &mut Context<Self>) -> AnyElement {
-        named(
-            widgets::chip(id, label, chosen, self.theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.schedules.form.note = None;
-                set(this);
-                cx.notify();
-            })),
-            || id.to_string(),
-        )
-        .into_any_element()
-    }
-
-    /// A pill under a field of the form, drawn as a button (a tone behind its words, which a chip does not have at rest). A click
-    /// changes what is typed, by `change`, and puts the result in the fields; the pill of what is typed already is drawn as picked.
-    fn schedule_pill(
-        &self,
-        id: (&'static str, usize),
-        name: String,
-        label: &'static str,
-        chosen: bool,
-        change: impl Fn(Draft) -> Draft + 'static,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        named(
-            Button::new(id)
-                .label(label)
-                .with_size(Size::Small)
-                .h(px(26.0))
-                .px(px(10.0))
-                .flex_none()
-                .text_size(px(12.5))
-                .secondary()
-                .selected(chosen)
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    let draft = change(this.schedules.form.draft(cx));
-                    this.schedules.form.note = None;
-                    this.schedules.form.fill(&draft, window, cx);
+    /// `Choose…`: the system's dialog for a folder (a script answers it with `answer_paths`), and what it answers is written the same way.
+    fn schedule_choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Choose".into()) });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = asked.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                let _ = this.update_in(cx, |this, window, cx| {
+                    let home = crate::procinfo::home();
+                    let shown = projects::shown(&path, home.as_deref());
+                    this.schedule_pick_project(&shown, window, cx);
                     cx.notify();
-                })),
-            move || name,
-        )
-        .into_any_element()
+                });
+            }
+        })
+        .detach();
     }
-
-    /// The agents that are here, as the form offers them over the field of the agent: the list of the `+` menu (`catalogue::picking_order`, read
-    /// as the Agents page has it), each with the program its card says starts it. Nothing for a form that runs a command, and nothing where no
-    /// agent is here: the field is all there is then, as it was.
-    fn schedule_agent_list(&self, draft: &Draft) -> Vec<AgentChip> {
-        if draft.starts != Starts::Agent {
-            return Vec::new();
-        }
-        let named = self.shown().default_chat_agent;
-        schedule_agents::chips(self.catalogue_entries(), named.as_deref(), &|entry| self.catalogue_state(&entry.id))
-    }
-
-    /// One agent that is here, as a chip over the field of the agent: its mark, its name and, fainter, where it stands (the words of the `+` menu).
-    /// A press writes the program that starts it into the field, as a pill writes a time, and the chip of the agent that is typed is picked. The
-    /// field stays: a word typed over it is as good, and what is none of the cards' is told under it.
-    fn schedule_agent_chip(&self, ix: usize, chip: &AgentChip, chosen: bool, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme;
-        let word = chip.word;
-        let tile = 18.0;
-        let mark = widgets::brand_tile(tile, widgets::tile_corner(tile), crate::mark::auto_rgb(&chip.name), crate::chat_ui::agent_list::face_of(&chip.name), None, theme);
-        named(
-            Button::new(("schedule-form-agent-chip", ix))
-                .with_size(Size::Small)
-                .h(px(26.0))
-                .pl(px(4.0))
-                .pr(px(10.0))
-                .gap(px(6.0))
-                .flex_none()
-                .text_size(px(12.5))
-                .secondary()
-                .selected(chosen)
-                .child(mark)
-                .child(div().max_w(px(150.0)).truncate().child(SharedString::from(chip.name.clone())))
-                .child(div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(chip.state))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    let draft = this.schedules.form.draft(cx).aiming(Aim::Agent(word));
-                    this.schedules.form.note = None;
-                    this.schedules.form.fill(&draft, window, cx);
-                    cx.notify();
-                })),
-            move || format!("schedule-form-agent-chip-{word}"),
-        )
-        .into_any_element()
-    }
-
-    /// The chips of the open form, for tests and scripts: `agent chips: Claude Code (claude, Ready) | Codex (codex, Sign in, lit)`, the lit one being
-    /// the agent that is typed. Nothing while the form is shut, runs a command or has no agent to offer.
-    pub(super) fn describe_agent_chips(&self, cx: &gpui_kit::App) -> String {
-        let form = &self.schedules.form;
-        if !form.open {
-            return String::new();
-        }
-        let draft = form.draft(cx);
-        let chips = self.schedule_agent_list(&draft);
-        if chips.is_empty() {
-            return String::new();
-        }
-        let told: Vec<String> = chips
-            .iter()
-            .map(|chip| format!("{} ({}, {}{})", chip.name, chip.word, chip.state, if schedule_agents::is_chosen(&draft.agent, chip) { ", lit" } else { "" }))
-            .collect();
-        format!("    agent chips: {}\n", told.join(" | "))
-    }
-
-    /// A field of the form with what it is called over it. The label stays when the field is filled, which the hint inside a field
-    /// cannot do. The label is lined up with the words in the field, and scripts know it as `schedule-form-label-{key}`.
-    fn schedule_labelled(&self, key: &'static str, label: &'static str, field: Stateful<Div>) -> Div {
-        div().flex().flex_col().gap(px(4.0)).min_w_0().child(named(
-            div().flex_none().px(px(controls::MD)).text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(label),
-            move || format!("schedule-form-label-{key}"),
-        )).child(field)
-    }
-
-    /// The card of the form: what it asks (a name, when, what to run, a folder) and, under "More options", the rest.
-    fn schedule_form(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
-        let theme = self.theme;
-        let form = &self.schedules.form;
-        let draft = form.draft(cx);
-        let check = check_when(&draft.when, &form.zone, unix_now());
-        let problem = draft.problem_as_of(&self.other_schedules(), &form.zone, unix_now());
-        // One click puts a time in the field for it, and one chooses what starts: the pill of what is typed already is the one picked.
-        let pills = || div().flex().flex_wrap().items_center().gap(px(6.0));
-        let times = pills()
-            .children(QUICK_TIMES.iter().enumerate().map(|(ix, &(id, label, when))| {
-                let (name, chosen) = (format!("schedule-form-time-{id}"), draft.when.trim() == when);
-                self.schedule_pill(("schedule-form-time", ix), name, label, chosen, move |draft| draft.at(when), cx)
-            }))
-            // One moment, once: tomorrow at nine to begin with, written as the words the person changes (the date is the one thing that no
-            // fixed pill can hold).
-            .child({
-                let once = once_when(&form.zone, unix_now());
-                self.schedule_pill(("schedule-form-time", QUICK_TIMES.len()), "schedule-form-time-once".to_string(), "Once", is_a_moment(&draft.when), move |draft| draft.at(&once), cx)
-            });
-        // Only the picks of the kind that is chosen: commands under a command's field. An agent has no pill under its field: the agents that are here
-        // are the chips over it.
-        let has_aims = QUICK_AIMS.iter().any(|(_, aim)| aim.is_for(&form.starts));
-        let aims = pills().children(QUICK_AIMS.iter().enumerate().filter(|(_, (_, aim))| aim.is_for(&form.starts)).map(|(ix, &(id, aim))| {
-            let (name, chosen) = (format!("schedule-form-aim-{id}"), draft.aims_at(aim));
-            self.schedule_pill(("schedule-form-aim", ix), name, aim.words(), chosen, move |draft| draft.aiming(aim), cx)
-        }));
-        // The agents that are here, over the field of the agent, and what is told of a word that none of the cards names under it.
-        let here = self.schedule_agent_list(&draft);
-        let chips = (!here.is_empty()).then(|| {
-            pills().children(here.iter().enumerate().map(|(ix, chip)| {
-                let chosen = schedule_agents::is_chosen(&draft.agent, chip);
-                self.schedule_agent_chip(ix, chip, chosen, cx)
-            }))
-        });
-        let unknown = agent_note(&draft.agent);
-        let mono = SharedString::from(self.config.font.family.clone());
-        let title = match &form.editing {
-            Some(name) => format!("Change {name}"),
-            None => "New automation".to_string(),
-        };
-
-        // Name over When under `TWO_LINES_UNDER` (the time is as wide as the form then), and beside it from there.
-        let two_lines = f32::from(crate::scale::viewport(window).width) < TWO_LINES_UNDER;
-        let name = self.schedule_labelled("name", "Name", self.text_box("schedule-form-name", &form.name, false, window, cx)).flex_none().w(px(FORM_NAME));
-        let when = self
-            .schedule_labelled("when", "When", self.text_box("schedule-form-when", &form.when, matches!(check, WhenCheck::Wrong(_)), window, cx))
-            .when(two_lines, |when| when.w_full())
-            .when(!two_lines, |when| when.flex_1());
-        // Under the time: one line. It says when it comes next, what an event is, or what is wrong with it, and nothing while nothing
-        // is typed (the field's own hint and the pills are the examples). The line keeps its height, so that the form does not jump as
-        // one types.
-        let (said_when, said_color) = match &check {
-            WhenCheck::Empty => (None, theme.text_faint),
-            WhenCheck::Wrong(why) => (Some(why.clone()), theme.danger),
-            WhenCheck::Event(words) => (Some(words.clone()), theme.ok),
-            WhenCheck::Times(times) => (times.first().map(|first| format!("Next: {first}")), theme.ok),
-        };
-        let checked = named(
-            div()
-                .id("schedule-form-when-check")
-                .flex_none()
-                .flex()
-                .items_center()
-                .min_h(px(NOTE_HEIGHT))
-                .px(px(controls::MD))
-                .text_size(px(12.0))
-                .line_height(px(17.0))
-                .text_color(said_color)
-                .when_some(said_when, |line, said| line.child(SharedString::from(said))),
-            || "schedule-form-when-check".to_string(),
-        );
-
-        // What it starts.
-        let starts = div()
-            .flex()
-            .items_center()
-            .gap(px(6.0))
-            .child(div().text_size(px(12.0)).text_color(theme.text_dim).child("Starts"))
-            .child(self.schedule_chip("schedule-form-starts-agent", "An agent", form.starts == Starts::Agent, |this| this.schedules.form.starts = Starts::Agent, cx))
-            .child(self.schedule_chip("schedule-form-starts-command", "A command", form.starts == Starts::Command, |this| this.schedules.form.starts = Starts::Command, cx));
-        let what = match form.starts {
-            // The chips, the field with its label, and one line under it that keeps its height (as the line under the time does) so that the form
-            // does not jump as a word is typed: it says something only of a word that no card names, and that the word is run as a command.
-            Starts::Agent => div()
-                .flex()
-                .flex_col()
-                .gap(px(controls::SM))
-                .children(chips)
-                .child(
-                    div()
-                        .flex()
-                        .items_start()
-                        .gap(px(8.0))
-                        .child(self.schedule_labelled("agent", "Agent", self.text_box("schedule-form-agent", &form.agent, false, window, cx)).flex_none().w(px(FORM_NAME))),
-                )
-                .child(
-                    div().flex_none().min_h(px(NOTE_HEIGHT)).when_some(unknown, |line, said| {
-                        line.child(named(
-                            div()
-                                .id("schedule-form-agent-note")
-                                .min_w_0()
-                                .px(px(controls::MD))
-                                .text_size(px(12.0))
-                                .line_height(px(17.0))
-                                .text_color(theme.text_dim)
-                                .child(said),
-                            || "schedule-form-agent-note".to_string(),
-                        ))
-                    }),
-                ),
-            Starts::Command => div()
-                .flex()
-                .items_start()
-                .gap(px(8.0))
-                .child(self.schedule_labelled("command", "Command", self.text_box("schedule-form-command", &form.command, false, window, cx)).flex_1()),
-        };
-        let project = self
-            .schedule_labelled("project", "Project folder", self.text_box("schedule-form-project", &form.project, false, window, cx))
-            .flex_1();
-
-        // "More options": what a person leaves as it is until there is a reason. A press opens it under itself.
-        let more_open = form.more;
-        let more = named(
-            div()
-                .id("schedule-form-more")
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(controls::XS))
-                .px(px(controls::MD))
-                .h(px(controls::ROW))
-                .cursor_pointer()
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.schedule_toggle_more(window, cx)))
-                .child(div().text_size(px(12.5)).text_color(theme.text_dim).child("More options"))
-                .child(glyph(if more_open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_faint)),
-            || "schedule-form-more".to_string(),
-        );
-        let options = div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(controls::SM))
-            .when(form.starts == Starts::Agent, |options| {
-                options.child(self.schedule_labelled("prompt", "First message", self.text_box("schedule-form-prompt", &form.prompt, false, window, cx)))
-            })
-            .when_some(
-                match &check {
-                    WhenCheck::Times(times) => Some(times.clone()),
-                    _ => None,
-                },
-                |options, times| {
-                    options.child(named(
-                        div()
-                            .id("schedule-form-next")
-                            .flex_none()
-                            .flex()
-                            .flex_col()
-                            .gap(px(1.0))
-                            .px(px(controls::MD))
-                            .text_size(px(12.0))
-                            .line_height(px(17.0))
-                            .child(div().text_color(theme.text_dim).child(SharedString::from(format!("Next runs, on the clock of {}:", form.zone.name()))))
-                            .children(times.into_iter().map(|time| div().text_color(theme.ok).font_family(mono.clone()).child(SharedString::from(time)))),
-                        || "schedule-form-next".to_string(),
-                    ))
-                },
-            )
-            .child(named(
-                div()
-                    .id("schedule-form-overlap")
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .px(px(controls::MD))
-                    .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(OVERLAP_ASK))
-                    .child(self.schedule_chip("schedule-form-overlap-skip", "Skip", !form.queue, |this| this.schedules.form.queue = false, cx))
-                    .child(self.schedule_chip("schedule-form-overlap-queue", "Wait", form.queue, |this| this.schedules.form.queue = true, cx)),
-                || "schedule-form-overlap".to_string(),
-            ));
-
-        let (said, shown) = match (&form.note, &problem) {
-            (Some(note), _) => (Some(note.clone()), theme.danger),
-            (None, Some(problem)) => (Some(problem.clone()), theme.text_faint),
-            (None, None) => (None, theme.text_faint),
-        };
-        named(
-            div()
-                .id("schedule-form")
-                .flex_none()
-                .flex()
-                .flex_col()
-                .gap(px(controls::SM))
-                .child(controls::settings_section_header(title, "", &theme))
-                .child(div().flex().items_start().gap(px(8.0)).when(two_lines, |row| row.flex_col()).child(name).child(when))
-                .child(times)
-                .child(checked)
-                .child(starts)
-                .child(what)
-                .when(has_aims, |form| form.child(aims))
-                .child(div().flex().items_start().gap(px(8.0)).child(project))
-                .child(more)
-                .when(more_open, |form| form.child(options))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(named(
-                            widgets::button("schedule-form-save", "Save automation", if problem.is_none() { Kind::Primary } else { Kind::Secondary }, theme)
-                                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.schedule_submit(window, cx))),
-                            || "schedule-form-save".to_string(),
-                        ))
-                        .child(named(
-                            widgets::button("schedule-form-cancel", "Cancel", Kind::Quiet, theme)
-                                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.schedule_close_form(window, cx))),
-                            || "schedule-form-cancel".to_string(),
-                        ))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .min_h(px(NOTE_HEIGHT))
-                                .px(px(2.0))
-                                .text_size(px(12.0))
-                                .text_color(shown)
-                                .when_some(said, |line, said| line.child(SharedString::from(said))),
-                        ),
-                ),
-            || "schedule-form".to_string(),
-        )
-    }
-
 }
 
 impl SettingsView {
     /// Types into a field of the form of an Automation as a script does (the step `settingsautomation`, b893) and as the window tests do: `name`, `when`, `project`,
-    /// `agent`, `prompt` or `command`. What was in the field is replaced, so no text empties it. False for a field that the form has not, and nothing is typed: a
-    /// typo in a scene is a line on stderr, not a panic that takes the app down.
+    /// `agent` (the start line), `prompt` or `command`. What was in the field is replaced, so no text empties it. False for a field that the form has not, and nothing is
+    /// typed: a typo in a scene is a line on stderr, not a panic that takes the app down.
     pub fn type_schedule(&mut self, which: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let form = &self.schedules.form;
+        // A start line is under More options where agents are chips, so it is opened for the line that is typed.
+        let opens_more = which == "agent" && !text.is_empty() && !self.schedule_agent_list(&self.schedules.form.draft(cx)).is_empty();
+        let form = &mut self.schedules.form;
         let field = match which {
-            "name" => &form.name,
-            "when" => &form.when,
-            "project" => &form.project,
-            "agent" => &form.agent,
-            "prompt" => &form.prompt,
-            "command" => &form.command,
+            "name" => form.name.clone(),
+            "when" => form.when.clone(),
+            "project" => form.project.clone(),
+            "agent" => form.agent.clone(),
+            "prompt" => form.prompt.clone(),
+            "command" => form.command.clone(),
             _ => return false,
         };
+        if opens_more {
+            form.more = true;
+        }
         field.update(cx, |field, cx| {
             field.clear(window, cx);
             field.type_text(text, window, cx);
@@ -1199,10 +872,20 @@ mod tests {
         let list = config::Config::parse(text).unwrap().schedules.list;
         let command = Draft::of(&list[0]);
         assert_eq!((command.starts.clone(), command.command.as_str(), command.project.as_str(), command.queue), (Starts::Command, "make", "~/app", true));
+        // Mended to the NEW fact of build171 (f1), not loosened: an agent that is the bare program of a card is the CHIP that is lit and nothing is typed for it; the start line
+        // holds only what a chip cannot say (flags, a path, a word that no card names), and the program that runs is the one or the other (`agent_line`).
         let agent = Draft::of(&list[1]);
-        assert_eq!((agent.starts.clone(), agent.agent.as_str(), agent.prompt.as_str(), agent.queue), (Starts::Agent, "claude", "Review it.", false));
+        assert_eq!(
+            (agent.starts.clone(), agent.agent.as_str(), agent.agent_pick.as_str(), agent.agent_line(), agent.prompt.as_str(), agent.queue),
+            (Starts::Agent, "", "claude", "claude", "Review it.", false)
+        );
+        let flagged = config::Config::parse("[[schedule]]\nname = \"fast\"\nwhen = \"daily 09:00\"\nagent = \"codex --profile fast\"\n").unwrap().schedules.list;
+        let flagged = Draft::of(&flagged[0]);
+        assert_eq!((flagged.agent.as_str(), flagged.agent_pick.as_str()), ("codex --profile fast", ""), "flags are the start line, and no chip is chosen for them");
         // What is opened is what is written back: a change that changes nothing writes the same keys.
         assert_eq!(command.fields(), ScheduleFields { name: "build".into(), when: "weekdays 18:30".into(), command: Some("make".into()), project: Some("~/app".into()), queue: true, ..Default::default() });
+        assert_eq!(agent.fields().agent.as_deref(), Some("claude"));
+        assert_eq!(flagged.fields().agent.as_deref(), Some("codex --profile fast"));
     }
 
     #[test]
@@ -1228,10 +911,11 @@ mod tests {
         let daily = typed.clone().at("daily 09:00");
         assert_eq!((daily.when.as_str(), daily.name.as_str(), daily.command.as_str(), daily.project.as_str(), daily.queue), ("daily 09:00", "tidy", "make", "~/app", true));
         // What starts is the kind and the one field of that kind; what the other kind had typed stays, for when it is asked for again.
+        // Mended to the NEW fact of build171 (f1), not loosened: an agent is CHOSEN (`agent_pick`, the chip) and no start line is typed for it, so what it starts is `agent_line`.
         let agent = typed.clone().aiming(Aim::Agent("codex"));
-        assert_eq!((agent.starts.clone(), agent.agent.as_str(), agent.command.as_str(), agent.prompt.as_str()), (Starts::Agent, "codex", "make", "Review it."));
+        assert_eq!((agent.starts.clone(), agent.agent_line(), agent.agent.as_str(), agent.command.as_str(), agent.prompt.as_str()), (Starts::Agent, "codex", "", "make", "Review it."));
         let command = agent.clone().aiming(Aim::Command("cargo test"));
-        assert_eq!((command.starts.clone(), command.command.as_str(), command.agent.as_str()), (Starts::Command, "cargo test", "codex"));
+        assert_eq!((command.starts.clone(), command.command.as_str(), command.agent_line()), (Starts::Command, "cargo test", "codex"));
         assert_eq!(command.fields().agent, None, "what a command has no use for is not written");
         // The pill of what is typed is the one picked, by its words and not by the kind alone.
         assert!(command.aims_at(Aim::Command("cargo test")) && !command.aims_at(Aim::Command("git status -sb")));

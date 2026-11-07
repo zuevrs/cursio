@@ -29,7 +29,9 @@ pub(crate) const CHOICE_LOOKS: &[(&str, usize, &str)] = &[
     ("src/settings_ui/computers.rs", 10, "chips that are acts or a pick on the Computers page: Reconnect now, Roll back, Try again, Open, the offers of a far folder, Go on and Cancel of a move, Details, and the ssh hosts"),
     ("src/settings_ui/library_page.rs", 2, "what a change installs, and the kind of a new entry (Prompt, Skill, MCP server) as three text chips with no track (the Library's own item)"),
     ("src/settings_ui/roots.rs", 1, "the folders offered to add (`~/Projects`): a suggestion chip is an act, and it wears the chip so that it is not read as a word"),
-    ("src/settings_ui/schedule_form.rs", 3, "the form's time pills and agent chips, one raw `Button` each (the Automation form's own item takes them out)"),
+    // build171 (f1): the form's drawing moved to `schedule_form/view.rs`. The agent chips (one raw `Button` with the agent's mark), the pills of a command's examples (one raw
+    // `Button`) and the projects of Where (one `widgets::chip` for each, lit when chosen) stay; the time pills are gone (f2 chooses the time by kind), and `Choose…` is a button.
+    ("src/settings_ui/schedule_form/view.rs", 3, "the form's agent chips and the command pills, one raw `Button` each, and the projects of Where as chips (the Automation form's own item takes them out)"),
     ("src/settings_ui/small_job_model.rs", 1, "the models offered for the small jobs, a chip each with the chosen one lit"),
     ("src/settings_ui/terminal_page.rs", 1, "the font families, eight chips that wrap (the Terminal page's own item takes them out)"),
     ("src/settings_ui/theme_pair.rs", 1, "Light and Dark: the schemes of a side, ten and fifteen chips that wrap (the Appearance page's own item takes them out)"),
@@ -45,7 +47,7 @@ pub(crate) const PRIMARY_SITES: &[(&str, usize, &str)] = &[
     ("src/settings_ui/library_page.rs", 1, "while a change is looked at: Apply of the Library"),
     ("src/settings_ui/plugins_get.rs", 1, "while the Plugins page is open: Install of a plugin from a line, dim until something is typed"),
     ("src/settings_ui/plugins_page.rs", 1, "while it is asked: Turn on, the confirm step of a plugin"),
-    ("src/settings_ui/schedule_form.rs", 1, "at rest: New automation, the one Primary button that stands at rest on any page (the list of Automations)"),
+    ("src/settings_ui/schedule_form/view.rs", 1, "at rest: New automation, the one Primary button that stands at rest on any page (the list of Automations; build171 moved it here with the form's drawing)"),
 ];
 
 /// The kinds of control at rest on Appearance, Notifications, Keyboard, Dictation, Projects, Terminal, Rail and About, as the settings start
