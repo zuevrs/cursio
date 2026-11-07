@@ -803,6 +803,8 @@ pub const TIP_BESIDE: f32 = 8.0;
 const TIP_STEP: design::Elevation = design::POP.small();
 /// What a card takes round its rows, over and under, and to the sides: the room of its step, 12 across and `design::HALF` above and below (it was Cursio's own 10 and 7).
 const TIP_PAD_X: f32 = TIP_STEP.pad.across;
+/// Over and under: only the tests ask for it, since the drawing takes the whole step from `elevated`.
+#[cfg(test)]
 const TIP_PAD_Y: f32 = TIP_STEP.pad.down;
 /// What stands between one row of a card and the next, and between the rows and the line under them.
 const TIP_ROW_GAP: f32 = 3.0;
