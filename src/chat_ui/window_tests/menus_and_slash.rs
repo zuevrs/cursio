@@ -466,7 +466,10 @@ fn the_search_is_there_with_thirty_models_and_not_with_three_and_the_rest_of_the
     // the RIGHT edge of its own menu (it stood at the same x from the window's left when the two panels were as wide), and the panels differ by the
     // block's width and nothing else: what the models are changes none of it.
     let (menu_a, menu_b) = (few["chat-model-menu"], many["chat-model-menu"]);
-    assert!((a.3 - b.3).abs() <= 0.5 && ((a.0 - (menu_a.0 + menu_a.2)) - (b.0 - (menu_b.0 + menu_b.2))).abs() <= 0.5, "a row of three and a row of thirty look the same: {a:?} {b:?}");
+    // The chips stand at the right of the one row, so a menu is as far from the left as its chip is, and the list may be at its left (where the room is) as well as at its
+    // right: the distance is read from the edge of the menu that the list is beside.
+    let gap = |row: (f32, f32, f32, f32), menu: (f32, f32, f32, f32)| if row.0 >= menu.0 + menu.2 - 0.5 { row.0 - (menu.0 + menu.2) } else { menu.0 - (row.0 + row.2) };
+    assert!((a.3 - b.3).abs() <= 0.5 && (gap(a, menu_a) - gap(b, menu_b)).abs() <= 0.5, "a row of three and a row of thirty look the same: {a:?} {b:?} {menu_a:?} {menu_b:?}");
     assert!(((menu_b.2 - menu_a.2) - (crate::chat_ui::effort_card::CARD_W + 8.0 - 264.0)).abs() <= 0.5, "the first menu is as wide as its levels need, whatever the models are: {menu_a:?} {menu_b:?}");
     for boxes in [&few, &many] {
         let card = boxes.get("chat-effort-card").copied();

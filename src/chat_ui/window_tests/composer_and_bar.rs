@@ -346,7 +346,9 @@ pub(super) const KEEPING: [&str; 8] = [
 
 /// What holds of the bar at any width that has one row of it: every control is as high as the send, and the round ones as wide (the stop is
 /// the send's own round button, with a square in it and no word), 8 in from the sides and the foot of the card, 4 from the next at the left and at
-/// the right, none over another and none out of the card; and what ends the bar is the ring, the voice and the send, in that order.
+/// the right, none over another and none out of the card; and what ends the bar is the ring, the voice and the send, in that order. Where the
+/// card is the ONE ROW (no higher than 44) the `+` stands at its left and every other control at the right of the text, which has the room
+/// between them (at least `field::TEXT_LEAST`) and is in the middle of the row; where it is stacked, the `+` and the chips are at the left of the bar.
 /// Returns the controls, from the left.
 pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
     let field = boxes["chat-field"];
@@ -354,8 +356,9 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
     assert_eq!(rows_of(boxes, &names), 1, "the bar is one row {when}: {names:?}");
     let mut bar: Vec<(&String, _)> = names.iter().map(|name| (*name, boxes[*name])).collect();
     bar.sort_by(|a, b| a.1.0.total_cmp(&b.1.0));
+    let one_row = field.3 <= field::ONE_ROW + 0.5;
     let middle = field.1 + field.3 - field::BOTTOM - slots::HEIGHT / 2.0;
-    let right_of_the_bar = |name: &str| matches!(name, "chat-usage" | "chat-voice" | "chat-send" | "chat-stop");
+    let right_of_the_bar = |name: &str| if one_row { name != "chat-attach" } else { matches!(name, "chat-usage" | "chat-voice" | "chat-send" | "chat-stop") };
     for (at, (name, b)) in bar.iter().enumerate() {
         let high = slots::HEIGHT;
         assert!((b.3 - high).abs() <= 0.5, "{name} is {} high, not {high} {when}: {b:?}", b.3);
@@ -375,7 +378,20 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
         }
     }
     let (first, last) = (bar.first().unwrap().1, bar.last().unwrap().1);
-    assert!((first.0 - (field.0 + field::SIDE_CONTROLS)).abs() <= 0.5, "the bar begins 8 from the card's edge {when}: {first:?} {field:?}");
+    // A Thread that cannot attach has no `+`: in the one row its chips begin where the text ends.
+    let has_plus = bar.iter().any(|(name, _)| name.as_str() == "chat-attach");
+    if !one_row || has_plus {
+        assert!((first.0 - (field.0 + field::SIDE_CONTROLS)).abs() <= 0.5, "the bar begins 8 from the card's edge {when}: {first:?} {field:?}");
+    }
+    if one_row {
+        let input = *boxes.get("chat-input").unwrap_or_else(|| panic!("the text is in the row {when}: {boxes:?}"));
+        assert!(input.2 >= field::TEXT_LEAST - 0.5, "the text has {} points of room, and the least is {} {when}: {input:?}", input.2, field::TEXT_LEAST);
+        assert!((input.1 + input.3 / 2.0 - middle).abs() <= 1.0, "the text is in the middle of the row {when}: {input:?} {field:?}");
+        for (name, b) in &bar {
+            let apart = if name.as_str() == "chat-attach" { input.0 - (b.0 + b.2) } else { b.0 - (input.0 + input.2) };
+            assert!(apart >= slots::GAP - 0.5, "{name} is {apart} from the text, and the least is {} {when}: {b:?} {input:?}", slots::GAP);
+        }
+    }
     assert!((field.0 + field.2 - field::SIDE_CONTROLS - (last.0 + last.2)).abs() <= 0.5, "the bar ends 8 from the card's edge {when}: {last:?} {field:?}");
     assert!(matches!(bar.last().unwrap().0.as_str(), "chat-send" | "chat-stop"), "the send ends the bar {when}: {bar:?}");
     let place = |name: &str| bar.iter().position(|(known, _)| known.as_str() == name);
@@ -1227,8 +1243,8 @@ pub(super) fn written(rows: usize) -> String {
 /// frame after it was set: the window is drawn twice before the boxes are forgotten, and once after.
 pub(super) fn drawn_with(view: &Entity<ChatView>, text: &str, window: &mut Window, cx: &mut App) -> std::collections::BTreeMap<String, (f32, f32, f32, f32)> {
     view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.set_value(text, window, cx)));
-    window.render_frame(cx);
-    window.render_frame(cx);
+    // The card goes from the one row to the stacked card over a glide (`field_row`): the clock goes past it before the boxes are read.
+    super::field_glide::settle(window, cx);
     crate::probe::forget();
     window.render_frame(cx);
     boxes_drawn()
@@ -1267,7 +1283,9 @@ fn the_field_is_one_line_over_its_controls_when_empty_and_grows_a_line_for_each_
             let bar = bar_names(&boxes);
             let control_rows = rows_of(&boxes, &bar);
             assert_eq!(control_rows, 1, "the controls are one row in a pane of 860 points: {bar:?}");
-            let want = field::height(rows, control_rows, field::LINE);
+            // Empty and with one line the card is the row of 44 (three chips here, the ring is not there at 42 per cent, and 860 points leave the text its
+            // room); from two lines it is the stacked card, a line of text over a row of controls and a line for each row more.
+            let want = if rows <= field::REST_ROWS { field::ONE_ROW } else { field::height(rows, control_rows, field::LINE) };
             assert!((field.3 - want).abs() <= 0.5, "{rows} rows are written: the card is {} high and should be {want}", field.3);
             let (input, transcript) = (boxes["chat-input"], boxes["chat-transcript"]);
             let shown = rows.clamp(field::REST_ROWS, field::MAX_ROWS) as f32 * field::LINE;

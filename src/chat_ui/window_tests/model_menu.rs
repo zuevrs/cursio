@@ -118,7 +118,9 @@ fn a_press_on_the_chip_opens_the_first_menu_of_rows_and_a_press_on_a_row_opens_i
         click_on(window, cx, "chat-model-row-model");
         let other = drawn_again(window, cx);
         let (list, row, level) = (other["chat-model-side"], other["chat-model-row-model"], other["chat-model-side-row-0"]);
-        assert!((level.1 - row.1).abs() <= 2.0 && list.0 >= menu.0 + menu.2 - 0.5, "the list of models is beside the menu, level with its row: {level:?} {row:?} {list:?}");
+        // Beside it: at its right where the pane has room there, at its left where the chip stands at the right of the one row and the room is on that side.
+        let beside = list.0 >= menu.0 + menu.2 - 0.5 || list.0 + list.2 <= menu.0 + 0.5;
+        assert!((level.1 - row.1).abs() <= 2.0 && beside, "the list of models is beside the menu, level with its row: {level:?} {row:?} {list:?} {menu:?}");
         assert!(other.contains_key("chat-model-row-model-lit"), "the lit row is the open one");
         assert!(other.contains_key("chat-effort-card") && other.contains_key("chat-model-menu"), "the block and the menu stay while a list is open: {:?}", names_with(&other, "chat-"));
         assert_eq!(names_with(&other, "chat-setting-model-").len(), 3, "the three models: {:?}", names_with(&other, "chat-"));

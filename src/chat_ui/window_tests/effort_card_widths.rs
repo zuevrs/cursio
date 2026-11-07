@@ -116,9 +116,12 @@ fn menu_is_placed(boxes: &Boxes, margins: (f32, f32), width: f32, natural: f32) 
     let field = *boxes.get("chat-field").unwrap_or_else(|| panic!("the field is drawn {when}"));
     let zones = names_with(boxes, "chat-setting-effort-");
     assert_eq!(zones.len(), 5, "a zone for each of the five levels {when}: {zones:?}");
+    // The chips stand at the left of the stacked card, so there the menu that opens from one has its stops inside the field; in the one row they stand at the
+    // right, the menu opens from its chip as far as the pane lets it (above, inside the pane), and its stops may stand past the card's edge.
+    let span = if field.3 <= field::ONE_ROW + 0.5 { (pane.0, pane_right) } else { (field.0, field.0 + field.2) };
     for name in zones {
         let at = boxes[&name];
-        assert!(at.0 >= field.0 - 0.5 && at.0 + at.2 <= field.0 + field.2 + 0.5, "{name} {at:?} is inside the field {field:?} {when}");
+        assert!(at.0 >= span.0 - 0.5 && at.0 + at.2 <= span.1 + 0.5, "{name} {at:?} is inside {span:?} (the field is {field:?}) {when}");
     }
     // The track stands CARD_PAD in from the block's edges, so the first stop and the last are inside the field as the zones are.
     let track = boxes["chat-effort-track"];
