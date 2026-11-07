@@ -1,7 +1,8 @@
-//! The list of agents says, in ONE quiet line under an agent's name, what the agent lacks (`fix186` t6, b766; research29 F5: `Ask on the side` was found by
-//! pressing it and being refused, and `Send now` by seeing the turn that ran end). The line is a fact of the agent's card and is drawn only where something is
-//! missing, so Claude Code and Codex stand as they did, in one line; the whole words are in the row's tip and in what a script is told. No agent runs: the panes
-//! are stand-ins whose session is closed, and the agents of the catalogue are the config's own, named as the cards name their agents, whose program is `sh`.
+//! What the list of agents knows of what each agent lacks (`fix186` t6, b766; research29 F5: `Ask on the side` was found by pressing it and being refused, and
+//! `Send now` by seeing the turn that ran end). It is a fact of the agent's card. Since `build162_agent_list_plain` (the owner's A610, "непонятные надписи хз для
+//! чего") it is NOT a line under the name: every row is one line, the facts stay as data (what a script is told) and the tip of the row says each as a sentence.
+//! No agent runs: the panes are stand-ins whose session is closed, and the agents of the catalogue are the config's own, named as the cards name their agents,
+//! whose program is `sh`.
 
 use super::super::agent_door_tests::{begins_a_thread, window_of};
 use super::super::agent_switch::agent_rows;
@@ -68,7 +69,10 @@ fn a_row_is_made_with_what_the_card_of_its_agent_says_it_lacks() {
 }
 
 #[gpui_kit::test]
-fn a_row_that_lacks_something_has_one_quiet_line_under_its_name_and_the_others_have_none(cx: &mut TestAppContext) {
+fn every_row_is_one_line_whatever_its_agent_lacks_and_the_tip_of_the_row_says_what_it_lacks(cx: &mut TestAppContext) {
+    // MENDED to the new fact (`build162_agent_list_plain`, A610). It pinned that a row of an agent that lacks something is two lines tall and has the quiet line
+    // `agent-list-NAME-lacks` under its name (and that the others have none); now NO row has that line, every row is the one line of the others, and what the agent
+    // lacks is said by the tip of its row.
     let home = TestHome::new("lacks-rows");
     let (_guard, handle, ws) = window_of(cx, &home, &[(THREAD, "claude")], false);
     cx.update(|cx| ws.update(cx, |ws, _| named_as_the_cards_do(ws)));
@@ -76,19 +80,23 @@ fn a_row_that_lacks_something_has_one_quiet_line_under_its_name_and_the_others_h
     open_list(cx, handle, &ws);
     let seen = spots(cx, handle, "agent-list-");
     let names = || format!("{:?}", seen.keys().collect::<Vec<_>>());
-    for none in ["claude-code", "alpha"] {
-        assert!(!seen.contains_key(&format!("agent-list-{none}-lacks")), "{none} lacks nothing that is said, so no line: {}", names());
-    }
+    assert!(seen.keys().all(|name| !name.ends_with("-lacks")), "no row has a line of what its agent lacks under its name: {}", names());
     let one_line = seen["agent-list-claude-code"][3];
-    assert!((seen["agent-list-alpha"][3] - one_line).abs() < 0.5, "a row that lacks nothing is one line tall, as it was: {:?} {:?}", seen["agent-list-alpha"], seen["agent-list-claude-code"]);
-    for slug in ["cursor-agent", "pi"] {
-        let (row, line) = (seen[&format!("agent-list-{slug}")], *seen.get(&format!("agent-list-{slug}-lacks")).unwrap_or_else(|| panic!("{slug} has its line: {}", names())));
-        assert!(row[3] >= 39.5 && row[3] > one_line + 8.0, "{slug}: a row with the line is two lines tall: {row:?} against {one_line}");
-        assert!(line[1] >= row[1] && line[1] + line[3] <= row[1] + row[3] + 0.5, "{slug}: the line is in its row: {line:?} {row:?}");
-        assert!(line[3] < 20.0, "{slug}: the line is one line of 11.5 points, never two: {line:?}");
-        assert!(line[0] >= row[0] + 20.0, "{slug}: it stands to the right of the mark, under the name: {line:?} {row:?}");
-        assert!(line[0] + line[2] <= row[0] + row[2] + 0.5, "{slug}: and ends inside the row, cut with an ellipsis where it is long: {line:?} {row:?}");
+    assert!((one_line - crate::controls::MENU_ROW).abs() < 0.5, "a row is one line, as tall as a row of any menu: {one_line}");
+    for slug in ["claude-code", "cursor-agent", "pi", "alpha"] {
+        let row = *seen.get(&format!("agent-list-{slug}")).unwrap_or_else(|| panic!("{slug} is a row: {}", names()));
+        assert!((row[3] - one_line).abs() < 0.5, "{slug}: a row is one line tall, whatever its agent lacks: {row:?} against {one_line}");
     }
+    // The three facts of pi (it lacks all three) are the sentences of the tip of its row, after the command (the stand-ins run `sh`), and Claude Code, which lacks
+    // none, and Alpha, which no card knows, have the command only.
+    let list = cx.update(|cx| ws.read(cx).agent_list_for(THREAD, cx)).expect("the Thread has the list");
+    let tip = |name: &str| list.rows.iter().find(|row| row.name == name).unwrap_or_else(|| panic!("{name} is a row")).tip_lines();
+    assert_eq!(
+        tip("pi"),
+        ["sh", "Ask on the side is not offered for pi", "Send now stops pi's turn and sends the message as a new one", "pi does not tell how much of its plan is left"]
+    );
+    assert_eq!(tip("Claude Code"), ["sh"]);
+    assert_eq!(tip("Alpha"), ["sh"], "an agent that no card knows says nothing of what it lacks");
 }
 
 #[gpui_kit::test]

@@ -104,7 +104,9 @@ fn a_thread_that_cannot_be_asked_beside_says_why_in_the_order_a_person_would_mee
 
 #[test]
 fn why_it_is_not_offered_is_said_in_plain_words_that_name_the_agent() {
-    assert_eq!(Why::NoWay.words("Pi"), "Pi has no mode in which it only reads");
+    // MENDED to the new fact (`build162_agent_list_plain`): the refusal says `has no side questions`, as the tip of the agent's row in the list of agents does
+    // (it said `has no mode in which it only reads`, which is how the card knows it and not what a person asked for).
+    assert_eq!(Why::NoWay.words("Pi"), "Pi has no side questions");
     assert_eq!(Why::CannotFork.words("  "), "this agent did not say it can fork a session");
     for why in [
         Why::NoThread,
