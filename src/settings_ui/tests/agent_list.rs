@@ -33,7 +33,7 @@ fn throwaway(name: &str) -> std::path::PathBuf {
 }
 
 #[test]
-fn each_agent_of_the_first_run_can_have_hooks_and_a_skill_but_omp_has_no_hooks_and_three_have_no_skill() {
+fn each_agent_of_the_first_run_can_have_hooks_and_a_skill_but_omp_has_no_hooks_and_two_have_no_skill() {
     use welcome::Agent as A;
     let table = [
         (A::Claude, true, true),
@@ -41,12 +41,13 @@ fn each_agent_of_the_first_run_can_have_hooks_and_a_skill_but_omp_has_no_hooks_a
         (A::Cursor, true, true),
         (A::Pi, true, true),
         (A::OpenCode, true, true),
+        // dsh reads `~/.dsh/skills` (its own docs, `p3_11_dsh_skills`; it was one of the three here that had no folder of skills).
+        (A::Dsh, true, true),
         // omp tells Cursio how it is by itself: a skill, and nothing for hooks.
         (A::Omp, false, true),
-        // These three have a place for hooks and no folder of skills.
+        // These two have a place for hooks and no folder of skills.
         (A::Gemini, true, false),
         (A::Grok, true, false),
-        (A::Dsh, true, false),
     ];
     assert_eq!(table.len(), A::all().len(), "every agent of the first run is in the table");
     for (agent, hooks, skill) in table {
@@ -239,8 +240,9 @@ fn the_set_up_switch_puts_hooks_and_skill_into_each_agent_in_a_throwaway_home_an
         assert!(trouble.is_empty(), "{}: {trouble:?}", agent.title());
         assert_eq!(setup(agent), Setup::On, "{} is set up after the switch is turned on", agent.title());
     }
-    // The skill is a link in the folder of each that has one; the hooks are in the file of each that has them.
-    for who in [Who::Claude, Who::Codex, Who::Cursor, Who::Omp] {
+    // The skill is a link in the folder of each that has one; the hooks are in the file of each that has them. dsh is one that has a folder
+    // since `p3_11_dsh_skills` (it reads `~/.dsh/skills`); it was not in this list because it had none.
+    for who in [Who::Claude, Who::Codex, Who::Cursor, Who::Omp, Who::Dsh] {
         let link = places.folders.skills_dir(who).unwrap().join("cursio");
         assert!(link.join("SKILL.md").is_file(), "{who:?}: the skill is linked at {}", link.display());
     }

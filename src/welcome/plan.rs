@@ -340,10 +340,12 @@ mod tests {
             (OpenCode, Writes, true, false, vec![]),
             // omp tells Cursio by itself: nothing is written to watch it, and it is still taught.
             (Omp, Itself, true, false, vec![TellsItself]),
-            // These three are watched and not taught: no folder of skills is known for any of them, so they get no note either.
+            // These two are watched and not taught: no folder of skills is known for either of them, so they get no note either.
             (Gemini, Writes, false, false, vec![NoSkillsFolder]),
             (Grok, Writes, false, false, vec![NoSkillsFolder]),
-            (Dsh, Writes, false, false, vec![NoSkillsFolder]),
+            // dsh reads `~/.dsh/skills` (its own docs, `p3_11_dsh_skills`; this row was `false, false, [NoSkillsFolder]`), so it is taught, and its
+            // hook takes the note at the start of a session.
+            (Dsh, Writes, true, true, vec![]),
         ];
         let mut seen = Vec::new();
         for (agent, watching, skill, note, less) in table {
@@ -404,10 +406,11 @@ mod tests {
             with_gemini.exceptions(),
             ["Gemini CLI is watched and not taught: there is no skills folder to teach in."]
         );
+        // dsh stands among them on purpose: it was one of the three until `p3_11_dsh_skills` (it reads `~/.dsh/skills`), and is given all of it now.
         let several = plan(&[row(Agent::Gemini, true, None), row(Agent::Grok, true, None), row(Agent::Dsh, true, None)], true);
         assert_eq!(
             several.exceptions(),
-            ["Gemini CLI, Grok and dsh are watched and not taught: there is no skills folder to teach in."]
+            ["Gemini CLI and Grok are watched and not taught: there is no skills folder to teach in."]
         );
         assert!(plan(&[row(Agent::Claude, true, Some(true))], true).exceptions().is_empty());
         // One that is not ready is not watched at all, so the line is not said of it.
@@ -444,19 +447,21 @@ mod tests {
             ["omp tells Cursio by itself: only its skill is written for it.", "dsh tells Cursio by itself: nothing is written for it."]
         );
         // An agent that is watched by what is written for it is not said to tell Cursio by itself, and one that is watched and not taught
-        // is said apart from it.
-        let mixed = plan(&[row(Agent::Dsh, true, None), row(Agent::Omp, true, None)], true).exceptions();
+        // is said apart from it (Gemini CLI here: dsh was this one until `p3_11_dsh_skills`, and is taught now).
+        let mixed = plan(&[row(Agent::Gemini, true, None), row(Agent::Omp, true, None)], true).exceptions();
         assert_eq!(mixed.len(), 2, "{mixed:?}");
-        assert!(mixed[0].starts_with("dsh is watched and not taught") && mixed[1].starts_with("omp tells Cursio by itself"), "{mixed:?}");
+        assert!(mixed[0].starts_with("Gemini CLI is watched and not taught") && mixed[1].starts_with("omp tells Cursio by itself"), "{mixed:?}");
     }
 
     #[test]
     fn the_table_shows_the_file_of_the_hooks_and_for_omp_the_folder_of_its_skills() {
         let mut claude = row(Agent::Claude, true, Some(true));
         claude.place = "~/.claude/settings.json".into();
-        let plan = plan(&[claude, row(Agent::Omp, true, None), row(Agent::Dsh, true, None)], true);
+        // A row with no file of hooks shows the folder its skill goes in, and none when the agent has none: dsh was the one with none here
+        // (`""`) until `p3_11_dsh_skills` (it reads `~/.dsh/skills`), so Gemini CLI is now.
+        let plan = plan(&[claude, row(Agent::Omp, true, None), row(Agent::Dsh, true, None), row(Agent::Gemini, true, None)], true);
         let places: Vec<&str> = plan.gets().iter().map(|gets| gets.place.as_str()).collect();
-        assert_eq!(places, ["~/.claude/settings.json", "~/.omp/agent/skills", ""]);
+        assert_eq!(places, ["~/.claude/settings.json", "~/.omp/agent/skills", "~/.dsh/skills", ""]);
     }
 
     #[test]

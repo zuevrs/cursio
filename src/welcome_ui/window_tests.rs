@@ -372,12 +372,14 @@ fn an_agent_that_needs_sign_in_says_so_beside_a_small_sign_in_and_the_switch_sta
 
 #[gpui_kit::test]
 fn agents_that_are_watched_and_not_taught_are_named_in_one_honest_line_and_omp_is_said_as_it_is(cx: &mut TestAppContext) {
-    // Gemini CLI, Grok and dsh have no folder of skills that Cursio knows: they are watched, and not taught.
-    let mix = vec![ready(Agent::Claude), ready(Agent::Gemini), ready(Agent::Dsh), away(Agent::Codex)];
+    // Gemini CLI and Grok have no folder of skills that Cursio knows: they are watched, and not taught. dsh was named here too, and is not of them
+    // any more: it reads `~/.dsh/skills` (its own docs, `p3_11_dsh_skills`), so it is given the skill and the note and has no line.
+    let mix = vec![ready(Agent::Claude), ready(Agent::Gemini), ready(Agent::Grok), ready(Agent::Dsh), away(Agent::Codex)];
     let (_guard, _handle, view) = welcome_window(cx, mix, None, WIDE);
     let said = describe(cx, &view);
-    assert!(said.contains("  also: Gemini CLI and dsh are watched and not taught: there is no skills folder to teach in.\n"), "{said}");
+    assert!(said.contains("  also: Gemini CLI and Grok are watched and not taught: there is no skills folder to teach in.\n"), "{said}");
     assert_eq!(said.matches("  also:").count(), 1, "one line for the two: {said}");
+    assert!(!said.contains("dsh is watched") && !said.contains("and dsh are watched"), "dsh is taught: {said}");
     drop(view);
 
     // Claude Code alone is given all of it: no exception is said.
@@ -833,7 +835,9 @@ fn what_exactly_opens_a_table_of_what_each_agent_gets_and_is_scrolled_into_view_
         "    Claude Code: watching yes, skill yes, note yes",
         "    Codex: watching yes, skill yes, note yes",
         "    Gemini CLI: watching yes, skill no, note no",
-        "    dsh: watching yes, skill no, note no",
+        // dsh reads `~/.dsh/skills`, so it is given the skill and, as it takes the note at the start of a session, the note (`p3_11_dsh_skills`;
+        // this line said `skill no, note no`).
+        "    dsh: watching yes, skill yes, note yes",
     ] {
         assert!(said.contains(line), "{line}\n{said}");
     }
@@ -853,8 +857,8 @@ fn what_exactly_opens_a_table_of_what_each_agent_gets_and_is_scrolled_into_view_
 
 #[gpui_kit::test]
 fn in_a_low_window_the_body_scrolls_under_a_fixed_footer_and_says_so_with_a_fade_where_it_goes_on(cx: &mut TestAppContext) {
-    // The longest case: the mix of the drawing (two agents that are watched and not taught and one that tells Cursio by itself add a line each
-    // to the box) with three agents that have to sign in. The mix alone went on under the fold at 560 x 360 before fix14_welcome_small; the
+    // The longest case: the mix of the drawing (the agent that is watched and not taught, Gemini CLI, and the one that tells Cursio by itself, omp,
+    // add a line each to the box; dsh is given all of it since `p3_11_dsh_skills` and adds none) with three agents that have to sign in. The mix alone went on under the fold at 560 x 360 before fix14_welcome_small; the
     // short card is lower now and holds it (the next test), so the case that still goes on is this one.
     let mut rows = vec![ready(Agent::Claude), ready(Agent::Codex), ready(Agent::Gemini), ready(Agent::Dsh), ready(Agent::Omp)];
     rows.extend([signed_out(Agent::Cursor), signed_out(Agent::Pi), signed_out(Agent::OpenCode)]);
