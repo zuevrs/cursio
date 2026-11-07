@@ -34,7 +34,6 @@ pub(crate) const CHOICE_LOOKS: &[(&str, usize, &str)] = &[
     ("src/settings_ui/schedule_form/view.rs", 3, "the form's agent chips and the command pills, one raw `Button` each, and the projects of Where as chips (the Automation form's own item takes them out)"),
     ("src/settings_ui/small_job_model.rs", 1, "the models offered for the small jobs, a chip each with the chosen one lit"),
     ("src/settings_ui/terminal_page.rs", 1, "the font families, eight chips that wrap (the Terminal page's own item takes them out)"),
-    ("src/settings_ui/theme_pair.rs", 1, "Light and Dark: the schemes of a side, ten and fifteen chips that wrap (the Appearance page's own item takes them out)"),
 ];
 
 /// Where a Primary button is drawn that does not wait for its form to be ready (the commit of a form is `if ready { Primary } else
@@ -54,7 +53,7 @@ pub(crate) const PRIMARY_SITES: &[(&str, usize, &str)] = &[
 /// (`Config::default()`): what it is, how many today, and why it stays. THE TABLE ONLY SHRINKS.
 pub(crate) const KINDS_AT_REST: &[(&str, usize, &str)] = &[
     (TRACK_OF_FOUR, 0, "a track of four words or more is a select (`choices` makes it one): there were eight rows of 255 to 376 points"),
-    (CHIP_ROWS, 3, "Light and Dark (ten and fifteen schemes that wrap) and the cards of the interface style: the Appearance page's own item takes them out"),
+    (CHIP_ROWS, 1, "the two cards of the interface style, which go onto a second line where the room ends (Light and Dark are a select each since build170 p1)"),
 ];
 
 /// The names of the kinds in `KINDS_AT_REST`, which the measure in `window_tests/kit_rules.rs` counts by.
@@ -67,7 +66,6 @@ pub(crate) const CHIP_ROWS: &str = "rows that lay out chips or tiles of their ow
 /// out, and a card that has another count is a new fault. Written from the pages as `window_tests/kit_rules.rs` builds them (2026-11-07).
 const KEYS_TO_SCAN: &str = "a list of every key of the group, to scan and not to read as a card: the Shortcuts page's own item";
 pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
-    ("Appearance", "Tabs and menu bar", 12, "one card for the icons of the tabs, the menu bar, login, keep awake, tab details, new tab, the swipe and the list: the Appearance page's own item splits it"),
     ("Appearance", "no head, from Import from another terminal", 1, "the act at the end of the page, alone and with no word over it: the Appearance page's own item"),
     ("Notifications", "no head, from Bell", 8, "the eight rows under the grid of states have no word over them: the Notifications page's own item"),
     ("Shortcuts", "no head, from Prefix", 1, "the prefix key stands alone under the presets of keys, with no word over it: the Shortcuts page's own item"),
