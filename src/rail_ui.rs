@@ -2363,10 +2363,14 @@ impl Render for TipView {
         let (theme, side) = (state.theme, state.side);
         let lines = self.tip.lines.iter().enumerate().map(|(at, line)| {
             let color = match line.tone {
-                rail::TipTone::Plain => theme.text,
+                // The sentence at the head is in the ink of a title whatever it says: how the agent stands is the DOT before it (build161 item 4).
+                rail::TipTone::Plain | rail::TipTone::State(_) => theme.text,
                 rail::TipTone::Quiet => theme.text_dim,
-                rail::TipTone::State(look) => word_tone(look, &theme),
                 rail::TipTone::Limit(level) => level_tone(level, &theme),
+            };
+            let dot = match line.tone {
+                rail::TipTone::State(look) if at == 0 => Some(tone(look, &theme)),
+                _ => None,
             };
             let (size, height, weight) = if at == 0 {
                 (rail::TIP_TITLE_SIZE, rail::TIP_TITLE_LINE, FontWeight::SEMIBOLD)
@@ -2378,12 +2382,15 @@ impl Render for TipView {
                     .w_full()
                     .h(px(height as f32))
                     .flex_none()
-                    .truncate()
+                    .flex()
+                    .items_center()
+                    .gap(px(rail::TIP_DOT_GAP as f32))
                     .text_size(px(size as f32))
                     .line_height(px(height as f32))
                     .font_weight(weight)
                     .text_color(color)
-                    .child(SharedString::from(line.words.clone())),
+                    .children(dot.map(|colour| crate::probe::named(widgets::dot(colour, rail::TIP_DOT as f32), || "rail-tip-dot".into())))
+                    .child(div().flex_1().min_w_0().truncate().child(SharedString::from(line.words.clone()))),
                 move || format!("rail-tip-{}", at + 1),
             )
         });
@@ -4023,6 +4030,23 @@ mod tests {
             window.render_frame(cx);
             let seen = drawn(window, cx, &["rail-tip-3"]);
             assert!(seen.has("rail-tip-3") && !seen.has("rail-tip-4"), "{:?}", seen.0.keys().collect::<Vec<_>>());
+            // None of these has the dot of a state before its first line, so none is drawn.
+            assert!(!seen.has("rail-tip-dot"), "{:?}", seen.0.keys().collect::<Vec<_>>());
+        })
+        .unwrap();
+        // build161 item 4: the sentence at the head of a tile that has a state is led by the dot of that state, 7 points, in the middle of the line's height.
+        let asking = rail::Tip {
+            key: (None, 3),
+            lines: vec![line("Codex needs you", rail::TipTone::State(Look::Waiting)), line("api", rail::TipTone::Quiet)],
+        };
+        view.update(cx, |view, cx| view.say(asking, cx));
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let seen = drawn(window, cx, &["rail-tip-dot"]);
+            let (dot, first) = (seen.of("rail-tip-dot"), seen.of("rail-tip-1"));
+            assert!(is(dot[2], rail::TIP_DOT) && is(dot[3], rail::TIP_DOT), "{dot:?}");
+            assert!(is(dot[0], f64::from(first[0])), "the dot begins the line: {dot:?} in {first:?}");
+            assert!(is(dot[1] + dot[3] / 2.0, f64::from(first[1] + first[3] / 2.0)), "and is level with its middle: {dot:?} in {first:?}");
         })
         .unwrap();
         crate::probe::forget_named("rail-");
