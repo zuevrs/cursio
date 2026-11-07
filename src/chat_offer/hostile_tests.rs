@@ -17,7 +17,6 @@ fn what_a_skill_says_it_does_is_its_first_line_cut_between_clusters_to_a_hundred
                 source: NativeSource::Project,
                 project_scoped: false,
                 path: PathBuf::from("/work/plan/SKILL.md"),
-                body: String::new(),
             };
             let about = skills(&[item], "Claude").remove(0).about;
             hostile::assert_cut_whole(said.lines().next().unwrap_or_default().trim(), 100, &about);
