@@ -240,7 +240,9 @@ mod drawn {
             ("three rows", vec![row("One", Some("A")), row("Two", Some("B")), row("Three", Some("C"))], None, false, three, Some(false)),
             ("three rows and a line under them", vec![row("One", Some("A")), row("Two", Some("B")), row("Three", Some("C"))], Some("A line"), false, three + 3.0 + 14.0, Some(false)),
             // What names a control is cut to a line of its own (`TIP_LINE_CHARS`), also in a row after the first.
-            ("a long second row is cut to a line", vec![row("Send", Some("\u{21a9}")), row(&long, Some("\u{21e7}\u{21a9}"))], None, false, two, None),
+            ("a long second row is cut to a line", vec![row("Send", Some("\u{21a9}")), row(&long, Some("\u{21a9}"))], None, false, two, None),
+            // build168 s8: a card has 4 points less inside its padding (296, it was 300), and the cut line of 40 characters with TWO caps beside it no longer fits in it: it takes a second line.
+            ("a long second row with two caps wraps once", vec![row("Send", Some("\u{21a9}")), row(&long, Some("\u{21e7}\u{21a9}"))], None, false, two + 17.0, None),
             // A title that was cut short says all of what it has, wraps at the widest card and is cut at the last of its lines; its keys stay.
             ("a cut title", vec![row(&long, None)], None, true, 6.0 + six_lines + 6.0, Some(true)),
             ("a cut title with a key", vec![row(&long, Some("\u{2318}D"))], None, true, 6.0 + six_lines + 6.0, Some(true)),
@@ -250,7 +252,7 @@ mod drawn {
         for (what, rows, hint, cut, high, wide) in cases {
             let boxes = drawn_boxes(cx, tip_of_rows(&rows, hint, cut));
             let card = boxes["tooltip"];
-            assert!(is(card[3], high), "{what}: the card is {} high, not {high}", card[3]);
+            assert!(is(card[3], high), "{what}: the card is {} high, not {high}: {boxes:?}", card[3]);
             if let Some(wide) = wide {
                 assert_eq!(is(card[2], 320.0), wide, "{what}: the card is {} wide", card[2]);
             }
