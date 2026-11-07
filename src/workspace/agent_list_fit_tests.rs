@@ -63,3 +63,8 @@ mod agent_fold_tests;
 // What the rows say an agent lacks (`fix186` t6): a file of its own, nested here for the same reason.
 #[path = "agent_lacks_tests.rs"]
 mod agent_lacks_tests;
+
+// The list opened from the name in the head of a Thread and from the row over the field of an empty one, in a pane of 200 to 400 points (`build162_agent_list_plain`
+// item 5): a file of its own, nested here for the same reason.
+#[path = "agent_ways_in_tests.rs"]
+mod agent_ways_in_tests;
