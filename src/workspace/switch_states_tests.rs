@@ -485,7 +485,7 @@ fn c2_typed_not_sent(cx: &mut TestAppContext, product: Product, base: PaneId) ->
     if let Some(screen) = real {
         draw_real(cx, &scene, pane, screen);
     }
-    // A key is typed into the agent after it is in front, and the words stay in its box.
+    // Words are typed into the agent's box after it is in front, and no Return: nothing is sent, and the words stay in the box.
     with(cx, scene.1, &scene.2, |ws, _, cx| ws.panes[&pane].terminal.update(cx, |terminal, _| terminal.typed_for_test(Duration::ZERO)));
     let before = before_of(cx, &scene, pane);
     let Some((new, _)) = press(cx, &scene, pane) else { return Verdict::Wrong("the press did nothing".to_string()) };
@@ -538,7 +538,7 @@ fn c3_one_turn_done(cx: &mut TestAppContext, product: Product, base: PaneId) -> 
         // The agent writes its session after the pane began, as it does: what a switch finds by the files is what was written since.
         ground.wrote(&spec.session, 1);
         if !from_thread {
-            with(cx, scene.1, &scene.2, |ws, _, cx| ws.panes[&pane].terminal.update(cx, |terminal, _| terminal.typed_for_test(Duration::ZERO)));
+            with(cx, scene.1, &scene.2, |ws, _, cx| ws.panes[&pane].terminal.update(cx, |terminal, _| terminal.sent_for_test(Duration::ZERO)));
         }
         let before = before_of(cx, &scene, pane);
         let Some((new, _)) = press(cx, &scene, pane) else {
@@ -762,7 +762,7 @@ fn c8_two_screens_one_folder(cx: &mut TestAppContext, product: Product, base: Pa
         ground.wrote(&b, 1);
         with(cx, scene.1, &scene.2, |ws, _, cx| {
             for pane in [pa, pb] {
-                ws.panes[&pane].terminal.update(cx, |terminal, _| terminal.typed_for_test(Duration::ZERO));
+                ws.panes[&pane].terminal.update(cx, |terminal, _| terminal.sent_for_test(Duration::ZERO));
             }
         });
         if let Some(screen) = real {
@@ -991,7 +991,7 @@ fn c11_the_folder_moved(cx: &mut TestAppContext, product: Product, base: PaneId)
         if product.keeps_files() {
             stand_in_wrote(&homes_in(&ground.dir), &moved, product, &spec.session, 1);
         }
-        with(cx, scene.1, &scene.2, |ws, _, cx| ws.panes[&pane].terminal.update(cx, |terminal, _| terminal.typed_for_test(Duration::ZERO)));
+        with(cx, scene.1, &scene.2, |ws, _, cx| ws.panes[&pane].terminal.update(cx, |terminal, _| terminal.sent_for_test(Duration::ZERO)));
         let before = before_of(cx, &scene, pane);
         match press(cx, &scene, pane) {
             Some((new, _)) => {
@@ -1174,22 +1174,11 @@ fn walk(cx: &mut TestAppContext, product: Product, agent: PaneId) -> Vec<(&'stat
     rows
 }
 
-/// A cell that is wrong now and waits for its mend, with the fault: the table says it and the test stays green until the mend takes the row away.
-/// Every row is a finding of `states.md`; an empty list is the end of the work. What is left: a screen with words typed in its box and none sent, of the four agents whose card
-/// reads no box (pi, Cursor Agent, OpenCode, dsh). For them the window cannot tell half a message from a conversation that its files do not show: `Terminal` knows that a key was
-/// typed (`typed_into_program`) but not that a Return was (`terminal.rs` is not a file of this pack: the patch is in the run folder, `patches/terminal_sent.md`).
-const KNOWN_WRONG: [(&str, &str); 4] = [
-    ("pi", "2_typed_not_sent"),
-    ("cursor-agent", "2_typed_not_sent"),
-    ("opencode", "2_typed_not_sent"),
-    ("dsh", "2_typed_not_sent"),
-];
-
 fn the_row_of(cx: &mut TestAppContext, product: Product, agent: PaneId) {
     let rows = walk(cx, product, agent);
     let wrong: Vec<String> = rows
         .iter()
-        .filter(|(name, verdict)| matches!(verdict, Verdict::Wrong(_)) && !KNOWN_WRONG.iter().any(|(key, cell)| *key == product.key() && cell == name))
+        .filter(|(_, verdict)| matches!(verdict, Verdict::Wrong(_)))
         .map(|(name, verdict)| format!("{} {name}: {}", product.key(), verdict.show()))
         .collect();
     assert!(wrong.is_empty(), "{} cells are wrong:\n{}", wrong.len(), wrong.join("\n"));
