@@ -676,12 +676,14 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
     Footer { model, mode, others }
 }
 
-/// `footer` for a Thread that works in `cwd` (`build176_switch_keeps_the_picks`, s3): where the agent's own settings force a level of effort (`vendors::forced_effort`:
+/// `footer` for a Thread that works in `cwd` on this computer (`build176_switch_keeps_the_picks`, s3): where the agent's own settings force a level of effort (`vendors::forced_effort`:
 /// Claude Code's `CLAUDE_CODE_EFFORT_LEVEL`, which outranks every pick and every flag) the levels are no choice, so the control has none. It has no levels, no id for them, no note
 /// and no level on the chip, which would be the Thread's own and not what the agent does, and it says the level and where it is set (`ModelControl::forced`) for the menu to
-/// say in one line. A Thread that was offered no levels, an agent whose card knows no such setting, and a setting that is not set (or says `auto`) give `footer` exactly.
-pub fn footer_in(who: &str, settings: &[chat::Setting], cwd: &str) -> Footer {
+/// say in one line. A Thread that was offered no levels, an agent whose card knows no such setting, and a setting that is not set (or says `auto`) give `footer` exactly, and so does
+/// a Thread whose agent runs on another computer (`cwd` is None): its settings files are there, nothing here can say what they hold, and no level is called forced for it.
+pub fn footer_in(who: &str, settings: &[chat::Setting], cwd: Option<&str>) -> Footer {
     let mut footer = footer(who, settings);
+    let Some(cwd) = cwd else { return footer };
     let Some(model) = footer.model.as_mut() else { return footer };
     if model.levels.is_empty() {
         return footer;

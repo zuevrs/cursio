@@ -32,6 +32,12 @@ impl Setup {
 }
 
 impl ChatView {
+    /// Whether the agent of this Thread runs on this computer, where the files that it reads are: the settings of the agent are read for the level that they force only then
+    /// (`chat_options::footer_in`); a Thread on another computer has its own files there, which nothing here can read.
+    pub(super) fn agent_is_here(&self) -> bool {
+        self.local && self.machine.is_none()
+    }
+
     /// What the rule of the bar is given for this Thread now. An agent that is not ready, or is over, has no settings to show: its footer
     /// is empty (and what is left of the bar is as it always was), but it may already have said how full its context is.
     pub(super) fn setup(&self, cx: &App) -> Setup {
@@ -58,8 +64,8 @@ impl ChatView {
             Some(log) if ready => (log.who.clone(), log.settings.clone(), log.cwd.clone()),
             _ => (String::new(), Vec::new(), String::new()),
         };
-        // The folder says which settings files of the agent are read for the level that they force (`chat_options::footer_in`).
-        let footer = chat_options::footer_in(&who, &settings, &cwd);
+        // The folder says which settings files of the agent are read for the level that they force (`chat_options::footer_in`), where the agent is on this computer.
+        let footer = chat_options::footer_in(&who, &settings, self.agent_is_here().then_some(cwd.as_str()));
         let usage = log.and_then(|log| log.usage.clone());
         let breakdown = log.map(breakdown_of).unwrap_or((50, 30, 20));
         // How much of the plan is left, where the agent has told (what the rail and the card read last: nothing is read for this) and is
