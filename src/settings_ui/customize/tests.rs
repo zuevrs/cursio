@@ -235,8 +235,10 @@ fn the_door_of_a_pill_opens_the_form_of_its_kind_and_the_keyboard_is_in_its_name
     // The three pills that add to the library: the form is of the pill's kind and the name field has the keyboard.
     for (pill, kind) in [("customize-pill-servers", "server"), ("customize-pill-skills", "skill"), ("customize-pill-commands", "prompt")] {
         click(cx, handle, pill);
-        drawn(cx, handle);
-        click(cx, handle, "customize-door");
+        let before = drawn(cx, handle);
+        // MENDED to the new fact (build172, C5): a pill with nothing in it has its door in the block that says what the kind is (`a place has one
+        // action`), and the row over the list has none then; a pill with a row in it has the row's.
+        click(cx, handle, if before.has("customize-empty-door") { "customize-empty-door" } else { "customize-door" });
         let after = drawn(cx, handle);
         let seen = said(cx, &view);
         assert!(seen.contains(&format!("library form: {kind}")), "{pill}: the form is not of its kind: {seen}");

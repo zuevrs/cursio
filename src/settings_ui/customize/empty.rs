@@ -1,14 +1,18 @@
-//! What a pill with no row in it says (`build172_customize_one_place`): what the kind is, and why the list is empty. One sentence, and a line
-//! under it, as every empty place of the window says it (`controls::state_block`); a list that is empty for a reason of the person's own
-//! (no place ticked, words that match nothing, an agent that has no such thing) says that reason and not what the kind is.
+//! What a pill with no row in it says (`build172_customize_one_place`, C4 and C5): what the kind is, a real example of what to add, and the ONE
+//! thing to do from there; or why the list is empty when that is for a reason of the person's own (no place ticked, words that match nothing,
+//! an agent that has no such thing, a kind that Cursio does not read yet). It is the window's one empty place (`controls::state_block`): a
+//! sentence, a line under it, a line of an example in the font of the terminal, and at most one button (the kit's rule, `controls.rs`; Cursor's
+//! own empty list has two, `Add` and `Documentation`: this is a deliberate difference).
 
 use super::*;
 
-/// What an empty list says for a kind, in Cursio's words: the sentence, and under it what the kind is. Neither ends with a full stop: a place
-/// that has nothing to show says it as every other does (`controls/states_look_tests.rs`).
+/// What an empty list says for a kind, in Cursio's words: the sentence, under it what the kind is, and a real example. None ends with a full stop:
+/// a place that has nothing to show says it as every other does (`controls/states_look_tests.rs`).
 pub(super) struct Say {
     pub title: &'static str,
     pub about: &'static str,
+    /// What the form of the kind takes (a test asks `form_args`) or what a person types or writes: shown in the font of the terminal.
+    pub example: &'static str,
 }
 
 pub(super) fn say(sort: Sort) -> Say {
@@ -16,30 +20,37 @@ pub(super) fn say(sort: Sort) -> Say {
         Sort::Skills => Say {
             title: "Teach your agents a skill",
             about: "A skill is a folder with a SKILL.md. An agent reads it when the work fits it, and does not when it does not",
+            example: super::super::library_page::example_of(store::Kind::Skill),
         },
         Sort::Servers => Say {
             title: "Give your agents more tools",
             about: "An MCP server is a program or an address that gives an agent tools: a database, a browser, a tracker. Add it once, give it to the agents that should have it",
+            example: super::super::library_page::example_of(store::Kind::Server),
         },
         Sort::Rules => Say {
             title: "Rules every session starts with",
             about: "The agent reads its rule file first: CLAUDE.md for Claude Code, AGENTS.md for most of the others, .cursor/rules for Cursor Agent. This page shows which agent reads which",
+            example: "AGENTS.md in this folder",
         },
         Sort::Commands => Say {
             title: "Prompts you call with a slash",
             about: "A command is a prompt you saved, with blanks to fill in. Call it by its name in any agent that reads commands",
+            example: super::super::library_page::example_of(store::Kind::Prompt),
         },
         Sort::Hooks => Say {
             title: "What happens when an agent acts",
             about: "Programs an agent runs when something happens in it: a turn ends, a tool is about to be used. Cursio sets up its own, which tell the rail what each agent is doing",
+            example: "PreToolUse, afterFileEdit, notify",
         },
         Sort::Subagents => Say {
             title: "Helpers an agent can call",
             about: "A subagent is a helper with its own instructions, called by the agent for one job. Each is a file in a folder that the agent reads",
+            example: ".claude/agents/reviewer.md",
         },
         Sort::Plugins => Say {
             title: "Add-ons an agent installs for itself",
             about: "A plugin is a package of skills, commands, servers and more. Each agent installs and updates its own: Cursio only lists them here",
+            example: "claude plugin install NAME",
         },
     }
 }
@@ -54,6 +65,33 @@ pub(super) fn icon_of(sort: Sort) -> &'static str {
         Sort::Hooks => assets::WRENCH,
         Sort::Subagents => assets::BOT,
         Sort::Plugins => assets::PLUG,
+    }
+}
+
+/// Where each agent explains the two kinds that it keeps for itself and that Cursio has no door to: Claude Code's own pages, which most of the
+/// other agents follow in what they read. (Written from memory with no network: the orchestrator is asked to follow both once.)
+const DOCS_SUBAGENTS: &str = "https://docs.claude.com/en/docs/claude-code/sub-agents";
+const DOCS_PLUGINS: &str = "https://docs.claude.com/en/docs/claude-code/plugins";
+
+/// What the one button of an empty list does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Press {
+    /// The door of the kind (`door_of`).
+    Door(Door),
+    /// A page of the agents' own documentation, in the browser.
+    Docs(&'static str),
+}
+
+/// The one button of an empty list: its words and what it does. The door of the kind where there is one; `Documentation` for the two kinds that
+/// have none, because a place has at most one action.
+pub(super) fn press_of(sort: Sort) -> Option<(&'static str, Press)> {
+    match door_of(sort) {
+        Some((label, door)) => Some((label, Press::Door(door))),
+        None => match sort {
+            Sort::Subagents => Some(("Documentation", Press::Docs(DOCS_SUBAGENTS))),
+            Sort::Plugins => Some(("Documentation", Press::Docs(DOCS_PLUGINS))),
+            _ => None,
+        },
     }
 }
 
@@ -91,16 +129,25 @@ impl SettingsView {
         }
     }
 
-    /// Whether the block of an empty list carries the pill's door, so that the row over the list does not draw it too. Not in this version: the
-    /// door stays in the row.
-    pub(super) fn customize_block_has_the_door(&self, _list: &Customize, _sort: Sort, _query: &str) -> bool {
-        false
+    /// Whether the list says what the kind is, with its example and its one button: it does when nothing but the lack of things is the matter
+    /// (for an agent that is chosen, when it reads the kind).
+    fn customize_empty_says(&self, list: &Customize, sort: Sort, query: &str) -> bool {
+        match self.customize_reason(list, sort, query) {
+            Reason::Plain => true,
+            Reason::Agent(card) => card.customize.cell(sort).standing() == Standing::Reads,
+            Reason::NoPlace | Reason::NoMatch | Reason::Unread(_) => false,
+        }
+    }
+
+    /// Whether the block of an empty list carries the pill's door, so that the row over the list does not draw it too.
+    pub(super) fn customize_block_has_the_door(&self, list: &Customize, sort: Sort, query: &str) -> bool {
+        self.customize_empty_says(list, sort, query) && door_of(sort).is_some()
     }
 
     /// The sentence and the line under it that an empty list says: what the kind is, or why it is empty (for the dump of the page as well).
     pub(super) fn customize_empty_words(&self, list: &Customize, sort: Sort, query: &str) -> (String, String) {
         let words = say(sort);
-        match self.customize_reason(list, sort, query) {
+        match &self.customize_reason(list, sort, query) {
             Reason::NoPlace => ("No place is ticked".to_string(), "Tick a place in the list of places to see what it has".to_string()),
             Reason::NoMatch => (
                 format!("No {} match", things(sort)),
@@ -109,19 +156,46 @@ impl SettingsView {
             Reason::Agent(card) => match card.customize.cell(sort) {
                 Cell::Not(why) => (format!("{}: {why}", card.display_name), String::new()),
                 Cell::Unknown => (format!("Cursio does not read the {} of {} yet", things(sort), card.display_name), String::new()),
+                // An agent that reads this kind and has none of it: what the kind is, as for a person who has none at all.
                 Cell::Has(_) => (words.title.to_string(), words.about.to_string()),
             },
-            Reason::Unread(line) => (line, String::new()),
+            Reason::Unread(line) => (line.clone(), String::new()),
             Reason::Plain => (words.title.to_string(), words.about.to_string()),
         }
     }
 
-    /// What is said of a pill with no row in it: what the kind is, or why it is empty.
-    pub(super) fn customize_empty(&self, list: &Customize, sort: Sort, query: &str, _cx: &mut Context<Self>) -> Div {
+    /// What is said of a pill with no row in it: what the kind is and what to do about it, or why it is empty.
+    pub(super) fn customize_empty(&self, list: &Customize, sort: Sort, query: &str, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
+        let words = say(sort);
+        let says = self.customize_empty_says(list, sort, query);
         let (title, about) = self.customize_empty_words(list, sort, query);
-        let block = controls::state_block(controls::Phase::Empty, controls::Room::Page, title, &theme).icon(icon_of(sort)).named("customize-empty");
-        let block = if about.is_empty() { block } else { block.hint(about) };
+        let mut block = controls::state_block(controls::Phase::Empty, controls::Room::Page, title, &theme).icon(icon_of(sort)).named("customize-empty");
+        if !about.is_empty() {
+            block = block.hint(about);
+        }
+        if says {
+            let mono = SharedString::from(self.config.font.family.clone());
+            block = block.example(words.example, mono);
+            if let Some((label, press)) = press_of(sort) {
+                block = block.action(
+                    "customize-empty-door",
+                    label,
+                    cx.listener(move |this, _: &ClickEvent, window, cx| this.customize_press(press, window, cx)),
+                );
+            }
+        }
         div().w_full().child(block)
     }
+
+    /// The one button of an empty list was pressed.
+    fn customize_press(&mut self, press: Press, window: &mut Window, cx: &mut Context<Self>) {
+        match press {
+            Press::Door(door) => self.customize_door_pressed(door, window, cx),
+            Press::Docs(address) => crate::links::open(address, cx),
+        }
+    }
 }
+
+#[cfg(test)]
+mod tests;
