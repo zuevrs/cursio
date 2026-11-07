@@ -107,8 +107,8 @@ cursio mcp status
 
 One library of prompts, skills and MCP servers can serve every agent at once (`cursio library`): `install` gives a skill (a link
 in the agent's own skills folder: `~/.claude/skills`, `~/.codex/skills`, `~/.cursor/skills`, `~/.config/opencode/skills`,
-`~/.omp/agent/skills` or `~/.pi/agent/skills`) or a server (an entry in the agent's own list) to the agents and takes back only
-what it gave, and `import` takes in what an agent already has.
+`~/.omp/agent/skills`, `~/.pi/agent/skills` or `~/.dsh/skills`) or a server (an entry in the agent's own list) to the agents
+and takes back only what it gave, and `import` takes in what an agent already has.
 
 ```sh
 cursio library list prompt

@@ -48,8 +48,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     mcp_project_discovery_rels: &[],
     mcp_home_discovery_rels: &[],
     mcp_has_embedded_projects_table: false,
-    skills_subdir: None,
-    no_skills_reason: Some("dsh has no skills folder that Cursio knows"),
+    // dsh reads the skills of `<its home>/skills` (rank 400, `user-dsh`, in `docs/subsystems/skills.md` of deepseek-ai/deepseek-harness; each
+    // folder with a `SKILL.md` is one, and a link to a folder is followed). The profiles `acp`, `headless`, `web` and `sdk` all start from
+    // `dsh-base`, which has that provider. Cursio looks in `~/.dsh` only: `VendorSpec::current_home` does not read `DSH_HOME` for dsh.
+    skills_subdir: Some("skills"),
+    no_skills_reason: None,
     parent_dir_marks_presence: false,
     can_take_session_start_hint: true,
     prompt_folders: &[],
@@ -1276,3 +1279,6 @@ mod screen_kept_tests;
 #[cfg(test)]
 #[path = "dsh_kept_copy_tests.rs"]
 mod kept_copy_tests;
+#[cfg(test)]
+#[path = "dsh_skills_tests.rs"]
+mod skills_tests;

@@ -1578,7 +1578,8 @@ mod tests {
             let spec = vendor.spec();
             assert_eq!(spec.mcp_shape, None, "{vendor:?}");
             assert_eq!(spec.mcp_config_rel, None, "{vendor:?}");
-            assert_eq!(spec.skills_subdir, None, "{vendor:?}");
+            // Grok has no folder of skills that Cursio knows; dsh reads `~/.dsh/skills` (its own docs; `p3_11_dsh_skills`, this pin said none for both).
+            assert_eq!(spec.skills_subdir, (vendor == VendorId::Dsh).then_some("skills"), "{vendor:?}");
             assert_eq!(spec.can_take_session_start_hint, vendor == VendorId::Dsh, "{vendor:?}");
             assert!(spec.prompt_folders.is_empty(), "{vendor:?}");
         }

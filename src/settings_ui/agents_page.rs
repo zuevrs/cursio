@@ -38,8 +38,8 @@ fn skill_agent(agent: welcome::Agent) -> Option<Who> {
     Who::try_from(crate::vendors::VendorId::from(agent)).ok().filter(|who| who.has_skills())
 }
 
-/// What can be put into this agent: omp tells Cursio how it is by itself, so it has a skill and no hooks; Gemini, Grok and dsh have hooks
-/// and no folder of skills.
+/// What can be put into this agent: omp tells Cursio how it is by itself, so it has a skill and no hooks; Gemini and Grok have hooks
+/// and no folder of skills (dsh has one, `~/.dsh/skills`, since `p3_11_dsh_skills`).
 pub(super) fn can_of(agent: welcome::Agent) -> Can {
     Can { hooks: agent != welcome::Agent::Omp, skill: skill_agent(agent).is_some() }
 }

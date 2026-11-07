@@ -99,8 +99,8 @@ impl Agent {
 
     /// Whether the agent has a folder of skills to be linked into: Claude Code (`~/.claude/skills`), Codex
     /// (`~/.codex/skills`), Cursor (`~/.cursor/skills`), OpenCode (`~/.config/opencode/skills`), omp
-    /// (`~/.omp/agent/skills`) and pi (`~/.pi/agent/skills`) each have a folder of their own that `SKILL.md`
-    /// folders are read from. Gemini CLI keeps skills behind an experimental flag, so it is not offered: a link in a
+    /// (`~/.omp/agent/skills`), pi (`~/.pi/agent/skills`) and dsh (`~/.dsh/skills`) each have a folder of their own that
+    /// `SKILL.md` folders are read from. Gemini CLI keeps skills behind an experimental flag, so it is not offered: a link in a
     /// folder that is not read is noise.
     pub fn has_skills(self) -> bool {
         self.spec().skills_subdir.is_some()
@@ -2159,8 +2159,10 @@ mod tests {
         // The ones that are not offered say why.
         assert_eq!(folders.skills_dir(Agent::Gemini), None);
         assert!(Agent::Gemini.no_skills_because().is_some());
-        assert_eq!(folders.skills_dir(Agent::Dsh), None);
-        assert!(Agent::Dsh.no_skills_because().is_some());
+        // dsh is not one of them any more: it reads `<its home>/skills` (rank 400 in `docs/subsystems/skills.md` of its repository), so its
+        // card names the folder and gives no reason (`p3_11_dsh_skills`; this pin said that dsh had none).
+        assert_eq!(folders.skills_dir(Agent::Dsh), Some(PathBuf::from("/h/.dsh/skills")));
+        assert_eq!(Agent::Dsh.no_skills_because(), None);
         assert_eq!(Agent::OpenCode.no_skills_because(), None);
         assert_eq!(folders.mcp_file(Agent::Claude), PathBuf::from("/h/.claude.json"));
         assert_eq!(folders.mcp_file(Agent::Codex), PathBuf::from("/h/.codex/config.toml"));
