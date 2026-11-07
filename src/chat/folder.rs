@@ -23,6 +23,13 @@ impl ChatLog {
     pub fn folder_in(&self, home: Option<&Path>) -> Option<PathBuf> {
         real_folder(&self.cwd, home)
     }
+
+    /// The folder as the text of a whole path, where the agent runs on THIS computer (`here`), and none otherwise: what `chat_options::footer_in` is given to read the
+    /// agent's own settings files from (the level they force). A Thread of a Computer says a folder of that one's disk, which is no place to look here, and the words
+    /// `~/proj` are no path (r206 mend: `build176` s3 handed the words on; a project's own settings file of a Thread under the home folder was never found).
+    pub fn folder_text_here(&self, here: bool) -> Option<String> {
+        self.folder().filter(|_| here).and_then(|folder| folder.to_str().map(str::to_owned))
+    }
 }
 
 /// The folder that an agent's words for where it works are: `~` is `home` and `~/rest` is under it, a whole path is itself, and everything else is none.

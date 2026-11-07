@@ -27,7 +27,9 @@ pub(crate) const CHOICE_LOOKS: &[(&str, usize, &str)] = &[
     ("src/settings_ui.rs", 1, "the strip of the pages in a narrow window: a chip for each page, the lit one selected (a way to a page, not a setting)"),
     ("src/settings_ui/browser_card.rs", 1, "the browsers that were found, a chip each with the chosen one lit (the Tools page's own item takes it out)"),
     ("src/settings_ui/computers.rs", 10, "chips that are acts or a pick on the Computers page: Reconnect now, Roll back, Try again, Open, the offers of a far folder, Go on and Cancel of a move, Details, and the ssh hosts"),
-    ("src/settings_ui/library_page.rs", 2, "what a change installs, and the kind of a new entry (Prompt, Skill, MCP server) as three text chips with no track (the Library's own item)"),
+    // Mended in r206 to the new fact: build172 took the Library's raw chip away (it has ONE chip now, the kind of a new entry), and brought the Customize sheet's own two (next row).
+    ("src/settings_ui/customize.rs", 2, "the sheet's own: the chip that opens the menu of places (an act) and the pill of each kind of what is customized, the lit one chosen (a filter of the list, not a setting)"),
+    ("src/settings_ui/library_page.rs", 1, "the kind of a new entry (Prompt, Skill, MCP server) as text chips with no track (the Library's own item)"),
     ("src/settings_ui/roots.rs", 1, "the folders offered to add (`~/Projects`): a suggestion chip is an act, and it wears the chip so that it is not read as a word"),
     // build171 (f1): the form's drawing moved to `schedule_form/view.rs`. The agent chips (one raw `Button` with the agent's mark), the pills of a command's examples (one raw
     // `Button`) and the projects of Where (one `widgets::chip` for each, lit when chosen) stay; the time pills are gone (f2 chooses the time by kind), and `Choose…` is a button.
@@ -77,6 +79,8 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     ("Shortcuts", "Cursio", 9, KEYS_TO_SCAN),
     ("Shortcuts", "no head, from Restore all defaults", 1, "the act after the last group of keys, alone and with no word over it: the Shortcuts page's own item"),
     ("Terminal", "Selection", 1, "one row and a block of colours under its head: the Terminal page's own item"),
+    // Mended in r206 to the new fact: build172 put the pointer row `Customize` (`customize_pointer`, a way to the sheet) at the top of the Agents page, alone and with no head over it.
+    ("Agents", "first", 1, "the pointer row `Customize` that opens the Customize sheet, alone at the top of the page with no word over it: the Agents page's own item"),
     ("Agents", "fold agents", 22, "the fold More holds the rows of what agents are told, Undo, Threads, restarts and search, and three forms: the Agents page's own item splits it"),
 ];
 

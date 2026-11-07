@@ -28,7 +28,6 @@ const STILL: &[(&str, usize, &str)] = &[
     ("src/chat_ui/side/slot.rs", 1, "path: the folder of the side's pane"),
     ("src/chat_ui/view_draft.rs", 1, "path: the folder a draft's files are found from"),
     ("src/chat_ui/view_edit.rs", 1, "path: the folder of an edit's undo"),
-    ("src/chat_ui/view_hunks.rs", 2, "path: the folder of the hunks of a tool"),
     ("src/chat_ui/view_offers.rs", 2, "path: the folder the offers are found from"),
     ("src/workspace/agent_switch.rs", 2, "path: the folder a switched agent starts in"),
     ("src/workspace/card/preview.rs", 1, "path: the folder of a Thread's preview"),
