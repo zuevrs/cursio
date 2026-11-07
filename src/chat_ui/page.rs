@@ -460,13 +460,6 @@ impl Page {
         self.settle.take()
     }
 
-    /// Whether a page holds the list on its message and the move to its line is over: from the frame that `take_settle` says so in, and from the first
-    /// frame for a page that has no move. The reader is at the page and not at the end of the turn, in that frame already; the kit's `is_scrolled_up` says
-    /// so only from the layout that has the page's room (`ChatView::away_from_the_end`).
-    pub(super) fn settled(&self) -> bool {
-        self.held.as_ref().is_some_and(|held| held.glide.is_none())
-    }
-
     /// Whether the page is waiting for the work of the turn to finish folding: a frame is asked for until it has (`ChatView::room_now`), so that
     /// the room is worked out again from where the end is when the rows stand still, and not at the next time that something else is drawn.
     pub(super) fn folding(&self) -> bool {

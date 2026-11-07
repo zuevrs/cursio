@@ -157,6 +157,13 @@ impl Seen {
         self.moment_passes(400, cx);
     }
 
+    /// The time it takes to read what was said: a piece of words is let into view over 300 ms at most and a step more (`reveal::governor`), and what is in view is
+    /// never further behind than that. An answer is paced under a page too, since the reader is at the end there (b977), so a test that says a long answer in a hurry lets
+    /// the time of its reading go by, as the agent's own time does.
+    fn reads(&self, cx: &mut TestAppContext) {
+        self.moment_passes(340, cx);
+    }
+
     /// A turn of the wheel, `by` points: positive takes the reader up in the conversation.
     fn wheel(&self, by: f32, cx: &mut TestAppContext) {
         cx.update_window(self.handle, |_, window, cx| {
@@ -209,6 +216,11 @@ impl Seen {
 
     fn holds(&self, cx: &mut TestAppContext) -> bool {
         cx.update(|cx| self.view.read(cx).rest.page.holds())
+    }
+
+    /// Why the page was let go of last, when it was.
+    fn why(&self, cx: &mut TestAppContext) -> Option<super::super::page::Why> {
+        cx.update(|cx| self.view.read(cx).rest.page.why())
     }
 
     /// The space under the end of the Thread that a message that was sent has: its box, when it is drawn.
@@ -429,6 +441,68 @@ fn a_whole_answer_that_ends_the_turn_in_one_breath_leaves_the_reader_of_a_first_
 }
 
 
+// THE PACE UNDER A PAGE (b977, brought back in b1005): the answer that is being written comes into view at its pace (`reveal`) while the reader is at the end of the Thread. A
+// reader who sent his message from the end is at the end under a page, though the kit says the list is scrolled up there (there is room under the end), so the pace did not hold
+// for any answer to a message he sent (`ChatView::reader_is_away`).
+
+#[gpui_kit::test]
+fn the_answer_that_is_written_under_a_page_comes_into_view_at_its_pace(cx: &mut TestAppContext) {
+    let seen = window_of(cx, 900.0, 16);
+    seen.sends("Please do the next thing", cx);
+    assert!(seen.holds(cx), "the message was sent from the end: the page holds");
+    seen.hears(&[Event::Said { text: "word ".repeat(4), fresh: true }], cx);
+    seen.frames(cx, 2);
+    // A burst of eighty words comes in one breath: it is spread over the time that it takes to read, as it is for any reader who is at the end.
+    seen.hears(&[Event::Said { text: "word ".repeat(80), fresh: false }], cx);
+    seen.frames(cx, 2);
+    let waiting = cx.update(|cx| seen.view.read(cx).reveal.waiting());
+    assert!(waiting > 100, "most of the burst is still to come into view: {waiting} characters wait");
+    seen.moment_passes(1000, cx);
+    assert_eq!(cx.update(|cx| seen.view.read(cx).reveal.waiting()), 0, "and all of it is in view a moment later");
+}
+
+/// The case that the task of `fix225` guessed at, and what r199's red on the mini was about when b977 was taken out of it (`chat_newline_gui.sh`: a Latest pill 400 ms after
+/// the turn was over, the end of a short answer not in plain view): the answer is paced under a page, so a turn can be over while the pace still has words of it to show, and the
+/// page that landed is judged on the rows as they are in that frame (`Page::frame`: the room kept, or `Why::Over`). The reader is at the end of the answer all the while, so no way
+/// back to the latest is offered for words that are only not in view yet, and when the pace is over the end of the answer is in plain view, whether the answer fits the box or is
+/// taller than it. The check is made at every step of the clock; the facts of a failure are in its message.
+#[gpui_kit::test]
+fn a_turn_that_is_over_while_the_pace_still_plays_the_answer_offers_no_latest_pill_and_ends_with_the_end_in_plain_view(cx: &mut TestAppContext) {
+    let _glide = Gliding::on();
+    let mut failures = Vec::new();
+    for (words, wording) in [(60, "an answer that fits the box"), (600, "an answer taller than the box")] {
+        let seen = window_of(cx, 700.0, 16);
+        seen.sends("Please do the next thing", cx);
+        assert!(seen.holds(cx), "{wording}: the message was sent from the end, and its move is over: the page holds");
+        // The answer is heard in one breath and the pace lets its first words into view; the turn is over 100 ms later, with most of the answer still to come.
+        seen.says_text(&burst(words), true, cx);
+        seen.moment_passes(96, cx);
+        let waiting = cx.update(|cx| seen.view.read(cx).reveal.waiting());
+        assert!(waiting > 0, "{wording}: the pace has words left when the turn is over: {waiting}");
+        seen.hears(&[Event::Done { how: How::Fine, words: "done".into(), secs: 3 }], cx);
+        for step in 0..30 {
+            seen.moment_passes(16, cx);
+            let (waiting, pill) = (cx.update(|cx| seen.view.read(cx).reveal.waiting()), crate::probe::all().contains("chat-latest"));
+            if waiting > 0 && pill {
+                failures.push(format!("{wording}: step {step} ({} ms after the end of the turn): the Latest pill is up with {waiting} characters still to come into view", step * 16));
+            }
+        }
+        seen.reads(cx);
+        let facts = format!("holds {}, follows {}, room {:?}, below {:?}, why {:?}", seen.holds(cx), seen.follows(cx), seen.room(), seen.below(cx), seen.why(cx));
+        let waiting = cx.update(|cx| seen.view.read(cx).reveal.waiting());
+        if waiting != 0 {
+            failures.push(format!("{wording}: {waiting} characters are still to come into view after the time of reading ({facts})"));
+        }
+        if crate::probe::all().contains("chat-latest") {
+            failures.push(format!("{wording}: the Latest pill is up with nothing left to come into view ({facts})"));
+        }
+        if seen.below(cx).is_some_and(|below| below > 0.5) {
+            failures.push(format!("{wording}: the end of the answer is below the foot when the pace is over ({facts})"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
 #[gpui_kit::test]
 fn a_message_sent_from_scrolled_up_is_still_sent_to_the_end_as_it_was(cx: &mut TestAppContext) {
     let seen = window_of(cx, 900.0, 16);
@@ -482,6 +556,7 @@ fn an_answer_that_is_longer_than_the_room_is_followed_to_its_end(cx: &mut TestAp
     let mut said = 0;
     while !seen.follows(cx) && said < 80 {
         seen.says(20, said == 0, cx);
+        seen.reads(cx);
         said += 1;
     }
     assert!(seen.follows(cx), "the answer outgrew the room after {said} sayings, and the list followed its end");
@@ -509,6 +584,7 @@ fn a_wheel_up_after_the_follow_began_ends_it_and_the_next_words_do_not_move_the_
     let message = seen.sends("Please do the next thing", cx);
     for said in 0..80 {
         seen.says(20, said == 0, cx);
+        seen.reads(cx);
         if seen.follows(cx) {
             break;
         }
@@ -592,6 +668,7 @@ fn the_end_of_a_followed_turn_leaves_the_view_at_the_end_with_no_room(cx: &mut T
     seen.sends("Please do the next thing", cx);
     for said in 0..80 {
         seen.says(20, said == 0, cx);
+        seen.reads(cx);
         if seen.follows(cx) {
             break;
         }
@@ -860,9 +937,11 @@ fn with_motion_a_short_answer_in_the_same_breath_as_the_message_is_whole_at_the_
         }
         seen.ticks(400, cx);
         seen.frames(cx, 1);
-        let (held, follows, whole) = (seen.holds(cx), seen.follows(cx), cx.update(|cx| seen.view.read(cx).reveal.is_idle()));
+        let (held, follows, whole) = (seen.holds(cx), seen.follows(cx), cx.update(|cx| seen.view.read(cx).reveal.waiting() == 0));
         assert!(held && !follows, "{width}x{height}: the page keeps the message at its line under a short answer (holds {held}, follows {follows})");
-        assert!(whole, "{width}x{height}: the pace of the answer is over: all that came is in view");
+        // Mended to the new fact by b1005: the reader is not away from the end under a page, so the pace that the landing ended begins again for the answer that the turn goes on with
+        // (from all that came, `Reveal::ended`) and is not idle; nothing of what came waits to come into view.
+        assert!(whole, "{width}x{height}: no word of what came waits to come into view");
         let line = line_of(&seen, message, cx);
         assert!((line - BLOCK_GAP).abs() <= 1.5, "{width}x{height}: the message stands at its line: {line}");
         let room = seen.room();
