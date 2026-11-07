@@ -59,7 +59,8 @@ fn stands(said: &str) -> Vec<&str> {
 /// its one button at rest, `agents-find-open`, is a control the page did not have: the numbers are 16 and 12, each one more, and no other name is added.
 /// Since build150 t2 the card `Profiles` is under the list and its one button at rest, `agents-profile-add`, is one more control: 17 and 13.
 fn controls_of(boxes: &Drawn) -> Vec<&str> {
-    const WORDS: [&str; 2] = ["agents-not-installed", "agents-other-computers"];
+    // `agents-profiles-about` is the line under `Profiles` (build170, p2), named for the test that says it is one line: words, not a control.
+    const WORDS: [&str; 3] = ["agents-not-installed", "agents-other-computers", "agents-profiles-about"];
     const WINDOW: [&str; 7] = ["search", "settings-search", "settings-close", "open-config", "settings-body", "settings-back", "settings-forward"];
     const PREFIXES: [&str; 8] =
         ["page-", "settings-card-", "settings-header-", "settings-row-", "catalogue-state-", "catalogue-name-", "catalogue-newer-", "catalogue-why-"];

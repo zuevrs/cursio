@@ -41,11 +41,33 @@ pub enum Kind {
     Quiet,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The kind of each button that `button` made since `forget_buttons`, by its id: what the kit's rules for the settings read to say which
+    /// buttons a page filled (`window_tests/buttons_calm.rs`). A window is one thread, so one list for each test.
+    static BUTTONS_DRAWN: RefCell<std::collections::BTreeMap<String, Kind>> = const { RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+/// Starts the list of the buttons that are drawn afresh (tests only).
+#[cfg(test)]
+pub(crate) fn forget_buttons() {
+    BUTTONS_DRAWN.with(|drawn| drawn.borrow_mut().clear());
+}
+
+/// The kind of each button drawn since `forget_buttons`, by its id (tests only).
+#[cfg(test)]
+pub(crate) fn buttons_drawn() -> std::collections::BTreeMap<String, Kind> {
+    BUTTONS_DRAWN.with(|drawn| drawn.borrow().clone())
+}
+
 /// A button with a word on it. What it does is for the caller to add. It is the
 /// library's button, in the colours the theme gave it (`theme::apply_component_theme`):
 /// it has what a button of the library has, a ring where the keyboard is, and
 /// that a key presses it.
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, kind: Kind, theme: Theme) -> Button {
+    let id: ElementId = id.into();
+    #[cfg(test)]
+    BUTTONS_DRAWN.with(|drawn| drawn.borrow_mut().insert(id.to_string(), kind));
     let button = Button::new(id)
         .label(label)
         .with_size(Size::Small)

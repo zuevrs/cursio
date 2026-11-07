@@ -169,15 +169,21 @@ impl SettingsView {
             // button is `Update`, which opens the page, as it always did.
             let standing = self.about.download().clone();
             let whole = standing.file().map(Path::to_path_buf);
+            // The page has ONE filled button, its own act: `Update` until the file is whole, and then the file's `Show in Finder` (the arms are
+            // written one to a line so that `settings_kit_rules::PRIMARY_SITES` counts both).
+            let update_kind = match whole {
+                Some(_) => Kind::Quiet,
+                None => Kind::Primary,
+            };
             let update = named(
-                widgets::button("about-update", "Update", if whole.is_some() { Kind::Quiet } else { Kind::Secondary }, theme)
+                widgets::button("about-update", "Update", update_kind, theme)
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| crate::links::open(&url, cx))),
                 || "about-update".to_string(),
             );
             let buttons = match whole {
                 Some(path) => {
                     let show = named(
-                        widgets::button("about-update-show", "Show in Finder", Kind::Secondary, theme)
+                        widgets::button("about-update-show", "Show in Finder", Kind::Primary, theme)
                             .on_click(cx.listener(move |_, _: &ClickEvent, _, _| crate::files::open(&path, crate::files::Open::Show))),
                         || "about-update-show".to_string(),
                     );

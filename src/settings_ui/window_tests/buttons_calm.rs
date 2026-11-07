@@ -1,0 +1,69 @@
+//! The buttons and the line of help that the second pack of the settings form calms (`build170_settings_pages_calm`, item p2): a page has ONE filled
+//! button, its own act (About's `Update` while a newer version is out, and the file's `Show in Finder` once it is whole); the `Set up` buttons of the
+//! Agents page are one kind, and the state's word carries the colour; the help under `Profiles` is one line in the window the app opens. The kinds are
+//! read from what `widgets::button` was asked for (`buttons_drawn`), the line from the box of the help (`agents-profiles-about`).
+
+use super::agent_list::{entries_named, home_of, the_list};
+use super::welcome_settings::narrow;
+use super::*;
+use crate::catalogue::State;
+use crate::update_check::download::Standing;
+use crate::widgets::{Kind, buttons_drawn, forget_buttons};
+use std::path::PathBuf;
+
+const LATEST: &str = "https://github.com/cursio-dev/cursio/releases/latest";
+const NEWEST: &str = "0.1.0-alpha.99";
+
+/// The ids of the buttons that were drawn Primary since the list was last forgotten.
+fn primaries() -> Vec<String> {
+    buttons_drawn().into_iter().filter(|(_, kind)| *kind == Kind::Primary).map(|(id, _)| id).collect()
+}
+
+/// A frame of the page, with the list of the buttons that it draws made afresh first.
+fn drawn_afresh(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Drawn {
+    forget_buttons();
+    drawn(cx, handle)
+}
+
+#[gpui_kit::test]
+fn about_has_one_primary_button_only_while_a_newer_version_is_out_and_it_is_update_until_the_file_is_whole_and_then_the_files(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
+    drawn_afresh(cx, handle);
+    assert!(primaries().is_empty(), "no newer version: nothing on the page is the one thing to do, so no button is filled: {:?}", buttons_drawn());
+    cx.update(|cx| {
+        view.update(cx, |view, cx| {
+            view.about.newer = Some((NEWEST.to_string(), LATEST.to_string()));
+            cx.notify();
+        })
+    });
+    let boxes = drawn_afresh(cx, handle);
+    assert!(boxes.has("about-update"), "the row of the newer version has its button");
+    assert_eq!(primaries(), ["about-update"], "with a newer version out the page has exactly one Primary, `Update`: {:?}", buttons_drawn());
+    // The file is whole: the page of the release is quieter, and the file's button is the one thing to do.
+    cx.update(|cx| view.update(cx, |view, cx| view.update_standing(Standing::Whole(PathBuf::from("/stand-in/updates/Cursio-0.1.0-alpha.99-arm64.dmg")), cx)));
+    let boxes = drawn_afresh(cx, handle);
+    assert!(boxes.has("about-update") && boxes.has("about-update-show"));
+    assert_eq!(primaries(), ["about-update-show"], "still one Primary, now `Show in Finder`: {:?}", buttons_drawn());
+    assert_eq!(buttons_drawn().get("about-update"), Some(&Kind::Quiet), "`Update` is the quiet one beside it");
+}
+
+#[gpui_kit::test]
+fn the_set_up_buttons_of_the_agents_share_one_kind(cx: &mut TestAppContext) {
+    let agents = entries_named(&["Claude Code", "Codex", "Gemini CLI", "OpenCode", "Aider"]);
+    let (_guard, handle, _view) = the_list(cx, &Config::default(), agents.into_iter().map(|entry| (entry, State::Ready)).collect(), &home_of("set-up-kinds"));
+    drawn_afresh(cx, handle);
+    let kinds = buttons_drawn();
+    let set_up: Vec<(&String, &Kind)> = kinds.iter().filter(|(id, _)| id.starts_with("setup-") && !id.starts_with("setup-out-")).collect();
+    assert!(set_up.len() >= 3, "the rows that need one step each have a `Set up`: {kinds:?}");
+    assert!(set_up.iter().all(|(_, kind)| **kind == Kind::Secondary), "one look for every `Set up`: {set_up:?}");
+    assert!(primaries().is_empty(), "and the Agents page fills no button at rest: {kinds:?}");
+}
+
+#[gpui_kit::test]
+fn the_help_under_profiles_is_one_line_in_the_window_the_app_opens(cx: &mut TestAppContext) {
+    let agents = entries_named(&["Claude Code", "Codex"]);
+    let (_guard, handle, _view) = the_list(cx, &Config::default(), agents.into_iter().map(|entry| (entry, State::Ready)).collect(), &home_of("profiles-line"));
+    let boxes = narrow(cx, handle, 1000.0, 800.0);
+    let about = boxes.at("agents-profiles-about");
+    assert!(about.h <= 18.0, "the help is one line of 17 points, and it is {about:?}");
+}

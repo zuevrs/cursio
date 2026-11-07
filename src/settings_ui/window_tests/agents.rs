@@ -96,6 +96,7 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("font-fallback-no-*", "a family that is not installed, said with a cross: words, not a control"),
     ("settings-row-*", "the title of a row, named for the scripts that read a page's type: words, and the row's own control or the row takes the press"),
     ("settings-header-*", "the name of a section, named for the scripts: words, not a control"),
+    ("agents-profiles-about", "the line under `Profiles`, named for the test that says it is one line (build170, p2): words, not a control; its button is agents-profile-add"),
     ("select-scheme-light-lead", "the swatch of the look that the chip of the Light row wears (build170, p1): a picture inside the chip, which takes the press"),
     ("select-scheme-dark-lead", "the swatch of the look that the chip of the Dark row wears (build170, p1): a picture inside the chip, which takes the press"),
     ("tools-restart-note", "the note under the card of the agents (when an agent finds the tools), named for the page's tests: words, not a control"),
