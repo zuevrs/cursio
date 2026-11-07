@@ -1117,10 +1117,14 @@ impl Workspace {
             files_panel::Side::Right => !std::mem::replace(&mut self.files.open, true),
         };
         if view == View::Sessions {
-            // What is seen first is what is there now.
+            // What was seen last is seen first (build164 s3): a panel that opened on `Reading sessions…` every time showed a block of one
+            // word for a moment, with the list that had been there when it was shut. `card_follow` reads it again when it is older than
+            // `EARLIER_FOR`, and what that finds takes its place, so what is seen is at most one read old and for the moment of a read. A
+            // read that failed is not kept (it is tried again).
             if opened {
-                self.files.card.earlier = None;
-                self.files.card.heard = None;
+                if self.files.card.earlier.as_ref().is_some_and(|earlier| earlier.trouble.is_some()) {
+                    self.files.card.earlier = None;
+                }
             }
             self.card_follow(cx);
         } else {

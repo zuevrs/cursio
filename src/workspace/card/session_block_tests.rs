@@ -42,3 +42,37 @@ fn the_panel_draws_no_load_row_for_the_agents_whose_sessions_are_files_and_keeps
     assert_eq!(others, ["Fetched"], "no other agent is asked on this computer, by itself or by a click");
     assert_eq!(drawn(cx, handle, "session-ask-").len(), 1);
 }
+
+// ---- s3
+use gpui_kit::test::TestWindowExt as _;
+
+/// `count` sessions of Claude Code, the newest first as a read gives them, each with an id of its own (the marks of a test run are one file
+/// for the whole process).
+fn many(tag: &str, count: usize) -> Vec<sessions::Past> {
+    (0..count).map(|n| past(&format!("{tag}-{n}"), &format!("Session {tag} {n}"), 60 + n as u64)).collect()
+}
+
+/// How many sessions the panel lists under the days: the rows that are drawn, which `More sessions` has let through.
+fn listed(cx: &mut TestAppContext, view: &Entity<Workspace>) -> usize {
+    let root = PathBuf::from(ROOT);
+    cx.update(|cx| view.update(cx, |ws, cx| ws.shown_earlier_rows(&root, cx).len()))
+}
+
+#[gpui_kit::test]
+fn a_panel_that_was_open_before_shows_its_last_list_in_the_first_frame(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = panel(cx, 380.0, many("last", 4));
+    settle(cx, handle);
+    assert!(drawn(cx, handle, "state-sessions-loading").is_empty(), "the panel of the test has its list");
+    // Shut, and open again as a press on the Sessions button does: the list that was read is in the first frame and not a block that says
+    // that it is reading (it is read again behind it, and what that finds takes its place).
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |ws, cx| {
+            ws.files.sessions.open = false;
+            ws.card_open(View::Sessions, window, cx);
+        })
+    })
+    .expect("the window is open");
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+    assert!(drawn(cx, handle, "state-sessions-loading").is_empty(), "no block of one word at the open");
+    assert_eq!(listed(cx, &view), 4, "the list of the last read is what the panel draws");
+}
