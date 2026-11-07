@@ -269,6 +269,9 @@ impl ChatView {
                     // A pill that a hand presses is a stop of the Tab key too: it is the way back to the latest when the list was scrolled up.
                     .tab_stop(true)
                     .key_context(crate::controls::stop_context("chat-latest"))
+                    // The pill stands over the rows of the list, over the box of one of his messages too, and a press on it is its own: under it
+                    // that box would open the message for editing and take the keyboard from the field. A wheel goes on to the list.
+                    .block_mouse_except_scroll()
                     // accent: press — the jump-to-latest pill fill
                     .bg(theme.accent)
                     // accent: press — the jump-to-latest pill edge
