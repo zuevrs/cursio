@@ -544,7 +544,8 @@ impl ModelMenu {
         let Some(chat) = self.view.upgrade() else { return };
         let terminal = chat.read(cx).terminal.clone();
         let Some(log) = terminal.read(cx).chat() else { return };
-        let Some(live) = chat_options::footer_in(&log.who, &log.settings, &log.cwd).model else { return };
+        let here = chat.read(cx).agent_is_here();
+        let Some(live) = chat_options::footer_in(&log.who, &log.settings, here.then_some(log.cwd.as_str())).model else { return };
         let mut fresh = rows(&live);
         if self.block.is_some() {
             fresh.retain(|row| row.part != Part::Effort);

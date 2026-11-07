@@ -48,7 +48,7 @@ impl Drop for Person {
 }
 
 fn control(who: &str, said: &serde_json::Value, cwd: &str) -> ModelControl {
-    chat_options::footer_in(who, &fixtures::learned(said), cwd).model.expect("a chip of the model")
+    chat_options::footer_in(who, &fixtures::learned(said), Some(cwd)).model.expect("a chip of the model")
 }
 
 /// The rows of the first menu, as (row, what it says is on).
@@ -74,14 +74,14 @@ fn without_the_key_the_plan_is_exactly_what_it_always_was() {
     let person = Person::new("free", None, &[]);
     let (who, said, cwd) = ("Claude Code", fixtures::claude_code(), person.project());
     let today = chat_options::footer(who, &fixtures::learned(&said));
-    assert_eq!(chat_options::footer_in(who, &fixtures::learned(&said), &cwd), today, "the whole footer is the same");
+    assert_eq!(chat_options::footer_in(who, &fixtures::learned(&said), Some(&cwd)), today, "the whole footer is the same");
     let control = control(who, &said, &cwd);
     assert_eq!(plan(&control), [(Part::Effort, "Default".to_string()), (Part::Model, "Default (recommended)".to_string())]);
     assert_eq!(model_menu::quiet_line(&control), None);
     assert!(effort_card::takes_a_card(&control), "the slider is there");
     // A settings file that has other keys and no such one forces nothing either.
     let other = Person::new("other-keys", Some(r#"{"ANTHROPIC_MODEL":"x"}"#), &[]);
-    assert_eq!(chat_options::footer_in(who, &fixtures::learned(&said), &other.project()), today);
+    assert_eq!(chat_options::footer_in(who, &fixtures::learned(&said), Some(&other.project())), today);
 }
 
 #[test]
@@ -90,11 +90,11 @@ fn a_word_that_is_no_level_forces_nothing_in_a_file_or_in_the_environment() {
         let person = Person::new("no-level", Some(&Person::says(word)), &[]);
         let (who, said) = ("Claude Code", fixtures::claude_code());
         let today = chat_options::footer(who, &fixtures::learned(&said));
-        assert_eq!(chat_options::footer_in(who, &fixtures::learned(&said), &person.project()), today, "{word:?} in the file");
+        assert_eq!(chat_options::footer_in(who, &fixtures::learned(&said), Some(&person.project())), today, "{word:?} in the file");
         drop(person);
         // The environment says it and the file says a level: the environment is first, and it forces none.
         let person = Person::new("no-level-env", Some(&Person::says("max")), &[(KEY, word)]);
-        assert_eq!(chat_options::footer_in(who, &fixtures::learned(&said), &person.project()), today, "{word:?} in the environment, over a file that says max");
+        assert_eq!(chat_options::footer_in(who, &fixtures::learned(&said), Some(&person.project())), today, "{word:?} in the environment, over a file that says max");
     }
 }
 
@@ -111,6 +111,18 @@ fn an_agent_whose_card_knows_no_such_setting_is_never_forced_by_the_one_that_doe
     let person = Person::new("another", Some(&Person::says("max")), &[(KEY, "max")]);
     for (who, said) in [("Codex", fixtures::codex()), ("omp", fixtures::omp_reasoning()), ("Pi", fixtures::pi())] {
         let today = chat_options::footer(who, &fixtures::learned(&said));
-        assert_eq!(chat_options::footer_in(who, &fixtures::learned(&said), &person.project()), today, "{who}");
+        assert_eq!(chat_options::footer_in(who, &fixtures::learned(&said), Some(&person.project())), today, "{who}");
     }
+}
+
+#[test]
+fn a_thread_on_another_computer_is_not_told_that_the_files_of_this_one_force_its_level() {
+    // The settings of an agent are where it runs: a person whose files here say `max` still has the slider in a Thread that runs on another computer.
+    let person = Person::new("elsewhere", Some(&Person::says("max")), &[(KEY, "max")]);
+    let (who, said) = ("Claude Code", fixtures::claude_code());
+    let today = chat_options::footer(who, &fixtures::learned(&said));
+    assert_eq!(chat_options::footer_in(who, &fixtures::learned(&said), None), today, "no folder here: the footer as the agent says it");
+    // The same Thread on this computer is forced, so that the place is the only difference.
+    let here = chat_options::footer_in(who, &fixtures::learned(&said), Some(&person.project())).model.expect("a chip of the model");
+    assert!(here.forced.is_some() && here.levels.is_empty(), "{here:?}");
 }

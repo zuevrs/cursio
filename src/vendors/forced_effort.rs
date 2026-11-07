@@ -137,13 +137,18 @@ thread_local! {
     static MEMOS: RefCell<Vec<Held>> = const { RefCell::new(Vec::new()) };
 }
 
-/// What the environment says of `name`: the process's own, and in a test the environment that the test pinned (`pin_environment_in_test`).
+/// What the environment says of `name`: the process's own, and in a test only what the test pinned (`pin_environment_in_test`), nothing where it pinned none. A test never reads
+/// the shell it was started from: a shell that Claude Code started has the variable when the person's settings have it in their `env`, and every test that draws Claude's
+/// slider would then find the level forced.
 fn environment(name: &str) -> Option<String> {
     #[cfg(test)]
-    if let Some(pinned) = TEST_ENVIRONMENT.with(|slot| slot.borrow().clone()) {
-        return pinned.into_iter().find(|(key, _)| key == name).map(|(_, value)| value);
+    {
+        TEST_ENVIRONMENT.with(|slot| slot.borrow().clone()).unwrap_or_default().into_iter().find(|(key, _)| key == name).map(|(_, value)| value)
     }
-    std::env::var(name).ok()
+    #[cfg(not(test))]
+    {
+        std::env::var(name).ok()
+    }
 }
 
 #[cfg(test)]
