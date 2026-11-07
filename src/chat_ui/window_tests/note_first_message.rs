@@ -143,7 +143,8 @@ impl Drop for Gliding {
 }
 
 /// The agent is up when Return is pressed (the other way round from the last test): the page of A579 is armed. What it does to the VIEW is read with the move
-/// of a page off and on (`moves`) and with the turn at its start or at its end (`ends`: the answer and `Done`); the log must hold the note in all four.
+/// of a page on (`moves`; the tests below call it so, see why under them) and with the turn at its start or at its end (`ends`: the answer and `Done`); the log
+/// must hold the note in both.
 fn the_up_path(cx: &mut TestAppContext, moves: bool, ends: bool) {
     let _glide = moves.then(Gliding::on);
     let seen = window_over(cx, vec![the_note()]);
