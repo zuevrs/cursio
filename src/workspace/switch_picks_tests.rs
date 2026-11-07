@@ -10,7 +10,7 @@
 
 use super::fork_carry::asked_in_test;
 use super::limit_continue_window_tests::settle;
-use super::switch_unwritten_tests::{folder, homes_in, let_card_in, scene, screen_is_up, session_of, stand_in_wrote, with};
+use super::switch_unwritten_tests::{command_of, folder, homes_in, let_card_in, scene, screen_is_up, session_of, stand_in_wrote, with};
 use super::*;
 use crate::chat::{Choose, Event, Setting};
 use crate::sessions::{self, Product};
@@ -42,8 +42,9 @@ fn defaults() -> Vec<Setting> {
     vec![option("model", "model", "sonnet", &MODELS), option("effort", "thought_level", "default", &LEVELS)]
 }
 
-/// What a trip through the screen asked of the Thread that came back, in order: the option and the value.
+/// What a trip through the screen did: the line that began the screen (as it was typed), and what it asked of the Thread that came back, in order: the option and the value.
 struct Trip {
+    screen: String,
     asked: Vec<(String, String)>,
 }
 
@@ -64,6 +65,7 @@ fn there_and_back(cx: &mut TestAppContext, label: &str, product: Product, messag
         ws.tabs[0].focused
     });
     assert_ne!(opening, PANE, "{label}: the pane is replaced by the one that opens the screen");
+    let screen = with(cx, handle, &workspace, |ws, _, cx| command_of(ws, opening, cx));
     with(cx, handle, &workspace, |ws, _, cx| {
         screen_is_up(ws, opening, came_to.key(), &root, cx);
         let_card_in(ws, opening, Duration::from_millis(400));
@@ -79,7 +81,7 @@ fn there_and_back(cx: &mut TestAppContext, label: &str, product: Product, messag
     assert_ne!(thread, opening, "{label}: the Thread takes the place of the screen");
     comes_up(cx, &workspace, handle, thread, came_to, comes_back_with, &session, &root);
     let _ = std::fs::remove_dir_all(&dir);
-    Trip { asked: asked_for(thread, label) }
+    Trip { screen, asked: asked_for(thread, label) }
 }
 
 /// What a program that starts says: that the conversation begins, its options, and that it is ready with this session. The window then has all the
@@ -150,4 +152,32 @@ fn the_picks_of_one_agent_are_not_given_to_the_screen_that_turned_out_to_be_anot
     // Thread are the same as the picks' ON PURPOSE: only the agent that the picks were made in keeps them apart, and Claude's `xhigh` is not Codex's.
     let trip = there_and_back(cx, "other", Product::Claude, 1, picked(), defaults(), Some(Product::Codex));
     assert_eq!(trip.asked, [], "what was picked in another agent's Thread is forgotten");
+}
+
+// ---- the line that begins the screen (s2) ---------------------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn the_screen_of_claude_code_begins_with_the_model_and_the_effort_of_its_thread_before_the_session(cx: &mut TestAppContext) {
+    let trip = there_and_back(cx, "line-claude", Product::Claude, 1, picked(), defaults(), None);
+    assert_eq!(trip.screen, format!("claude --model opus --effort xhigh --resume {}\r", session_of(Product::Claude)), "the flags of its own help, right after the program");
+}
+
+#[gpui_kit::test]
+fn the_screen_of_an_agent_whose_help_has_no_effort_flag_begins_with_the_model_only_before_its_subcommand(cx: &mut TestAppContext) {
+    // Codex's help names `--model` and no flag for how much it thinks, and its `resume` is a subcommand: the program's own flags stand before it.
+    let trip = there_and_back(cx, "line-codex", Product::Codex, 1, picked(), defaults(), None);
+    assert_eq!(trip.screen, format!("codex --model opus resume {}\r", session_of(Product::Codex)));
+}
+
+#[gpui_kit::test]
+fn a_pick_that_is_the_agents_own_choice_is_not_on_the_line_of_the_screen(cx: &mut TestAppContext) {
+    // The agent's own `default` model and effort are no flag: the screen is begun as it always was.
+    let own = vec![option("model", "model", "default", &["default", "opus"]), option("effort", "thought_level", "default", &LEVELS)];
+    let trip = there_and_back(cx, "line-own", Product::Claude, 1, own.clone(), own, None);
+    assert_eq!(trip.screen, terminal_line(Product::Claude, &session_of(Product::Claude)));
+}
+
+/// The line that begins the agent's screen at `session` as it always was, as the window types it.
+fn terminal_line(product: Product, session: &str) -> String {
+    super::switch_unwritten_tests::terminal_command(product, Some(session))
 }
