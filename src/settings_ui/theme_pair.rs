@@ -58,11 +58,21 @@ fn looks() -> &'static [Scheme] {
 #[derive(Clone)]
 pub(super) struct Choice {
     pub label: String,
-    /// `own` for Cursio's own look of the side, the scheme's id for the others.
-    pub id: &'static str,
     pub side: ThemeChoice,
     pub scheme: &'static Scheme,
     pub chosen: bool,
+}
+
+impl Choice {
+    /// What the tests call the row: `own` for Cursio's own look of the side (the one the word Auto stands for), the look's id for the others.
+    #[cfg(test)]
+    pub(super) fn id(&self) -> &'static str {
+        if self.side == ThemeChoice::Auto {
+            "own"
+        } else {
+            self.scheme.id
+        }
+    }
 }
 
 /// The list of the side `family` when the file says `side` for it: Cursio's own look of that kind first, then the others of that kind, then the
@@ -81,10 +91,10 @@ pub(super) fn choices(family: Appearance, side: ThemeChoice) -> Vec<Choice> {
             ThemeChoice::Auto => ThemeChoice::Scheme(scheme.id),
             word => word,
         };
-        Choice { label: label_of(scheme.name, scheme.id), id: scheme.id, side: word, scheme, chosen: side == word }
+        Choice { label: label_of(scheme.name, scheme.id), side: word, scheme, chosen: side == word }
     };
     let own_chosen = side == ThemeChoice::Auto || side == ThemeChoice::from_word(own.id);
-    let mut list = vec![Choice { label: label_of(own.name, own.id), id: "own", side: ThemeChoice::Auto, scheme: own, chosen: own_chosen }];
+    let mut list = vec![Choice { label: label_of(own.name, own.id), side: ThemeChoice::Auto, scheme: own, chosen: own_chosen }];
     list.extend(looks.iter().filter(|scheme| scheme.family == family && scheme.id != own.id).map(one));
     list.extend(looks.iter().filter(|scheme| scheme.family != family).map(one));
     list
@@ -184,7 +194,7 @@ mod tests {
 
     #[test]
     fn the_list_of_a_side_has_cursios_own_first_then_its_own_kind_then_the_other_kind_and_every_look_once() {
-        let ids = |family: Appearance| choices(family, ThemeChoice::Auto).iter().map(|choice| choice.id).collect::<Vec<_>>();
+        let ids = |family: Appearance| choices(family, ThemeChoice::Auto).iter().map(|choice| choice.id()).collect::<Vec<_>>();
         let (light, dark) = (ids(Appearance::Light), ids(Appearance::Dark));
         assert_eq!((light[0], dark[0]), ("own", "own"), "Cursio's own look of the side is the head of its list");
         // The built-in looks of each kind come before any of the other kind, and every look of the catalogue is in each list once.

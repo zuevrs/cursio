@@ -92,7 +92,7 @@ fn a_side_with_a_look_of_the_other_kind_chosen_has_it_ticked_in_its_list(cx: &mu
 #[test]
 fn one_row_of_the_list_is_chosen_whatever_the_file_says_and_a_look_that_is_gone_leaves_cursios_own_chosen() {
     use super::super::theme_pair::choices;
-    let chosen = |side: ThemeChoice| -> Vec<&'static str> { choices(Appearance::Dark, side).iter().filter(|choice| choice.chosen).map(|choice| choice.id).collect() };
+    let chosen = |side: ThemeChoice| -> Vec<&'static str> { choices(Appearance::Dark, side).iter().filter(|choice| choice.chosen).map(|choice| choice.id()).collect() };
     assert_eq!(chosen(ThemeChoice::Auto), ["own"]);
     assert_eq!(chosen(ThemeChoice::Dark), ["own"], "Cursio's own, said in its word, is the same row");
     assert_eq!(chosen(ThemeChoice::from_word("nord")), ["nord"]);
