@@ -272,7 +272,9 @@ impl Agent {
     }
 
     /// `word()`, and when it is the bare `Needs you` and the window knows why the pane waits for the person (`reason.rs`), the why after it, within
-    /// `most` characters: `Needs you: a password`.
+    /// `most` characters: `Needs you: a password`. The head of the card says the word and has the why as its tip (`rail_ui::worded_in_head`), so only the
+    /// tests that ask whether the window knows the why read the whole phrase.
+    #[cfg(test)]
     pub fn told_word(&self, most: usize) -> String {
         crate::reason::told(self.word(), reason_of(&self.key), most)
     }
@@ -1773,23 +1775,28 @@ pub const CARD_WIDTH: f64 = 368.0;
 /// window is as tall as they add up to: the window cannot ask its content
 /// how tall it is, so the content is counted.
 pub const INSET: f64 = 12.0;
-/// Between the header, the body and the composer, and the hairlines that part them.
+/// Between the header, the body and the list that the Schedules card is.
 pub const SECTION: f64 = 8.0;
-/// Between the things in the body.
-pub const BLOCK: f64 = 10.0;
+/// Between the head, the body and the composer of an agent's card, and no line between them: the ladder's 12 (`design::MD`).
+pub const PART: f64 = 12.0;
+/// Between the things in the body: the ladder's 8 (`design::SM`).
+pub const BLOCK: f64 = 8.0;
+/// The head of the Schedules card: a tile, a name and a line under it.
 pub const HEADER: f64 = 38.0;
-/// The capsule the reply is written in, with the buttons that belong to it inside.
-pub const REPLY: f64 = 38.0;
+/// The head of an agent's card: ONE line, the mark, the name, how it stands and the way out.
+pub const HEAD_ROW: f64 = 28.0;
+/// Between that line and the line of facts under it: the ladder's 4 (`design::XS`).
+pub const HEAD_GAP: f64 = 4.0;
+/// The field the reply is written in, with the send inside it: as tall as the Thread's field is at the card's scale, on the 4-point grid.
+pub const REPLY: f64 = 36.0;
 /// The row of buttons of a card that has no pane to answer in (an agent outside Cursio, a computer that cannot be
 /// reached), and the one under the list of the Schedules card.
 pub const FOOTER: f64 = 28.0;
-/// The keys the card answers to, as a quiet line under the capsule, and the gap before it.
+/// The keys the card answers to, as a quiet line under the field, and the gap before it (the ladder's 4).
 pub const CAPTION: f64 = 14.0;
-pub const CAPTION_GAP: f64 = 3.0;
-/// The whole of the composer: the capsule, and the keys under it.
+pub const CAPTION_GAP: f64 = 4.0;
+/// The whole of the composer: the field, and the keys under it.
 pub const COMPOSER: f64 = REPLY + CAPTION_GAP + CAPTION;
-/// The thin line between two sections of the card. The card has no border: a tone and a shadow set it off.
-pub const HAIRLINE: f64 = 1.0;
 /// A few points over what the body counts: the layout rounds, and what is cut off at the bottom of the body would show.
 pub const BODY_SLACK: f64 = 2.0;
 /// The least and the most a card is tall.
@@ -1911,19 +1918,68 @@ pub fn helpers_height(agent: &Agent) -> f64 {
     LABEL + LABEL_GAP + HELPER * (shown.len() + usize::from(left > 0)) as f64
 }
 
-/// Whether the card has a line of limits to say: the first thing in its body. What the session cost is no part of it any more: it is a fact of the
-/// quiet line that closes the words (`facts_of`), and the black chip it had in the strip of the limits is gone (`build167_surfaces_strip_and_rail_card`).
+/// Whether the card has a line of limits to say: the first thing in its body. What the session cost is no part of it any more: it is the last fact of
+/// the quiet line under the head (`facts_line`), and the black chip it had in the strip of the limits is gone (`build167_surfaces_strip_and_rail_card`).
 pub fn limits_told(agent: &Agent) -> bool {
     crate::limits::line_for(&agent.name).is_some()
 }
 
-/// The one quiet line of facts under what the agent said: what its Thread runs on and, after it, what the session cost
-/// (`deepseek-official \u{b7} high \u{b7} $0.20`). Nothing where there is neither: a Terminal says no model, and a cost that was not told in
-/// dollars is never written as dollars (`cost_words`).
-pub fn facts_of(agent: &Agent) -> Option<String> {
-    let how = agent.how.as_deref().map(str::trim).filter(|how| !how.is_empty()).map(str::to_string);
-    let parts: Vec<String> = how.into_iter().chain(agent.cost_words()).collect();
-    (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
+/// Where an agent is and for how long: the computer when it is not this one, the folder, the name of the seat it is, how long it has been in the
+/// state it is in (not for an idle agent that has been so for under a minute), and that its state is a guess from its screen. It was the line under
+/// the name in the head of the card (`tmp \u{b7} 4h 39m`); it is the first part of the line of facts now (`facts_line`).
+pub fn about_of(agent: &Agent) -> Vec<String> {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(machine) = crate::tabs::non_empty(agent.machine()) {
+        parts.push(machine.to_string());
+    }
+    if let Some(place) = crate::tabs::non_empty(agent.place.as_deref()) {
+        parts.push(folder_words(place));
+    }
+    // A seat is what it is called; what it is goes in the line under.
+    if crate::tabs::non_empty(agent.seat.as_deref()).is_some()
+        && let Some(name) = crate::tabs::non_empty(Some(agent.name.as_str()))
+    {
+        parts.push(name.to_string());
+    }
+    if agent.look != Look::Idle || agent.for_secs >= 60 {
+        parts.push(crate::elapsed::span(agent.for_secs));
+    }
+    if agent.guessed {
+        parts.push("from its screen".to_string());
+    }
+    parts
+}
+
+/// The ONE quiet line under the head of an agent's card, as the parts of it in the order it is read.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FactsLine {
+    /// Where the agent is, for how long, and what its Thread runs on (`~`, `39s`, `deepseek-official \u{b7} high`).
+    pub parts: Vec<String>,
+    /// What the session cost: the last of the line, told apart because it has a word of its own, `Session cost`, as its tip.
+    pub cost: Option<String>,
+}
+
+impl FactsLine {
+    /// The line as one text: the parts, then the cost, a middle dot between each (`~ \u{b7} 39s \u{b7} deepseek-official \u{b7} $0.22`). The card draws the
+    /// parts one by one (the cost has a tip of its own), so only the tests read the line whole.
+    #[cfg(test)]
+    pub fn text(&self) -> String {
+        self.parts.iter().chain(self.cost.iter()).map(String::as_str).collect::<Vec<_>>().join(" \u{b7} ")
+    }
+}
+
+/// The one line of facts under the head: `about_of`, what the Thread runs on (a Terminal says no model) and, last, what the session cost (a cost
+/// that was not told in dollars is never written as dollars, `cost_words`). Nothing where there is none of them.
+pub fn facts_line(agent: &Agent) -> Option<FactsLine> {
+    let mut parts = about_of(agent);
+    parts.extend(agent.how.as_deref().map(str::trim).filter(|how| !how.is_empty()).map(str::to_string));
+    let cost = agent.cost_words();
+    (!parts.is_empty() || cost.is_some()).then_some(FactsLine { parts, cost })
+}
+
+/// How tall the head of an agent's card is: its line, and the line of facts under it when it has one.
+pub fn head_height(agent: &Agent) -> f64 {
+    HEAD_ROW + facts_line(agent).map_or(0.0, |_| HEAD_GAP + FACTS)
 }
 
 /// One thing the body of a card says. The card is drawn from these and is as tall as they add up to, so that what is
@@ -1935,7 +1991,7 @@ pub enum Block {
     Limits,
     /// Why Cursio does not know how the agent is.
     Silence,
-    /// What it was asked to do.
+    /// What it was asked to do: the person's line of the exchange, with a `You` before it (no title over it).
     Task(String),
     /// What it said last, as prose.
     Said(String),
@@ -1956,8 +2012,6 @@ pub enum Block {
     /// The command an agent asks leave to run, in the lines of a box of its own under the words that lead to it (`command_of`). Last in the
     /// list: it is drawn after the lead (`blocks_of` puts it there), not at the end of the body.
     Command(Vec<String>),
-    /// The one quiet line of facts that closes the words, over the reply: what its Thread runs on and what the session cost, `facts_of`.
-    Facts(String),
 }
 
 impl Block {
@@ -1976,7 +2030,6 @@ impl Block {
             Block::Stack => "stack",
             Block::Kids => "kids",
             Block::Command(_) => "command",
-            Block::Facts(_) => "facts",
         }
     }
 
@@ -1985,7 +2038,7 @@ impl Block {
         match self {
             Block::Limits => LIMITS,
             Block::Silence => SILENCE,
-            Block::Task(text) => LABEL + LABEL_GAP + LINE * lines_of(text, TASK_LINES) as f64,
+            Block::Task(text) => LINE * lines_of(text, TASK_LINES) as f64,
             Block::Said(text) => LINE * lines_of(text, SAID_LINES) as f64,
             Block::Activity(_) => ACTIVITY,
             Block::Helpers => helpers_height(&card.agent),
@@ -1996,7 +2049,6 @@ impl Block {
             Block::Kids => kids_height(&card.agent.key),
             // The box of the screen's lines, which is the one that draws it too (`screen_view`): one count for both.
             Block::Command(lines) => TAIL_PAD + TAIL_LINE * lines.len() as f64,
-            Block::Facts(_) => FACTS,
         }
     }
 }
@@ -2193,10 +2245,6 @@ pub fn blocks_of(card: &Card, limits: bool) -> Vec<Block> {
     if kid_count(&agent.key) > 0 {
         blocks.push(Block::Kids);
     }
-    // What it runs on and what the session cost: ONE quiet line, the last of the words, over the reply field.
-    if let Some(facts) = facts_of(agent) {
-        blocks.push(Block::Facts(facts));
-    }
     blocks
 }
 
@@ -2269,21 +2317,20 @@ pub fn card_height(card: &Card) -> f64 {
 
 /// The same, told whether it has a line of limits to say (the first thing in its body).
 ///
-/// The card is a column of sections with `SECTION` between them: the header, a hairline, the body and a hairline under
-/// it (when it has anything to say), and the composer.
+/// The card is a column of sections with `PART` between them and no line: the head (its line and the line of facts), the body (when it has
+/// anything to say) and the composer.
 pub fn card_height_with(card: &Card, limits: bool) -> f64 {
     let agent = &card.agent;
     if agent.key.1 == crate::runs_inbox::ENTRY {
         return crate::runs_inbox::card_height(&card.runs);
     }
     let blocks = blocks_of(card, limits);
-    let mut sections = vec![HEADER, HAIRLINE];
+    let mut sections = vec![head_height(agent)];
     if !blocks.is_empty() {
         sections.push(body_height(&blocks, card));
-        sections.push(HAIRLINE);
     }
     sections.push(composer_height(agent));
-    let inside = sections.iter().sum::<f64>() + SECTION * (sections.len() - 1) as f64;
+    let inside = sections.iter().sum::<f64>() + PART * (sections.len() - 1) as f64;
     (PAD * 2.0 + INSET * 2.0 + inside).clamp(CARD_MIN, CARD_MAX)
 }
 
@@ -2639,42 +2686,48 @@ mod tests {
         // An agent in a terminal says no model: its screen says what it says, and nothing is made up.
         let without = chat.clone();
         assert_eq!(names(&blocks_of(&card(&without), false)), ["task"]);
-        // A Thread that knows what it runs on says it in one quiet line, and the card counts the line and its gap.
-        // MENDED to the new fact (build167_surfaces_strip_and_rail_card, s5): the line was a block of its own OVER what it was asked (`HOW`, 18 points,
-        // named `model`); it is the one line of facts (`FACTS`, 14 points, named `facts`) that CLOSES the words, over the reply field.
+        // A Thread that knows what it runs on says it in the ONE quiet line under the head, after the place and the time, and it is no block of the body.
+        // MENDED to the new fact (design21_rail_card_calm): the model was the first part of a line of facts that closed the body (`Block::Facts`, named
+        // `facts`, counted in the body); the line stands under the head now and the head counts it (`head_height`), so the body has only what was asked.
         chat.how = Some("Sonnet 5.5 \u{b7} high".to_string());
         let (with, bare) = (card(&chat), card(&without));
-        assert_eq!(names(&blocks_of(&with, false)), ["task", "facts"]);
-        assert_eq!(blocks_of(&with, false)[1], Block::Facts("Sonnet 5.5 \u{b7} high".to_string()));
-        assert_eq!(body_height(&blocks_of(&with, false), &with) - body_height(&blocks_of(&bare, false), &bare), FACTS + BLOCK);
-        // A line of blanks is no line.
+        assert_eq!(names(&blocks_of(&with, false)), ["task"]);
+        assert_eq!(body_height(&blocks_of(&with, false), &with), body_height(&blocks_of(&bare, false), &bare));
+        assert_eq!(facts_line(&chat).unwrap().parts.last().map(String::as_str), Some("Sonnet 5.5 \u{b7} high"));
+        // A line of blanks is no fact.
         chat.how = Some("   ".to_string());
-        assert_eq!(names(&blocks_of(&card(&chat), false)), ["task"]);
+        assert!(!facts_line(&chat).unwrap().text().contains("Sonnet"));
     }
 
     #[test]
-    fn the_facts_are_the_model_then_the_cost_in_one_line_and_the_cost_is_no_part_of_the_limits() {
-        let card = |agent: &Agent| Card { agent: agent.clone(), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Stack::default() };
+    fn the_facts_are_the_place_the_time_the_model_then_the_cost_last_in_one_line_and_the_cost_is_no_part_of_the_limits() {
+        // MENDED to the new fact (design21_rail_card_calm): `facts_of` said the model and the cost under what the agent said; `facts_line` is the line under the
+        // head, which says where the agent is and for how long before them, and still the cost last.
         let mut chat = agent(1, Look::Idle);
-        assert_eq!(facts_of(&chat), None);
-        // The model first, with its level as the Thread words it, and the blanks round it taken off.
+        chat.place = None;
+        assert_eq!(facts_line(&chat), None);
+        // The model, with its level as the Thread words it, and the blanks round it taken off.
         chat.how = Some(" deepseek-official \u{b7} high ".to_string());
-        assert_eq!(facts_of(&chat).as_deref(), Some("deepseek-official \u{b7} high"));
-        // What the session cost follows it, in the same quiet line: it was a black chip in the strip of the limits.
+        assert_eq!(facts_line(&chat).unwrap().text(), "deepseek-official \u{b7} high");
+        // What the session cost follows it, in the same quiet line, and is told apart from the rest (it has a tip of its own): it was a black chip in the strip of the limits.
         let priced = chat.clone().with_cost_usd(0.2);
-        assert_eq!(facts_of(&priced).as_deref(), Some("deepseek-official \u{b7} high \u{b7} $0.20"));
+        let line = facts_line(&priced).unwrap();
+        assert_eq!((line.text().as_str(), line.cost.as_deref()), ("deepseek-official \u{b7} high \u{b7} $0.20", Some("$0.20")));
+        // The place and the time come first, as the owner's picture says it; the home folder is `Home` there (`folder_words`), as in every line that says where.
+        let mut done = priced.clone();
+        (done.place, done.look, done.for_secs) = (Some("~".to_string()), Look::Done, 39);
+        assert_eq!(facts_line(&done).unwrap().text(), "Home \u{b7} 39s \u{b7} deepseek-official \u{b7} high \u{b7} $0.20");
         // A cost with no model is the line alone, and a cost nobody told is no fact.
-        let terminal = agent(2, Look::Idle).with_cost_usd(0.04);
-        assert_eq!(facts_of(&terminal).as_deref(), Some("$0.04"));
-        assert_eq!(facts_of(&agent(3, Look::Idle)), None);
-        // It is no limit: an agent with only a cost has no strip of limits, and the line is the last block of the words (a block of the body, counted at
-        // 14 points with the gap that goes with it).
+        let mut terminal = agent(2, Look::Idle).with_cost_usd(0.04);
+        terminal.place = None;
+        assert_eq!(facts_line(&terminal).unwrap().text(), "$0.04");
+        let mut nobody = agent(3, Look::Idle);
+        nobody.place = None;
+        assert_eq!(facts_line(&nobody), None);
+        // It is no limit: an agent with only a cost has no strip of limits. The line is counted by the head, with the gap that goes with it.
         assert!(!limits_told(&terminal));
-        let mut asked = priced.clone();
-        asked.task = Some("fix the build".into());
-        let last = blocks_of(&card(&asked), false).pop();
-        assert_eq!(last, Some(Block::Facts("deepseek-official \u{b7} high \u{b7} $0.20".to_string())));
-        assert_eq!(Block::Facts(String::new()).height(&card(&asked)), FACTS);
+        assert_eq!(head_height(&terminal), HEAD_ROW + HEAD_GAP + FACTS);
+        assert_eq!(head_height(&nobody), HEAD_ROW, "no line of facts, no room for one");
         assert_eq!(FACTS, 14.0, "a label's line (11 on 14)");
     }
 
@@ -3068,8 +3121,9 @@ mod tests {
         // Folded: one line. Opened: that line, and a line for each pane it lists and one for those it does not.
         let bare = Card { agent: agent(20, Look::Working), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Stack::default() };
         assert_eq!(kids_height(&(None, 1)), KID_ROW);
-        // A body of its own: its block, a hairline under it and the two gaps they bring.
-        let folded = card_height(&bare) + body_height(&[Block::Kids], &head) + HAIRLINE + SECTION * 2.0;
+        // A body of its own: its block and the gap that parts it from the composer. MENDED to the new fact (design21_rail_card_calm): the line under the
+        // head and the line over the composer are gone, so a section brings one gap of `PART` and no hairline.
+        let folded = card_height(&bare) + body_height(&[Block::Kids], &head) + PART;
         assert_eq!(card_height(&head), folded);
         assert!(toggle_expanded(&(None, 1)));
         assert!(is_expanded(&(None, 1)));
@@ -3626,8 +3680,9 @@ The folder is /tmp \u{b7} not a banner
         let mut many = asking.clone();
         many.menu.as_mut().unwrap().options = vec!["x".to_string(); 40];
         assert_eq!(card_height(&many), 640.0);
-        // An agent with nothing to say is only its head and its composer.
-        assert_eq!(card_height(&plain), PAD * 2.0 + INSET * 2.0 + HEADER + HAIRLINE + COMPOSER + SECTION * 2.0);
+        // An agent with nothing to say is only its head and its composer. MENDED to the new fact (design21_rail_card_calm): the head is its line and the line of
+        // facts (`head_height`), and the two sections are `PART` apart with no hairline between them.
+        assert_eq!(card_height(&plain), PAD * 2.0 + INSET * 2.0 + head_height(&plain.agent) + COMPOSER + PART);
         assert!(card_height(&plain) >= CARD_MIN);
     }
 
@@ -3657,22 +3712,25 @@ The folder is /tmp \u{b7} not a banner
     #[test]
     fn the_card_is_as_tall_as_its_sections_and_the_gaps_between_them() {
         let frame = PAD * 2.0 + INSET * 2.0;
-        // Nothing to say: the header, a hairline and the composer, with a gap between each.
+        // Nothing to say: the head and the composer, with a gap of `PART` between them. MENDED to the new fact (design21_rail_card_calm): the sections stand
+        // `PART` (12) apart with no hairline, and the head is its line and the line of facts (`head_height`).
         let mut said = screen_card(agent(1, Look::Done), &[]);
-        assert_eq!(card_height_with(&said, false), frame + HEADER + HAIRLINE + COMPOSER + SECTION * 2.0);
-        // Something to say: the body, and a hairline under it.
+        let head = head_height(&said.agent);
+        assert_eq!(head, HEAD_ROW + HEAD_GAP + FACTS, "the place and the time are facts, so there is a line");
+        assert_eq!(card_height_with(&said, false), frame + head + COMPOSER + PART);
+        // Something to say: the body, and a gap more.
         said.agent.message = Some("All green.".into());
         let body = LINE + BODY_SLACK;
         assert_eq!(body_height(&blocks_of(&said, false), &said), body);
-        assert_eq!(card_height_with(&said, false), frame + HEADER + HAIRLINE + body + HAIRLINE + COMPOSER + SECTION * 4.0);
+        assert_eq!(card_height_with(&said, false), frame + head + body + COMPOSER + PART * 2.0);
         // Two blocks have the gap of the body between them.
         said.agent.task = Some("fix the build".into());
-        let two = LABEL + LABEL_GAP + LINE + BLOCK + LINE + BODY_SLACK;
+        let two = LINE + BLOCK + LINE + BODY_SLACK;
         assert_eq!(body_height(&blocks_of(&said, false), &said), two);
         // No pane to answer in: a row of buttons takes the place of the composer, and is shorter.
         let mut outside = screen_card(agent(2, Look::Idle), &[]);
         outside.agent.outside = Some(Outside { host: "iTerm".into(), cwd: None, resume: None, quiet_secs: None });
-        assert_eq!(card_height_with(&outside, false), frame + HEADER + HAIRLINE + FOOTER + SECTION * 2.0);
+        assert_eq!(card_height_with(&outside, false), frame + head_height(&outside.agent) + FOOTER + PART);
         assert!(composer_height(&outside.agent) < composer_height(&said.agent));
         // The composer is the capsule, a gap and the keys under it.
         assert_eq!(COMPOSER, REPLY + CAPTION_GAP + CAPTION);
