@@ -935,6 +935,17 @@ fn cut_words(bound: usize) -> String {
     format!("Newest {bound} shown")
 }
 
+/// What the list of All folders says of the agents that are asked (build164 s8): each can say only what it was asked of, which is the folders
+/// that were opened here, so for them the list is not of all folders. `names` is not empty.
+fn scope_words(names: &[String]) -> String {
+    let who = match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    };
+    format!("{who} {} only the folders you opened here", if names.len() == 1 { "shows" } else { "show" })
+}
+
 /// How far the foot of the usage is from the sides of the panel: as far as the list of sessions above it is from the sides, so that the
 /// rows and the foot have one edge.
 const USAGE_INSET: f32 = 6.0;
@@ -2175,6 +2186,16 @@ impl Workspace {
         (earlier.list.len() >= bound).then_some(bound)
     }
 
+    /// The agents that the list of All folders cannot cover, by name: each that is asked says only what it was asked about. None for the list of a
+    /// project, and where no agent is asked.
+    fn scope_names(&self) -> Option<Vec<String>> {
+        if !self.session_all() {
+            return None;
+        }
+        let names: Vec<String> = self.card_askers().into_iter().map(|asker| asker.name).collect();
+        (!names.is_empty()).then_some(names)
+    }
+
     /// What goes under the earlier sessions about the agents that were asked: how many sessions with no title are not
     /// shown, which agents are being asked, why one did not tell (one quiet line), and a row for each agent that is asked
     /// only when a click says so.
@@ -2185,6 +2206,10 @@ impl Workspace {
         // That the read stopped at its bound (build164 s4): a quiet line.
         if let Some(bound) = self.read_cut(root) {
             notes.push(probe::named(said(cut_words(bound), theme), || "state-sessions-cut".to_string()).into_any_element());
+        }
+        // Which agents are not of all folders, where the list is of all (build164 s8): a quiet line.
+        if let Some(names) = self.scope_names() {
+            notes.push(probe::named(said(scope_words(&names), theme), || "state-sessions-scope".to_string()).into_any_element());
         }
         // The sessions with no title that are not shown, said quietly: there are more of them than rows are worth. A line and not a row:
         // the row that is pressed to list the rest is `More sessions`, above, and these are not among the ones it lists.
@@ -2360,6 +2385,10 @@ impl Workspace {
         // That the read stopped at its bound (build164 s4).
         if let Some(bound) = self.read_cut(root) {
             out.push_str(&format!("sessions cut: {}\n", cut_words(bound)));
+        }
+        // Which agents All folders does not cover (build164 s8).
+        if let Some(names) = self.scope_names() {
+            out.push_str(&format!("sessions scope: {}\n", scope_words(&names)));
         }
         out
     }
