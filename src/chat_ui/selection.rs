@@ -466,18 +466,24 @@ mod tests {
     /// picture is only looked at; the law of what it is made of is kept here. Mended to the new fact on 2026-10-23 (the owner's lift: "in Cursor
     /// it is better"): this said that the bar has no line round it, as the pill of two chips had none; it is now ONE card of the ladder, with
     /// the edge that the window's other floating cards have (`Surface::edge`, a ring that takes no room, still no border) and a corner of the ladder.
+    /// Mended to the new fact on 2026-11-07 (build168, s9): the frame left the drawing for `bar_frame` and is a LIST of step 1 of the table
+    /// (`design::POP.list()`: `elevated` gives the tone, the tight shadow and the ring of 12 per cent, and the corner of a control, `R_CONTROL`), so the
+    /// drawing says that it takes the bar's frame and the frame says its step; the numbers themselves are read as data in `chat_ui::tests::surface_frames`.
     #[test]
     fn the_bar_is_one_card_of_the_ladder_with_the_tone_the_shadow_and_the_edge_of_what_floats() {
         let source = include_str!("cursor.rs");
         let from = source.find("pub(super) fn selection_menu").expect("the bar is drawn in cursor.rs");
         let drawn = &source[from..];
         let drawn = &drawn[..drawn.find("\n// ----").unwrap_or(drawn.len())];
-        assert!(drawn.contains("Tone::Floating"), "it is what floats: the tone and the shadow that the menus have");
-        assert!(drawn.contains(".edge(&theme, Tone::Floating)"), "and the edge that the window's other floating cards have");
-        assert!(!drawn.contains(".border") && !drawn.contains("card_border"), "the edge is the ring of the ladder and takes no room: no border box");
-        assert!(drawn.contains("design::R_CONTROL"), "a card of the ladder");
-        assert!(!drawn.contains("R_FULL") && !drawn.contains("rounded_full"), "not a pill, and its actions are not chips");
-        assert!(!drawn.contains("chat-selection-ask") && !drawn.contains("Explain this"), "the agent is not asked on the user's behalf");
+        let frame = &source[source.find("pub(super) fn bar_frame").expect("the bar's frame is in cursor.rs")..];
+        let frame = &frame[..frame.find("\n}").expect("the frame ends")];
+        assert!(drawn.contains("bar_frame(&theme)"), "it is drawn in the frame of the bar");
+        assert!(frame.contains("elevated(theme, design::POP.list())"), "it is what floats, a list of step 1: the tone, the tight shadow and the ring of the table, and a control's corner");
+        for part in [drawn, frame] {
+            assert!(!part.contains(".border") && !part.contains("card_border"), "the edge is the ring of the ladder and takes no room: no border box");
+            assert!(!part.contains("R_FULL") && !part.contains("rounded_full"), "not a pill, and its actions are not chips");
+            assert!(!part.contains("chat-selection-ask") && !part.contains("Explain this"), "the agent is not asked on the user's behalf");
+        }
     }
 
     #[test]
