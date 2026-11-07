@@ -1,6 +1,8 @@
-//! `Undo off` is said once, as the last chip of the row over the field, and nothing stands under the field (`fix186` t4, b770; research29 Q6, his picture P6: a bare
-//! grey word that stood 20 points under the field of every Thread at `~`). The row is where the Thread says its facts (build125); the strip under the field keeps what
-//! the person set (the computer, the tools, what was allowed), not a fact that is the same for the whole Thread.
+//! `Undo off` has no chip (fix227; the owner's A612 of 2026-11-07, on the row over the field: "I do not see why there is a button `Undo off`; I have not seen one in the
+//! others"). It was the last chip of the row (fix186 t4, b770: said once there, and nothing under the field), a state that is off and calls for nothing, on every Thread that
+//! runs in a folder where undo keeps nothing (his home folder, a folder over the limits, an agent whose hooks keep none). A Thread with no way back has no `Undo All`, and that
+//! is all it says: the engine still tells the word (`quiet undo: Undo off` in `describe`, `ChatLog::quiet_of`), and the reason is said where a person asks for it (Settings, the
+//! page of checkpoints). The six tests of the chip, of its card and of its place at the end of the row went with it, and this one pins what is left: nothing is drawn for the word.
 
 use super::edit_and_revert::Boxes;
 use super::*;
@@ -16,139 +18,64 @@ fn undo_off() -> Quiet {
     }
 }
 
-/// One turn, with `Undo off` said before it.
-fn a_turn_with_undo_off() -> Vec<Event> {
+/// One turn that is over, with nothing at all to say over the field: the word of undo was the only chip that such a Thread could have.
+fn a_turn_that_is_over() -> Vec<Event> {
     vec![
-        Event::Quiet { key: QuietKey::Undo, quiet: Some(undo_off()) },
         Event::User { text: "tidy the notes".into(), queued: false, files: Vec::new() },
         Event::Said { text: "Done, nothing was left over.".into(), fresh: true },
         Event::Done { how: How::Fine, words: "done".into(), secs: 3 },
     ]
 }
 
-/// Whether the box `inner` lies inside `outer`, to a point.
-fn inside(inner: (f32, f32, f32, f32), outer: (f32, f32, f32, f32)) -> bool {
-    inner.0 >= outer.0 - 1.0 && inner.1 >= outer.1 - 1.0 && inner.0 + inner.2 <= outer.0 + outer.2 + 1.0 && inner.1 + inner.3 <= outer.1 + outer.3 + 1.0
+/// Whether two boxes (x, y, width, height) are one box, to half a point.
+fn same_box(one: (f32, f32, f32, f32), other: (f32, f32, f32, f32)) -> bool {
+    (one.0 - other.0).abs() <= 0.5 && (one.1 - other.1).abs() <= 0.5 && (one.2 - other.2).abs() <= 0.5 && (one.3 - other.3).abs() <= 0.5
 }
 
+/// The names that a window draws in the places where the word of undo stood: the chip of the row over the field and the parts of its card, and the word under the field.
+fn where_it_stood(boxes: &Boxes) -> Vec<&String> {
+    boxes.keys().filter(|name| ["chat-foot-chip-undo", "chat-foot-card-undo", "chat-footer-undo"].iter().any(|place| name.starts_with(place))).collect()
+}
+
+/// What is drawn of the foot of a Thread: the row, the chips and the cards of them, the working line, the card of the field and the box of the Thread over it.
+fn is_of_the_foot(name: &str) -> bool {
+    ["chat-foot", "chat-edge", "chat-field", "chat-transcript"].iter().any(|part| name.starts_with(part))
+}
+
+/// A Thread told `events`, with `Undo off` said before them where `off` is, drawn at each of `widths` one after the other in one window.
+fn drawn_at_each(cx: &mut TestAppContext, events: Vec<Event>, off: bool, widths: &[f32]) -> Vec<Boxes> {
+    let mut said = Vec::new();
+    if off {
+        said.push(Event::Quiet { key: QuietKey::Undo, quiet: Some(undo_off()) });
+    }
+    said.extend(events);
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+    handle.update(cx, |_, window, cx| widths.iter().map(|width| drawn_at(window, cx, *width)).collect()).unwrap()
+}
+
+/// Fix227, one test for the six that the chip had: a Thread that says `Undo off` has no chip for it, in the row or behind `+N`, no card of it and no word under the field, and
+/// what stands where the word stood is what stands in a Thread whose undo works: at rest, where it was the only chip, there is no row and no strip at all; at work, with the
+/// busiest foot (the plan, the helpers, two lines that wait, the working line), every chip, the `+N` of what is folded, the working line, the card of the field and the box
+/// of the Thread are where they are without the word.
 #[gpui_kit::test]
-fn undo_off_is_a_chip_of_the_row_over_the_field_and_nothing_stands_under_the_field(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, a_turn_with_undo_off());
-    handle
-        .update(cx, |_, window, cx| {
-            for width in [410.0, 700.0, 1100.0] {
-                let boxes: Boxes = drawn_at(window, cx, width);
-                let (row, chip, field) = (boxes["chat-foot-row"], boxes["chat-foot-chip-undo"], boxes["chat-field"]);
-                assert!(inside(chip, row), "at {width}: the chip is in the row: {chip:?} {row:?}");
-                // Pinned to the new fact (fix206): the row is ONE line on the field's top edge, half over it (with the working line first), not a row of its own over the field.
-                assert!((row.1 + row.3 / 2.0 - field.1).abs() <= 0.5, "at {width}: the row is centred on the field's top edge: {row:?} {field:?}");
-                assert!((chip.3 - 24.0).abs() <= 0.5, "at {width}: as high as the other chips of the row: {chip:?}");
-                assert!(chip.0 + chip.2 <= width + 0.5, "at {width}: inside the pane: {chip:?}");
-                let said_under: Vec<&String> = boxes.keys().filter(|name| name.starts_with("chat-footer-undo")).collect();
-                assert!(said_under.is_empty(), "at {width}: the word is not under the field too: {said_under:?}");
-                assert!(!boxes.contains_key("chat-footer-bar"), "at {width}: the strip under the field has nothing in it: {:?}", names_with(&boxes, "chat-footer"));
-                assert_eq!(names_with(&boxes, "chat-foot-chip-undo").len(), 1, "at {width}: it is said once");
+fn a_thread_whose_undo_is_off_has_no_chip_for_it_and_its_row_is_what_it_was_without_it(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let widths = [340.0, 410.0, 700.0, 1100.0];
+    for (case, events) in [("at rest", a_turn_that_is_over()), ("at work", super::foot_height::busiest_at_work())] {
+        let (working, said_off) = (drawn_at_each(cx, events.clone(), false, &widths), drawn_at_each(cx, events, true, &widths));
+        for ((width, on), off) in widths.iter().zip(&working).zip(&said_off) {
+            let when = format!("{case}, {width} wide");
+            assert!(where_it_stood(off).is_empty(), "{when}: nothing is drawn for the word, in the row, behind `+N`, in a card or under the field: {:?}", where_it_stood(off));
+            // The foot (the strip under the field is part of it: `chat-footer-*`) has the same names, so the same chips, the same `+N` and the same line.
+            let (names_on, names_off): (Vec<&String>, Vec<&String>) = (on.keys().filter(|name| is_of_the_foot(name)).collect(), off.keys().filter(|name| is_of_the_foot(name)).collect());
+            assert_eq!(names_off, names_on, "{when}: the foot has the same chips, the same `+N` and the same line as without the word");
+            if case == "at rest" {
+                // The word was the only chip that such a Thread could have: a row with no chip is not drawn, and nothing stands under the field either.
+                assert!(!off.contains_key("chat-foot-row") && !off.contains_key("chat-footer-bar"), "{when}: no row and no strip: {:?}", names_with(off, "chat-foot"));
             }
-        })
-        .unwrap();
-}
-
-#[gpui_kit::test]
-fn a_thread_whose_undo_works_has_no_such_chip_and_when_the_word_is_taken_away_the_row_goes_with_it(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, _view) = chat_window(cx, true, a_turn_with_undo_off());
-    handle
-        .update(cx, |_, window, cx| {
-            let boxes = drawn_at(window, cx, 700.0);
-            assert!(boxes.contains_key("chat-foot-chip-undo") && boxes.contains_key("chat-foot-row"), "{:?}", names_with(&boxes, "chat-foot"));
-            // A checkpoint was made, so undo works: the engine takes the word away, and the row, which has nothing else to say, is gone.
-            terminal.update(cx, |terminal, cx| {
-                terminal.hears(&[Event::Quiet { key: QuietKey::Undo, quiet: None }], cx);
-                cx.notify();
-            });
-            let boxes = drawn_at(window, cx, 700.0);
-            assert!(!boxes.contains_key("chat-foot-chip-undo"), "{:?}", names_with(&boxes, "chat-foot"));
-            assert!(!boxes.contains_key("chat-foot-row"), "a row with no chip is not drawn: {:?}", names_with(&boxes, "chat-foot"));
-        })
-        .unwrap();
-}
-
-#[gpui_kit::test]
-fn a_press_on_the_chip_opens_a_card_over_the_row_that_says_why_and_what_to_do_and_keeps_the_programs_words_under_details(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_with_undo_off());
-    handle
-        .update(cx, |_, window, cx| {
-            let shut = drawn_at(window, cx, 700.0);
-            assert!(!names_with(&shut, "chat-foot-card").iter().any(|name| name.starts_with("chat-foot-card-undo")), "the card is shut: {:?}", names_with(&shut, "chat-foot"));
-            let open = super::foot_height::drawn_with_card(window, cx, &view, "chat-foot-chip-undo", 700.0);
-            assert_eq!(view.read(cx).foot_open(), Some("chat-foot-chip-undo"));
-            let (card, row) = (open["chat-foot-card"], open["chat-foot-row"]);
-            assert!(card.1 + card.3 <= row.1 + 0.5, "the card stands over the row: {card:?} {row:?}");
-            let (reason, todo, details) = (open["chat-foot-card-undo-reason"], open["chat-foot-card-undo-todo"], open["chat-foot-card-undo-details"]);
-            assert!(reason.1 < todo.1 && todo.1 < details.1, "why, then what to do, then the details: {reason:?} {todo:?} {details:?}");
-            assert!(reason.2 <= 421.0 && todo.2 <= 421.0, "a column that reads: {reason:?} {todo:?}");
-            for part in [reason, todo, details] {
-                assert!(inside(part, card), "{part:?} is in the card {card:?}");
+            for name in names_on {
+                assert!(same_box(on[name], off[name]), "{when}: {name} is where it is without the word: {:?} against {:?}", on[name], off[name]);
             }
-            // A second press on the chip shuts it.
-            click_named(window, cx, "chat-foot-chip-undo");
-            let again = drawn_at(window, cx, 700.0);
-            assert!(!again.contains_key("chat-foot-card") && !again.contains_key("chat-foot-card-undo-reason"), "{:?}", names_with(&again, "chat-foot"));
-        })
-        .unwrap();
-}
-
-#[gpui_kit::test]
-fn the_card_that_is_open_stays_open_with_its_words_when_the_look_changes(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_with_undo_off());
-    let light = Theme::new(Appearance::Light);
-    handle
-        .update(cx, |_, window, cx| {
-            let open = super::foot_height::drawn_with_card(window, cx, &view, "chat-foot-chip-undo", 700.0);
-            assert!(open.contains_key("chat-foot-card-undo-reason"), "the card is open: {:?}", names_with(&open, "chat-foot"));
-            view.update(cx, |view, cx| view.set_theme(light, cx));
-            let after = drawn_at(window, cx, 700.0);
-            for part in ["chat-foot-card-undo-reason", "chat-foot-card-undo-todo", "chat-foot-card-undo-details"] {
-                assert!(after.contains_key(part), "{part} is still drawn after the look changed: {:?}", names_with(&after, "chat-foot"));
-            }
-        })
-        .unwrap();
-}
-
-/// A Thread at work with a plan, helpers and two lines that wait, and `Undo off` said before them.
-fn busiest_with_undo_off() -> Vec<Event> {
-    let mut said = vec![Event::Quiet { key: QuietKey::Undo, quiet: Some(undo_off()) }];
-    said.extend(super::foot_height::busiest_at_work());
-    said
-}
-
-#[gpui_kit::test]
-fn the_chip_stands_last_in_the_row_after_the_chips_of_what_the_thread_does(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, busiest_with_undo_off());
-    handle
-        .update(cx, |_, window, cx| {
-            let boxes = drawn_at(window, cx, 1100.0);
-            let undo = boxes["chat-foot-chip-undo"];
-            let others: Vec<(String, (f32, f32, f32, f32))> =
-                boxes.iter().filter(|(name, _)| name.starts_with("chat-foot-chip-") && *name != "chat-foot-chip-undo").map(|(name, at)| (name.clone(), *at)).collect();
-            assert!(!others.is_empty(), "the plan, the helpers and the queue have their chips: {:?}", names_with(&boxes, "chat-foot"));
-            for (name, at) in &others {
-                assert!(undo.0 >= at.0 + at.2 - 0.5, "the word of what is off comes after {name}: {at:?} {undo:?}");
-                assert!((undo.1 - at.1).abs() <= 0.5, "in the same row as {name}: {at:?} {undo:?}");
-            }
-        })
-        .unwrap();
-}
-
-#[gpui_kit::test]
-fn where_the_row_is_narrow_the_word_is_the_first_to_go_behind_the_count_and_the_card_of_the_count_has_it(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, busiest_with_undo_off());
-    handle
-        .update(cx, |_, window, cx| {
-            let boxes = drawn_at(window, cx, 340.0);
-            assert!(boxes.contains_key("chat-foot-chip-more"), "{:?}", names_with(&boxes, "chat-foot"));
-            assert!(!boxes.contains_key("chat-foot-chip-undo"), "what is folded is not drawn in the row: {:?}", names_with(&boxes, "chat-foot"));
-            let listed = super::foot_height::drawn_with_card(window, cx, &view, "chat-foot-chip-more", 340.0);
-            assert!(listed.contains_key("chat-foot-chip-undo"), "the card of the count lists it, as it would stand in the row: {:?}", names_with(&listed, "chat-foot"));
-        })
-        .unwrap();
+        }
+    }
 }

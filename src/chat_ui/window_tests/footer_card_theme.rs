@@ -1,5 +1,5 @@
-//! A card or menu of the footer that is open while the look of the window changes (the card of `Undo off`, the popover of the Tools chip,
-//! the model menu, the mode menu and the context ring menu: `T3-12`). The ground of a menu follows the look at once, so words that kept the
+//! A card or menu of the footer that is open while the look of the window changes (the popover of the Tools chip, the model menu, the mode menu and
+//! the context ring menu: `T3-12`; the card of `Undo off` went with its chip, fix227). The ground of a menu follows the look at once, so words that kept the
 //! look of the moment the card opened were white on a white card.
 
 use super::super::cards::{choice_row_element, mode_row_element, quiet_label_element};
@@ -76,6 +76,7 @@ fn a_row_of_a_card_that_was_opened_in_one_look_is_drawn_in_the_next_one_when_the
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| view.set_theme(dark, cx));
         let live = view.read(cx).card_theme.clone();
+        // fix227: the card of `Undo off` is gone with its chip, so its words are only the sample of a quiet word here; `quiet_row` is the row of the cards of the words that still have one.
         let (quiet, tools) = (quiet_row(undo_off(), "chat-footer-undo".into(), live.clone()), tools_row(vec!["cursio".into()], live));
         assert_eq!(quiet(window, cx).style().text.color, Some(dark.text), "the card of a quiet word, opened in Dark");
         assert_eq!(tools(window, cx).style().text.color, Some(dark.text), "the Tools popover, opened in Dark");
@@ -133,26 +134,8 @@ fn the_model_menu_mode_menu_and_context_ring_rows_follow_the_look_when_it_change
     .unwrap();
 }
 
-/// A card that is open when the look changes stays open, says the same words, and the view has the new look for it to read.
-#[gpui_kit::test]
-fn the_card_that_is_open_when_the_look_changes_stays_open_with_its_words_and_the_view_keeps_the_look_for_it(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_with_undo_off());
-    let light = Theme::new(Appearance::Light);
-    handle
-        .update(cx, |_, window, cx| {
-            // The card of `Undo off` is the card of the last chip of the row over the field now (fix186 t4, b770).
-            click_on(window, cx, "chat-foot-chip-undo");
-            let boxes = drawn_boxes(window, cx);
-            assert!(boxes.contains_key("chat-foot-card-undo-reason"), "the card is open: {:?}", boxes.keys().collect::<Vec<_>>());
-            view.update(cx, |view, cx| view.set_theme(light, cx));
-            let after = drawn_boxes(window, cx);
-            for part in ["chat-foot-card-undo-reason", "chat-foot-card-undo-todo", "chat-foot-card-undo-details"] {
-                assert!(after.contains_key(part), "{part} is still drawn after the look changed: {:?}", after.keys().collect::<Vec<_>>());
-            }
-            assert_eq!(view.read(cx).card_theme.get(), light, "the look the card reads on each frame is the new one");
-        })
-        .unwrap();
-}
+// fix227 (the owner's A612): the test of the card of `Undo off` that stayed open, with its words, when the look changed went with the card (it was the card of the last chip of the row
+// over the field, fix186 t4, b770, and there is no such chip now). What the cards read on each frame, `card_theme`, is still pinned by the tests above and below.
 
 /// The model menu, mode menu and context ring menu stay open with their rows drawn when the look changes while they are open (`T3-12`).
 #[gpui_kit::test]

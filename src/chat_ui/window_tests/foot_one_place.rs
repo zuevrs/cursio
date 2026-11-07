@@ -18,7 +18,8 @@ use crate::chat::{Quiet, QuietKey};
 const WIDTHS: [f32; 5] = [200.0, 300.0, 410.0, 700.0, 1100.0];
 const HEIGHTS: [f32; 2] = [560.0, 836.0];
 
-/// What the engine says when the folder is too big for undo to keep: the chip `Undo off`.
+/// What the engine says when the folder is too big for undo to keep: the word `Undo off`, for which no chip comes (fix227, the owner's A612; it was the first chip of these
+/// tests).
 fn undo_off() -> Quiet {
     Quiet {
         word: "Undo off".into(),
@@ -48,8 +49,9 @@ fn a_plan_and_a_long_answer() -> Vec<Event> {
     ]
 }
 
-/// The window a Thread at work is drawn in, `width` by `height` points, three times: with the pill alone over the card, after `Undo off` has come, and after a
-/// plan has come too. Each is read once what eases in has come and the live line has had its moment, as a person who looks a moment later reads it.
+/// The window a Thread at work is drawn in, `width` by `height` points, three times: with the pill alone over the card, after `Undo off` has been said (no chip comes for it since
+/// fix227, so the line is the pill alone again), and after a plan has come too. Each is read once what eases in has come and the live line has had its moment, as a person who looks
+/// a moment later reads it.
 fn the_chips_come(cx: &mut TestAppContext, width: f32, height: f32) -> [Boxes; 3] {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = chat_window(cx, true, thread_at_work(10));
@@ -79,7 +81,8 @@ fn middle(at: (f32, f32, f32, f32)) -> f32 {
 }
 
 /// The pill stands where it stood and the card where it was, and the Thread has the room it had, when a chip comes: the line has no height of its own, so
-/// nothing is lifted for it, in a pane that has room under the end of the Thread and in one that has none.
+/// nothing is lifted for it, in a pane that has room under the end of the Thread and in one that has none. (Mended to the new fact, fix227: `Undo off` is said first and is
+/// no chip, so it is in the list to pin that the word moves nothing at all; the plan is the chip that comes.)
 #[gpui_kit::test]
 fn the_pill_and_the_card_do_not_move_by_a_point_when_a_chip_comes_and_the_line_takes_no_room_from_the_thread(cx: &mut TestAppContext) {
     for height in HEIGHTS {
@@ -118,14 +121,15 @@ fn the_pill_and_the_card_do_not_move_by_a_point_when_a_chip_comes_and_the_line_t
 fn the_pill_and_every_chip_stand_on_the_cards_top_edge_in_one_line_the_pill_first(cx: &mut TestAppContext) {
     for width in WIDTHS {
         let [alone, with_undo, with_plan] = the_chips_come(cx, width, 836.0);
-        for (what, boxes) in [("the pill alone", &alone), ("Undo off", &with_undo), ("a plan and Undo off", &with_plan)] {
+        // Mended to the new fact (fix227): `Undo off` is said and no chip comes, so only the plan brings chips (`has_chips`).
+        for (what, boxes, has_chips) in [("the pill alone", &alone, false), ("Undo off said, no chip", &with_undo, false), ("a plan, after Undo off", &with_plan, true)] {
             let when = format!("{width} wide, with {what}");
             let (card, pill) = (boxes["chat-field"], boxes["chat-edge"]);
             assert!((middle(pill) - card.1).abs() < 0.5, "{when}: the pill's middle is {} from the card's top edge: {pill:?} on {card:?}", middle(pill) - card.1);
             assert!((pill.0 - (card.0 + S3)).abs() < 0.5, "{when}: the line is S3 in from the card's left side, and the pill is its first thing: {pill:?} on {card:?}");
             let chips: Vec<(String, (f32, f32, f32, f32))> =
                 boxes.iter().filter(|(name, _)| name.starts_with("chat-foot-chip-")).map(|(name, at)| (name.clone(), *at)).collect();
-            assert_eq!(chips.is_empty(), what == "the pill alone", "{when}: the chips are there where they were told and not before: {chips:?}");
+            assert_eq!(chips.is_empty(), !has_chips, "{when}: the chips are there where they were told and not before: {chips:?}");
             for (name, at) in &chips {
                 assert!((middle(*at) - card.1).abs() < 0.5, "{when}: {name} is centred {} from the card's top edge: {at:?} on {card:?}", middle(*at) - card.1);
                 assert!(pill.0 + pill.2 + 8.0 <= at.0 + 0.5, "{when}: {name} comes after the pill, a gap apart: {pill:?} {at:?}");
@@ -136,16 +140,14 @@ fn the_pill_and_every_chip_stand_on_the_cards_top_edge_in_one_line_the_pill_firs
                 assert!(same((row.0, 0.0, row.2, 0.0), (card.0, 0.0, card.2, 0.0)), "{when}: the line is as wide as the card: {row:?} on {card:?}");
             }
         }
-        let (plan, undo) = (with_plan.get("chat-foot-chip-plan"), with_plan.get("chat-foot-chip-undo"));
-        if let (Some(plan), Some(undo)) = (plan, undo) {
-            assert!(plan.0 + plan.2 + 8.0 <= undo.0 + 0.5, "{width}: the plan comes before `Undo off`, as the row has them: {plan:?} {undo:?}");
-        }
-        // The line is as wide as the card less 12 points at each end, and the pill keeps 116 of it: at 300 points there is no room for the plan beside the pill
-        // and `+N`, so it is behind `+N` there (the row of the old place had 24 points more and kept it); from 410 it is a chip of the line.
-        if width >= 410.0 {
-            assert!(with_plan.contains_key("chat-foot-chip-plan"), "{width}: the plan is a chip of the line: {:?}", names_with(&with_plan, "chat-foot"));
+        assert!(!with_plan.contains_key("chat-foot-chip-undo") && !with_undo.contains_key("chat-foot-chip-undo"), "{width}: `Undo off` has no chip, with a plan or without one");
+        // The line is as wide as the card less 12 points at each end, and the pill keeps 116 of it. Mended to the new fact (fix227): with `Undo off` no longer a chip after it the plan
+        // alone fits beside the pill from 300 points and nothing is folded (it was behind `+2` there while the word stood after it: the two chips and the count did not fit); at 200
+        // the line is too short for the plan beside the pill, so it is behind `+1`, in the one line.
+        if width >= 300.0 {
+            assert!(with_plan.contains_key("chat-foot-chip-plan") && !with_plan.contains_key("chat-foot-chip-more"), "{width}: the plan is a chip of the line and nothing is folded: {:?}", names_with(&with_plan, "chat-foot"));
         } else {
-            assert!(with_plan.contains_key("chat-foot-chip-more"), "{width}: what does not fit is behind `+N`, in the one line: {:?}", names_with(&with_plan, "chat-foot"));
+            assert!(with_plan.contains_key("chat-foot-chip-more") && !with_plan.contains_key("chat-foot-chip-plan"), "{width}: what does not fit is behind `+N`, in the one line: {:?}", names_with(&with_plan, "chat-foot"));
         }
     }
 }
