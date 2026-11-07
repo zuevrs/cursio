@@ -64,6 +64,10 @@ pub(crate) fn buttons_drawn() -> std::collections::BTreeMap<String, Kind> {
 /// library's button, in the colours the theme gave it (`theme::apply_component_theme`):
 /// it has what a button of the library has, a ring where the keyboard is, and
 /// that a key presses it.
+///
+/// Its words are drawn at 14, and that is what it asks for (`b905`): the library puts the label of a button at its own small size over the size that
+/// the button's box is asked, so the 12.5 that stood here was never the size of any word that a button drew. Measured in `button_text_tests`: the
+/// label is the same width whether the box asks 12.5 or 14, and it is the width of 14, so asking 14 moves nothing in any picture.
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, kind: Kind, theme: Theme) -> Button {
     let id: ElementId = id.into();
     #[cfg(test)]
@@ -73,7 +77,7 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, kind: Ki
         .with_size(Size::Small)
         .h(px(28.0))
         .px(px(14.0))
-        .text_size(px(12.5))
+        .text_size(px(14.0))
         .font_weight(FontWeight::MEDIUM);
     match kind {
         Kind::Primary => button.primary(),
@@ -3342,3 +3346,6 @@ mod initials_tests;
 // The raised tile's every vendor card against both themes, and what the card is made of (`build147`).
 #[cfg(test)]
 mod tile_look_tests;
+// What the button asks for its words against the size the library draws them at (`b905`).
+#[cfg(all(test, feature = "offscreen"))]
+mod button_text_tests;
