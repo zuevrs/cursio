@@ -102,7 +102,7 @@ fn floating_still_casts_the_sheets_shadow_until_halo_and_line_gives_it_the_tight
 #[test]
 fn the_ring_of_a_frame_is_12_per_cent_of_the_text_and_stands_22_levels_from_the_fill_on_dark_and_24_on_light() {
     assert_eq!(EDGE_POP, 0.12);
-    assert!(EDGE_POP > EDGE_STEP && EDGE_POP < EDGE_STEP_FIRM, "stronger than the 7 per cent edge of today, and under the firm one that Increase contrast asks for");
+    const { assert!(EDGE_POP > EDGE_STEP && EDGE_POP < EDGE_STEP_FIRM, "stronger than the 7 per cent edge of today, and under the firm one that Increase contrast asks for") };
     let mut table = String::new();
     for (name, theme) in themes() {
         let fill = fill(&theme, Tone::Floating);
