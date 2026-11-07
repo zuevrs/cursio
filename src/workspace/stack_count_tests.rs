@@ -8,6 +8,7 @@ use super::overview::ViewMode;
 use super::popover_kit::{spots, window};
 use super::*;
 use crate::config::{AgentIcons, TabsLayout};
+use crate::mark::stack;
 use crate::wire::{AgentState, PaneStatus};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
@@ -125,4 +126,106 @@ fn the_card_of_the_overview_says_how_many_agents_more_than_three_a_tab_holds_aft
         assert!(more[0] + more[2] <= close[0], "and well before the close button: {more:?}, close {close:?}");
         assert!((more[1] + more[3] / 2.0 - (title[1] + title[3] / 2.0)).abs() <= 3.0, "and on the line of the title, at the card's foot: {more:?}, title {title:?}");
     }
+}
+
+// ---- A621: a tab of two idle Threads and a program is ONE pile in every place that draws one ------------------------------------------------------------
+
+/// The tab of his r200 window of 2026-11-07 (A621, «по стопкам не вижу изменений»): a Claude Code Thread, a Terminal pane with a program that is no shell
+/// (his was omp's screen) and an OpenCode Thread. The two Threads said hello and were never spoken to, and each keeps the command that began it, as his
+/// `state.json` keeps it (`chat: true` and a `command`). Numbers that no other test gives a pane.
+const THREADS: [PaneId; 3] = [9900, 9901, 9902];
+
+/// A window of 1100 x 700 with that one tab in front, in the look `icons` says (the raised tile is what a file that says nothing gets; his file says `plain`).
+fn open_threads(cx: &mut TestAppContext, icons: AgentIcons) -> Opened {
+    widgets::set_agent_icons(icons);
+    let (guard, handle, workspace) = window(cx, |window, cx| {
+        crate::app::bind_keys(cx);
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &THREADS, "threads", window, cx);
+        ws.active = 0;
+        ws
+    });
+    cx.update(|cx| {
+        for (pane, who) in [(THREADS[0], "Claude Code"), (THREADS[2], "OpenCode")] {
+            let terminal = workspace.read(cx).panes[&pane].terminal.clone();
+            terminal.update(cx, |terminal, cx| {
+                terminal.started_as(&format!("\"$CURSIO_BIN\" acp --name \"{who}\" -- /bin/sh"));
+                let told = [
+                    crate::chat::Event::Reset,
+                    crate::chat::Event::Hello { who: who.into(), cwd: format!("/w/{pane}"), ready: true, session: Some(format!("pile-{pane}")) },
+                ];
+                terminal.hears(&told, cx);
+            });
+        }
+        let terminal = workspace.read(cx).panes[&THREADS[1]].terminal.clone();
+        terminal.update(cx, |terminal, _| terminal.process = Some("vim".to_string()));
+    });
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(1100.0), gpui_kit::px(700.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    (guard, handle, workspace)
+}
+
+/// How many cards a stack of this `shape` holds that is `width` wide (`mark::stack::width` the other way round).
+fn cards_of(shape: stack::Shape, width: f32) -> usize {
+    (1..=stack::MOST)
+        .find(|cards| (stack::width(shape, *cards) - width).abs() < 0.5)
+        .unwrap_or_else(|| panic!("no stack of {} points is {width} wide", shape.w))
+}
+
+/// What the window has changed for the next frame: the layout of the tabs, whether the tab is pinned.
+fn set(cx: &mut TestAppContext, workspace: &Entity<Workspace>, change: impl FnOnce(&mut Workspace)) {
+    cx.update(|cx| workspace.update(cx, |ws, cx| {
+        change(ws);
+        cx.notify();
+    }));
+}
+
+/// The cards that the four places draw for the tab, as boxes that were measured and not as a number that a place was asked for: the pile in the vertical list
+/// (`side-pile-0`), the strip's stack (a door for each card, `tab-disc-0-N`), the stack in the pinned tab's compact chip (its width, `tabs::pinned_width`) and the
+/// stack at the corner of the overview's card (`overview-stack-0`).
+fn cards_drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) -> [usize; 4] {
+    set(cx, workspace, |ws| ws.config.tabs = TabsLayout::Vertical);
+    let list = cards_of(stack::LIST, spots(cx, handle, "side-pile-")["side-pile-0"][2]);
+    set(cx, workspace, |ws| ws.config.tabs = TabsLayout::Horizontal);
+    let strip = spots(cx, handle, "tab-disc-").keys().filter(|name| name.starts_with("tab-disc-0-")).count();
+    set(cx, workspace, |ws| ws.tabs[0].pinned = true);
+    let chip = (1..=stack::MOST)
+        .find(|cards| (tabs::pinned_width(stack::width(stack::STRIP, *cards)) - spots(cx, handle, "tab-")["tab-0"][2]).abs() < 0.5)
+        .expect("the chip of the pinned tab is as wide as a stack of one to three cards");
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_overview_in(ViewMode::Grid, window, cx))).expect("the window is open");
+    let overview = cards_of(stack::STRIP, spots(cx, handle, "overview-stack-")["overview-stack-0"][2]);
+    [list, strip, chip, overview]
+}
+
+#[gpui_kit::test]
+fn a_tab_of_two_idle_threads_and_a_program_is_a_pile_of_three_in_the_list_the_strip_the_pinned_chip_and_the_overview(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open_threads(cx, AgentIcons::Tile);
+    let rows = cx.update(|cx| workspace.read(cx).sidebar_rows(cx));
+    // The row of the list counts the programs of its tab: the two Threads, which have said nothing of how they are, are two of them.
+    assert_eq!(rows[0].programs, 3, "the row counts a Thread that has had no turn, and the program beside them");
+    let drawn = cards_drawn(cx, handle, &workspace);
+    eprintln!("cards drawn: list {} strip {} pinned chip {} overview {}", drawn[0], drawn[1], drawn[2], drawn[3]);
+    assert_eq!(drawn, [3, 3, 3, 3], "the cards of the list, the strip, the pinned chip and the overview, for two idle Threads and a program");
+}
+
+/// His own file says `agent_icons = "plain"` (and the trial window copies it): the look that draws ONE tile for a tab, and in the list the two bands of build133's
+/// pile above it. The tab counts the same three programs there; only the drawing is another, which is why a stack of cards (the `tile` look) did not show in his window.
+#[gpui_kit::test]
+fn in_the_plain_look_the_same_tab_counts_three_programs_and_draws_the_old_bands_and_no_stack(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open_threads(cx, AgentIcons::Plain);
+    set(cx, &workspace, |ws| ws.config.tabs = TabsLayout::Vertical);
+    let rows = cx.update(|cx| workspace.read(cx).sidebar_rows(cx));
+    assert_eq!(rows[0].programs, 3, "the same count as in the tile look");
+    assert_eq!(crate::sidebar::cards_behind(rows[0].programs), 2, "two bands behind the tile");
+    let list = spots(cx, handle, "side-");
+    assert!(!list.contains_key("side-pile-0"), "no stack of cards is drawn in the plain look: {:?}", list.keys().collect::<Vec<_>>());
+    set(cx, &workspace, |ws| ws.config.tabs = TabsLayout::Horizontal);
+    let strip = spots(cx, handle, "tab-");
+    assert!(!strip.keys().any(|name| name.starts_with("tab-disc-0-1")), "the strip draws ONE tile: {:?}", strip.keys().collect::<Vec<_>>());
+    assert!(strip.contains_key("tab-more-0"), "and counts the rest in a quiet `+2`: {:?}", strip.keys().collect::<Vec<_>>());
 }

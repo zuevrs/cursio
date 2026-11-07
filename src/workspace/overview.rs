@@ -1636,6 +1636,8 @@ impl Workspace {
                     Some(badge) => widgets::brand_card_in(slot.place, badge.tint, badge.face.clone(), None, if slot.depth == 0 { colour } else { behind }, theme).into_any_element(),
                     None => div().into_any_element(),
                 });
+                // The stack has a name of its own: its box is as wide as the cards it holds, and a test reads how many (`stack_count_tests`, A621).
+                let cards = probe::named(cards, move || format!("overview-stack-{ix}"));
                 // The `+N` for the panes that the cards do not stand for, after the stack as the strip says it (`tab_stack::more_label`, b992); a tab of three or fewer has none.
                 match mark::stack::more_words(badges.len()) {
                     Some(words) => div()
