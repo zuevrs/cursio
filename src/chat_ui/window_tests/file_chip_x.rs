@@ -17,6 +17,12 @@ fn x_of(drawn: &Drawn, name: &str) -> (f32, f32) {
     (chip.0 + chip.2 - 10.0, chip.1 + 10.0)
 }
 
+/// The middle of the box that the card `name` was drawn in.
+fn middle_of(drawn: &Drawn, name: &str) -> (f32, f32) {
+    let card = drawn[name];
+    (card.0 + card.2 / 2.0, card.1 + card.3 / 2.0)
+}
+
 /// The pointer moves to `at`, as a hand does before it presses what is shown only then (the x of a card).
 fn move_to(window: &mut Window, cx: &mut App, at: (f32, f32)) {
     window.dispatch_event(
@@ -145,17 +151,22 @@ fn a_double_click_on_a_card_takes_off_one_file_and_not_the_one_that_comes_into_i
         window.bounds_changed(cx);
         let before = three_cards(&view, "double", cx);
         let drawn = frames_of(window, cx);
-        let middle = (drawn["chat-file-0"].0 + drawn["chat-file-0"].2 / 2.0, drawn["chat-file-0"].1 + drawn["chat-file-0"].3 / 2.0);
-        // The first press takes the file off and the card after it comes into its place, under the pointer; the second press of the same
-        // double click lands on that card, and it is not a press that anybody meant for it.
+        let middle = middle_of(&drawn, "chat-file-0");
+        // The first press takes the file off and the card after it comes into its place; the second press of the same double click lands on that
+        // card, and it is not a press that anybody meant for it.
         press_counted(window, cx, middle, 1);
         assert_eq!(view.read(cx).attached(), [before[1].clone(), before[2].clone()], "the first press took off the file under it");
-        let _ = frames_of(window, cx);
-        press_counted(window, cx, middle, 2);
+        // MENDED (r205, the gate's one red): the card that came into the place is pressed where the frame that drew it says it stands, and not at
+        // the middle that the first card had in the first frames. In a new Thread the field is in the middle of its pane and its card takes the
+        // height of what it holds over a moment (`field_row::GLIDE`), so the cards stand lower in the first frames than they do after: the old
+        // middle (y 395) was 5 points under the foot of the pill (y 344 to 390), the third press found no card and took nothing off, and the
+        // second one pressed no card at all, so it could not tell whether the guard of the double click was there.
+        let place = middle_of(&frames_of(window, cx), "chat-context-0");
+        press_counted(window, cx, place, 2);
         assert_eq!(view.read(cx).attached(), [before[1].clone(), before[2].clone()], "the second press of a double click took off nothing");
         // A press after the gesture is over is a press again.
-        let _ = frames_of(window, cx);
-        press_counted(window, cx, middle, 1);
+        let place = middle_of(&frames_of(window, cx), "chat-context-0");
+        press_counted(window, cx, place, 1);
         assert_eq!(view.read(cx).attached(), [before[2].clone()]);
     })
     .unwrap();
