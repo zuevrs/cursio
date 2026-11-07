@@ -162,6 +162,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     customize: CUSTOMIZE,
+    // Its own `--help` (`.par/ref/agent_help/pi.help.txt`): `--model <pattern>` (line 17) and `--thinking <level>`, "off, minimal, low, medium, high, xhigh" (line 35).
+    terminal_picks: super::terminal_picks::TerminalPicks {
+        model: true,
+        effort: Some(super::terminal_picks::EffortFlag { flag: "--thinking", levels: &["off", "minimal", "low", "medium", "high", "xhigh"] }),
+    },
 };
 
 /// pi "has no approval step: it runs a tool call without asking" (the note of the card's own sheet below), so it is `Full` whatever it is

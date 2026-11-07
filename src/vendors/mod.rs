@@ -31,6 +31,7 @@ pub mod rpc_ui;
 pub mod draft_frame;
 // What each agent keeps of the seven kinds of the Customize view, and where (build172, C1).
 pub mod customize;
+pub mod terminal_picks;
 #[cfg(test)]
 mod effort_look_tests;
 #[cfg(test)]
@@ -400,6 +401,10 @@ pub struct VendorSpec {
     /// and where Cursio reads each from (`customize.rs`; build172, C1). The Thread's `/` menu reads its folders from here too
     /// (`customize::slash_places`). A kind that nobody has looked up is `Cell::Unknown`: drawn as a quiet line, never as a zero.
     pub customize: customize::Customize,
+    /// Which of a Thread's options the agent's own screen is started with when the Thread is switched to it (`Product::terminal_with`, `build176_switch_keeps_the_picks` s2): the model
+    /// (with `terminal_model_flag`) and how much it thinks, each only where the agent's own `--help` names a flag for it (the saved helps are in `.par/ref/agent_help/`).
+    /// `TerminalPicks::NONE` where it names none: the screen of that agent begins as it always did, at the agent's own defaults.
+    pub terminal_picks: terminal_picks::TerminalPicks,
 }
 
 /// What a card's `typical_start_secs` is when its agent has no start that is known to take long.

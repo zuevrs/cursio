@@ -182,6 +182,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     // a Thread that says `It has not answered yet` at 20 s says it of a start that is only slow.
     typical_start_secs: 45,
     customize: CUSTOMIZE,
+    // Its own `--help` (`.par/ref/agent_help/omp.help.txt`): `--model=<value>` (line 10; its own example, line 86, is `omp --model opus`) and `--thinking=<value>`, "off, minimal, low, medium,
+    // high, xhigh, max, auto" (line 45).
+    terminal_picks: super::terminal_picks::TerminalPicks {
+        model: true,
+        effort: Some(super::terminal_picks::EffortFlag { flag: "--thinking", levels: &["off", "minimal", "low", "medium", "high", "xhigh", "max", "auto"] }),
+    },
 };
 
 /// How omp's own screen draws what is typed and not sent (`draft_frame`, `fix203` t8c; read on the real screens of omp 18.16.0 that were captured on

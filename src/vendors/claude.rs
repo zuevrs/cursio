@@ -181,6 +181,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     customize: CUSTOMIZE,
+    // Its own `--help` (`.par/ref/agent_help/claude.help.txt`): `--model <model>` (line 134) and `--effort <level>`, "(low, medium, high, xhigh, max)" (lines 84-85).
+    terminal_picks: super::terminal_picks::TerminalPicks {
+        model: true,
+        effort: Some(super::terminal_picks::EffortFlag { flag: "--effort", levels: &["low", "medium", "high", "xhigh", "max"] }),
+    },
 };
 
 /// How Claude Code's own screen draws what is typed and not sent (`draft_frame`, `build140` t1; looked at on the real screens of Claude Code 2.1.295

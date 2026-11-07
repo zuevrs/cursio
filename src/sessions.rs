@@ -440,6 +440,24 @@ impl Product {
         }
     }
 
+    /// `terminal` for a screen that a Thread is switched to (`build176_switch_keeps_the_picks`): the agent's program, then the flags that its card has for the model and for how
+    /// much it thinks (`vendors::terminal_picks`) with the values the person picked in the Thread, and then what `terminal` goes on with (`--resume ID`, or a subcommand: Codex's
+    /// flags are the program's own and come before its `resume`). A pick that the card has no flag for, one that is the agent's own choice (`default`), and a value that is not
+    /// one of the card's words never reach the line, and every word is quoted for the shell: an agent whose help names no flag is started as `terminal` says.
+    pub fn terminal_with(self, session: Option<&str>, picks: &[crate::chat::Setting]) -> Option<String> {
+        let line = self.terminal(session)?;
+        let spec = self.spec();
+        let words = spec.terminal_picks.words(spec.terminal_model_flag, picks);
+        if words.is_empty() {
+            return Some(line);
+        }
+        let flags = words.iter().map(|word| shell_word(word)).collect::<Vec<_>>().join(" ");
+        Some(match line.split_once(' ') {
+            Some((program, rest)) => format!("{program} {flags} {rest}"),
+            None => format!("{line} {flags}"),
+        })
+    }
+
     /// Whether the agent has a screen of its own to go to where its pane runs (`local`: on this computer), which is what `terminal` and
     /// `resume` type. Every agent has one wherever its program is, except dsh: its screen is the profile `tui`, a folder the person makes
     /// in dsh's home, and a dsh that has none is only a Thread (`dsh --profile acp`). It is looked for in the home of this computer only:
