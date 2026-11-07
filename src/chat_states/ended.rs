@@ -358,8 +358,9 @@ impl States {
                 || "chat-ended-detail-lines".to_string(),
             )
         });
-        // Only S2 above and below: where the buttons wrap under the line (a narrow pane) the two rows still fit in the height of the
-        // field at rest, and the list above does not move at any width.
+        // Only S2 above and below. Where the line and the buttons stand in one row (a pane of about 540 points and more) the band is as high as the
+        // row that the field is at rest, and the list above does not move; where the buttons wrap under the line the two rows take more than the
+        // 44 of the row, and the list above gives way once by what the second row takes (`window_tests/field_edges.rs` says the numbers).
         let card = div()
             .id("chat-ended-card")
             .track_focus(&self.focus)

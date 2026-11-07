@@ -534,8 +534,9 @@ impl ChatView {
         self.spans.borrow_mut().unwatch();
         self.watch_end(cx);
         // A conversation whose program ended has no field: a band stands where it was, with the line that says how it ended and the way on (see
-        // `chat_states::ended`). It is as wide and as high as the card was, and what is round the card (the line on its edge, the line under it) stays, so
-        // that the list above it does not move.
+        // `chat_states::ended`). It is as wide as the card was and as high as the card is at rest (the one row where the pane has the room for it), and
+        // what is round the card (the line on its edge, the line under it) stays, so that the list above it does not move where its line and its buttons
+        // stand in one row.
         let band_height = field::rest_height(self.row.rest);
         let band = self.states.update(cx, |states, cx| states.band(false, band_height, cx));
         // The working line and the chips of the row are ONE line on the card's top edge, half over it, the working line first (`foot_chips`): it is no part of
@@ -605,6 +606,9 @@ impl ChatView {
                 outline.border_color(mix(from, to, widgets::settle(time)))
             })
         };
+        // What is in the card is one box of its own, as high as its content whatever the card is held at while it goes from one shape to the other;
+        // the edge after it is as big as the card. The card's listener (`field_row`) reads both.
+        let inside = div().w_full().min_w_0().flex_none().flex().flex_col().children(top_area).child(bottom);
         let field = div()
             .w_full()
             .min_w_0()
@@ -619,11 +623,13 @@ impl ChatView {
             .when(self.local, |this| {
                 this.on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| this.drop_paths(dropped.paths(), window, cx)))
             })
-            .children(top_area)
-            .child(bottom)
-            .child(outline);
+            .child(inside)
+            .child(outline)
+            .on_children_prepainted(self.card_listener());
         // Known by name, so that a script can see that what is in the field stays in it (the lint of the layout reads it).
         let field = named(field, || "chat-field".to_string());
+        // A change of shape that what is written made (`settle_shape`) is a move of the card's height and not a jump of it by 36 points.
+        let field = self.field_glide(field);
         // The field is what had the keyboard, and it is not drawn while the band stands in its place: a window with nothing focused hears no
         // Tab (the root hears it from a focus that is inside), so the keyboard goes to the band, and back to the field when it returns.
         let band_focus = self.states.read(cx).band_focus();
@@ -634,7 +640,7 @@ impl ChatView {
         }
         let field = match band {
             Some(band) => band,
-            None => field.into_any_element(),
+            None => field,
         };
         // An omp that died in the middle of a turn and was opened again: one quiet strip over the field with the way to go on (`continue_where.rs`, D5).
         let continuing = self.continue_strip(asking.is_some(), cx);

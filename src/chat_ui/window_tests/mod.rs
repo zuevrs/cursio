@@ -123,6 +123,8 @@ mod new_room;
 mod narrow_rules;
 mod narrow;
 mod new_room_glide;
+mod field_glide;
+mod field_edges;
 mod silent_start;
 mod undo_scopes;
 mod undo_turns;
