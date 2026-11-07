@@ -29,6 +29,8 @@ pub mod outer_session;
 pub mod own_files;
 pub mod rpc_ui;
 pub mod draft_frame;
+// What each agent keeps of the seven kinds of the Customize view, and where (build172, C1).
+pub mod customize;
 #[cfg(test)]
 mod effort_look_tests;
 #[cfg(test)]
@@ -102,6 +104,9 @@ mod readers_tests;
 // What an empty box is told from: a screen that is not at its box (build143, t3).
 #[cfg(test)]
 mod draft_frame_look_tests;
+// What each card keeps of the seven kinds of the Customize view, and that the `/` menu scan reads the cards (build172, C1).
+#[cfg(test)]
+mod customize_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -391,6 +396,10 @@ pub struct VendorSpec {
     /// after the request on a quiet Mac and 14 to 17 s after it on a loaded one (the owner's helper Threads and the throwaway server of fix209), so its
     /// card says 45; `DEFAULT_TYPICAL_START_SECS` is for the rest.
     pub typical_start_secs: u64,
+    /// What this agent keeps of the seven kinds that the Customize view lists (skills, MCP servers, rules, commands, hooks, subagents, plugins),
+    /// and where Cursio reads each from (`customize.rs`; build172, C1). The Thread's `/` menu reads its folders from here too
+    /// (`customize::slash_places`). A kind that nobody has looked up is `Cell::Unknown`: drawn as a quiet line, never as a zero.
+    pub customize: customize::Customize,
 }
 
 /// What a card's `typical_start_secs` is when its agent has no start that is known to take long.

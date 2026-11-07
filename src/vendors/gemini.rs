@@ -16,6 +16,21 @@ pub struct GeminiHooks;
 pub static HOOKS: GeminiHooks = GeminiHooks;
 
 use super::effort_look::{EffortLook, Handle, Hue, Show};
+/// What Gemini CLI keeps of the seven kinds of the Customize view and where (`customize.rs`): rules as the agent sheet names them, commands as TOML
+/// files. Its skills are behind an experimental flag and have no settled folder (the card's own reason); the rest was not looked up.
+const CUSTOMIZE: super::customize::Customize = {
+    use super::customize::{Base, Cell, Customize, HOOKS_NESTED, Place, Shape, Spot, TOML};
+    Customize {
+        skills: Cell::Not("its skills are behind an experimental flag and have no settled folder"),
+        servers: Cell::Has(Place::FROM_CARD),
+        rules: Cell::Has(Place::of(&[Spot::new(Base::Project, "GEMINI.md", Shape::File), Spot::new(Base::Agent, "GEMINI.md", Shape::File)])),
+        commands: Cell::Has(Place::of(&[Spot::new(Base::Agent, "commands", TOML)])),
+        hooks: Cell::Has(Place::of(&[Spot::new(Base::Agent, "settings.json", HOOKS_NESTED), Spot::new(Base::Project, ".gemini/settings.json", HOOKS_NESTED)])),
+        subagents: Cell::Unknown,
+        plugins: Cell::Unknown,
+    }
+};
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Gemini,
     key: "gemini",
@@ -118,6 +133,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The word of its preset in `catalogue::PRESETS` (Gemini CLI, `version_args`), which the check has always asked.
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
+    customize: CUSTOMIZE,
 };
 
 /// What the words of a Gemini CLI start line mean for its power (`power`). Gemini's default mode "Prompts for approval" (`chat_options.rs`

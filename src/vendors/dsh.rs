@@ -19,6 +19,21 @@ pub struct DshQuirks;
 pub static QUIRKS: DshQuirks = DshQuirks;
 
 use super::effort_look::{EffortLook, Handle, Hue, Show};
+/// What dsh keeps of the seven kinds of the Customize view (`customize.rs`): only its hooks are read. It has no skills folder that Cursio knows, no MCP
+/// file on its card and no rules file that was looked up; its plugins are named in its `--help` (`dsh plugin`). All of that stays `Unknown`.
+const CUSTOMIZE: super::customize::Customize = {
+    use super::customize::{Cell, Customize, Place};
+    Customize {
+        skills: Cell::Unknown,
+        servers: Cell::Unknown,
+        rules: Cell::Unknown,
+        commands: Cell::Unknown,
+        hooks: Cell::Has(Place::FROM_CARD),
+        subagents: Cell::Unknown,
+        plugins: Cell::Unknown,
+    }
+};
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Dsh,
     key: "dsh",
@@ -158,6 +173,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Named by dsh's own `--help` (`-V, --version`; `.par/ref/agent_help/dsh.help.txt`). It has no feed, so no row asks for it yet.
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
+    customize: CUSTOMIZE,
 };
 
 /// The profile that is dsh's screen. dsh runs nothing bare (`dsh` alone ends with `error: --profile <name> is required`) and its own

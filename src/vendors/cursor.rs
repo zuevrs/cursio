@@ -20,6 +20,30 @@ pub struct CursorQuirks;
 pub static QUIRKS: CursorQuirks = CursorQuirks;
 
 use super::effort_look::{EffortLook, Handle, Hue, Show};
+/// What Cursor Agent keeps of the seven kinds of the Customize view and where (`customize.rs`): skills from its own folders, `.agents/skills`, and, for
+/// compatibility, those of Claude Code and Codex (`cursor_skills.md`); `skills-cursor` is what its own installer fills. Its plugins are the ones it
+/// caches (`plugins/cache/<marketplace>/<plugin>`). It has subagents (`/create-subagent`, `cursor_skills.md`), with no folder that was read.
+const CUSTOMIZE: super::customize::Customize = {
+    use super::customize::{Base, Cell, Customize, HOOKS_FLAT, MD, MD_MDC, Place, Shape, Spot};
+    Customize {
+        skills: Cell::Has(
+            Place::of(&[
+                Spot::slash(Base::Agent, "skills", Shape::SkillDirs),
+                Spot::slash(Base::Project, ".cursor/skills", Shape::SkillDirs),
+                Spot::new(Base::BuiltIn, "skills-cursor", Shape::SkillDirs),
+            ])
+            .also(&[VendorId::Claude, VendorId::Codex])
+            .shared(),
+        ),
+        servers: Cell::Has(Place::FROM_CARD),
+        rules: Cell::Has(Place::of(&[Spot::slash(Base::Project, ".cursor/rules", MD_MDC)]).shared()),
+        commands: Cell::Has(Place::of(&[Spot::new(Base::Agent, "commands", MD), Spot::slash(Base::Project, ".cursor/commands", MD)])),
+        hooks: Cell::Has(Place::of(&[Spot::new(Base::Agent, "hooks.json", HOOKS_FLAT), Spot::new(Base::Project, ".cursor/hooks.json", HOOKS_FLAT)])),
+        subagents: Cell::Unknown,
+        plugins: Cell::Has(Place::of(&[Spot::new(Base::Agent, "plugins/cache", Shape::PluginCache)])),
+    }
+};
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Cursor,
     key: "cursor",
@@ -133,6 +157,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Named by Cursor Agent's own `--help` (`-v, --version`; `.par/ref/agent_help/cursor-agent.help.txt`). It has no feed, so no row asks for it yet.
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
+    customize: CUSTOMIZE,
 };
 
 /// What the words of a Cursor Agent start line mean for its power (`power`). It is at least `Safe`: its Plan and Ask modes are read only

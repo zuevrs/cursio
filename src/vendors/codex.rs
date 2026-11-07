@@ -25,6 +25,29 @@ pub struct CodexQuirks;
 pub static ACP_QUIRKS: CodexQuirks = CodexQuirks;
 
 use super::effort_look::{EffortLook, Handle, Hue, Show};
+/// What Codex keeps of the seven kinds of the Customize view and where (`customize.rs`). Skills: its own document (`codex_skills.txt`: `.agents/skills`
+/// from the working folder up to the repository root and in the home folder) and the `~/.codex/skills` that Cursio has always read; rules: the agent
+/// sheet's files; commands are its custom prompts. Its subagents and plugins are named in its documents and `--help`, with no folder that was read.
+const CUSTOMIZE: super::customize::Customize = {
+    use super::customize::{Base, Cell, Customize, HOOKS_NESTED, MD, Place, Shape, Spot};
+    Customize {
+        skills: Cell::Has(Place::of(&[Spot::slash(Base::Agent, "skills", Shape::SkillDirs), Spot::slash(Base::Project, ".codex/skills", Shape::SkillDirs)]).shared()),
+        servers: Cell::Has(Place::FROM_CARD),
+        rules: Cell::Has(
+            Place::of(&[
+                Spot::new(Base::Agent, "AGENTS.override.md", Shape::File),
+                Spot::new(Base::Agent, "AGENTS.md", Shape::File),
+                Spot::new(Base::Project, "AGENTS.override.md", Shape::File),
+            ])
+            .shared(),
+        ),
+        commands: Cell::Has(Place::of(&[Spot::new(Base::Agent, "prompts", MD)])),
+        hooks: Cell::Has(Place::of(&[Spot::new(Base::Agent, "hooks.json", HOOKS_NESTED)])),
+        subagents: Cell::Unknown,
+        plugins: Cell::Unknown,
+    }
+};
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Codex,
     key: "codex",
@@ -143,6 +166,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Named by Codex's own `--help` (`-V, --version`; `.par/ref/agent_help/codex.help.txt`).
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
+    customize: CUSTOMIZE,
 };
 
 /// How Codex's own screen draws what is typed and not sent (`draft_frame`, `build140` t1; mended on the real screens of Codex 0.166.0 that were
