@@ -151,6 +151,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     customize: CUSTOMIZE,
     terminal_picks: super::terminal_picks::TerminalPicks::NONE,
+    forced_effort: None,
 };
 
 impl VendorHooks for TenthHooks {

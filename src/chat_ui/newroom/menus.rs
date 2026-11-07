@@ -23,6 +23,9 @@ const EFFORT_BLOCK: f32 = 120.0;
 /// What the block keeps under the track where the agent words its levels: two lines of the small print (`effort_card::card`, `room`), so that the block is
 /// as tall on a level with a short note as on one with a long one.
 const EFFORT_NOTE: f32 = 2.0 * MENU_SMALL_LINE;
+/// How wide the words of the line that says a forced level are counted to stand (`first`): the panel less its padding and the line's own, taken a little narrow, so that the
+/// words are never counted in fewer lines than they take.
+const FORCED_WIDTH: f32 = 220.0;
 /// How wide a letter of the small print is, taken high, in the size of the print: wider than the letters of the face are on the average, so that
 /// a line is taken to hold fewer of them than it does, and a note is never counted in fewer lines than it takes.
 const LETTER: f32 = 0.6;
@@ -134,8 +137,18 @@ pub(in crate::chat_ui) fn first(control: &ModelControl, extras: usize, agent_row
     let rule_model = parts.iter().position(|row| row.part == model_menu::Part::Model).is_some_and(|at| at + agent > 0);
     let rule_extras = extras > 0 && shown > 0;
     let rule_block = block && shown + extras > 0;
+    // Where the agent's own settings force the level (`model_menu::quiet_line`) one line stands in the block's place: the air over and under it, the name on a line of its own and
+    // the words under it, counted in lines as a note is, and a hairline over it.
+    let forced = control.forced.as_ref().filter(|_| !block);
+    let forced_height = forced.map_or(0.0, |forced| 2.0 * S1 + MENU_WORDS_LINE + BETWEEN + lines(&forced.words, FORCED_WIDTH) * MENU_SMALL_LINE);
+    let rule_forced = forced.is_some() && shown + extras > 0;
     let rows = shown + extras;
-    let rules = usize::from(rule_model) + usize::from(rule_extras) + usize::from(rule_block);
-    let children = rows + rules + usize::from(block);
-    FIRST_AROUND + rows as f32 * MENU_ROW + rules as f32 * RULE + if block { EFFORT_BLOCK + if words { EFFORT_NOTE } else { 0.0 } } else { 0.0 } + BETWEEN * children.saturating_sub(1) as f32
+    let rules = usize::from(rule_model) + usize::from(rule_extras) + usize::from(rule_block) + usize::from(rule_forced);
+    let children = rows + rules + usize::from(block) + usize::from(forced.is_some());
+    FIRST_AROUND
+        + rows as f32 * MENU_ROW
+        + rules as f32 * RULE
+        + if block { EFFORT_BLOCK + if words { EFFORT_NOTE } else { 0.0 } } else { 0.0 }
+        + forced_height
+        + BETWEEN * children.saturating_sub(1) as f32
 }

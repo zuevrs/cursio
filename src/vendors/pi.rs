@@ -167,6 +167,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         model: true,
         effort: Some(super::terminal_picks::EffortFlag { flag: "--thinking", levels: &["off", "minimal", "low", "medium", "high", "xhigh"] }),
     },
+    forced_effort: None,
 };
 
 /// pi "has no approval step: it runs a tool call without asking" (the note of the card's own sheet below), so it is `Full` whatever it is

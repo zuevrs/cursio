@@ -16,6 +16,15 @@ impl ChatView {
     /// The agent is told that the setting `id` is to be `value`, and the Thread says so (`ChatLog::note_setting`) where the agent was told: whether it was. Where it
     /// could not be told, `tell` has said why and nothing is written. `typed` is a command, which answers for the value in use too; a press on a lit row does not.
     pub(super) fn change(&mut self, id: &str, value: &str, called: Option<&chat::setting_notes::Called>, typed: bool, cx: &mut Context<Self>) -> bool {
+        // A level that the agent's own settings force is not asked for: the agent would take no notice (`vendors::forced_effort`), and the menu says why it has no slider.
+        // A command that was typed says so in a plain note, and nothing is sent.
+        if let Some(forced) = self.forced_level_of(id, cx) {
+            if typed {
+                let words = format!("The level stays at {}. {}.", forced.name, forced.words);
+                self.terminal.update(cx, |terminal, cx| terminal.note_plainly(&words, cx));
+            }
+            return false;
+        }
         // What the setting was when it was asked, as the agent last said it: the engine tells its settings at once, so it is read before.
         let before = self.terminal.read(cx).chat().and_then(|log| log.setting_value(id).map(str::to_string));
         if !self.tell(&chat::Input::Set { id: id.to_string(), value: value.to_string() }, cx) {
@@ -33,6 +42,13 @@ impl ChatView {
             self.list.update(cx, |list, cx| list.scroll_to_end(cx));
         }
         true
+    }
+
+    /// The level that the agent's own settings force on this Thread, where `id` is the option of it (`chat_options::footer_in`): none for any other option and for a Thread whose
+    /// agent has nothing forced.
+    fn forced_level_of(&self, id: &str, cx: &App) -> Option<chat_options::ForcedLevel> {
+        let log = self.terminal.read(cx).chat()?;
+        chat_options::footer_in(&log.who, &log.settings, &log.cwd).model?.forced.filter(|forced| forced.id == id)
     }
 
     // ---- what can be changed
@@ -159,7 +175,8 @@ impl ChatView {
         let facts = setup.facts();
         let calm = calm::plan(&facts);
         let extras = calm_rows::rows(&calm, &facts, setup.breakdown, true, &self.card_theme, &WeakEntity::new_invalid());
-        matches!(model_menu::opens_with(&model_menu::rows(control), extras.len()), model_menu::Opens::Menu)
+        // The line that says a level that the agent's own settings force (`model_menu::quiet_line`) is a thing for the first menu to say, as a row below the hairline is.
+        matches!(model_menu::opens_with(&model_menu::rows(control), extras.len() + usize::from(control.forced.is_some())), model_menu::Opens::Menu)
     }
 
     /// Whether the foot of this Thread has the row `Agent` at the head of the first menu of the model's chip: the window says that the Thread can be
@@ -202,7 +219,7 @@ impl ChatView {
         // Where the window can switch the agent of the Thread, a first menu has the row `Agent` at its head. What the chip opens is not changed by it:
         // an agent that has only one list to show keeps the chip that opens that list at once (the way a model is chosen in two presses), and the
         // door of its agent is then the name in the head and the row over the field of an empty Thread.
-        let opens = model_menu::opens_with(&rows, extras.len());
+        let opens = model_menu::opens_with(&rows, extras.len() + usize::from(control.forced.is_some()));
         let agents = self.agents_source().filter(|_| matches!(opens, model_menu::Opens::Menu));
         let chip = match opens {
             // Nothing to choose from and nothing else that the agent is set to: the name of the agent is a label, with no caret and no menu

@@ -170,6 +170,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its own `--help` (`.par/ref/agent_help/codex.help.txt`): `-m, --model <MODEL>` (line 76). It names no flag for how much the model thinks: `-c key=value` overrides a key of the
     // config file and the help does not say which key is the level, so the level is not put on the line (Seen, not mended).
     terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None },
+    // No setting of Codex's own was seen to force a level over a session's pick: Seen, not mended.
+    forced_effort: None,
 };
 
 /// How Codex's own screen draws what is typed and not sent (`draft_frame`, `build140` t1; mended on the real screens of Codex 0.166.0 that were
