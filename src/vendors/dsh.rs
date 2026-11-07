@@ -19,12 +19,14 @@ pub struct DshQuirks;
 pub static QUIRKS: DshQuirks = DshQuirks;
 
 use super::effort_look::{EffortLook, Handle, Hue, Show};
-/// What dsh keeps of the seven kinds of the Customize view (`customize.rs`): only its hooks are read. It has no skills folder that Cursio knows, no MCP
-/// file on its card and no rules file that was looked up; its plugins are named in its `--help` (`dsh plugin`). All of that stays `Unknown`.
+/// What dsh keeps of the seven kinds of the Customize view (`customize.rs`): its hooks and its skills are read. Its skills are the folders of `<its home>/skills` (the
+/// card's `skills_subdir`: `p3_11_dsh_skills` found it, rank 400 in its own docs; mended in r206, `build172` had written `Unknown` before that fact was in the card and
+/// the two met in the merge). It has no MCP file on its card and no rules file that was looked up; its plugins are named in its `--help` (`dsh plugin`). All of that
+/// stays `Unknown`.
 const CUSTOMIZE: super::customize::Customize = {
-    use super::customize::{Cell, Customize, Place};
+    use super::customize::{Base, Cell, Customize, Place, Shape, Spot};
     Customize {
-        skills: Cell::Unknown,
+        skills: Cell::Has(Place::of(&[Spot::new(Base::Agent, "skills", Shape::SkillDirs)])),
         servers: Cell::Unknown,
         rules: Cell::Unknown,
         commands: Cell::Unknown,

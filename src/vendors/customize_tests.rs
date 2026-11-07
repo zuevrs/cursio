@@ -44,11 +44,12 @@ fn a_cell_that_is_not_read_is_never_a_count_of_none() {
             assert!(cell.place().is_none_or(|place| !place.spots.is_empty()), "{} {}: a cell that reads has a place to read", card(id).key, kind.slug());
         }
     }
-    // Until somebody has looked, a kind is Unknown: Grok and dsh read only their hooks, and say so rather than say none.
-    for id in [VendorId::Grok, VendorId::Dsh] {
+    // Until somebody has looked, a kind is Unknown: Grok reads only its hooks, and says so rather than say none. dsh reads its hooks and, since r206, its skills (`~/.dsh/skills`:
+    // `p3_11_dsh_skills` put the folder on the card and `build172`'s `Unknown` met it in the merge); the rest of dsh is Unknown too.
+    for (id, reads) in [(VendorId::Grok, &[Kind::Hooks][..]), (VendorId::Dsh, &[Kind::Hooks, Kind::Skills][..])] {
         for kind in Kind::ALL {
             let cell = card(id).customize.cell(kind);
-            let want = if kind == Kind::Hooks { Standing::Reads } else { Standing::DoesNotRead };
+            let want = if reads.contains(&kind) { Standing::Reads } else { Standing::DoesNotRead };
             assert_eq!(cell.standing(), want, "{} {}", card(id).key, kind.slug());
         }
     }
