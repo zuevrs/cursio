@@ -1055,7 +1055,7 @@ fn walk(cx: &mut TestAppContext, product: Product, agent: PaneId) -> Vec<(&'stat
 
 /// A cell that is wrong now and waits for its mend, with the fault: the table says it and the test stays green until the mend takes the row away.
 /// Every row is a finding of `states.md`; an empty list is the end of the work.
-const KNOWN_WRONG: [(&str, &str); 14] = [
+const KNOWN_WRONG: [(&str, &str); 7] = [
     ("claude", "2_typed_not_sent"),
     ("codex", "2_typed_not_sent"),
     ("omp", "2_typed_not_sent"),
@@ -1063,13 +1063,6 @@ const KNOWN_WRONG: [(&str, &str); 14] = [
     ("cursor-agent", "2_typed_not_sent"),
     ("opencode", "2_typed_not_sent"),
     ("dsh", "2_typed_not_sent"),
-    ("claude", "8_two_screens_one_folder"),
-    ("codex", "8_two_screens_one_folder"),
-    ("omp", "8_two_screens_one_folder"),
-    ("pi", "8_two_screens_one_folder"),
-    ("cursor-agent", "8_two_screens_one_folder"),
-    ("opencode", "8_two_screens_one_folder"),
-    ("dsh", "8_two_screens_one_folder"),
 ];
 
 fn the_row_of(cx: &mut TestAppContext, product: Product, agent: PaneId) {
