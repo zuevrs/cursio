@@ -14,7 +14,7 @@
 //! crown) and the pill that follows the pointer (`HookGhost`). Its tests, one for each moment, are in `tab_hook_tests.rs`.
 
 use super::*;
-use crate::design::{self, Surface as _, Tone};
+use crate::design::{self, Surface as _};
 use crate::family;
 use crate::layout::{Place, Side};
 use crate::wire::PaneInfo;
@@ -333,34 +333,36 @@ impl HookGhost {
     }
 }
 
+/// The sizes of what the ghost says: the tab's name, and the second line (what dropping it will do) with the height of the line it is set on.
+const GHOST_LABEL: f32 = 12.5;
+const GHOST_SAID: f32 = 11.0;
+const GHOST_SAID_LINE: f32 = 14.0;
+
+/// What the ghost is made of: a frame of step 1 (`design::POP`: the chip's corner, 12 across and `HALF` above and below, the one ring and the tight shadow) at least a tab and a
+/// little more tall and at most 220 wide, its lines one over the other and in the middle. It carries the tab, so it has the chip's corner (the lifted tab of the strip,
+/// `tabs::TabGhost`, has it too). It had 14 across and 5 above and below where it had a second line (build168, s8).
+fn ghost_frame(theme: &Theme) -> gpui_kit::Div {
+    div().elevated(theme, design::POP).min_h(px(crate::tabs::HEIGHT + 4.0)).max_w(px(220.0)).flex().flex_col().justify_center()
+}
+
 impl Render for HookGhost {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let Says { words, refuses } = self.says.borrow().clone();
         // What a script reads of the pill is its words, in its name.
         let name = format!("side-ghost-{}", probe::slug(words.as_deref().unwrap_or(""), || "plain".to_string()));
-        let pill = div()
+        let pill = ghost_frame(&theme)
             .relative()
             .left(px(self.grab.0 + 16.0))
             .top(px(self.grab.1 + 14.0))
-            .min_h(px(crate::tabs::HEIGHT + 4.0))
-            .px(px(14.0))
-            .py(px(if words.is_some() { 5.0 } else { 0.0 }))
-            .max_w(px(220.0))
-            .flex()
-            .flex_col()
-            .justify_center()
-            // It carries the tab, so it has the chip's corner (the lifted tab of the strip, `tabs::TabGhost`, has it too).
-            .rounded(px(design::R_CONTROL))
-            .tone(&theme, Tone::Floating)
             .overflow_hidden()
             .whitespace_nowrap()
-            .child(div().truncate().text_size(px(13.0)).text_color(theme.text).child(self.label.clone()))
+            .child(div().truncate().text_size(px(GHOST_LABEL)).text_color(theme.text).child(self.label.clone()))
             .children(words.map(|words| {
                 div()
                     .truncate()
-                    .text_size(px(11.5))
-                    .line_height(px(15.0))
+                    .text_size(px(GHOST_SAID))
+                    .line_height(px(GHOST_SAID_LINE))
                     .text_color(if refuses { theme.text_faint } else { theme.text_dim })
                     .child(words)
             }));
@@ -744,6 +746,29 @@ mod window_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// build168 s8: the ghost says its words in the sizes of the four of a floating thing: the tab's name 12.5 (it was 13) and the second line 11 on a line of 14 (it was 11.5 on 15).
+    #[test]
+    fn the_ghost_says_its_words_in_sizes_of_the_four() {
+        use crate::design::frame_check::SIZES;
+        for (what, size) in [("the name", GHOST_LABEL), ("the second line", GHOST_SAID)] {
+            assert!(SIZES.contains(&size), "{what}: {size} is none of {SIZES:?}");
+        }
+        assert_eq!((GHOST_LABEL, GHOST_SAID, GHOST_SAID_LINE), (12.5, 11.0, 14.0));
+    }
+
+    /// build168 s8: the ghost of a tab that is carried is a frame of step 1 (`design::POP`: a control's corner, 12 across and `HALF` above and below, the one ring and the
+    /// tight shadow), with a second line or without one, in every scheme. It is never lower than a tab and a little more.
+    #[test]
+    fn the_ghost_is_a_step_one_frame_in_every_scheme() {
+        use crate::design::frame_check::{assert_frame, assert_room, themes, told};
+        for (name, theme) in themes() {
+            let style = told(&mut ghost_frame(&theme));
+            assert_frame(&style, &theme, design::POP, name);
+            assert_room(&style, (12.0, 12.0, 6.0, 6.0), name);
+            assert_eq!(style.min_size.height, Some(px(crate::tabs::HEIGHT + 4.0).into()), "{name}: at least a tab and a little more");
+        }
+    }
 
     fn name(text: &str) -> SharedString {
         SharedString::from(text.to_string())

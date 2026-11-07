@@ -790,15 +790,18 @@ pub const TIP_GAP: f32 = 12.0;
 /// Cursor (measured in Cursor 2.6.13; Cursio's was 12, and the smaller of the two is taken so that the card reads as the control's
 /// own). The pointer is in the middle of the element, so a card that is set from the pointer keeps `TIP_GAP`.
 pub const TIP_BESIDE: f32 = 8.0;
-/// The corner of the card: the smallest rung of the radius ladder (`design::R_SMALL`, 6). Cursor's hover card has 4 (measured in Cursor
-/// 2.6.13) and Cursio's was 10 (`R_CONTROL`), so the smaller is taken; the ladder has no 4, and 6 is the nearest rung to it.
-pub const TIP_RADIUS: f32 = design::R_SMALL;
-/// What a card takes round its rows, over and under, and to the sides (not measured in Cursor: its hover card takes the padding of
-/// what is in it, so these are Cursio's own, as they were).
-const TIP_PAD_X: f32 = 10.0;
-const TIP_PAD_Y: f32 = 7.0;
+/// What a card is: a frame of step 1 (`design::POP`) with the corner of what is small (build168, s8). Its corner is the smallest rung of the radius ladder
+/// (`design::R_SMALL`, 6): Cursor's hover card has 4 (measured in Cursor 2.6.13) and Cursio's was 10 (`R_CONTROL`), so the smaller is taken; the ladder has no 4, and 6 is
+/// the nearest rung to it. Its room is the step's.
+const TIP_STEP: design::Elevation = design::POP.small();
+/// What a card takes round its rows, over and under, and to the sides: the room of its step, 12 across and `design::HALF` above and below (it was Cursio's own 10 and 7).
+const TIP_PAD_X: f32 = TIP_STEP.pad.across;
+const TIP_PAD_Y: f32 = TIP_STEP.pad.down;
 /// What stands between one row of a card and the next, and between the rows and the line under them.
 const TIP_ROW_GAP: f32 = 3.0;
+/// The line under the rows of a card: its size and the height of the line it is set on.
+const TIP_HINT_SIZE: f32 = 11.0;
+const TIP_HINT_LINE: f32 = 14.0;
 /// How long after a tooltip was up the next one shows at once: a pointer that goes on from one control to the next is reading a row of
 /// them, and the second card does not make it wait again. Cursor's hover service answers with no delay while the last card went less
 /// than 200 ms ago (measured in Cursor 2.6.13); the kit's own tooltip layer keeps 300 ms. The smaller is taken: a pause of a fifth of a
@@ -965,7 +968,7 @@ impl Render for Tip {
         let key_room = |key: &Option<SharedString>| if key.is_some() { TIP_KEY } else { 0.0 };
         let mut wraps = tip_wraps(
             tip_measure(window, &label, 12.0, FontWeight::MEDIUM),
-            hint.as_ref().map_or(0.0, |hint| tip_measure(window, hint, 11.5, FontWeight::NORMAL)),
+            hint.as_ref().map_or(0.0, |hint| tip_measure(window, hint, TIP_HINT_SIZE, FontWeight::NORMAL)),
             key_room(&self.key),
             most,
         );
@@ -1030,10 +1033,7 @@ pub fn tip_box_rows(theme: Theme, rows: &[TipRow], hint: Option<SharedString>, w
         .gap(px(TIP_ROW_GAP))
         .max_w(px(most))
         .when(wraps, |this| this.w(px(most)))
-        .px(px(TIP_PAD_X))
-        .py(px(TIP_PAD_Y))
-        .rounded(px(TIP_RADIUS))
-        .tone(&theme, Tone::Floating)
+        .elevated(&theme, TIP_STEP)
         .children(rows.iter().enumerate().map(|(row, (words, key))| {
             crate::probe::named(
                 div()
@@ -1061,7 +1061,7 @@ pub fn tip_box_rows(theme: Theme, rows: &[TipRow], hint: Option<SharedString>, w
                 move || format!("tooltip-row-{row}"),
             )
         }))
-        .children(hint.map(|hint| tip_line(wraps).text_size(px(11.5)).line_height(px(16.0)).text_color(tip_hint(theme)).child(hint)))
+        .children(hint.map(|hint| tip_line(wraps).text_size(px(TIP_HINT_SIZE)).line_height(px(TIP_HINT_LINE)).text_color(tip_hint(theme)).child(hint)))
 }
 
 /// One line of what a tooltip says, as the layout is to take it. Where it wraps it is cut at the last of `TIP_LINES` and may

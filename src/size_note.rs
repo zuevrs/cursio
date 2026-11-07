@@ -8,7 +8,7 @@
 //! from it, the way the button that brings back the live screen does (`jump_button`); it is quiet (the floating tone, the dim text), and it has no
 //! key of its own: a pane's keys are the program's.
 
-use crate::design::{self, Surface as _, Tone};
+use crate::design::{self, Surface as _};
 use crate::probe;
 use crate::theme::Theme;
 use gpui_kit::{
@@ -28,6 +28,9 @@ pub const NARROWEST: f32 = 200.0;
 /// From this width the note says all of it; below, the short form.
 pub const WIDE: f32 = 520.0;
 
+/// The size of its words.
+pub const TEXT_SIZE: f32 = 11.0;
+
 /// Whether the pane has the note: it is at least `NARROWEST` points wide. (A pane that is not held has none: the view asks `Terminal::ceded`.)
 pub fn shows(width: f32) -> bool {
     width >= NARROWEST
@@ -43,24 +46,26 @@ pub fn words(held: (u16, u16), width: f32) -> String {
     }
 }
 
+/// What the note is made of: a frame of step 1 with the small corner (`design::POP.small()`: 12 across and `HALF` above and below its one line, the one ring and the tight
+/// shadow). It had 9 and 4 (build168, s8).
+fn frame(theme: &Theme) -> gpui_kit::Div {
+    div().elevated(theme, design::POP.small())
+}
+
 /// The note, to be a child of the pane's view (which is `relative`). `on_press` is what a press on it does; it takes the press for itself, so
 /// that the pane under it does not begin a selection.
 pub fn note(theme: &Theme, held: (u16, u16), width: f32, on_press: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static) -> AnyElement {
     let (dim, text) = (theme.text_dim, theme.text);
-    let face = div()
+    let face = frame(theme)
         .id(NAME)
         .absolute()
         .left(px(EDGE))
         .bottom(px(EDGE))
         .max_w(relative(0.8))
-        .px(px(9.0))
-        .py(px(4.0))
-        .rounded(px(design::R_SMALL))
-        .tone(theme, Tone::Floating)
         .whitespace_nowrap()
         .overflow_hidden()
         .text_ellipsis()
-        .text_size(px(11.5))
+        .text_size(px(TEXT_SIZE))
         .text_color(dim)
         .cursor_pointer()
         .hover(move |style| style.text_color(text))
@@ -109,5 +114,24 @@ mod tests {
     fn it_stands_twelve_points_from_the_left_and_the_foot_as_the_jump_button_stands_from_the_foot() {
         assert_eq!(EDGE, 12.0);
         assert_eq!(EDGE, crate::jump_button::BOTTOM, "the two stand at one height, one at each side");
+    }
+
+    /// build168 s8: its words are one of the four sizes of a floating thing, 11 (they were 11.5).
+    #[test]
+    fn its_words_are_in_a_size_of_the_four() {
+        assert!(crate::design::frame_check::SIZES.contains(&TEXT_SIZE), "{TEXT_SIZE} is none of {:?}", crate::design::frame_check::SIZES);
+        assert_eq!(TEXT_SIZE, 11.0);
+    }
+
+    /// build168 s8: the note is a frame of step 1 with the small corner (it is a line of text in a box of 26, which is under the 28 that a control's corner is for): 12 across
+    /// and `HALF` above and below, where it was 9 and 4, and the one ring and the tight shadow, in every scheme.
+    #[test]
+    fn the_note_is_a_small_step_one_frame_in_every_scheme() {
+        use crate::design::frame_check::{assert_frame, assert_room, themes, told};
+        for (name, theme) in themes() {
+            let style = told(&mut frame(&theme));
+            assert_frame(&style, &theme, design::POP.small(), name);
+            assert_room(&style, (12.0, 12.0, 6.0, 6.0), name);
+        }
     }
 }

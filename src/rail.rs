@@ -2549,12 +2549,13 @@ pub fn slot_at(rail: Frame, slots: usize, at: (f64, f64)) -> Option<usize> {
 
 /// What the bubble is made of, in points. The window cannot ask its content how big it is, so, as the card's is, the bubble
 /// is counted.
-pub const TIP_INSET_X: f64 = 12.0;
-pub const TIP_INSET_Y: f64 = 9.0;
+/// They are the room of step 1 (`design::POP`: 12 across and `HALF` above and below), where the bubble had 9 above and below (build168, s8).
+pub const TIP_INSET_X: f64 = crate::design::POP.pad.across as f64;
+pub const TIP_INSET_Y: f64 = crate::design::POP.pad.down as f64;
 /// The first line (who the tile is and how it stands) and each of the others.
 pub const TIP_TITLE_LINE: f64 = 18.0;
 pub const TIP_LINE: f64 = 16.0;
-pub const TIP_TITLE_SIZE: f64 = 13.0;
+pub const TIP_TITLE_SIZE: f64 = 12.5;
 pub const TIP_TEXT_SIZE: f64 = 12.0;
 /// The dot before the first line's sentence (the state's, 7 points: under the 8 of a round thing that is a shape and not a capsule), and the gap
 /// between it and the sentence.
@@ -4026,6 +4027,18 @@ The folder is /tmp \u{b7} not a banner
         let crowded = rail_frame(Frame { x: 0.0, y: 0.0, w: 1440.0, h: 876.0 }, rail_size(9), Side::Right, MIDDLE);
         assert_eq!(slot_at(crowded, 9, (x, dot_level(crowded, SEATS - 2))), Some(SEATS - 2));
         assert_eq!(slot_at(crowded, 9, (x, dot_level(crowded, SEATS - 1))), None);
+    }
+
+    /// build168 s8: the bubble has the room of step 1 (`design::POP`: 12 across and `HALF` above and below, where it had 9) and its words are set in two of the four sizes of a
+    /// floating thing (the first line was 13); the bubble is counted and not asked, so these numbers are what the window is made as big as.
+    #[test]
+    fn the_bubble_takes_the_room_of_step_one_and_the_sizes_of_the_four() {
+        use crate::design::{POP, frame_check::SIZES};
+        assert_eq!((TIP_INSET_X, TIP_INSET_Y), (f64::from(POP.pad.across), f64::from(POP.pad.down)));
+        assert_eq!((TIP_INSET_X, TIP_INSET_Y), (12.0, 6.0));
+        for (what, size) in [("first line", TIP_TITLE_SIZE), ("the others", TIP_TEXT_SIZE)] {
+            assert!(SIZES.contains(&(size as f32)), "{what}: {size} is none of {SIZES:?}");
+        }
     }
 
     #[test]

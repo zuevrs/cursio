@@ -571,22 +571,22 @@ pub struct Elevation {
 
 impl Elevation {
     /// A tip of one line, a pill or a note up to 26 points tall: the step with the corner of what is small (`R_SMALL`) and nothing else changed.
-    #[cfg(test)]
     pub const fn small(self) -> Self {
         Self { radius: R_SMALL, edge_mix: self.edge_mix, shadow: self.shadow, pad: self.pad, gap: self.gap }
     }
 
-    /// A list of rows: the step with `XS` round the rows, which carry their own room across (a row stands 4 in from the side) and nothing else changed.
-    pub const fn list(self) -> Self {
-        Self { radius: self.radius, edge_mix: self.edge_mix, shadow: self.shadow, pad: Pad::all(XS), gap: self.gap }
-    }
-}
-
-impl Elevation {
     /// The colour of the ring round a frame of this step: its share of the text's colour mixed into the solid fill of what floats, one opaque colour (law 3), and
     /// `EDGE_STEP_FIRM` where the system asks for Increase contrast (`firm`).
     pub fn edge(self, theme: &Theme, firm: bool) -> Hsla {
         floating_edge(theme, self.edge_mix, firm)
+    }
+}
+
+#[cfg(test)]
+impl Elevation {
+    /// A list of rows: the step with `XS` round the rows, which carry their own room across (a row stands 4 in from the side) and nothing else changed.
+    pub const fn list(self) -> Self {
+        Self { radius: self.radius, edge_mix: self.edge_mix, shadow: self.shadow, pad: Pad::all(XS), gap: self.gap }
     }
 }
 
@@ -1386,3 +1386,5 @@ mod pane_head_tests;
 mod elevation_tests;
 #[cfg(test)]
 mod halo_tests;
+#[cfg(test)]
+pub(crate) mod frame_check;
