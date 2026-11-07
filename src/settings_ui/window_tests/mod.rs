@@ -356,3 +356,5 @@ mod schedule_once;
 mod agents_update_said;
 // The step of a script that types into a field of the form of an Automation (b893): the field is replaced, no text empties it, a field the form has not is refused.
 mod automation_field_step;
+// The kit's row and head (`build169_settings_kit_select`, k1): no control wider than 260 points at the right of a title, and one size of head on the Computers page.
+mod row_kit;

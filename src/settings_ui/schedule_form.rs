@@ -1005,7 +1005,7 @@ impl SettingsView {
                 .flex()
                 .flex_col()
                 .gap(px(controls::SM))
-                .child(self.caption(title))
+                .child(controls::settings_section_header(title, "", &theme))
                 .child(div().flex().items_start().gap(px(8.0)).when(two_lines, |row| row.flex_col()).child(name).child(when))
                 .child(times)
                 .child(checked)
