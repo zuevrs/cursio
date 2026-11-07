@@ -374,3 +374,5 @@ mod buttons_calm;
 mod notifications_calm;
 // Shortcuts, calmed (`build170_settings_pages_calm` p4): the `+` of a row is drawn for the row under the pointer or in focus, the presets come first.
 mod shortcuts_calm;
+// Terminal and Projects, calmed (`build170_settings_pages_calm` p5): no card of more than eight rows or with no head, Scroll speed is one chip, no head over one row.
+mod terminal_calm;

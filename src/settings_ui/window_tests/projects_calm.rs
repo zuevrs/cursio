@@ -65,10 +65,13 @@ fn the_page_at_rest_is_a_sentence_a_card_of_folders_and_the_editor_row_with_no_f
         .collect();
     assert_eq!(pressable, ["editor-cursor", "editor-vs-code", "editor-zed", "root-suggest-0", "root-type"], "{inside:?}");
     // The design's own count leaves out the words that only mark a place (the title and the hint of the empty block). Eight were the calm page's;
-    // b872 added the Worktrees group at the end of the page (its heading, its card, its row and the row's switch), which makes twelve.
+    // b872 added the Worktrees group at the end of the page (its heading, its card, its row and the row's switch), which made twelve; build170 p5
+    // took the heading that stood over that one row away and let the row stand in the card of the Editor row (two rows in one card), so the group
+    // is its row and the row's switch and the page has ten.
     let counted = inside.iter().filter(|name| !name.ends_with("-title") && !name.ends_with("-hint")).count();
-    assert_eq!(counted, 12, "twelve named boxes at rest, the eight of the calm page and the four of the Worktrees group that b872 put after them: {inside:?}");
-    assert!(["clean-merged", "settings-header-worktrees", "settings-row-clean-up-merged-tasks"].iter().all(|name| inside.iter().any(|have| have == name)), "{inside:?}");
+    assert_eq!(counted, 10, "ten named boxes at rest, the eight of the calm page and the two of the Worktrees row (no heading and no card of its own since build170 p5): {inside:?}");
+    assert!(["clean-merged", "settings-row-clean-up-merged-tasks"].iter().all(|name| inside.iter().any(|have| have == name)), "{inside:?}");
+    assert!(!inside.iter().any(|have| have == "settings-header-worktrees"), "the head over the one row is gone: {inside:?}");
     // The field of a typed path, its Add, and the button that opened a folder are not on the page until they are asked for.
     for gone in ["root-field", "add-root", "open-folder"] {
         assert!(!boxes.has(gone), "{gone} is on the page at rest: {inside:?}");

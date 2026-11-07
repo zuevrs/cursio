@@ -1,3 +1,4 @@
+use super::cursor_rows::into_view;
 use super::select::choose;
 use super::*;
 
@@ -455,6 +456,9 @@ fn terminal_page_lists_the_option_key_choices_paste_confirm_and_min_contrast_and
     choose(cx, handle, "select-option-as-meta", "option-as-meta-left");
     choose(cx, handle, "select-option-as-meta", "option-as-meta-alt");
     click(cx, handle, "paste-confirm");
+    // Mended to the new fact (`build170`, p5): the first card of thirteen rows is three cards under heads now, so `Make hard-to-read colours readable`
+    // stands under the first screen of the page; it is brought into the body as a script would do it before the press, as the other Terminal rows' tests do.
+    into_view(cx, handle, &view, "terminal-min-contrast");
     click(cx, handle, "terminal-min-contrast");
     assert_eq!(
         *picked.borrow(),
