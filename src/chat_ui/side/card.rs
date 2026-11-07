@@ -450,7 +450,7 @@ impl Render for SideCard {
         let spacer = (definite && !has_rows).then(|| div().flex_1().into_any_element());
         let frame = named(frame.child(header).children(rows).children(spacer).children(state).children(note).children(field), || "chat-side-card".to_string());
         // The root takes no mouse of its own: what is not the card is the Thread's, and goes on being touched.
-        named(
+        let root = named(
             div()
                 .id("chat-side")
                 .key_context("SideCard")
@@ -462,6 +462,8 @@ impl Render for SideCard {
                 .child(measure)
                 .child(frame),
             move || if sheet { "chat-side-sheet".to_string() } else { "chat-side".to_string() },
-        )
+        );
+        // It comes up from a little below, as the other cards docked over the field do (`design::motion::TRAY_IN`); the root fills the pane, so the root is what is lowered.
+        crate::chat_ui::motion::tray_in(crate::chat_ui::motion::tray_moves(), root, "chat-side-in", |root, below| root.top(px(below)))
     }
 }

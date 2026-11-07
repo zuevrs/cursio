@@ -4045,9 +4045,8 @@ impl Render for Palette {
                     .flex()
                     .flex_col()
                     .overflow_hidden()
-                    .rounded(px(controls::RADIUS_SHEET))
-                    .sheet_tone(&theme)
-                    .edge(&theme, Tone::Floating)
+                    .elevated(&theme, design::SHEET)
+                    .p_0()
                     .children(probe::mark(|| "palette-card".to_string()))
                     // A click inside is not a click on the scrim.
                     .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| {

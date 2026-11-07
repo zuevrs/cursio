@@ -576,32 +576,31 @@ impl ChatView {
             return Some(div().w_full().pb(px(S2)).child(ask_card::pill(&spec, &look)).into_any_element());
         }
         let card = ask_card::card(&spec, &draft, look, &words, cx);
-        Some(
-            div()
-                .id(("ask-dock", ask.id as usize))
-                .w_full()
-                .pb(px(S2))
-                .track_focus(&self.ask.focus)
-                .key_context("Ask")
-                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                    if this.ask_key(event, window, cx) {
-                        cx.stop_propagation();
-                    }
-                }))
-                // A picture that is pasted in the field of a card that takes files is a file of the answer; words are the field's own.
-                .capture_action(cx.listener(|this, _: &Paste, window, cx| {
-                    if this.ask_paste_picture(window, cx) {
-                        cx.stop_propagation();
-                    }
-                }))
-                // Files that are put on the card go with the answer.
-                .when(takes_files, |dock| {
-                    dock.drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(ask_card::lit(theme, 0.06)))
-                        .on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| this.ask_attach(dropped.paths(), cx)))
-                })
-                .child(card)
-                .into_any_element(),
-        )
+        let dock = div()
+            .id(("ask-dock", ask.id as usize))
+            .w_full()
+            .pb(px(S2))
+            .track_focus(&self.ask.focus)
+            .key_context("Ask")
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if this.ask_key(event, window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            // A picture that is pasted in the field of a card that takes files is a file of the answer; words are the field's own.
+            .capture_action(cx.listener(|this, _: &Paste, window, cx| {
+                if this.ask_paste_picture(window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            // Files that are put on the card go with the answer.
+            .when(takes_files, |dock| {
+                dock.drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(ask_card::lit(theme, 0.06)))
+                    .on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| this.ask_attach(dropped.paths(), cx)))
+            })
+            .child(card);
+        // It comes up from a little below, as Cursor's approval tray does (`design::motion::TRAY_IN`), once, when the question is asked.
+        Some(super::motion::tray_in(super::motion::tray_moves(), dock, ("ask-dock-in", ask.id as usize), super::motion::lowered))
     }
 
     /// The card of a pick that answered it, as it was when the answer went, for as long as it is kept lit (`ask_lights`). Nothing in it can

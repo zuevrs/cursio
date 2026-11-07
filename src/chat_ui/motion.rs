@@ -360,6 +360,30 @@ pub(super) fn arrive(element: Div, key: Option<usize>) -> AnyElement {
     }
 }
 
+/// What a card docked above the field is as `done` of its arrival is gone, as `design::motion::TRAY_IN` says (150 ms outQuint, from 8 points below, clear to whole as it comes):
+/// clear by the curve's way, and `lower`ed by what is left of the rise. Each kind of box lowers its own way (`lowered` is the way of a box in the flow).
+pub(super) fn tray_step<E: Styled>(element: E, done: f32, lower: impl FnOnce(E, f32) -> E) -> E {
+    let (clear, below) = crate::design::motion::TRAY_IN.at(done);
+    lower(element.opacity(clear), below)
+}
+
+/// A box in the flow lowered `below` points: an offset of the drawing (`relative().top(..)`), so nothing under it moves.
+pub(super) fn lowered<E: Styled>(element: E, below: f32) -> E {
+    element.relative().top(px(below))
+}
+
+/// A card docked above the field that comes up as `tray_step` says, once, when it comes (it is the same one for as long as it keeps its `id`); as it is where motion is not wanted
+/// (`on` is false: the callers pass what `widgets::moves` says).
+pub(super) fn tray_in<E: Styled + IntoElement + 'static>(on: bool, element: E, id: impl Into<ElementId>, lower: impl Fn(E, f32) -> E + 'static) -> AnyElement {
+    widgets::eased(on, element, id, crate::design::motion::TRAY_IN.motion.time, move |element: E, done| tray_step(element, done, &lower))
+}
+
+/// Whether the cards docked above the field come up: where motion is wanted (`widgets::moves`), and never in a test. The clock of a test stands still, so a card would stay eight points
+/// low and clear, and a click that a test makes at the box where the card will be would miss it; how it comes is told by the tests of `tray_step`.
+pub(super) fn tray_moves() -> bool {
+    !cfg!(test) && widgets::moves()
+}
+
 /// How clear a new line of streamed thought is at its moment: 23 % when it begins (`0 ms`), clearing linearly to 100 % over
 /// `Tempo::CHUNK_IN` (`130 ms`; study §1 E3). The answer's own streamed text (`Item::Said`) is not drawn here: its words come in over
 /// `Tempo::WORD_IN` from 0, by the text view of the library (`reveal::fade`).

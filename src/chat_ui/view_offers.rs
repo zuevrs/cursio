@@ -40,6 +40,21 @@ fn thread_tail(earlier: &chat_offer::Earlier, at: usize, theme: Theme) -> [AnyEl
     [named(agent, move || format!("offer-{at}-agent")).into_any_element(), named(ago, move || format!("offer-{at}-ago")).into_any_element()]
 }
 
+/// What the list of offers is made of: a list of step 1 (`design::POP.list()`: a control's corner of 10, where a panel's 14 was, 4 round the rows, the tight shadow and the one ring),
+/// as wide as the card and `S2` over it and its `lift`, its rows in a column 1 point apart.
+pub(super) fn list_frame(theme: &Theme, lift: f32) -> gpui_kit::Div {
+    named(div(), || "chat-offers".to_string())
+        .absolute()
+        .left(px(0.0))
+        .right(px(0.0))
+        .bottom(relative(1.0))
+        .mb(px(S2 + lift))
+        .flex()
+        .flex_col()
+        .gap(px(1.0))
+        .elevated(theme, design::POP.list())
+}
+
 impl ChatView {
     /// ⌘V with a picture on the clipboard (a screenshot) and no words: the picture goes along with the next message, as a
     /// file that is written for it, as a dropped picture does. Whether the key was the picture's; with words on the
@@ -569,7 +584,7 @@ impl ChatView {
         self.offering.as_ref().map(|offering| (offering.rows.iter().map(Offer::title).collect(), offering.at))
     }
 
-    /// The list of offers, over what stands over the field: as wide as the card, a panel as it is (14), and 8 points over what is highest
+    /// The list of offers, over what stands over the field: as wide as the card, a list of step 1 (10), and 8 points over what is highest
     /// of what stands on it. `lift` is how much of the working line is over the card's top edge, which the list clears.
     pub(super) fn offers_list(&self, lift: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Some(offering) = self.offering.as_ref() else {
@@ -650,32 +665,19 @@ impl ChatView {
             )
             .into_any_element());
         }
-        Some(
-            named(div(), || "chat-offers".to_string())
-                .absolute()
-                .left(px(0.0))
-                .right(px(0.0))
-                .bottom(relative(1.0))
-                .mb(px(S2 + lift))
-                .p(px(S1))
-                .flex()
-                .flex_col()
-                .gap(px(1.0))
-                .rounded(px(design::R_PANEL))
-                .tone(&theme, Tone::Floating)
-                .edge(&theme, Tone::Floating)
-                .children(rows)
-                .child(
-                    div()
-                        .px(px(S3))
-                        .pt(px(S1))
-                        .pb(px(1.0))
-                        .text_size(px(META))
-                        .text_color(dim(theme))
-                        .child("\u{2191}\u{2193} to choose  \u{b7}  Enter or Tab to take it  \u{b7}  Esc to leave it"),
-                )
-                .into_any_element(),
-        )
+        let list = list_frame(&theme, lift)
+            .children(rows)
+            .child(
+                div()
+                    .px(px(S3))
+                    .pt(px(S1))
+                    .pb(px(1.0))
+                    .text_size(px(META))
+                    .text_color(dim(theme))
+                    .child("\u{2191}\u{2193} to choose  \u{b7}  Enter or Tab to take it  \u{b7}  Esc to leave it"),
+            );
+        // It comes up from a little below, as the card it docks over does (`design::motion::TRAY_IN`): the box stands on its foot, so it is lowered by taking from its margin.
+        Some(super::motion::tray_in(super::motion::tray_moves(), list, "chat-offers-in", move |list, below| list.mb(px(S2 + lift - below))))
     }
 
     /// Asks which files are to go along with the next message.

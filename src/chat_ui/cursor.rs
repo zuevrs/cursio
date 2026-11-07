@@ -688,6 +688,12 @@ impl Spans {
     }
 }
 
+/// What the selection bar is made of: its actions in a row, in a list of step 1 (`design::POP.list()`: a control's corner, `BAR_PAD` round the actions, the tight shadow and the one
+/// ring, 12 per cent of the text).
+pub(super) fn bar_frame(theme: &Theme) -> gpui_kit::Div {
+    div().elevated(theme, design::POP.list()).flex().items_center()
+}
+
 /// Whether the list has moved the row that a bar was put over (a row that is no longer drawn has moved), by more than a thing that is
 /// laid out again to the same place can differ.
 fn row_moved(was: f32, now: Option<f32>) -> bool {
@@ -804,7 +810,7 @@ impl ChatView {
     }
 
     /// The bar that floats over the end of a selection of the conversation, with what it can do with it: quote it in the reply, copy it. It is
-    /// one card of the ladder (`R_CONTROL` corners, the tone and the shadow of what floats, and the edge of the window's other cards), each
+    /// one list of step 1 (`bar_frame`: `R_CONTROL` corners, the tight shadow and the one ring of what floats), each
     /// action its word and its key as small key caps, a hairline between them. It stays inside the pane that the words are in: the caps are
     /// given up before the bar is cut. It goes when nothing is selected any more, when the list moves under it (the words are not where it
     /// was put), when a button was used and on Escape (`close_selection_bar`).
@@ -916,13 +922,7 @@ impl ChatView {
             }
             drawn.push(button(action).into_any_element());
         }
-        let card = div()
-            .flex()
-            .items_center()
-            .p(px(selection::BAR_PAD))
-            .rounded(px(design::R_CONTROL))
-            .tone(&theme, Tone::Floating)
-            .edge(&theme, Tone::Floating)
+        let card = bar_frame(&theme)
             .when(cut, |this| this.max_w(px(room.unwrap_or_default())).overflow_hidden())
             // The press that clears the selection is the one that begins a click on a button: the bar waits for it, and takes nothing
             // under it.

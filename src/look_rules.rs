@@ -874,8 +874,9 @@ const CARD_FILES: &[(&str, usize, usize, &str)] = &[
     (
         "src/chat_ui/ask_card.rs",
         0,
-        2,
-        "the two shadows are the ring of the keyboard, said last on purpose so that it takes the place of the edge while a key is on the card",
+        4,
+        // build168 s9: the card says its tight shadow of step 2 before its one ring (`frame`: `.shadow(design::CARD.shadow.of(..))`), and the count reads the field's name as a second one.
+        "two of the four shadows are the ring of the keyboard, said last on purpose so that it takes the place of the edge while a key is on the card; the other two are one call, the card's own tight shadow of step 2, said once in `frame`",
     ),
     (
         "src/chat_ui/rich.rs",

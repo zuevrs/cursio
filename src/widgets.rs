@@ -672,6 +672,13 @@ pub fn card(theme: Theme) -> Div {
     div().flex().flex_col().overflow_hidden().rounded(px(CARD_RADIUS)).tone(&theme, Tone::Floating)
 }
 
+/// `card` taken one step of what floats (`design::CARD` for a card with a head and parts, `design::POP` for what comes up beside what asked for it): the corner and the fill of the
+/// step, its shadow and then the one ring, and NO room of its own, since what stands in a card brings its own (a head, a body, rows); a card that has room of its own says it after
+/// this. A card that is taken a step here was one with no line round it and the wide shadow of a sheet (build168, s9).
+pub fn card_of(theme: Theme, step: design::Elevation) -> Div {
+    card(theme).elevated(&theme, step).p_0()
+}
+
 /// How tall a row of a menu of rows of our own is: the pitch of every menu (`controls::MENU_PITCH`), as there is no gap between them.
 pub const MENU_ROW: f32 = crate::controls::MENU_PITCH;
 
@@ -3292,6 +3299,9 @@ impl RoundButton {
 // The card of a tooltip, its rows and the run of tooltips (`src/widgets/tip_tests.rs`).
 #[cfg(test)]
 mod tip_tests;
+// What `card_of` is made of (build168, s9).
+#[cfg(test)]
+mod card_of_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(all(test, feature = "offscreen"))]

@@ -4009,10 +4009,10 @@ impl Shell {
                     .child(SharedString::from(title)),
             );
 
-        let mut card = widgets::card(theme)
+        let mut card = widgets::card_of(theme, crate::design::CARD)
             .w(px(440.0))
             .max_w_full()
-            .p(px(22.0))
+            .p(px(crate::design::LG))
             .gap(px(12.0))
             .child(heading)
             .child(
