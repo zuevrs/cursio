@@ -36,7 +36,7 @@ pub(super) struct Bridging {
     /// Whether anything was said in the form that is left, read from the old pane before it is taken away (it is gone when the bridge has run). Of a
     /// Thread that goes to its screen: whether anything was asked in it, since the words of a screen that begins anew say which of the two cases it
     /// is (`Workspace::begins_anew_words`). Of a screen that goes to a Thread: whether the screen was used (`Workspace::screen_is_untouched`), since a
-    /// screen that nobody typed into has no earlier session for the Thread to say it could not find (A619).
+    /// screen that sent no line has no earlier session for the Thread to say it could not find (A619).
     said: bool,
 }
 

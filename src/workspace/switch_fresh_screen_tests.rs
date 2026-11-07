@@ -1,11 +1,12 @@
-//! The screen of an agent that nobody typed into, switched to a Thread, begins a plain new Thread and says nothing of an earlier session
-//! (`fix231_fresh_screen_to_thread_says_nothing`, A619).
+//! The screen of an agent that sent no line, switched to a Thread, begins a plain new Thread and says nothing of an earlier session
+//! (`fix231_fresh_screen_to_thread_says_nothing`, A619; a key is not a message, `fix238_terminal_sent`).
 //!
 //! The owner opened OpenCode in a Terminal pane, typed nothing and pressed the Thread icon: the Thread came up under "OpenCode could not find the
 //! earlier session, so this Thread starts a new one." There was no earlier session, so nothing was lost and nothing is to be said. The line stays
-//! where something may have been: a key typed on the screen after the agent was in front (the agent may have filed a session that its files do not
-//! show), a pane that another agent started with a prompt (`cursio agent start --prompt`), and a screen that was started to go back to a session.
-//! The line that started the agent is typed into the shell before the agent is in front, so it does not count.
+//! where something may have been: a line sent on the screen after the agent was in front (a Return: the agent may have filed a session that its files
+//! do not show), a pane that another agent started with a prompt (`cursio agent start --prompt`), and a screen that was started to go back to a session.
+//! Words typed into the box and not sent are no conversation (`switch_states_tests`, cell 2: the agent writes its file with the first message), so they are
+//! silent too, as the line that started the agent is, which is typed into the shell before the agent is in front.
 //!
 //! Each of the six agents that have two forms goes through the same press, on a window of GPUI's test platform whose pane is a stand-in (a closed
 //! session, nothing is spawned). The two that are asked what they have (Cursor Agent and OpenCode) are asked `session/list` for the folder, and
@@ -45,8 +46,10 @@ enum Done {
     Nothing,
     /// A line that went into the shell a minute before the agent was in front: the line that started it. It is not a key of the agent's.
     TheLineThatStartedIt,
-    /// A key typed into the agent after it was in front.
+    /// Words typed into the agent's box after it was in front, and no Return: nothing was sent.
     Typed,
+    /// A line typed into the agent after it was in front and sent with a Return.
+    Sent,
     /// Nothing typed, and another agent started the pane (`cursio agent start --prompt`): its prompt did not come from this window's keys.
     StartedByAnother,
 }
@@ -54,7 +57,7 @@ enum Done {
 impl Done {
     /// Whether the Thread that comes up says that it began anew: it does where something may have been lost.
     fn says(self) -> bool {
-        matches!(self, Done::Typed | Done::StartedByAnother)
+        matches!(self, Done::Sent | Done::StartedByAnother)
     }
 }
 
@@ -68,11 +71,12 @@ fn screen(cx: &mut TestAppContext, pane: PaneId, product: Product, done: Done, r
         tab_of(&mut ws, &[pane], "work", window, cx);
         ws.active = 0;
         screen_is_up(&ws, pane, product.key(), &root, cx);
-        // After the screen is up, as the keys are: what is typed before the program is in front is the shell's (`Terminal::typed_into_program`).
+        // After the screen is up, as the keys are: what is typed before the program is in front is the shell's (`Terminal::sent_into_program`).
         ws.panes[&pane].terminal.update(cx, |terminal, _| match done {
             Done::Nothing | Done::StartedByAnother => {}
-            Done::TheLineThatStartedIt => terminal.typed_for_test(Duration::from_secs(60)),
+            Done::TheLineThatStartedIt => terminal.sent_for_test(Duration::from_secs(60)),
             Done::Typed => terminal.typed_for_test(Duration::ZERO),
+            Done::Sent => terminal.sent_for_test(Duration::ZERO),
         });
         if done == Done::StartedByAnother {
             ws.session.set_parent_for_test(pane, Some(pane + 1));
@@ -123,11 +127,11 @@ fn press(cx: &mut TestAppContext, product: Product, done: Done, pane: PaneId) ->
 }
 
 #[gpui_kit::test]
-fn a_screen_that_nobody_typed_into_goes_to_a_plain_new_thread_for_every_agent_and_one_that_was_typed_into_keeps_its_line(cx: &mut TestAppContext) {
+fn a_screen_that_sent_no_line_goes_to_a_plain_new_thread_for_every_agent_and_one_that_sent_one_keeps_its_line(cx: &mut TestAppContext) {
     let mut pane: PaneId = 1700;
     let mut red = Vec::new();
     for product in AGENTS {
-        for done in [Done::Nothing, Done::TheLineThatStartedIt, Done::Typed, Done::StartedByAnother] {
+        for done in [Done::Nothing, Done::TheLineThatStartedIt, Done::Typed, Done::Sent, Done::StartedByAnother] {
             let found = press(cx, product, done, pane);
             pane += 2;
             let row = format!("| {:<8} | {:<22} | {} |", product.key(), format!("{done:?}"), found.as_ref().map_or_else(|why| format!("STILL RED: {why}"), |()| "ok".to_string()));
@@ -141,7 +145,7 @@ fn a_screen_that_nobody_typed_into_goes_to_a_plain_new_thread_for_every_agent_an
 }
 
 #[gpui_kit::test]
-fn a_screen_is_untouched_only_while_no_key_nor_another_agent_nor_a_session_has_a_say(cx: &mut TestAppContext) {
+fn a_screen_is_untouched_only_while_no_line_nor_another_agent_nor_a_session_has_a_say(cx: &mut TestAppContext) {
     let dir = folder("fresh-untouched");
     let root = dir.join("project");
     let line = crate::testkit::stage::executable(&dir.join("standin-acp.sh"), NO_SESSIONS).display().to_string();
@@ -150,12 +154,32 @@ fn a_screen_is_untouched_only_while_no_key_nor_another_agent_nor_a_session_has_a
     let typed = |cx: &mut TestAppContext, ago: Duration| {
         with(cx, handle, &workspace, |ws, _, cx| ws.panes[&1800].terminal.update(cx, |terminal, _| terminal.typed_for_test(ago)))
     };
+    let sent = |cx: &mut TestAppContext, ago: Duration| {
+        with(cx, handle, &workspace, |ws, _, cx| ws.panes[&1800].terminal.update(cx, |terminal, _| terminal.sent_for_test(ago)))
+    };
     assert!(untouched(cx), "an agent that was started and not typed into");
-    typed(cx, Duration::from_secs(60));
+    // The way in that a person's keys take: the bytes written to the pane. Words are typed, and the Return after them sends the line.
+    let write = |cx: &mut TestAppContext, bytes: &'static [u8]| {
+        with(cx, handle, &workspace, |ws, _, cx| {
+            ws.panes[&1800].terminal.update(cx, |terminal, _| {
+                terminal.write(bytes);
+            })
+        })
+    };
+    write(cx, b"look at this");
+    assert!(untouched(cx), "words written to the pane with no Return");
+    write(cx, b"\x1b[200~one\rtwo\x1b[201~");
+    assert!(untouched(cx), "a paste with brackets that holds a new line");
+    write(cx, b"\r");
+    assert!(!untouched(cx), "the Return that sends the line");
+    sent(cx, Duration::from_secs(60));
     assert!(untouched(cx), "the line that started it went into the shell before the agent was in front");
-    typed(cx, Duration::ZERO);
-    assert!(!untouched(cx), "a key typed after the agent was in front");
     typed(cx, Duration::from_secs(60));
+    typed(cx, Duration::ZERO);
+    assert!(untouched(cx), "words typed after the agent was in front, with no Return: nothing was sent");
+    sent(cx, Duration::ZERO);
+    assert!(!untouched(cx), "a line sent after the agent was in front");
+    sent(cx, Duration::from_secs(60));
     with(cx, handle, &workspace, |ws, _, _| ws.session.set_parent_for_test(1800, Some(1801)));
     assert!(!untouched(cx), "another agent started the pane, whatever the keys say");
     with(cx, handle, &workspace, |ws, _, _| ws.session.set_parent_for_test(1800, None));
@@ -163,4 +187,31 @@ fn a_screen_is_untouched_only_while_no_key_nor_another_agent_nor_a_session_has_a
     with(cx, handle, &workspace, |ws, _, cx| ws.panes[&1800].terminal.update(cx, |terminal, _| terminal.resumes("an-earlier-session".to_string())));
     assert!(!untouched(cx), "the pane was begun to go back to a session: that is an earlier conversation, typed into or not");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn only_a_return_outside_a_paste_with_brackets_sends_a_line() {
+    use crate::terminal::sends_a_line;
+    // What sends: the legacy Return, a paste with no brackets that has more than one line, and kitty's plain Return, alone or after words. `hello\n` is what a
+    // script's `type hello\n` writes into the pane (`Workspace::type_text`: the text as it is, with the new line unchanged): the e2e scripts that need a screen that
+    // sent a line (`history3_gui`, `session_pickup_gui`, `omp_back_to_terminal_gui`) say theirs so.
+    for bytes in [&b"\r"[..], b"\n", b"hello\r", b"hello\n", b"a\rb", b"\x1b[13u", b"\x1b[13;1u", b"look\x1b[13u", b"\x1b[200~a\x1b[201~\r", b"\x1b\r"] {
+        assert!(sends_a_line(bytes), "{bytes:?}");
+    }
+    // What does not: letters, a key that moves, a click, a Return that is only inside the brackets of a paste (one thing, whatever it holds), kitty's Return with
+    // Shift, Alt or Ctrl (a new line of the box) and one that is let go, and a paste whose end has not come yet.
+    for bytes in [
+        &b""[..],
+        b"look at this",
+        b"\x1b[A",
+        b"\x1b[<0;10;10M",
+        b"\x1b[200~one\rtwo\x1b[201~",
+        b"\x1b[200~one\ntwo",
+        b"\x1b[13;2u",
+        b"\x1b[13;3u",
+        b"\x1b[13;5u",
+        b"\x1b[13;1:3u",
+    ] {
+        assert!(!sends_a_line(bytes), "{bytes:?}");
+    }
 }

@@ -185,6 +185,31 @@ fn without_trailing_blanks(text: &str) -> String {
     out
 }
 
+/// Whether bytes that a person typed send a line to the program: a Return that is not inside a paste with brackets (`ESC [ 200 ~` to `ESC [ 201 ~`, where a
+/// new line is part of the text and the program takes the paste as one thing). The legacy keyboard sends it as `\r` (and a paste with no brackets as the `\r` of each
+/// of its lines); the kitty keyboard sends a plain Return as `ESC [ 13 u`. A Return with Shift, Alt or Ctrl in kitty's form is another key (a new line in the
+/// box, not a send) and so is a Return that is let go. A Return that only looks like one is taken as one (`ESC \r`): the screen then keeps the line that a switch
+/// says, which is the side of the two mistakes where nothing is hidden.
+pub(crate) fn sends_a_line(bytes: &[u8]) -> bool {
+    const START: &[u8] = b"\x1b[200~";
+    const END: &[u8] = b"\x1b[201~";
+    let mut rest = bytes;
+    while let Some(&first) = rest.first() {
+        if let Some(inside) = rest.strip_prefix(START) {
+            // The paste ends where its end mark is; one that has none yet takes all that is left.
+            match inside.windows(END.len()).position(|window| window == END) {
+                Some(at) => rest = &inside[at + END.len()..],
+                None => return false,
+            }
+        } else if first == b'\r' || first == b'\n' || rest.starts_with(b"\x1b[13u") || rest.starts_with(b"\x1b[13;1u") {
+            return true;
+        } else {
+            rest = &rest[1..];
+        }
+    }
+    false
+}
+
 /// What a paste is typed as. A program that asked for brackets (mode 2004) is told where the paste begins and ends,
 /// and what is pasted cannot end it early: an Escape in the text, which could close the brackets and go on typing
 /// commands (leaving out `ESC [ 201 ~` once is not enough: one inside another is whole again), is left out, and so is
@@ -377,6 +402,9 @@ pub struct Terminal {
     /// (`server::window_write`, which is what begins its `HUMAN_TYPING_COOLDOWN`); none until one did. The loop of a pull request asks it
     /// (`typed_since`) before it types a line into an agent's own screen.
     typed_at: std::cell::Cell<Option<Instant>>,
+    /// When a Return last went from this window into the program (`sends_a_line`: a line was sent, which words typed into its box, a click and the wheel do not do); none
+    /// until one did. A Thread that finds no earlier session for a screen says so only for a screen that sent a line (`sent_into_program`).
+    sent_at: std::cell::Cell<Option<Instant>>,
     /// When a screen agent was started to resume `(agent_label, session)` after a restart, kept until the agent reports its
     /// session or exits so that a session the agent says is gone leaves a quiet selectable line in the shell.
     carry_on_pending: Option<(String, String)>,
@@ -638,6 +666,7 @@ impl Terminal {
             hold_launch: false,
             resuming_until: None,
             typed_at: std::cell::Cell::new(None),
+            sent_at: std::cell::Cell::new(None),
             carry_on_pending: None,
             quiet_note: None,
             began_anew: false,
@@ -2051,12 +2080,12 @@ impl Terminal {
         self.typed_at.get().map(|at| now.saturating_duration_since(at))
     }
 
-    /// Whether anything a person does (a key, a paste, a click, the wheel: what `typed_since` counts) went into the program in front since it began.
-    /// What was typed before the program was in front went to the shell, and the line that starts an agent travels with the start (`Spawn::input`),
-    /// not through `write`, so an agent that was only started has not been typed into. A Thread that finds no earlier session says so only for a
-    /// screen that was (`Workspace::screen_is_untouched`).
-    pub fn typed_into_program(&self) -> bool {
-        self.typed_at.get().is_some_and(|at| self.running_since.is_none_or(|began| at >= began))
+    /// Whether a line was sent into the program in front since it began: a Return reached it outside a paste that is bracketed (`sends_a_line`). What was
+    /// typed before the program was in front went to the shell, and the line that starts an agent travels with the start (`Spawn::input`), not through `write`,
+    /// so an agent that was only started has sent nothing. Words typed into its box, a click and the wheel send no message, and a Thread that finds no earlier
+    /// session for a screen like that has lost nothing (`Workspace::screen_is_untouched`).
+    pub fn sent_into_program(&self) -> bool {
+        self.sent_at.get().is_some_and(|at| self.running_since.is_none_or(|began| at >= began))
     }
 
     /// Whether the program is running and is not being brought back: it was asked for, it is not held for its slot in a line of agents that
@@ -2071,6 +2100,13 @@ impl Terminal {
         self.typed_at.set(Instant::now().checked_sub(ago));
     }
 
+    /// Says that a person typed a line into this pane and sent it with a Return `ago` ago, as a test has it.
+    #[cfg(test)]
+    pub(crate) fn sent_for_test(&self, ago: Duration) {
+        self.typed_for_test(ago);
+        self.sent_at.set(Instant::now().checked_sub(ago));
+    }
+
     /// Sends bytes to the program as if they were typed. Whether they were sent (see `Session::input`): bytes that are typed while the pane's
     /// login shell is not asked for yet are kept and go out with its start (`held_input`), and say that they were not sent now.
     pub fn write(&self, bytes: impl Into<Cow<'static, [u8]>>) -> bool {
@@ -2081,7 +2117,11 @@ impl Terminal {
         #[cfg(test)]
         self.written.borrow_mut().push(bytes.to_vec());
         if crate::server::window_write(&bytes).is_typing() {
-            self.typed_at.set(Some(Instant::now()));
+            let now = Instant::now();
+            self.typed_at.set(Some(now));
+            if sends_a_line(&bytes) {
+                self.sent_at.set(Some(now));
+            }
         }
         if matches!(self.link, Link::Waiting { .. }) {
             self.hold(&bytes);
