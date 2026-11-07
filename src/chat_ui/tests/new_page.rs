@@ -338,14 +338,15 @@ fn gliding(started: Instant, ms: u64, top: f32, end: f32, rest_room: f32) -> Fra
     }
 }
 
+/// Mended to the new fact by `b1005`: this also asked `page.settled()` ("the reader is no more at the end", `fix222`), which the pace of the answer asked in place of the
+/// reader being away (`ChatView::reader_is_away`, b977, is the one question again), so nothing asks it and it is gone. `gliding()` says the same of the move: on its way, or over.
 #[test]
 fn a_message_that_glides_has_the_room_come_up_from_the_one_there_was_to_the_one_that_puts_it_at_its_line() {
     let started = Instant::now();
     let mut page = Page::default();
-    assert!(!page.settled(), "a page that holds nothing has settled nothing");
+    assert!(!page.holds() && !page.gliding(), "a page that holds nothing is on its way to no line");
     page.begin_gliding(5, "the message", S4);
     assert!(page.holds() && page.gliding(), "the page holds from the first frame, and the message is on its way to its line");
-    assert!(!page.settled(), "the list goes on following the end while the message is on its way: the reader is at the end");
     // The message is the last row and stands low in the box with the room of 30 that the rest had under it: it is 40 tall, and the rows end where it ends.
     let (top, end) = (BOTTOM - S5 - 30.0 - 40.0, BOTTOM - S5 - 30.0);
     let to = (BOTTOM - S5) - (TOP + S4 + 40.0);
@@ -353,7 +354,6 @@ fn a_message_that_glides_has_the_room_come_up_from_the_one_there_was_to_the_one_
     for ms in [0, 16, 48, 100, 150, 199] {
         rooms.push(page.frame(&gliding(started, ms, top, end, 30.0)).expect("the page has a room in every frame of the move"));
         assert!(page.holds() && page.gliding(), "{ms} ms: still on its way");
-        assert!(!page.settled(), "{ms} ms: not settled before the move is over");
         assert_eq!(page.take_settle(), None, "{ms} ms: the list is not put anywhere before the move is over");
     }
     assert_eq!(rooms[0].round(), 30.0, "the first frame has the room that holds the message where it stands: {rooms:?}");
@@ -362,11 +362,10 @@ fn a_message_that_glides_has_the_room_come_up_from_the_one_there_was_to_the_one_
     assert!(rooms[5] <= to && rooms[5] > to - 2.0, "a hair before the end of the time it is all but there: {rooms:?} of {to}");
     let landed = page.frame(&gliding(started, 200, top, end, 30.0)).expect("a room");
     assert_eq!(landed.round(), (to + RESERVE).round(), "when the time is gone the room is the one that a page that holds has");
-    assert!(page.holds() && !page.gliding(), "it holds, and it is no more on its way");
-    assert!(page.settled(), "settled in the very frame that the list is put on the message in: the reader is no more at the end (`fix222`)");
+    assert!(page.holds() && !page.gliding(), "it holds, and it is no more on its way: in the very frame that the list is put on the message in (`fix222`)");
     assert_eq!(page.take_settle(), Some((5, S4)), "the list is to be put on the message, once");
     assert_eq!(page.take_settle(), None);
-    assert!(page.settled(), "and it stays so while the page holds");
+    assert!(page.holds() && !page.gliding(), "and it stays so while the page holds");
     // From the next frame it is a page that holds as any other: the message is at its line and the room is what the box has left.
     let next = page.frame(&frame(at_line(40.0), at_line(40.0).map(|(_, bottom)| bottom), true));
     assert_eq!(next.map(f32::round), Some(room_for(BOTTOM, TOP + S4 + 40.0).round()));
@@ -383,7 +382,7 @@ fn a_reader_who_takes_the_list_from_the_end_in_the_middle_of_the_move_ends_it() 
     let mut taken = gliding(started, 64, top - 20.0, end - 20.0, 0.0);
     taken.following = false;
     assert_eq!(page.frame(&taken), None, "the page lets go: the list is his, and the room stays where it was (the rest keeps what the page gave)");
-    assert!(!page.holds() && !page.gliding() && !page.settled(), "a page that let go holds nothing, and has settled nothing");
+    assert!(!page.holds() && !page.gliding(), "a page that let go holds nothing, and is on its way to no line");
     assert_eq!(page.why(), Some(Why::Scrolled));
     assert_eq!(page.take_settle(), None, "and the list is put nowhere after it");
 }
@@ -437,7 +436,7 @@ fn a_row_that_comes_after_the_message_in_the_move_ends_it_at_once_with_the_messa
     let mut answer = gliding(started, 64, top, end + 60.0, 0.0);
     answer.items = 7;
     let room = page.frame(&answer).expect("a room");
-    assert!(!page.gliding() && page.holds() && page.settled(), "the move is over, the page holds, and it is settled");
+    assert!(!page.gliding() && page.holds(), "the move is over, and the page holds");
     assert_eq!(page.take_settle(), Some((5, S4)), "the list is to be put on the message at once");
     assert_eq!(room.round(), ((BOTTOM - S5) - (TOP + S4 + 100.0) + RESERVE).round(), "with the room of a page at its line");
 }
