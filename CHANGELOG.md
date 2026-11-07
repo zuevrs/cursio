@@ -2,7 +2,7 @@
 
 Cursio is in alpha, so a version can change how something works. These notes list what a person gets in each version, in the words of the window; what only the code can see is left out.
 
-## 0.1.0-alpha.3 - TBD
+## 0.1.0-alpha.3 - 2026-11-07
 
 ### Thread
 
