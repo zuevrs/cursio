@@ -218,3 +218,39 @@ fn two_failed_agents_are_one_line_and_are_not_asked_again_by_themselves(cx: &mut
         }
     });
 }
+
+// ---- s8
+#[test]
+fn the_words_of_the_all_folders_line_name_one_two_or_three_agents_in_the_right_number() {
+    let names = |list: &[&str]| list.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+    assert_eq!(scope_words(&names(&["dsh"])), "dsh shows only the folders you opened here");
+    assert_eq!(scope_words(&names(&["Cursor Agent", "OpenCode"])), "Cursor Agent and OpenCode show only the folders you opened here");
+    assert_eq!(scope_words(&names(&["Cursor Agent", "OpenCode", "dsh"])), "Cursor Agent, OpenCode and dsh show only the folders you opened here");
+}
+
+#[gpui_kit::test]
+fn all_folders_names_the_agents_that_only_know_the_opened_folders(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = panel(cx, 380.0, many("scope", 3));
+    cx.update(|cx| {
+        view.update(cx, |ws, cx| {
+            ws.candidates = vec![by_itself("Alpha agent", "alpha-agent"), by_itself("Beta agent", "beta-agent")];
+            ws.found = ["alpha-agent", "beta-agent"].iter().map(|program| program.to_string()).collect();
+            cx.notify();
+        })
+    });
+    settle(cx, handle);
+    // The project's own list has no such line: it is the folder that was asked about.
+    assert!(drawn(cx, handle, "state-sessions-scope").is_empty(), "the project's list is the folder that the agents were asked about");
+    // All folders: they cannot say more than the folders that were opened here, and the list says so.
+    cx.update(|cx| {
+        view.update(cx, |ws, cx| {
+            ws.files.card.all_folders = true;
+            ws.files.card.set_test_earlier(PathBuf::from(ROOT), many("scope", 3));
+            cx.notify();
+        })
+    });
+    settle(cx, handle);
+    assert_eq!(drawn(cx, handle, "state-sessions-scope"), ["state-sessions-scope"], "one quiet line under the list");
+    let said = card_says(cx, &view);
+    assert!(said.contains("sessions scope: Alpha agent and Beta agent show only the folders you opened here\n"), "{said}");
+}
