@@ -1681,10 +1681,15 @@ pub const APART: f64 = 8.0;
 /// The transparent margin round each window, for a shadow to fall in.
 pub const PAD: f64 = 10.0;
 
-/// The width of the pill.
-pub const PILL_WIDTH: f64 = 48.0;
-/// A slot for an agent: a square this wide and high, with the agent's tile in its middle (the name `DOT` is from when it was a circle).
-pub const DOT: f64 = 36.0;
+/// The width of the pill (52: the landing's rail is a 52 pill with a 40 tile, `build161_landing_rail` item 2, his A586 and A614; it was 48).
+pub const PILL_WIDTH: f64 = 52.0;
+/// A slot for an agent: a square this wide and high, with the agent's tile in its middle (the name `DOT` is from when it was a circle). It is the
+/// plate that a tile pointed at or open is lit on; it was 36.
+pub const DOT: f64 = 40.0;
+/// The tile in a slot, and its size is what the eye reads the rail by: the slot is `DOT`, the tile is `TILE`, and `(DOT - TILE) / 2`, 4 points of
+/// plate, are round it. It was 24 in a slot of 36 (6 points of plate), a tile the size of a chip; one size up it has the mark at 16 points
+/// (`controls::in_tile`) and the corner of a control (`widgets::tile_corner`).
+pub const TILE: f64 = 32.0;
 /// From the bottom of one slot to the top of the next: clear glass, with nothing under a slot (what it is, is told
 /// by the bubble that comes when the pointer rests on it).
 pub const DOT_GAP: f64 = 6.0;
@@ -3200,15 +3205,18 @@ The folder is /tmp \u{b7} not a banner
         // its tiles, a gap apart.
         assert_eq!(pill_height(0), 12.0);
         assert_eq!(pill_height(0), PILL_PAD * 2.0 + TOOLS);
-        assert_eq!(pill_height(1), 48.0);
+        // build161 item 2 mended these to the new fact: a slot is 40 (it was 36), so one tile is 52 high (it was 48) ...
+        assert_eq!(pill_height(1), 52.0);
         assert_eq!(pill_height(1), PILL_PAD * 2.0 + DOT);
-        assert_eq!(pill_height(5), 216.0);
-        assert_eq!(pill_height(SEATS), 300.0);
+        // ... five are 12 + 5 * 40 + 4 * 6 (it was 216) ...
+        assert_eq!(pill_height(5), 236.0);
+        // ... and the seven seats 12 + 7 * 40 + 6 * 6 (it was 300).
+        assert_eq!(pill_height(SEATS), 328.0);
         // A chip that says how many more takes the place of the last tile and a gap.
-        assert_eq!(pill_height(SEATS + 1), 300.0);
-        assert_eq!(pill_height(100), 300.0);
-        // Four tiles, as the rail's scripts have them: 194 with the margins.
-        assert_eq!(rail_size(4), (PILL_WIDTH + 2.0 * PAD, 194.0));
+        assert_eq!(pill_height(SEATS + 1), 328.0);
+        assert_eq!(pill_height(100), 328.0);
+        // Four tiles, as the rail's scripts have them: 210 with the margins (12 + 4 * 40 + 3 * 6 = 190, and 20 of margin; it was 194 at 36).
+        assert_eq!(rail_size(4), (PILL_WIDTH + 2.0 * PAD, 210.0));
     }
 
     #[test]
@@ -3217,6 +3225,19 @@ The folder is /tmp \u{b7} not a banner
         // the slot is as far from the pill's end as from its edge (the pill had 8 at its ends and 6 at its sides).
         assert_eq!(PILL_PAD, (PILL_WIDTH - DOT) / 2.0);
         assert_eq!(PILL_PAD, DOT_GAP);
+    }
+
+    #[test]
+    fn the_tile_sits_in_its_slot_with_four_points_of_plate_round_it() {
+        // build161 item 2 (his A586 and A614, the landing's rail one size up): the slot is 40 and the tile 32, so a tile that is pointed at or open
+        // has 4 points of lit plate on every side (it had 6 round a tile of 24 and read as a chip), and the plate leaves the pill's own 6 beside it.
+        assert_eq!((DOT, TILE), (40.0, 32.0));
+        assert_eq!(DOT - TILE, 8.0);
+        assert_eq!((DOT - TILE) / 2.0, 4.0);
+        // The glyph on the tile is the 16 of a row (`controls::ICON`), not the 20 of a tile of 36 nor the 12 of one of 20.
+        assert_eq!(crate::controls::in_tile(TILE as f32), crate::controls::ICON);
+        // A tile is the size of a control's corner, not of a small chip's: the plate round it keeps `R_CONTROL` and the tile has the same.
+        assert_eq!(crate::widgets::tile_corner(TILE as f32), crate::design::R_CONTROL);
     }
 
     #[test]
@@ -3266,8 +3287,9 @@ The folder is /tmp \u{b7} not a banner
             let rail = Frame { x: 0.0, y: 0.0, w: PILL_WIDTH + 2.0 * PAD, h: rail_size(agents).1 };
             rail.y + rail.h - dot_level(rail, at)
         };
-        // The margin, the padding of the pill and half a tile; then a tile and a gap for each one on.
-        assert_eq!((from_top(3, 0), from_top(3, 1), from_top(3, 2)), (34.0, 76.0, 118.0));
+        // The margin, the padding of the pill and half a slot; then a slot and a gap for each one on. build161 item 2 mended this to the new fact:
+        // 10 + 6 + 20 = 36, and a step of 40 + 6 = 46 (it was 34 and a step of 42 with the slot at 36).
+        assert_eq!((from_top(3, 0), from_top(3, 1), from_top(3, 2)), (36.0, 82.0, 128.0));
         assert_eq!(from_top(1, 0), from_top(SEATS, 0));
     }
 
