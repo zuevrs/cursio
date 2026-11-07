@@ -727,12 +727,18 @@ fn c7_card_thread_there_and_back(cx: &mut TestAppContext, product: Product, base
 /// Cell 8: Two screens of one agent in one folder, each in a conversation of its own, the Thread icon pressed on each (his picture of three panes in one tab). Where hooks
 /// named each id, each Thread goes back to its own. Where nothing named them, nothing in the files tells whose is whose, and a guess gives a screen the conversation of the
 /// other: the screen that is pressed first is not guessed for and says that it begins anew, and the one pressed second never takes the conversation of the first (in
-/// either order of the two presses).
+/// either order of the two presses). A fourth way for the agents whose box is read: words are typed in the first screen's box as well. They go with its Thread, and the
+/// line stays, for the box says nothing of a conversation that the screen had and that cannot be told from the other's.
 fn c8_two_screens_one_folder(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     let mut wrong = Vec::new();
     let (a, b) = (format!("{}-pane-a", product.key()), format!("{}-pane-b", product.key()));
-    // Whether the hooks named each id, and whether the second screen is pressed first.
-    for (n, (hooks, reversed)) in [(true, false), (false, false), (false, true)].into_iter().enumerate() {
+    // Whether the hooks named each id, whether the second screen is pressed first, and whether words stand in the box of the first.
+    for (n, (hooks, reversed, words)) in [(true, false, false), (false, false, false), (false, true, false), (false, false, true)].into_iter().enumerate() {
+        let real = real_typed_screen(product).filter(|screen| words && screen.words.is_some());
+        if words && real.is_none() {
+            continue;
+        }
+        let _drafts = real.map(|_| crate::scrollsave::use_test_draft_dir(&format!("states-c8-{}", product.key())));
         let both = [(a.as_str(), 0u64), (b.as_str(), 2u64)];
         let listed: &[(&str, u64)] = if asked(product) { &both } else { &[] };
         let ground = Ground::new(&format!("c8{n}"), product, listed);
@@ -759,10 +765,24 @@ fn c8_two_screens_one_folder(cx: &mut TestAppContext, product: Product, base: Pa
                 ws.panes[&pane].terminal.update(cx, |terminal, _| terminal.typed_for_test(Duration::ZERO));
             }
         });
-        let how = match (hooks, reversed) {
-            (true, _) => "two screens, each named by its hooks",
-            (false, false) => "two screens, no id named",
-            (false, true) => "two screens, no id named, the second pressed first",
+        if let Some(screen) = real {
+            // The recorded screen is 110 columns wide: each of the two panes is given more than that BEFORE it is drawn, or the grid is laid out at half a window and the
+            // rules of the box wrap onto a second row, which no card reads as a box.
+            cx.update_window(scene.1, |_, window, cx| {
+                use gpui_kit::test::TestWindowExt as _;
+                window.resize(gpui_kit::size(gpui_kit::px(2400.0), gpui_kit::px(900.0)));
+                window.bounds_changed(cx);
+                window.render_frame(cx);
+                window.render_frame(cx);
+            })
+            .expect("the window is open");
+            draw_real(cx, &scene, pa, screen);
+        }
+        let how = match (hooks, reversed, words) {
+            (true, _, _) => "two screens, each named by its hooks",
+            (false, false, false) => "two screens, no id named",
+            (false, true, _) => "two screens, no id named, the second pressed first",
+            (false, false, true) => "two screens, no id named, words typed in the box of the first",
         };
         // The panes in the order of the presses, each with the conversation that is its own.
         let order = if reversed { [(pb, b.as_str(), a.as_str()), (pa, a.as_str(), b.as_str())] } else { [(pa, a.as_str(), b.as_str()), (pb, b.as_str(), a.as_str())] };
@@ -787,6 +807,12 @@ fn c8_two_screens_one_folder(cx: &mut TestAppContext, product: Product, base: Pa
                     wrong.push(format!("{label}: the Thread says the same loss twice: {:?}", seen.said));
                 }
                 wrong.extend(seen.wrong.iter().map(|fault| format!("{label}: {fault}")));
+                if let Some(carried) = real.and_then(|screen| screen.words) {
+                    let field = cx.update(|cx| scene.2.read(cx).panes[&new].chat.clone().map(|chat| chat.read(cx).draft(cx)));
+                    if field.as_deref() != Some(carried) {
+                        wrong.push(format!("{label}: the words of the box are not in the field: {field:?}, not {carried:?}"));
+                    }
+                }
             } else {
                 if goes_back_to(&typed, other) {
                     wrong.push(format!("{label}: it took the conversation of the screen that was pressed first"));
