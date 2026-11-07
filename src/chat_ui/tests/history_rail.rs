@@ -1,5 +1,6 @@
 //! The plain rules of the strip at the side of a Thread (`history_rail.rs`): which items are messages, where the person is, when the
-//! strip hides, and what a row says. No window is drawn here; the strip drawn is `window_tests/history_rail.rs`.
+//! strip hides, and what a row says. No window is drawn here; the strip drawn is `window_tests/history_rail.rs`, the ticks as numbers are
+//! `strip_ticks.rs` and what the card says is `strip_card.rs`.
 
 use super::*;
 use crate::chat_ui::history_rail::*;
@@ -30,7 +31,7 @@ fn four_turns() -> Vec<Item> {
 #[test]
 fn his_messages_are_the_items_he_wrote_that_are_not_waiting_in_the_queue() {
     let items = vec![user("first"), said("answer"), Item::Thought("hm".into()), waiting("later"), footer(), user("second")];
-    assert_eq!(marks_of(&items), vec![0, 5], "a queued message is not in the list yet: it is not a dash");
+    assert_eq!(marks_of(&items), vec![0, 5], "a queued message is not in the list yet: it is not a tick");
     assert_eq!(marks_of(&four_turns()), vec![0, 3, 6, 9]);
     assert!(marks_of(&[]).is_empty());
 }
@@ -43,7 +44,7 @@ fn the_answers_of_the_agent_are_what_it_said_with_words_in_it() {
 }
 
 #[test]
-fn retried_or_empty_user_prompts_and_empty_code_fences_have_no_dash_or_row() {
+fn retried_or_empty_user_prompts_and_empty_code_fences_have_no_tick_or_row() {
     let items = vec![
         user("try this"),
         Item::Footer { how: How::Failed, words: "failed".into(), secs: 1 },
@@ -63,7 +64,7 @@ fn retried_or_empty_user_prompts_and_empty_code_fences_have_no_dash_or_row() {
     assert_eq!(
         answers_of(&items),
         vec![8],
-        "an empty code fence with no words (6, 7) has no words to list in Agent messages"
+        "an empty code fence with no words (6, 7) has no words for the card to say"
     );
 }
 
@@ -76,20 +77,22 @@ fn a_message_is_older_than_the_cut_when_it_is_before_the_first_item_that_was_bui
 
 #[test]
 fn thinning_keeps_the_first_the_last_and_the_active_one_and_never_more_than_asked() {
-    for n in [21, 40, 100, 500] {
+    // Mended for build167: the stack holds 31 ticks (Cursor's), where it held 20 dashes, so 32 is the first that is thinned.
+    for n in [32, 40, 100, 500] {
         for active in [0, 1, n / 3, n / 2, n - 2, n - 1] {
             let keep = thinned(n, active, MOST);
-            assert!(keep.len() <= MOST, "{n} messages, at {active}: {} dashes", keep.len());
+            assert!(keep.len() <= MOST, "{n} messages, at {active}: {} ticks", keep.len());
             assert_eq!(keep.first(), Some(&0), "{n} {active}");
             assert_eq!(keep.last(), Some(&(n - 1)), "{n} {active}");
-            assert!(keep.contains(&active), "{n} {active}: the dash that the person is at is always there");
+            assert!(keep.contains(&active), "{n} {active}: the tick that the person is at is always there");
             assert!(keep.windows(2).all(|pair| pair[0] < pair[1]), "{n} {active}: in order, none twice");
         }
     }
 }
 
 #[test]
-fn a_stack_of_twenty_or_less_is_not_thinned() {
+fn a_stack_of_31_or_less_is_not_thinned() {
+    assert_eq!(MOST, 31, "Cursor's strip has 31 ticks");
     assert_eq!(thinned(12, 4, MOST), (0..12).collect::<Vec<_>>());
     assert_eq!(thinned(MOST, 7, MOST), (0..MOST).collect::<Vec<_>>());
     assert_eq!(thinned(3, 1, MOST), vec![0, 1, 2]);
@@ -311,114 +314,81 @@ fn a_row_of_a_very_long_answer_reads_only_as_far_as_it_needs() {
 // ---- the strip's geometry --------------------------------------------------------------------------------------------------------
 
 #[test]
-fn a_press_on_the_frame_is_nearest_to_the_dash_whose_cell_it_is_in_and_never_off_the_ends() {
-    // The first dash's cell begins under the room above it (6 points) and each cell is 11 high.
-    assert_eq!(nearest(0.0, 5), 0, "above the first dash is the first");
-    assert_eq!(nearest(6.0 + 10.9, 5), 0);
-    assert_eq!(nearest(6.0 + 11.0, 5), 1, "the next cell begins 11 points on");
-    assert_eq!(nearest(6.0 + 11.0 * 3.0 + 5.5, 5), 3);
+fn a_press_on_the_frame_is_nearest_to_the_tick_whose_cell_it_is_in_and_never_off_the_ends() {
+    // Mended for build167: the cells are 10 high now (Cursor's pitch), where they were 11. The first tick's cell begins under the room above it (6 points).
+    assert_eq!(nearest(0.0, 5), 0, "above the first tick is the first");
+    assert_eq!(nearest(6.0 + 9.9, 5), 0);
+    assert_eq!(nearest(6.0 + 10.0, 5), 1, "the next cell begins 10 points on");
+    assert_eq!(nearest(6.0 + 10.0 * 3.0 + 5.0, 5), 3);
     assert_eq!(nearest(1000.0, 5), 4, "under the last is the last");
     assert_eq!(nearest(-8.0, 5), 0);
-    assert_eq!(nearest(30.0, 0), 0, "no dash at all is not an index out of range");
+    assert_eq!(nearest(30.0, 0), 0, "no tick at all is not an index out of range");
 }
 
 #[test]
 fn a_press_on_a_stack_of_two_goes_to_the_first_above_the_middle_of_the_frame_and_to_the_second_under_it() {
-    // The frame of two is 34 points: 6 over the first dash, a cell of 11 for each, 6 under the second.
+    // The frame of two is 32 points: 6 over the first tick, a cell of 10 for each, 6 under the second.
     assert_eq!(nearest(0.0, 2), 0);
-    assert_eq!(nearest(6.0 + 10.9, 2), 0, "the lower edge of the first cell is the first");
-    assert_eq!(nearest(6.0 + 11.0, 2), 1, "and the next point is the second");
+    assert_eq!(nearest(6.0 + 9.9, 2), 0, "the lower edge of the first cell is the first");
+    assert_eq!(nearest(6.0 + 10.0, 2), 1, "and the next point is the second");
     assert_eq!(nearest(frame_height(2), 2), 1, "the foot of the frame is the second, never a third that is not there");
     assert_eq!(nearest(1000.0, 2), 1);
 }
 
 #[test]
-fn the_frame_is_as_high_as_its_dashes_and_the_room_over_the_first_and_under_the_last() {
-    assert_eq!(frame_height(12), 12.0 * 11.0 + 12.0);
-    assert_eq!(frame_height(3), 45.0);
-    assert_eq!(frame_height(LEAST), 34.0, "the smallest frame is the one of two dashes, and it is still more than the 24 points of a control");
+fn the_frame_is_as_high_as_its_ticks_and_the_room_over_the_first_and_under_the_last() {
+    assert_eq!(frame_height(12), 12.0 * 10.0 + 12.0);
+    assert_eq!(frame_height(3), 42.0);
+    assert_eq!(frame_height(31), 322.0, "the whole of Cursor's 31 ticks");
+    assert_eq!(frame_height(LEAST), 32.0, "the smallest frame is the one of two ticks, and it is still more than the 24 points of a control");
 }
 
 #[test]
-fn a_low_room_holds_fewer_dashes_but_never_fewer_than_three_or_more_than_twenty() {
-    assert_eq!(fit_most(900.0), 20);
-    assert_eq!(fit_most(284.0), 20, "twenty dashes and the air above and under them");
-    assert_eq!(fit_most(200.0), 14);
+fn a_low_room_holds_fewer_ticks_but_never_fewer_than_three_or_more_than_31() {
+    // Mended for build167: ticks 10 apart and 31 at the most, where dashes were 11 apart and 20.
+    assert_eq!(fit_most(900.0), 31);
+    assert_eq!(fit_most(346.0), 31, "31 ticks and the air above and under them (6 and 12 at each end)");
+    assert_eq!(fit_most(345.0), 30);
+    assert_eq!(fit_most(284.0), 24);
+    assert_eq!(fit_most(200.0), 16);
     assert_eq!(fit_most(60.0), 3, "a room that is hardly there still gets the least that a stack that is cut is drawn with");
     assert_eq!(fit_most(0.0), 3);
 }
 
 #[test]
 fn a_stack_of_two_is_drawn_whole_at_any_height_and_a_longer_one_is_never_cut_to_fewer_than_it_can_keep() {
-    // A Thread of `LEAST` messages is never thinned: both dashes, whether the room holds a hundred or none.
+    // A Thread of `LEAST` messages is never thinned: both ticks, whether the room holds a hundred or none.
     for height in [0.0, 30.0, 60.0, 200.0, 900.0] {
         for active in 0..LEAST {
             assert_eq!(thinned(LEAST, active, fit_most(height)), vec![0, 1], "{height} points, at {active}");
         }
     }
-    // A longer one in a room that hardly holds one keeps the first, the last and the one that is read. `thinned` gives every dash back when it
-    // is asked for fewer than it can keep, so a `fit_most` that fell to `LEAST` would draw all ten dashes into a room that holds none.
+    // A longer one in a room that hardly holds one keeps the first, the last and the one that is read. `thinned` gives every tick back when it
+    // is asked for fewer than it can keep, so a `fit_most` that fell to `LEAST` would draw all ten ticks into a room that holds none.
     let keep = thinned(10, 4, fit_most(0.0));
     assert_eq!(keep.len(), 3, "{keep:?}");
     assert!(keep.contains(&0) && keep.contains(&9) && keep.contains(&4), "{keep:?}");
 }
 
 #[test]
-fn a_dash_is_lighter_for_the_message_that_is_read_and_all_of_them_are_while_the_pointer_is_in_the_column() {
-    // Mended for T3-7: the levels are a function of the scheme now (`levels`), and the rest level is no longer 0.14 (`rest < 0.2` said that the
-    // strip was out of the way: it was out of sight, 1.4 to 1). The order is what is left to say here; `strip_levels` has the contrast.
+fn a_tick_is_plainer_for_the_message_that_is_read_and_for_the_one_the_pointer_is_on_than_the_rest() {
+    // Mended for build167: two levels now (`levels`), the lit one and the rest, where there were four (rest, pointed, read, both): the one that is read and the one
+    // under the pointer are both the plain text, and every other tick is a quiet 28 per cent of the way there. `strip_levels` has the contrast.
     let theme = Theme::new(Appearance::Dark);
-    let (rest, read, pointed, pointed_read) = (levels(theme).of(false, false), levels(theme).of(false, true), levels(theme).of(true, false), levels(theme).of(true, true));
-    assert!(rest < pointed && pointed < read && read < pointed_read, "{rest} {pointed} {read} {pointed_read}");
+    let (rest, lit) = (levels(theme).of(false), levels(theme).of(true));
+    assert!(rest < lit, "{rest} {lit}");
+    assert_eq!(lit, 1.0, "the lit one is the text's own colour");
 }
 
-// ---- the panel ---------------------------------------------------------------------------------------------------------------------
+// ---- the card ---------------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn the_panels_list_is_as_tall_as_its_rows_up_to_what_the_room_leaves_air_for_and_never_less_than_one_row() {
-    assert_eq!(body_height(3, 700.0), 3.0 * ROW_H, "a few messages are as many rows, and the panel is no taller");
-    assert_eq!(body_height(0, 700.0), ROW_H, "nothing to list still leaves a row's height, so that the panel is not a sliver");
-    let long = body_height(500, 700.0);
-    assert!(long < 700.0 - 112.0 && long > 6.0 * ROW_H, "500 messages fill what the room leaves and no more: {long}");
-    assert!(HEAD + long + 2.0 * S1 + 112.0 <= 700.0 + 0.5, "the panel with its head leaves 112 points of air in the room: {long}");
-    assert!(body_height(500, 300.0) >= 200.0 - HEAD - 2.0 * S1, "a low room still gets a list of a few rows, and the panel then goes past its edges");
-    assert!(body_height(500, 900.0) > body_height(500, 700.0), "a taller room gives more of the list");
-}
-
-#[test]
-fn the_words_of_a_row_can_be_read_on_the_panels_ground_in_every_colour_scheme() {
+fn the_quiet_words_of_the_card_can_be_read_on_what_floats_in_every_colour_scheme() {
     for scheme in crate::theme::schemes::all() {
         let theme = Theme::from_scheme(scheme);
         let ground = design::fill(&theme, Tone::Floating);
         let ratio = contrast(words_on(theme), ground);
-        assert!(ratio >= READABLE, "{}: the words of a row are {ratio:.2} to 1 on the panel (least {READABLE})", scheme.name);
-    }
-}
-
-#[test]
-fn the_agents_tab_is_shown_only_where_the_agent_has_an_answer_to_list_and_otherwise_the_persons_own() {
-    assert_eq!(tab_shown(Tab::Agent, 3), Tab::Agent);
-    assert_eq!(tab_shown(Tab::You, 3), Tab::You);
-    assert_eq!(tab_shown(Tab::Agent, 0), Tab::You, "no answer to list: the list is his own, whatever was asked for");
-    assert_eq!(Tab::default(), Tab::You, "the panel opens on his own messages");
-}
-
-#[test]
-fn the_panel_is_made_tall_for_the_longer_of_its_two_lists_so_that_a_press_on_a_tab_does_not_move_it() {
-    assert_eq!(panel_rows(12, 24), 24);
-    assert_eq!(panel_rows(24, 12), 24);
-    assert_eq!(panel_rows(5, 0), 5, "no answers: the person's own list alone");
-}
-
-#[test]
-fn the_dash_that_is_read_is_three_to_one_against_the_pane_in_every_scheme_and_plain_with_the_pointer_on_the_strip() {
-    // Mended for T3-7: this said, too, that the others are at most 1.7 to 1 at rest ("out of the way"); they are 3 to 1 now (`strip_levels`).
-    for scheme in crate::theme::schemes::all() {
-        let theme = Theme::from_scheme(scheme);
-        let ground = pane(theme);
-        let read = contrast(ink(theme, levels(theme).of(false, true)), ground);
-        assert!(read >= 3.0, "{}: the dash that is read is {read:.2} to 1 on the pane (least 3)", scheme.name);
-        assert!(contrast(ink(theme, levels(theme).of(true, true)), ground) >= 7.0, "{}: and the one that is read, with the pointer on the strip, is plain", scheme.name);
+        assert!(ratio >= READABLE, "{}: the quiet words of the card are {ratio:.2} to 1 on its ground (least {READABLE})", scheme.name);
     }
 }
 

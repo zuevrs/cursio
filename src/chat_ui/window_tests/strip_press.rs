@@ -95,7 +95,7 @@ fn at_the_end(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<
     size_to(cx, handle, 1280.0, 560.0);
     let drawn = boxes(cx, handle);
     assert!(drawn.contains_key("history-rail"), "the strip is there: {:?}", drawn.keys().collect::<Vec<_>>());
-    assert_eq!(drawn["history-rail-active"], drawn["history-rail-dash-5"], "at its end the last message is the one that is read");
+    assert_eq!(drawn["history-rail-active"], drawn["history-tick-5"], "at its end the last message is the one that is read");
     let (top, bottom) = row_of(&view, 9, cx).expect("the fourth message is drawn");
     let (list, height) = (drawn["chat-transcript"].1, drawn["chat-transcript"].3);
     assert!(top >= list && bottom <= list + height, "the fourth message is in sight: {top}..{bottom} in {list}..{}", list + height);
@@ -103,12 +103,12 @@ fn at_the_end(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<
 }
 
 #[gpui_kit::test]
-fn a_press_on_a_dash_of_a_message_that_is_in_sight_moves_the_mark_to_it_and_flashes_its_row_once(cx: &mut TestAppContext) {
+fn a_press_on_a_tick_of_a_message_that_is_in_sight_moves_the_mark_to_it_and_flashes_its_row_once(cx: &mut TestAppContext) {
     let (_guard, handle, view) = at_the_end(cx);
     let (top, bottom) = row_of(&view, 9, cx).expect("drawn");
-    press_on(cx, handle, "history-rail-dash-3");
+    press_on(cx, handle, "history-tick-3");
     let after = boxes(cx, handle);
-    assert_eq!(after["history-rail-active"], after["history-rail-dash-3"], "the mark is at the message that was pressed: {:?}", after.keys().collect::<Vec<_>>());
+    assert_eq!(after["history-rail-active"], after["history-tick-3"], "the mark is at the message that was pressed: {:?}", after.keys().collect::<Vec<_>>());
     let (top_now, _) = row_of(&view, 9, cx).expect("still drawn");
     assert!((top_now - top).abs() <= 1.0, "the list had nowhere to go, so the press moved nothing: {top} then {top_now}");
     let flash = *after.get("history-rail-flash").unwrap_or_else(|| panic!("the row of the message flashes: {:?}", after.keys().collect::<Vec<_>>()));
@@ -118,35 +118,17 @@ fn a_press_on_a_dash_of_a_message_that_is_in_sight_moves_the_mark_to_it_and_flas
     settle(cx, handle);
     let later = boxes(cx, handle);
     assert!(!later.contains_key("history-rail-flash"), "the wash is over: {:?}", later.keys().collect::<Vec<_>>());
-    assert_eq!(later["history-rail-active"], later["history-rail-dash-3"], "and the mark stays where it was put");
-}
-
-#[gpui_kit::test]
-fn a_press_on_a_row_of_the_panel_does_the_same(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = at_the_end(cx);
-    let frame = boxes(cx, handle)["history-rail"];
-    cx.update_window(handle, |_, window, cx| move_to(window, cx, frame.0 + frame.2 / 2.0, frame.1 + frame.3 / 2.0)).unwrap();
-    settle(cx, handle);
-    let open = boxes(cx, handle);
-    assert_eq!(open["history-rail-marked"], open["history-rail-row-5"], "the panel marks the message that is read: it is the last");
-    let (top, _) = row_of(&view, 9, cx).expect("drawn");
-    press_on(cx, handle, "history-rail-row-3");
-    let after = boxes(cx, handle);
-    assert_eq!(after["history-rail-marked"], after["history-rail-row-3"], "the row that was pressed is marked");
-    assert_eq!(after["history-rail-active"], after["history-rail-dash-3"], "and so is its dash");
-    assert!(after.contains_key("history-rail-flash"), "and its message flashes: {:?}", after.keys().collect::<Vec<_>>());
-    let (top_now, _) = row_of(&view, 9, cx).expect("still drawn");
-    assert!((top_now - top).abs() <= 1.0, "with nothing moved: {top} then {top_now}");
+    assert_eq!(later["history-rail-active"], later["history-tick-3"], "and the mark stays where it was put");
 }
 
 #[gpui_kit::test]
 fn a_message_that_is_not_in_sight_is_taken_to_and_does_not_flash(cx: &mut TestAppContext) {
     let (_guard, handle, view) = at_the_end(cx);
     assert!(row_of(&view, 0, cx).is_none_or(|(_, bottom)| bottom < boxes(cx, handle)["chat-transcript"].1), "the first message is not in sight at the end");
-    press_on(cx, handle, "history-rail-dash-0");
+    press_on(cx, handle, "history-tick-0");
     settle(cx, handle);
     let after = boxes(cx, handle);
-    assert_eq!(after["history-rail-active"], after["history-rail-dash-0"], "the Thread went to the first message and it is the one that is read");
+    assert_eq!(after["history-rail-active"], after["history-tick-0"], "the Thread went to the first message and it is the one that is read");
     assert!(!after.contains_key("history-rail-flash"), "a press that took the Thread somewhere is seen by that: {:?}", after.keys().collect::<Vec<_>>());
 }
 
@@ -158,9 +140,9 @@ fn where_no_motion_is_wanted_the_mark_moves_and_nothing_flashes(cx: &mut TestApp
         crate::widgets::follow_the_system(cx);
     });
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        press_on(cx, handle, "history-rail-dash-3");
+        press_on(cx, handle, "history-tick-3");
         let after = boxes(cx, handle);
-        assert_eq!(after["history-rail-active"], after["history-rail-dash-3"], "the mark is at the message that was pressed");
+        assert_eq!(after["history-rail-active"], after["history-tick-3"], "the mark is at the message that was pressed");
         assert!(!after.contains_key("history-rail-flash"), "with no motion there is no wash: {:?}", after.keys().collect::<Vec<_>>());
     }));
     cx.update(|cx| {
@@ -175,15 +157,15 @@ fn where_no_motion_is_wanted_the_mark_moves_and_nothing_flashes(cx: &mut TestApp
 #[gpui_kit::test]
 fn the_mark_follows_the_reader_again_when_he_moves_the_thread(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = at_the_end(cx);
-    press_on(cx, handle, "history-rail-dash-3");
+    press_on(cx, handle, "history-tick-3");
     settle(cx, handle);
     let picked = boxes(cx, handle);
-    assert_eq!(picked["history-rail-active"], picked["history-rail-dash-3"], "the press put the mark at the fourth message");
+    assert_eq!(picked["history-rail-active"], picked["history-tick-3"], "the press put the mark at the fourth message");
     // He goes to the start of the Thread with the wheel: the first message is the one that is read.
     cx.update_window(handle, |_, window, cx| wheel_at(window, cx, 600.0, 300.0, 3000.0)).unwrap();
     settle(cx, handle);
     let top = boxes(cx, handle);
-    assert_eq!(top["history-rail-active"], top["history-rail-dash-0"], "at the start of the Thread the mark is at the first message");
+    assert_eq!(top["history-rail-active"], top["history-tick-0"], "at the start of the Thread the mark is at the first message");
     // And back to its end: the mark is at the last, and not where the press had put it. A list that went from one end to the other knows its
     // length a frame late, so he turns the wheel on more than once.
     for _ in 0..4 {
@@ -191,5 +173,5 @@ fn the_mark_follows_the_reader_again_when_he_moves_the_thread(cx: &mut TestAppCo
         settle(cx, handle);
     }
     let end = boxes(cx, handle);
-    assert_eq!(end["history-rail-active"], end["history-rail-dash-5"], "at its end again the mark is at the last message");
+    assert_eq!(end["history-rail-active"], end["history-tick-5"], "at its end again the mark is at the last message");
 }

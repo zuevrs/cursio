@@ -39,7 +39,7 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/chat_ui/cards.rs", "switch 1, icon 4", "a switch's track and round icon-only buttons; Send now is a rectangle of the ladder since build16_form_calm"),
     ("src/chat_ui/cursor.rs", "icon 1, bar 1, dot 4", "a round revert arrow, the usage bar and the dots of a to-do; the usage button, the pills over the field and the chips of the footer are rectangles of the ladder since build16_form_calm"),
     ("src/chat_ui/govern.rs", "state 1", "the footer chip that says what is allowed for this session"),
-    ("src/chat_ui/history_rail.rs", "dot 1", "a dash of the rail, under 8 points"),
+    ("src/chat_ui/history_rail.rs", "dot 1", "a tick of the rail, 2 points thick"),
     ("src/chat_ui/media_row.rs", "icon 2", "the round remove button of a thumbnail and its hit box, icon only"),
     ("src/chat_ui/render.rs", "state 1, icon 1", "the jump pill (Back to the latest, N new) says a state, and the Send button is round with an icon only"),
     ("src/chat_ui/rich.rs", "dot 1", "the ring of a pending step, 7 points"),

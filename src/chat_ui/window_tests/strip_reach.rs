@@ -1,5 +1,6 @@
-//! Pressing every row of `Your messages` and `Agent messages` in the strip's panel (`history_rail.rs`), including narrations inside shut
-//! runs of tools (`Shown::Run` and `Shown::Inside`).
+//! Pressing every tick of the strip (`history_rail.rs`) of a Thread whose turns have narrations inside shut runs of tools (`Shown::Run` and
+//! `Shown::Inside`), and the card of each tick. (Until build167 this file pressed the rows of the strip's two-tab panel, `Your messages` and
+//! `Agent messages`; the panel is gone and so are the rows of the agent's messages: an answer is told in the card of his message.)
 
 use super::*;
 use crate::chat::{Detail, Event, How};
@@ -131,7 +132,7 @@ fn in_sight_in_transcript(found: &Boxes, name: &str) -> bool {
 }
 
 #[gpui_kit::test]
-fn pressing_every_row_of_both_tabs_opens_shut_runs_shows_the_message_and_keeps_the_pressed_row_marked(cx: &mut TestAppContext) {
+fn pressing_every_tick_shows_the_message_and_keeps_the_pressed_tick_marked_and_each_tick_has_a_card_with_his_words_and_the_answers_start(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, _view) = chat_window(cx, true, three_turns_with_narrations());
     size_to(cx, handle, 1280.0, 700.0);
 
@@ -142,69 +143,42 @@ fn pressing_every_row_of_both_tabs_opens_shut_runs_shows_the_message_and_keeps_t
     assert_eq!(marks.len(), 3, "three user messages: {marks:?}");
     assert_eq!(says.len(), 9, "nine agent messages (two narrations and one final answer per turn): {says:?}");
 
-    // Point at the strip to open the panel on `Your messages`.
-    let (sx, sy, sw, sh) = boxes(cx, handle)["history-rail"];
-    cx.update_window(handle, |_, window, cx| move_to(window, cx, sx + sw / 2.0, sy + sh / 2.0)).unwrap();
-    settle(cx, handle);
-
-    // Press every row of `Your messages` (0..3), and reversed, asserting the message box is in sight and the pressed row stays marked.
+    // Press every tick (0..3), and again in another order, asserting the message box is in sight and the pressed tick is the one that is read.
     for row in [0usize, 1, 2, 1, 0, 2] {
-        let row_name = format!("history-rail-row-{row}");
-        press_named(cx, handle, &row_name);
+        let tick_name = format!("history-tick-{row}");
+        press_named(cx, handle, &tick_name);
         let now = boxes(cx, handle);
         let msg_name = format!("msg-box-{}", marks[row]);
         assert!(
             in_sight_in_transcript(&now, &msg_name),
-            "Your messages row {row} (item {}) should bring {msg_name} into sight in the transcript",
+            "tick {row} (item {}) should bring {msg_name} into sight in the transcript",
             marks[row]
         );
         assert_eq!(
-            now.get("history-rail-marked"),
-            now.get(&row_name),
-            "Your messages row {row} was pressed and must be history-rail-marked"
+            now.get("history-rail-active"),
+            now.get(&tick_name),
+            "tick {row} was pressed and must be the one that is read"
         );
     }
 
-    // Switch to `Agent messages` and press every one of the 9 rows (including both narrations inside each turn's shut run).
-    press_named(cx, handle, "history-rail-tab-agent");
-    for row in (0..9).chain((0..8).rev()) {
-        let row_name = format!("history-rail-row-{row}");
-        press_named(cx, handle, &row_name);
+    // The pointer is on the strip after the presses: the card of the tick that is lit is up, and every tick has one. Each message has an answer
+    // (the first of its turn is a narration inside a shut run), so each card is the two parts: his words and the start of the answer, 80 at
+    // most and more than one part alone.
+    for row in 0..3 {
+        let tick = boxes(cx, handle)[&format!("history-tick-{row}")];
+        cx.update_window(handle, |_, window, cx| move_to(window, cx, tick.0 + 2.0, tick.1 + tick.3 / 2.0)).unwrap();
+        settle(cx, handle);
+        crate::widgets::advance_clock(std::time::Duration::from_millis(250));
+        settle(cx, handle);
         let now = boxes(cx, handle);
-        let said_name = format!("chat-said-{}", says[row]);
-        assert!(
-            in_sight_in_transcript(&now, &said_name),
-            "Agent messages row {row} (item {}) should open its run and bring {said_name} into sight in the transcript",
-            says[row]
-        );
-        assert_eq!(
-            now.get("history-rail-marked"),
-            now.get(&row_name),
-            "Agent messages row {row} (item {}) was pressed and must stay history-rail-marked",
-            says[row]
-        );
+        let card = *now.get("history-card").unwrap_or_else(|| panic!("tick {row} has a card: {:?}", now.keys().filter(|name| name.starts_with("history")).collect::<Vec<_>>()));
+        assert!(card.3 > 28.0 && card.3 <= 80.5, "tick {row}: his words and the start of the answer, two lines each at most: {card:?}");
     }
 
-    // A run that was opened by pressing a narration row can be shut again by clicking its fold line, and the choice stays the user's.
-    press_named(cx, handle, "history-rail-row-0");
-    let first_run = says[0];
-    assert!(in_sight_in_transcript(&boxes(cx, handle), &format!("chat-said-{first_run}")));
-    press_named(cx, handle, &format!("chat-fold-{first_run}"));
-    crate::widgets::advance_clock(std::time::Duration::from_millis(500));
-    settle(cx, handle);
-    assert!(
-        !in_sight_in_transcript(&boxes(cx, handle), &format!("chat-said-{first_run}")),
-        "clicking the fold line shuts the run again"
-    );
-
-    // Pressing a narration near the end of the Thread (row 6, item 15) marks row 6 even while the end of the Thread stays in view,
-    // and scrolling up somewhere else moves history-rail-marked to where the person is reading now.
-    let (sx, sy, sw, sh) = boxes(cx, handle)["history-rail"];
-    cx.update_window(handle, |_, window, cx| move_to(window, cx, sx + sw / 2.0, sy + sh / 2.0)).unwrap();
-    settle(cx, handle);
-    press_named(cx, handle, "history-rail-tab-agent");
-    press_named(cx, handle, "history-rail-row-6");
-    assert_eq!(boxes(cx, handle).get("history-rail-marked"), boxes(cx, handle).get("history-rail-row-6"));
+    // Pressing the last message (item 18, near the end of the Thread) marks it even while the end of the Thread stays in view, and scrolling up
+    // somewhere else moves the mark to where the person is reading now.
+    press_named(cx, handle, "history-tick-2");
+    assert_eq!(boxes(cx, handle).get("history-rail-active"), boxes(cx, handle).get("history-tick-2"));
     cx.update_window(handle, |_, window, cx| {
         let wheel = gpui_kit::PlatformInput::ScrollWheel(gpui_kit::ScrollWheelEvent {
             position: gpui_kit::point(px(400.0), px(300.0)),
@@ -218,14 +192,14 @@ fn pressing_every_row_of_both_tabs_opens_shut_runs_shows_the_message_and_keeps_t
     settle(cx, handle);
     let scrolled = boxes(cx, handle);
     assert_ne!(
-        scrolled.get("history-rail-marked"),
-        scrolled.get("history-rail-row-6"),
-        "when the person scrolls to read somewhere else, history-rail-marked follows where they read"
+        scrolled.get("history-rail-active"),
+        scrolled.get("history-tick-2"),
+        "when the person scrolls to read somewhere else, the mark follows where they read"
     );
 }
 
 #[gpui_kit::test]
-fn retried_turns_and_empty_fences_are_not_listed_so_every_row_in_both_tabs_has_a_message_in_the_thread(cx: &mut TestAppContext) {
+fn retried_turns_and_empty_fences_are_not_listed_so_every_tick_has_a_message_in_the_thread(cx: &mut TestAppContext) {
     let mut events = three_turns_with_narrations();
     // Turn 3 fails and is tried again with the same prompt (`Fold::Again`), plus an empty fence chunk before the real answer.
     events.push(Event::User {
@@ -253,27 +227,14 @@ fn retried_turns_and_empty_fences_are_not_listed_so_every_row_in_both_tabs_has_a
         let log = terminal.read(cx).chat().expect("a conversation");
         (marks_of(&log.items), answers_of(&log.items))
     });
-    assert_eq!(marks.len(), 4, "the retried User item is Fold::Again (Shown::Hidden) and is not a second row: {marks:?}");
+    assert_eq!(marks.len(), 4, "the retried User item is Fold::Again (Shown::Hidden) and is not a second tick: {marks:?}");
     assert_eq!(says.len(), 10, "the empty code fence is not listed as an answer: {says:?}");
 
-    let (sx, sy, sw, sh) = boxes(cx, handle)["history-rail"];
-    cx.update_window(handle, |_, window, cx| move_to(window, cx, sx + sw / 2.0, sy + sh / 2.0)).unwrap();
-    settle(cx, handle);
-
     for (row, &item) in marks.iter().enumerate() {
-        let row_name = format!("history-rail-row-{row}");
-        press_named(cx, handle, &row_name);
+        let tick_name = format!("history-tick-{row}");
+        press_named(cx, handle, &tick_name);
         let now = boxes(cx, handle);
-        assert!(in_sight_in_transcript(&now, &format!("msg-box-{item}")), "Your messages row {row} (item {item}) is in sight");
-        assert_eq!(now.get("history-rail-marked"), now.get(&row_name));
-    }
-
-    press_named(cx, handle, "history-rail-tab-agent");
-    for (row, &item) in says.iter().enumerate() {
-        let row_name = format!("history-rail-row-{row}");
-        press_named(cx, handle, &row_name);
-        let now = boxes(cx, handle);
-        assert!(in_sight_in_transcript(&now, &format!("chat-said-{item}")), "Agent messages row {row} (item {item}) is in sight");
-        assert_eq!(now.get("history-rail-marked"), now.get(&row_name));
+        assert!(in_sight_in_transcript(&now, &format!("msg-box-{item}")), "tick {row} (item {item}) is in sight");
+        assert_eq!(now.get("history-rail-active"), now.get(&tick_name));
     }
 }

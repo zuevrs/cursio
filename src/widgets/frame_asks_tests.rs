@@ -179,11 +179,11 @@ const ROWS: &[Row] = &[
     },
     Row {
         file: "src/chat_ui/history_rail.rs",
-        calls: 1,
-        what: "the wash over the row that a press on the history rail went to",
+        calls: 2,
+        what: "the wash over the row that a press on the history rail went to, and the ticks' glide to their lengths under the pointer",
         when: When::Moving,
         rate: Rate::Refresh,
-        reason: "`FLASH` (700 ms) after the press; `wash` clears the flash and asks nothing when `done` reaches 1 or motion is not wanted",
+        reason: "`FLASH` (700 ms) after the press; `wash` clears the flash and asks nothing when `done` reaches 1 or motion is not wanted. The glide is 100 ms (`design::motion::FOLLOW`): `Growth::at` says it is on its way only until then, and with no motion or in a stepped run it snaps and asks nothing",
     },
     Row {
         file: "src/chat_ui/motion.rs",

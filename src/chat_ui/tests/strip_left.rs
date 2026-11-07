@@ -1,7 +1,7 @@
 //! The numbers of the strip at the pane's LEFT edge (way A of `design12_message_rail_left`, built by `build13_message_rail_left`), with no
 //! window: the strip's frame stands 8 points in, the words give up room at the left (24 at most) and the table of what the words keep in the
 //! panes that the study measured. That the right edge gives up nothing is a thing of how the rows are drawn, so it is measured in a window:
-//! `window_tests/strip_left.rs`, which draws the strip, its panel and the words. The narrow panes are `strip_narrow.rs`.
+//! `window_tests/strip_left.rs`, which draws the strip, its card and the words. The narrow panes are `strip_narrow.rs`.
 
 use super::strip_narrow::words_span;
 use super::*;

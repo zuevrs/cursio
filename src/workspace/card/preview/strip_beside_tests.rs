@@ -1,7 +1,7 @@
 //! The strip of a Thread's own messages (`chat_ui::history_rail`) where the Thread's left edge is not the window's: a split's second pane,
 //! and a Thread that has a file beside it. It stands at the LEFT of its own pane in both (way A of `design12_message_rail_left`, built by
 //! `build13_message_rail_left`), clear of the divider that is at the pane's left in the first and of the one between the Thread and the file in
-//! the second; its panel opens at its right and stays in the pane. The panes are stand-ins (a closed session, nothing is spawned); a pane is a
+//! the second; its card comes at its right and stays in the pane. The panes are stand-ins (a closed session, nothing is spawned); a pane is a
 //! Thread when it has heard a conversation. The strip alone, in a window of its own, is `chat_ui::window_tests::strip_left`.
 
 use super::*;
@@ -24,10 +24,10 @@ const ROOT: &str = "/tmp/strip-beside-tests";
 const STRIP_INSET: f32 = 8.0;
 /// The frame's width.
 const STRIP_FRAME: f32 = 28.0;
-/// The gap between the frame and the panel, which the panel's bridge holds so that the pointer does not fall through.
+/// The gap between the frame and the card.
 const STRIP_GAP: f32 = 8.0;
-/// The panel's width.
-const STRIP_PANEL: f32 = 292.0;
+/// The card's width.
+const STRIP_CARD: f32 = 300.0;
 /// How far from the pane's left edge the words begin in a pane that is under 860 points: the inset, the frame and 4 points of air.
 const STRIP_REACH: f32 = 40.0;
 
@@ -149,17 +149,17 @@ fn the_strip_of_a_split_s_second_pane_stands_at_the_left_of_that_pane_clear_of_t
     assert!((left - (room.0 + STRIP_REACH)).abs() <= 0.5, "the words begin at the reach from the Thread's left edge: {left} in {room:?}");
     assert!(right <= room.0 + room.2 - 16.0 + 0.5, "and leave the scroll bar's track at the right alone: {right} in {room:?}");
 
-    // The panel opens at the strip's right and stays in the pane.
+    // The card comes at the strip's right and stays in the pane.
     let (frame, open) = point_on_the_strip(cx, *handle);
-    let panel = *open.get("history-rail-panel").unwrap_or_else(|| panic!("a pointer on the strip opens the panel: {:?}", open.keys().collect::<Vec<_>>()));
-    assert_eq!(panel.2, STRIP_PANEL);
-    assert!((panel.0 - (frame.0 + frame.2) - STRIP_GAP).abs() <= 0.5, "{STRIP_GAP} points to the right of the frame: {panel:?} {frame:?}");
-    assert!(panel.0 + panel.2 <= room.0 + room.2, "inside its own Thread: {panel:?} in {room:?}");
-    assert!(panel.0 >= first.right(), "and not over the first pane: {panel:?} and {first:?}");
+    let card = *open.get("history-card").unwrap_or_else(|| panic!("a pointer on the strip brings the card: {:?}", open.keys().collect::<Vec<_>>()));
+    assert_eq!(card.2, STRIP_CARD);
+    assert!((card.0 - (frame.0 + frame.2) - STRIP_GAP).abs() <= 0.5, "{STRIP_GAP} points to the right of the frame: {card:?} {frame:?}");
+    assert!(card.0 + card.2 <= room.0 + room.2, "inside its own Thread: {card:?} in {room:?}");
+    assert!(card.0 >= first.right(), "and not over the first pane: {card:?} and {first:?}");
 }
 
 #[gpui_kit::test]
-fn the_strip_of_a_thread_that_has_a_file_beside_it_stands_at_the_left_of_the_thread_far_from_the_divider_and_its_panel_stays_in_the_thread(
+fn the_strip_of_a_thread_that_has_a_file_beside_it_stands_at_the_left_of_the_thread_far_from_the_divider_and_its_card_stays_in_the_thread(
     cx: &mut TestAppContext,
 ) {
     // One pane the width of the window, a Thread; a file asked for by it is read beside it and the Thread keeps the left of its pane.
@@ -188,7 +188,7 @@ fn the_strip_of_a_thread_that_has_a_file_beside_it_stands_at_the_left_of_the_thr
     assert!((left - (narrow.0 + STRIP_REACH)).abs() <= 0.5 && right <= narrow.0 + narrow.2 + 0.5, "the words are the Thread's, from the strip's reach: {left} to {right} in {narrow:?}");
 
     let (frame, open) = point_on_the_strip(cx, *handle);
-    let panel = *open.get("history-rail-panel").unwrap_or_else(|| panic!("a pointer on the strip opens the panel: {:?}", open.keys().collect::<Vec<_>>()));
-    assert!((panel.0 - (frame.0 + frame.2) - STRIP_GAP).abs() <= 0.5, "at the right of the frame: {panel:?} {frame:?}");
-    assert!(panel.0 + panel.2 <= narrow.0 + narrow.2, "and in the Thread, never over the file: {panel:?} in {narrow:?}");
+    let card = *open.get("history-card").unwrap_or_else(|| panic!("a pointer on the strip brings the card: {:?}", open.keys().collect::<Vec<_>>()));
+    assert!((card.0 - (frame.0 + frame.2) - STRIP_GAP).abs() <= 0.5, "at the right of the frame: {card:?} {frame:?}");
+    assert!(card.0 + card.2 <= narrow.0 + narrow.2, "and in the Thread, never over the file: {card:?} in {narrow:?}");
 }

@@ -19,8 +19,8 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("chat-note-*", "a line of the window's own words: text to read"),
     ("chat-ended-line", "the line that says the session ended: text to read"),
     ("msg-time-*", "the time of a message, as words"),
-    ("history-rail-dash-*", "a mark of 12 x 3 inside the strip's frame (history-rail, 28 wide): the frame takes the press and goes to the nearest of them"),
-    ("history-rail-active", "the dash that is read, the same box as one of the marks above"),
+    ("history-tick-*", "a tick of 6 to 19 x 2 inside the strip's frame (history-rail, 28 wide): the frame takes the press and goes to the nearest of them"),
+    ("history-rail-active", "the tick that is read, the same box as one of the ticks above"),
     // Mended with the Stop that lost its word: it is the round button of Send (28 across) with a square in it, and the pill's two words are gone.
     ("chat-stop-mark", "the square inside the Stop button (chat-stop, 28 across), which takes the press"),
     ("chat-stopping-mark", "the square inside the Stop button while it is Stopping: the button takes a press and ignores it"),
