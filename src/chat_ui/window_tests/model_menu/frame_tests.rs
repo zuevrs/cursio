@@ -55,8 +55,8 @@ fn the_first_menu_does_not_ask_the_library_for_a_frame_and_the_list_beside_it_is
     assert_eq!(source.matches("controls::mount(").count(), 2, "the first menu and the list beside it each come in once");
 }
 
-/// How clear the mark `name` was last drawn: the product of the arrivals it is inside. (Its rise is not read: the first menu and the list stand in an `anchored` layer of the
-/// library, which puts the box's own border at the place it was asked for, so a rise that is a margin does not show there and only the fade does.)
+/// How clear the mark `name` was last drawn: the product of the arrivals it is inside. (Its rise is not read: the probe's offset of a mark is the offset of the `anchored` layer
+/// that the menu stands in plus the rise, so a rise of 2 points cannot be told from it in a frame; the fade is the number that is read.)
 fn clear_of(name: &str) -> f32 {
     let (_, _, _, _, opacity, _, _) = crate::probe::drawn_of(name).unwrap_or_else(|| panic!("{name} is drawn: {}", crate::probe::all()));
     opacity
