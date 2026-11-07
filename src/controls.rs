@@ -2203,7 +2203,7 @@ pub fn said_words(text: &str, mono: SharedString, size: f32, line: f32, color: H
 /// What is in a place that has nothing to list. Which of the three it is decides what it can carry: only a place that is empty
 /// has a picture of its own, and a failed one has no way to be made without a reason and a button.
 enum Body {
-    Empty { icon: Option<&'static str>, hint: Option<SharedString>, action: Option<Way> },
+    Empty { icon: Option<&'static str>, hint: Option<SharedString>, example: Option<(SharedString, SharedString)>, action: Option<Way> },
     Loading,
     Failed {
         why: Why,
@@ -2231,7 +2231,7 @@ pub struct StateBlock {
 /// A place that is empty or being read. A place that failed is `StateBlock::failed`.
 pub fn state_block(phase: Phase, room: Room, title: impl Into<SharedString>, theme: &Theme) -> StateBlock {
     let body = match phase {
-        Phase::Empty => Body::Empty { icon: None, hint: None, action: None },
+        Phase::Empty => Body::Empty { icon: None, hint: None, example: None, action: None },
         Phase::Loading => Body::Loading,
     };
     StateBlock { room, theme: *theme, title: title.into(), name: None, body }
@@ -2270,6 +2270,15 @@ impl StateBlock {
         match &mut self.body {
             Body::Empty { hint, .. } | Body::Failed { hint, .. } => *hint = Some(line.into()),
             Body::Loading => {}
+        }
+        self
+    }
+
+    /// A real example of what to add, in a line of its own under the hint and over the button, in the font of the terminal (`mono`, the family
+    /// the person set for it): it is a thing to type, to paste or to write, and it is quiet words, not a button. Only a place that is empty has one.
+    pub fn example(mut self, text: impl Into<SharedString>, mono: impl Into<SharedString>) -> Self {
+        if let Body::Empty { example, .. } = &mut self.body {
+            *example = Some((text.into(), mono.into()));
         }
         self
     }
@@ -2315,6 +2324,8 @@ struct Parts {
     picture: Option<AnyElement>,
     why: Option<Div>,
     hint: Option<SharedString>,
+    /// The example of an empty place and the font it is set in.
+    example: Option<(SharedString, SharedString)>,
     first: Option<Way>,
     second: Option<Way>,
 }
@@ -2336,7 +2347,7 @@ impl RenderOnce for StateBlock {
             })
         };
         let line = |text: SharedString| div().text_size(px(hint_size)).line_height(px(16.0)).text_color(theme.text_faint).child(text);
-        let Parts { picture, why, hint, first, second } =
+        let Parts { picture, why, hint, example, first, second } =
             match self.body {
                 Body::Loading if widgets::moves() => {
                     // look-allow: the state block and its spinner take `ICON_LARGE` for a page and `ICON` for a card, both set in one place above
@@ -2354,10 +2365,11 @@ impl RenderOnce for StateBlock {
                         .into_any_element();
                     Parts { picture: Some(dots), ..Parts::default() }
                 }
-                Body::Empty { icon, hint, action } => Parts {
+                Body::Empty { icon, hint, example, action } => Parts {
                     // look-allow: the state block and its picture take `ICON_LARGE` for a page and `ICON` for a card, both set in one place above
                     picture: icon.map(|icon| glyph(icon, size, theme.text_faint).into_any_element()),
                     hint,
+                    example,
                     first: action,
                     ..Parts::default()
                 },
@@ -2374,6 +2386,7 @@ impl RenderOnce for StateBlock {
                         picture: Some(glyph(crate::assets::ALERT, size, theme.danger).into_any_element()),
                         why: Some(why),
                         hint,
+                        example: None,
                         first: Some(way),
                         second: also,
                     }
@@ -2409,6 +2422,7 @@ impl RenderOnce for StateBlock {
             .child(part("title", div().text_size(px(title_size)).line_height(px(16.0)).text_color(theme.text_dim).child(self.title)))
             .children(why.map(|why| part("why", why)))
             .children(hint.map(|hint| part("hint", line(hint))))
+            .children(example.map(|(text, mono)| part("example", line(text).font_family(mono).text_color(theme.text_dim))))
             .children(buttons);
         let block = if page {
             div()
@@ -2591,8 +2605,14 @@ mod state_block_tests {
         assert_eq!((way.label(), hint.as_deref(), also.is_none()), (RETRY, Some("what else"), true));
         // A place that is empty has its picture, its line and its one button; it cannot be given a second way out.
         let empty = state_block(Phase::Empty, Room::Panel, "Nothing", &theme).icon("x").hint("y").action("a", "B", no).also("c", "D", no);
-        let Body::Empty { icon, hint, action } = &empty.body else { panic!("an empty place stays empty") };
+        let Body::Empty { icon, hint, action, .. } = &empty.body else { panic!("an empty place stays empty") };
         assert_eq!((*icon, hint.as_deref(), action.as_ref().map(Way::label)), (Some("x"), Some("y"), Some("B")));
+        // An example is the empty place's alone: a place that is being read or failed keeps none, and the example does not take the button's place.
+        let shown = state_block(Phase::Empty, Room::Panel, "Nothing", &theme).example("npx -y server", "Menlo").action("a", "B", no);
+        let Body::Empty { example, action, .. } = &shown.body else { panic!("an empty place stays empty") };
+        assert_eq!((example.as_ref().map(|(text, mono)| (text.as_ref(), mono.as_ref())), action.is_some()), (Some(("npx -y server", "Menlo")), true));
+        assert!(matches!(state_block(Phase::Loading, Room::Panel, "Looking", &theme).example("x", "Menlo").body, Body::Loading));
+        assert!(matches!(a_failure(Why::plain("why")).example("x", "Menlo").body, Body::Failed { .. }));
     }
 
     #[test]
