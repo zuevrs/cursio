@@ -806,11 +806,12 @@ impl Level {
 /// What a line of the bubble is written in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TipTone {
-    /// What it was asked, and the first line of a tile that is at rest or cannot be reached.
+    /// The first line of a tile that cannot be reached: the sentence in the ink of a title, with no dot before it (its tile has none at the corner).
     Plain,
-    /// Where it is.
+    /// What it was asked, and where it is.
     Quiet,
-    /// The first line, which says who it is and how the agent stands, in the colour its tile has for that.
+    /// The first line, the one sentence of who it is and how the agent stands: the words are in the ink of a title and a dot before them is in the colour
+    /// that the tile's own dot has for that (build161 item 4, as the landing's tip is `● Cursio needs you`).
     State(Look),
     /// How full its limit is, in the colour of the limit's bar.
     Limit(Level),
@@ -835,29 +836,57 @@ fn told_first(said: &crate::limits::Said) -> Option<(&'static str, &crate::limit
     said.five.as_ref().map(|part| ("5 h", part)).or_else(|| said.week.as_ref().map(|part| ("Week", part)))
 }
 
-/// What the bubble beside a tile says of it, a line each: who it is and how it stands first (its seat and what it is, then how it stands and
-/// for how long once that is a minute: `Codex · Needs you 2m`, the answer to what a person rests on a tile to ask), then what it was asked to do
-/// as one line, where it is (`~` for the home folder, as the card, the head of a pane and the card of a tab say it), and how much of its limit
-/// is used when it has told. A tile has no caption of its own: this is what resting the pointer on it is for.
+/// The most letters of a name that the sentence at the head of the bubble holds. What a person called a seat or a pane can be anything, and the end of
+/// the sentence (`needs you`) is what is read, so the name is cut whole at this (an ellipsis in the last of its places) and the words after it stay.
+const TIP_NAME_MOST: usize = 24;
+
+/// The sentence at the head of the bubble: who it is and how it stands, in words that read on from the name (`Codex needs you`, `Claude Code is
+/// working`, `Gemini CLI is done`, `omp is idle`, `Codex failed`, and `is unreachable` for the entry of a computer that cannot be reached). It is
+/// the landing's `Cursio needs you` and it replaced `Codex · Needs you 2m` (build161 item 4, his A586 and A614); how long it has stood so is on the
+/// line of where it is.
+pub fn tip_sentence(agent: &Agent) -> String {
+    let name = agent.title();
+    let name = if name.chars().count() > TIP_NAME_MOST {
+        format!("{}\u{2026}", crate::graphemes::head(name, TIP_NAME_MOST - 1))
+    } else {
+        name.to_string()
+    };
+    let how = if agent.gone.is_some() {
+        "is unreachable"
+    } else {
+        match agent.look {
+            Look::Waiting => "needs you",
+            Look::Working => "is working",
+            Look::Done => "is done",
+            Look::Idle => "is idle",
+            Look::Error => "failed",
+        }
+    };
+    format!("{name} {how}")
+}
+
+/// What the bubble beside a tile says of it, a line each: ONE sentence first, who it is and how it stands (`tip_sentence`: `Codex needs you`, with the
+/// dot of how it stands before it in the window), then what it was asked to do as one quiet line, where it is (`~` for the home folder, as the card,
+/// the head of a pane and the card of a tab say it) with how long it has stood so once that is a minute (`api · 2m`), and how much of its limit is used
+/// when it has told. A tile has no caption of its own: this is what resting the pointer on it is for.
 pub fn tip_lines(agent: &Agent, said: Option<&crate::limits::Said>) -> Vec<TipLine> {
     let line = |words: String, tone| TipLine { words, tone };
-    let who = match crate::tabs::non_empty(agent.seat.as_deref()) {
-        Some(seat) => format!("{seat} \u{b7} {}", agent.name),
-        None => agent.title().to_string(),
-    };
-    let stands = match agent.for_secs {
-        0..=59 => agent.word().to_string(),
-        secs => format!("{} {}", agent.word(), crate::elapsed::span(secs)),
-    };
-    // The line is in the colour of how the agent stands where that says something. An agent at rest, or one that cannot be reached, has the plain
-    // ink of a title: the faint ink of `Idle` is for a word beside others, and would make the name of the tile the dimmest line of the bubble.
-    let tone = if agent.gone.is_some() || agent.look == Look::Idle { TipTone::Plain } else { TipTone::State(agent.look) };
-    let mut lines = vec![line(format!("{who} \u{b7} {stands}"), tone)];
+    // The dot before the sentence is the one the tile has for how the agent stands (the grey of `Idle` too), and the sentence is in the ink of a title in
+    // every case: the colour is the dot's. An agent that cannot be reached has no dot, as its tile has none.
+    let tone = if agent.gone.is_some() { TipTone::Plain } else { TipTone::State(agent.look) };
+    let mut lines = vec![line(tip_sentence(agent), tone)];
     if let Some(task) = crate::tabs::non_empty(agent.task.as_deref()) {
-        lines.push(line(task.split_whitespace().collect::<Vec<_>>().join(" "), TipTone::Plain));
+        lines.push(line(task.split_whitespace().collect::<Vec<_>>().join(" "), TipTone::Quiet));
     }
-    if let Some(place) = crate::tabs::non_empty(agent.place.as_deref()) {
-        lines.push(line(place.to_string(), TipTone::Quiet));
+    // Where it is, and for how long it has stood so from a minute on: the line of its state and age that stood here is gone, the sentence says the state.
+    let place = crate::tabs::non_empty(agent.place.as_deref()).map(str::to_string);
+    let age = (agent.for_secs >= 60).then(|| crate::elapsed::span(agent.for_secs));
+    let whereabouts = match (place, age) {
+        (Some(place), Some(age)) => Some(format!("{place} \u{b7} {age}")),
+        (place, age) => place.or(age),
+    };
+    if let Some(words) = whereabouts {
+        lines.push(line(words, TipTone::Quiet));
     }
     if let Some((which, part)) = said.and_then(told_first) {
         lines.push(line(format!("{which} limit {}%", part.percent), TipTone::Limit(Level::of(part))));
@@ -2334,6 +2363,10 @@ pub const TIP_TITLE_LINE: f64 = 18.0;
 pub const TIP_LINE: f64 = 16.0;
 pub const TIP_TITLE_SIZE: f64 = 13.0;
 pub const TIP_TEXT_SIZE: f64 = 12.0;
+/// The dot before the first line's sentence (the state's, 7 points: under the 8 of a round thing that is a shape and not a capsule), and the gap
+/// between it and the sentence.
+pub const TIP_DOT: f64 = 7.0;
+pub const TIP_DOT_GAP: f64 = 8.0;
 /// The least and the most wide the bubble is, without its margins; longer words are cut short with an ellipsis.
 pub const TIP_LEAST: f64 = 96.0;
 pub const TIP_MOST: f64 = 288.0;
@@ -2359,12 +2392,15 @@ fn words_width(words: &str, size: f64) -> f64 {
 }
 
 /// The bubble's window, margins and all: as wide as its longest line (between `TIP_LEAST` and `TIP_MOST`), and as tall as
-/// its lines.
+/// its lines. A first line that has the state's dot before it is that much longer (`TIP_DOT` and its gap).
 pub fn tip_size(lines: &[TipLine]) -> (f64, f64) {
     let longest = lines
         .iter()
         .enumerate()
-        .map(|(at, line)| words_width(&line.words, if at == 0 { TIP_TITLE_SIZE } else { TIP_TEXT_SIZE }))
+        .map(|(at, line)| {
+            let dot = if at == 0 && matches!(line.tone, TipTone::State(_)) { TIP_DOT + TIP_DOT_GAP } else { 0.0 };
+            dot + words_width(&line.words, if at == 0 { TIP_TITLE_SIZE } else { TIP_TEXT_SIZE })
+        })
         .fold(0.0, f64::max);
     let wide = (longest + 6.0 + 2.0 * TIP_INSET_X).clamp(TIP_LEAST, TIP_MOST);
     let tall = 2.0 * TIP_INSET_Y + TIP_TITLE_LINE + TIP_LINE * lines.len().saturating_sub(1) as f64;
@@ -3459,11 +3495,12 @@ The folder is /tmp \u{b7} not a banner
             ..agent(1, Look::Working)
         };
         let lines = tip_lines(&working, None);
-        // MENDED to the new order (fix212 item 8): who it is and how it stands lead; what it was asked and where it is follow.
-        assert_eq!(said(&lines), ["Claude Code \u{b7} Working 2m", "Fix the build", "api"]);
+        // MENDED to the new fact (build161 item 4, the landing's `Cursio needs you`): ONE sentence leads (it said `Claude Code · Working 2m`), what it was
+        // asked follows as a quiet line (it was in the plain ink), and where it is carries how long it has stood so (`api · 2m`, it was the end of the first line).
+        assert_eq!(said(&lines), ["Claude Code is working", "Fix the build", "api \u{b7} 2m"]);
         assert_eq!(
             lines.iter().map(|line| line.tone).collect::<Vec<_>>(),
-            [TipTone::State(Look::Working), TipTone::Plain, TipTone::Quiet]
+            [TipTone::State(Look::Working), TipTone::Quiet, TipTone::Quiet]
         );
         // A task that runs over several lines is one line.
         let long = Agent { task: Some("  Fix the build\n\n  and run the tests  ".to_string()), ..working.clone() };
@@ -3472,7 +3509,7 @@ The folder is /tmp \u{b7} not a banner
 
     /// The first thing a person asks of a tile is who it is and how it stands (the landing's `Codex needs you`), and the bubble answered what it
     /// was asked and never named the agent when it had a task. So the first line is the name and how it stands; then what it was asked, as one
-    /// line; then where it is; then the limit.
+    /// line; then where it is; then the limit. (MENDED by build161 item 4: the first line is one sentence now, and the time is with the place.)
     #[test]
     fn tip_lines_lead_with_name_and_state() {
         let working = Agent {
@@ -3482,87 +3519,136 @@ The folder is /tmp \u{b7} not a banner
             ..agent(1, Look::Working)
         };
         let lines = tip_lines(&working, Some(&told(Some(39), None, crate::limits::Pace::On)));
-        assert_eq!(said(&lines), ["Claude Code \u{b7} Working 2m", "Fix the build and run the tests", "api", "5 h limit 39%"]);
+        assert_eq!(said(&lines), ["Claude Code is working", "Fix the build and run the tests", "api \u{b7} 2m", "5 h limit 39%"]);
         assert_eq!(
             lines.iter().map(|line| line.tone).collect::<Vec<_>>(),
-            [TipTone::State(Look::Working), TipTone::Plain, TipTone::Quiet, TipTone::Limit(Level::Ok)]
+            [TipTone::State(Look::Working), TipTone::Quiet, TipTone::Quiet, TipTone::Limit(Level::Ok)]
         );
-        // The seat is named before what the agent is, with a task and without one.
+        // The seat is what it is called, as in the head of the card: it stands for the name in the sentence (it said `builder · Claude Code · Working 2m`).
         let seated = Agent { seat: Some("builder".to_string()), ..working.clone() };
-        assert_eq!(tip_lines(&seated, None)[0].words, "builder \u{b7} Claude Code \u{b7} Working 2m");
+        assert_eq!(tip_lines(&seated, None)[0].words, "builder is working");
         let seated_at_rest = Agent { seat: Some("builder".to_string()), place: None, ..agent(2, Look::Idle) };
-        assert_eq!(said(&tip_lines(&seated_at_rest, None)), ["builder \u{b7} Claude Code \u{b7} Idle"]);
-        // A tile that asks for the person says so first, in the colour of waiting; one at rest, or one that cannot be reached, is in the plain ink.
+        assert_eq!(said(&tip_lines(&seated_at_rest, None)), ["builder is idle"]);
+        // A tile that asks for the person says so first, and the dot before it is the colour of waiting (the words are in the ink of a title); one at rest
+        // has the dot of rest too (it was in the plain ink with none); one that cannot be reached has no dot (its tile has none), the plain tone.
         let waiting = Agent { for_secs: 90, ..agent(3, Look::Waiting) };
         let first = &tip_lines(&waiting, None)[0];
-        assert_eq!((first.words.as_str(), first.tone), ("Claude Code \u{b7} Needs you 1m", TipTone::State(Look::Waiting)));
+        assert_eq!((first.words.as_str(), first.tone), ("Claude Code needs you", TipTone::State(Look::Waiting)));
         let mut away = agent(4, Look::Working);
         away.gone = Some(Gone { last_seen_secs: Some(240), agents: 1, waiting: 0, why: None, stuck: false });
         let first = &tip_lines(&away, None)[0];
-        assert_eq!((first.words.as_str(), first.tone), ("Claude Code \u{b7} Unreachable", TipTone::Plain));
-        assert_eq!(tip_lines(&agent(5, Look::Idle), None)[0].tone, TipTone::Plain);
+        assert_eq!((first.words.as_str(), first.tone), ("Claude Code is unreachable", TipTone::Plain));
+        assert_eq!(tip_lines(&agent(5, Look::Idle), None)[0].tone, TipTone::State(Look::Idle));
     }
 
     #[test]
     fn with_no_task_the_bubble_names_the_seat_and_what_the_agent_is() {
         let plain = Agent { place: None, ..agent(1, Look::Idle) };
         // Nothing asked, nowhere told: its name and how it stands, and no time before it has been so for a minute.
-        // MENDED to the new order (fix212 item 8): the name and how it stands are ONE line, the first.
-        assert_eq!(said(&tip_lines(&plain, None)), ["Claude Code \u{b7} Idle"]);
+        // MENDED to the new fact (build161 item 4): the name and how it stands are ONE sentence, `Claude Code is idle` (it was `Claude Code · Idle`), and a
+        // seat is what it is called (it was `builder · Claude Code · Idle`).
+        assert_eq!(said(&tip_lines(&plain, None)), ["Claude Code is idle"]);
         let seated = Agent { seat: Some("builder".to_string()), place: Some("review".to_string()), ..agent(2, Look::Idle) };
-        assert_eq!(said(&tip_lines(&seated, None)), ["builder \u{b7} Claude Code \u{b7} Idle", "review"]);
+        assert_eq!(said(&tip_lines(&seated, None)), ["builder is idle", "review"]);
         // A task of only blanks is none.
         let blank = Agent { task: Some("  \n ".to_string()), ..plain };
-        assert_eq!(said(&tip_lines(&blank, None)), ["Claude Code \u{b7} Idle"]);
+        assert_eq!(said(&tip_lines(&blank, None)), ["Claude Code is idle"]);
     }
 
     #[test]
     fn the_home_folder_is_a_tilde_as_in_the_card_the_head_and_the_tab_card_and_a_place_that_is_none_has_no_line() {
         let home = Agent { place: Some("~".to_string()), ..agent(1, Look::Idle) };
         // MENDED to the new fact (fix212 item 7, his Q5): the bubble said `Home folder`, the one place in the window that did; the card, the
-        // head of a pane and the card of a tab say `~`, and so does the bubble now. (Item 8 then moved how it stands to the first line.)
-        assert_eq!(said(&tip_lines(&home, None)), ["Claude Code \u{b7} Idle", "~"]);
+        // head of a pane and the card of a tab say `~`, and so does the bubble now. (Item 8 then moved how it stands to the first line, and build161
+        // item 4 made that line the sentence `Claude Code is idle`.)
+        assert_eq!(said(&tip_lines(&home, None)), ["Claude Code is idle", "~"]);
         // Only a place that is the home folder itself: a folder with a name that has a `~` in it is a folder.
         let under = Agent { place: Some("host \u{b7} ~/api".to_string()), ..agent(1, Look::Idle) };
         assert_eq!(tip_lines(&under, None)[1].words, "host \u{b7} ~/api");
         let nowhere = Agent { place: Some("  ".to_string()), ..agent(1, Look::Idle) };
-        assert_eq!(said(&tip_lines(&nowhere, None)), ["Claude Code \u{b7} Idle"]);
+        assert_eq!(said(&tip_lines(&nowhere, None)), ["Claude Code is idle"]);
     }
 
     #[test]
     fn how_it_stands_has_the_word_of_every_place_and_the_time_once_it_is_a_minute() {
         let at = |look: Look, secs: u64| Agent { for_secs: secs, ..agent(1, look) };
-        // MENDED to the new order (fix212 item 8): how it stands is the end of the FIRST line, after the name.
+        // MENDED to the new fact (build161 item 4): how it stands is the end of the sentence at the head, after the name (`Claude Code is working`), and
+        // the time is no longer in it: it is with the place, from a minute on (`cursio · 1m`; it was `Working 1m` at the end of the first line).
         let stands = |agent: &Agent| {
             let first = tip_lines(agent, None).remove(0);
-            (first.words.strip_prefix("Claude Code \u{b7} ").expect("the name comes first").to_string(), first.tone)
+            (first.words.strip_prefix("Claude Code ").expect("the name comes first").to_string(), first.tone)
         };
-        assert_eq!(stands(&at(Look::Working, 59)), ("Working".to_string(), TipTone::State(Look::Working)));
-        assert_eq!(stands(&at(Look::Working, 60)).0, "Working 1m");
-        assert_eq!(stands(&at(Look::Waiting, 90)), ("Needs you 1m".to_string(), TipTone::State(Look::Waiting)));
-        assert_eq!(stands(&at(Look::Done, 4000)).0, "Done 1h");
-        assert_eq!(stands(&at(Look::Error, 3)).0, "Failed");
-        // The word is the one the card and the lists say: the model's (`activity::state_word`).
-        assert_eq!(stands(&at(Look::Waiting, 0)).0, Look::Waiting.word());
+        let place = |agent: &Agent| tip_lines(agent, None).get(1).map(|line| line.words.clone());
+        assert_eq!(stands(&at(Look::Working, 59)), ("is working".to_string(), TipTone::State(Look::Working)));
+        assert_eq!(stands(&at(Look::Working, 60)).0, "is working");
+        assert_eq!(place(&at(Look::Working, 59)).as_deref(), Some("cursio"));
+        assert_eq!(place(&at(Look::Working, 60)).as_deref(), Some("cursio \u{b7} 1m"));
+        assert_eq!(stands(&at(Look::Waiting, 90)), ("needs you".to_string(), TipTone::State(Look::Waiting)));
+        assert_eq!(place(&at(Look::Waiting, 90)).as_deref(), Some("cursio \u{b7} 1m"));
+        assert_eq!(stands(&at(Look::Done, 4000)).0, "is done");
+        assert_eq!(place(&at(Look::Done, 4000)).as_deref(), Some("cursio \u{b7} 1h"));
+        assert_eq!(stands(&at(Look::Error, 3)).0, "failed");
+        // The word is the one the card and the lists say (the model's `activity::state_word`), in lower case at the end of the sentence.
+        for look in [Look::Waiting, Look::Working, Look::Done, Look::Error, Look::Idle] {
+            assert!(stands(&at(look, 0)).0.ends_with(&look.word().to_lowercase()), "{look:?}");
+        }
         // An entry for a computer that cannot be reached says so, whatever look it has.
         let mut away = at(Look::Idle, 0);
         away.gone = Some(Gone { last_seen_secs: Some(240), agents: 2, waiting: 0, why: None, stuck: false });
-        assert_eq!(stands(&away).0, "Unreachable");
+        assert_eq!(stands(&away).0, "is unreachable");
+        // With no place told the time is the line by itself, and with neither there is no line.
+        let nowhere = |secs: u64| Agent { place: None, for_secs: secs, ..agent(1, Look::Working) };
+        assert_eq!(place(&nowhere(120)).as_deref(), Some("2m"));
+        assert_eq!(place(&nowhere(5)), None);
+    }
+
+    /// The first line of the bubble is ONE sentence (build161 item 4, the landing's `● Cursio needs you`): the name and how it stands in the words that read on
+    /// from it, the dot of how it stands before it (the line's tone is the look), and a long name is cut whole so that the end of the sentence stays.
+    #[test]
+    fn tip_lines_say_who_needs_you() {
+        let said_by = |look: Look| tip_lines(&Agent { name: "Codex".to_string(), place: None, ..agent(1, look) }, None).remove(0);
+        for (look, words) in [
+            (Look::Waiting, "Codex needs you"),
+            (Look::Working, "Codex is working"),
+            (Look::Done, "Codex is done"),
+            (Look::Idle, "Codex is idle"),
+            (Look::Error, "Codex failed"),
+        ] {
+            let first = said_by(look);
+            assert_eq!((first.words.as_str(), first.tone), (words, TipTone::State(look)), "{look:?}");
+        }
+        // The dot is a part of the line's width, and only the first line of a tile that has one carries it.
+        let plain = [TipLine { words: "Codex needs you".to_string(), tone: TipTone::Plain }];
+        let dotted = [TipLine { words: "Codex needs you".to_string(), tone: TipTone::State(Look::Waiting) }];
+        assert!((tip_size(&dotted).0 - tip_size(&plain).0 - (TIP_DOT + TIP_DOT_GAP)).abs() < 1e-9);
+        // A name of 30 letters is cut at `TIP_NAME_MOST` with an ellipsis and the sentence still ends with what it says.
+        let long = Agent { name: "n".repeat(30), place: None, ..agent(2, Look::Waiting) };
+        let first = tip_lines(&long, None).remove(0);
+        assert_eq!(first.words, format!("{}\u{2026} needs you", "n".repeat(TIP_NAME_MOST - 1)));
+        assert_eq!(first.words.chars().count(), TIP_NAME_MOST + " needs you".chars().count());
+        // Whole: a cluster that the cut would fall in the middle of (a family of four, seven `char`s) goes with its end, never half.
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}";
+        let named = Agent { name: format!("{}{family}{}", "a".repeat(20), "b".repeat(8)), place: None, ..agent(3, Look::Done) };
+        let first = tip_lines(&named, None).remove(0);
+        assert_eq!(first.words, format!("{}\u{2026} is done", "a".repeat(20)));
+        // A name that fits is not touched.
+        let exact = Agent { name: "x".repeat(TIP_NAME_MOST), place: None, ..agent(4, Look::Working) };
+        assert_eq!(tip_lines(&exact, None)[0].words, format!("{} is working", "x".repeat(TIP_NAME_MOST)));
     }
 
     #[test]
     fn the_bubble_tells_how_much_of_the_limit_is_used_in_the_colour_of_the_limit() {
         let agent = Agent { place: None, ..agent(1, Look::Working) };
         let lines = tip_lines(&agent, Some(&told(Some(39), Some(70), crate::limits::Pace::On)));
-        // MENDED to the new order (fix212 item 8): the name and how it stands are one line, so the limit is the second.
-        assert_eq!(said(&lines), ["Claude Code \u{b7} Working", "5 h limit 39%"]);
+        // MENDED to the new fact (build161 item 4): the name and how it stands are one sentence, one line, so the limit is the second.
+        assert_eq!(said(&lines), ["Claude Code is working", "5 h limit 39%"]);
         assert_eq!(lines[1].tone, TipTone::Limit(Level::Ok));
         // The week's when the 5 hours' is not told.
         let week = tip_lines(&agent, Some(&told(None, Some(80), crate::limits::Pace::On)));
         assert_eq!(week.last().map(|line| (line.words.as_str(), line.tone)), Some(("Week limit 80%", TipTone::Limit(Level::Warn))));
         // Nothing told, nothing said.
-        assert_eq!(said(&tip_lines(&agent, Some(&told(None, None, crate::limits::Pace::On)))), ["Claude Code \u{b7} Working"]);
-        assert_eq!(said(&tip_lines(&agent, None)), ["Claude Code \u{b7} Working"]);
+        assert_eq!(said(&tip_lines(&agent, Some(&told(None, None, crate::limits::Pace::On)))), ["Claude Code is working"]);
+        assert_eq!(said(&tip_lines(&agent, None)), ["Claude Code is working"]);
     }
 
     #[test]
