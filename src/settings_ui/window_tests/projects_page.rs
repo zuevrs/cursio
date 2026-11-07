@@ -41,7 +41,7 @@ fn the_projects_page_is_found_by_the_words_a_person_types_to_open_a_folder(cx: &
 
 #[gpui_kit::test]
 fn the_page_of_another_name_does_not_have_the_line_or_the_button(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Library, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::Customize, &Config::default());
     assert!(!said(cx, &view).contains("  projects: "), "the line of the Projects page is on another page");
     assert!(!drawn(cx, handle).has("open-folder"));
 }

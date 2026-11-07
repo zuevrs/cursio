@@ -43,6 +43,7 @@ pub use computers::Computing;
 pub(crate) use schedules::NOTHING_RUNS;
 mod checkpoints_page;
 mod clean_rows;
+mod customize;
 mod library_page;
 pub(crate) mod plugins_get;
 pub(crate) mod plugins_page;
@@ -143,6 +144,9 @@ pub enum SettingsEvent {
     /// this key (it types the card's update line into a new tab and follows the tab, `workspace/agent_update.rs`), and the settings are put away to
     /// let the tab be seen (`build139_agent_update_follows`).
     UpdateAgent(&'static str),
+    /// A folder or a file that a row of Customize points at is to be shown in this Mac's window, and the settings put away to let it be seen
+    /// (`Open file`, `Open folder`; `build172_customize_one_place`).
+    OpenPath(std::path::PathBuf),
 }
 
 impl EventEmitter<SettingsEvent> for SettingsView {}
@@ -278,7 +282,9 @@ pub enum Page {
     Agents,
     Tools,
     Computers,
-    Library,
+    /// What the agents on this Mac can use, in one place (`customize.rs`). It stands where the Library page stood, so that the place that a
+    /// person kept (`last_page_idx`) of every page after it is where it was; the library's own things are its rows and its doors.
+    Customize,
     Schedules,
     Plugins,
     /// The rail that shows the agents at an edge of the window: it had a section of the Agents page, and has a page of its own.
@@ -299,7 +305,7 @@ impl Page {
         Page::Terminal,
         Page::Agents,
         Page::Rail,
-        Page::Library,
+        Page::Customize,
         Page::Tools,
         Page::Computers,
         Page::Schedules,
@@ -313,7 +319,7 @@ impl Page {
         match self {
             Page::Appearance | Page::Notifications | Page::Shortcuts | Page::Dictation => "Personal",
             Page::Projects | Page::Terminal => "Work",
-            Page::Agents | Page::Rail | Page::Library => "Agents",
+            Page::Agents | Page::Rail | Page::Customize => "Agents",
             Page::Tools | Page::Computers => "Integrations",
             Page::Schedules | Page::Plugins => "Automation",
             Page::About => "About",
@@ -331,7 +337,7 @@ impl Page {
             Page::Agents => "Agents",
             Page::Tools => "Tools",
             Page::Computers => "Computers",
-            Page::Library => "Library",
+            Page::Customize => "Customize",
             Page::Schedules => "Automations",
             Page::Plugins => "Plugins",
             Page::Rail => "Rail",
@@ -828,6 +834,8 @@ pub struct SettingsView {
     expanded_advanced: HashSet<&'static str>,
     /// The Library page: what the library holds, its form, and the change that is being looked at.
     library: library_page::LibraryPage,
+    /// The Customize page: what was read of the agents' files, which pill, agent and places are shown, and the row that is open.
+    customize: customize::CustomizePage,
     /// The Plugins page: what the window last said of the plugins, which cards are open, and the card that asks before one is turned on.
     plugins: plugins_page::PluginsPage,
     /// The Chat agents list of the Agents page: how each agent stands, and the form of one of your own.
@@ -882,6 +890,7 @@ impl SettingsView {
             field
         });
         let library = library_page::LibraryPage::new(theme, window, cx);
+        let customize = customize::CustomizePage::new(theme, window, cx);
         let catalogue = catalogue_page::CataloguePage::new(config, theme, window, cx);
         let search_changes = cx.subscribe(&search, |this, _, _: &FieldEvent, cx| {
             // What was typed is a new search: the keyboard is on its best row again.
@@ -971,6 +980,7 @@ impl SettingsView {
             _flash_task: None,
             expanded_advanced: HashSet::new(),
             library,
+            customize,
             catalogue,
             setup: Default::default(),
             plugins: Default::default(),
@@ -996,7 +1006,7 @@ impl SettingsView {
         if view.page == Page::Computers {
             view.sync_meters_polling(cx);
         }
-        if view.page == Page::Library {
+        if view.page == Page::Customize {
             view.library_refresh(cx);
         }
         view.look_at_ssh_hosts(cx);
@@ -1161,8 +1171,8 @@ impl SettingsView {
             self.limits_said = None;
         }
         self.read_screen_access(cx);
-        if page == Page::Library {
-            self.library_open(cx);
+        if page == Page::Customize {
+            self.customize_open(cx);
         }
         self.sync_meters_polling(cx);
         self.open_what_is_set(page);
@@ -1290,6 +1300,7 @@ impl SettingsView {
             for field in self.library.fields() {
                 field.update(cx, |field, cx| field.set_theme(theme, cx));
             }
+            self.customize.field().update(cx, |field, cx| field.set_theme(theme, cx));
             for field in self.catalogue.themed_fields() {
                 field.update(cx, |field, cx| field.set_theme(theme, cx));
             }
@@ -1434,6 +1445,7 @@ impl SettingsView {
             + &self.describe_quick_entry()
             + &self.describe_computers()
             + &self.library_describe(cx)
+            + &self.customize_describe(cx)
             + &self.plugins_describe(cx)
             + &self.describe_schedules(cx)
             + &self.describe_browser()
@@ -2101,11 +2113,13 @@ impl SettingsView {
         let in_root = self.root_field.read(cx).focus.is_focused(window);
         let in_selection = self.selection.has_keyboard(window, cx);
         let in_library = self.library_has_keyboard(window, cx);
+        let in_customize = self.customize_has_keyboard(window, cx);
         let in_catalogue = self.catalogue_has_keyboard(window, cx);
         let in_schedule = self.schedule_has_keyboard(window, cx);
         let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_terminal_command || in_this_mac_name || in_root || in_fallback
             || in_selection
             || in_library
+            || in_customize
             || in_catalogue
             || in_schedule
             || self.computers.is_typing(window, cx);
@@ -2149,6 +2163,8 @@ impl SettingsView {
                     // open is back, and the keyboard with it.
                     self.search.update(cx, |field, cx| field.clear(window, cx));
                     window.focus(&self.focus, cx);
+                } else if self.customize_escape(window, cx) {
+                    // Something of the Customize page was put away: the words in its search, the menu of places, the form, the open row.
                 } else if self.page == Page::Agents && self.catalogue_close_panel(cx) {
                     // The panel of an agent's row was open and is put away before the settings are (the calm Agents page): the keyboard
                     // stays where it was, on the row's chevron.
@@ -3234,7 +3250,7 @@ impl SettingsView {
             Page::Agents => self.agent_items(window, cx),
             Page::Tools => self.tool_items(cx),
             Page::Computers => self.computers_items(window, cx),
-            Page::Library => self.library_items(window, cx),
+            Page::Customize => self.customize_items(window, cx),
             Page::Schedules => self.schedule_items(window, cx),
             Page::Plugins => self.plugins_items(window, cx),
             Page::Rail => self.rail_items(cx),
@@ -4033,7 +4049,7 @@ impl SettingsView {
             .chain(Self::pack_searchable(&[rail_page::NUMBERS_ROW]))
             .chain(Self::pack_searchable(&[rail_page::BOUNCE_ROW]))
             .collect(),
-            Page::Library => self.library_searchable(),
+            Page::Customize => self.customize_searchable(),
             Page::Tools => self.tools_searchable(),
             Page::Computers => {
                 let words = page_words::COMPUTERS_WORDS;
@@ -4596,6 +4612,7 @@ impl Render for SettingsView {
         }
 
         self.plugins_prepare(window, cx);
+        self.customize_prepare(window, cx);
         let query = self.search.read(cx).text().trim().to_string();
         let searching = !query.is_empty();
         let found = if searching { self.found_rows(&query) } else { Vec::new() };

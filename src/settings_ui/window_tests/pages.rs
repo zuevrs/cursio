@@ -61,69 +61,6 @@ fn every_group_of_rows_is_a_card_in_the_margin_of_the_page_and_a_section_has_its
     assert!(bare_pairs > 0, "no page had two cards with no name between them: the 16 was not looked at");
 }
 
-/// The Library is three cards, one for each kind of what it keeps: a tile, the name, one line of what it is, and an Add. An empty card says
-/// how to begin with an example, and the Add of a card gives the form its kind and the keyboard its name field, and shows the form.
-#[gpui_kit::test]
-fn the_library_is_three_cards_and_the_add_of_a_card_opens_the_form_of_its_kind_with_the_keyboard_in_its_name(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Library, &Config::default());
-    let boxes = drawn(cx, handle);
-    let body = boxes.at("settings-body");
-    let mut above: Option<Spot> = None;
-    for kind in ["prompt", "skill", "server"] {
-        let at = |what: &str| boxes.at(&format!("library-{what}-{kind}"));
-        let (card, tile, title, about, add) = (at("card"), at("tile"), at("title"), at("about"), at("add"));
-        assert!(same(card.x, body.x + 24.0) && same(card.right(), body.right() - 24.0), "{kind}: {card:?} is not in the margin of {body:?}");
-        for (what, spot) in [("tile", tile), ("title", title), ("line", about), ("Add", add), ("start", at("start")), ("example", at("example"))] {
-            assert!(
-                spot.x >= card.x - 0.5 && spot.right() <= card.right() + 0.5 && spot.y >= card.y - 0.5 && spot.bottom() <= card.bottom() + 0.5,
-                "{kind}: the {what} {spot:?} is not inside {card:?}"
-            );
-        }
-        // The tile, the words and the Add stand in one row, in this order, with the Add at the card's right.
-        assert!(tile.right() <= title.x && title.right() <= add.x + 0.5 && about.right() <= add.x + 0.5, "{kind}: {tile:?} {title:?} {add:?}");
-        assert!(same(tile.h, 28.0) && same(tile.w, 28.0), "{kind}: the tile is 28 square: {tile:?}");
-        assert!(same(title.h, 22.0) && same(about.h, 17.0), "{kind}: a title of one line of 22 over one line of 17: {title:?} {about:?}");
-        // The box a button reports is its words: its 14 of padding at each side is outside it, so it is 12 + 14 from the card's edge.
-        assert!(same(add.right() + 14.0, card.right() - 12.0), "{kind}: the Add is 12 in from the card's edge: {add:?} in {card:?}");
-        assert!(same(tile.middle(), add.middle()), "{kind}: the tile and the Add are on one line: {tile:?} {add:?}");
-        // What an empty card says is under what the card is, and the example is a line of its own.
-        let (start, example) = (at("start"), at("example"));
-        assert!(start.y >= about.bottom() && example.y >= start.bottom(), "{kind}: {about:?} {start:?} {example:?}");
-        if let Some(above) = above {
-            assert!(same(card.y, above.bottom() + 16.0), "{kind}: the cards are 16 apart: {above:?} {card:?}");
-        }
-        above = Some(card);
-    }
-    assert!(boxes.has("library-import"), "nothing is lost: what agents have can still be taken in");
-    // The Add of a card: the form is of its kind and the name field has the keyboard, wherever the form was.
-    let described = |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).describe(cx));
-    assert!(described(cx).contains("library form: prompt"));
-    for (button, kind) in [("library-add-server", "server"), ("library-add-skill", "skill"), ("library-add-prompt", "prompt")] {
-        // The page was taken down to the form by the Add before: the card is shown again to be pressed, as a hand would.
-        cx.update_window(handle, |_, _, cx| {
-            view.update(cx, |view, cx| {
-                view.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
-                cx.notify();
-            })
-        })
-        .expect("the window is open");
-        drawn(cx, handle);
-        click(cx, handle, button);
-        let after = drawn(cx, handle);
-        assert!(described(cx).contains(&format!("library form: {kind}")), "{button}: the form is not of its kind");
-        let keyboard = cx
-            .update_window(handle, |_, window, cx| {
-                let [name, first, second] = view.read(cx).library.fields();
-                (name.read(cx).focus.is_focused(window), first.read(cx).focus.is_focused(window), second.read(cx).focus.is_focused(window))
-            })
-            .expect("the window is open");
-        assert_eq!(keyboard, (true, false, false), "{button}: the keyboard is in the name field");
-        let name = after.at("library-name");
-        let body = after.at("settings-body");
-        assert!(name.y >= body.y - 0.5 && name.bottom() <= body.bottom() + 0.5, "{button}: the form is shown: {name:?} in {body:?}");
-    }
-}
-
 #[gpui_kit::test]
 fn the_dots_of_the_colour_scheme_are_on_the_line_of_the_button_that_opens_the_list(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());

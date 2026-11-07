@@ -27,16 +27,17 @@ fn the_name_of_an_agent_is_found_by_its_page_first_and_not_in_the_middle_of_comp
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let found = titles(cx, handle, &view, "omp");
     assert!(found.contains(&(Page::Agents, "Agents on this computer")), "omp is the name of an agent: {found:?}");
-    // Only the rows that say the name as a word are left (the agent's own page, the tools and the skills it is given), where sixteen
-    // rows had the three letters inside "computers" and "prompts".
+    // Only the rows that say the name as a word are left (the agent's own page, the tools and Customize, where the skills it is given are
+    // seen), where sixteen rows had the three letters inside "computers" and "prompts". MENDED to the new fact (build172): the Library page is
+    // Customize now, and its one row is found by the agents' names as words.
     assert!(
-        found.iter().all(|(page, _)| matches!(page, Page::Agents | Page::Tools | Page::Library)) && found.len() <= 6,
+        found.iter().all(|(page, _)| matches!(page, Page::Agents | Page::Tools | Page::Customize)) && found.len() <= 6,
         "three letters are not looked for inside \"computers\" and \"prompts\": {found:?}"
     );
-    assert!(!found.contains(&(Page::Library, "Prompts")) && !found.iter().any(|(page, _)| *page == Page::Computers), "{found:?}");
+    assert!(!found.contains(&(Page::Customize, "Prompts")) && !found.iter().any(|(page, _)| *page == Page::Computers), "{found:?}");
     // The same letters, four of them, are still found in the middle of a word, and behind the rows that have them as a word.
     let more = titles(cx, handle, &view, "ompt");
-    assert!(more.iter().any(|(page, _)| *page == Page::Library), "four letters are found inside a word: {more:?}");
+    assert!(more.iter().any(|(page, _)| *page == Page::Customize), "four letters are found inside a word: {more:?}");
 }
 
 #[gpui_kit::test]

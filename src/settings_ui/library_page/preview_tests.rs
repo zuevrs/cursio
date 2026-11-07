@@ -57,7 +57,7 @@ fn the_card_says_the_sentence_and_the_paths_are_behind_details(cx: &mut TestAppC
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).expect("a home to read");
     set_test_library_home(Some(home.clone()));
-    let (_guard, handle, view) = settings_window(cx, Page::Library, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::Customize, &Config::default());
     cx.background_executor.run_until_parked();
     let give = args(&["install", "skill", "review", "--agent", "claude"]);
     cx.update_window(handle, |_, _, cx| {

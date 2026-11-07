@@ -84,8 +84,8 @@ fn the_rail_has_a_page_of_its_own_under_agents_with_its_five_rows_in_one_card(cx
     let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
     let boxes = drawn(cx, handle);
     // In the list of pages it comes right after Agents, and has the same left edge.
-    let (agents, rail, library) = (boxes.at("page-agents"), boxes.at("page-rail"), boxes.at("page-library"));
-    assert!(agents.bottom() <= rail.y + 1.0 && rail.bottom() <= library.y + 1.0, "Agents, Rail, Library in that order: {agents:?} {rail:?} {library:?}");
+    let (agents, rail, customize) = (boxes.at("page-agents"), boxes.at("page-rail"), boxes.at("page-customize"));
+    assert!(agents.bottom() <= rail.y + 1.0 && rail.bottom() <= customize.y + 1.0, "Agents, Rail, Customize in that order: {agents:?} {rail:?} {customize:?}");
     assert!(same(agents.x, rail.x), "{agents:?} {rail:?}");
     assert!(said(cx, &view).contains("page: rail\n"));
     // The five rows are on it, each with the control it had on the Agents page (a script presses them by these names), in a card, and in no other.
