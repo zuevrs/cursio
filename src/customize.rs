@@ -94,7 +94,8 @@ pub struct Entry {
     /// The size and time of its file when it was read; a change of either is a change of the entry.
     pub stamp: (u64, u128),
     pub reading: Reading,
-    /// What one more line of it says: how many programs a hook event runs, an agent's state with Cursio's hooks, a plugin's version.
+    /// What one more line of it says: how many programs a hook event runs, an agent's state with Cursio's hooks, a plugin's version (`Off` when the
+    /// agent does not have it on).
     pub note: String,
 }
 
@@ -704,11 +705,23 @@ fn hooks_of(world: &World, card: &VendorSpec, here: &[VendorId], out: &mut Vec<E
     }
 }
 
-/// Claude Code's `plugins/installed_plugins.json`: `{ "plugins": { "name@marketplace": [ { "scope": ..., "version": ... } ] } }`.
+/// Whether Claude Code has a plugin on, by the settings it merges: each file's `enabledPlugins` is `{ "name@marketplace": true|false }`, the last file
+/// that says a boolean of the plugin has the word, and a plugin that no file says `true` of is off, as `claude plugin list` has it (`disabled`).
+fn plugin_is_on(settings: &[&Value], key: &str) -> bool {
+    settings.iter().rev().find_map(|file| file.get("enabledPlugins")?.get(key)?.as_bool()).unwrap_or(false)
+}
+
+/// Claude Code's `plugins/installed_plugins.json`: `{ "plugins": { "name@marketplace": [ { "scope": ..., "projectPath": ..., "version": ... } ] } }`.
+/// The file only says what was installed. A plugin is ON when the agent's settings say so (`plugin_is_on`): its own `settings.json`, and for a record
+/// of a project or a local one also the two files of that project's `.claude` folder, the later file winning. A plugin that is not on says `Off` as its
+/// note, and its version, which the note holds while it is on, goes into the line of what it says.
 fn plugin_list(world: &World, card: &VendorSpec, spot: &Spot, here: &[VendorId], out: &mut Vec<Entry>, notes: &mut Vec<Note>) {
     let Some(file) = world.root_of(Some(card), spot) else { return };
     let Some(root) = json_or_note(world, card, Kind::Plugins, &file, notes) else { return };
-    let Some(plugins) = root.get("plugins").and_then(Value::as_object) else { return };
+    let Some(plugins) = root.get("plugins").and_then(Value::as_object).filter(|plugins| !plugins.is_empty()) else { return };
+    // Each settings file is read once, whatever the number of plugins that name it, so that one that cannot be read is told once.
+    let own = json_or_note(world, card, Kind::Plugins, &world.folder_of(card).join("settings.json"), notes);
+    let mut projects: HashMap<PathBuf, [Option<Value>; 2]> = HashMap::new();
     for (key, installs) in plugins.iter().take(MOST_PER_AGENT) {
         let first = installs.as_array().and_then(|list| list.first());
         let scope = match first.and_then(|install| install.get("scope")).and_then(Value::as_str) {
@@ -717,10 +730,29 @@ fn plugin_list(world: &World, card: &VendorSpec, spot: &Spot, here: &[VendorId],
         };
         let version = first.and_then(|install| install.get("version")).and_then(Value::as_str).unwrap_or_default();
         let (name, market) = key.split_once('@').unwrap_or((key.as_str(), ""));
+        let mut settings: Vec<&Value> = own.iter().collect();
+        // A path that is not absolute would be read from wherever the window was started: it is no project's.
+        let project = first.and_then(|install| install.get("projectPath")).and_then(Value::as_str).map(PathBuf::from);
+        if let Some(project) = project.filter(|path| scope == Scope::Project && path.is_absolute()) {
+            let files = projects.entry(project.clone()).or_insert_with(|| {
+                let folder = project.join(".claude");
+                ["settings.json", "settings.local.json"].map(|name| json_or_note(world, card, Kind::Plugins, &folder.join(name), notes))
+            });
+            settings.extend(files.iter().flatten());
+        }
+        let on = plugin_is_on(&settings, key);
+        let from = if market.is_empty() { String::new() } else { format!("From {market}") };
+        let about = if on || version.is_empty() {
+            from
+        } else if from.is_empty() {
+            version.to_string()
+        } else {
+            format!("{from} \u{b7} {version}")
+        };
         out.push(Entry {
             kind: Kind::Plugins,
             name: clean(name, MOST_NAME),
-            about: if market.is_empty() { String::new() } else { clean(&format!("From {market}"), MOST_ABOUT) },
+            about: clean(&about, MOST_ABOUT),
             scope,
             source: Source::Plugin,
             agent: Some(card.id),
@@ -728,7 +760,7 @@ fn plugin_list(world: &World, card: &VendorSpec, spot: &Spot, here: &[VendorId],
             stamp: stat_of(&file),
             file: Some(file.clone()),
             reading: Reading::Read,
-            note: clean(version, 20),
+            note: if on { clean(version, 20) } else { "Off".to_string() },
         });
     }
 }
