@@ -93,7 +93,8 @@ fn an_empty_thread_has_the_row_terminal_first_and_one_that_has_said_something_ha
         assert!(list.terminal && !list.carries, "an empty Thread: the row Terminal, and nothing goes along");
         let menu = ws.pane_menu.as_ref().expect("the list is open");
         let said = ws.door_describe(menu.door.as_ref().expect("a door"), cx);
-        assert!(said.starts_with("agent list: open (pane 71): Terminal [a plain shell, no agent]; Alpha (in use) ["), "{said}");
+        // Since `build162_agent_list_plain` an agent that is only found has no word, so no brackets: its count of panes is what follows its name.
+        assert!(said.starts_with("agent list: open (pane 71): Terminal [a plain shell, no agent]; Alpha (in use) (1 open); Beta"), "{said}");
     });
     // It is drawn above the agents, with its own name for a script, and the first agent is below it.
     let drawn = spots(cx, handle, "");

@@ -57,8 +57,9 @@ fn the_agents_that_are_here_are_chips_with_the_program_that_starts_each_and_the_
 }
 
 #[test]
-fn the_words_of_the_chips_are_the_words_that_the_plus_menu_has_for_the_same_states() {
-    // One table of the words: `State::short_word`, which `agent_rows` (the `+` menu) and the chips both ask.
+fn the_chips_say_each_state_in_the_one_word_of_the_catalogue() {
+    // MENDED (`build162_agent_list_plain`): this was named for the words that the Thread's list of agents had for the same states, and it has none now but `Sign in` and
+    // `Failed`, where something is to be done (`agent_switch::word_of`). The chips keep the table of the catalogue, `State::short_word`.
     let entries = all();
     for (state, word) in [(State::Ready, "Ready"), (State::NeedsSignIn, "Sign in"), (State::Found, "Found"), (State::Failed("x".into()), "Failed")] {
         let alone = here(&[("Claude Code", state.clone())]);
