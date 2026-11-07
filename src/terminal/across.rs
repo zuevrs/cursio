@@ -6,7 +6,7 @@
 //! the lines that `terminal.rs` has for them are calls: `Across` is the state, and the methods are of `Terminal` because they touch its fields.
 
 use super::*;
-use crate::chat::Item;
+use crate::chat::{Item, Setting};
 use crate::handoff;
 
 /// The Thread's one title (t1). A Thread that went on with another agent has the title it had, or the first one that is a title, and no agent
@@ -50,6 +50,9 @@ pub(super) struct Across {
     /// A program that is no shell has been told of the pane (`hears_program`): the line that the pane was made with has run, so a shell that is in front
     /// again is a person's (`own_line_is_next`, t8).
     program_heard: bool,
+    /// What the person had picked in the Thread that this pane took the place of (or that the Thread of this pane took the place of a screen with): the agent
+    /// they were picked in, and the options as they stood (`carries_picks`, `build176_switch_keeps_the_picks`).
+    picks: Option<(String, Vec<Setting>)>,
 }
 
 impl Across {
@@ -388,6 +391,20 @@ impl Terminal {
         if !crate::procinfo::is_shell(process) {
             self.across.program_heard = true;
         }
+    }
+
+    // ---- the picks of a Thread that goes to the agent's screen and back (build176) --------------------------------------------------
+
+    /// The pane is the other form of an agent whose Thread had these options (`settings`, picked in `agent`: its key): the model, the effort and the rest as the person
+    /// left them. The agent's own screen shows nothing of them that the window reads, and a Thread that is still coming up has none yet, so what the pane holds is what a
+    /// second switch goes on with. Nothing is held for no options.
+    pub fn carries_picks(&mut self, agent: &str, settings: Vec<Setting>) {
+        self.across.picks = (!settings.is_empty()).then(|| (agent.to_string(), settings));
+    }
+
+    /// What `carries_picks` holds: the agent they were picked in (its key) and the options as they stood.
+    pub fn picks(&self) -> Option<(&str, &[Setting])> {
+        self.across.picks.as_ref().map(|(agent, settings)| (agent.as_str(), settings.as_slice()))
     }
 
     // ---- what the tests of the window feed ------------------------------------------------------------------------------------------
