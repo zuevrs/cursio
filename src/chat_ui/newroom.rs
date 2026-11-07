@@ -65,11 +65,6 @@ pub(super) fn list_height(rows: usize, heads: usize) -> f32 {
 /// this is what a menu is taken to be where its plan does not say (the list of agents) and the most that any plan comes to.
 pub(super) const MENU_HIGH: f32 = 360.0;
 
-/// How far under the top of the field's card the chips of its foot stand: the model and the mode (a window test holds it to the drawn card).
-/// It was 40 on the field's line of 19 points and 42 on 22; the line is 24 now (`field::LINE`, the prose's) and the chips stand two points
-/// lower again.
-pub(super) const CHIP_UNDER_CARD: f32 = 44.0;
-
 /// How far over its chip a menu of the footer ends.
 pub(super) const MENU_OVER_CHIP: f32 = 4.0;
 
@@ -77,9 +72,10 @@ pub(super) const MENU_OVER_CHIP: f32 = 4.0;
 pub(super) const MENU_UNDER_CHIP: f32 = MENU_OVER_CHIP;
 
 /// A menu of the footer `menu` tall, as the list of offers that reaches as far up from the card's top (`covers_head` asks about both the same
-/// way): it ends `MENU_OVER_CHIP` over a chip that is `CHIP_UNDER_CARD` under the card's top, and a list begins `S2` over it.
-pub(super) fn menu_list_for(menu: f32) -> f32 {
-    menu + MENU_OVER_CHIP - CHIP_UNDER_CARD - S2
+/// way): it ends `MENU_OVER_CHIP` over a chip that is `chip_under` under the card's top (`field::chip_under`: it is the shape of the card that
+/// says how far), and a list begins `S2` over it.
+pub(super) fn menu_list_for(menu: f32, chip_under: f32) -> f32 {
+    menu + MENU_OVER_CHIP - chip_under - S2
 }
 
 /// Where a menu of a chip in the footer opens, while the field stands in the middle of the pane (`menu_place`).
@@ -104,12 +100,12 @@ impl MenuPlace {
 
 /// Where a menu `menu` tall opens from a chip of the footer. `anchor` is how far under the top of the pane the card of the field stands (what
 /// `stand` is given too) and `below` how far the foot of the pane is under the top of that card, both in points of the design. The chip is
-/// `CHIP_UNDER_CARD` under the card's top and as high as `slots::HEIGHT`; a menu is `MENU_OVER_CHIP` over it or `MENU_UNDER_CHIP` under it, and it
-/// stays inside the pane: over its chip where it clears the head, else under its chip where it clears the foot, else neither. The first is
-/// the same condition as `covers_head` for a list of `menu_list_for(menu)` and no lift.
-pub(super) fn menu_place(anchor: f32, below: f32, menu: f32) -> MenuPlace {
-    let over = anchor + CHIP_UNDER_CARD - MENU_OVER_CHIP;
-    let under = below - CHIP_UNDER_CARD - slots::HEIGHT - MENU_UNDER_CHIP;
+/// `chip_under` under the card's top (`field::chip_under` of the card's shape) and as high as `slots::HEIGHT`; a menu is `MENU_OVER_CHIP` over
+/// it or `MENU_UNDER_CHIP` under it, and it stays inside the pane: over its chip where it clears the head, else under its chip where it clears
+/// the foot, else neither. The first is the same condition as `covers_head` for a list of `menu_list_for(menu, chip_under)` and no lift.
+pub(super) fn menu_place(anchor: f32, below: f32, menu: f32, chip_under: f32) -> MenuPlace {
+    let over = anchor + chip_under - MENU_OVER_CHIP;
+    let under = below - chip_under - slots::HEIGHT - MENU_UNDER_CHIP;
     if menu <= over {
         MenuPlace::Above
     } else if menu <= under {
@@ -410,7 +406,7 @@ impl ChatView {
     /// of the pane, over its chip or under it (`menu_place`). A menu that has one does not move the field.
     fn menu_list(&self) -> Option<f32> {
         let open = self.placing.open.filter(|open| open.way == MenuPlace::Glide)?;
-        Some(menu_list_for(open.tall))
+        Some(menu_list_for(open.tall, field::chip_under(self.row.shape)))
     }
 
     /// Where the menu of the chip `at`, `menu` tall (`newroom::menus`), opens: the place it was given when it was opened, while it is open (a
@@ -422,7 +418,9 @@ impl ChatView {
         }
         let marks = &self.placing.marks;
         match (self.placing.middle, marks.top.get(), marks.anchor.get(), self.rest.marks.pane_bottom()) {
-            (true, Some(top), Some(card), Some(foot)) => menu_place(crate::scale::design(card - top), crate::scale::design(foot - card), menu),
+            (true, Some(top), Some(card), Some(foot)) => {
+                menu_place(crate::scale::design(card - top), crate::scale::design(foot - card), menu, field::chip_under(self.row.shape))
+            }
             _ => MenuPlace::Above,
         }
     }

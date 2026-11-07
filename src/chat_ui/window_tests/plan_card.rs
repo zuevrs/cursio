@@ -55,10 +55,10 @@ fn a_long_plan_is_cut_to_its_first_screenful_and_opens_whole_and_the_buttons_sta
     let cut = cx.update_window(handle, |_, window, cx| drawn(window, cx, 700.0, 700.0)).unwrap();
     assert!(!cut.contains_key("chat-ask-9-code"), "the plan is words and not a block of lines: {:?}", names_with(&cut, "chat-ask-9"));
     assert!(cut.contains_key("chat-ask-9-plan-all"), "a plan of sixty lines has the button that shows all of it: {:?}", names_with(&cut, "chat-ask-9"));
-    let fold = plan_fold(cap_of(700.0));
+    let fold = plan_fold(cap_of(700.0, cut["chat-field"].3));
     assert!((well_of(&cut) - fold).abs() < 1.0, "the plan is cut at the first screenful, {fold}: it is {}", well_of(&cut));
     let (card, block) = (cut["chat-ask-9"], cut["chat-ask-9-plan"]);
-    assert!(card.3 <= cap_of(700.0) + 0.5, "the card is {} high and the pane leaves it {}", card.3, cap_of(700.0));
+    assert!(card.3 <= cap_of(700.0, cut["chat-field"].3) + 0.5, "the card is {} high and the pane leaves it {}", card.3, cap_of(700.0, cut["chat-field"].3));
     // The three buttons of the agent are under the plan, in the card.
     for button in ["chat-ask-9-0", "chat-ask-9-1", "chat-ask-9-2"] {
         let at = *cut.get(button).unwrap_or_else(|| panic!("{button} is drawn: {:?}", names_with(&cut, "chat-ask-9")));
@@ -69,7 +69,7 @@ fn a_long_plan_is_cut_to_its_first_screenful_and_opens_whole_and_the_buttons_sta
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.ask_act(Act::WholePlan(true), window, cx))).unwrap();
     let whole = cx.update_window(handle, |_, window, cx| drawn(window, cx, 700.0, 700.0)).unwrap();
     assert!(well_of(&whole) > fold + 200.0, "all of the plan is drawn: {} against {fold}", well_of(&whole));
-    assert!(whole["chat-ask-9"].3 <= cap_of(700.0) + 0.5, "the card is still within its room: {}", whole["chat-ask-9"].3);
+    assert!(whole["chat-ask-9"].3 <= cap_of(700.0, whole["chat-field"].3) + 0.5, "the card is still within its room: {}", whole["chat-ask-9"].3);
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.ask_act(Act::WholePlan(false), window, cx))).unwrap();
     let again = cx.update_window(handle, |_, window, cx| drawn(window, cx, 700.0, 700.0)).unwrap();
     assert!((well_of(&again) - fold).abs() < 1.0, "cut again: {}", well_of(&again));
@@ -113,7 +113,7 @@ fn a_plan_of_nine_short_lines_is_set_whole_with_no_button(cx: &mut TestAppContex
         assert!(boxes.contains_key("chat-ask-9-plan"), "the plan is drawn at {width}");
         assert!(!boxes.contains_key("chat-ask-9-plan-all"), "nine short lines are not cut at {width}: {:?}", names_with(&boxes, "chat-ask-9"));
         assert!(well_of(&boxes) >= 9.0 * 20.0, "all nine lines are in the well at {width}: {}", well_of(&boxes));
-        assert!(boxes["chat-ask-9"].3 <= cap_of(700.0) + 0.5);
+        assert!(boxes["chat-ask-9"].3 <= cap_of(700.0, boxes["chat-field"].3) + 0.5);
     }
 }
 
@@ -125,6 +125,6 @@ fn a_narrow_window_cuts_a_plan_whose_lines_wrap_to_more_than_the_first_screenful
     assert!(!wide.contains_key("chat-ask-9-plan-all"), "whole at 1100: {:?}", names_with(&wide, "chat-ask-9"));
     let narrow = cx.update_window(handle, |_, window, cx| drawn(window, cx, 410.0, 700.0)).unwrap();
     assert!(narrow.contains_key("chat-ask-9-plan-all"), "cut at 410: {:?}", names_with(&narrow, "chat-ask-9"));
-    assert!((well_of(&narrow) - plan_fold(cap_of(700.0))).abs() < 1.0, "{}", well_of(&narrow));
-    assert!(narrow["chat-ask-9"].3 <= cap_of(700.0) + 0.5);
+    assert!((well_of(&narrow) - plan_fold(cap_of(700.0, narrow["chat-field"].3))).abs() < 1.0, "{}", well_of(&narrow));
+    assert!(narrow["chat-ask-9"].3 <= cap_of(700.0, narrow["chat-field"].3) + 0.5);
 }

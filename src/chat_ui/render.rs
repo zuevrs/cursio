@@ -324,6 +324,9 @@ impl ChatView {
             )
         });
         let files = self.files_row(cx);
+        // What the card is in this frame: one row, or the stacked card that it was before the row (`field::shape`, from what is written,
+        // what is attached and what the bar measured last).
+        let shape = self.settle_shape(files.is_some(), window, cx);
         let action = {
             let lit = sending || as_stop;
             // The button is muted when there is nothing to send and in the accent when there is: it changes from one to the other, not in a
@@ -403,17 +406,11 @@ impl ChatView {
                 named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(faded), move || id.to_string())
             }
         };
-        // What goes along the bottom control bar of the composer, with no rule above it (the field is one card): the `+` attachment
-        // button, the model and the setting chips (mode, effort) on the left, and the ring of the context, the voice and the Send/Stop
-        // button on the right, one row of 28 point controls (`slots`). Nothing in it is made smaller to fit, and nothing wraps: what the
-        // room is too short for is listed behind the overflow, the send and the model last, so that no label is cut short in a narrow pane.
-        // Nothing above the bar (the text has its own room under it) and `field::BOTTOM` under, as the numbers of `field.rs` say.
-        let bar = self.bar(clip.map(IntoElement::into_any_element), voice.map(IntoElement::into_any_element), action.into_any_element(), agent_up && !working, cx);
-        let bottom = div().w_full().min_w_0().px(px(field::SIDE_CONTROLS)).pb(px(field::BOTTOM)).child(bar);
-        // The text stands `field::SIDE` from the edge of the card: what the kit leaves at the side of its smallest textarea is part of that.
+        // The text stands `field::SIDE` from the edge of the card: what the kit leaves at the side of its smallest textarea is part of that
+        // (`field::text_inset`; in the one row the text is put by the bar, which has its own room round it).
         let input = div()
             .min_w_0()
-            .px(px(field::SIDE - field::KIT_SIDE))
+            .px(px(field::text_inset(shape)))
             .key_context(if self.offering.is_some() { "Composer Offering" } else { "Composer" })
             .on_action(cx.listener(|this, _: &OfferUp, _, cx| this.offer_step(-1, cx)))
             .on_action(cx.listener(|this, _: &OfferDown, _, cx| this.offer_step(1, cx)))
@@ -508,6 +505,16 @@ impl ChatView {
                     .line_height(px(field::LINE)),
             );
         let input = named(input, || "chat-input".to_string());
+        // What goes along the bottom control bar of the composer, with no rule above it (the field is one card): the `+` attachment
+        // button, the model and the setting chips (mode, effort) on the left, and the ring of the context, the voice and the Send/Stop
+        // button on the right, one row of 28 point controls (`slots`). Nothing in it is made smaller to fit, and nothing wraps: what the
+        // room is too short for is listed behind the overflow, the send and the model last, so that no label is cut short in a narrow pane.
+        // In the one row the text is the bar's own control, between the `+` and the chips; in the stacked card it stands over the bar, with
+        // nothing above the bar (the text has its own room over it) and `field::BOTTOM` under, as the numbers of `field.rs` say.
+        let one_row = shape == field::Shape::OneRow;
+        let (inside, stacked_text) = if one_row { (Some(self.row_text(input, usable, cx)), None) } else { (None, Some(input)) };
+        let bar = self.bar(clip.map(IntoElement::into_any_element), voice.map(IntoElement::into_any_element), action.into_any_element(), inside, agent_up && !working, cx);
+        let bottom = div().w_full().min_w_0().px(px(field::SIDE_CONTROLS)).when(!one_row, |this| this.pb(px(field::BOTTOM))).child(bar);
         // What is going on, and the chips of the plan, the queued follow-ups and the changes, stand on the top edge of the composer card in one line,
         // the strip with the branch and the ring under it, and the prompt that is being answered, with the drawer of to-dos
         // under it, sticks to the top of the list.
@@ -529,7 +536,7 @@ impl ChatView {
         // A conversation whose program ended has no field: a band stands where it was, with the line that says how it ended and the way on (see
         // `chat_states::ended`). It is as wide and as high as the card was, and what is round the card (the line on its edge, the line under it) stays, so
         // that the list above it does not move.
-        let band_height = field::height(field::REST_ROWS, 1, field::LINE);
+        let band_height = field::rest_height(self.row.rest);
         let band = self.states.update(cx, |states, cx| states.band(false, band_height, cx));
         // The working line and the chips of the row are ONE line on the card's top edge, half over it, the working line first (`foot_chips`): it is no part of
         // the flow, so nothing moves when a chip comes or goes, and it stands in the same place whatever it holds.
@@ -555,23 +562,26 @@ impl ChatView {
         let epoch = self.ring.1;
         let (rest, ring) = composer_border_colors(self.active_mode_tone(cx), theme);
         let (from, to) = if ringed { (rest, ring) } else { (ring, rest) };
-        let top_area = div()
-            .w_full()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .pt(px(field::TOP))
-            .pb(px(field::GAP))
-            .children(files.map(|files| div().px(px(field::SIDE)).child(files)))
-            .child(input)
-            // The text is one line thin and the card is not: a click on what is round the text (above it, between it and the controls)
-            // gives the field the focus, as a click on the card does in Cursor, where the whole card is the field.
-            .when(usable, |this| {
-                this.cursor_text().on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _: &gpui_kit::MouseDownEvent, window, cx| window.focus(&this.focus, cx)),
-                )
-            });
+        // The text over the bar, in the stacked card; the one row has the text in its bar, and no area of its own over it.
+        let top_area = stacked_text.map(|input| {
+            div()
+                .w_full()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .pt(px(field::TOP))
+                .pb(px(field::GAP))
+                .children(files.map(|files| div().px(px(field::SIDE)).child(files)))
+                .child(input)
+                // The text is one line thin and the card is not: a click on what is round the text (above it, between it and the controls)
+                // gives the field the focus, as a click on the card does in Cursor, where the whole card is the field.
+                .when(usable, |this| {
+                    this.cursor_text().on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _: &gpui_kit::MouseDownEvent, window, cx| window.focus(&this.focus, cx)),
+                    )
+                })
+        });
         // The card is a panel (14): all four of its corners are round, for nothing docks to its top any more (the plan, the queued lines and the roster
         // of the agents are cards over the row of chips).
         let radius = design::R_PANEL;
@@ -598,8 +608,9 @@ impl ChatView {
         let field = div()
             .w_full()
             .min_w_0()
-            // Never thinner than an empty field is: a line of text over a row of the controls.
-            .min_h(px(field::height(field::REST_ROWS, 1, field::LINE)))
+            // Never thinner than an empty field is: the one row of 44, and a line of text over a row of the controls where the card is
+            // stacked, which has more than a row to hold.
+            .min_h(px(field::rest_height(shape)))
             .relative()
             .flex()
             .flex_col()
@@ -608,7 +619,7 @@ impl ChatView {
             .when(self.local, |this| {
                 this.on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| this.drop_paths(dropped.paths(), window, cx)))
             })
-            .child(top_area)
+            .children(top_area)
             .child(bottom)
             .child(outline);
         // Known by name, so that a script can see that what is in the field stays in it (the lint of the layout reads it).

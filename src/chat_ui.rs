@@ -72,6 +72,7 @@ mod element_chip;
 pub(crate) use element_chip::{ElementShot, PickedElement};
 mod family_bar;
 mod field;
+mod field_row;
 mod find;
 mod glide;
 mod govern;
@@ -1094,6 +1095,8 @@ pub struct ChatView {
     pub(super) render_summary: RenderSummary,
     /// What the bar under the field left behind its overflow when it was last drawn (see `slots`): the menu of the overflow lists that.
     behind: slots::Behind,
+    /// What shape the card is (the one row or the stacked card) and what the bar measured for the next frame to decide it from (`field_row`).
+    row: field_row::Kept,
     _subscriptions: Vec<Subscription>,
     /// Where the reader last watched the end of this conversation, or last spoke: news at or after this item gets the `"New"` line.
     read_mark: Option<usize>,
@@ -1639,6 +1642,7 @@ impl ChatView {
             prior_draft: None,
             render_summary,
             behind: Default::default(),
+            row: Default::default(),
             _subscriptions: subscriptions,
             read_mark,
             plugin_actions: Vec::new(),

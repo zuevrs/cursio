@@ -4,94 +4,140 @@
 
 use super::*;
 use crate::chat_options::{self, ModeControl, ModeRow, OtherControl, OtherKind, ValueRow};
-use crate::chat_ui::newroom::{covers_head, menu_list_for, menu_place, menus, MenuPlace, CHIP_UNDER_CARD, MENU_HIGH, MENU_OVER_CHIP, MENU_UNDER_CHIP};
+use crate::chat_ui::field::{self, Shape};
+use crate::chat_ui::newroom::{covers_head, menu_list_for, menu_place, menus, MenuPlace, MENU_HIGH, MENU_OVER_CHIP, MENU_UNDER_CHIP};
 use gpui_kit::Anchor;
 
-/// How far under the top of a pane `height` points tall the card of the field stands, with the block of the room (the row of 32 and the card
-/// of 83) in the middle of it: the same arithmetic as `the_rule_that_brings_the_field_down_is_the_height_of_the_list_and_the_room_over_the_field`.
-pub(super) fn card_under_top(height: f32) -> f32 {
-    (height - 115.0) / 2.0 + 32.0
+/// How far under the top of the card the chips stand in a shape of the card: 44 in the stacked card and 8 in the one row.
+fn chip_under(shape: Shape) -> f32 {
+    field::chip_under(shape)
+}
+
+/// How high the block of the room is in the middle of the pane when the card is `shape`: the row of 32, 3 more and the card (115 in all when the
+/// card was the stacked one of 80; the one row is 36 less).
+pub(super) fn block_of(shape: Shape) -> f32 {
+    35.0 + field::rest_height(shape)
+}
+
+/// How far under the top of a pane `height` points tall the card of the field stands, with the block of the room (the row of 32 and the card)
+/// in the middle of it: the same arithmetic as `the_rule_that_brings_the_field_down_is_the_height_of_the_list_and_the_room_over_the_field`.
+pub(super) fn card_under_top(height: f32, shape: Shape) -> f32 {
+    (height - block_of(shape)) / 2.0 + 32.0
 }
 
 /// How far the foot of that pane is under the top of the card.
-fn foot_under_card(height: f32) -> f32 {
-    height - card_under_top(height)
+fn foot_under_card(height: f32, shape: Shape) -> f32 {
+    height - card_under_top(height, shape)
 }
 
-fn place_in(height: f32, menu: f32) -> MenuPlace {
-    menu_place(card_under_top(height), foot_under_card(height), menu)
+fn place_in(height: f32, menu: f32, shape: Shape) -> MenuPlace {
+    menu_place(card_under_top(height, shape), foot_under_card(height, shape), menu, chip_under(shape))
+}
+
+/// The pane height from which a menu `menu` tall has its place over its chip, for a shape of the card: the room over the chip is the card's
+/// distance from the top of the pane (the block is in the middle, and the row of 32 is over the card) and the chip's own, less the four that a
+/// menu ends over it. The stacked card is `2 * menu - 29`, as it was; the one row, whose chips are nearer the card's top, is `2 * menu + 7`.
+fn from_height(menu: f32, shape: Shape) -> f32 {
+    2.0 * menu + block_of(shape) - 2.0 * (28.0 + chip_under(shape))
 }
 
 /// A menu that fits between the chip and the head opens over the chip, one that does not but fits between the chip and the foot opens under it,
 /// and one that fits in neither brings the field down. The edges are whole: a menu as tall as the room is in it.
 #[test]
 fn a_menu_opens_over_its_chip_where_it_clears_the_head_else_under_it_where_it_clears_the_foot_else_the_field_comes_down() {
-    // The chip stands 44 under the card's top and a menu ends 4 over it. A card 300 under the top: 340 over the chip's top, less the 4, is 340.
-    assert_eq!(menu_place(300.0, 400.0, 200.0), MenuPlace::Above);
-    assert_eq!(menu_place(300.0, 400.0, CHIP_UNDER_CARD + 300.0 - MENU_OVER_CHIP), MenuPlace::Above, "as tall as the room over the chip: it is in it");
-    assert_eq!(menu_place(300.0, 400.0, CHIP_UNDER_CARD + 300.0 - MENU_OVER_CHIP + 1.0), MenuPlace::Glide, "a point more, and the room under it is less");
-    // The card is near the top (100): 140 over the chip, and 500 from the card's top to the foot leaves 500 - 44 - 28 - 4 under it.
-    let under = 500.0 - CHIP_UNDER_CARD - slots::HEIGHT - MENU_UNDER_CHIP;
-    assert_eq!(menu_place(100.0, 500.0, 200.0), MenuPlace::Below);
-    assert_eq!(menu_place(100.0, 500.0, under), MenuPlace::Below);
-    assert_eq!(menu_place(100.0, 500.0, under + 1.0), MenuPlace::Glide, "a point more and neither has room");
-    assert_eq!(menu_place(100.0, 150.0, 200.0), MenuPlace::Glide);
-    assert_eq!(menu_place(0.0, 0.0, 0.0), MenuPlace::Above, "no menu is in no one's way");
+    // The chip stands `chip` under the card's top (44 in the stacked card and 8 in the one row) and a menu ends 4 over it. A card 300 under the
+    // top: `300 + chip` over the chip's top, less the 4.
+    for shape in [Shape::Stacked, Shape::OneRow] {
+        let chip = chip_under(shape);
+        // The foot is 300 under the chip's own place, so the room under the chip is 300 less the chip's own height and the 4 it keeps: less than over it.
+        let foot = chip + slots::HEIGHT + MENU_UNDER_CHIP + 300.0;
+        assert_eq!(menu_place(300.0, foot, 200.0, chip), MenuPlace::Above, "{shape:?}");
+        assert_eq!(menu_place(300.0, foot, chip + 300.0 - MENU_OVER_CHIP, chip), MenuPlace::Above, "{shape:?}: as tall as the room over the chip: it is in it");
+        assert_eq!(menu_place(300.0, foot, chip + 300.0 - MENU_OVER_CHIP + 1.0, chip), MenuPlace::Glide, "{shape:?}: a point more, and the room under it is less");
+        // The card is near the top (100): `100 + chip - 4` over the chip, and 500 from the card's top to the foot leaves 500 - chip - 28 - 4 under it.
+        let under = 500.0 - chip - slots::HEIGHT - MENU_UNDER_CHIP;
+        let over = 100.0 + chip - MENU_OVER_CHIP;
+        let between = (over + 1.0).min(under);
+        assert_eq!(menu_place(100.0, 500.0, between, chip), MenuPlace::Below, "{shape:?}");
+        assert_eq!(menu_place(100.0, 500.0, under, chip), MenuPlace::Below, "{shape:?}");
+        assert_eq!(menu_place(100.0, 500.0, under + 1.0, chip), MenuPlace::Glide, "{shape:?}: a point more and neither has room");
+        assert_eq!(menu_place(100.0, 150.0, 200.0, chip), MenuPlace::Glide, "{shape:?}");
+        assert_eq!(menu_place(0.0, 0.0, 0.0, chip), MenuPlace::Above, "{shape:?}: no menu is in no one's way");
+    }
+    // The stacked card keeps the numbers that it always had: the chip 44 under the top.
+    assert_eq!(chip_under(Shape::Stacked), 44.0);
+    assert_eq!(menu_place(300.0, 400.0, 340.0, 44.0), MenuPlace::Above);
+    assert_eq!(menu_place(100.0, 500.0, 200.0, 44.0), MenuPlace::Below);
 }
 
 /// A menu that clears the head is the same fact as a list of its reach that does not cover it (`covers_head`): the field is brought down for a
 /// menu by the rule that brings it down for a list of offers, so the two cannot disagree.
 #[test]
 fn a_menu_clears_the_head_exactly_where_the_list_of_its_reach_does() {
-    for anchor in (0..=700).step_by(7) {
-        for menu in (0..=360).step_by(5) {
-            let (anchor, menu) = (anchor as f32, menu as f32);
-            let clears = menu_place(anchor, 10_000.0, menu) == MenuPlace::Above;
-            assert_eq!(clears, !covers_head(anchor, 0.0, menu_list_for(menu)), "card {anchor} under the top, menu {menu} tall");
+    for shape in [Shape::Stacked, Shape::OneRow] {
+        let chip = chip_under(shape);
+        for anchor in (0..=700).step_by(7) {
+            for menu in (0..=360).step_by(5) {
+                let (anchor, menu) = (anchor as f32, menu as f32);
+                let clears = menu_place(anchor, 10_000.0, menu, chip) == MenuPlace::Above;
+                assert_eq!(clears, !covers_head(anchor, 0.0, menu_list_for(menu, chip)), "{shape:?}: card {anchor} under the top, menu {menu} tall");
+            }
         }
     }
 }
 
-/// The chips of the footer stand under the middle of the pane (the card is 83 tall and its chips are near its foot), so the room under a chip is
+/// The chips of the footer stand under the middle of the pane (the card is 80 tall or 44 and its chips are near its foot), so the room under a chip is
 /// always less than the room over it, and a menu that has no room over its chip has none under it either: `Below` is a place for a field that is
 /// not in the middle, and the empty Thread never needs it.
 #[test]
 fn the_room_under_a_chip_is_never_more_than_the_room_over_it() {
-    for height in 300..=1200 {
-        let height = height as f32;
-        let over = card_under_top(height) + CHIP_UNDER_CARD - MENU_OVER_CHIP;
-        let under = foot_under_card(height) - CHIP_UNDER_CARD - slots::HEIGHT - MENU_UNDER_CHIP;
-        assert!(under < over, "at {height}: {under} under the chip, {over} over it");
-        for menu in (0..=360).step_by(10) {
-            assert_ne!(place_in(height, menu as f32), MenuPlace::Below, "at {height} a menu of {menu}");
+    for shape in [Shape::Stacked, Shape::OneRow] {
+        let chip = chip_under(shape);
+        for height in 300..=1200 {
+            let height = height as f32;
+            let over = card_under_top(height, shape) + chip - MENU_OVER_CHIP;
+            let under = foot_under_card(height, shape) - chip - slots::HEIGHT - MENU_UNDER_CHIP;
+            assert!(under < over, "{shape:?} at {height}: {under} under the chip, {over} over it");
+            for menu in (0..=360).step_by(10) {
+                assert_ne!(place_in(height, menu as f32, shape), MenuPlace::Below, "{shape:?} at {height} a menu of {menu}");
+            }
         }
     }
 }
 
 /// The table: a menu of 100, 230 and 360 points (a short mode menu, the model's first menu with its block, the most any menu is) over the heights of
-/// a pane from 300 to 1200. A menu has its place over its chip from `2 * menu - 29` points of pane, never goes back to bringing the field down as
-/// the pane grows, and a pane under that brings it down.
+/// a pane from 300 to 1200. A menu has its place over its chip from `2 * menu - 29` points of pane in the stacked card and from `2 * menu + 7` in the
+/// one row: the block of the room is 36 lower, so the card stands 18 lower in the pane, and the chips stand 36 nearer the card's top, so the room over
+/// a chip is 18 less, which is 36 more of pane. It never goes back to bringing the field down as the pane grows, and a pane under that brings it down.
 #[test]
 fn a_menu_has_its_place_over_its_chip_from_the_pane_height_that_its_reach_needs_and_never_loses_it_again() {
-    for menu in [100.0f32, 230.0, MENU_HIGH] {
-        let from = 2.0 * menu - 29.0;
-        let mut had = false;
-        for height in (300..=1200).step_by(25) {
-            let height = height as f32;
-            let place = place_in(height, menu);
-            assert_eq!(place == MenuPlace::Above, height >= from, "a menu of {menu} in a pane of {height} (from {from}): {place:?}");
-            assert_eq!(place == MenuPlace::Glide, height < from, "a menu of {menu} in a pane of {height} (from {from}): {place:?}");
-            if place == MenuPlace::Above {
-                had = true;
+    assert_eq!(from_height(100.0, Shape::Stacked), 2.0 * 100.0 - 29.0, "the stacked card's rule is the old one");
+    assert_eq!(from_height(100.0, Shape::OneRow), 2.0 * 100.0 + 7.0, "and the one row's is 36 more of pane");
+    for shape in [Shape::Stacked, Shape::OneRow] {
+        for menu in [100.0f32, 230.0, MENU_HIGH] {
+            let from = from_height(menu, shape);
+            let mut had = false;
+            for height in (300..=1200).step_by(25) {
+                let height = height as f32;
+                let place = place_in(height, menu, shape);
+                assert_eq!(place == MenuPlace::Above, height >= from, "{shape:?}: a menu of {menu} in a pane of {height} (from {from}): {place:?}");
+                assert_eq!(place == MenuPlace::Glide, height < from, "{shape:?}: a menu of {menu} in a pane of {height} (from {from}): {place:?}");
+                if place == MenuPlace::Above {
+                    had = true;
+                }
+                assert!(!had || place == MenuPlace::Above, "{shape:?}: the place is kept as the pane grows: {height}");
             }
-            assert!(!had || place == MenuPlace::Above, "the place is kept as the pane grows: {height}");
         }
     }
     // The old rule took every menu for 360: a pane under 691 brought the field down for every one of them, and a 230 one has room from 431.
-    assert_eq!(place_in(560.0, MENU_HIGH), MenuPlace::Glide);
-    assert_eq!(place_in(560.0, 230.0), MenuPlace::Above, "the model's menu in a pane of 560 does not move the field any more");
-    assert_eq!(place_in(430.0, 230.0), MenuPlace::Glide);
-    assert_eq!(place_in(432.0, 230.0), MenuPlace::Above);
+    assert_eq!(place_in(560.0, MENU_HIGH, Shape::Stacked), MenuPlace::Glide);
+    assert_eq!(place_in(560.0, 230.0, Shape::Stacked), MenuPlace::Above, "the model's menu in a pane of 560 does not move the field any more");
+    assert_eq!(place_in(430.0, 230.0, Shape::Stacked), MenuPlace::Glide);
+    assert_eq!(place_in(432.0, 230.0, Shape::Stacked), MenuPlace::Above);
+    // The one row: a 230 menu has room from 467, and the model's menu in a pane of 560 still does not move the field.
+    assert_eq!(place_in(560.0, 230.0, Shape::OneRow), MenuPlace::Above);
+    assert_eq!(place_in(466.0, 230.0, Shape::OneRow), MenuPlace::Glide);
+    assert_eq!(place_in(468.0, 230.0, Shape::OneRow), MenuPlace::Above);
 }
 
 /// A menu opens over its chip (its foot held at the chip) or under it (its top held at the chip); the field coming down puts it over its chip at the
