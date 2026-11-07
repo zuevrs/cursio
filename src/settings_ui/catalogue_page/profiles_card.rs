@@ -14,7 +14,9 @@ use crate::vendors::{self, VendorId};
 
 /// What the card is called: its title for a search, and what it says of itself.
 pub(in crate::settings_ui) const PROFILES: &str = "Profiles";
-pub(in crate::settings_ui) const PROFILES_ABOUT: &str = "A name for one way to start an agent: the agent, a model, an effort and a mode, and one line that says when to use it. The + menu of the tab strip lists them, and a Manager can start a helper by the name.";
+/// One line, as the other cards say theirs (build170 p2), in the 394 points that the card leaves beside its button: what a profile is and where it
+/// is listed. The form says its parts, and the search finds the card by `PROFILES_WORDS` (helper, manager, effort, mode ...).
+pub(in crate::settings_ui) const PROFILES_ABOUT: &str = "A named way to start an agent; the + menu lists them";
 pub(in crate::settings_ui) const PROFILES_WORDS: &str =
     "profiles profile named preset presets way start agent model effort mode when to use helper manager plus menu new thread add remove review plan edit";
 
@@ -241,7 +243,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(2.0))
             .child(div().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(PROFILES))
-            .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(PROFILES_ABOUT));
+            .child(named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(PROFILES_ABOUT), || "agents-profiles-about".to_string()));
         let add = named(
             widgets::button("agents-profile-add", "Add a profile\u{2026}", Kind::Secondary, theme)
                 .disabled(page.adding)
