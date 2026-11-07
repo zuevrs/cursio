@@ -44,7 +44,8 @@ pub(super) fn neighbours(days: u32) -> (Option<u32>, Option<u32>) {
 }
 
 impl SettingsView {
-    /// The heading, the switch's row and, with the switch on, the number's row.
+    /// The switch's row and, with the switch on, the number's row. They have no head of their own (build170 p5: a head over one row): they stand
+    /// in the card of the row of the editor above them, and the page's rows are two or three cards of two to eight.
     pub(super) fn clean_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let days = self.config.worktree_clean_days;
         let on = self.switch(
@@ -54,7 +55,6 @@ impl SettingsView {
             cx,
         );
         let mut items = vec![
-            Item::Heading("Worktrees"),
             self.row_told(CLEAN_TITLE, Some((SharedString::from(clean_about(days)), self.theme.text_dim)), CLEAN_WORDS, on),
         ];
         if days > 0 {

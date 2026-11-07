@@ -76,10 +76,6 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     ("Shortcuts", "Go to", 19, KEYS_TO_SCAN),
     ("Shortcuts", "Cursio", 9, KEYS_TO_SCAN),
     ("Shortcuts", "no head, from Restore all defaults", 1, "the act after the last group of keys, alone and with no word over it: the Shortcuts page's own item"),
-    ("Projects", "first", 1, "the Editor row stands alone after the list of folders: the Projects page's own item"),
-    ("Projects", "Worktrees", 1, "one row under its head, the switch that cleans a merged Task's Worktree away: the Projects page's own item"),
-    ("Terminal", "first", 13, "thirteen rows under no head (copy, paste, colours, Option as Meta, secure input, the bell, the scrollback, padding): the Terminal page's own item splits them"),
-    ("Terminal", "Computers", 1, "one row under its head, Echo at once on remote panes: the Terminal page's own item"),
     ("Terminal", "Selection", 1, "one row and a block of colours under its head: the Terminal page's own item"),
     ("Agents", "fold agents", 22, "the fold More holds the rows of what agents are told, Undo, Threads, restarts and search, and three forms: the Agents page's own item splits it"),
 ];
