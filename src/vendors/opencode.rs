@@ -29,6 +29,31 @@ pub struct OpenCodeQuirks;
 pub static QUIRKS: OpenCodeQuirks = OpenCodeQuirks;
 
 use super::effort_look::{EffortLook, Handle, Hue, Show};
+/// What OpenCode keeps of the seven kinds of the Customize view and where (`customize.rs`): skills from its own folders (`opencode_skills.txt`, with
+/// the older singular `skill`), `.agents/skills` and Claude Code's; rules as the agent sheet names them; commands in `command` and `commands`;
+/// plugins as `plugins/*.{ts,js}` (`opencode_plugins.txt`). It has agents (`opencode agent`), with no folder that was read.
+const CUSTOMIZE: super::customize::Customize = {
+    use super::customize::{Base, Cell, Customize, Place, Shape, Spot, MD, SCRIPTS};
+    Customize {
+        skills: Cell::Has(
+            Place::of(&[
+                Spot::slash(Base::Agent, "skills", Shape::SkillDirs),
+                Spot::slash(Base::Agent, "skill", Shape::SkillDirs),
+                Spot::slash(Base::Project, ".opencode/skills", Shape::SkillDirs),
+                Spot::slash(Base::Project, ".opencode/skill", Shape::SkillDirs),
+            ])
+            .also(&[VendorId::Claude])
+            .shared(),
+        ),
+        servers: Cell::Has(Place::FROM_CARD),
+        rules: Cell::Has(Place::of(&[Spot::new(Base::Project, "CLAUDE.md", Shape::File), Spot::new(Base::Agent, "AGENTS.md", Shape::File)]).shared()),
+        commands: Cell::Has(Place::of(&[Spot::new(Base::Agent, "command", MD), Spot::new(Base::Agent, "commands", MD)])),
+        hooks: Cell::Has(Place::FROM_CARD),
+        subagents: Cell::Unknown,
+        plugins: Cell::Has(Place::of(&[Spot::new(Base::Agent, "plugins", SCRIPTS), Spot::new(Base::Project, ".opencode/plugins", SCRIPTS)])),
+    }
+};
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::OpenCode,
     key: "opencode",
@@ -114,7 +139,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         resume_words: &["opencode", "--session"],
         format: None,
         fork: super::session_facts::ForkOnScreen::No,
-        native_source: None,
+        native_source: Some(crate::library::NativeSource::OpenCode),
         wire: "open_code",
         in_a_thread: super::session_facts::InAThread::Never,
     },
@@ -142,6 +167,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Named by OpenCode's own `--help` (`-v, --version`; `.par/ref/agent_help/opencode.help.txt`).
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
+    customize: CUSTOMIZE,
 };
 
 /// What the words of an OpenCode start line mean for its power (`power`). It is at least `Safe`: its plan agent has the edit tools off

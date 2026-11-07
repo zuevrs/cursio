@@ -53,6 +53,20 @@ pub fn with_tenth<R>(body: impl FnOnce() -> R) -> R {
 }
 
 use super::effort_look::DEFAULT_EFFORT_LOOK;
+/// What the stand-in card of the tests keeps (`customize.rs`): a skills folder, a server file and hooks, as its other facts say.
+const CUSTOMIZE: super::customize::Customize = {
+    use super::customize::{Base, Cell, Customize, Place, Shape, Spot};
+    Customize {
+        skills: Cell::Has(Place::of(&[Spot::new(Base::Agent, "skills", Shape::SkillDirs)])),
+        servers: Cell::Has(Place::FROM_CARD),
+        rules: Cell::Unknown,
+        commands: Cell::Unknown,
+        hooks: Cell::Has(Place::FROM_CARD),
+        subagents: Cell::Unknown,
+        plugins: Cell::Unknown,
+    }
+};
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Tenth,
     key: "tenth",
@@ -135,6 +149,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The stand-in card of the tests reads no version.
     version_args: None,
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
+    customize: CUSTOMIZE,
 };
 
 impl VendorHooks for TenthHooks {

@@ -1,0 +1,244 @@
+//! The pins of the card slice `customize` (`build172_customize_one_place`, C1): nine cards and the tenth each have seven cells, a cell that is
+//! not read is never drawn as none, what a card says here agrees with what its other slices say, and the Thread's `/` menu scan reads the
+//! places that the cards name, in the order it always read them.
+
+use std::path::Path;
+
+use super::customize::{Base, Cell, Kind, Shape, Spot, Standing, SHARED, also_reads, cells, kinds_here, readers_of, slash_places, spots_of};
+use super::settings_sheet::{Rule, RuleBase};
+use super::{VendorId, with_tenth};
+
+fn card(id: VendorId) -> &'static super::VendorSpec {
+    id.spec()
+}
+
+#[test]
+fn every_card_and_the_tenth_have_seven_cells_in_the_order_of_the_pills() {
+    assert_eq!(Kind::ALL.map(Kind::index), [0, 1, 2, 3, 4, 5, 6]);
+    assert_eq!(Kind::ALL.map(Kind::slug), ["skills", "servers", "rules", "commands", "hooks", "subagents", "plugins"]);
+    assert_eq!(Kind::ALL.map(Kind::title), ["Skills", "MCP", "Rules", "Commands", "Hooks", "Subagents", "Plugins"]);
+    for kind in Kind::ALL {
+        assert_eq!(Kind::from_slug(kind.slug()), Some(kind));
+    }
+    with_tenth(|| {
+        for id in super::all() {
+            let spec = card(*id);
+            let seven = cells(spec);
+            assert_eq!(seven.len(), 7, "{}", spec.key);
+            for kind in Kind::ALL {
+                assert_eq!(seven[kind.index()], spec.customize.cell(kind), "{} {}: cells() and cell() say the same", spec.key, kind.slug());
+            }
+        }
+    });
+}
+
+#[test]
+fn a_cell_that_is_not_read_is_never_a_count_of_none() {
+    assert_eq!(Cell::Unknown.standing(), Standing::DoesNotRead);
+    assert_eq!(Cell::Not("has none").standing(), Standing::HasNone);
+    // `Reads` is the only standing that a number may be drawn from, and only a cell with places has it.
+    for id in VendorId::ALL {
+        for kind in Kind::ALL {
+            let cell = card(id).customize.cell(kind);
+            assert_eq!(cell.standing() == Standing::Reads, cell.place().is_some(), "{} {}", card(id).key, kind.slug());
+            assert!(cell.place().is_none_or(|place| !place.spots.is_empty()), "{} {}: a cell that reads has a place to read", card(id).key, kind.slug());
+        }
+    }
+    // Until somebody has looked, a kind is Unknown: Grok and dsh read only their hooks, and say so rather than say none.
+    for id in [VendorId::Grok, VendorId::Dsh] {
+        for kind in Kind::ALL {
+            let cell = card(id).customize.cell(kind);
+            let want = if kind == Kind::Hooks { Standing::Reads } else { Standing::DoesNotRead };
+            assert_eq!(cell.standing(), want, "{} {}", card(id).key, kind.slug());
+        }
+    }
+}
+
+#[test]
+fn a_pill_is_drawn_when_an_agent_here_may_have_the_kind() {
+    assert!(kinds_here(&[]).is_empty(), "no agent here, no pill");
+    // pi has no subagents on purpose (its own document says so): the pill is not drawn for pi alone, and is for pi and Claude Code.
+    let pi = card(VendorId::Pi);
+    assert!(matches!(pi.customize.subagents, Cell::Not(_)));
+    let alone = kinds_here(&[pi]);
+    assert!(!alone.contains(&Kind::Subagents) && alone.contains(&Kind::Plugins) && alone.len() == 6, "{alone:?}");
+    let two = kinds_here(&[pi, card(VendorId::Claude)]);
+    assert_eq!(two, Kind::ALL.to_vec());
+    // A kind that is not read yet still counts: Grok may have skills, Cursio does not read them, and the pill says that.
+    assert!(kinds_here(&[card(VendorId::Grok)]).contains(&Kind::Skills));
+}
+
+#[test]
+fn what_a_card_says_here_agrees_with_what_its_other_slices_say() {
+    for id in VendorId::ALL {
+        let spec = card(id);
+        let key = spec.key;
+        // Skills: a folder where the card has one, and the card's own words where it says why it has none.
+        match spec.customize.skills {
+            Cell::Has(place) => {
+                let own = place.spots.iter().find(|spot| spot.base == Base::Agent).unwrap_or_else(|| panic!("{key}: no folder of its own"));
+                assert_eq!(Some(own.path), spec.skills_subdir, "{key}: the folder of its own is `skills_subdir`");
+                assert_eq!(own.shape, Shape::SkillDirs, "{key}");
+            }
+            Cell::Not(why) => assert_eq!(Some(why), spec.no_skills_reason, "{key}: the reason is the card's"),
+            Cell::Unknown => assert!(spec.skills_subdir.is_none(), "{key}: a card with a skills folder reads it"),
+        }
+        assert_eq!(matches!(spec.customize.skills, Cell::Has(_)), spec.skills_subdir.is_some(), "{key}");
+        // Servers: read through the `mcp_*` facts, so only where the card has a file for them.
+        assert_eq!(matches!(spec.customize.servers, Cell::Has(_)), spec.mcp_config_rel.is_some(), "{key}: servers");
+        // Hooks: read through the hooks slice.
+        assert_eq!(matches!(spec.customize.hooks, Cell::Has(_)), spec.hooks.is_some(), "{key}: hooks");
+        if let Some(place) = spec.customize.servers.place() {
+            assert_eq!(place.spots.iter().map(|spot| spot.shape).collect::<Vec<_>>(), [Shape::FromCard], "{key} servers");
+        }
+        // Hooks: Cursio's own come from the hooks slice, and a file that lists the person's own events is a place of its own.
+        if let Some(place) = spec.customize.hooks.place() {
+            assert!(place.spots.iter().all(|spot| matches!(spot.shape, Shape::FromCard | Shape::HookEvents(_))), "{key} hooks");
+        }
+        // Commands: each folder of the card's `prompt_folders` is a place of its own folder, in the shape of its files.
+        for (dir, toml) in spec.prompt_folders {
+            let want = if *toml { super::customize::TOML } else { super::customize::MD };
+            let place = spec.customize.commands.place().unwrap_or_else(|| panic!("{key}: prompt folders and no commands"));
+            assert!(place.spots.iter().any(|spot| spot.base == Base::Agent && spot.path == *dir && spot.shape == want), "{key}: {dir}");
+        }
+    }
+}
+
+#[test]
+fn the_files_that_the_agent_sheet_reads_for_sure_are_places_of_the_rules_cell() {
+    for id in VendorId::ALL {
+        let spec = card(id);
+        let Some(sheet) = spec.settings_sheet else { continue };
+        let key = spec.key;
+        for rule in sheet.rules {
+            let (base, name) = match rule {
+                // A file that is read only when another is not there is not counted: a mark says what is read for sure.
+                Rule::File { skip: Some(_), .. } => continue,
+                Rule::File { base: RuleBase::Project, name, .. } => (Base::Project, *name),
+                Rule::File { base: RuleBase::AgentFolder, name, .. } => (Base::Agent, *name),
+                Rule::Folder { dir } => (Base::Project, *dir),
+            };
+            let place = spec.customize.rules.place().unwrap_or_else(|| panic!("{key}: the sheet has rules and the card has no place for them"));
+            let own = place.spots.iter().any(|spot| spot.base == base && spot.path == name);
+            let shared = place.shared && SHARED.rules.iter().any(|spot| spot.base == base && spot.path == name);
+            assert!(own || shared, "{key}: the sheet reads {name} ({base:?}) and the card's rules do not name it");
+        }
+    }
+}
+
+#[test]
+fn the_tenth_card_costs_one_card_here_too() {
+    with_tenth(|| {
+        let spec = card(VendorId::Tenth);
+        assert!(matches!(spec.customize.skills, Cell::Has(_)) && matches!(spec.customize.servers, Cell::Has(_)));
+        assert_eq!(spec.customize.subagents.standing(), Standing::DoesNotRead);
+        // Its skills folder is not one of the `/` menu's: a place is offered only when its card says so.
+        assert!(slash_places(None, Path::new("/h")).iter().all(|read| read.owner != Some(VendorId::Tenth)));
+    });
+}
+
+/// Where the scan of the `/` menu read before it read the cards (`library::discover_native`, at `ceecb5fb0`), in its order: the owner and the
+/// path from the project (`P`) or from the person's home (`H`). Cursor Agent's commands now come before its skills and its rules, as Claude
+/// Code's always did: that is the one change of order, and it moves only the place of equal matches among Cursor Agent's own.
+const OLD_SCAN: &[(&str, &str, Option<VendorId>)] = &[
+    ("P", ".claude/commands", Some(VendorId::Claude)),
+    ("P", ".claude/skills", Some(VendorId::Claude)),
+    ("P", "CLAUDE.md", Some(VendorId::Claude)),
+    ("P", ".claude/CLAUDE.md", Some(VendorId::Claude)),
+    ("P", ".cursor/commands", Some(VendorId::Cursor)),
+    ("P", ".cursor/skills", Some(VendorId::Cursor)),
+    ("P", ".cursor/rules", Some(VendorId::Cursor)),
+    ("P", ".agents/skills", None),
+    ("P", ".agent/skills", None),
+    ("P", ".codex/skills", Some(VendorId::Codex)),
+    ("P", ".opencode/skills", Some(VendorId::OpenCode)),
+    ("P", ".opencode/skill", Some(VendorId::OpenCode)),
+    ("P", ".omp/skills", Some(VendorId::Omp)),
+    ("P", ".pi/skills", Some(VendorId::Pi)),
+    ("P", "AGENTS.md", None),
+    ("H", ".claude/commands", Some(VendorId::Claude)),
+    ("H", ".claude/skills", Some(VendorId::Claude)),
+    ("H", ".cursor/skills", Some(VendorId::Cursor)),
+    ("H", ".agents/skills", None),
+    ("H", ".agent/skills", None),
+    ("H", ".codex/skills", Some(VendorId::Codex)),
+    ("H", ".config/opencode/skills", Some(VendorId::OpenCode)),
+    ("H", ".config/opencode/skill", Some(VendorId::OpenCode)),
+    ("H", ".omp/skills", Some(VendorId::Omp)),
+    ("H", ".omp/agent/skills", Some(VendorId::Omp)),
+    ("H", ".pi/agent/skills", Some(VendorId::Pi)),
+];
+
+#[test]
+fn the_slash_scan_reads_the_places_that_the_cards_name_in_the_order_it_always_did() {
+    let (project, home) = (Path::new("/project"), Path::new("/home/person"));
+    let found: Vec<(String, String, Option<VendorId>)> = slash_places(Some(project), home)
+        .into_iter()
+        .map(|read| {
+            let (letter, root) = if read.project { ("P", project) } else { ("H", home) };
+            (letter.to_string(), read.path.strip_prefix(root).unwrap().to_string_lossy().into_owned(), read.owner)
+        })
+        .collect();
+    let old: Vec<(String, String, Option<VendorId>)> = OLD_SCAN.iter().map(|(a, b, c)| (a.to_string(), b.to_string(), *c)).collect();
+    assert_eq!(found, old);
+    // With no project there is only the person's side.
+    let no_project = slash_places(None, home);
+    assert_eq!(no_project.len(), OLD_SCAN.iter().filter(|row| row.0 == "H").count());
+    assert!(no_project.iter().all(|read| !read.project));
+}
+
+#[test]
+fn what_a_card_does_not_offer_to_the_slash_menu_is_not_scanned_by_it() {
+    // A Codex prompt is not typed as `/name`, a rule is not run, Cursor Agent's built-in skills are not a person's: all are cells of the
+    // slice and none is a place of the `/` menu.
+    let places = slash_places(Some(Path::new("/p")), Path::new("/h"));
+    for not_there in [".codex/prompts", "skills-cursor", ".claude/agents", "plugins", "managed-skills", "CLAUDE.local.md"] {
+        assert!(places.iter().all(|read| !read.path.to_string_lossy().contains(not_there)), "{not_there}");
+    }
+    // But the slice does hold them.
+    let codex = spots_of(Some(VendorId::Codex), Kind::Commands);
+    assert!(codex.iter().any(|spot| spot.path == "prompts" && !spot.slash));
+    let cursor = spots_of(Some(VendorId::Cursor), Kind::Skills);
+    assert!(cursor.iter().any(|spot| spot.base == Base::BuiltIn && spot.path == "skills-cursor" && !spot.slash));
+    assert!(spots_of(Some(VendorId::Grok), Kind::Skills).is_empty() && spots_of(None, Kind::Hooks).is_empty());
+}
+
+#[test]
+fn omp_reads_the_folders_of_claude_codex_and_gemini_after_its_own_so_a_thing_there_wears_its_mark() {
+    let omp = card(VendorId::Omp);
+    for other in [VendorId::Claude, VendorId::Codex, VendorId::Gemini] {
+        assert!(also_reads(omp, Kind::Skills, other), "{other:?}");
+    }
+    assert!(!also_reads(omp, Kind::Skills, VendorId::Cursor));
+    // A skill in `~/.claude/skills` is Claude Code's, and omp, Cursor Agent and OpenCode read it too (their documents say so).
+    assert_eq!(readers_of(Kind::Skills, Some(VendorId::Claude)), [VendorId::Claude, VendorId::Omp, VendorId::Cursor, VendorId::OpenCode]);
+    assert_eq!(readers_of(Kind::Skills, Some(VendorId::Codex)), [VendorId::Codex, VendorId::Omp, VendorId::Cursor]);
+    // Its own folder is read by itself alone; the cross-agent folder by the four whose documents name it.
+    assert_eq!(readers_of(Kind::Skills, Some(VendorId::Omp)), [VendorId::Omp]);
+    assert_eq!(readers_of(Kind::Skills, None), [VendorId::Codex, VendorId::Pi, VendorId::Cursor, VendorId::OpenCode]);
+    // Claude Code does not read AGENTS.md as a rule of its own (only where there is no CLAUDE.md, which the agent sheet says).
+    assert!(!readers_of(Kind::Rules, None).contains(&VendorId::Claude));
+    assert_eq!(readers_of(Kind::Rules, None), [VendorId::Codex, VendorId::Pi, VendorId::Cursor, VendorId::OpenCode]);
+}
+
+#[test]
+fn the_places_of_one_card_are_named_once_and_never_empty_where_they_are_read_by_path() {
+    for id in VendorId::ALL {
+        for kind in Kind::ALL {
+            let Some(place) = card(id).customize.cell(kind).place() else { continue };
+            let mut seen: Vec<(Base, &str)> = Vec::new();
+            for spot in place.spots {
+                assert!(!spot.path.starts_with('/') && !spot.path.contains(".."), "{id:?} {}: {}", kind.slug(), spot.path);
+                assert_eq!(spot.path.is_empty(), spot.shape == Shape::FromCard, "{id:?} {}: only a place read by the card has no path", kind.slug());
+                assert!(!seen.contains(&(spot.base, spot.path)), "{id:?} {}: {} is named twice", kind.slug(), spot.path);
+                seen.push((spot.base, spot.path));
+                // A place offered to the `/` menu is one of three kinds of thing only.
+                if spot.slash {
+                    assert!(matches!(kind, Kind::Skills | Kind::Commands | Kind::Rules), "{id:?} {}", kind.slug());
+                }
+            }
+        }
+    }
+    let shared_paths: Vec<&Spot> = SHARED.skills.iter().chain(SHARED.rules).collect();
+    assert!(shared_paths.iter().all(|spot| spot.slash));
+}

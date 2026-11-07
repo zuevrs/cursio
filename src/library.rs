@@ -1642,56 +1642,41 @@ impl NativeItem {
     }
 }
 
-/// Fast, bounded read-only scanner for native skills, slash commands and rules across Claude Code, Cursor,
-/// cross-agent `.agents`, Codex, OpenCode, omp and pi folders. Never writes or modifies any file.
+/// Fast, bounded read-only scanner for the native skills, slash commands and rules that the Thread's `/` menu offers, across the folders of the
+/// agents (Claude Code, Cursor, Codex, OpenCode, omp and pi), the cross-agent `.agents` folders and the project. Never writes or modifies any file.
+///
+/// WHERE it looks is not written here: each agent's card says it (`vendors::customize`, the places whose spot says `slash`), and this reads them in
+/// the order the scan has always taken (the project's first, then the person's, then an agent folder that a person has moved).
 pub fn discover_native(project_root: Option<&Path>, home: &Path) -> Vec<NativeItem> {
+    use crate::vendors::customize::{Kind, Shape};
+
     let mut items: Vec<NativeItem> = Vec::new();
     let mut seen_paths: BTreeSet<PathBuf> = BTreeSet::new();
 
-    if let Some(root) = project_root {
-        // Claude Code project commands, skills, and CLAUDE.md
-        scan_flat_markdown(&root.join(".claude").join("commands"), &[".md"], NativeKind::Command, NativeSource::Claude, true, &mut seen_paths, &mut items);
-        scan_skill_dirs(&root.join(".claude").join("skills"), NativeSource::Claude, true, &mut seen_paths, &mut items);
-        scan_single_file(&root.join("CLAUDE.md"), "claude-md", NativeKind::Rule, NativeSource::Claude, true, &mut seen_paths, &mut items);
-        scan_single_file(&root.join(".claude").join("CLAUDE.md"), "claude-md", NativeKind::Rule, NativeSource::Claude, true, &mut seen_paths, &mut items);
-
-        // Cursor project skills and rules (.md and .mdc)
-        scan_skill_dirs(&root.join(".cursor").join("skills"), NativeSource::Cursor, true, &mut seen_paths, &mut items);
-        scan_flat_markdown(&root.join(".cursor").join("rules"), &[".md", ".mdc"], NativeKind::Rule, NativeSource::Cursor, true, &mut seen_paths, &mut items);
-        scan_flat_markdown(&root.join(".cursor").join("commands"), &[".md"], NativeKind::Command, NativeSource::Cursor, true, &mut seen_paths, &mut items);
-
-        // Cross-agent / Codex / OpenCode / omp / pi project skills and AGENTS.md
-        scan_skill_dirs(&root.join(".agents").join("skills"), NativeSource::Project, true, &mut seen_paths, &mut items);
-        scan_skill_dirs(&root.join(".agent").join("skills"), NativeSource::Project, true, &mut seen_paths, &mut items);
-        scan_skill_dirs(&root.join(".codex").join("skills"), NativeSource::Codex, true, &mut seen_paths, &mut items);
-        scan_skill_dirs(&root.join(".opencode").join("skills"), NativeSource::OpenCode, true, &mut seen_paths, &mut items);
-        scan_skill_dirs(&root.join(".opencode").join("skill"), NativeSource::OpenCode, true, &mut seen_paths, &mut items);
-        scan_skill_dirs(&root.join(".omp").join("skills"), NativeSource::Omp, true, &mut seen_paths, &mut items);
-        scan_skill_dirs(&root.join(".pi").join("skills"), NativeSource::Pi, true, &mut seen_paths, &mut items);
-        scan_single_file(&root.join("AGENTS.md"), "agents-md", NativeKind::Rule, NativeSource::Project, true, &mut seen_paths, &mut items);
-    }
-
-    // User home native commands and skills
-    scan_flat_markdown(&home.join(".claude").join("commands"), &[".md"], NativeKind::Command, NativeSource::Claude, false, &mut seen_paths, &mut items);
-    scan_skill_dirs(&home.join(".claude").join("skills"), NativeSource::Claude, false, &mut seen_paths, &mut items);
-    scan_skill_dirs(&home.join(".cursor").join("skills"), NativeSource::Cursor, false, &mut seen_paths, &mut items);
-    scan_skill_dirs(&home.join(".agents").join("skills"), NativeSource::Project, false, &mut seen_paths, &mut items);
-    scan_skill_dirs(&home.join(".agent").join("skills"), NativeSource::Project, false, &mut seen_paths, &mut items);
-    scan_skill_dirs(&home.join(".codex").join("skills"), NativeSource::Codex, false, &mut seen_paths, &mut items);
-    scan_skill_dirs(&home.join(".config").join("opencode").join("skills"), NativeSource::OpenCode, false, &mut seen_paths, &mut items);
-    scan_skill_dirs(&home.join(".config").join("opencode").join("skill"), NativeSource::OpenCode, false, &mut seen_paths, &mut items);
-    scan_skill_dirs(&home.join(".omp").join("skills"), NativeSource::Omp, false, &mut seen_paths, &mut items);
-    scan_skill_dirs(&home.join(".omp").join("agent").join("skills"), NativeSource::Omp, false, &mut seen_paths, &mut items);
-    scan_skill_dirs(&home.join(".pi").join("agent").join("skills"), NativeSource::Pi, false, &mut seen_paths, &mut items);
-
-    if crate::procinfo::home().as_deref() == Some(home) {
-        let folders = Folders::current();
-        scan_skill_dirs(&folders.claude.join("skills"), NativeSource::Claude, false, &mut seen_paths, &mut items);
-        scan_skill_dirs(&folders.codex.join("skills"), NativeSource::Codex, false, &mut seen_paths, &mut items);
-        scan_skill_dirs(&folders.opencode.join("skills"), NativeSource::OpenCode, false, &mut seen_paths, &mut items);
-        scan_skill_dirs(&folders.opencode.join("skill"), NativeSource::OpenCode, false, &mut seen_paths, &mut items);
-        scan_skill_dirs(&folders.omp.join("skills"), NativeSource::Omp, false, &mut seen_paths, &mut items);
-        scan_skill_dirs(&folders.pi.join("skills"), NativeSource::Pi, false, &mut seen_paths, &mut items);
+    for place in crate::vendors::customize::slash_places(project_root, home) {
+        // What a place that belongs to no agent is called is `[Project]`; an agent's place is called by the agent's own `native_source`.
+        let source = match place.owner {
+            Some(id) => match id.spec().session.native_source {
+                Some(source) => source,
+                None => continue,
+            },
+            None => NativeSource::Project,
+        };
+        let kind = match place.kind {
+            Kind::Skills => NativeKind::Skill,
+            Kind::Commands => NativeKind::Command,
+            Kind::Rules => NativeKind::Rule,
+            _ => continue,
+        };
+        match place.shape {
+            Shape::SkillDirs => scan_skill_dirs(&place.path, source, place.project, &mut seen_paths, &mut items),
+            Shape::Files(suffixes) => scan_flat_markdown(&place.path, suffixes, kind, source, place.project, &mut seen_paths, &mut items),
+            Shape::File => {
+                let stem = place.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+                scan_single_file(&place.path, &stem, kind, source, place.project, &mut seen_paths, &mut items);
+            }
+            Shape::FromCard | Shape::PluginList | Shape::PluginCache | Shape::HookEvents(_) => {}
+        }
     }
 
     let (plugins_dir, enabled) = Library::current().plugins_source();

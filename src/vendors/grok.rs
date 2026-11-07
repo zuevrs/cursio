@@ -14,6 +14,21 @@ pub struct GrokHooks;
 pub static HOOKS: GrokHooks = GrokHooks;
 
 use super::effort_look::{EffortLook, Handle, Hue, Show};
+/// What Grok keeps of the seven kinds of the Customize view (`customize.rs`): only its hooks are read. Nobody has looked up the rest: it stays
+/// `Unknown`, which is drawn as a line that says Cursio does not read it, never as none.
+const CUSTOMIZE: super::customize::Customize = {
+    use super::customize::{Cell, Customize, Place};
+    Customize {
+        skills: Cell::Unknown,
+        servers: Cell::Unknown,
+        rules: Cell::Unknown,
+        commands: Cell::Unknown,
+        hooks: Cell::Has(Place::FROM_CARD),
+        subagents: Cell::Unknown,
+        plugins: Cell::Unknown,
+    }
+};
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Grok,
     key: "grok",
@@ -103,6 +118,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // No help of Grok's was looked at, so no word of its is known; it has no feed either, so nothing asks for its version.
     version_args: None,
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
+    customize: CUSTOMIZE,
 };
 
 impl VendorHooks for GrokHooks {

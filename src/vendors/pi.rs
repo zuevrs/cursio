@@ -21,6 +21,29 @@ pub struct PiQuirks;
 pub static QUIRKS: PiQuirks = PiQuirks;
 
 use super::effort_look::{EffortLook, Handle, Hue, Show};
+/// What pi keeps of the seven kinds of the Customize view and where (`customize.rs`): skills from its own folders and from `.agents/skills` (its
+/// document `pi_skills.md`), rules as the agent sheet names them, prompts as its commands, extensions (`pi_extensions.md`: `~/.pi/agent/extensions/*.ts`)
+/// as its plugins. It has no subagents on purpose (`pi_readme.md`, line 19: it "skips features like sub-agents and plan mode").
+const CUSTOMIZE: super::customize::Customize = {
+    use super::customize::{Base, Cell, Customize, Place, Shape, Spot, MD, SCRIPTS};
+    Customize {
+        skills: Cell::Has(Place::of(&[Spot::slash(Base::Agent, "skills", Shape::SkillDirs), Spot::slash(Base::Project, ".pi/skills", Shape::SkillDirs)]).shared()),
+        servers: Cell::Has(Place::FROM_CARD),
+        rules: Cell::Has(
+            Place::of(&[
+                Spot::new(Base::Project, "CLAUDE.md", Shape::File),
+                Spot::new(Base::Project, ".pi/SYSTEM.md", Shape::File),
+                Spot::new(Base::Agent, "AGENTS.md", Shape::File),
+            ])
+            .shared(),
+        ),
+        commands: Cell::Has(Place::of(&[Spot::new(Base::Agent, "prompts", MD)])),
+        hooks: Cell::Has(Place::FROM_CARD),
+        subagents: Cell::Not("it has no subagents, on purpose"),
+        plugins: Cell::Has(Place::of(&[Spot::new(Base::Agent, "extensions", SCRIPTS)])),
+    }
+};
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Pi,
     key: "pi",
@@ -113,7 +136,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         resume_words: &["pi", "--session"],
         format: Some(crate::sessions::SessionFormat::Omp),
         fork: super::session_facts::ForkOnScreen::No,
-        native_source: None,
+        native_source: Some(crate::library::NativeSource::Pi),
         wire: "pi",
         in_a_thread: super::session_facts::InAThread::Never,
     },
@@ -138,6 +161,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Named by pi's own `--help` (`--version, -v`; `.par/ref/agent_help/pi.help.txt`).
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
+    customize: CUSTOMIZE,
 };
 
 /// pi "has no approval step: it runs a tool call without asking" (the note of the card's own sheet below), so it is `Full` whatever it is

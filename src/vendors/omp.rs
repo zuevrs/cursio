@@ -36,6 +36,36 @@ pub const OMP_NON_REASONING_NOTE: &str = "This model has no thinking levels";
 pub const CHANGE_UPDATE_WITHIN: Duration = Duration::from_millis(1500);
 
 use super::effort_look::{EffortLook, Handle, Hue, Show};
+/// What omp keeps of the seven kinds of the Customize view and where (`customize.rs`), from its own document (`omp_cfg.md`, lines 284 to 300): skills
+/// from `<ancestor>/.omp/skills` and `~/.omp/agent/skills` (and the managed ones the agent learns), slash commands from `commands/*.md`, rules from
+/// `rules/*.{md,mdc}` and a top-level `RULES.md`; after its own it reads the folders of Claude Code, Codex and Gemini CLI. Its hooks (`hooks/pre`,
+/// `hooks/post`), subagents and plugins are named there too, with no folder that was read, and omp needs no hook of Cursio's.
+const CUSTOMIZE: super::customize::Customize = {
+    use super::customize::{Base, Cell, Customize, Place, Shape, Spot, MD, MD_MDC};
+    Customize {
+        skills: Cell::Has(
+            Place::of(&[
+                // The older folder of omp comes first, as the scan of the `/` menu always read it.
+                Spot::slash(Base::Home, ".omp/skills", Shape::SkillDirs),
+                Spot::slash(Base::Agent, "skills", Shape::SkillDirs),
+                Spot::slash(Base::Project, ".omp/skills", Shape::SkillDirs),
+                Spot::new(Base::Agent, "managed-skills", Shape::SkillDirs),
+            ])
+            .also(&[VendorId::Claude, VendorId::Codex, VendorId::Gemini]),
+        ),
+        servers: Cell::Has(Place::FROM_CARD),
+        rules: Cell::Has(Place::of(&[
+            Spot::new(Base::Agent, "RULES.md", Shape::File),
+            Spot::new(Base::Agent, "rules", MD_MDC),
+            Spot::new(Base::Project, ".omp/rules", MD_MDC),
+        ])),
+        commands: Cell::Has(Place::of(&[Spot::new(Base::Agent, "commands", MD), Spot::new(Base::Project, ".omp/commands", MD)])),
+        hooks: Cell::Unknown,
+        subagents: Cell::Unknown,
+        plugins: Cell::Unknown,
+    }
+};
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Omp,
     key: "omp",
@@ -151,6 +181,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its own runtime starts slowly when the Mac is busy: its session came 14 to 17 s after the request on a loaded Mac against 4 s on a quiet one (fix209), and
     // a Thread that says `It has not answered yet` at 20 s says it of a start that is only slow.
     typical_start_secs: 45,
+    customize: CUSTOMIZE,
 };
 
 /// How omp's own screen draws what is typed and not sent (`draft_frame`, `fix203` t8c; read on the real screens of omp 18.16.0 that were captured on

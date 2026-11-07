@@ -1582,11 +1582,16 @@ mod tests {
         assert_eq!(own_source("Cursor Agent"), Some(NativeSource::Cursor));
         assert_eq!(own_source("Codex"), Some(NativeSource::Codex));
         assert_eq!(own_source("omp"), Some(NativeSource::Omp));
-        assert_eq!(own_source("OpenCode"), None);
+        // MENDED to the new fact (build172, C1): OpenCode and pi were `None` here though their folders have always been scanned and tagged
+        // `[OpenCode]` and `[Pi]`, so a skill of their own in their own Thread went along as a file. Their cards say whose folders they read now.
+        assert_eq!(own_source("OpenCode"), Some(NativeSource::OpenCode));
+        assert_eq!(own_source("pi"), Some(NativeSource::Pi));
         assert_eq!(own_source("something else"), None);
-        // An agent with no folders of its own has every skill of another as one that goes along as a file.
-        let found = vec![native("ship", NativeKind::Skill, NativeSource::Claude, "")];
-        assert!(skills(&found, "OpenCode")[0].foreign);
+        // An agent with no folders of its own has every skill of another as one that goes along as a file; one with folders has its own typed.
+        let found = vec![native("ship", NativeKind::Skill, NativeSource::Claude, ""), native("mine", NativeKind::Skill, NativeSource::OpenCode, "")];
+        assert!(skills(&found, "Gemini CLI")[0].foreign && skills(&found, "Gemini CLI")[1].foreign);
+        assert!(skills(&found, "OpenCode")[0].foreign, "Claude Code's skill is not one that OpenCode knows by that name");
+        assert!(!skills(&found, "OpenCode")[1].foreign, "its own is typed as it is");
     }
 
     #[test]

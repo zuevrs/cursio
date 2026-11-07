@@ -30,6 +30,31 @@ pub struct ClaudeQuirks;
 pub static ACP_QUIRKS: ClaudeQuirks = ClaudeQuirks;
 
 use super::effort_look::{CREATURE, EffortLook, Handle, Hue, Show};
+/// What Claude Code keeps of the seven kinds of the Customize view and where (`customize.rs`). The places are the ones its own documents name
+/// (`.par/ref/study_rex_video/src/agents/claude_*.md`) and its `--help` (`--agents`, `--plugin-dir`); `plugins/installed_plugins.json` is what
+/// its own installer writes on this Mac. A project's AGENTS.md is not listed: it is read only where there is no CLAUDE.md (the agent sheet says so).
+const CUSTOMIZE: super::customize::Customize = {
+    use super::customize::{Base, Cell, Customize, HOOKS_NESTED, MD, Place, Shape, Spot};
+    Customize {
+        skills: Cell::Has(Place::of(&[Spot::slash(Base::Agent, "skills", Shape::SkillDirs), Spot::slash(Base::Project, ".claude/skills", Shape::SkillDirs)])),
+        servers: Cell::Has(Place::FROM_CARD),
+        rules: Cell::Has(Place::of(&[
+            Spot::new(Base::Agent, "CLAUDE.md", Shape::File),
+            Spot::slash(Base::Project, "CLAUDE.md", Shape::File),
+            Spot::slash(Base::Project, ".claude/CLAUDE.md", Shape::File),
+            Spot::new(Base::Project, "CLAUDE.local.md", Shape::File),
+        ])),
+        commands: Cell::Has(Place::of(&[Spot::slash(Base::Agent, "commands", MD), Spot::slash(Base::Project, ".claude/commands", MD)])),
+        hooks: Cell::Has(Place::of(&[
+            Spot::new(Base::Agent, "settings.json", HOOKS_NESTED),
+            Spot::new(Base::Project, ".claude/settings.json", HOOKS_NESTED),
+            Spot::new(Base::Project, ".claude/settings.local.json", HOOKS_NESTED),
+        ])),
+        subagents: Cell::Has(Place::of(&[Spot::new(Base::Agent, "agents", MD), Spot::new(Base::Project, ".claude/agents", MD)])),
+        plugins: Cell::Has(Place::of(&[Spot::new(Base::Agent, "plugins/installed_plugins.json", Shape::PluginList)])),
+    }
+};
+
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Claude,
     key: "claude",
@@ -155,6 +180,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Named by Claude Code's own `--help` (`-v, --version`; `.par/ref/agent_help/claude.help.txt`).
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
+    customize: CUSTOMIZE,
 };
 
 /// How Claude Code's own screen draws what is typed and not sent (`draft_frame`, `build140` t1; looked at on the real screens of Claude Code 2.1.295
