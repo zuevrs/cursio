@@ -113,7 +113,8 @@ fn density_and_pane_style_say_in_one_line_what_they_change(cx: &mut TestAppConte
     for title in ["Density", "Pane style"] {
         let row = items.iter().find_map(|item| if let Item::Row(row) = item && row.title == title { Some(row) } else { None }).expect("the row is on the page");
         let help = row.detail.as_ref().map(|detail| detail.0.to_string()).unwrap_or_default();
-        assert!(!help.is_empty() && help.chars().count() <= 64 && !help.contains('\n'), "{title}: one short line of help, and not {help:?}");
+        // The words' column is 328 points where the app opens, and the test's font takes up to 7.6 of them for a letter: 42 letters are one line.
+        assert!(!help.is_empty() && help.chars().count() <= 42 && !help.contains('\n'), "{title}: one short line of help, and not {help:?}");
     }
     // The box of `settings-row-NAME` is the title's. A row of a title (22) and one line of help (17) with 2 between them and 9 over and under
     // is 59 high: that is the way from the title of Density to the title of Pane style, which stands under it.
