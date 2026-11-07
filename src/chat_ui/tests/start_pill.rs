@@ -19,7 +19,7 @@ fn a_thread_that_is_starting_with_nothing_said_has_one_line_of_the_start_and_nev
     // not `plain_fresh`, which needs the agent up): the line of the room needs the field in the middle, the pill needs it not to be there.
     for covered in [false, true] {
         for anew in [false, true] {
-            let wants_middle = field_wants_middle(false, true, covered, anew);
+            let wants_middle = field_wants_middle(false, true, covered, anew, false);
             let room_says = !covered && wants_middle;
             let pill_says = pill_says_start(covered, wants_middle);
             assert!(!(room_says && pill_says), "covered {covered}, anew {anew}: two lines of the same start");
