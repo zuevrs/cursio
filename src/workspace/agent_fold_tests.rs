@@ -75,7 +75,7 @@ fn the_list_has_the_agents_that_are_here_and_one_folded_row_for_the_one_that_is_
     });
     assert!(said.contains("; More agents (1): Delta [not installed]"), "the fold says how many and what each is: {said}");
     // Since build159 item 9 the one that is open in a pane of this window says `(1 open)` after its brackets; the one that is not open says nothing more.
-    assert!(said.contains("Alpha (in use) [Found] (1 open); Beta [Found]"), "the ones that are here say one word each: {said}");
+    assert!(said.contains("Alpha (in use) (1 open); Beta"), "the ones that are here say no word, they are only found: {said}");
     let (more, beta) = (seen["chat-agent-more"], seen["agent-list-beta"]);
     assert!(more[1] >= beta[1] + beta[3] - 0.5, "the fold is below the rows that are here: {more:?} {beta:?}");
 

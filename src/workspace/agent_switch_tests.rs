@@ -68,7 +68,7 @@ fn the_list_has_the_agents_that_are_here_in_the_order_of_use_and_the_ones_that_a
     assert_eq!(list.current, "Alpha");
     assert_eq!(list.rows.iter().filter(|row| row.in_use).map(|row| row.id.as_str()).collect::<Vec<_>>(), ["alpha"], "the agent in use is ticked and no other is");
     let words: Vec<&str> = list.rows.iter().map(|row| row.word.as_str()).collect();
-    assert_eq!(words, ["Ready", "Ready", "Sign in", "Found"], "ONE word at the right of each row, and no command in it");
+    assert_eq!(words, ["", "", "Sign in", ""], "a word only where there is something to do: Alpha and Beta are ready, Echo is found, and Gamma waits for a sign-in");
     assert_eq!(list.rows[1].note, "The default", "the tip says that Beta is the default, which no row says in its line");
     assert_eq!(list.rows[0].command, "alpha", "the command that starts it is the first line of the tip, not of the row");
     assert!(list.rows.iter().all(|row| row.install.is_none()), "an agent that is here has no install line");
@@ -90,6 +90,27 @@ fn the_agent_used_last_in_the_folder_comes_after_the_default_and_before_the_rest
 }
 
 #[test]
+fn a_row_has_a_word_only_where_there_is_something_to_do_or_something_wrong() {
+    // `build162_agent_list_plain` item 2 (the owner's A610): `Ready` was never a word that said anything and `Found` was one that nobody understood. The state of each
+    // row is one of the five; the word is `Sign in` and `Failed` and nothing else for an agent that can be started.
+    let entries = vec![
+        entry("ready", "Ready one", EntryKind::Acp, None),
+        entry("found", "Found one", EntryKind::Acp, None),
+        entry("signin", "Sign-in one", EntryKind::Acp, None),
+        entry("failed", "Failed one", EntryKind::Acp, None),
+    ];
+    let state = |entry: &Entry| match entry.id.as_str() {
+        "ready" => State::Ready,
+        "found" => State::Found,
+        "signin" => State::NeedsSignIn,
+        _ => State::Failed("it did not answer".to_string()),
+    };
+    let list = agent_rows(&entries, None, None, "Ready one", &state, &|_| None, &|_| 0);
+    let word = |id: &str| list.rows.iter().find(|row| row.id == id).unwrap_or_else(|| panic!("{id} is a row")).word.clone();
+    assert_eq!([word("ready"), word("found"), word("signin"), word("failed")], ["", "", "Sign in", "Failed"]);
+}
+
+#[test]
 fn a_default_that_is_not_here_has_no_place_at_the_head_of_what_can_be_chosen() {
     let entries = vec![entry("alpha", "Alpha", EntryKind::Acp, None), entry("delta", "Delta", EntryKind::Acp, Some("npm install -g delta"))];
     let config = Config { default_chat_agent: Some("Delta".to_string()), ..Config::default() };
@@ -107,7 +128,7 @@ fn what_an_agent_has_told_of_its_plan_stands_in_its_tip_and_not_in_its_row() {
     let state = states(&[("alpha", State::Ready)]);
     let list = agent_rows(&entries, None, None, "Alpha", &state, &|_| Some("55% left".to_string()), &|_| 0);
     assert!(list.rows[0].note.contains("55% left"), "{}", list.rows[0].note);
-    assert_eq!(list.rows[0].word, "Ready", "the word at the right of the row is the one word, whatever is told");
+    assert_eq!(list.rows[0].word, "", "the row has no word for an agent that is ready, whatever is told of its plan");
 }
 
 #[test]
@@ -207,10 +228,10 @@ fn the_name_in_the_head_of_a_thread_is_the_door_of_the_list_of_agents_and_a_shel
         // Since `build115_new_tab_starts_calm` (t3) the list of a Thread that has said nothing begins with the row `Terminal`, and the agent in use is the
         // first of the agents: the line pinned `Alpha (in use)` at its start, and says the new fact.
         assert!(
-            said.starts_with("agent list: open (pane 61): Terminal [a plain shell, no agent]; Alpha (in use) ["),
+            said.starts_with("agent list: open (pane 61): Terminal [a plain shell, no agent]; Alpha (in use) (1 open); Beta"),
             "the row Terminal is first, then the agent in use, ticked: {said}"
         );
-        let (alpha, beta, delta) = (said.find("Alpha"), said.find("Beta ["), said.find("Delta ["));
+        let (alpha, beta, delta) = (said.find("Alpha"), said.find("Beta"), said.find("Delta ["));
         assert!(alpha < beta && beta < delta, "the agents are in the order of the list: {said}");
         assert!(said.contains("Delta [not installed"), "the one that is not here says so: {said}");
         assert!(!said.contains("goes along"), "a Thread that has said nothing has no switch of what goes along: {said}");

@@ -402,16 +402,17 @@ pub(crate) fn fill_menu_in(menu: PopupMenu, list: &AgentList, pick: PickAgent, t
     fill.items(menu)
 }
 
-/// What a script is told of the list (`describe`): the agents that are here in order, each with its word in brackets and the one in use marked, then the
+/// What a script is told of the list (`describe`): the agents that are here in order, each with its word in brackets where it has one (`Sign in`, `Failed`) and the one in use marked, then the
 /// ones that are not here with the line that installs them, and for a Thread that has said something what a choice carries. The rows are told apart by
 /// `; ` (a line has commas of its own).
 pub(crate) fn describe(list: &AgentList) -> String {
     let shell = list.terminal.then(|| format!("Terminal [{TERMINAL_NOTE}]"));
     // What an agent lacks stands after its brackets, so that a script that looks for `Name [Word]` still finds it.
     let here = list.rows.iter().map(|row| {
+        let word = if row.word.is_empty() { String::new() } else { format!(" [{}]", row.word) };
         let lacks = if row.lacks.is_empty() { String::new() } else { format!(" (lacks: {})", row.lacks) };
         let open = open_words(row.open).map(|words| format!(" ({words})")).unwrap_or_default();
-        format!("{}{} [{}]{lacks}{open}", row.name, if row.in_use { " (in use)" } else { "" }, row.word)
+        format!("{}{}{word}{lacks}{open}", row.name, if row.in_use { " (in use)" } else { "" })
     });
     let rows: Vec<String> = shell.into_iter().chain(here).collect();
     let not_here: Vec<String> = list.more.iter().map(|row| format!("{} [{}]", row.name, row.not_here_line())).collect();

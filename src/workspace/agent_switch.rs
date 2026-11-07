@@ -112,6 +112,17 @@ pub(super) fn same_agent(entry: &catalogue::Entry, who: &str) -> bool {
     matches!((Product::named(&entry.name), Product::named(who)), (Some(one), Some(other)) if one == other)
 }
 
+/// The one word at the right of a row (`AgentRow::word`): said only where there is something to do or something wrong, never for an agent that is ready or only
+/// found (`build162_agent_list_plain` item 2, the owner's A610). The Automation form's chips say every state (`State::short_word`) and are not this.
+fn word_of(state: &catalogue::State) -> &'static str {
+    match state {
+        catalogue::State::NeedsSignIn => "Sign in",
+        catalogue::State::Failed(_) => "Failed",
+        catalogue::State::NotFound => "Not installed",
+        catalogue::State::Ready | catalogue::State::Found => "",
+    }
+}
+
 /// The list of agents for a Thread that is with `who`: the agents of the catalogue that speak to a Thread and are HERE, in the order of use (build126): the
 /// one in use, the default where it can be started, the one used last in the folder (`last`, an id), and then the ones that are ready, those that wait for a
 /// sign-in and those that are only found; what is equally good keeps the order of the catalogue. The agents that are not here are not rows: they are
@@ -154,9 +165,9 @@ pub(super) fn agent_rows(
         let command = if state.can_start() { catalogue::shown_line(&entry.command) } else { String::new() };
         // What it lacks is a fact of its card (`agent_list::lacks_line`): nothing is said of an agent that no card knows.
         let lacks = agent_list::lacks_line(&entry.name);
-        // The word at the right of a row of an agent that is here: where it stands, in one word (the list is the agents that are here, and the rest of
-        // what is known stands in the row's tip). The catalogue says it (`State::short_word`), so that the chips of the Automation form say the same.
-        rows.push(AgentRow { id: entry.id.clone(), name: entry.name.clone(), word: state.short_word().to_string(), command, note: notes.join(" \u{b7} "), lacks, in_use, install: if state.can_start() { None } else { install }, open: open_of(entry) });
+        // The word at the right of a row of an agent that is here: said only where there is something to do or something wrong (`word_of`); the rest of what
+        // is known stands in the row's tip.
+        rows.push(AgentRow { id: entry.id.clone(), name: entry.name.clone(), word: word_of(&state).to_string(), command, note: notes.join(" \u{b7} "), lacks, in_use, install: if state.can_start() { None } else { install }, open: open_of(entry) });
     }
     let who = who.trim();
     if !in_use_found && !who.is_empty() {
