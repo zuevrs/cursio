@@ -393,10 +393,11 @@ impl Workspace {
         {
             self.say_for(
                 id,
+                // The press is named as the icon names it (`Show Terminal`, `Show Thread`), never by the code word of the form.
                 format!(
-                    "{} is at work. Switch to the {} again to break it off and go on from where it is.",
+                    "{} is at work. {} again to break it off and go on from where it is.",
                     switch.product.name(),
-                    switch.from.other().word(),
+                    switch_button(switch.from == Form::Chat).tip,
                 ),
                 false,
                 SWITCH_CONFIRM,
@@ -665,7 +666,7 @@ impl Workspace {
     /// store holds the conversation) and says it in these words too (`cursor_bridge::release_for`), and the two are never said both (`join_says`).
     pub(super) fn begins_anew_words(agent: &str, asked: bool) -> String {
         if asked {
-            format!("{agent} could not find the session of this Thread, so its own screen starts a new one.")
+            format!("{agent} could not find the earlier messages, so its screen starts a new one.")
         } else {
             format!("This Thread has no messages yet, so {agent} starts empty.")
         }

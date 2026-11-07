@@ -75,8 +75,10 @@ pub(crate) mod words {
     pub const CONNECTION_LOST: &str = "The connection was lost";
     pub const SERVICE_BUSY: &str = "The service is busy";
     pub const IN_USE: &str = "Another program has this Thread open";
-    pub const SESSION_GONE: &str = "The agent no longer has this session";
-    pub const NOT_LOADED: &str = "The agent could not load this session";
+    // Both are said of the messages of the agent's own Thread, in the window's words for them (a person reads Thread and messages; "session" is the program's
+    // word). The card names the agent in the place of "The agent" (`reason_line`).
+    pub const SESSION_GONE: &str = "The agent no longer has the earlier messages";
+    pub const NOT_LOADED: &str = "The agent could not load the earlier messages";
     pub const REFUSED: &str = "The agent declined to answer";
     // The agent's error had no message (`says_nothing`), or no sentence in it (`first_sentence`): the line says that the agent gave none.
     pub const NO_REASON: &str = "The agent gave no reason";
@@ -482,10 +484,22 @@ pub fn something_was_asked(log: &ChatLog) -> bool {
 
 /// The one quiet line of a thread that began anew, for want of the id of the session it came from: the agent's own screen did not say which
 /// session it was in and no file of the agent showed one, or the Thread that ended had written nothing to go on from. It says only what is true of
-/// both, in the plain words of the other way's note (`Workspace::begins_anew_words`).
+/// both, and it is the sentence of the other way's note with the noun of the form that begins anew (`Workspace::begins_anew_words`): the agent, that it
+/// could not find the earlier messages, and which form starts a new one. A person reads Thread and screen; the word "session" is the program's.
 pub fn anew_line(who: &str) -> String {
     let who = if who.is_empty() { "The agent" } else { who };
-    format!("{who} could not find the earlier session, so this Thread starts a new one.")
+    format!("{who} could not find the earlier messages, so this Thread starts a new one.")
+}
+
+/// The reason that the card of a Thread that did not open gives: the plain line of `plain_error`, and where that line is the agent's of its own Thread
+/// (`SESSION_GONE`, `NOT_LOADED`) the agent's name in the place of "The agent", as every line of a switch names the agent it is about.
+fn reason_line(who: &str, words: &str) -> String {
+    let line = plain_error(words).line;
+    let who = who.trim();
+    if !who.is_empty() && (line == words::SESSION_GONE || line == words::NOT_LOADED) {
+        return format!("{who}{}", &line["The agent".len()..]);
+    }
+    line
 }
 
 /// How many conversation items have arrived so far during a session replay, and the total expected when known.
@@ -546,7 +560,7 @@ pub fn describe_with(state: &State, who: &str, holder_tab: Option<&str>) -> Stri
             let reason = if is_held_failure(words) {
                 held_words(who, holder_tab)
             } else {
-                plain_error(words).line
+                reason_line(who, words)
             };
             format!("failed: {}: {} [{} lines]", words::DID_NOT_OPEN, reason, detail_lines(words, details).len())
         }
@@ -1195,7 +1209,7 @@ impl States {
         let Look { theme, dim, red, .. } = self.look;
         let reason = match kind {
             DeadEnd::NotInstalled => words.to_string(),
-            _ => plain_error(words).line,
+            _ => reason_line(who, words),
         };
         let lines = match kind {
             DeadEnd::NotInstalled => detail_lines("", details),
@@ -1991,7 +2005,7 @@ mod tests {
             }
         );
         // The card says it did not open and why in plain words, and counts what is behind `Details`: what the program said, and what it printed.
-        assert_eq!(describe(&state_of(&failed, None, false), "Claude Code"), "failed: This Thread did not open: The agent could not load this session [4 lines]");
+        assert_eq!(describe(&state_of(&failed, None, false), "Claude Code"), "failed: This Thread did not open: Claude Code could not load the earlier messages [4 lines]");
         // Without the quiet note there are no details; without any note, a failure is still one.
         let bare = log(vec![hello(false, Some("old-1")), note("the agent ended (exit code 1)", true), Event::Over]);
         assert_eq!(state_of(&bare, None, false), State::Failed { words: "the agent ended (exit code 1)".into(), details: vec![] });
@@ -2128,8 +2142,9 @@ mod tests {
         assert_eq!(state_of(&ended, None, true), State::Plain);
         // Mended to the new fact (fix174, t3): the words say in plain English what happened, the same way the other direction's do
         // (`Workspace::begins_anew_words`); they were "began a new Thread: the earlier one was not known by its id".
-        assert_eq!(anew_line("Codex"), "Codex could not find the earlier session, so this Thread starts a new one.");
-        assert_eq!(describe(&State::Anew, ""), "new: The agent could not find the earlier session, so this Thread starts a new one.");
+        // Mended again (the voice pack, `voice.md`): "session" is the program's word, a person reads the messages of a Thread and of a screen.
+        assert_eq!(anew_line("Codex"), "Codex could not find the earlier messages, so this Thread starts a new one.");
+        assert_eq!(describe(&State::Anew, ""), "new: The agent could not find the earlier messages, so this Thread starts a new one.");
     }
 
     #[test]
@@ -2339,8 +2354,8 @@ mod tests {
             ("overloaded_error: Overloaded", None, "The service is busy", again.clone()),
             // A session that another program holds, one that is gone, one that did not load.
             ("the session is in use (s-1)", None, "Another program has this Thread open", again.clone()),
-            ("No conversation found with session ID: 5c2e", None, "The agent no longer has this session", again.clone()),
-            ("ACP session load was cancelled", None, "The agent could not load this session", again.clone()),
+            ("No conversation found with session ID: 5c2e", None, "The agent no longer has the earlier messages", again.clone()),
+            ("ACP session load was cancelled", None, "The agent could not load the earlier messages", again.clone()),
             ("it refused", None, "The agent declined to answer", again.clone()),
             // Nothing that a person could use was said: the agent gave no reason (`Something went wrong` said nothing of who or what).
             ("", None, "The agent gave no reason", again.clone()),
