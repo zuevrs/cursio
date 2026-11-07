@@ -32,7 +32,8 @@ fn the_growth_is_a_table_of_the_distance_in_ticks_and_the_side_of_the_pointer() 
 #[test]
 fn the_ticks_are_ten_apart_two_thick_six_long_at_rest_and_nineteen_lit() {
     assert_eq!((PITCH, THICK, REST, PEAK), (10.0, 2.0, 6.0, 19.0));
-    assert!(PEAK / REST > 3.1 && PEAK / REST < 3.3, "the top of the bump is 3.2 times the rest length: {}", PEAK / REST);
+    let top = grown(0, true);
+    assert!(top / REST > 3.1 && top / REST < 3.3, "the top of the bump is 3.2 times the rest length: {}", top / REST);
 }
 
 #[test]
