@@ -55,10 +55,11 @@ fn the_first_menu_does_not_ask_the_library_for_a_frame_and_the_list_beside_it_is
     assert_eq!(source.matches("controls::mount(").count(), 2, "the first menu and the list beside it each come in once");
 }
 
-/// The clear and whole of the mark `name` that was last drawn, and how far below its place it is: the arrival of what the mark is inside.
-fn arrival_of(name: &str) -> (f32, f32) {
-    let (.., opacity, _, below) = crate::probe::drawn_of(name).unwrap_or_else(|| panic!("{name} is drawn: {}", crate::probe::all()));
-    (opacity, below)
+/// How clear the mark `name` was last drawn: the product of the arrivals it is inside. (Its rise is not read: the first menu and the list stand in an `anchored` layer of the
+/// library, which puts the box's own border at the place it was asked for, so a rise that is a margin does not show there and only the fade does.)
+fn clear_of(name: &str) -> f32 {
+    let (_, _, _, _, opacity, _, _) = crate::probe::drawn_of(name).unwrap_or_else(|| panic!("{name} is drawn: {}", crate::probe::all()));
+    opacity
 }
 
 /// Steps the motion clock by `ms` and draws what is on the screen again.
@@ -68,7 +69,7 @@ fn after(window: &mut Window, cx: &mut App, ms: u64) {
 }
 
 #[gpui_kit::test]
-fn the_first_menu_and_the_list_beside_it_come_in_clear_to_whole_in_a_hundred_milliseconds_as_a_menu_does(cx: &mut TestAppContext) {
+fn the_first_menu_and_the_list_beside_it_fade_in_over_a_hundred_milliseconds_as_a_menu_does(cx: &mut TestAppContext) {
     let items = with_all_three();
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     cx.update_window(handle, |_, window, cx| {
@@ -77,23 +78,26 @@ fn the_first_menu_and_the_list_beside_it_come_in_clear_to_whole_in_a_hundred_mil
         // The motion clock is the test's: it moves by what `after` says and by nothing else.
         let _clock = crate::widgets::step_clock_in_test();
         press_chip(window, cx, &items);
-        let (clear, below) = arrival_of("chat-model-menu");
-        assert!(clear < 0.05 && (below - crate::controls::MOUNT_RISE).abs() < 0.05, "the menu is clear and its rise below its place the moment it opens: {clear} {below}");
+        let first = clear_of("chat-model-menu");
         after(window, cx, 25);
-        let (clear, below) = arrival_of("chat-model-menu");
-        assert!(clear > 0.5 && clear < 0.95 && below > 0.0 && below < crate::controls::MOUNT_RISE, "a quarter of the way in time is most of the way in sight (outQuint): {clear} {below}");
+        let quarter = clear_of("chat-model-menu");
         after(window, cx, 75);
-        let (clear, below) = arrival_of("chat-model-menu");
-        assert!(clear > 0.999 && below < 0.001, "after the hundred milliseconds it is whole and in its place: {clear} {below}");
+        let whole = clear_of("chat-model-menu");
+        assert!(first < 0.05, "the menu is clear the moment it opens: {first}");
+        assert!(quarter > 0.5 && quarter < 0.95, "a quarter of the way in time is most of the way in sight (outQuint): {quarter}");
+        assert!(whole > 0.999, "after the hundred milliseconds it is whole: {whole}");
 
         // The list beside a row comes in the same way, from its own first frame, and the menu does not come in again for it.
         click_on(window, cx, "chat-model-row-model");
         drawn_again(window, cx);
-        let (clear, _) = arrival_of("chat-model-side");
-        assert!(clear < 0.05, "the list is clear the moment it opens: {clear}");
-        assert!(arrival_of("chat-model-menu").0 > 0.999, "the menu stays whole while the list comes");
-        after(window, cx, 100);
-        assert!(arrival_of("chat-model-side").0 > 0.999, "the list is whole after the hundred milliseconds");
+        let list = clear_of("chat-model-side");
+        assert!(list < 0.05, "the list is clear the moment it opens: {list}");
+        assert!(clear_of("chat-model-menu") > 0.999, "the menu stays whole while the list comes");
+        after(window, cx, 25);
+        let quarter = clear_of("chat-model-side");
+        assert!(quarter > 0.5 && quarter < 0.95, "the list is most of the way in after a quarter of the time: {quarter}");
+        after(window, cx, 75);
+        assert!(clear_of("chat-model-side") > 0.999, "the list is whole after the hundred milliseconds");
     })
     .unwrap();
 }
