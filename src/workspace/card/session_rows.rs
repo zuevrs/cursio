@@ -2349,3 +2349,7 @@ mod session_note_tests;
 #[cfg(test)]
 #[path = "text_folding_sessions_tests.rs"]
 mod text_folding_sessions_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_block_tests.rs"]
+mod session_block_tests;

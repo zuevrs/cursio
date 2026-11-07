@@ -179,6 +179,11 @@ pub(crate) fn fetches(program: &str) -> bool {
     matches!(program.rsplit('/').next().unwrap_or(program), "npx" | "bunx" | "pnpx" | "uvx" | "pipx")
 }
 
+/// Whether the agent of this name keeps its sessions in files that Cursio reads itself, so that asking it adds nothing.
+fn keeps_files(name: &str) -> bool {
+    Product::named(name).is_some_and(Product::keeps_files)
+}
+
 /// The words of a command line that is run without a shell: quotes group, and a backslash makes the next letter plain. A
 /// line that a shell would do more with (a variable, a pipe, a glob, a command in it) is none, and so is a quote that is
 /// not shut, and a line that begins with a variable that is set for it.
@@ -229,9 +234,11 @@ fn words_of(line: &str) -> Option<Vec<String>> {
 }
 
 /// The agents of the chat list that can be asked, given the programs that were found. An agent is one that has a form
-/// that is a chat, whose program is there. Those whose sessions are in files that Cursio reads (`Product::keeps_files`) are
-/// not asked, unless their program is fetched by a package runner: the adapters of Claude Code and Codex are, and it is a click that
-/// starts them. Everything else is asked by itself, when it is time to.
+/// that is a chat, whose program is there. Those whose sessions are in files that Cursio reads (`Product::keeps_files`: Claude Code,
+/// Codex, omp, pi) are never asked, whatever runs their chat: the files say all of it, and a press on a `Load` row of one of them
+/// listed only the ids that the files had not (the owner, 2026-11-07: "I do not understand why these buttons are in the Sessions
+/// block"). Of the rest, one whose program a package runner fetches (a person's own `npx` or `uvx` agent) is asked only when a click
+/// says so. Everything else is asked by itself, when it is time to.
 pub fn askers(candidates: &[Agent], found: &HashSet<String>) -> Vec<Asker> {
     let mut askers: Vec<Asker> = Vec::new();
     for agent in candidates {
@@ -247,12 +254,12 @@ pub fn askers(candidates: &[Agent], found: &HashSet<String>) -> Vec<Asker> {
         if !found.contains(program) || agents::lacks_own_program(agent, found) {
             continue;
         }
-        let on_click = fetches(program);
         // Cursor Agent and OpenCode are a `Product` too (for going back to a session in their own screen), but keep no
-        // files that Cursio reads: asking is the only way to know their sessions.
-        if !on_click && Product::named(&agent.name).is_some_and(Product::keeps_files) {
+        // files that Cursio reads: asking is the only way to know their sessions. The four that do keep files are not asked.
+        if keeps_files(&agent.name) {
             continue;
         }
+        let on_click = fetches(program);
         if askers.iter().any(|known| known.name == agent.name) {
             continue;
         }
@@ -585,12 +592,14 @@ pub struct AskerTold {
 const MOST_ASKERS: usize = 64;
 
 /// The agents that another computer said it can ask, as askers: only those with a chat command that is Cursio's own
-/// (`cursio acp ... -- the agent`), which is what a session is gone back to with, there.
+/// (`cursio acp ... -- the agent`), which is what a session is gone back to with, there. The ones that keep files are not taken,
+/// as they are not asked here: a Cursio of an older build there still tells them (it asked them on a click), and the window reads
+/// their files over there itself.
 pub fn askers_told(told: &[AskerTold]) -> Vec<Asker> {
     let mut askers: Vec<Asker> = Vec::new();
     for one in told {
         let Some(argv) = agents::acp_command_of(&one.chat).and_then(words_of) else { continue };
-        if one.name.trim().is_empty() || askers.iter().any(|known| known.name == one.name) || askers.len() >= MOST_ASKERS {
+        if one.name.trim().is_empty() || askers.iter().any(|known| known.name == one.name) || askers.len() >= MOST_ASKERS || keeps_files(&one.name) {
             continue;
         }
         askers.push(Asker { name: one.name.clone(), chat: one.chat.clone(), argv, on_click: one.on_click });
@@ -1083,22 +1092,39 @@ mod tests {
         assert_eq!(askers.iter().find(|asker| asker.name == "dsh").unwrap().argv, ["dsh", "--profile", "acp"]);
     }
 
+    // Mended to the NEW fact of build164 s1 (the owner's A608: "I do not understand why these buttons are in the Sessions block"). The old
+    // pin said the opposite: that Claude Code, Codex and pi, whose sessions Cursio reads from their files, wait for a click when `npx`
+    // is found. A press on that `Load` row asked the adapter and listed only the ids that the files had not, so the row is gone: a
+    // file-keeper is never an asker, whatever runs its chat, and the only `Load` row left is a person's OWN agent (the next test).
     #[test]
-    fn the_agents_that_npx_would_fetch_wait_for_a_click_and_the_others_with_files_are_not_asked_at_all() {
+    fn claude_code_codex_and_pi_are_never_asked_even_when_npx_is_found() {
         let candidates = agents::candidates(&Config::default());
-        let askers = askers(&candidates, &found(&["npx", "claude", "codex", "omp", "cursor-agent"]));
-        assert_eq!(names(&askers, true), ["Claude Code", "Codex"], "{askers:?}");
-        assert_eq!(names(&askers, false), ["Cursor Agent"], "omp is read from its files");
-        let codex = askers.iter().find(|asker| asker.name == "Codex").unwrap();
-        // Mended to the new fact of fix153 t1: the adapter of Codex is named at the version that was tried (`codex-acp@2.3.0`).
-        assert_eq!(codex.argv, ["npx", "-y", "@agentclientprotocol/codex-acp@2.3.0"]);
-        // The adapter of pi runs the pi that is installed: npx alone is no sign that there is one to ask.
-        assert!(!askers.iter().any(|asker| asker.name == "pi"), "{askers:?}");
-        let askers = super::askers(&candidates, &found(&["npx", "pi"]));
-        assert_eq!(names(&askers, true), ["Claude Code", "Codex", "pi"], "{askers:?}");
-        // Without npx there is no chat of Codex to ask.
-        let askers = super::askers(&candidates, &found(&["claude", "codex", "omp"]));
-        assert!(askers.is_empty(), "{askers:?}");
+        for programs in [&["npx", "claude", "codex", "omp", "pi", "cursor-agent"][..], &["npx", "pi"], &["npx"], &["claude", "codex", "omp"]] {
+            let asked = askers(&candidates, &found(programs));
+            for name in ["Claude Code", "Codex", "pi", "omp"] {
+                assert!(!asked.iter().any(|asker| asker.name == name), "{name} is read from its files and never asked, with {programs:?} found: {asked:?}");
+            }
+            assert!(names(&asked, true).is_empty(), "no line waits for a click, with {programs:?} found: {asked:?}");
+        }
+        // The agents that keep no files are asked as they were: Cursor Agent by itself.
+        let asked = askers(&candidates, &found(&["npx", "claude", "codex", "omp", "cursor-agent"]));
+        assert_eq!(names(&asked, false), ["Cursor Agent"], "{asked:?}");
+    }
+
+    #[test]
+    fn an_agent_of_the_users_own_that_a_package_runner_fetches_is_asked_only_when_a_click_says_so() {
+        let mine = |name: &str, runner: &str| Agent {
+            name: name.into(),
+            command: format!("\"$CURSIO_BIN\" acp --name \"{name}\" -- {runner} mine-agent"),
+            listed: true,
+            twin: None,
+        };
+        let candidates = vec![mine("Fetched", "npx"), mine("Fetched too", "uvx"), mine("Not fetched", "mine-agent")];
+        let asked = askers(&candidates, &found(&["npx", "uvx", "mine-agent"]));
+        assert_eq!(names(&asked, true), ["Fetched", "Fetched too"], "{asked:?}");
+        assert_eq!(names(&asked, false), ["Not fetched"], "{asked:?}");
+        // Without the runner there is nothing to fetch it with.
+        assert!(askers(&candidates, &found(&["mine-agent"])).iter().all(|asker| asker.name == "Not fetched"));
     }
 
     #[test]
@@ -1312,8 +1338,9 @@ mod tests {
     fn cursor_agent_and_opencode_are_asked_for_their_sessions_though_they_are_a_product_and_the_ones_that_keep_files_are_not() {
         let candidates = agents::candidates(&Config::default());
         let askers = askers(&candidates, &found(&["cursor-agent", "opencode", "omp", "claude", "codex", "pi", "npx"]));
-        // The ones that keep files are read from them, so they are not asked by themselves (the adapters that `npx` fetches
-        // are, on a click); the two that do not are asked by themselves.
+        // The ones that keep files are read from them, so they are not asked at all (mended to the new fact of build164 s1: the
+        // adapters that `npx` fetches were asked on a click, and are not); the two that do not are asked by themselves.
+        assert!(names(&askers, true).is_empty(), "no line waits for a click: {askers:?}");
         let by_themselves = names(&askers, false);
         assert!(by_themselves.contains(&"Cursor Agent") && by_themselves.contains(&"OpenCode"), "{by_themselves:?}");
         assert!(["omp", "Claude Code", "Codex", "pi"].iter().all(|name| !by_themselves.contains(name)), "{by_themselves:?}");
@@ -1451,12 +1478,15 @@ mod tests {
         let _ = std::fs::remove_file(&ran);
         // A Cursio that notes that it was run at all.
         let noting = stand_in_cursio("noting", &format!("echo run >> {}; echo '[]'", ran.display()));
-        let here = place(&["cursor-agent", "npx", "claude"], noting);
+        let mut here = place(&["cursor-agent", "npx", "claude"], noting);
+        // One agent of a person's own that a package runner fetches: the only kind that is asked on a click now.
+        here.candidates.push(Agent { name: "Fetched".into(), command: "\"$CURSIO_BIN\" acp --name \"Fetched\" -- npx fetched-agent".into(), listed: true, twin: None });
         let told = here.askers_told();
         let names: Vec<&str> = told.iter().map(|one| one.name.as_str()).collect();
-        assert_eq!(names, ["Claude Code", "Codex", "Cursor Agent"], "{told:?}");
-        assert!(told.iter().filter(|one| one.on_click).map(|one| one.name.as_str()).eq(["Claude Code", "Codex"]), "{told:?}");
-        assert_eq!(told[2].chat, "\"$CURSIO_BIN\" acp --name \"Cursor Agent\" -- cursor-agent acp");
+        // Mended to the new fact of build164 s1: Claude Code and Codex keep files that are read, so a Computer does not tell them.
+        assert_eq!(names, ["Cursor Agent", "Fetched"], "{told:?}");
+        assert!(told.iter().filter(|one| one.on_click).map(|one| one.name.as_str()).eq(["Fetched"]), "{told:?}");
+        assert_eq!(told[0].chat, "\"$CURSIO_BIN\" acp --name \"Cursor Agent\" -- cursor-agent acp");
         // A name that is in no table is no agent; one that is, and whose program is not there, is not run either.
         let unknown = here.ask(&root, "Nobody", false).unwrap_err();
         assert!(unknown.contains("does not know an agent called Nobody"), "{unknown}");
@@ -1466,8 +1496,11 @@ mod tests {
         assert!(here.ask("relative/dir", "Cursor Agent", false).unwrap_err().contains("is not a folder"));
         assert!(here.ask("/no/such/folder/anywhere", "Cursor Agent", false).unwrap_err().contains("is not a folder"));
         // What a package runner would fetch is for a click to ask.
-        let fetched = here.ask(&root, "Claude Code", false).unwrap_err();
+        let fetched = here.ask(&root, "Fetched", false).unwrap_err();
         assert!(fetched.contains("package runner") && fetched.contains("click"), "{fetched}");
+        // An agent whose files are read is not asked at all, by a click either.
+        let files = here.ask(&root, "Claude Code", true).unwrap_err();
+        assert!(files.contains("is not asked about its sessions on this computer"), "{files}");
         assert!(!ran.exists(), "nothing was run for any of them");
         // A name that is a command is not a name.
         assert!(here.ask(&root, "cursor-agent acp; touch /tmp/x", false).is_err());
@@ -1494,9 +1527,10 @@ mod tests {
         assert_eq!(broke.ask(&root, "Cursor Agent", false), Err("cursio: acp: cannot run cursor-agent: not found".to_string()));
         let wants = place(&["cursor-agent"], stand_in_cursio("wants", "echo '[]'; echo 'cursio: acp --list: it wants you signed in: Authentication required' >&2"));
         assert_eq!(wants.ask(&root, "Cursor Agent", false), Err("it wants you signed in: Authentication required".to_string()));
-        // A click runs the agent that a package runner fetches, as it is asked to.
-        let fetched = place(&["npx", "claude"], stand_in_cursio("fetched", &TWO.replace("@ROOT@", &root)));
-        assert_eq!(fetched.ask(&root, "Claude Code", true).expect("by a click").len(), 2);
+        // A click runs the agent that a package runner fetches, as it is asked to (a person's own: Claude Code is read from its files).
+        let mut fetched = place(&["npx", "claude"], stand_in_cursio("fetched", &TWO.replace("@ROOT@", &root)));
+        fetched.candidates.push(Agent { name: "Fetched".into(), command: "\"$CURSIO_BIN\" acp --name \"Fetched\" -- npx fetched-agent".into(), listed: true, twin: None });
+        assert_eq!(fetched.ask(&root, "Fetched", true).expect("by a click").len(), 2);
     }
 
     #[test]
@@ -1520,7 +1554,11 @@ mod tests {
         let one = |name: &str, chat: &str, on_click: bool| AskerTold { name: name.into(), chat: chat.into(), on_click };
         let told = vec![
             one("Cursor Agent", "\"$CURSIO_BIN\" acp --name \"Cursor Agent\" -- cursor-agent acp", false),
+            one("Fetched", "\"$CURSIO_BIN\" acp --name \"Fetched\" -- npx fetched-agent", true),
+            // An older Cursio there still tells the agents that keep files (it asked them on a click): they are not taken, as they are
+            // not asked here (mended to the new fact of build164 s1; the window reads their files over there itself).
             one("Codex", "\"$CURSIO_BIN\" acp --name \"Codex\" -- npx -y @agentclientprotocol/codex-acp", true),
+            one("Claude Code", "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- npx -y @agentclientprotocol/claude-agent-acp", true),
             // Twice, nothing, and a command that is not Cursio's chat at all: not taken.
             one("Cursor Agent", "\"$CURSIO_BIN\" acp --name \"Cursor Agent\" -- cursor-agent acp", false),
             one("", "\"$CURSIO_BIN\" acp -- x", false),
@@ -1529,7 +1567,7 @@ mod tests {
         ];
         let askers = askers_told(&told);
         let names: Vec<(&str, bool)> = askers.iter().map(|asker| (asker.name.as_str(), asker.on_click)).collect();
-        assert_eq!(names, [("Cursor Agent", false), ("Codex", true)]);
+        assert_eq!(names, [("Cursor Agent", false), ("Fetched", true)]);
         assert_eq!(askers[0].argv, ["cursor-agent", "acp"]);
         assert_eq!(resume_command(&askers[0].chat, "abc-1").as_deref(), Some("\"$CURSIO_BIN\" acp --name \"Cursor Agent\" --resume abc-1 -- cursor-agent acp"));
     }

@@ -61,14 +61,24 @@ fn a_click_in_the_list_gives_it_the_keyboard_and_no_ring_and_the_first_key_draws
 
 #[gpui_kit::test]
 fn the_keys_walk_on_to_more_the_agents_that_load_and_the_fold_and_press_them(cx: &mut TestAppContext) {
-    // Fifteen sessions: twelve show before "More sessions", and the last is archived. Claude Code and Codex are asked when they are pressed.
+    // Fifteen sessions: twelve show before "More sessions", and the last is archived. Two agents of a person's own that a package runner
+    // fetches are asked when they are pressed (mended to the new fact of build164 s1: Claude Code and Codex were the two, until their
+    // files were read and their `Load` lines taken away).
     let mut list: Vec<sessions::Past> = (0..14).map(|n| past(&format!("tail-{n}"), &format!("Session number {n}"), 10 + n)).collect();
     list.push(past("tail-away", "Put away", 4000));
     let (_guard, handle, view) = panel(cx, 244.0, list.clone());
     cx.update(|cx| {
         view.update(cx, |ws, cx| {
-            ws.candidates = crate::agents::candidates(&crate::config::Config::default());
-            ws.found = ["npx", "claude", "codex"].iter().map(|program| program.to_string()).collect();
+            ws.candidates = ["Fetched one", "Fetched two"]
+                .iter()
+                .map(|name| crate::agents::Agent {
+                    name: name.to_string(),
+                    command: format!("\"$CURSIO_BIN\" acp --name \"{name}\" -- npx fetched-agent"),
+                    listed: true,
+                    twin: None,
+                })
+                .collect();
+            ws.found = ["npx"].iter().map(|program| program.to_string()).collect();
             ws.mark_session(&key(&list[14]), session_marks::Edit::Archive(true), cx);
             cx.notify();
         })
