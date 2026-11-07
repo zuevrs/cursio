@@ -1,8 +1,9 @@
-//! Settings, Appearance: while Auto is the theme, two rows under it say which look the window wears while the Mac is light and which
-//! while it is dark (`theme_light`, `theme_dark`). Each row offers the looks of its own kind first (the light ones for Light, the dark
-//! ones for Dark), Cursio's own at the head of them, and the looks of the other kind behind a quiet `All`. A row that has a look of the
-//! other kind chosen shows them open, so that what is chosen is always in sight. A row is as tall as its chips are (`RowFit::Chips`): they
-//! go onto a second and a third line where the room is less, and the words of the row keep their own column.
+//! Settings, Appearance: while Auto is the theme, two rows under it say which look the window wears while the Mac is light and which while it
+//! is dark (`theme_light`, `theme_dark`). Each row is ONE select (`controls::select`, named `scheme-light` and `scheme-dark`): its chip says
+//! the look that is worn with the swatch of that look before it, and the list under it has Cursio's own look of the side first, then the
+//! looks of its own kind (the built-in ones in the order of the picker, then the person's own imported ones), then the looks of the other
+//! kind. Those were behind a quiet `All` while every look was a chip that wrapped onto a second and a third line; a list that scrolls has
+//! no need to hide them, and what is chosen is always on the chip, so it is always in sight.
 
 use super::*;
 use crate::theme::{Appearance, Scheme};
@@ -14,16 +15,12 @@ const LIGHT_WORDS: &str = "theme light look scheme while the system is light day
 const DARK_WORDS: &str =
     "theme dark look scheme while the system is dark night auto follows mac appearance pair nord dracula tokyo catppuccin mocha one rose pine everforest kanagawa ayu monokai github slate dawn day lotus";
 
-/// What `All` of each row is known by: its group id in `SettingsView::expanded_advanced` and its probe name.
-const LIGHT_ALL: &str = "theme-light-all";
-const DARK_ALL: &str = "theme-dark-all";
-
-/// The most letters of a look's name that its chip carries. The longest of the built-in names, Catppuccin Latte, has sixteen; a look of a
-/// person's own has the name its other terminal gave it, which may be anything, so it is cut whole at a letter (`graphemes::head`) and ends
+/// The most letters of a look's name that its row of the list carries. The longest of the built-in names, Catppuccin Latte, has sixteen; a look
+/// of a person's own has the name its other terminal gave it, which may be anything, so it is cut whole at a letter (`graphemes::head`) and ends
 /// in an ellipsis, and no name makes a chip wider than a row can be.
 const NAME_MOST: usize = 24;
 
-/// What a chip says for a look: its name, cut where it is long; its id when the name is nothing but spaces.
+/// What a row of the list says for a look: its name, cut where it is long; its id when the name is nothing but spaces.
 fn label_of(name: &str, id: &str) -> String {
     let name = name.trim();
     if name.is_empty() {
@@ -46,7 +43,7 @@ pub(super) fn set_test_looks(looks: Option<&'static [Scheme]>) {
 
 /// The looks the rows offer, in the order of the picker: the catalogue's, which is the built-in ones and then the person's own imported ones.
 /// A test says its own (`set_test_looks`): how many a person brought along and what they are called is whose Mac it is, and the rows must hold
-/// for a name of three hundred letters and for thirty looks in a row.
+/// for a name of three hundred letters and for thirty looks in a list.
 fn looks() -> &'static [Scheme] {
     #[cfg(test)]
     {
@@ -57,54 +54,40 @@ fn looks() -> &'static [Scheme] {
     schemes::all()
 }
 
-/// One chip of a row: the words on it, what it picks, and whether it is the one that is chosen.
-#[derive(Clone, Debug, PartialEq)]
+/// One row of the list of a side: the words on it, what it picks, the look it shows as a swatch, and whether it is the one that is chosen.
+#[derive(Clone)]
 pub(super) struct Choice {
     pub label: String,
-    /// What the probe name ends with: `own` for Cursio's own look of the row, the scheme's id for the others.
+    /// `own` for Cursio's own look of the side, the scheme's id for the others.
     pub id: &'static str,
     pub side: ThemeChoice,
+    pub scheme: &'static Scheme,
     pub chosen: bool,
 }
 
-/// The chips of a row, in the order they are drawn.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct Choices {
-    pub chips: Vec<Choice>,
-    /// The looks of the other kind are among the chips.
-    pub open: bool,
-    /// They are, because one of them is chosen: `All` cannot shut them.
-    pub held: bool,
-    /// There are looks of the other kind to open: a row with none has no `All`, which would open nothing.
-    pub more: bool,
-}
-
-/// The chips of the row for `family` when the file says `side` for it: Cursio's own look of that kind first, then the others of that
-/// kind (the built-in ones in the order of the picker, then the person's own imported ones), and, with `all` or when one of them is
-/// chosen, the looks of the other kind. A look that is chosen and is gone (an imported one whose file was taken away) is worn as
-/// Cursio's own, so the row shows that one chosen.
-pub(super) fn choices(family: Appearance, side: ThemeChoice, all: bool) -> Choices {
+/// The list of the side `family` when the file says `side` for it: Cursio's own look of that kind first, then the others of that kind, then the
+/// looks of the other kind. A look that is chosen and is gone (an imported one whose file was taken away) is worn as Cursio's own, so the row
+/// shows that one chosen. Exactly one row is chosen.
+pub(super) fn choices(family: Appearance, side: ThemeChoice) -> Vec<Choice> {
     let looks = looks();
     let own = schemes::default_for(family);
     let side = match side {
         ThemeChoice::Scheme(id) if looks.iter().all(|look| look.id != id) => ThemeChoice::Auto,
         other => other,
     };
-    let chip = |scheme: &Scheme| {
-        let word = ThemeChoice::from_word(scheme.id);
-        Choice { label: label_of(scheme.name, scheme.id), id: scheme.id, side: word, chosen: side == word }
+    let one = |scheme: &'static Scheme| {
+        // The word of a look is how the file says it; a look that the word list does not know (a test's own) is said by its id.
+        let word = match ThemeChoice::from_word(scheme.id) {
+            ThemeChoice::Auto => ThemeChoice::Scheme(scheme.id),
+            word => word,
+        };
+        Choice { label: label_of(scheme.name, scheme.id), id: scheme.id, side: word, scheme, chosen: side == word }
     };
     let own_chosen = side == ThemeChoice::Auto || side == ThemeChoice::from_word(own.id);
-    let mut chips = vec![Choice { label: label_of(own.name, own.id), id: "own", side: ThemeChoice::Auto, chosen: own_chosen }];
-    chips.extend(looks.iter().filter(|scheme| scheme.family == family && scheme.id != own.id).map(chip));
-    let others: Vec<Choice> = looks.iter().filter(|scheme| scheme.family != family).map(chip).collect();
-    let held = others.iter().any(|choice| choice.chosen);
-    let more = !others.is_empty();
-    let open = all || held;
-    if open {
-        chips.extend(others);
-    }
-    Choices { chips, open, held, more }
+    let mut list = vec![Choice { label: label_of(own.name, own.id), id: "own", side: ThemeChoice::Auto, scheme: own, chosen: own_chosen }];
+    list.extend(looks.iter().filter(|scheme| scheme.family == family && scheme.id != own.id).map(one));
+    list.extend(looks.iter().filter(|scheme| scheme.family != family).map(one));
+    list
 }
 
 impl SettingsView {
@@ -125,50 +108,31 @@ impl SettingsView {
         vec![("Light", LIGHT_ABOUT.to_string(), LIGHT_WORDS, None), ("Dark", DARK_ABOUT.to_string(), DARK_WORDS, None)]
     }
 
-    /// One of the two rows: its title, what it says under it, the words the search finds it by and the name of its `All` come with the side.
+    /// One of the two rows: its title, what it says under it and the words the search finds it by come with the side, and its select is named
+    /// for it, `scheme-light` or `scheme-dark` (a row of its list `scheme-light-nord`). The swatch of each look leads its row and the chip.
     fn theme_side_row(&self, family: Appearance, side: ThemeChoice, cx: &mut Context<Self>) -> Item {
-        let theme = self.theme;
         let light = family == Appearance::Light;
-        let (title, detail, words, all_id) = if light { ("Light", LIGHT_ABOUT, LIGHT_WORDS, LIGHT_ALL) } else { ("Dark", DARK_ABOUT, DARK_WORDS, DARK_ALL) };
-        let shown = choices(family, side, self.expanded_advanced.contains(all_id));
-        let kind = if light { "light" } else { "dark" };
-        let chips = shown.chips.into_iter().map(|choice| {
-            let pick = if light { Pick::ThemeLight(choice.side) } else { Pick::ThemeDark(choice.side) };
-            let name = format!("theme-{kind}-{}", probe::slug(choice.id, || "scheme".to_string()));
-            named(
-                widgets::chip(SharedString::from(name.clone()), choice.label, choice.chosen, theme)
-                    // A chip that alone is wider than a line (a window no wider than the least the app opens, at the largest interface) is
-                    // cut to it by the button's own ellipsis, and does not stand out of its row.
-                    .flex_shrink_1()
-                    .min_w_0()
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick.clone(), cx))),
-                move || name.clone(),
-            )
-        });
-        // The word that opens the looks of the other kind: quiet, a word and no chip, so that at rest the row is the looks of its own kind.
-        let all = (shown.more && !shown.held).then(|| {
-            named(
-                div()
-                    .id(SharedString::from(all_id))
-                    .h(px(26.0))
-                    .px(px(controls::SM))
-                    .flex()
-                    .items_center()
-                    .cursor_pointer()
-                    .text_size(px(12.0))
-                    .text_color(theme.text_dim)
-                    .child(if shown.open { "Fewer" } else { "All" })
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        flip_advanced(&mut this.expanded_advanced, all_id);
-                        cx.notify();
-                    })),
-                move || all_id.to_string(),
-            )
-        });
-        // The chips start at the left of their block and go on to the next line where the room ends; the block takes what the words leave
-        // (`RowFit::Chips`, `row_line`) and is never wider than 420.
-        let picker = div().relative().flex().flex_wrap().items_center().gap(px(6.0)).max_w(px(420.0)).min_w_0().children(chips).children(all);
-        self.row_chips(title, detail, words, picker)
+        let (title, detail, words, name) = if light { ("Light", LIGHT_ABOUT, LIGHT_WORDS, "scheme-light") } else { ("Dark", DARK_ABOUT, DARK_WORDS, "scheme-dark") };
+        let shown = choices(family, side);
+        let chosen = shown.iter().position(|choice| choice.chosen);
+        let labels: Vec<SharedString> = shown.iter().map(|choice| SharedString::from(choice.label.clone())).collect();
+        let picks: Vec<Pick> = shown.iter().map(|choice| if light { Pick::ThemeLight(choice.side) } else { Pick::ThemeDark(choice.side) }).collect();
+        let looks: Vec<&'static Scheme> = shown.iter().map(|choice| choice.scheme).collect();
+        let this = cx.entity();
+        let on_pick = move |at: usize, _: &mut Window, cx: &mut gpui_kit::App| {
+            if let Some(pick) = picks.get(at) {
+                let pick = pick.clone();
+                this.update(cx, |this, cx| this.pick(pick, cx));
+            }
+        };
+        let select = controls::select(name, labels, chosen, self.theme, on_pick)
+            .within(self.scroll.bounds())
+            .stop(self.stop(name, cx))
+            .leading(move |at| match looks.get(at) {
+                Some(look) => crate::palette::Swatch::of(look).sized(controls::SELECT_LEAD).into_any_element(),
+                None => div().size(px(controls::SELECT_LEAD)).into_any_element(),
+            });
+        self.row(title, detail, words, div().flex_none().child(select))
     }
 }
 
@@ -219,12 +183,19 @@ mod tests {
     }
 
     #[test]
-    fn a_row_with_no_look_of_the_other_kind_has_no_all_to_open() {
-        assert!(choices(Appearance::Light, ThemeChoice::Auto, false).more, "the built-in looks have both kinds");
-        let light_only: &'static [Scheme] = Box::leak(schemes::all().iter().filter(|look| look.family == Appearance::Light).copied().collect::<Vec<_>>().into_boxed_slice());
-        set_test_looks(Some(light_only));
-        let only = choices(Appearance::Light, ThemeChoice::Auto, true);
-        set_test_looks(None);
-        assert!(!only.more, "no look of the other kind: nothing is behind All, so the row draws none");
+    fn the_list_of_a_side_has_cursios_own_first_then_its_own_kind_then_the_other_kind_and_every_look_once() {
+        let ids = |family: Appearance| choices(family, ThemeChoice::Auto).iter().map(|choice| choice.id).collect::<Vec<_>>();
+        let (light, dark) = (ids(Appearance::Light), ids(Appearance::Dark));
+        assert_eq!((light[0], dark[0]), ("own", "own"), "Cursio's own look of the side is the head of its list");
+        // The built-in looks of each kind come before any of the other kind, and every look of the catalogue is in each list once.
+        let kinds: Vec<Appearance> = light[1..].iter().map(|id| schemes::find(id).expect("a look of the catalogue").family).collect();
+        let first_other = kinds.iter().position(|kind| *kind != Appearance::Light).expect("the other kind is in the list");
+        assert!(kinds[..first_other].iter().all(|kind| *kind == Appearance::Light) && kinds[first_other..].iter().all(|kind| *kind == Appearance::Dark), "{kinds:?}");
+        assert_eq!(light.len(), schemes::all().len(), "every look of the catalogue, Cursio's own light one as `own`");
+        assert_eq!(dark.len(), light.len());
+        let mut once = dark.clone();
+        once.sort();
+        once.dedup();
+        assert_eq!(once.len(), dark.len(), "no look twice: {dark:?}");
     }
 }

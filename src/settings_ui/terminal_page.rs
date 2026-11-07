@@ -170,6 +170,9 @@ fn model_rows_pick(on: bool) -> Pick {
 /// What the row `Buttons` says under its title, and what the search matches it against: the page's row and the search's table share them.
 pub(super) const BUTTONS_ABOUT: &str = "Which buttons the top bar and a pane\u{2019}s head show";
 pub(super) const BUTTONS_WORDS: &str = "buttons top bar head pane hide show customize customise toolbar icons calm quiet clutter tab buttons pane buttons split float zoom find board new task";
+/// What the rows `Density` and `Pane style` say under their titles, one line each (build170 p1): what the compact choice changes.
+pub(super) const DENSITY_ABOUT: &str = "Compact makes list and palette rows lower";
+pub(super) const PANE_STYLE_ABOUT: &str = "Compact: a lower pane head, less room round it";
 pub(super) const PANE_STYLE_WORDS: &str = "pane style compact comfortable head header title bar tight spacing dense roomy panes padding lower smaller";
 /// What the row `File icons` says under its title, and what the search matches it against (`build148`): the page's row and the search's table share them.
 pub(super) const FILE_ICONS_ABOUT: &str = "Colour tints the icon of a file by its type and puts one before each name in Changes";
@@ -324,13 +327,15 @@ impl SettingsView {
             ),
             self.row(
                 "Density",
-                "",
+                DENSITY_ABOUT,
                 "density compact comfortable tight rows spacing dense roomy lists sessions files changes tabs palette",
                 density,
             ),
             // Beside Density, and like it a choice of two: how tall the head of a pane is. Below the controls that the scripts click unscrolled.
-            self.row("Pane style", "", PANE_STYLE_WORDS, pane_style),
-            Item::Heading("Tabs and menu bar"),
+            self.row("Pane style", PANE_STYLE_ABOUT, PANE_STYLE_WORDS, pane_style),
+            // What was one card of twelve rows (`Tabs and menu bar`) is three, each under the word that says what its rows are for (build170 p1):
+            // the icons, the list of the tabs, and what happens when Cursio starts. Light and Dark go before the icons while Auto is the theme.
+            Item::Heading("Icons"),
             self.row(
                 "Agent icons",
                 "Tile is a raised card for each pane, and a stack of them for a tab of several panes",
@@ -341,14 +346,7 @@ impl SettingsView {
             self.row(super::rail_page::SHELL_ROW.0, super::rail_page::SHELL_ROW.1, super::rail_page::SHELL_ROW.2, shell_icons),
             // The icons of the other two lists stand beside the icons of the tabs: Calm is what they always were (build148).
             self.row("File icons", FILE_ICONS_ABOUT, FILE_ICONS_WORDS, file_icons),
-            self.row(
-                "Menu bar icon",
-                "\u{2325}-click shows or hides the window",
-                "tray status bar menu list",
-                menu_bar,
-            ),
-            self.login_item_item(cx),
-            self.row(page_words::KEEP_AWAKE, page_words::KEEP_AWAKE_ABOUT, page_words::KEEP_AWAKE_WORDS, keep_awake),
+            Item::Heading("Tab list"),
             self.row(
                 "Tab details",
                 "",
@@ -367,8 +365,18 @@ impl SettingsView {
             // Density down past what the scripts of the suite click without scrolling (`what_the_scripts_click_on_the_appearance_page_...`). With the
             // list at the side it may hide until the pointer is at the left edge (`tabs_hide`); with the tabs along the top the row says it has nothing to hide.
             self.row("Hide the tab list", tabs_hide_words(config.tabs == config::TabsLayout::Vertical), TABS_HIDE_WORDS, hide_list),
-            // The line under a Thread's name, in the tab list and in Sessions: after the rows about the list, and before the tall `Window style` rows (`list_rows`).
+            // The line under a Thread's name, in the tab list and in Sessions: after the rows about the list (`list_rows`).
             self.row("Model under Threads", MODEL_ROWS_ABOUT, MODEL_ROWS_WORDS, model_rows),
+            // What Cursio does when the Mac starts it or while it runs, as three rows of their own and no longer among the icons of the tabs.
+            Item::Heading("Startup"),
+            self.row(
+                "Menu bar icon",
+                "\u{2325}-click shows or hides the window",
+                "tray status bar menu list",
+                menu_bar,
+            ),
+            self.login_item_item(cx),
+            self.row(page_words::KEEP_AWAKE, page_words::KEEP_AWAKE_ABOUT, page_words::KEEP_AWAKE_WORDS, keep_awake),
             // The two interface styles, a picture of each (build119): a tall row that stands AFTER every row that a script clicks without scrolling
             // in a window 700 high (`what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it`), as the row `Pane style` does.
             Item::Heading("Window style"),
@@ -389,7 +397,7 @@ impl SettingsView {
             ),
         ];
         if !pair.is_empty() {
-            let at = items.iter().position(|item| matches!(item, Item::Heading("Tabs and menu bar"))).unwrap_or(items.len());
+            let at = items.iter().position(|item| matches!(item, Item::Heading("Icons"))).unwrap_or(items.len());
             items.splice(at..at, std::iter::once(Item::Heading("Light and dark looks")).chain(pair));
         }
         items

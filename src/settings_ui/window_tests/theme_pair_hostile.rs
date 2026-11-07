@@ -1,11 +1,13 @@
-//! Settings, Appearance: the rows `Light` and `Dark` under looks that a person may bring along and nobody planned for (`fix157` t1, hostile).
-//! The catalogue is what a Mac says it has (the built-in looks and the person's own imported ones), so each test says its own list
-//! (`theme_pair::set_test_looks`): a look with a name of three hundred letters, a name in letters that run from the right, thirty looks
-//! of one kind, and a row with nothing behind its `All`. Every one is read with the same rules as the ordinary rows (`the_rows_hold`:
-//! no chip of one row meets a chip of the other, each row holds its own chips, the words keep their column) at the widths and sizes that
-//! `theme_pair_fit` uses, and a name that is too long is cut whole by `graphemes` and does not wrap over the next row.
+//! Settings, Appearance: the rows `Light` and `Dark` under looks that a person may bring along and nobody planned for (`fix157` t1, hostile; ONE select for each
+//! row since `build170_settings_pages_calm` p1). The catalogue is what a Mac says it has (the built-in looks and the person's own imported ones), so each
+//! test says its own list (`theme_pair::set_test_looks`): a look with a name of three hundred letters, a name in letters that run from the right, thirty
+//! looks of each kind, and a catalogue with no look of the dark kind. Every one is read with the rules of the ordinary rows (`the_rows_hold`: no chip or
+//! title of one row meets another, a chip is inside its card and is as wide as a select with a swatch may be) at the widths and sizes that `theme_pair_fit`
+//! uses, with the odd look worn and not worn, and its list is read open: no wider than a list may be, no row beyond its sides, no taller than eight rows.
+//! A name that is too long is cut whole by `graphemes` and does not wrap over the next row.
 
-use super::theme_pair_fit::{SCALES, WIDTHS, chips_of, dressed, the_rows_hold, whole_again};
+use super::keyboard_page::touch;
+use super::theme_pair_fit::{SCALES, WIDTHS, dressed, the_rows_hold, whole_again};
 use super::welcome_settings::narrow;
 use super::*;
 use crate::theme::{Appearance, Scheme, schemes};
@@ -23,10 +25,18 @@ fn with_looks(more: impl IntoIterator<Item = (String, Appearance)>) -> &'static 
     Box::leak(all.into_boxed_slice())
 }
 
-/// The window on this list of looks, looked at everywhere that `theme_pair_fit` looks, with the list put back at the end.
-fn the_rows_hold_for(cx: &mut TestAppContext, looks: &'static [Scheme], what: &str) {
+/// A file that wears the look `light` on the Light side and the look `dark` on the Dark side.
+fn wearing(light: &'static str, dark: &'static str) -> Config {
+    let mut config = Config::default();
+    config.theme_light = ThemeChoice::Scheme(light);
+    config.theme_dark = ThemeChoice::Scheme(dark);
+    config
+}
+
+/// The window on this list of looks and this file, looked at everywhere that `theme_pair_fit` looks, with the list put back at the end.
+fn the_rows_hold_for(cx: &mut TestAppContext, looks: &'static [Scheme], what: &str, config: &Config) {
     super::super::theme_pair::set_test_looks(Some(looks));
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, config);
     for percent in SCALES {
         for appearance in [Appearance::Dark, Appearance::Light] {
             dressed(cx, handle, &view, percent, appearance);
@@ -40,19 +50,34 @@ fn the_rows_hold_for(cx: &mut TestAppContext, looks: &'static [Scheme], what: &s
     super::super::theme_pair::set_test_looks(None);
 }
 
+/// The list that stands open under `select`: the rows it holds (not their swatches) and the card of the list. The widest a list is, in points: 300.
+fn the_open_list(boxes: &Drawn, select: &str) -> (Spot, Vec<(String, Spot)>) {
+    let list = boxes.at(&format!("select-{select}-list"));
+    let prefix = format!("{select}-");
+    let rows = boxes.0.iter().filter(|(name, _)| name.starts_with(&prefix) && !name.ends_with("-lead")).map(|(name, spot)| (name.clone(), *spot)).collect();
+    (list, rows)
+}
+
 #[gpui_kit::test]
-fn a_look_with_a_name_of_three_hundred_letters_is_cut_in_its_chip_and_never_wraps_over_the_next_row(cx: &mut TestAppContext) {
+fn a_look_with_a_name_of_three_hundred_letters_is_cut_in_its_chip_and_in_its_list_and_never_wraps_over_the_next_row(cx: &mut TestAppContext) {
     // The widest letter, so that the cut name is as wide as a name of that many letters can be.
     let looks = with_looks([("W".repeat(300), Appearance::Light), (format!("Imported: {}", "M".repeat(300)), Appearance::Dark)]);
-    the_rows_hold_for(cx, looks, "a name of 300 letters");
-    // The chips say the cut name, not the whole one: the label ends in an ellipsis after 24 letters.
+    the_rows_hold_for(cx, looks, "a name of 300 letters, not worn", &Config::default());
+    the_rows_hold_for(cx, looks, "a name of 300 letters, worn", &wearing("imported-hostile-0", "imported-hostile-1"));
+    // The list of the Light side, open with the long look chosen: no wider than a list may be, every row inside it, and the tick of the chosen row is
+    // inside it too (a name that was not cut would push it out).
     super::super::theme_pair::set_test_looks(Some(looks));
-    let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
-    let boxes = narrow(cx, handle, 900.0, 900.0);
-    let long = chips_of(&boxes, "light").into_iter().find(|(name, _)| name == "theme-light-imported-hostile-0").expect("the long look is a chip").1;
-    let ordinary = chips_of(&boxes, "light").into_iter().find(|(name, _)| name == "theme-light-solarized-light").expect("an ordinary look is a chip").1;
-    assert!(long.w <= crate::scale::lens(24.0 * 13.0 + 40.0), "the cut name {long:?} is at most 24 wide letters and an ellipsis");
-    assert!(long.w > ordinary.w, "the long name {long:?} is a wide chip all the same: {ordinary:?}");
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &wearing("imported-hostile-0", "imported-hostile-1"));
+    touch(cx, handle, &view, "select-scheme-light");
+    let boxes = drawn(cx, handle);
+    let (list, rows) = the_open_list(&boxes, "scheme-light");
+    assert!(list.w <= crate::scale::lens(300.0) + 2.0, "the list {list:?} is wider than a list may be");
+    assert!(rows.len() > 20, "the looks are rows of the list: {}", rows.len());
+    for (name, row) in &rows {
+        assert!(row.x >= list.x - 1.0 && row.right() <= list.right() + 1.0, "{name} {row:?} is beyond the sides of its list {list:?}");
+    }
+    let tick = boxes.at("select-scheme-light-tick");
+    assert!(tick.right() <= list.right() + 1.0 && tick.x >= list.x, "the tick {tick:?} of the chosen long look is inside the list {list:?}");
     super::super::theme_pair::set_test_looks(None);
 }
 
@@ -67,43 +92,43 @@ fn a_name_in_letters_that_run_from_the_right_and_one_with_emoji_and_accents_stan
         (format!("{}{family}{}", "a".repeat(22), "b".repeat(10)), Appearance::Light),
         (format!("e\u{301}\u{302}\u{303} {}", "x".repeat(40)), Appearance::Dark),
     ]);
-    the_rows_hold_for(cx, looks, "names that run from the right, emoji and accents");
+    the_rows_hold_for(cx, looks, "names that run from the right, emoji and accents, not worn", &Config::default());
+    the_rows_hold_for(cx, looks, "names that run from the right, worn", &wearing("imported-hostile-0", "imported-hostile-1"));
+    the_rows_hold_for(cx, looks, "an emoji and accents, worn", &wearing("imported-hostile-2", "imported-hostile-3"));
 }
 
 #[gpui_kit::test]
-fn thirty_looks_in_one_row_make_it_as_many_lines_as_they_need_and_the_rows_do_not_meet(cx: &mut TestAppContext) {
+fn thirty_looks_of_each_kind_make_a_list_that_scrolls_at_eight_rows_and_the_rows_do_not_meet(cx: &mut TestAppContext) {
     let looks = with_looks(
         (0..30).map(|at| (format!("Imported look {at}"), Appearance::Light)).chain((0..30).map(|at| (format!("Imported night {at}"), Appearance::Dark))),
     );
-    the_rows_hold_for(cx, looks, "thirty looks of each kind");
+    the_rows_hold_for(cx, looks, "thirty looks of each kind", &Config::default());
     super::super::theme_pair::set_test_looks(Some(looks));
-    let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
-    let boxes = narrow(cx, handle, 900.0, 900.0);
-    let lines = |side: &str| {
-        let mut tops: Vec<f32> = chips_of(&boxes, side).iter().map(|(_, spot)| spot.y).collect();
-        tops.sort_by(f32::total_cmp);
-        tops.dedup_by(|a, b| (*a - *b).abs() <= 2.0);
-        tops.len()
-    };
-    assert!(lines("light") >= 4 && lines("dark") >= 4, "thirty looks cannot stand in two lines: light {} dark {}", lines("light"), lines("dark"));
-    // The row is as tall as its lines: the Light row is as many chip lines as it says and the Dark row starts under it.
-    let (light, dark) = (boxes.at("settings-line-light"), boxes.at("settings-line-dark"));
-    assert!(dark.y >= light.bottom() - 1.0, "{dark:?} under {light:?}");
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    touch(cx, handle, &view, "select-scheme-light");
+    let boxes = drawn(cx, handle);
+    let (list, rows) = the_open_list(&boxes, "scheme-light");
+    assert!(rows.len() >= 60, "all the looks are rows of the list: {}", rows.len());
+    // The list is eight rows (32 points each, 6 round them) and no taller, whatever it holds: the rest is under the wheel.
+    assert!(list.h <= crate::scale::lens(8.0 * 32.0 + 12.0) + 4.0, "sixty looks make a list taller than eight rows: {list:?}");
+    assert!(list.h >= crate::scale::lens(3.0 * 32.0), "and it is not a sliver: {list:?}");
     super::super::theme_pair::set_test_looks(None);
 }
 
 #[gpui_kit::test]
-fn a_row_with_nothing_behind_its_all_has_no_all_and_the_rows_still_hold(cx: &mut TestAppContext) {
-    // No dark look of any kind in the list: the Light row has nothing to open, the Dark row has Cursio's own and the light ones behind All.
+fn a_catalogue_with_no_look_of_the_dark_kind_gives_the_dark_row_cursios_own_and_the_light_ones_and_the_rows_hold(cx: &mut TestAppContext) {
     let light_only: Vec<Scheme> = schemes::all().iter().filter(|look| look.family == Appearance::Light).copied().collect();
     let looks: &'static [Scheme] = Box::leak(light_only.into_boxed_slice());
     // The window is closed (its lock is let go) before `the_rows_hold_for` opens its own: one window test opens one window at a time.
     {
         super::super::theme_pair::set_test_looks(Some(looks));
-        let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
-        let boxes = narrow(cx, handle, 900.0, 900.0);
-        assert!(!boxes.has("theme-light-all"), "nothing is behind All of the Light row: {:?}", chips_of(&boxes, "light"));
-        assert!(boxes.has("theme-dark-all"), "the Dark row has the light looks behind its All");
+        let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+        touch(cx, handle, &view, "select-scheme-dark");
+        let boxes = drawn(cx, handle);
+        assert!(boxes.has("scheme-dark-cursio-dark"), "Cursio's own dark look is in the list whatever the catalogue has");
+        assert!(boxes.has("scheme-dark-solarized-light"), "and the light looks of the catalogue follow it");
+        assert!(!boxes.has("scheme-dark-nord"), "no dark look is made up");
+        super::super::theme_pair::set_test_looks(None);
     }
-    the_rows_hold_for(cx, looks, "no look of the dark kind");
+    the_rows_hold_for(cx, looks, "no look of the dark kind", &Config::default());
 }

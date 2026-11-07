@@ -2590,6 +2590,7 @@ impl SettingsView {
         // with none, or when the control is a tall one, it is the middle of the row; chips that wrap make the row as tall as they are.
         let told = row.detail.is_some() && row.fit == RowFit::Line;
         let chips = row.fit == RowFit::Chips;
+        let tall = row.fit == RowFit::Tall;
         let wrap = self.rows_wrap.get();
         let (title, flip) = (row.title, row.flip.clone());
         // Where `This project` is chosen: the row of a setting that no project may say is dimmed and says so, and the row of one that the
@@ -2678,6 +2679,9 @@ impl SettingsView {
                     // Chips may be given less than they would take (their own lines are then more), but never less than their widest.
                     .when(chips, |control| control.flex_initial().min_w_0())
                     .when(!chips, |control| control.flex_none())
+                    // A tall control (the pictures of the theme and of the tabs) is never wider than the line it is on: its own track wraps
+                    // (`controls::picture_track`) where its pictures do not all fit side by side.
+                    .when(tall, |control| control.max_w_full().min_w_0())
                     .flex()
                     .items_center()
                     .when(told, |control| control.h(px(TITLE_LINE)))
@@ -3576,8 +3580,13 @@ impl SettingsView {
                     "ui scale zoom interface size bigger smaller chrome magnify percent display retina text of the panes has its own size",
                     None,
                 ),
-                ("Density", String::new(), "density compact comfortable tight rows spacing dense roomy lists sessions files changes tabs palette", None),
-                ("Pane style", String::new(), terminal_page::PANE_STYLE_WORDS, None),
+                (
+                    "Density",
+                    terminal_page::DENSITY_ABOUT.to_string(),
+                    "density compact comfortable tight rows spacing dense roomy lists sessions files changes tabs palette",
+                    None,
+                ),
+                ("Pane style", terminal_page::PANE_STYLE_ABOUT.to_string(), terminal_page::PANE_STYLE_WORDS, None),
                 (
                     "Agent icons",
                     "Tile is a raised card for each pane, and a stack of them for a tab of several panes".to_string(),
@@ -3587,14 +3596,6 @@ impl SettingsView {
                 (rail_page::COLOUR_ROW.0, rail_page::COLOUR_ROW.1.to_string(), rail_page::COLOUR_ROW.2, None),
                 (rail_page::SHELL_ROW.0, rail_page::SHELL_ROW.1.to_string(), rail_page::SHELL_ROW.2, None),
                 ("File icons", terminal_page::FILE_ICONS_ABOUT.to_string(), terminal_page::FILE_ICONS_WORDS, None),
-                ("Menu bar icon", "\u{2325}-click shows or hides the window".to_string(), "tray status bar menu list", None),
-                (
-                    "Open Cursio at login",
-                    self.login_item_row().detail.to_string(),
-                    login_item::LOGIN_ITEM_WORDS,
-                    None,
-                ),
-                (page_words::KEEP_AWAKE, page_words::KEEP_AWAKE_ABOUT.to_string(), page_words::KEEP_AWAKE_WORDS, None),
                 (
                     "Tab details",
                     String::new(),
@@ -3608,7 +3609,8 @@ impl SettingsView {
                     terminal_page::SIDEBAR_SWIPE_WORDS,
                     None,
                 ),
-                // The row `Hide the tab list` stands right after the gesture and the tall `Window style` row after it (the page's order, `terminal_page.rs`).
+                // The row `Hide the tab list` stands right after the gesture, then `Model under Threads`, then the three rows of `Startup` and the tall `Window style`
+                // row after them (the page's order, `terminal_page.rs`).
                 (
                     "Hide the tab list",
                     terminal_page::tabs_hide_words(self.config.tabs == crate::config::TabsLayout::Vertical).to_string(),
@@ -3616,6 +3618,14 @@ impl SettingsView {
                     None,
                 ),
                 ("Model under Threads", terminal_page::MODEL_ROWS_ABOUT.to_string(), terminal_page::MODEL_ROWS_WORDS, None),
+                ("Menu bar icon", "\u{2325}-click shows or hides the window".to_string(), "tray status bar menu list", None),
+                (
+                    "Open Cursio at login",
+                    self.login_item_row().detail.to_string(),
+                    login_item::LOGIN_ITEM_WORDS,
+                    None,
+                ),
+                (page_words::KEEP_AWAKE, page_words::KEEP_AWAKE_ABOUT.to_string(), page_words::KEEP_AWAKE_WORDS, None),
                 ("Interface style", String::new(), terminal_page::INTERFACE_STYLE_WORDS, None),
                 ("Buttons", terminal_page::BUTTONS_ABOUT.to_string(), terminal_page::BUTTONS_WORDS, None),
                 (

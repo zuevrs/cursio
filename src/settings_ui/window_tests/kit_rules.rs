@@ -8,7 +8,7 @@ use super::*;
 
 /// What a page builds, as the rules read it: a heading with the line about it that follows is one head, a row is a row, and the rest
 /// (a form, a list, a line that says what is wrong) stands between cards.
-fn pieces_of(items: &[Item]) -> Vec<Piece> {
+pub(super) fn pieces_of(items: &[Item]) -> Vec<Piece> {
     let mut pieces = Vec::new();
     let mut after_heading = false;
     for item in items {

@@ -1,7 +1,8 @@
-//! Settings, Appearance: the rows `Light` and `Dark` under the theme while Auto is chosen (`theme_light`, `theme_dark`; `build104` t1).
-//! Each row has Cursio's own look at its head, the looks of its own kind after it, and the looks of the other kind behind a quiet `All`
-//! (open by itself while one of them is the choice). A press picks that look for that side and writes nothing else, and Cursio's own takes
-//! the key out. A look that was picked takes the rows away: it is fixed whatever the Mac does.
+//! Settings, Appearance: the rows `Light` and `Dark` under the theme while Auto is chosen (`theme_light`, `theme_dark`; `build104` t1; ONE select for each
+//! row since `build170_settings_pages_calm` p1, where each look was a chip before). The list of a side has Cursio's own look at its head, the looks of its
+//! own kind after it and the looks of the other kind last; the chip says the look that is worn and the list ticks it. A look taken from the list picks that
+//! look for that side and writes nothing else (`appearance_calm.rs` presses them), and Cursio's own takes the key out. A look that was picked takes the
+//! rows away: it is fixed whatever the Mac does.
 
 use super::keyboard_page::touch;
 use super::*;
@@ -44,77 +45,58 @@ fn with_auto_chosen_the_two_rows_stand_after_density_and_a_look_that_was_picked_
 }
 
 #[gpui_kit::test]
-fn the_row_of_a_side_has_cursios_own_first_then_its_own_kind_and_the_other_kind_waits_behind_all(cx: &mut TestAppContext) {
+fn the_list_of_a_side_has_cursios_own_first_then_its_own_kind_and_then_the_other_kind(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    let light = names(cx, handle, "theme-light-");
-    assert!(light.contains(&"theme-light-own".to_string()), "{light:?}");
-    for id in ["solarized-light", "gruvbox-light", "catppuccin-latte"] {
-        assert!(light.contains(&format!("theme-light-{id}")), "{id} fits the row: {light:?}");
-    }
-    assert!(!light.contains(&"theme-light-light".to_string()), "Cursio's own is the first chip and is not listed twice: {light:?}");
-    assert!(!light.contains(&"theme-light-nord".to_string()), "a dark look waits behind All: {light:?}");
-    assert!(light.contains(&"theme-light-all".to_string()), "{light:?}");
-    let boxes = drawn(cx, handle);
-    let (own, first, all) = (boxes.at("theme-light-own"), boxes.at("theme-light-solarized-light"), boxes.at("theme-light-all"));
-    assert!(own.x < first.x && same(own.y, first.y), "Cursio's own is at the head: {own:?} {first:?}");
-    assert!(all.y >= own.y, "All is last: {all:?}");
+    // At rest a row is its chip: no look of the list is drawn.
+    assert!(names(cx, handle, "scheme-light-").is_empty() && names(cx, handle, "scheme-dark-").is_empty(), "the lists are shut at rest");
+    let order_of = |boxes: &Drawn, side: &str, looks: &[&str]| -> Vec<f32> { looks.iter().map(|id| boxes.at(&format!("scheme-{side}-{id}")).y).collect() };
 
-    touch(cx, handle, &view, "theme-light-all");
-    let light = names(cx, handle, "theme-light-");
-    for id in ["nord", "dracula", "tokyo-night", "dark"] {
-        assert!(light.contains(&format!("theme-light-{id}")), "{id} is offered under All: {light:?}");
-    }
-    assert!(said(cx, &view).contains("advanced open: theme-light-all"), "the row says that it is open: {}", said(cx, &view));
-    touch(cx, handle, &view, "theme-light-all");
-    assert!(!names(cx, handle, "theme-light-").contains(&"theme-light-nord".to_string()), "and shuts again");
-    let dark = names(cx, handle, "theme-dark-");
-    assert!(dark.contains(&"theme-dark-nord".to_string()) && !dark.contains(&"theme-dark-solarized-light".to_string()), "the dark row is its own: {dark:?}");
+    touch(cx, handle, &view, "select-scheme-light");
+    let boxes = drawn(cx, handle);
+    let ys = order_of(&boxes, "light", &["cursio-light", "solarized-light", "gruvbox-light", "catppuccin-latte", "cursio-dark", "solarized-dark", "nord"]);
+    assert!(ys.windows(2).all(|pair| pair[0] < pair[1]), "Cursio's own light look, the light looks, then the dark ones: {ys:?}");
+    // What is worn is the one ticked, and it is the first row: Cursio's own look, which is what the file says when it says nothing.
+    let (own, tick) = (boxes.at("scheme-light-cursio-light"), boxes.at("select-scheme-light-tick"));
+    assert!(tick.y >= own.y - 1.0 && tick.bottom() <= own.bottom() + 1.0, "the tick {tick:?} is on the row of Cursio's own look {own:?}");
+
+    // A press outside the list puts it away, and the other side's list is its own.
+    touch(cx, handle, &view, "select-scheme-light");
+    assert!(names(cx, handle, "scheme-light-").is_empty(), "the list is put away by a press beside it");
+    touch(cx, handle, &view, "select-scheme-dark");
+    let boxes = drawn(cx, handle);
+    let ys = order_of(&boxes, "dark", &["cursio-dark", "solarized-dark", "nord", "dracula", "cursio-light", "solarized-light"]);
+    assert!(ys.windows(2).all(|pair| pair[0] < pair[1]), "Cursio's own dark look, the dark looks, then the light ones: {ys:?}");
 }
 
 #[gpui_kit::test]
-fn a_press_picks_that_look_for_that_side_and_nothing_else_and_cursios_own_takes_the_key_out(cx: &mut TestAppContext) {
+fn what_the_file_says_is_what_is_chosen_and_a_press_alone_writes_nothing(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    let (picked, _listening) = listen(cx, &view);
-    touch(cx, handle, &view, "theme-dark-nord");
-    touch(cx, handle, &view, "theme-light-solarized-light");
-    touch(cx, handle, &view, "theme-light-own");
-    assert_eq!(
-        *picked.borrow(),
-        [
-            Pick::ThemeDark(ThemeChoice::Scheme("nord")),
-            Pick::ThemeLight(ThemeChoice::Scheme("solarized-light")),
-            Pick::ThemeLight(ThemeChoice::Auto)
-        ],
-        "one pick for each press, each for its own side"
-    );
-    // What the file says is what is chosen: the chip is lit, and says so to a script as the page's own line.
     let said_now = |cx: &mut TestAppContext| said(cx, &view);
-    assert!(said_now(cx).contains("theme pair: light auto, dark auto\n"), "nothing is written by a press alone: {}", said_now(cx));
+    assert!(said_now(cx).contains("theme pair: light auto, dark auto\n"), "nothing is written by opening a list: {}", said_now(cx));
     show(cx, handle, &view, &Config::parse("theme_light = \"gruvbox-light\"\ntheme_dark = \"nord\"\n").unwrap(), ThemeChoice::Auto);
     assert!(said_now(cx).contains("theme pair: light gruvbox-light, dark nord\n"), "{}", said_now(cx));
 }
 
 #[gpui_kit::test]
-fn a_side_with_a_look_of_the_other_kind_chosen_shows_the_others_open_and_has_no_all_to_shut_them(cx: &mut TestAppContext) {
+fn a_side_with_a_look_of_the_other_kind_chosen_has_it_ticked_in_its_list(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     show(cx, handle, &view, &Config::parse("theme_light = \"nord\"\n").unwrap(), ThemeChoice::Auto);
-    let light = names(cx, handle, "theme-light-");
-    assert!(light.contains(&"theme-light-nord".to_string()), "what is chosen is in sight: {light:?}");
-    assert!(!light.contains(&"theme-light-all".to_string()), "and cannot be hidden: {light:?}");
-    let dark = names(cx, handle, "theme-dark-");
-    assert!(dark.contains(&"theme-dark-all".to_string()) && !dark.contains(&"theme-dark-solarized-light".to_string()), "the other row is as it was: {dark:?}");
+    touch(cx, handle, &view, "select-scheme-light");
+    let boxes = drawn(cx, handle);
+    let (nord, tick) = (boxes.at("scheme-light-nord"), boxes.at("select-scheme-light-tick"));
+    assert!(tick.y >= nord.y - 1.0 && tick.bottom() <= nord.bottom() + 1.0, "what is chosen is the ticked row, though it is of the other kind: {nord:?} {tick:?}");
+    let own = boxes.at("scheme-light-cursio-light");
+    assert!(tick.y >= own.bottom() - 1.0, "Cursio's own look, first in the list, is not the one ticked: {own:?} {tick:?}");
 }
 
 #[test]
-fn one_chip_is_chosen_whatever_the_file_says_and_a_look_that_is_gone_leaves_cursios_own_chosen() {
+fn one_row_of_the_list_is_chosen_whatever_the_file_says_and_a_look_that_is_gone_leaves_cursios_own_chosen() {
     use super::super::theme_pair::choices;
-    let chosen = |side: ThemeChoice| -> Vec<&'static str> {
-        choices(Appearance::Dark, side, true).chips.iter().filter(|choice| choice.chosen).map(|choice| choice.id).collect()
-    };
+    let chosen = |side: ThemeChoice| -> Vec<&'static str> { choices(Appearance::Dark, side).iter().filter(|choice| choice.chosen).map(|choice| choice.id).collect() };
     assert_eq!(chosen(ThemeChoice::Auto), ["own"]);
-    assert_eq!(chosen(ThemeChoice::Dark), ["own"], "Cursio's own, said in its word, is the same chip");
+    assert_eq!(chosen(ThemeChoice::Dark), ["own"], "Cursio's own, said in its word, is the same row");
     assert_eq!(chosen(ThemeChoice::from_word("nord")), ["nord"]);
-    assert_eq!(chosen(ThemeChoice::from_word("solarized-light")), ["solarized-light"], "a look of the other kind is still one chip chosen");
+    assert_eq!(chosen(ThemeChoice::from_word("solarized-light")), ["solarized-light"], "a look of the other kind is still one row chosen");
     assert_eq!(chosen(ThemeChoice::from_word("imported-ghostty-gone-for-good")), ["own"], "its file is gone, so Cursio's own is what is worn");
 }
 

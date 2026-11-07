@@ -3427,9 +3427,10 @@ struct Line {
     tip: Option<(SharedString, SharedString)>,
 }
 
-/// A scheme in little: its ground, and the colours it is known by.
+/// A scheme in little: its ground, and the colours it is known by. The picker's rows wear it as a tile, and the select of a look in the
+/// settings (`settings_ui/theme_pair.rs`) wears the same tile smaller before the name of each look.
 #[derive(Clone, Copy)]
-struct Swatch {
+pub(crate) struct Swatch {
     ground: Hsla,
     dots: [Hsla; 4],
 }
@@ -3438,22 +3439,28 @@ impl Swatch {
     /// The tile that stands where an icon would: the ground of the scheme, and its colours as four dots. No line goes round it: a
     /// ground that is the sheet's own tone is a tile of dots, which says as much.
     fn tile(self) -> gpui_kit::Div {
+        self.sized(24.0)
+    }
+
+    /// The same tile `side` points to a side, its parts in the proportion they have at 24 (the room round the dots, the gap, the dots).
+    pub(crate) fn sized(self, side: f32) -> gpui_kit::Div {
+        let scale = side / 24.0;
         div()
-            .size(px(24.0))
+            .size(px(side))
             .flex_none()
             .flex()
             .flex_wrap()
             .items_center()
             .justify_center()
             .content_center()
-            .gap(px(2.0))
-            .p(px(5.0))
+            .gap(px(2.0 * scale))
+            .p(px(5.0 * scale))
             .rounded(px(controls::RADIUS))
             .bg(self.ground)
-            .children(self.dots.map(|dot| div().size(px(5.0)).rounded_full().bg(dot)))
+            .children(self.dots.map(|dot| div().size(px(5.0 * scale)).rounded_full().bg(dot)))
     }
 
-    fn of(scheme: &Scheme) -> Swatch {
+    pub(crate) fn of(scheme: &Scheme) -> Swatch {
         let term = &scheme.term;
         let ansi = |at: usize| crate::theme::to_hsla(term.ansi[at]);
         Swatch {

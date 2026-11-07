@@ -366,3 +366,5 @@ mod kit_rules;
 mod schedule_form_order;
 mod schedule_form_when;
 mod schedule_list_next;
+// Appearance, calmed (`build170_settings_pages_calm` p1): Light and Dark are one control each, the cards are eight rows or fewer, the pictures end inside their card at 350.
+mod appearance_calm;

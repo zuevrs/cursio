@@ -917,11 +917,15 @@ pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, active:
 }
 
 /// The track that holds a row of choices that are pictures (see `picture_choice`): the well of `segmented`, with the corners of
-/// a panel because what is in it is taller than a line. It is as wide as its choices are.
+/// a panel because what is in it is taller than a line. It is as wide as its choices are and never wider than the room it is given: where
+/// they do not all fit side by side the last ones go onto a second line, still in the order of their words (`style_cards.rs` does the same).
 pub fn picture_track(theme: &Theme) -> Div {
     div()
         .flex_none()
         .flex()
+        .flex_wrap()
+        .max_w_full()
+        .min_w_0()
         .items_start()
         .gap(px(XS))
         .p(px(XS))
@@ -1353,6 +1357,9 @@ pub fn key_stop(element: Stateful<Div>, handle: &gpui_kit::FocusHandle, name: im
 /// control of more than 260 points (`settings_ui/window_tests/row_kit.rs`) takes the room of the sentence.
 pub const SELECT_LEAST: f32 = 96.0;
 pub const SELECT_MOST: f32 = 160.0;
+/// The side of the small thing that may stand before the words of the chip and of each row of the list (`Select::leading`: the swatch of a
+/// look). A chip that has one is as much wider at the most as the thing and its gap.
+pub const SELECT_LEAD: f32 = 16.0;
 /// From this many words a choice is a select and not a track: a track of four words is 255 to 376 points.
 pub const SELECT_FROM: usize = 4;
 /// The widest the list under a chip is, so that a long word does not make it a sheet of its own.
@@ -1412,17 +1419,35 @@ pub fn fold_chip(id: impl Into<ElementId>, value: impl Into<SharedString>, open:
 }
 
 fn chip_face(id: impl Into<ElementId>, value: impl Into<SharedString>, ring: bool, chevron: &'static str, theme: &Theme) -> Stateful<Div> {
+    chip_face_led(id, None, value, ring, chevron, theme)
+}
+
+/// The face of a choice, with a small thing before its value when there is one (`Select::leading`): the chip may then be as much wider as
+/// the thing and its gap, so that the word keeps the room it has without one.
+fn chip_face_led(
+    id: impl Into<ElementId>,
+    lead: Option<Div>,
+    value: impl Into<SharedString>,
+    ring: bool,
+    chevron: &'static str,
+    theme: &Theme,
+) -> Stateful<Div> {
+    let word = div().min_w_0().truncate().text_color(theme.text).child(value.into());
+    let extra = if lead.is_some() { SELECT_LEAD + SM } else { 0.0 };
     field_well(theme, FieldState::Rest)
         .id(id)
         .relative()
         .flex_none()
         .min_w(px(SELECT_LEAST))
-        .max_w(px(SELECT_MOST))
+        .max_w(px(SELECT_MOST + extra))
         .justify_between()
         .cursor_pointer()
         .hover_tone(theme, Tone::Well)
         .when(ring, |well| well.shadow(focus_ring(theme)))
-        .child(div().min_w_0().truncate().text_color(theme.text).child(value.into()))
+        .child(match lead {
+            Some(lead) => div().min_w_0().flex().items_center().gap(px(SM)).overflow_hidden().child(lead).child(word),
+            None => word,
+        })
         .child(glyph(chevron, ICON_SMALL, theme.text_faint))
 }
 
@@ -1439,11 +1464,14 @@ pub fn select(
     theme: Theme,
     on_pick: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> Select {
-    Select { name, options, chosen, theme, on_pick: Rc::new(on_pick), within: None, focus: None }
+    Select { name, options, chosen, theme, on_pick: Rc::new(on_pick), within: None, focus: None, leading: None }
 }
 
 /// What a select does with the index of the row that was taken.
 type Picked = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
+/// What a select puts before the words of the option at an index.
+type Leading = Rc<dyn Fn(usize) -> AnyElement>;
 
 /// What `select` is made of when it is drawn, which is when its keyed state is known.
 #[derive(IntoElement)]
@@ -1455,9 +1483,17 @@ pub struct Select {
     on_pick: Picked,
     within: Option<Bounds<Pixels>>,
     focus: Option<FocusHandle>,
+    leading: Option<Leading>,
 }
 
 impl Select {
+    /// A small thing before the words of each option, `SELECT_LEAD` points to a side: on the chip for the option that is chosen and on each
+    /// row of the list. The chip's is called `select-NAME-lead` and a row's `NAME-WORD-lead` to a script.
+    pub fn leading(mut self, lead: impl Fn(usize) -> AnyElement + 'static) -> Self {
+        self.leading = Some(Rc::new(lead));
+        self
+    }
+
     /// The room its list stays inside (in the settings, the page under its head): it opens over the chip where that has more room, and
     /// is cut to the room it has. Where it is not said, or is not laid out yet, the window is the room.
     pub fn within(mut self, room: Bounds<Pixels>) -> Self {
@@ -1474,7 +1510,7 @@ impl Select {
 
 impl RenderOnce for Select {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Select { name, options, chosen, theme, on_pick, within, focus } = self;
+        let Select { name, options, chosen, theme, on_pick, within, focus, leading } = self;
         let child = |part: &'static str| ElementId::NamedChild(Arc::new(ElementId::from(name)), part.into());
         let state = window.use_keyed_state(child("select"), cx, |_, cx| SelectState {
             open: false,
@@ -1514,7 +1550,15 @@ impl RenderOnce for Select {
             }
         };
 
-        let chip = key_stop(select_chip(child("chip"), value, open, &theme), &handle, name, &theme)
+        // The thing that leads the option that is chosen stands on the chip, in a box of its own that a script can find.
+        let lead_on_chip = leading.as_ref().zip(chosen).map(|(lead, at)| {
+            crate::probe::named(div().flex_none().size(px(SELECT_LEAD)).child((&**lead)(at)), move || format!("select-{name}-lead"))
+        });
+        let face = match lead_on_chip {
+            Some(lead) => chip_face_led(child("chip"), Some(lead), value, open, assets::CHEVRON_DOWN, &theme),
+            None => select_chip(child("chip"), value, open, &theme),
+        };
+        let chip = key_stop(face, &handle, name, &theme)
             .on_click({
                 let (state, handle, on_pick, put_away, open_it) = (state.clone(), handle.clone(), on_pick.clone(), put_away.clone(), open_it.clone());
                 move |_, window, cx| {
@@ -1637,7 +1681,19 @@ impl RenderOnce for Select {
                         put_away(cx);
                         on_pick(ix, window, cx);
                     })
-                    .child(div().min_w_0().truncate().child(label.clone()))
+                    .child(match leading.as_ref() {
+                        Some(lead) => div()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap(px(SM))
+                            .child(crate::probe::named(div().flex_none().size(px(SELECT_LEAD)).child((&**lead)(ix)), {
+                                let slug = slug.clone();
+                                move || format!("{name}-{slug}-lead")
+                            }))
+                            .child(div().min_w_0().truncate().child(label.clone())),
+                        None => div().min_w_0().truncate().child(label.clone()),
+                    })
                     .when(Some(ix) == chosen, |row| {
                         row.child(crate::probe::named(div().flex_none().child(glyph(assets::CHECK, ICON_SMALL, theme.text)), move || format!("select-{name}-tick")))
                     }),

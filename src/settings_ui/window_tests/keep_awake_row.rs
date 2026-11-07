@@ -1,4 +1,4 @@
-//! The row `Keep the Mac awake` of the Appearance page, under "Tabs and menu bar" and after `Open Cursio at login`: one row, one line under
+//! The row `Keep the Mac awake` of the Appearance page, under `Startup` and after `Open Cursio at login`: one row, one line under
 //! it that says what is held and what is not, and a choice of two (`Off` and `While agents work`) that is `Off` until the file says
 //! `while_working` and that writes its key (`Pick::KeepAwake`) and nothing else. What the window does with the key is in
 //! `workspace/awake.rs`; that the search and the page agree on the row is the lock-step test of `searchable_of` (`perf.rs`), and the
