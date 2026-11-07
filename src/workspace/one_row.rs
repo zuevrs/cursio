@@ -42,14 +42,15 @@ pub(super) struct Corner {
 /// What the window keeps of the one row between frames.
 pub(super) struct OneRowState {
     pub(super) frame: std::cell::RefCell<Option<OneRow>>,
-    /// How far from the window's top edge the middle of the row is that the window's buttons were last centred in, in design points: the bar's, until the first time
-    /// they are moved. It is the place and not the row's height that is remembered, so that a switch between the bar and one row moves them (`put_the_lights`).
+    /// How far from the window's top edge the middle of the row is that the window's buttons were last centred in, in REAL points (the system does not scale them): the
+    /// bar's, until the first time they are moved. It is the place and not the row's height that is remembered, so that a switch between the bar and one row moves them,
+    /// and in real points so that a change of the interface scale, which moves the middle with the same design points, moves them too (`put_the_lights`, b1010).
     pub(super) lights: Cell<f32>,
 }
 
 impl Default for OneRowState {
     fn default() -> Self {
-        OneRowState { frame: Default::default(), lights: Cell::new(BAR_HEIGHT / 2.0) }
+        OneRowState { frame: Default::default(), lights: Cell::new(crate::scale::lens(BAR_HEIGHT / 2.0)) }
     }
 }
 
@@ -177,17 +178,18 @@ impl Workspace {
     }
 
     /// The window's buttons are put in the middle of the row they stand in: `middle` is how far that is from the window's top edge, in design points, half the bar's
-    /// height when there is a bar, the cards' top and half the head's when the head is the row. Only when that changes (the platform moves the native buttons), so a
-    /// window that never goes to one row never asks. The place is what is kept and not the row's height, so that a switch between the bar and one row moves them
-    /// whatever the two heights are.
+    /// height when there is a bar, the cards' top and half the head's when the head is the row. Only when that changes IN REAL POINTS (the platform moves the native
+    /// buttons, and a scale that changes moves the middle of the same design points: b1010), so a window that never goes to one row and never changes its scale never
+    /// asks. The place is what is kept and not the row's height, so that a switch between the bar and one row moves them whatever the two heights are.
     fn put_the_lights(&self, middle: f32, window: &Window) {
-        if (self.sidebar.one_row.lights.get() - middle).abs() < 0.01 {
+        let real = crate::scale::lens(middle);
+        if (self.sidebar.one_row.lights.get() - real).abs() < 0.01 {
             return;
         }
-        self.sidebar.one_row.lights.set(middle);
+        self.sidebar.one_row.lights.set(real);
         // The same rule as the window's first placing (`app.rs`, `lights_top`: their top is `LIGHTS_ABOVE_MIDDLE`, six points, above the row's middle; it was five
         // and on a Retina picture the three circles stood a point low), in the real points the row has now.
-        window.set_traffic_light_position(gpui_kit::point(crate::scale::raw(18.0), crate::scale::raw(lights_top(crate::scale::lens(middle)))));
+        window.set_traffic_light_position(gpui_kit::point(crate::scale::raw(18.0), crate::scale::raw(lights_top(real))));
     }
 
     /// The lines of the bar's one menu that the head of this pane carries in its `...`: only the first head of a window in one row, since it has no bar to have them.

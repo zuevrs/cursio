@@ -97,6 +97,12 @@ pub fn lens(points: f32) -> f32 {
     scaled(points, factor())
 }
 
+/// `lens` for a scale that is not the one that is set yet: the window that is about to open is told where its three buttons go, in real points, before the interface has been
+/// given its scale (`Shell::new` sets it when the window is made), so the first placing asks for the scale that the config names (`app.rs`, b1010).
+pub fn lens_for(points: f32, scale: UiScale) -> f32 {
+    scaled(points, UiScale::snapped(i64::from(scale.0)).0 as f32 / 100.0)
+}
+
 /// GPUI's `px` for a length of the chrome: the scale follows it.
 pub fn px(points: f32) -> Pixels {
     gpui_kit::px(lens(points))
