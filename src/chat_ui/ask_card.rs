@@ -1269,6 +1269,13 @@ pub(crate) fn fades(spec: &Spec, draft: &Draft) -> bool {
     spec.step.is_some_and(|(at, _)| at > 0) || (spec.pager().is_some() && draft.moved > 0)
 }
 
+/// Whether the card comes up from a little below (`design::motion::TRAY_IN`, what every card docked over the field does when it comes): a question that is asked alone and the first one
+/// of a set do. A question that the pager came to (`fades`) does not: the pager keeps the card where it is and only clears its rows in (`pager_mix`), so nothing slides, and a set that is
+/// asked as asks of its own (the fields of a form, a program that keeps no answers) gives each question an id, so its card would otherwise rise again at every question.
+pub(crate) fn comes_up(_spec: &Spec, _draft: &Draft) -> bool {
+    true
+}
+
 /// The rows of a question that the pager came to, coming as `pager_mix` says. The first question of a set comes with its card in one
 /// frame, as every card does, and where motion is not wanted none moves. The state of the move is kept by the id of the question and by
 /// how many times the pager moved the card: a new question is a new move, a question that is gone back to is one too, and the same one
@@ -2417,6 +2424,24 @@ mod tests {
         assert_ne!(page_key(&paged_spec(0), &Draft { moved: 1, ..Draft::default() }), page_key(&paged_spec(0), &Draft { moved: 2, ..Draft::default() }));
         assert_ne!(page_key(&paged_spec(0), &Draft::default()), page_key(&Spec { id: 8, ..paged_spec(0) }, &Draft::default()));
         assert_eq!(page_key(&paged_spec(1), &Draft { moved: 1, ..Draft::default() }), page_key(&paged_spec(1), &Draft { moved: 1, ..Draft::default() }));
+    }
+
+    #[test]
+    fn the_card_rises_with_the_first_question_and_not_again_when_the_pager_goes_on() {
+        // The tray comes up once, with a question that is asked alone or the first of a set. The next question of a set is a new ask of its own when the set is asked one after the other
+        // (a form's fields, a program that keeps no answers), and a card that the pager moved is the same ask: neither rises, they clear their rows in and the card stays (`ask_pager_motion_gui.sh`).
+        assert!(comes_up(&spec(&["a"], false, false), &Draft::default()), "a question that is asked alone");
+        assert!(comes_up(&paged_spec(0), &Draft::default()), "the first question of a set");
+        assert!(!comes_up(&paged_spec(1), &Draft::default()), "the second question, a new ask of its own");
+        assert!(!comes_up(&paged_spec(2), &Draft { moved: 1, ..Draft::default() }), "the third");
+        assert!(!comes_up(&paged_spec(0), &Draft { moved: 2, ..Draft::default() }), "back to the first question of a set that was moved");
+        assert!(!comes_up(&Spec { kept: false, ..paged_spec(1) }, &Draft::default()), "the next field of a form");
+        // What the rows do and what the card does are one rule: the card rises exactly when the rows do not clear in.
+        for draft in [Draft::default(), Draft { moved: 1, ..Draft::default() }] {
+            for at in 0..3 {
+                assert_eq!(comes_up(&paged_spec(at), &draft), !fades(&paged_spec(at), &draft), "question {at}, moved {}", draft.moved);
+            }
+        }
     }
 
     #[test]

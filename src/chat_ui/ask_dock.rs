@@ -599,6 +599,10 @@ impl ChatView {
                     .on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| this.ask_attach(dropped.paths(), cx)))
             })
             .child(card);
+        // The next question of a set is the same tray, which the pager goes on in: it does not come up again, its rows clear in (`ask_card::comes_up`, `ask_pager_motion_gui.sh`).
+        if !ask_card::comes_up(&spec, &draft) {
+            return Some(dock.into_any_element());
+        }
         // It comes up from a little below, as Cursor's approval tray does (`design::motion::TRAY_IN`), once, when the question is asked.
         Some(super::motion::tray_in(super::motion::tray_moves(), dock, ("ask-dock-in", ask.id as usize), super::motion::lowered))
     }
