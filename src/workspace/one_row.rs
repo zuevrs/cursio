@@ -185,8 +185,9 @@ impl Workspace {
             return;
         }
         self.sidebar.one_row.lights.set(middle);
-        // The same rule as the window's first placing (`app.rs`: their top is five points above the row's middle), in the real points the row has now.
-        window.set_traffic_light_position(gpui_kit::point(crate::scale::raw(18.0), crate::scale::raw(crate::scale::lens(middle) - 5.0)));
+        // The same rule as the window's first placing (`app.rs`, `lights_top`: their top is `LIGHTS_ABOVE_MIDDLE`, six points, above the row's middle; it was five
+        // and on a Retina picture the three circles stood a point low), in the real points the row has now.
+        window.set_traffic_light_position(gpui_kit::point(crate::scale::raw(18.0), crate::scale::raw(lights_top(crate::scale::lens(middle)))));
     }
 
     /// The lines of the bar's one menu that the head of this pane carries in its `...`: only the first head of a window in one row, since it has no bar to have them.
