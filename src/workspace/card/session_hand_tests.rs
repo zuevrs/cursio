@@ -120,8 +120,15 @@ fn a_tip_that_is_open_on_the_line_of_an_agent_is_closed_when_the_line_says_somet
     settle(cx, handle);
     cx.update(|cx| {
         view.update(cx, |ws, cx| {
-            ws.candidates = crate::agents::candidates(&crate::config::Config::default());
-            ws.found = ["npx", "claude", "codex"].iter().map(|program| program.to_string()).collect();
+            // Mended to the new fact of build164 s1: Claude Code and Codex keep files that are read and have no `Load` line any more, so the
+            // line that waits for a press is one of a person's own agent that a package runner fetches.
+            ws.candidates = vec![crate::agents::Agent {
+                name: "Fetched".to_string(),
+                command: "\"$CURSIO_BIN\" acp --name \"Fetched\" -- npx fetched-agent".to_string(),
+                listed: true,
+                twin: None,
+            }];
+            ws.found = ["npx"].iter().map(|program| program.to_string()).collect();
             cx.notify();
         })
     });

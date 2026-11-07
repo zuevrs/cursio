@@ -1645,10 +1645,17 @@ mod tests {
     /// Cursio (a program that says what it is told to) that does the asking.
     fn placed(programs: &[&str], exe: PathBuf) -> Arc<dyn Fn() -> asked::Place + Send + Sync> {
         let found: std::collections::HashSet<String> = programs.iter().map(|program| program.to_string()).collect();
-        Arc::new(move || asked::Place {
-            candidates: crate::agents::candidates(&crate::config::Config::default()),
-            found: found.clone(),
-            exe: exe.clone(),
+        Arc::new(move || {
+            let mut candidates = crate::agents::candidates(&crate::config::Config::default());
+            // A person's own agent that a package runner fetches: since build164 s1 the only kind that a click asks (Claude Code and Codex keep
+            // files that are read, and are not asked).
+            candidates.push(crate::agents::Agent {
+                name: "Fetched".into(),
+                command: "\"$CURSIO_BIN\" acp --name \"Fetched\" -- npx fetched-agent".into(),
+                listed: true,
+                twin: None,
+            });
+            asked::Place { candidates, found: found.clone(), exe: exe.clone() }
         })
     }
 
@@ -1712,15 +1719,18 @@ mod tests {
             ),
         );
         let dials = Arc::new(AtomicUsize::new(0));
+        // `claude` is there as well, so that the refusal of a click on Claude Code below is the card's own words (its files are read) and not
+        // the words of a program that is missing (build164 s1).
         let far = Far::over(
             "macbox".into(),
             Duration::from_millis(50),
-            there_in("Welcome to macbox\n", dials.clone(), placed(&["cursor-agent", "npx"], exe)),
+            there_in("Welcome to macbox\n", dials.clone(), placed(&["cursor-agent", "npx", "claude"], exe)),
         );
-        // Which agents it can ask, as its own card would: those that are there, and a click for the ones npx would fetch.
+        // Which agents it can ask, as its own card would: those that are there, and a click for the ones npx would fetch. Mended to the new
+        // fact of build164 s1: Claude Code and Codex keep files that are read, so a Computer no longer tells them as `Load` rows.
         let told = far.ask(Question::Askers).unwrap();
         let names: Vec<(&str, bool)> = told.askers.iter().map(|one| (one.name.as_str(), one.on_click)).collect();
-        assert_eq!(names, [("Claude Code", true), ("Codex", true), ("Cursor Agent", false)], "{told:?}");
+        assert_eq!(names, [("Cursor Agent", false), ("Fetched", true)], "{told:?}");
         // What one of them listed, as it came from the program there, and what is no session that can be gone back to is not one.
         let ask = |agent: &str, click: bool| {
             far.ask_within(
@@ -1734,8 +1744,9 @@ mod tests {
         // with why, and a package runner is not asked to fetch what a click did not ask for.
         assert!(ask("Nobody", false).unwrap_err().contains("does not know an agent called Nobody"));
         assert!(ask("dsh", false).unwrap_err().contains("dsh, which dsh needs, is not on this computer"));
-        assert!(ask("Claude Code", false).unwrap_err().contains("package runner"));
-        assert_eq!(ask("Claude Code", true).unwrap().listed.len(), 3, "a click does");
+        assert!(ask("Fetched", false).unwrap_err().contains("package runner"));
+        assert_eq!(ask("Fetched", true).unwrap().listed.len(), 3, "a click does");
+        assert!(ask("Claude Code", true).unwrap_err().contains("is not asked about its sessions"), "files that are read are not asked, by a click either");
         // The window keeps what it was told as the answer of that computer (by its name), without the session that cannot be
         // gone back to, and says nothing of this Mac's own.
         let data = std::env::temp_dir().join(format!("cursio-far-asked-{}", std::process::id()));

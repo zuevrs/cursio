@@ -8,8 +8,9 @@
 //! terminal would act on. What the program prints on its output (the sessions, as JSON) is not touched: nothing here is given that output.
 //!
 //! The window asks `cursio acp --list` in the background too, and reads the last line of its error output as the reason for an empty list
-//! (`asked::reason_of`). It asks only the agents whose cards have `asked_sessions` (Cursor Agent and OpenCode), which go through no adapter and so
-//! never say these lines; `no_agent_the_window_asks_goes_through_an_adapter` pins that.
+//! (`asked::reason_of`). It asks only the agents of the chat list that keep no session files that it reads itself (Cursor Agent, OpenCode, dsh and
+//! the like; never Claude Code, Codex, omp or pi, since build164 s1 took their `Load` rows away), which go through no adapter and so never say
+//! these lines; `no_agent_the_window_asks_goes_through_an_adapter` pins that.
 
 use std::io::{IsTerminal, Write};
 use std::time::Duration;
@@ -343,6 +344,14 @@ exit 3
             if card.asked_sessions.is_some() {
                 assert!(!adapters.contains(&card.key), "{} is asked for its sessions in the background and has an adapter: read `asked::reason_of`", card.key);
             }
+        }
+        // Mended to the new fact of build164 s1 (the header said "only the agents whose cards have `asked_sessions`", which was not true while
+        // the adapters of Claude Code and Codex were asked on a click): every agent that the window asks, with every program found, is
+        // none that has an adapter, whatever its card says.
+        let candidates = crate::agents::candidates(&crate::config::Config::default());
+        let found: std::collections::HashSet<String> = candidates.iter().flat_map(|agent| agent.programs().into_iter().map(str::to_string)).collect();
+        for asker in crate::asked::askers(&candidates, &found) {
+            assert!(!adapters::known().iter().any(|adapter| adapter.display.eq_ignore_ascii_case(&asker.name)), "{} is asked and has an adapter", asker.name);
         }
     }
 }
