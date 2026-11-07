@@ -350,7 +350,7 @@ fn the_ticks_glide_to_their_lengths_in_a_hundred_milliseconds_where_motion_is_wa
     cx.update_window(handle, |_, window, cx| move_to(window, cx, tick.0 + 2.0, tick.1 + tick.3 / 2.0 - 1.0)).unwrap();
     settle(cx, handle);
     let begun = boxes(cx, handle)["history-tick-5"].2;
-    assert!(begun >= REST && begun < PEAK - 1.0, "the pointer has only just come: the tick has begun to grow and is not there: {begun}");
+    assert_eq!(begun, REST, "the pointer has only just come, and on the test's own clock no time has gone: the tick has not grown yet");
     crate::widgets::advance_clock(Duration::from_millis(50));
     settle(cx, handle);
     let half = boxes(cx, handle)["history-tick-5"].2;

@@ -18,6 +18,8 @@ use std::rc::Rc;
 mod card;
 mod ticks;
 
+// The card's numbers and its text are for the drawing inside `card.rs` and for the tests, which reach them through this module.
+#[cfg(test)]
 pub(super) use card::*;
 pub(super) use ticks::*;
 
