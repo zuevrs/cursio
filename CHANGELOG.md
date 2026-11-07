@@ -43,6 +43,7 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 - A picture file that you copied in the Finder, or words that are only its path, goes along with the message in a Thread as a dropped picture does, and is no longer pasted as its path; other files and folders stay paths. On an agent's own screen `⌘V` with only a picture gives the agent its own `Ctrl+V`, and in a program that Cursio does not know as an agent it says once, in a quiet line, that the picture was not pasted and that a file dropped on the pane types its path.
 - At 410 points the list of models stays inside the pane, a model name too long for its row is cut whole with an ellipsis, and the long head of a hunk card is cut in the middle of its path, so that the name of the file stays.
 - The working line and the chips over the field (`Plan`, `Agents`, `Queue`, `Files`, `Changes`, `Branch`, `Ports` and `Undo off`) stand in one line on the top edge of the field's card, so nothing moves, and the Thread above does not rise, when a chip comes or goes.
+- The `Undo off` chip is gone from the row over the field: a Thread whose undo is off has the same row as one whose undo works, and undo itself is unchanged.
 
 ### Terminal
 

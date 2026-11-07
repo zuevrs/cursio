@@ -474,10 +474,7 @@ fn retry_line(notice: &crate::acp::omp_rpc::RetryNotice, theme: Theme) -> AnyEle
 /// The width of the card that a quiet word opens: a sentence or two of plain words, set in a column that reads.
 const QUIET_CARD: f32 = 300.0;
 
-/// The widest that the words of a quiet word's card are set where the card has the width of the row over the field (the word of undo, b770): a line that reads.
-const QUIET_COLUMN: f32 = 420.0;
-
-/// How the quiet word of `key` is named in a probe name (`chat-footer-undo`), and in the ids of its control.
+/// How the quiet word of `key` is named in a probe name (`chat-footer-no-tools`), and in the ids of its control.
 fn quiet_slug(key: chat::QuietKey) -> &'static str {
     match key {
         chat::QuietKey::Undo => "undo",
@@ -486,7 +483,7 @@ fn quiet_slug(key: chat::QuietKey) -> &'static str {
     }
 }
 
-/// The probe name of the quiet word of `key`; the parts of its card begin with it too (`chat-footer-undo-reason`).
+/// The probe name of the quiet word of `key`; the parts of its card begin with it too (`chat-footer-no-tools-reason`).
 pub(super) fn quiet_name(key: chat::QuietKey) -> String {
     format!("chat-footer-{}", quiet_slug(key))
 }
@@ -494,7 +491,8 @@ pub(super) fn quiet_name(key: chat::QuietKey) -> String {
 impl ChatView {
     /// The word that the footer says of something the thread has off (`chat::Quiet`): a chip like the others of the strip, saying why
     /// when it is rested on, and a small card when it is pressed, which says it again, what a person can do, and under `Details` what the
-    /// program said, where it said something. `Undo off` is not one of them since b770: it is the last chip of the row over the field (`foot_row::Kind::Undo`).
+    /// program said, where it said something. `Undo off` is not one of them: it is said nowhere in the footer (fix227, the owner's A612), because `strip::strip_items`
+    /// leaves its key out although the Thread still holds it, so the words that come here are the tools' (`Tools`, `ToolsHttp`).
     pub(super) fn quiet_chip(&self, key: chat::QuietKey, cx: &mut Context<Self>) -> Option<AnyElement> {
         let quiet = self.terminal.read(cx).chat().and_then(|log| log.quiet_of(key).cloned())?;
         let theme = self.theme;
@@ -528,21 +526,17 @@ fn quiet_card(quiet: chat::Quiet, name: String, live: LiveTheme) -> impl Fn(Popu
 /// is at that frame (`live`) and not from the look the card was opened in: the menu's ground follows the window at once, and words that kept the
 /// old look were white on white when it changed with the card open.
 pub(super) fn quiet_row(quiet: chat::Quiet, name: String, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
-    move |_, _| quiet_body(&quiet, &name, live.get(), Some(QUIET_CARD - 2.0 * S2))
+    move |_, _| quiet_body(&quiet, &name, live.get(), QUIET_CARD - 2.0 * S2)
 }
 
 /// What the card of a quiet word says, set in `theme`; its own ink is the plain one, and each line of it names its own. `width` is the column of a menu, which does
-/// not narrow what is in it; none is the card of the row over the field, whose words take what it has up to `QUIET_COLUMN`.
-pub(super) fn quiet_body(quiet: &chat::Quiet, name: &str, theme: Theme, width: Option<f32>) -> Div {
+/// not narrow what is in it (`quiet_row` gives it the card's inside).
+pub(super) fn quiet_body(quiet: &chat::Quiet, name: &str, theme: Theme, width: f32) -> Div {
     let line = |text: &str, ink: gpui::Hsla, size: f32, weight: FontWeight| {
         div().w_full().text_size(px(size)).font_weight(weight).text_color(ink).line_height(relative(1.4)).child(SharedString::from(text.to_string()))
     };
     // A menu does not narrow what is in it to its own widest (`max_w` is its frame's), so the column is given the width that it reads at.
-    let card = div().flex().flex_col().gap(px(S2)).py(px(S1)).text_color(theme.text);
-    let mut card = match width {
-        Some(width) => card.w(px(width)),
-        None => card.w_full().max_w(px(QUIET_COLUMN)),
-    };
+    let mut card = div().flex().flex_col().gap(px(S2)).py(px(S1)).text_color(theme.text).w(px(width));
     let reason = name.to_string();
     card = card.child(named(line(&quiet.reason, theme.text, 12.5, FontWeight::NORMAL), move || format!("{reason}-reason")));
     if !quiet.what_to_do.is_empty() {
