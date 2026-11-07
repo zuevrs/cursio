@@ -1086,6 +1086,25 @@ impl Workspace {
         })
     }
 
+    /// How many programs run in a Thread that the chip at its foot does not count (`b948`, Seen, not mended 1 of the pack `fix212`). The chip counts
+    /// what the agent told that it left running (`chat::Event::Running`), and where it has the chip its card is the way to the Stop of each, so this
+    /// has NONE there, as it has none for a Terminal (`pane_running` is theirs), for a pane that is gone and for a pane on another computer. A
+    /// program that the agent started and did not tell of has no chip, the head of a Thread has no word, and in a window of 384 points the card of
+    /// the tab, which opens the pane's card too, is a strip that is one button: so the menu of the head has a line for it, and the line opens the
+    /// same card (`HeaderMenuDo::Processes`). The agent is no row of a Thread's programs (`proc_rows::rows_of`), so a Thread that runs only its
+    /// agent has nothing to list.
+    pub(super) fn thread_running(&self, id: PaneId, dead: bool, cx: &gpui_kit::App) -> Option<usize> {
+        if dead || self.machine.is_some() {
+            return None;
+        }
+        let pane = self.panes.get(&id).filter(|pane| pane.shows_chat())?;
+        if pane.terminal.read(cx).chat().is_some_and(|log| !log.running.is_empty()) {
+            return None;
+        }
+        let count = self.settled_rows(id, false, cx).iter().filter(|row| row.runs() && !row.is_the_pane_itself(None)).count();
+        (count > 0).then_some(count)
+    }
+
     /// Whether the project of a pane has services to start from it (`Services` in the pane's menu): a shell or a screen on this
     /// computer, as a chat has no prompt to type them at.
     pub(super) fn pane_has_services(&self, id: PaneId, shows_chat: bool, dead: bool, cx: &gpui_kit::App) -> bool {

@@ -769,6 +769,9 @@ impl Workspace {
         let dead = exited.is_some() || lost;
         // What runs in the pane, and what its project can start: the header has the first as a word (when it has room), the menu has both.
         let running = self.pane_running(id, f32::INFINITY, dead, cx);
+        // A Thread has no word for them in its head, and the chip at its foot counts what its agent told that it left running: what the agent started
+        // and did not tell of is a line here, for a window too narrow for any other way to the card (`b948`).
+        let thread_running = self.thread_running(id, dead, cx);
         let services = self.pane_has_services(id, shows_chat, dead, cx);
         let state = link_chip(self.session.is_quiet(), dead).or_else(|| state_chip(said, &chip, dead));
         let letters = |words: &Option<String>| words.as_deref().map_or(0, |words| words.chars().count());
@@ -802,9 +805,9 @@ impl Workspace {
         if services {
             rows.push(("Services\u{2026}".to_string(), "services".to_string(), HeaderMenuDo::Services, true));
         }
-        if let Some(running) = &running {
+        if let Some(count) = running.as_ref().map(|running| running.count).or(thread_running) {
             // The count is a bare number after the name: the line says what it is, and the head says it with its word.
-            rows.push((format!("{} \u{b7} {}", crate::words_running::PROCESSES.name, running.count), "processes".to_string(), HeaderMenuDo::Processes, true));
+            rows.push((format!("{} \u{b7} {}", crate::words_running::PROCESSES.name, count), "processes".to_string(), HeaderMenuDo::Processes, true));
         }
         if fit.form == ChipFit::Hidden && has_form_switch {
             // The words of the button, which the head had no room for: the same two in the menu.
