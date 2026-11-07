@@ -99,13 +99,41 @@ pub(super) struct KeysPage {
     pub tapped: Option<(Tap, Instant)>,
     /// The preset that is looked at and has not been applied: what it would change is shown, and nothing is written yet.
     pub preview: Option<&'static str>,
+    /// The command whose row the pointer is on (the id of the prefix for its row): only that row draws its `+` (`key_add`).
+    pub pointed: Option<&'static str>,
 }
 
 impl SettingsView {
     /// A command's row: its name, its keys as caps, and what can be done to them.
     fn key_row(&self, row: &'static Row, cx: &mut Context<Self>) -> Item {
         let detail = self.key_detail(row);
-        self.row_told(row.words, detail, KEY_WORDS, self.key_control(row, cx))
+        let item = self.row_told(row.words, detail, KEY_WORDS, self.key_control(row, cx));
+        self.key_pointed(row.id, item, cx)
+    }
+
+    /// The row, told when the pointer is on it and when it is not: the `+` of a command is drawn for the row that is pointed at (and for the one
+    /// that has the keyboard or is being recorded), so that ninety commands do not have ninety of them at rest. The row that is left clears
+    /// the name only if it is still its own, so that two rows told in either order leave the one that is pointed at.
+    fn key_pointed(&self, id: &'static str, item: Item, cx: &mut Context<Self>) -> Item {
+        let Item::Row(row) = item else { return item };
+        let this = cx.entity();
+        let pointed: super::Pointed = std::rc::Rc::new(move |on, _, cx| {
+            this.update(cx, |this, cx| {
+                let was = this.keys_page.pointed;
+                this.keys_page.pointed = if on { Some(id) } else if was == Some(id) { None } else { was };
+                if this.keys_page.pointed != was {
+                    cx.notify();
+                }
+            });
+        });
+        Item::Row(super::Row { pointed: Some(pointed), ..row })
+    }
+
+    /// Whether the `+` of this command is drawn: the pointer is on its row, the keyboard is on the `+` itself, or a key is being recorded for it
+    /// (the button that was pressed does not go away under the hand that pressed it).
+    fn key_plus_shown(&self, id: &'static str, cx: &mut Context<Self>) -> bool {
+        let stop = self.stop(&format!("key-record-{id}"), cx);
+        self.keys_page.pointed == Some(id) || self.held(&stop) || self.keys_page.recording.is_some_and(|recording| recording.id == id)
     }
 
     /// The words under a command's name: what to press while it is recorded, why a press was refused, the question of a conflict, or what the last
@@ -157,7 +185,8 @@ impl SettingsView {
             cluster = cluster.child(self.key_recording_well(id, cx));
         }
         if row.rebindable {
-            cluster = cluster.child(self.key_add(id, cx));
+            let shown = self.key_plus_shown(id, cx);
+            cluster = cluster.child(self.key_add(id, shown, cx));
         }
         if recording.is_some_and(|recording| recording.at.is_some()) {
             cluster = cluster.child(named(
@@ -246,15 +275,15 @@ impl SettingsView {
     }
 
     /// The button that adds a key to a command: a stop of the Tab key, so that a hand on the keyboard reaches it; Enter or Space begins recording.
-    fn key_add(&self, id: &'static str, cx: &mut Context<Self>) -> AnyElement {
+    /// It is always in its place, so that a row does not move when it appears, but it is DRAWN (and has its name `key-record-ID` for the scripts)
+    /// only while `shown`: at rest it is clear, and the Tab key still stops on it, and the stop is what shows it.
+    fn key_add(&self, id: &'static str, shown: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
-        let button = named(
-            controls::icon_button(SharedString::from(format!("key-add-{id}")), assets::PLUS, theme)
-                .on(Tone::Card)
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.keys_record(id, None, window, cx))),
-            move || format!("key-record-{id}"),
-        );
-        self.stop_of(
+        let button = controls::icon_button(SharedString::from(format!("key-add-{id}")), assets::PLUS, theme)
+            .on(Tone::Card)
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.keys_record(id, None, window, cx)));
+        let button = if shown { named(button, move || format!("key-record-{id}")).into_any_element() } else { button.into_any_element() };
+        let stop = self.stop_of(
             &format!("key-record-{id}"),
             controls::RADIUS,
             move |this, event, window, cx| {
@@ -266,16 +295,15 @@ impl SettingsView {
             },
             button,
             cx,
-        )
-        .into_any_element()
+        );
+        if shown { stop.into_any_element() } else { stop.opacity(0.0).into_any_element() }
     }
 
-    /// What the page lists of the commands: a heading and the rows of each group, then the line that puts every key back. With any key that the
-    /// file says wrongly told first.
+    /// What the page lists of the commands, after the presets and the head `In the window`: the prefix, the rows of each group under its heading, then
+    /// the line that puts every key back. With any key that the file says wrongly told first.
     pub(super) fn keyboard_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items: Vec<Item> = Vec::new();
         items.extend(edit::problems(&self.config.keys).into_iter().map(|line| Item::Trouble(SharedString::from(line))));
-        items.push(self.key_preset_item(cx));
         items.push(self.key_prefix_row(cx));
         for group in Group::ALL {
             items.push(Item::Heading(group.words()));
@@ -645,8 +673,9 @@ const PRESET_WORDS: &str = "keyboard shortcuts preset presets ghostty kitty tmux
 const PRESET_LINES: usize = 12;
 
 impl SettingsView {
-    /// The presets: the keys of another terminal, looked at before they are applied.
-    fn key_preset_item(&self, cx: &mut Context<Self>) -> Item {
+    /// The presets: the keys of another terminal, looked at before they are applied. They stand before the groups of commands, under the card of
+    /// the keys that work from anywhere and over `In the window` (`shortcut_items`), because they choose all the keys of the groups at once.
+    pub(super) fn key_preset_item(&self, cx: &mut Context<Self>) -> Item {
         Item::Block { label: PRESET_TITLE, words: PRESET_WORDS, body: self.key_preset_block(cx).into_any_element() }
     }
 
@@ -804,7 +833,8 @@ impl SettingsView {
     /// The row of the prefix: the key that starts a chain of two, as tmux's does, and what it costs.
     fn key_prefix_row(&self, cx: &mut Context<Self>) -> Item {
         let detail = Some(self.key_prefix_detail());
-        self.row_told(PREFIX_TITLE, detail, PREFIX_WORDS, self.key_prefix_control(cx))
+        let item = self.row_told(PREFIX_TITLE, detail, PREFIX_WORDS, self.key_prefix_control(cx));
+        self.key_pointed(PREFIX_ID, item, cx)
     }
 
     /// What is said under the row: how to record it, why a press was refused, or while a prefix is set what it takes from the program in a pane.
@@ -843,7 +873,8 @@ impl SettingsView {
             (None, None) => cluster.child(div().flex_none().text_size(px(12.5)).text_color(theme.text_faint).child("None")),
         };
         if prefix.is_none() && recording.is_none() {
-            cluster = cluster.child(self.key_add(id, cx));
+            let shown = self.key_plus_shown(id, cx);
+            cluster = cluster.child(self.key_add(id, shown, cx));
         }
         if prefix.is_some() && recording.is_some() {
             cluster = cluster.child(named(

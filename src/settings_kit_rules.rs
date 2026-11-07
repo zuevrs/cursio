@@ -69,7 +69,7 @@ const KEYS_TO_SCAN: &str = "a list of every key of the group, to scan and not to
 pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     ("Appearance", "no head, from Import from another terminal", 1, "the act at the end of the page, alone and with no word over it: the Appearance page's own item"),
     ("Notifications", "no head, from Bell", 8, "the eight rows under the grid of states have no word over them: the Notifications page's own item"),
-    ("Shortcuts", "no head, from Prefix", 1, "the prefix key stands alone under the presets of keys, with no word over it: the Shortcuts page's own item"),
+    ("Shortcuts", "In the window", 1, "the prefix key stands alone under the word of the commands of the window, after the presets of keys: the Shortcuts page's own item"),
     ("Shortcuts", "Tabs", 23, KEYS_TO_SCAN),
     ("Shortcuts", "Panes", 23, KEYS_TO_SCAN),
     ("Shortcuts", "Terminal", 10, KEYS_TO_SCAN),

@@ -372,3 +372,5 @@ mod appearance_calm;
 mod buttons_calm;
 // Notifications, calmed (`build170_settings_pages_calm` p3): the sentence under the grid of states is one line.
 mod notifications_calm;
+// Shortcuts, calmed (`build170_settings_pages_calm` p4): the `+` of a row is drawn for the row under the pointer or in focus, the presets come first.
+mod shortcuts_calm;

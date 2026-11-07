@@ -5,7 +5,7 @@
 //! The clock is stepped by hand (`step_clock_in_test`): 300 ms is `advance_clock`, never a sleep. As in the other tests of the page, a pick is only
 //! heard, so a test that wants the page to show a double tap gives it that config in the first place.
 
-use super::keyboard_page::{given, hit, open, tap, touch, words};
+use super::keyboard_page::{given, hit, open, plus, tap, touch, words};
 use super::welcome_settings::narrow;
 use super::*;
 use std::cell::Cell;
@@ -26,7 +26,7 @@ fn a_modifier_tapped_twice_over_the_plus_is_added_as_a_double_tap(cx: &mut TestA
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, view) = open(cx, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    touch(cx, handle, &view, "key-record-new-tab");
+    plus(cx, handle, &view, "new-tab");
     assert!(said(cx, &view).contains("keys: recording new-tab (adding)"), "{}", said(cx, &view));
     tap(cx, handle, "platform");
     assert!(picked.borrow().is_empty() && said(cx, &view).contains("recording new-tab"), "one tap is half: {}", said(cx, &view));
@@ -43,7 +43,7 @@ fn each_of_the_four_modifiers_can_be_the_double_tap(cx: &mut TestAppContext) {
     let (picked, _listening) = listen(cx, &view);
     for (key, word) in [("platform", "double-cmd"), ("alt", "double-alt"), ("control", "double-ctrl"), ("shift", "double-shift")] {
         picked.borrow_mut().clear();
-        touch(cx, handle, &view, "key-record-new-tab");
+        plus(cx, handle, &view, "new-tab");
         tap(cx, handle, key);
         ms(50);
         tap(cx, handle, key);
@@ -56,7 +56,7 @@ fn a_second_tap_after_300_ms_is_the_first_of_a_new_pair_and_the_recording_goes_o
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, view) = open(cx, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    touch(cx, handle, &view, "key-record-new-tab");
+    plus(cx, handle, &view, "new-tab");
     tap(cx, handle, "shift");
     ms(301);
     tap(cx, handle, "shift");
@@ -71,7 +71,7 @@ fn a_key_between_the_taps_or_another_modifier_begins_again(cx: &mut TestAppConte
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, view) = open(cx, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    touch(cx, handle, &view, "key-record-new-tab");
+    plus(cx, handle, &view, "new-tab");
     tap(cx, handle, "alt");
     tap(cx, handle, "shift");
     assert!(picked.borrow().is_empty(), "two different modifiers are no double tap");
@@ -122,7 +122,7 @@ fn a_double_tap_that_another_command_has_is_asked_about_and_replaced_on_a_yes(cx
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, view) = open(cx, &given("[keys]\nzoom-pane = [\"cmd-shift-enter\", \"double-shift\"]\n"));
     let (picked, _listening) = listen(cx, &view);
-    touch(cx, handle, &view, "key-record-new-tab");
+    plus(cx, handle, &view, "new-tab");
     tap(cx, handle, "shift");
     tap(cx, handle, "shift");
     assert!(said(cx, &view).contains("keys: asking whether new-tab takes \u{21e7}\u{21e7} from zoom-pane"), "{}", said(cx, &view));
@@ -154,7 +154,7 @@ fn the_page_that_records_hears_the_double_tap_that_another_command_has_and_runs_
     tap(cx, handle, "shift");
     assert_eq!(ran.get(), 1, "at rest the double tap runs its command in this window as in every window");
     ms(1000);
-    touch(cx, handle, &view, "key-record-new-tab");
+    plus(cx, handle, &view, "new-tab");
     tap(cx, handle, "shift");
     ms(100);
     tap(cx, handle, "shift");
@@ -179,7 +179,7 @@ fn a_double_tap_is_not_a_choice_for_the_prefix_and_the_key_after_it(cx: &mut Tes
     tap(cx, handle, "shift");
     assert!(picked.borrow().is_empty() && said(cx, &view).contains("recording prefix"), "the prefix is a key: {}", said(cx, &view));
     hit(cx, handle, "escape");
-    touch(cx, handle, &view, "key-record-new-tab");
+    plus(cx, handle, &view, "new-tab");
     hit(cx, handle, "ctrl-b");
     tap(cx, handle, "shift");
     tap(cx, handle, "shift");
@@ -189,7 +189,7 @@ fn a_double_tap_is_not_a_choice_for_the_prefix_and_the_key_after_it(cx: &mut Tes
 #[gpui_kit::test]
 fn the_words_under_a_recording_say_that_a_modifier_can_be_tapped_twice(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &Config::default());
-    touch(cx, handle, &view, "key-record-new-tab");
+    plus(cx, handle, &view, "new-tab");
     let words = view.read_with(cx, |view, _| view.key_detail(crate::keymap::table::row_of("new-tab").unwrap()).map(|(text, _)| text.to_string()));
     let words = words.expect("a recording says what to press");
     assert!(words.contains("tap \u{2318}, \u{2325}, \u{2303} or \u{21e7} twice") && words.contains("Esc leaves it as it is"), "{words}");
