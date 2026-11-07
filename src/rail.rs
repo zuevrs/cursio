@@ -1884,6 +1884,9 @@ pub enum Block {
     Stack,
     /// The panes that the agent's pane began, under it on the rail.
     Kids,
+    /// The command an agent asks leave to run, in the lines of a box of its own under the words that lead to it (`command_of`). Last in the
+    /// list: it is drawn after the lead (`blocks_of` puts it there), not at the end of the body.
+    Command(Vec<String>),
 }
 
 impl Block {
@@ -1902,6 +1905,7 @@ impl Block {
             Block::Screen(_) => "screen",
             Block::Stack => "stack",
             Block::Kids => "kids",
+            Block::Command(_) => "command",
         }
     }
 
@@ -1920,6 +1924,8 @@ impl Block {
             Block::Screen(lines) => TAIL_PAD + TAIL_LINE * lines.len() as f64,
             Block::Stack => stack_height(&card.stack),
             Block::Kids => kids_height(&card.agent.key),
+            // The box of the screen's lines, which is the one that draws it too (`screen_view`): one count for both.
+            Block::Command(lines) => TAIL_PAD + TAIL_LINE * lines.len() as f64,
         }
     }
 }
@@ -1936,17 +1942,123 @@ pub fn said_of(card: &Card) -> Option<String> {
     let agent = &card.agent;
     let question = card.menu.as_ref().and_then(|menu| menu.question.as_deref());
     let repeats = |words: &str| question.is_some_and(|question| crate::menu::says_the_question(words, question));
-    let message = agent
-        .message
-        .as_deref()
-        .map(str::trim)
-        .filter(|said| !said.is_empty() && agent.look != Look::Working && !repeats(said));
+    let message = message_of(card);
     let reply = agent.last_reply_lines().join("\n");
     let reply = Some(reply).filter(|reply| !reply.is_empty() && !repeats(reply));
     match (message, reply) {
-        (Some(message), reply) if reply.is_none() || matches!(agent.look, Look::Waiting | Look::Error) => Some(message.to_string()),
+        // An ask to run a command is said by its lead (`Wants to run`): the command has the block under it (`command_of`).
+        (Some(message), reply) if reply.is_none() || matches!(agent.look, Look::Waiting | Look::Error) => {
+            Some(ask_split(card).map_or_else(|| message.to_string(), |(lead, _)| lead))
+        }
         (_, reply) => reply,
     }
+}
+
+/// What the agent said of itself, as the card takes it: nothing while it works (its state says it), and nothing when it only says what the
+/// question over the answers says already.
+fn message_of(card: &Card) -> Option<&str> {
+    let agent = &card.agent;
+    let question = card.menu.as_ref().and_then(|menu| menu.question.as_deref());
+    let repeats = |words: &str| question.is_some_and(|question| crate::menu::says_the_question(words, question));
+    agent.message.as_deref().map(str::trim).filter(|said| !said.is_empty() && agent.look != Look::Working && !repeats(said))
+}
+
+/// The most lines the card gives to a command, and how many of the last letters of a line it may break at a space in rather than at the width.
+pub const COMMAND_LINES: usize = 4;
+const COMMAND_BREAK: usize = 10;
+/// The fewest letters of a command that a message cut by an ellipsis must still show, for the card to know the message is of that command.
+const COMMAND_KNOWN: usize = 6;
+
+/// The command that an agent asks leave to run, in the lines of the block the card gives it (`Block::Command`): lines of `LETTERS_A_LINE` cells that
+/// break at a space in their last ten letters, else at the width, `COMMAND_LINES` of them at most, the last one ending with an ellipsis when the command
+/// goes on. None for any ask that is not a command, and for an agent that words its ask another way (`ask_split`): its card is the sentence, as it was.
+pub fn command_of(card: &Card) -> Option<Vec<String>> {
+    ask_split(card).map(|(_, lines)| lines)
+}
+
+/// The ask of an agent that waits for leave to run a command, in two: the words that lead to it (`Wants to run`) and the command in lines. What the
+/// command is comes from what the agent does (`Now::Approval("run ...")`, which its hooks tell), and the message must END with it, or with the start of it
+/// that `hooks::shorten` left (it cuts a message at 48 letters and puts an ellipsis there): a message that says it another way (Codex says what the tool is
+/// for, omp says that it wants to run bash) has no split, and its card stays what it was. An ask of another verb (`edit`, `read`, `fetch`) has no command.
+fn ask_split(card: &Card) -> Option<(String, Vec<String>)> {
+    let agent = &card.agent;
+    if agent.look != Look::Waiting || agent.gone.is_some() {
+        return None;
+    }
+    let (doing, _) = doing_of(&agent.key)?;
+    let Some(crate::activity::Now::Approval(what)) = doing.now else {
+        return None;
+    };
+    let command = what.strip_prefix("run ")?.trim();
+    // The hooks say `run a command` when the agent did not say which one (`hooks::approval_of`): that is no command to show in a box.
+    if command.is_empty() || command == "a command" {
+        return None;
+    }
+    let lead = lead_before(message_of(card)?, command)?;
+    Some((lead, command_lines(command)))
+}
+
+/// The words of `message` that come before `command`, when the message ends with it, or with a start of it that an ellipsis cut. Nothing when the
+/// message is the command and no more: a sentence that is no sentence is left as it is.
+fn lead_before(message: &str, command: &str) -> Option<String> {
+    let whole = message.strip_suffix(command);
+    let cut = || {
+        let stem = message.strip_suffix('\u{2026}')?;
+        // The longest start of the command that the message ends with.
+        (COMMAND_KNOWN..command.len()).rev().filter(|&at| command.is_char_boundary(at)).find_map(|at| stem.strip_suffix(&command[..at]))
+    };
+    let lead = whole.or_else(cut)?.trim_end();
+    Some(lead.to_string()).filter(|lead| !lead.is_empty())
+}
+
+/// A command in the lines of its block: each of `LETTERS_A_LINE` cells at most, broken at a space in the last `COMMAND_BREAK` letters of the line when
+/// there is one, else at the width (a cluster of letters is never torn, `graphemes`); at most `COMMAND_LINES`, and when it goes on past them the last one
+/// ends with an ellipsis in a cell that is kept for it.
+pub fn command_lines(command: &str) -> Vec<String> {
+    use unicode_width::UnicodeWidthStr as _;
+    let clusters: Vec<&str> = crate::graphemes::clusters(command.trim()).map(|(_, cluster)| cluster).collect();
+    let width = |from: usize, to: usize| clusters[from..to].iter().map(|cluster| cluster.width()).sum::<usize>();
+    let mut lines: Vec<String> = Vec::new();
+    let mut start = 0;
+    while start < clusters.len() && lines.len() < COMMAND_LINES {
+        // A line does not begin with the blank it was broken at.
+        if clusters[start] == " " {
+            start += 1;
+            continue;
+        }
+        let mut end = start;
+        while end < clusters.len() && width(start, end + 1) <= LETTERS_A_LINE {
+            end += 1;
+        }
+        // A cluster wider than a line is a line of its own.
+        end = end.max(start + 1);
+        if end == clusters.len() {
+            lines.push(clusters[start..end].concat());
+            break;
+        }
+        if lines.len() + 1 == COMMAND_LINES {
+            // It goes on past the last line: the line ends with an ellipsis, in the cell kept for it.
+            let mut cut = end;
+            while cut > start + 1 && width(start, cut) > LETTERS_A_LINE - 1 {
+                cut -= 1;
+            }
+            lines.push(format!("{}\u{2026}", clusters[start..cut].concat().trim_end()));
+            break;
+        }
+        // A space where the line is full ends it there; else the last space of its last ten letters; else the width.
+        let from = end.saturating_sub(COMMAND_BREAK).max(start + 1);
+        if clusters[end] == " " {
+            lines.push(clusters[start..end].concat());
+            start = end + 1;
+        } else if let Some(at) = (from..end).rev().find(|&at| clusters[at] == " ") {
+            lines.push(clusters[start..at].concat());
+            start = at + 1;
+        } else {
+            lines.push(clusters[start..end].concat());
+            start = end;
+        }
+    }
+    lines
 }
 
 /// What the body of the card says, in the order it says it. `limits` is whether it has a line of limits to say.
@@ -1973,6 +2085,10 @@ pub fn blocks_of(card: &Card, limits: bool) -> Vec<Block> {
     let said = said_of(card);
     if let Some(said) = said.clone() {
         blocks.push(Block::Said(said));
+    }
+    // The command that it asks leave to run, in a box of its own right under the words that lead to it (build161 item 5).
+    if let Some(command) = command_of(card) {
+        blocks.push(Block::Command(command));
     }
     // What it does and what the turn has done, in the words every place has for it (`activity`). The trail of steps that its hooks
     // told is for an agent that the model knows nothing of: a server that does not say what an agent does.
@@ -4501,6 +4617,92 @@ The folder is /tmp \u{b7} not a banner
         card.menu = None;
         assert_eq!(blocks_of(&card, false), vec![Block::Screen(vec!["$ cargo check".into()])]);
 
+        clear_slot_controls();
+    }
+
+    /// A card of an agent that waits for leave to run `command`, as the window finds it: what it does is the ask (`Now::Approval`, which its hooks
+    /// tell), and what it said is `message`.
+    fn asking_to_run(message: &str, command: &str) -> Card {
+        clear_slot_controls();
+        let doing = crate::activity::Doing { now: Some(crate::activity::Now::Approval(format!("run {command}"))), ..Default::default() };
+        screen_card(Agent { message: Some(message.into()), ..agent(1, Look::Waiting) }.with_doing(doing, 0), &[])
+    }
+
+    #[test]
+    fn a_command_ask_has_its_command_in_a_block_of_its_own() {
+        // build161 item 5 (the landing's card says the sentence and then the command in a box): the card said `Wants to run cargo test --locked` as one
+        // sentence that its ellipsis ate the end of. Now the sentence is the lead and the command is a block under it, counted as the screen's box is.
+        let card = asking_to_run("Wants to run cargo test --locked", "cargo test --locked");
+        assert_eq!(said_of(&card).as_deref(), Some("Wants to run"));
+        assert_eq!(command_of(&card), Some(vec!["cargo test --locked".to_string()]));
+        let blocks = blocks_of(&card, false);
+        assert_eq!(names(&blocks), ["said", "command"]);
+        assert_eq!(blocks[1], Block::Command(vec!["cargo test --locked".into()]));
+        assert_eq!(blocks[1].height(&card), TAIL_PAD + TAIL_LINE);
+        assert_eq!(body_height(&blocks, &card), LINE + BLOCK + TAIL_PAD + TAIL_LINE + BODY_SLACK);
+        // What the hooks of Claude Code say is cut at 48 letters with an ellipsis (`hooks::shorten`): it is the same ask, the command is whole in its block
+        // (that is what the block is for) and the lead is what came before it.
+        let command = "cargo test --locked --release --features offscreen --all-targets";
+        let message = crate::hooks::shorten(&format!("Wants to run {command}")).expect("words");
+        assert!(message.ends_with('\u{2026}') && message.chars().count() == 48, "the hooks cut it at 48 letters: {message}");
+        let cut = asking_to_run(&message, command);
+        assert_eq!(said_of(&cut).as_deref(), Some("Wants to run"));
+        assert_eq!(command_of(&cut), Some(command_lines(command)));
+        assert_eq!(command_lines(command).len(), 2);
+        clear_slot_controls();
+    }
+
+    #[test]
+    fn a_long_command_is_cut_to_four_lines_and_ends_with_an_ellipsis() {
+        // Words of eight letters: a line holds 46 cells and the last space within its last ten is the 45th, so each line breaks AT a space and no word is torn.
+        let command = ["abcdefgh"; 30].join(" ");
+        let lines = command_lines(&command);
+        assert_eq!(lines.len(), COMMAND_LINES, "{lines:?}");
+        for line in &lines[..3] {
+            assert_eq!(line, "abcdefgh abcdefgh abcdefgh abcdefgh abcdefgh");
+        }
+        // It goes on past the last line and says so in the cell kept for it, so that no line is wider than the others.
+        assert!(lines[3].ends_with('\u{2026}'), "{lines:?}");
+        assert!(lines.iter().all(|line| unicode_width::UnicodeWidthStr::width(line.as_str()) <= LETTERS_A_LINE), "{lines:?}");
+        // With no space to break at (a path) a line breaks at the width.
+        assert_eq!(command_lines(&"x".repeat(100)), vec!["x".repeat(46), "x".repeat(46), "x".repeat(8)]);
+        // Exactly four lines of letters is whole, with no ellipsis; one letter more and the last one has it.
+        let four = "y".repeat(COMMAND_LINES * LETTERS_A_LINE);
+        assert_eq!(command_lines(&four).concat(), four);
+        assert!(command_lines(&format!("{four}z")).last().is_some_and(|last| last.ends_with('\u{2026}')));
+        // A cluster is never torn: a family of emoji that would cross the width goes whole to the next line.
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}";
+        let torn = command_lines(&format!("{} {family} end", "z".repeat(44)));
+        assert_eq!(torn, vec!["z".repeat(44), format!("{family} end")], "{torn:?}");
+    }
+
+    #[test]
+    fn an_ask_that_is_not_a_command_has_no_command_block() {
+        // It asks to edit a file: no command, and the sentence stays whole.
+        clear_slot_controls();
+        let doing = crate::activity::Doing { now: Some(crate::activity::Now::Approval("edit main.rs".into())), ..Default::default() };
+        let edit = screen_card(Agent { message: Some("Wants to edit main.rs".into()), ..agent(1, Look::Waiting) }.with_doing(doing, 0), &[]);
+        assert_eq!(command_of(&edit), None);
+        assert_eq!(said_of(&edit).as_deref(), Some("Wants to edit main.rs"));
+        assert!(!names(&blocks_of(&edit, false)).contains(&"command"));
+        // It asks to run a command in words that do not end with it (Codex says what the tool is for): its card is the sentence it was.
+        let why = asking_to_run("Run the tests of the crate", "cargo test --locked");
+        assert_eq!(command_of(&why), None);
+        assert_eq!(said_of(&why).as_deref(), Some("Run the tests of the crate"));
+        assert_eq!(names(&blocks_of(&why, false)), ["said"]);
+        // Words that are the command and nothing else have no lead to be: the sentence stays.
+        let bare = asking_to_run("cargo test --locked", "cargo test --locked");
+        assert_eq!(command_of(&bare), None);
+        assert_eq!(said_of(&bare).as_deref(), Some("cargo test --locked"));
+        // The hooks say `run a command` when the agent did not say which: that is no command to put in a box.
+        let nameless = asking_to_run("Wants to run a command", "a command");
+        assert_eq!(command_of(&nameless), None);
+        assert_eq!(said_of(&nameless).as_deref(), Some("Wants to run a command"));
+        // The ask is over once the agent does not wait: the words it said last are not split.
+        let mut over = asking_to_run("Wants to run cargo test --locked", "cargo test --locked");
+        over.agent.look = Look::Done;
+        assert_eq!(command_of(&over), None);
+        assert!(!names(&blocks_of(&over, false)).contains(&"command"));
         clear_slot_controls();
     }
 
