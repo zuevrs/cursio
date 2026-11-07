@@ -944,39 +944,44 @@ pub(crate) fn claude_sessions(roots: &[PathBuf], home: &Path, going: bool, reach
         .map(|entry| entry.path())
         .collect();
     let live = if going { HashSet::new() } else { claude_live(home) };
-    let mut found = Vec::new();
+    // The files of every folder of the project, and the newest of them as many as `reach.files` says: the bound is for the PROJECT. A project
+    // at a parent folder has a folder for each folder in it, and a bound for each of those read the heads of hundreds of files in every one
+    // (build164 s2); only the files' times are read of the rest.
+    let mut files: Vec<(SystemTime, PathBuf)> = Vec::new();
     for folder in mine {
-        let files = match std::fs::read_dir(&folder) {
-            Ok(files) => files,
+        let listing = match std::fs::read_dir(&folder) {
+            Ok(listing) => listing,
             Err(error) => {
                 crate::sessions::unlisted("Claude Code", &folder, &error);
                 continue;
             }
         };
-        let mut files: Vec<(SystemTime, PathBuf)> = files
-            .flatten()
-            .filter(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("jsonl"))
-            .filter(|entry| entry.path().file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| reach.names(stem, &[])))
-            .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
-            .collect();
-        files.sort_by_key(|file| std::cmp::Reverse(file.0));
-        for (at, path) in files.into_iter().take_while(|(at, _)| reach.takes(*at)).take(reach.files) {
-            let Some(id) = path.file_stem().and_then(|stem| stem.to_str()).map(str::to_string) else { continue };
-            if live.contains(&id) {
-                continue;
-            }
-            let Some(head) = claude_head_to(&path, reach.head()) else { continue };
-            // The folder that a session says it was in is the project's, or in it.
-            let Some(cwd) = head.cwd.filter(|cwd| within(roots, cwd)) else { continue };
-            let Some(title) = head.title else { continue };
-            #[cfg(feature = "offscreen")]
-            let at = if crate::widgets::deterministic_clock() && (id.starts_with("11111111-") || id.starts_with("11111112-")) {
-                at.checked_sub(Duration::from_secs(86_400)).unwrap_or(at)
-            } else {
-                at
-            };
-            found.push(Past { product: Product::Claude, id, title, cwd, at, file: Some(path), archived: false, named: false });
+        files.extend(
+            listing
+                .flatten()
+                .filter(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("jsonl"))
+                .filter(|entry| entry.path().file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| reach.names(stem, &[])))
+                .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path()))),
+        );
+    }
+    files.sort_by_key(|file| std::cmp::Reverse(file.0));
+    let mut found = Vec::new();
+    for (at, path) in files.into_iter().take_while(|(at, _)| reach.takes(*at)).take(reach.files) {
+        let Some(id) = path.file_stem().and_then(|stem| stem.to_str()).map(str::to_string) else { continue };
+        if live.contains(&id) {
+            continue;
         }
+        let Some(head) = claude_head_to(&path, reach.head()) else { continue };
+        // The folder that a session says it was in is the project's, or in it.
+        let Some(cwd) = head.cwd.filter(|cwd| within(roots, cwd)) else { continue };
+        let Some(title) = head.title else { continue };
+        #[cfg(feature = "offscreen")]
+        let at = if crate::widgets::deterministic_clock() && (id.starts_with("11111111-") || id.starts_with("11111112-")) {
+            at.checked_sub(Duration::from_secs(86_400)).unwrap_or(at)
+        } else {
+            at
+        };
+        found.push(Past { product: Product::Claude, id, title, cwd, at, file: Some(path), archived: false, named: false });
     }
     found
 }

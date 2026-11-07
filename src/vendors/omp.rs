@@ -523,35 +523,39 @@ pub(crate) fn omp_sessions(product: Product, roots: &[PathBuf], home: &Path, now
         })
         .map(|entry| entry.path())
         .collect();
-    let mut found = Vec::new();
+    // The files of every folder of the project, and the newest of them as many as `reach.files` says: the bound is for the PROJECT, as
+    // Claude Code's is (build164 s2), and only the files' times are read of the rest.
+    let mut files: Vec<(SystemTime, PathBuf)> = Vec::new();
     for folder in mine {
-        let files = match std::fs::read_dir(&folder) {
-            Ok(files) => files,
+        let listing = match std::fs::read_dir(&folder) {
+            Ok(listing) => listing,
             Err(error) => {
                 crate::sessions::unlisted(product.name(), &folder, &error);
                 continue;
             }
         };
-        let mut files: Vec<(SystemTime, PathBuf)> = files
-            .flatten()
-            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
-            .filter(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("jsonl"))
-            .filter(|entry| entry.path().file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| reach.names(stem, &['_'])))
-            .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
-            .collect();
-        files.sort_by_key(|file| std::cmp::Reverse(file.0));
-        for (at, path) in files.into_iter().take_while(|(at, _)| reach.takes(*at)).take(reach.files) {
-            // Being written to: that session is going on.
-            if !going && now.duration_since(at).is_ok_and(|ago| ago < LIVE) {
-                continue;
-            }
-            let Some(head) = omp_head_to(&path, product, reach.head()) else { continue };
-            let (Some(id), Some(cwd), Some(title)) = (head.id, head.cwd, head.title) else { continue };
-            if !within(roots, &cwd) {
-                continue;
-            }
-            found.push(Past { product, id, title, cwd, at, file: Some(path), archived: false, named: false });
+        files.extend(
+            listing
+                .flatten()
+                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+                .filter(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("jsonl"))
+                .filter(|entry| entry.path().file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| reach.names(stem, &['_'])))
+                .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path()))),
+        );
+    }
+    files.sort_by_key(|file| std::cmp::Reverse(file.0));
+    let mut found = Vec::new();
+    for (at, path) in files.into_iter().take_while(|(at, _)| reach.takes(*at)).take(reach.files) {
+        // Being written to: that session is going on.
+        if !going && now.duration_since(at).is_ok_and(|ago| ago < LIVE) {
+            continue;
         }
+        let Some(head) = omp_head_to(&path, product, reach.head()) else { continue };
+        let (Some(id), Some(cwd), Some(title)) = (head.id, head.cwd, head.title) else { continue };
+        if !within(roots, &cwd) {
+            continue;
+        }
+        found.push(Past { product, id, title, cwd, at, file: Some(path), archived: false, named: false });
     }
     found
 }
