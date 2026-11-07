@@ -22,6 +22,7 @@ use crate::chat::{self, Item};
 use crate::chat_states::{self, State};
 use crate::projects::Found;
 use crate::sessions::{self, Product};
+use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::TestAppContext;
 use std::path::{Path, PathBuf};
 
@@ -421,38 +422,44 @@ fn c1_fresh_screen(cx: &mut TestAppContext, product: Product, base: PaneId) -> V
 }
 
 /// What the box of Claude Code's and Codex's own screen holds, as recorded (`switch_words_tests`), and the words that the Thread has in its field after the press.
-const CLAUDE_WORDS: &str = include_str!("../vendors/fixtures/draft_claude_words.txt");
-const CODEX_WORDS: &str = include_str!("../vendors/fixtures/draft_codex_words.txt");
-const WORDS: &str = "now fix the tokenizer so an empty input gives an empty list";
+/// The agent draws `screen` as it was captured on the real agent (`vendors/real_screens`): the pane is as wide and as tall as the capture, the screen is cleared, the
+/// rows are drawn from the top and the cursor is put where the agent's stood (omp's box is read by it).
+fn draw_real(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, screen: &crate::vendors::real_screens_tests::Screen) {
+    let (columns, rows, text) = (screen.columns as u16, screen.rows as u16, screen.text);
+    let place = screen.cursor().map(|cursor| format!("\x1b[{};{}H", cursor.row + 1, cursor.column + 1)).unwrap_or_default();
+    with(cx, scene.1, &scene.2, move |ws, _, cx| {
+        ws.panes[&pane].terminal.update(cx, |terminal, _| {
+            terminal.copy_dimensions((columns, rows, 8.0, 16.0));
+            let body = text.trim_end_matches('\n').replace('\n', "\r\n");
+            let mut term = terminal.term.lock();
+            Processor::<StdSyncHandler>::new().advance(&mut *term, format!("\x1b[2J\x1b[H{body}{place}").as_bytes());
+        });
+    });
+}
 
-/// 2. Words typed in the box of the agent's screen and not sent, the Thread icon pressed: the words go into the field where the card of the agent knows its box
-/// (`VendorSpec::draft_frame`), and no line says that an earlier session was lost, for none was: nothing was sent.
+/// The screen that the agent REALLY drew with half a message typed in its box and none sent, where one was captured (`real_screens/*_110x34_typed.txt`: Claude Code, Codex, omp,
+/// OpenCode and Cursor Agent; the table's key of Cursor Agent is `cursor`).
+fn real_typed_screen(product: Product) -> Option<&'static crate::vendors::real_screens_tests::Screen> {
+    let key = if product == Product::Cursor { "cursor" } else { product.key() };
+    crate::vendors::real_screens_tests::screens_of(key).find(|screen| screen.state == "typed" && screen.columns == 110)
+}
+
+/// 2. Words typed in the box of the agent's screen and not sent, the Thread icon pressed. The words go into the field where the card of the agent reads its box
+/// (`VendorSpec::draft_frame`: Claude Code, Codex, omp), and no line says that earlier messages were lost, for there were none: nothing was sent, so the agent wrote no file
+/// and lists no session. Where the card reads no box (pi, Cursor Agent, OpenCode, dsh) the words are not carried and the Thread must still not claim a loss that was none.
 fn c2_typed_not_sent(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     let ground = Ground::new("c2", product, &[]);
     let spec = ground.spec();
     let _drafts = crate::scrollsave::use_test_draft_dir(&format!("states-c2-{}", product.key()));
     let pane = base;
-    let frame = match product {
-        Product::Claude => Some(CLAUDE_WORDS),
-        Product::Codex => Some(CODEX_WORDS),
-        _ => None,
-    };
-    let scene = match frame {
-        Some(screen) => {
-            let scene = super::switch_words_tests::screen_scene(cx, pane, product, &spec.root, None, screen);
-            super::switch_words_tests::fit(cx, scene.1, &scene.2, pane);
-            scene
-        }
-        None => {
-            let s = spec.clone();
-            open(cx, &spec, &[pane], move |ws, cx| screen_up(ws, pane, &s, cx))
-        }
-    };
+    let real = real_typed_screen(product);
+    let s = spec.clone();
+    let scene = open(cx, &spec, &[pane], move |ws, cx| screen_up(ws, pane, &s, cx));
+    if let Some(screen) = real {
+        draw_real(cx, &scene, pane, screen);
+    }
     // A key is typed into the agent after it is in front, and the words stay in its box.
-    with(cx, scene.1, &scene.2, |ws, _, cx| {
-        ws.panes[&pane].terminal.update(cx, |terminal, _| terminal.typed_for_test(Duration::ZERO));
-        ws.panes.get_mut(&pane).expect("the pane").project = Some(Found::new(spec.root.clone(), Some("main".to_string())));
-    });
+    with(cx, scene.1, &scene.2, |ws, _, cx| ws.panes[&pane].terminal.update(cx, |terminal, _| terminal.typed_for_test(Duration::ZERO)));
     let before = before_of(cx, &scene, pane);
     let Some((new, _)) = press(cx, &scene, pane) else { return Verdict::Wrong("the press did nothing".to_string()) };
     let typed = thread_comes_up(cx, &scene, &spec, new);
@@ -463,16 +470,18 @@ fn c2_typed_not_sent(cx: &mut TestAppContext, product: Product, base: PaneId) ->
     });
     let mut wrong = Vec::new();
     thread_is(&mut wrong, "words typed and not sent", &seen, &typed, None);
-    if frame.is_some() && field.as_deref() != Some(WORDS) {
-        wrong.push(format!("the words of the box are not in the field: {field:?}"));
+    let carried = real.and_then(|screen| screen.words);
+    if let Some(words) = carried
+        && field.as_deref() != Some(words)
+    {
+        wrong.push(format!("the words of the box are not in the field: {field:?}, not {words:?}"));
     }
     if !wrong.is_empty() {
         return Verdict::Wrong(wrong.join("; "));
     }
-    match (frame.is_some(), product) {
-        (true, _) => Verdict::Ok,
-        (false, Product::Omp) => Verdict::Cannot("the box of omp is read by its cursor, which only its real screen draws: no recorded screen of it is in the tree"),
-        (false, _) => Verdict::Cannot("the card of this agent has no frame for its box, so the words are not carried; what its real box looks like is not known"),
+    match carried {
+        Some(_) => Verdict::Ok,
+        None => Verdict::Cannot("the card of this agent reads no box, so the words typed are not carried and no line says that they go; whether that is what the owner wants is his to say"),
     }
 }
 
@@ -1054,11 +1063,10 @@ fn walk(cx: &mut TestAppContext, product: Product, agent: PaneId) -> Vec<(&'stat
 }
 
 /// A cell that is wrong now and waits for its mend, with the fault: the table says it and the test stays green until the mend takes the row away.
-/// Every row is a finding of `states.md`; an empty list is the end of the work.
-const KNOWN_WRONG: [(&str, &str); 7] = [
-    ("claude", "2_typed_not_sent"),
-    ("codex", "2_typed_not_sent"),
-    ("omp", "2_typed_not_sent"),
+/// Every row is a finding of `states.md`; an empty list is the end of the work. What is left: a screen with words typed in its box and none sent, of the four agents whose card
+/// reads no box (pi, Cursor Agent, OpenCode, dsh). For them the window cannot tell half a message from a conversation that its files do not show: `Terminal` knows that a key was
+/// typed (`typed_into_program`) but not that a Return was (`terminal.rs` is not a file of this pack: the patch is in the run folder, `patches/terminal_sent.md`).
+const KNOWN_WRONG: [(&str, &str); 4] = [
     ("pi", "2_typed_not_sent"),
     ("cursor-agent", "2_typed_not_sent"),
     ("opencode", "2_typed_not_sent"),

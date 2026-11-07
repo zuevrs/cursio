@@ -454,8 +454,10 @@ impl Workspace {
         // The words half typed in the box of the agent's own screen are read from it before the pane is let go of, and go into the field of the Thread
         // that takes its place (`vendors::draft_frame`): nothing is typed into the agent, and a screen that is not known whole gives none.
         let screen_words = if switch.from == Form::Terminal { self.words_in_agents_box(id, switch.product, cx) } else { None };
-        // Whether anything was done on the screen that goes to a Thread, read before the pane is let go of (`screen_is_untouched`).
-        let touched = switch.from == Form::Terminal && !self.screen_is_untouched(id, cx);
+        // Whether anything was done on the screen that goes to a Thread, read before the pane is let go of (`screen_is_untouched`). Words that stand in the box of the
+        // screen are no conversation: the agent writes its file with the first message, so where the card reads the box and finds words in it, and no session is found,
+        // nothing was sent that could be lost, and the words go with the Thread (`switch_states_tests`, cell 2).
+        let touched = switch.from == Form::Terminal && screen_words.is_none() && !self.screen_is_untouched(id, cx);
         let new = self.replace_for_switch(id, format!("{command}\r"), switch.cwd, session.clone(), window, cx);
         if let (Some(new), Some(words)) = (new, screen_words) {
             ChatView::carry_screen_words(self.machine.as_deref().unwrap_or(""), new, session.as_deref(), &words);
