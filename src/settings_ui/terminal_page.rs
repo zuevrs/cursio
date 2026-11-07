@@ -172,7 +172,7 @@ pub(super) const BUTTONS_ABOUT: &str = "Which buttons the top bar and a pane\u{2
 pub(super) const BUTTONS_WORDS: &str = "buttons top bar head pane hide show customize customise toolbar icons calm quiet clutter tab buttons pane buttons split float zoom find board new task";
 /// What the rows `Density` and `Pane style` say under their titles, one line each (build170 p1): what the compact choice changes.
 pub(super) const DENSITY_ABOUT: &str = "Compact makes list and palette rows lower";
-pub(super) const PANE_STYLE_ABOUT: &str = "Compact: a lower pane head, less room round it";
+pub(super) const PANE_STYLE_ABOUT: &str = "Compact: a lower pane head and less room";
 pub(super) const PANE_STYLE_WORDS: &str = "pane style compact comfortable head header title bar tight spacing dense roomy panes padding lower smaller";
 /// What the row `File icons` says under its title, and what the search matches it against (`build148`): the page's row and the search's table share them.
 pub(super) const FILE_ICONS_ABOUT: &str = "Colour tints the icon of a file by its type and puts one before each name in Changes";
