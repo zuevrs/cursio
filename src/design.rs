@@ -7,7 +7,8 @@
 //! fill at rest: `hover`, `selected` and `pressed` give it the tone taken a few per cent towards the text. One fill besides
 //! the ground is see-through: the pill of the picked tab on a dark scheme (`picked_look`), so that it takes the glass.
 //!
-//! The scale. Spacing is 4, 8, 12, 16 and 24 points and nothing in the frame is spaced by another number; corners are
+//! The scale. Spacing is 4, 8, 12, 16 and 24 points (and the half-rung 6, `HALF`, for the room above and below the words of a tip, a pill or a
+//! note) and nothing in the frame is spaced by another number; corners are
 //! 6 for what is small (a chip, a tile, a key), 10 for what is clicked or typed in (a row, a button, a field, a menu), 14 for a
 //! panel or a card, and full for a pill, which says a state or a count and never holds a choice or a label that is a control (`look_rules/capsule_tests.rs`
 //! keeps the table of those that are left). Controls re-export these (`controls::XS`, `controls::RADIUS`).
@@ -36,6 +37,11 @@ pub const SM: f32 = 8.0;
 pub const MD: f32 = 12.0;
 pub const LG: f32 = 16.0;
 pub const XL: f32 = 24.0;
+/// The half-rung between `XS` and `SM`: the room above and below the words of a tip, a pill or a note, which is more than the 4 that a row keeps and less than the 8 that
+/// the parts of a card stand apart. It spaces no parts: six surfaces already had a 6 with no name (`workspace::popover_kit::PAD`, the rail's `PILL_PAD`) and take this one
+/// by name when they take their step (`POP`).
+#[cfg(test)]
+pub const HALF: f32 = 6.0;
 
 // The corners are four, and a shape takes the one of what it is and never a number of its own (`look_rules.rs` reads the sources and
 // fails on any other):
@@ -219,8 +225,8 @@ pub fn shadow_in(dark: bool, tone: Tone) -> Vec<BoxShadow> {
         Tone::Ground | Tone::Sunken | Tone::Card | Tone::Well => Vec::new(),
         Tone::Raised | Tone::Panel if dark => Vec::new(),
         Tone::Raised | Tone::Panel => vec![cast(1.0, 1.0, 0.04)],
-        Tone::Floating if dark => vec![cast(1.0, 3.0, 0.30), cast(10.0, 28.0, 0.44)],
-        Tone::Floating => vec![cast(1.0, 3.0, 0.06), cast(8.0, 24.0, 0.18)],
+        // What a sheet casts (`SHADOW_SHEET`, the numbers that were written here): the tight shadow of the steps (`SHADOW_POP`) takes this place in `halo_and_line`.
+        Tone::Floating => SHADOW_SHEET.cast_in(dark),
     }
 }
 
@@ -273,6 +279,17 @@ pub trait Surface: Styled + Sized {
     /// Filled with the tone of what is picked: call it when it is.
     fn selected_tone(self, theme: &Theme, tone: Tone) -> Self {
         self.bg(selected(theme, tone))
+    }
+
+    /// The whole frame of a floating thing at `step` (`POP`, `CARD` or `SHEET`): its corner, the fill of what floats, the shadow of the step and after it the one ring (the
+    /// shadow is replaced by a shadow said later, so say none after this), and the room inside, across and above and below. It takes the place of `tone(.., Floating)` with
+    /// `edge` and a corner and a padding said by hand. A list of rows asks for `step.list()` (4 round the rows) and a tip of one line for `step.small()`; a frame whose
+    /// content brings its own room (the library's menu) says `.p_0()` after this. The scrim under a sheet is the caller's.
+    #[cfg(test)]
+    fn elevated(self, theme: &Theme, step: Elevation) -> Self {
+        let mut shadows = step.shadow.of(theme);
+        shadows.push(edge_ring(step.edge(theme, crate::access::increase_contrast())));
+        self.rounded(px(step.radius)).bg(fill(theme, Tone::Floating)).px(px(step.pad.across)).py(px(step.pad.down)).shadow(shadows)
     }
 
     /// The pill that marks the one picked among its neighbours on the bar or in the sidebar, painted as `picked_look` says: a fill
@@ -440,6 +457,142 @@ pub fn edge(theme: &Theme, on: Tone) -> Hsla {
 pub fn panel_edge(theme: &Theme, fill: Hsla) -> Hsla {
     edge_on(theme, fill)
 }
+
+// ---- the steps of what floats -----------------------------------------------------------------------------------------
+
+// What comes over the rest has three steps and a frame takes everything from one of them (`build165`, from the study of surfaces `research39`; the numbers and
+// their reasons are in its `language.md`, `.par/ref/research39_surfaces_and_motion/`): Pop (`POP`: a menu, a list popover, a tip), Card (`CARD`: a card with a head and parts)
+// and Sheet (`SHEET`: the palette and the sheets that come down over a scrim). Each says its corner, how much of the text's colour its ring is, what it casts, and the room
+// inside it and between its parts, and `Surface::elevated` draws the whole frame from it. A step is the same on every scheme but for what its shadow is made of.
+
+/// One layer of a shadow of black: how many points it falls, how soft it is and how dark. GPUI's blur is the deviation of the Gaussian that it paints (CSS's is twice that),
+/// so a layer is seen out to about its fall plus twice its blur.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Layer {
+    pub down: f32,
+    pub blur: f32,
+    pub alpha: f32,
+}
+
+/// What a floating thing casts, from the close layer to the far one, on a dark scheme and on a light one: the layers are as dark on a light scheme as paper takes them, which is
+/// less. It is data, so that a test can read how far it reaches without a window; `cast_in` and `of` make the boxes that GPUI paints.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shadow {
+    dark: &'static [Layer],
+    light: &'static [Layer],
+}
+
+impl Shadow {
+    /// The layers for a dark scheme or a light one.
+    pub fn layers(self, dark: bool) -> &'static [Layer] {
+        if dark { self.dark } else { self.light }
+    }
+
+    /// The boxes that GPUI paints, for a place that knows only whether the window is dark (`shadow_in`, the library's menus).
+    pub fn cast_in(self, dark: bool) -> Vec<BoxShadow> {
+        self.layers(dark).iter().map(|layer| cast(layer.down, layer.blur, layer.alpha)).collect()
+    }
+
+    /// The same for a theme.
+    #[cfg(test)]
+    pub fn of(self, theme: &Theme) -> Vec<BoxShadow> {
+        self.cast_in(theme.appearance == Appearance::Dark)
+    }
+}
+
+/// What a sheet casts, and what every floating thing cast until the steps: a point of fall and a far shadow of 33 to 45 points on a dark scheme (10 down and 28 soft), which
+/// keeps a sheet apart from the window it comes down over. It stays the sheet's (`halo_and_line` gives the other floating things `SHADOW_POP`).
+pub const SHADOW_SHEET: Shadow = Shadow {
+    dark: &[Layer { down: 1.0, blur: 3.0, alpha: 0.30 }, Layer { down: 10.0, blur: 28.0, alpha: 0.44 }],
+    light: &[Layer { down: 1.0, blur: 3.0, alpha: 0.06 }, Layer { down: 8.0, blur: 24.0, alpha: 0.18 }],
+};
+
+/// What a menu, a popover, a tip or a card casts: three tight layers that are gone about 12 points from the box, where `SHADOW_SHEET` is seen 33 to 45. They are Cursor's
+/// `popupDark` (`0 3px 8px`, `0 2px 5px`, `0 1px 1px`) and `popupLight` (`0 6px 18px`, `0 3px 9px`, `0 1px 1px` at 2, 4 and 4 per cent) with the blur halved, because CSS's
+/// blur is twice the deviation and GPUI's is the deviation. Cursor's file has no alpha for the dark look: the study fitted 10 per cent a layer on a picture of Cursor's menu and
+/// has not read it on a render of ours, so `halo_and_line` reads it there (`work/halo.py` of the study) and mends it until the pane is 25 (give or take 5) per cent darker at the
+/// edge and under 10 within 6 points below. The far layer of the light look is 2 per cent and cannot be seen; the other two reach 12.
+#[cfg(test)]
+pub const SHADOW_POP: Shadow = Shadow {
+    dark: &[Layer { down: 1.0, blur: 0.5, alpha: 0.10 }, Layer { down: 2.0, blur: 2.5, alpha: 0.10 }, Layer { down: 3.0, blur: 4.0, alpha: 0.10 }],
+    light: &[Layer { down: 1.0, blur: 0.5, alpha: 0.04 }, Layer { down: 3.0, blur: 4.5, alpha: 0.04 }, Layer { down: 6.0, blur: 9.0, alpha: 0.02 }],
+};
+
+/// How much of the text's colour the ring of a floating frame is, plain: 12 per cent. In the version of Cursor that he looks at (3.24.18) the line of a floating menu reads
+/// 1.42 : 1 over its fill (`#3a3a3a` on `#212121`, three pictures; the token alone, 9.4 per cent, would give 1.27), where `EDGE_STEP`, 7 per cent, reads 1.20 : 1 on Cursio
+/// Dark. 12 per cent reads 1.40 : 1 there (25.8 levels of 255 from the fill) and 1.27 : 1 on Cursio Light (27.1 levels the other way); the tests hold the ring to at least 22
+/// levels on Cursio Dark and at most -24 on Cursio Light. The firm ring that Increase contrast asks for stays `EDGE_STEP_FIRM`.
+#[cfg(test)]
+pub const EDGE_POP: f32 = 0.12;
+
+/// The room inside a frame: across (at the left and the right) and above and below.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pad {
+    pub across: f32,
+    pub down: f32,
+}
+
+#[cfg(test)]
+impl Pad {
+    /// The same room on every side.
+    pub const fn all(room: f32) -> Self {
+        Self { across: room, down: room }
+    }
+}
+
+/// A step of what floats: everything a frame is made of but what it holds.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Elevation {
+    /// The corner, a rung of the ladder.
+    pub radius: f32,
+    /// How much of the text's colour the ring is mixed into the fill (`EDGE_POP`); Increase contrast takes `EDGE_STEP_FIRM` in its place.
+    pub edge_mix: f32,
+    /// What the frame casts.
+    pub shadow: Shadow,
+    /// The room round what it holds, of a card of text: a list of rows has less (`list`).
+    pub pad: Pad,
+    /// The room between the parts of what it holds.
+    pub gap: f32,
+}
+
+#[cfg(test)]
+impl Elevation {
+    /// A tip of one line, a pill or a note up to 26 points tall: the step with the corner of what is small (`R_SMALL`) and nothing else changed.
+    pub const fn small(self) -> Self {
+        Self { radius: R_SMALL, edge_mix: self.edge_mix, shadow: self.shadow, pad: self.pad, gap: self.gap }
+    }
+
+    /// A list of rows: the step with `XS` round the rows, which carry their own room across (a row stands 4 in from the side) and nothing else changed.
+    pub const fn list(self) -> Self {
+        Self { radius: self.radius, edge_mix: self.edge_mix, shadow: self.shadow, pad: Pad::all(XS), gap: self.gap }
+    }
+
+    /// The colour of the ring round a frame of this step: its share of the text's colour mixed into the solid fill of what floats, one opaque colour (law 3), and
+    /// `EDGE_STEP_FIRM` where the system asks for Increase contrast (`firm`).
+    pub fn edge(self, theme: &Theme, firm: bool) -> Hsla {
+        let share = if firm { EDGE_STEP_FIRM } else { self.edge_mix };
+        mix(Hsla { a: 1.0, ..fill(theme, Tone::Floating) }, Hsla { a: 1.0, ..theme.text }, share)
+    }
+}
+
+/// Step 1, what comes up beside the thing that asked for it: a menu, a list popover, a tip, a toast, a pill, a hint bar. The corner of what is clicked or typed in (10); a tip of
+/// one line takes `small`. A card of text has 12 across and `HALF` above and below, 4 between its parts; a list of rows takes `list`.
+#[cfg(test)]
+pub const POP: Elevation = Elevation { radius: R_CONTROL, edge_mix: EDGE_POP, shadow: SHADOW_POP, pad: Pad { across: MD, down: HALF }, gap: XS };
+
+/// Step 2, a card with a head and parts: usage, update, branch, the side card, a preview, the ask card, the rail's agent card, the welcome. The anatomy of `card`: its corner and
+/// padding, its parts `GAP` apart.
+#[cfg(test)]
+pub const CARD: Elevation =
+    Elevation { radius: card::CORNER, edge_mix: EDGE_POP, shadow: SHADOW_POP, pad: Pad::all(card::PAD), gap: card::GAP };
+
+/// Step 3, what comes down over a scrim: the palette, the agent sheet, New Task, the sheets of omp. A card with the room of a sheet and the shadow that keeps it apart from
+/// the window.
+#[cfg(test)]
+pub const SHEET: Elevation =
+    Elevation { radius: card::CORNER, edge_mix: EDGE_POP, shadow: SHADOW_SHEET, pad: Pad::all(card::SHEET_PAD), gap: card::GAP };
 
 // ---- the picked tab ---------------------------------------------------------------------------------------------------
 
@@ -646,6 +799,34 @@ pub mod motion {
     pub const TOAST: Move = Move { time: SLOWER, curve: Curve::EASE_OUT };
     pub const SCROLLBAR_IN: Move = Move { time: FAST, curve: Curve::LINEAR };
     pub const SCROLLBAR_OUT: Move = Move { time: ms(800), curve: Curve::LINEAR };
+
+    /// How a floating thing arrives: the move, and how many points below its place it starts (it comes from clear to whole on the way as well). Where motion is not wanted
+    /// (`widgets::moves()`) it is there at once; a frame says its arrival and the arrival is the same for everything of its kind.
+    #[cfg(test)]
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Arrival {
+        pub motion: Move,
+        pub rise: f32,
+    }
+
+    #[cfg(test)]
+    impl Arrival {
+        /// How whole it is and how far below its place, in points, when `done` of its time is gone: what `controls::mounting` and `controls::rising` work out today.
+        pub fn at(self, done: f32) -> (f32, f32) {
+            let way = self.motion.curve.at(done);
+            (way, (1.0 - way) * self.rise)
+        }
+    }
+
+    /// What comes up beside the thing that asked for it (step 1 and 2): `MENU_IN`, 100 ms outQuint, two points, as `controls::mount` has it.
+    #[cfg(test)]
+    pub const POP_IN: Arrival = Arrival { motion: MENU_IN, rise: 2.0 };
+    /// A card docked above the field (a question, the offers list, the side card): 150 ms outQuint from eight points below, as Cursor's approval tray comes (`Move::ARRIVE`).
+    #[cfg(test)]
+    pub const TRAY_IN: Arrival = Arrival { motion: Move::ARRIVE, rise: 8.0 };
+    /// What comes down over a scrim (step 3, the palette): 100 ms outStrong from four points below, as `controls::arrive` has it.
+    #[cfg(test)]
+    pub const SHEET_IN: Arrival = Arrival { motion: Move { time: FAST, curve: Curve::OUT_STRONG }, rise: 4.0 };
 
     impl Move {
         /// What opens and shuts (a tool's card, a thought, a line of work): height, clearness and the turn of its chevron, 150 ms outStrong.
@@ -1178,3 +1359,5 @@ pub fn pane_head() -> PaneHead {
 mod wash_tests;
 #[cfg(test)]
 mod pane_head_tests;
+#[cfg(test)]
+mod elevation_tests;
