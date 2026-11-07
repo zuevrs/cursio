@@ -174,9 +174,10 @@ const MARK_BODY: [(f64, f64); 72] = [
         (11.74, 12.16), (12.05, 11.85), (12.37, 11.54), (12.72, 11.21),
         (13.09, 10.86), (13.49, 10.47), (13.90, 10.04), (14.31, 9.54),
 ];
-/// The pebble's eyes, which are cut out: centre, length, width and how far the long side leans to the right, in the same points.
+/// The pebble's eyes, which are cut out: centre, length, width and how far the long side leans to the right, in the same points (y is up, so a
+/// negative number leans it to the left, as the creature's eyes lean: 8 degrees in the matte pair, `build173_mascot_matte_everywhere`).
 /// A little larger than the icon's, so that they stay open when a point is one pixel.
-const MARK_EYES: [(f64, f64, f64, f64, f64); 2] = [(7.01, 9.07, 3.5, 1.8, 15.5), (9.90, 9.73, 3.5, 1.8, 15.5)];
+const MARK_EYES: [(f64, f64, f64, f64, f64); 2] = [(7.01, 9.07, 3.5, 1.8, -8.0), (9.90, 9.73, 3.5, 1.8, -8.0)];
 /// The dot of `mark`: its centre and radius in the same points, and the clearance the pebble gives it.
 const MARK_DOT: (f64, f64) = (15.3, 2.7);
 const MARK_DOT_RADIUS: f64 = 2.3;
@@ -686,5 +687,22 @@ mod tests {
             }
         }
         assert!(!inside(MARK_DOT) && distance(MARK_DOT) >= MARK_DOT_RADIUS + MARK_CLEARANCE - 0.1, "the dot bites into the pebble");
+    }
+
+    /// The pebble's eyes lean as the creature's do (`build173_mascot_matte_everywhere`): the matte pair's eyes lean 8 degrees to the LEFT (`lean` of the two
+    /// looks in `chat_ui/mascot/tables.rs`). `pill` leans its long side to the right for a positive number, so here that is -8. It was +15.5 from the day the
+    /// pebble was made (2026-10-20), which leaned the eyes the other way from the icon's own, which lean to the left.
+    #[test]
+    fn the_pebbles_eyes_lean_to_the_left_by_8_degrees_as_the_creatures_do() {
+        for &(_, _, length, width, lean) in &MARK_EYES {
+            assert_eq!(lean, -8.0, "the long side of an eye leans 8 degrees to the left");
+            assert!(length > width, "an eye is a pill");
+        }
+        // The top end of an eye's long side is left of its foot, so in the picture an eye is `\`, as the icon's are: `pill` puts the end that is
+        // `along` from the middle `along * sin(lean)` to the right of it.
+        let (_, _, length, width, lean) = MARK_EYES[0];
+        let reach = (length - width) / 2.0;
+        let (top, foot) = (reach * lean.to_radians().sin(), -reach * lean.to_radians().sin());
+        assert!(top < foot, "the top of an eye is left of its foot: {top} against {foot}");
     }
 }

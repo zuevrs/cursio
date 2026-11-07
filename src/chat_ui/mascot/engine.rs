@@ -625,8 +625,10 @@ mod tests {
 
     #[test]
     fn the_look_is_by_the_family_of_the_scheme() {
-        assert_eq!(figure(true).lean, -12.96, "the white creature takes the dark schemes");
-        assert_eq!(figure(false).lean, -14.21, "the black creature takes the light ones");
+        // Mended to the new pair's lean (`build173_mascot_matte_everywhere`): the matte creature's eyes lean 8 degrees to the left in both looks (the
+        // glossy masters read -12.96 white and -14.21 black), so the lean no longer tells the looks apart and the front pose's left eye does.
+        assert_eq!((figure(true).lean, figure(true).pose(0).eyes[0]), (-8.0, (36.87, 64.19)), "the white creature takes the dark schemes");
+        assert_eq!((figure(false).lean, figure(false).pose(0).eyes[0]), (-8.0, (35.40, 63.35)), "the black creature takes the light ones");
     }
 
     #[test]
@@ -642,7 +644,28 @@ mod tests {
         let [left, right] = eye_shape(look, look.pose(REST_CORNER.pose), REST_CORNER);
         assert!(close(left.centre.0, 36.87 - 1.5, 1e-3) && close(left.centre.1, 64.19 - 1.0, 1e-3), "{left:?}");
         assert!(close(right.centre.0, 61.49 - 1.5, 1e-3) && close(right.centre.1, 58.41 - 1.0, 1e-3), "{right:?}");
-        assert!(close(left.width, 10.97 * 1.009, 1e-2) && close(left.length, 25.28, 1e-3), "{left:?}");
+        // Mended to the new pair's eye (`build173_mascot_matte_everywhere`): 10.41 wide before the pose's 1.009 makes it 10.50, and 23.30 long (it was
+        // 10.97 and 25.28 from the glossy white master).
+        assert!(close(left.width, 10.41 * 1.009, 1e-2) && close(left.length, 23.30, 1e-3), "{left:?}");
+    }
+
+    /// The eyes of the matte pair (`build173_mascot_matte_everywhere`): the landing draws each as a pill 48 wide and 106 long on a figure 480 wide and
+    /// 580 high, leaning 8 degrees to the left, the white creature's and the black one's alike. This figure is 105 by 127.5 points, so a pill is 10.50
+    /// across and 23.30 long in it. The dark look's front pose is drawn 1.009 as wide as its `eye_wid` (the table's own `wscale`), so its `eye_wid` is a
+    /// hair under 10.50; what is seen at the front is the same in both looks. Only the eyes' three numbers are the new pair's: the cells and the places
+    /// of the eyes are the glossy masters' output still (`tables.rs` says so).
+    #[test]
+    fn the_eyes_at_the_front_are_48_by_106_on_a_figure_480_by_580_leaning_8_degrees_to_the_left_in_both_looks() {
+        for dark in [false, true] {
+            let look = figure(dark);
+            assert_eq!((look.rows, look.cols, look.poses.len()), (51, 42, 13), "dark {dark}: the table is 13 poses of 51 rows of 42 cells");
+            assert_eq!((look.width(), look.height()), (105.0, 127.5), "dark {dark}: the figure the eyes are measured against");
+            for eye in eye_shape(look, look.pose(0), REST) {
+                assert!(close(eye.length, 106.0 / 580.0 * look.height(), 0.01), "dark {dark}: an eye is {} long", eye.length);
+                assert!(close(eye.width, 48.0 / 480.0 * look.width(), 0.01), "dark {dark}: an eye is {} across", eye.width);
+                assert_eq!(eye.lean, -8.0, "dark {dark}: the top of an eye leans to the left by 8 degrees");
+            }
+        }
     }
 
     /// How far an eye's outline reaches along the eye's own length and across it, as (along, across).
