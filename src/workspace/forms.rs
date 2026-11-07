@@ -591,15 +591,18 @@ impl Workspace {
     }
 
     /// What a switch goes back to: the session of the pane when its agent has written it, else the newest that the agent wrote in its
-    /// folder since it began (not one that another pane of this window is in). A Thread's session that was never written (nothing was said
-    /// in it) is gone back to by no one, and the agent's own screen begins a new one. A computer far away keeps its own files, which are not
-    /// looked into from here.
+    /// folder since it began (not one that another pane of this window is in, and none at all where another screen of the same agent stands in the
+    /// same folder with no session named either: `has_rival`). A Thread's session that was never written (nothing was said in it) is gone back to
+    /// by no one, and the agent's own screen begins a new one. A computer far away keeps its own files, which are not looked into from here.
     fn back_of(&self, id: PaneId, switch: &Switch, cx: &gpui_kit::App) -> sessions::Back {
         sessions::back_to(
             switch.session.as_deref(),
             |session| self.session_written(switch, session),
             || {
                 let cwd = switch.cwd.as_deref().filter(|_| self.machine.is_none())?;
+                if self.has_rival(id, switch, cx) {
+                    return None;
+                }
                 let program_began = self.panes.get(&id)?.terminal.read(cx).program_began();
                 if switch.product.spec().asked_sessions.is_some()
                     && crate::asked::older_than_pane(&crate::config::data_dir(), switch.product.name(), cwd, program_began)
@@ -617,6 +620,28 @@ impl Workspace {
                 sessions::live_here(switch.product, cwd, since, &held)
             },
         )
+    }
+
+    /// Whether another pane of this window leaves the files unable to say whose conversation is whose in the folder of pane `id`: a screen of the same agent
+    /// in that folder that nobody has named a session for, or a Thread of it that began anew from such a screen (it did not take the conversation its screen
+    /// had, and that conversation is still among the files). Two screens of one agent in one folder write their conversations side by side, so the newest is as
+    /// likely the other's as the pane's own, and a guess gave each Thread the conversation of the other with no word of it (`switch_states_tests`, cell 8).
+    /// Where the hooks named the ids no one asks this.
+    fn has_rival(&self, id: PaneId, switch: &Switch, cx: &gpui_kit::App) -> bool {
+        let Some(cwd) = switch.cwd.as_deref() else {
+            return false;
+        };
+        self.panes.iter().filter(|(other, _)| **other != id).any(|(other, pane)| {
+            let terminal = pane.terminal.read(cx);
+            if terminal.cwd.as_deref() != Some(cwd) {
+                return false;
+            }
+            if terminal.began_anew() {
+                return terminal.chat().is_none_or(|chat| sessions::Product::named(&chat.who) == Some(switch.product));
+            }
+            self.switch_of(*other, cx)
+                .is_some_and(|theirs| theirs.from == Form::Terminal && theirs.product == switch.product && theirs.session.is_none())
+        })
     }
 
     /// Whether the agent of a Thread has written `session`, so that its own screen can go on from it (`sessions::written_of`). Only the
@@ -756,6 +781,8 @@ impl Workspace {
             && let Some(switch) = self
                 .switch_of(id, cx)
                 .filter(|switch| switch.from == Form::Terminal && switch.product.spec().asked_sessions.is_some())
+                // What an agent that is asked says it has cannot tell which conversation is this screen's where another screen of it stands in the folder.
+                .filter(|switch| !self.has_rival(id, switch, cx))
             && let Some(lookup_cwd) = cwd.clone().or(switch.cwd)
             && let Some(since) = self
                 .panes
