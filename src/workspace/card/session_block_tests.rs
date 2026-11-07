@@ -219,6 +219,42 @@ fn two_failed_agents_are_one_line_and_are_not_asked_again_by_themselves(cx: &mut
     });
 }
 
+#[gpui_kit::test]
+fn a_failed_agent_is_asked_again_when_the_panel_is_opened_again_though_the_answers_were_read_a_moment_ago(cx: &mut TestAppContext) {
+    assert!(!crate::widgets::deterministic_clock(), "this test needs a run whose clock is not the golden's: `card_ask_due` does nothing in one");
+    let (_guard, handle, view) = panel(cx, 380.0, many("reopen", 3));
+    let root = PathBuf::from(ROOT);
+    cx.update(|cx| {
+        view.update(cx, |ws, cx| {
+            ws.candidates = vec![by_itself("Alpha agent", "alpha-agent")];
+            ws.found = ["alpha-agent".to_string()].into_iter().collect();
+            ws.files.card.unsaid.insert(("Alpha agent".to_string(), root.clone()), "first try".to_string());
+            // What the agents answered is read for this agent now, so that the answers are fresh when the panel is opened again.
+            ws.card_follow(cx);
+        })
+    });
+    cx.run_until_parked();
+    settle(cx, handle);
+    let heard_of = view.read_with(cx, |ws, _| ws.files.card.heard.as_ref().map(|heard| heard.of.clone()));
+    assert_eq!(heard_of, Some(vec!["Alpha agent".to_string()]), "the answers were read for the agent that did not tell");
+    assert_eq!(drawn(cx, handle, "state-sessions-ask-failed"), ["state-sessions-ask-failed"], "and the line says that it did not tell");
+    assert_eq!(view.read_with(cx, |ws, _| ws.files.card.asking.len()), 0, "it is not asked again by the clock");
+    // Shut, and open again at once: the answers that were read are believed, and the open asks the agent that did not tell all the same.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |ws, cx| {
+            ws.files.sessions.open = false;
+            ws.card_open(View::Sessions, window, cx);
+        })
+    })
+    .expect("the window is open");
+    cx.run_until_parked();
+    view.read_with(cx, |ws, _| {
+        let asking = ws.files.card.asking.iter().any(|asking| asking.name == "Alpha agent");
+        let again = ws.files.card.unsaid.get(&("Alpha agent".to_string(), root.clone())).is_some_and(|why| why != "first try");
+        assert!(asking || again, "the agent that did not tell was asked again by the open");
+    });
+}
+
 // ---- s8
 #[test]
 fn the_words_of_the_all_folders_line_name_one_two_or_three_agents_in_the_right_number() {

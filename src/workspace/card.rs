@@ -1454,6 +1454,11 @@ impl Workspace {
             .as_ref()
             .is_some_and(|heard| heard.root == root && heard.of == of && heard.at.elapsed() < within);
         if fresh {
+            // What was read a moment ago is believed and not read again, but the agents that are due are still asked: a panel that was shut and
+            // opened again within `within` has cleared the ones that did not tell (`ask_failed_again`), and only here are they asked again.
+            if ask {
+                self.card_ask_due(root, cx);
+            }
             return;
         }
         let root = root.to_path_buf();
