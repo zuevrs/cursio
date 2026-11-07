@@ -1539,7 +1539,8 @@ impl RenderOnce for Select {
                     let held = &event.keystroke.modifiers;
                     let open = state.read(cx).open;
                     if open && key == "tab" {
-                        // The keyboard moves on (Shift goes back), and the list is not left open behind it.
+                        // The keyboard moves on (Shift goes back); the list is put away if this key reaches the chip (the window test saw GPUI's
+                        // own focus action take Tab first, and the list stayed open).
                         put_away(cx);
                         return;
                     }
