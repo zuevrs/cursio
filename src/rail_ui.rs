@@ -1654,6 +1654,11 @@ fn block_view(
         }
         Block::Stack => stack_view(&card.stack, pill, theme).into_any_element(),
         Block::Kids => kids_view(&agent.key, pill, theme).into_any_element(),
+        // The command an ask wants to run: the box of the screen's lines (mono 11, sunken), its lines already cut by `rail::command_lines` (the box
+        // never wraps a line) and counted as the screen's box is (`Block::height`).
+        Block::Command(lines) => {
+            crate::probe::named(screen_view(lines, mono.clone(), theme), || "rail-card-command".into()).into_any_element()
+        }
     }
 }
 
@@ -3283,6 +3288,9 @@ mod tests {
 
     mod calm;
     mod open_tile;
+    // Every test of it draws a window.
+    #[cfg(feature = "offscreen")]
+    mod command_block;
     #[cfg(feature = "offscreen")]
     mod gone_words;
     #[cfg(feature = "offscreen")]
