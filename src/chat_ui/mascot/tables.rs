@@ -1,7 +1,11 @@
 //! The creature's cells, which `engine` and the painter read and nothing else does. Made once, offline, by `make_tables.py` of the study
 //! `design12_mascot_empty_thread` (`.par/ref/design12_mascot_empty_thread/tools/`; the script is not part of the product) from the owner's two
 //! pictures of the icon's creature, `icon/art/mascot_light.png` (black) and `mascot_dark.png` (white). The data below is that output with each
-//! row on a line of its own, so that the creature can be seen in the source; not a number of it was changed.
+//! row on a line of its own, so that the creature can be seen in the source; the cells and the places of the eyes are as it made them, and only the
+//! three numbers of an eye (`eye_len`, `eye_wid`, `lean`) of each look were set by hand afterwards (`build173_mascot_matte_everywhere`): to the matte
+//! pair's eye, a pill 48 wide and 106 long on a figure 480 by 580, leaning 8 degrees to the left, which in this figure of 105 by 127.5 is 10.50 by
+//! 23.30 (the white look's `eye_wid` is 10.41 because its front pose is drawn 1.009 as wide). The matte pair's outline has not been measured against
+//! these cells yet: running `make_tables.py` again on the matte renders replaces the cells and these three numbers with its own.
 //!
 //! A figure is 13 poses of a slow turn about its upright axis, from -30 to +30 degrees in steps of 5 (`STEP_DEGREES`: the pose number is -6 to 6
 //! and 0 is the front). In a turn the silhouette narrows and shifts a little, the gloss (which belongs to the light and not to the creature) is
@@ -98,9 +102,9 @@ pub const M_LIGHT: Figure = Figure {
     cols: 42,
     cw: 2.50,
     ch: 2.50,
-    eye_len: 25.46,
-    eye_wid: 10.87,
-    lean: -14.21,
+    eye_len: 23.30,
+    eye_wid: 10.50,
+    lean: -8.0,
     poses: [
         // pose -6: -30 degrees
         Pose { eyes: [(19.97, 63.35), (41.37, 57.78)], wscale: 0.926, rows: &[
@@ -813,9 +817,9 @@ pub const M_DARK: Figure = Figure {
     cols: 42,
     cw: 2.50,
     ch: 2.50,
-    eye_len: 25.28,
-    eye_wid: 10.97,
-    lean: -12.96,
+    eye_len: 23.30,
+    eye_wid: 10.41,
+    lean: -8.0,
     poses: [
         // pose -6: -30 degrees
         Pose { eyes: [(21.31, 64.19), (42.63, 58.41)], wscale: 0.935, rows: &[
