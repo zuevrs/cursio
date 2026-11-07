@@ -352,7 +352,8 @@ fn a_target_that_cannot_be_written_to_is_refused_in_plain_words_and_left_as_it_w
     }
     let words = refusal(outcome);
     assert!(words.contains("permission was denied"), "{words}");
-    assert!(words.contains("own screen") && !words.contains("os error") && !words.contains("Invalid params"), "{words}");
+    // The line is said in the window's words, as every line of a switch is (`voice.md`): the agent's screen and the earlier messages of the Thread, no session.
+    assert!(words.contains("Cursor Agent's screen") && !words.contains("os error") && !words.contains("Invalid params"), "{words}");
     assert!(names(&hashed).is_empty(), "nothing was left in it: {:?}", names(&hashed));
 }
 

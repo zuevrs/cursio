@@ -579,7 +579,7 @@ fn the_words_of_a_screen_that_begins_anew_say_that_it_is_new_and_why() {
     // The word of the other direction, in the same plain shape: the agent, what it did not say, and that the Thread starts a new session.
     assert_eq!(
         crate::chat_states::anew_line("omp"),
-        "omp could not find the earlier session, so this Thread starts a new one."
+        "omp could not find the earlier messages, so this Thread starts a new one."
     );
 }
 

@@ -85,12 +85,12 @@ pub(super) fn release_for(way: BridgeWay, outcome: &Outcome, who: &str, said: bo
         (BridgeWay::ToThread, Outcome::Refused(words)) => Release {
             fresh: true,
             begins_anew: true,
-            says: Some(format!("{words} A new Thread began; the session is still in the agent's own screen.")),
+            says: Some(format!("{words} A new Thread began; the earlier messages are still in its screen.")),
         },
         (BridgeWay::ToScreen, Outcome::Refused(words)) => Release {
             fresh: false,
             begins_anew: false,
-            says: Some(format!("{words} The screen may open empty; the Thread still has the session.")),
+            says: Some(format!("{words} The screen may open empty; the Thread still has its messages.")),
         },
     }
 }
@@ -312,18 +312,18 @@ pub(super) mod tests {
 
     #[test]
     fn a_refused_copy_is_told_in_plain_words_and_never_ends_in_the_agents_own_session_not_found() {
-        let cause = refused("Cursor Agent cannot open this session in a Thread: its folder is a link, which is left alone.");
+        let cause = refused("Cursor Agent cannot open its earlier messages in a Thread: its folder is a link, which is left alone.");
         let thread = release_for(BridgeWay::ToThread, &cause, "Cursor Agent", false);
         assert!(thread.fresh && thread.begins_anew, "a Thread on a session that it cannot load is not started: {thread:?}");
         let words = thread.says.expect("the cause is said");
         assert!(words.contains("its folder is a link"), "{words}");
-        assert!(words.contains("still in the agent's own screen"), "the way to the screen is told: {words}");
+        assert!(words.contains("still in its screen"), "the way to the screen is told: {words}");
         assert!(!words.contains("not found") && !words.contains("Invalid params"), "{words}");
 
-        let cause = refused("Cursor Agent's own screen cannot be given this Thread's session: Cursor Agent is still writing to it.");
+        let cause = refused("Cursor Agent's screen cannot be given the earlier messages of this Thread: Cursor Agent is still writing to it.");
         let screen = release_for(BridgeWay::ToScreen, &cause, "Cursor Agent", false);
         assert!(!screen.fresh, "the screen is still started on the session, which the agent may know something of: {screen:?}");
         let words = screen.says.expect("the cause is said");
-        assert!(words.contains("still writing to it") && words.contains("the Thread still has the session"), "{words}");
+        assert!(words.contains("still writing to it") && words.contains("the Thread still has its messages"), "{words}");
     }
 }

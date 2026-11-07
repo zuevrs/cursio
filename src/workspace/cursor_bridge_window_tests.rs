@@ -210,8 +210,8 @@ fn a_copy_that_cannot_be_made_is_told_on_the_card_in_plain_words_and_the_screen_
     assert!(!releases[0].release.fresh, "the screen is still started on the session: {:?}", releases[0]);
     let said = workspace.read_with(cx, |ws, _| ws.panes[&opening].switching.as_ref().and_then(|switching| switching.then_says.clone()));
     let said = said.expect("the card says it when it goes out");
-    assert!(said.contains("cannot be given this Thread's session"), "{said}");
-    assert!(said.contains("the Thread still has the session"), "{said}");
+    assert!(said.contains("cannot be given the earlier messages of this Thread"), "{said}");
+    assert!(said.contains("the Thread still has its messages"), "{said}");
     assert!(!said.contains("os error"), "{said}");
 }
 

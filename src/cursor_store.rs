@@ -335,8 +335,8 @@ pub fn carry_in(way: Way, bases: &Bases, folder: Option<&Path>, id: &str) -> Out
 
 fn refused(way: Way, cause: impl Display) -> Outcome {
     Outcome::Refused(match way {
-        Way::ToScreen => format!("Cursor Agent's own screen cannot be given this Thread's session: {cause}."),
-        Way::ToThread => format!("Cursor Agent cannot open this session in a Thread: {cause}."),
+        Way::ToScreen => format!("Cursor Agent's screen cannot be given the earlier messages of this Thread: {cause}."),
+        Way::ToThread => format!("Cursor Agent cannot open its earlier messages in a Thread: {cause}."),
     })
 }
 

@@ -297,19 +297,40 @@ impl Seen {
     fn begins_anew(&self) -> bool {
         self.anew || self.said.iter().any(|line| is_a_beginning_line(line))
     }
+
+    /// Whether the pane says that it began anew in more than one line: a loss is said once (`voice.md`), the bridge and the switch share one sentence (`join_says`).
+    fn says_it_twice(&self) -> bool {
+        self.said.iter().filter(|line| is_a_beginning_line(line)).count() > 1
+    }
+}
+
+/// The rule of one voice (`voice.md`): a line that a switch says is in the words of the window, so it has none of the program's own (session, ACP, chat), and a
+/// line that says something of the beginning of a Thread or of a screen names the agent it is about. What breaks it is said in words, one fault for a word.
+fn voice_faults(lines: &[String], agent: Option<&str>) -> Vec<String> {
+    let mut faults = Vec::new();
+    for line in lines {
+        let words: Vec<String> = line.split(|c: char| !c.is_alphanumeric()).map(str::to_ascii_lowercase).collect();
+        for banned in ["session", "sessions", "acp", "chat"] {
+            if words.iter().any(|word| word == banned) {
+                faults.push(format!("voice: {line:?} says {banned:?}, which is the program's word and not the window's"));
+            }
+        }
+        if is_a_beginning_line(line) && agent.is_some_and(|agent| !line.contains(agent)) {
+            faults.push(format!("voice: {line:?} does not name {}", agent.unwrap_or_default()));
+        }
+    }
+    faults
 }
 
 /// Reads what the pane `new` says and is, and then lets the card of the switch go, so that the next press is a press of its own.
 fn read(cx: &mut TestAppContext, scene: &Scene, before: &Before, new: PaneId) -> Seen {
     with(cx, scene.1, &scene.2, |ws, window, cx| {
         let seen = {
+            let said = said_in(ws, new, cx);
+            let mut wrong = after_set(ws, window, before, new, cx);
+            wrong.extend(voice_faults(&said, ws.switch_of(new, cx).map(|switch| switch.product.name())));
             let terminal = ws.panes[&new].terminal.read(cx);
-            Seen {
-                typed: command_of(ws, new, cx),
-                said: said_in(ws, new, cx),
-                anew: terminal.began_anew(),
-                wrong: after_set(ws, window, before, new, cx),
-            }
+            Seen { typed: command_of(ws, new, cx), said, anew: terminal.began_anew(), wrong }
         };
         if let Some(pane) = ws.panes.get_mut(&new) {
             pane.switching = None;
@@ -390,6 +411,9 @@ fn thread_is(wrong: &mut Vec<String>, how: &str, seen: &Seen, typed: &str, sessi
     if seen.begins_anew() {
         wrong.push(format!("{how}: the Thread says {:?} where nothing was lost", seen.said));
     }
+    if seen.says_it_twice() {
+        wrong.push(format!("{how}: the Thread says the same loss twice: {:?}", seen.said));
+    }
     wrong.extend(seen.wrong.iter().map(|fault| format!("{how}: {fault}")));
 }
 
@@ -401,6 +425,9 @@ fn screen_is(wrong: &mut Vec<String>, how: &str, seen: &Seen, product: Product, 
     }
     if seen.begins_anew() {
         wrong.push(format!("{how}: the screen says {:?} where nothing was lost", seen.said));
+    }
+    if seen.says_it_twice() {
+        wrong.push(format!("{how}: the screen says the same loss twice: {:?}", seen.said));
     }
     wrong.extend(seen.wrong.iter().map(|fault| format!("{how}: {fault}")));
 }
@@ -756,6 +783,8 @@ fn c8_two_screens_one_folder(cx: &mut TestAppContext, product: Product, base: Pa
                     wrong.push(format!("{label}: typed {typed:?}: one of two conversations was guessed"));
                 } else if !seen.begins_anew() {
                     wrong.push(format!("{label}: the Thread begins anew and says nothing of it"));
+                } else if seen.says_it_twice() {
+                    wrong.push(format!("{label}: the Thread says the same loss twice: {:?}", seen.said));
                 }
                 wrong.extend(seen.wrong.iter().map(|fault| format!("{label}: {fault}")));
             } else {
