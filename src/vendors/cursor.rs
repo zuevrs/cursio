@@ -351,9 +351,13 @@ pub const RUN_CURSOR: &str = r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook curso
 
 /// The events of Cursor Agent that Cursio is told of: a session begins and
 /// ends, a prompt is sent, a tool or a command or an edit is done, a helper
-/// starts and stops, and the turn ends. Cursor has no event for asking the
-/// user, so that is read off the screen. Nothing that can allow or refuse an
-/// action is among them: what Cursio is told is what has happened.
+/// starts and stops, and the turn ends. Cursor has no event for waiting on a
+/// permission (`beforeShellExecution` and `beforeMCPExecution` fire before the
+/// action and answer allow, deny or ask, so a hook there decides and does not
+/// tell, and the CLI fires only those two, `afterShellExecution`,
+/// `afterMCPExecution`, `afterFileEdit`, `postToolUse`, `stop` and
+/// `sessionStart`), so that is read off the screen. Nothing that can allow or
+/// refuse an action is among them: what Cursio is told is what has happened.
 pub const CURSOR_EVENTS: [&str; 9] = [
     "sessionStart",
     "beforeSubmitPrompt",
