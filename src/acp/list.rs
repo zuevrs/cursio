@@ -19,6 +19,9 @@ const MOST_PAGES: usize = 30;
 const WITHIN: Duration = Duration::from_secs(150);
 /// The longest title that is kept.
 const TITLE: usize = 160;
+/// What is said of an agent that has no `sessionCapabilities.list`. It is no fault: such an agent keeps no list to ask for, so the window
+/// (`asked::keep`) takes this sentence for an empty answer and not for a failure that a retry could mend (build164 s7).
+pub const NO_LIST: &str = "this agent does not list its sessions (it has no sessionCapabilities.list)";
 
 /// A session as the agent lists it (`SessionInfo`), and how it is gone back to: what the agent said, as it said it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -294,7 +297,7 @@ impl Lister {
         let sessions = can.get("sessionCapabilities");
         let has = |name: &str| sessions.and_then(|sessions| sessions.get(name)).is_some_and(|one| !one.is_null());
         if !has("list") {
-            let said = self.keeps_files().unwrap_or_else(|| "this agent does not list its sessions (it has no sessionCapabilities.list)".to_string());
+            let said = self.keeps_files().unwrap_or_else(|| NO_LIST.to_string());
             return self.stop(said);
         }
         self.resume = if can.get("loadSession").and_then(Value::as_bool).unwrap_or(false) {

@@ -535,7 +535,13 @@ fn ask_with(command: Command, within: Duration) -> Result<Vec<Said>, String> {
 /// Keeps what an agent said, for the project, as the answer of `machine` (none: this computer). What went wrong is the
 /// error, and what was kept stays as it was.
 fn keep(dir: &Path, machine: Option<&str>, root: &Path, asker: &Asker, said: Result<Vec<Said>, String>) -> Result<Cache, String> {
-    let mut sessions = said?;
+    let mut sessions = match said {
+        Ok(sessions) => sessions,
+        // An agent that has no list of sessions to ask for has none to show: an empty answer like any other, which is kept so that it is not
+        // asked again for ten minutes. It is no fault of the agent, and no retry mends it (a red line for it would stand for ever).
+        Err(why) if why == acp::NO_LIST => Vec::new(),
+        Err(why) => return Err(why),
+    };
     for session in &mut sessions {
         session.agent = asker.name.clone();
     }
@@ -1422,6 +1428,26 @@ mod tests {
         let command = command_for(Path::new("/opt/cursio"), root, &["fake".to_string(), "--acp".to_string()]);
         let words: Vec<String> = command.get_args().map(|word| word.to_string_lossy().into_owned()).collect();
         assert_eq!(words, ["acp", "--list", "--cwd", "/work/app", "--", "fake", "--acp"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_agent_with_no_session_list_is_an_empty_answer_not_a_failure() {
+        let dir = std::env::temp_dir().join(format!("cursio-asked-nolist-{}-{}", std::process::id(), unix_now()));
+        let root = Path::new("/work/app");
+        let asker = Asker { name: "Grok".into(), chat: String::new(), argv: vec!["grok".into()], on_click: false };
+        // What `cursio acp --list` prints for an agent that says in `initialize` that it has no `sessionCapabilities.list`: an empty list,
+        // and the reason on the error output. It is nothing wrong with the agent, so the panel has no `Couldn't load` line to draw for it.
+        let nothing = "echo '[]'; echo 'cursio: acp --list: this agent does not list its sessions (it has no sessionCapabilities.list)' >&2";
+        let answered = refresh(&dir, says(nothing), root, &asker, Duration::from_secs(20)).expect("an answer, and not a failure");
+        assert!(answered.sessions.is_empty());
+        // It is kept as the answer, as any other that has none: it is not asked again until the answer is old (`due`).
+        assert_eq!(load(&dir, None, "Grok", root), Some(answered.clone()));
+        assert!(!due(Some(&answered), answered.when + 60));
+        // A reason that is something wrong still is a failure, and it keeps nothing new.
+        let wants = refresh(&dir, says("echo '[]'; echo 'cursio: acp --list: it wants you signed in: Authentication required' >&2"), root, &asker, Duration::from_secs(20));
+        assert_eq!(wants, Err("it wants you signed in: Authentication required".to_string()));
+        assert_eq!(load(&dir, None, "Grok", root), Some(answered));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
