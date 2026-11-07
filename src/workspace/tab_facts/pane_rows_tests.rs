@@ -94,11 +94,47 @@ fn the_card_of_a_stack_lists_every_pane_the_one_with_the_keyboard_first_and_a_sh
     let panes: Vec<PaneId> = state.entries.iter().map(|entry| entry.row.pane).collect();
     assert_eq!(panes, vec![FIRST + 1, FIRST, FIRST + 2], "a row for each pane: the one with the keyboard, then the others as they lie, the shell too");
     assert!(state.entries[0].row.name.to_lowercase().contains("opencode"), "the row of the pane in front is called what runs in it: {}", state.entries[0].row.name);
-    // A shell with nothing known of it is called after the program in front of the pane, which is the shell's own name (`called`): Rex's rows say `zsh` too.
-    let shell = state.entries[1].row.name.as_str();
-    assert!(["zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "Terminal"].contains(&shell), "a shell with nothing known of it is called after itself: {shell}");
+    // A shell at its prompt is the pane's own and no program that a person started: its row says `Terminal`, as it did before b950 told the window a fresh
+    // pane's program (the row said `zsh` since, and build147 took that for Rex's way; fix228 mended it, and the test after this one has the other shells).
+    assert_eq!(state.entries[1].row.name, "Terminal", "a shell at its prompt is not called after itself");
     assert!(state.entries.iter().all(|entry| entry.link), "every pane of a tab is a door");
     assert!(state.entries.iter().all(|entry| entry.row.word.is_none() || entry.memory.is_none()), "a row has a word or a memory, never both");
+}
+
+/// A shell at its prompt is the pane's own and no program that a person started, so its row says `Terminal`, as every place that has no name for a pane does
+/// (fix228; `golden_tab_stack_card_two` and `_six`). Since b950 the window is told a fresh pane's program as the pane is seated, so a shell at its prompt has
+/// its own name in front (`zsh`, and `-zsh` for a login shell) where it had none, and the row took that for the program. A program started from the shell is
+/// called by its name, and so is the shell of a pane whose program has ended: the row says how it ended and keeps the name it had.
+#[gpui_kit::test]
+fn a_shell_at_its_prompt_is_called_terminal_in_the_card_and_a_program_in_front_of_it_by_its_name(cx: &mut TestAppContext) {
+    widgets::set_agent_icons(AgentIcons::Tile);
+    // What the server says is in front of each pane, and what the row of the pane is called.
+    let cases = [("zsh", "Terminal"), ("bash", "Terminal"), ("fish", "Terminal"), ("-zsh", "Terminal"), ("sleep", "sleep")];
+    let ended = FIRST + 30;
+    let panes: Vec<PaneId> = (0..cases.len() as PaneId).map(|at| FIRST + 20 + at).chain([ended]).collect();
+    let (_guard, _handle, view) = window(cx, {
+        let panes = panes.clone();
+        move |window, cx| {
+            let mut ws = quiet_workspace(window, cx);
+            tab_of(&mut ws, &panes, "shells", window, cx);
+            for (pane, (program, _)) in panes.iter().zip(cases) {
+                ws.panes[pane].terminal.update(cx, |terminal, _| terminal.process = Some(program.to_string()));
+            }
+            // The last pane keeps the `zsh` that a stand-in pane is made with, and its program has ended.
+            ws.panes[&ended].terminal.update(cx, |terminal, _| terminal.exited = Some(0));
+            ws
+        }
+    });
+    let state = cx.update(|cx| {
+        let ws = view.read(cx);
+        ws.card_state(ws.tabs[0].id, cx)
+    });
+    let state = state.expect("a tab with panes in it has a card");
+    let row = |pane: PaneId| state.entries.iter().find(|entry| entry.row.pane == pane).map(|entry| &entry.row).unwrap_or_else(|| panic!("a row for pane {pane}"));
+    for (pane, (program, called)) in panes.iter().zip(cases) {
+        assert_eq!(row(*pane).name, called, "the pane that has `{program}` in front");
+    }
+    assert_eq!((row(ended).name.as_str(), row(ended).word.as_deref()), ("zsh", Some("Done")), "a shell that has ended keeps its name and says how it ended");
 }
 
 #[gpui_kit::test]
