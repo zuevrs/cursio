@@ -51,6 +51,8 @@ enum Expect {
     Back,
     /// The other form begins anew and says why (`Workspace::begins_anew_words`).
     Anew,
+    /// The other form begins anew and says nothing: there was no earlier session to find (a screen that nobody typed into, `i4b`).
+    Plain,
 }
 
 /// What the Thread (or the screen) is when the switch is pressed.
@@ -68,6 +70,9 @@ struct Setup {
     /// Whether the agent of a screen said its session by its hooks after its first message (`Terminal::agent_says_session`), with the screen
     /// begun fresh: the other way that a screen knows its session, beside `--resume` (`said`).
     hooks: bool,
+    /// Whether a key was typed into the agent of a screen after it was in front (`Terminal::typed_for_test`): a screen that nobody typed into has no
+    /// earlier session to lose, and the Thread that takes its place says nothing of one (`Terminal::typed_into_program`).
+    typed: bool,
     shape: Shape,
     expect: Expect,
     /// A way that stays on purpose, and why (the table says it).
@@ -75,7 +80,7 @@ struct Setup {
 }
 
 const fn case(name: &'static str, filed: Filed, said: bool, asked: bool, expect: Expect) -> Setup {
-    Setup { name, filed, said, asked, card: false, hooks: false, shape: Shape::OfTheAgent, expect, designed: None }
+    Setup { name, filed, said, asked, card: false, hooks: false, typed: false, shape: Shape::OfTheAgent, expect, designed: None }
 }
 
 /// The cases of a Thread that is switched to the agent's own screen.
@@ -95,11 +100,15 @@ const THREAD_CASES: [Setup; 11] = [
 
 /// The cases of an agent's own screen that is switched to a Thread (t7). `said` is whether the pane knows its session: the agent said it by its
 /// hooks, or the pane was begun to go back to it (`Terminal::resumes`, which `Terminal::session` reads the same).
-const SCREEN_CASES: [Setup; 7] = [
+const SCREEN_CASES: [Setup; 8] = [
     case("i_screen_resumed_and_written_in_the_folder", Filed::ThreadsFolder, true, false, Expect::Back),
     case("i2_screen_resumed_and_filed_in_another_folder", Filed::Another, true, false, Expect::Back),
     case("i3_screen_knows_nothing_and_one_was_written_here", Filed::ThreadsFolder, false, false, Expect::Back),
-    case("i4_screen_knows_nothing_and_nothing_was_written", Filed::Nowhere, false, false, Expect::Anew),
+    // The pair i4 and i4b is his picture of 2026-11-07 (A619, `fix231`): OpenCode opened, nothing typed, the Thread icon pressed, and the Thread said it
+    // "could not find the earlier session" when there was none. The line is for a screen that was used (i4: the agent may have filed a session that its
+    // files do not show); a screen that nobody typed into goes to a plain new Thread (i4b). Cursor Agent and OpenCode are walked by `switch_fresh_screen_tests`.
+    Setup { typed: true, ..case("i4_screen_knows_nothing_nothing_was_written_and_a_key_was_typed", Filed::Nowhere, false, false, Expect::Anew) },
+    case("i4b_screen_knows_nothing_nothing_was_written_and_nobody_typed", Filed::Nowhere, false, false, Expect::Plain),
     Setup { hooks: true, ..case("i5_screen_begun_fresh_said_its_id_and_filed_in_another_folder", Filed::Another, false, false, Expect::Back) },
     Setup { hooks: true, ..case("i6_screen_begun_fresh_said_its_id_and_filed_in_the_folder", Filed::ThreadsFolder, false, false, Expect::Back) },
     Setup {
@@ -196,13 +205,17 @@ fn thread_scene(cx: &mut TestAppContext, pane: PaneId, product: Product, setup: 
 /// A window with one tab and one pane, `pane`, that is the screen of `product` in `thread`: it knows its session when the case says so, as it was
 /// begun to go back to it (`said`) or as the agent told it by its hooks (`hooks`).
 fn screen_scene(cx: &mut TestAppContext, pane: PaneId, product: Product, setup: &Setup, session: &str, thread: &Path) -> Scene {
-    let (session, thread, said, hooks) = (session.to_string(), thread.to_path_buf(), setup.said, setup.hooks);
+    let (session, thread, said, hooks, typed) = (session.to_string(), thread.to_path_buf(), setup.said, setup.hooks, setup.typed);
     window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         ws.config.agents.push(crate::config::AgentConfig { name: product.name().to_string(), command: stand_in(product) });
         tab_of(&mut ws, &[pane], "work", window, cx);
         ws.active = 0;
         screen_is_up(&ws, pane, product.key(), &thread, cx);
+        if typed {
+            // After the screen is up, as a key is: what was typed before the agent was in front went to the shell.
+            ws.panes[&pane].terminal.update(cx, |terminal, _| terminal.typed_for_test(Duration::ZERO));
+        }
         if said {
             ws.panes[&pane].terminal.update(cx, |terminal, _| terminal.resumes(session.clone()));
         }
@@ -259,6 +272,7 @@ fn thread_to_screen(cx: &mut TestAppContext, product: Product, setup: &Setup, pa
                 format!("it says {will_say:?} / {said:?}, not {words:?}")
             })
         }
+        Expect::Plain => Err(format!("{}: a plain beginning is the way of a screen to a Thread, and no case of the Thread's list has it", setup.name)),
     }
 }
 
@@ -284,6 +298,7 @@ fn screen_to_thread(cx: &mut TestAppContext, product: Product, setup: &Setup, pa
     match setup.expect {
         Expect::Back => want(goes_back_to(&typed, &session) && !anew, || format!("typed {typed:?}, and begins anew: {anew}")),
         Expect::Anew => want(!typed.contains("--resume") && anew, || format!("typed {typed:?}, and begins anew: {anew}")),
+        Expect::Plain => want(!typed.contains("--resume") && !anew, || format!("typed {typed:?}, and begins anew: {anew}")),
     }
 }
 

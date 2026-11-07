@@ -347,7 +347,9 @@ fn walk(cx: &mut TestAppContext, product: Product, case: Case, base: PaneId) {
         assert_eq!(on_the_card.typed, anew, "{product:?} {case:?}: Show Terminal begins the screen anew, and types no session");
         assert_eq!(on_the_card.session, None);
         assert_eq!(up.note, Some(anew_words(product)), "{product:?} {case:?}: and says so once the screen is up");
-        assert!(!thread.typed.contains("--resume") && thread.anew, "{product:?} {case:?}: Show Thread on it begins a Thread, and says so: {thread:?}");
+        // Mended to the new fact (A619, `fix231`; the pair `i4` and `i4b` of `switch_matrix_tests` says why): this said "begins a Thread, and says so", but nobody
+        // typed into the screen that the first press opened, so the Thread is a plain new one and says nothing of an earlier session that was never there.
+        assert!(!thread.typed.contains("--resume") && !thread.anew, "{product:?} {case:?}: Show Thread on it begins a plain Thread: {thread:?}");
         assert_eq!(to_terminal.typed, anew, "{product:?} {case:?}: Open in Terminal begins the screen anew");
         assert!(
             !resume.typed.contains("--resume") && resume.anew,
