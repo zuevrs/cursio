@@ -57,10 +57,14 @@ fn is_effort(pick: &Setting) -> bool {
     pick.category == "thought_level" || pick.id == "thought_level"
 }
 
-/// Whether `value` is a model's name that a CLI can be given: one word with no control character and no space, and not the agent's `default`, which is its
-/// own choice and no name.
+/// Whether `value` is a model's name that a CLI can be given: one word with no control character and no space, that does not begin with a hyphen (a CLI would take it for a
+/// flag of its own), and not the agent's `default`, which is its own choice and no name.
 fn is_a_model(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 200 && !value.chars().any(|ch| ch.is_control() || ch.is_whitespace()) && !value.eq_ignore_ascii_case("default")
+    !value.is_empty()
+        && value.len() <= 200
+        && !value.starts_with('-')
+        && !value.chars().any(|ch| ch.is_control() || ch.is_whitespace())
+        && !value.eq_ignore_ascii_case("default")
 }
 
 #[cfg(test)]
@@ -107,8 +111,8 @@ mod tests {
             let picks = vec![pick("effort", "thought_level", level)];
             assert_eq!(Product::Claude.terminal_with(Some("abc-1"), &picks), today, "level {level:?}");
         }
-        // A model with a space or a control character in it is no name that a CLI can be given.
-        for model in ["two words", "tab\there", "new\nline", ""] {
+        // A model with a space or a control character in it is no name that a CLI can be given, and one that begins with a hyphen would be read as a flag.
+        for model in ["two words", "tab\there", "new\nline", "", "-x", "--dangerously-skip-permissions"] {
             let picks = vec![pick("model", "model", model)];
             assert_eq!(Product::Claude.terminal_with(Some("abc-1"), &picks), today, "model {model:?}");
         }
