@@ -3,6 +3,7 @@
 //! key. The walk of the whole pack is one script (`$RUN/rail_and_tabs_gui.sh`).
 
 use super::agent_list::found;
+use super::select::choose;
 use super::*;
 
 /// The rows that the rail page has under its heading of the vertical tabs, as the page lists them.
@@ -126,15 +127,19 @@ fn the_choice_of_tab_icon_colour_stands_under_agent_icons_says_what_plain_does_a
     assert_eq!(title, "Tab icon colour", "the new row is the one beside Agent icons");
     assert_eq!(detail.as_deref(), Some("Plain icons have no colour to take away"), "the row says what the plain look does with it");
     let (picked, _listening) = listen(cx, &view);
-    let boxes = super::agent_list::scrolled_to(cx, handle, &view, "tab-icon-colour-never");
-    let (agent, always) = (boxes.at("agent-icons-plain"), boxes.at("tab-icon-colour-always"));
+    // Mended to the new fact (`build169`, k2): the two choices of four words are selects, so the page draws their chips and the words stand in
+    // the list of the colour (under their old names) while it is open.
+    let boxes = super::agent_list::scrolled_to(cx, handle, &view, "select-tab-icon-colour");
+    let (agent, always) = (boxes.at("select-agent-icons"), boxes.at("select-tab-icon-colour"));
     assert!(agent.bottom() <= always.y + 1.0, "the new choice is under Agent icons: {agent:?} {always:?}");
+    click(cx, handle, "select-tab-icon-colour");
+    let list = drawn(cx, handle);
     for word in ["always", "active-panes", "active-tabs", "never"] {
-        assert!(boxes.has(&format!("tab-icon-colour-{word}")), "the choice has {word}: {:?}", boxes.0.keys().filter(|name| name.starts_with("tab-icon")).collect::<Vec<_>>());
+        assert!(list.has(&format!("tab-icon-colour-{word}")), "the choice has {word}: {:?}", list.0.keys().filter(|name| name.starts_with("tab-icon")).collect::<Vec<_>>());
     }
     click(cx, handle, "tab-icon-colour-never");
-    click(cx, handle, "tab-icon-colour-active-panes");
-    click(cx, handle, "tab-icon-colour-active-tabs");
+    choose(cx, handle, "select-tab-icon-colour", "tab-icon-colour-active-panes");
+    choose(cx, handle, "select-tab-icon-colour", "tab-icon-colour-active-tabs");
     assert_eq!(
         *picked.borrow(),
         [Pick::TabIconColour(TabIconColour::Never), Pick::TabIconColour(TabIconColour::ActivePanes), Pick::TabIconColour(TabIconColour::ActiveTabs)],
@@ -202,7 +207,7 @@ fn the_choice_of_shell_icons_stands_after_the_tab_icon_colour_says_what_plain_do
     assert_eq!(detail.as_deref(), Some("Plain is one prompt for every tab with no agent"));
     let (picked, _listening) = listen(cx, &view);
     let boxes = super::agent_list::scrolled_to(cx, handle, &view, "shell-icons-plain");
-    let (colour, drawn_box, plain_box) = (boxes.at("tab-icon-colour-never"), boxes.at("shell-icons-drawn"), boxes.at("shell-icons-plain"));
+    let (colour, drawn_box, plain_box) = (boxes.at("select-tab-icon-colour"), boxes.at("shell-icons-drawn"), boxes.at("shell-icons-plain"));
     assert!(colour.bottom() <= drawn_box.y + 1.0 && drawn_box.x < plain_box.x, "the choice is under the colour's: {colour:?} {drawn_box:?} {plain_box:?}");
     click(cx, handle, "shell-icons-plain");
     click(cx, handle, "shell-icons-drawn");

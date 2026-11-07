@@ -1,3 +1,4 @@
+use super::select::choose;
 use super::*;
 
 
@@ -428,7 +429,8 @@ fn at_the_smallest_window_the_pages_are_one_row_the_file_is_beside_the_search_an
 }
 
 // Mended to the new fact (`build116`, t1): the Option row no longer offers only On and Off but Alt, Special, Left, Right and Auto (the first two
-// are the old On and Off, and the file still says them as `true` and `false`), so its probes and its picks are those.
+// are the old On and Off, and the file still says them as `true` and `false`), so its probes and its picks are those. And again (`build169`, k2): five
+// words are a select, so the page draws the chip `select-option-as-meta` and the five stand in its list, under their old names, while it is open.
 #[gpui_kit::test]
 fn terminal_page_lists_the_option_key_choices_paste_confirm_and_min_contrast_and_search_finds_fonts_on_terminal(
     cx: &mut TestAppContext,
@@ -436,26 +438,22 @@ fn terminal_page_lists_the_option_key_choices_paste_confirm_and_min_contrast_and
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let boxes = drawn(cx, handle);
-    for name in [
-        "copy-on-select",
-        "paste-confirm",
-        "terminal-min-contrast",
-        "option-as-meta-alt",
-        "option-as-meta-special",
-        "option-as-meta-left",
-        "option-as-meta-right",
-        "option-as-meta-auto",
-    ] {
+    for name in ["copy-on-select", "paste-confirm", "terminal-min-contrast", "select-option-as-meta"] {
         assert!(boxes.has(name), "{name} must be on the Terminal page");
     }
+    click(cx, handle, "select-option-as-meta");
+    let list = drawn(cx, handle);
+    for name in ["option-as-meta-alt", "option-as-meta-special", "option-as-meta-left", "option-as-meta-right", "option-as-meta-auto"] {
+        assert!(list.has(name), "{name} must be in the list of the Option row");
+    }
     assert!(
-        !boxes.has("option-as-meta-on") && !boxes.has("option-as-meta-off"),
+        !list.has("option-as-meta-on") && !list.has("option-as-meta-off"),
         "the Option row says Alt and Special where it said On and Off"
     );
 
     click(cx, handle, "option-as-meta-special");
-    click(cx, handle, "option-as-meta-left");
-    click(cx, handle, "option-as-meta-alt");
+    choose(cx, handle, "select-option-as-meta", "option-as-meta-left");
+    choose(cx, handle, "select-option-as-meta", "option-as-meta-alt");
     click(cx, handle, "paste-confirm");
     click(cx, handle, "terminal-min-contrast");
     assert_eq!(

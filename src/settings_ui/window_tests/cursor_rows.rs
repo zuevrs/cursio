@@ -19,17 +19,15 @@ pub(super) fn into_view(cx: &mut TestAppContext, handle: AnyWindowHandle, view: 
     drawn(cx, handle)
 }
 
+// Mended to the new fact (`build169`, k2): the five shapes are a select (four words or more), so the page draws its chip, `select-cursor-shape`, and the five
+// words stand in its list, under the names they had in the track, only while it is open: each press of a shape opens the list first.
 #[gpui_kit::test]
 fn the_terminal_page_has_a_row_each_for_the_shape_the_blink_and_the_fade_and_a_press_picks_its_key(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let boxes = drawn(cx, handle);
     for name in [
-        "cursor-shape-auto",
-        "cursor-shape-block",
-        "cursor-shape-rounded",
-        "cursor-shape-bar",
-        "cursor-shape-underline",
+        "select-cursor-shape",
         "cursor-blink-off",
         "cursor-blink-on",
         "cursor-blink-auto",
@@ -38,15 +36,20 @@ fn the_terminal_page_has_a_row_each_for_the_shape_the_blink_and_the_fade_and_a_p
         "settings-row-blink",
         "settings-row-fade",
     ] {
-        assert!(boxes.has(name), "{name} is on the Terminal page; what is: {:?}", boxes.0.keys().filter(|name| name.starts_with("cursor-")).collect::<Vec<_>>());
+        assert!(boxes.has(name), "{name} is on the Terminal page; what is: {:?}", boxes.0.keys().filter(|name| name.contains("cursor-")).collect::<Vec<_>>());
     }
-    // The five choices of the shape stand in one row, inside the card, and the three of the blink beside their own title.
+    assert!(!boxes.has("cursor-shape-auto"), "the words of the shape are in the list, which is shut");
+    // The chip of the shape and the three of the blink stand inside the card.
     let body = boxes.at("settings-body");
-    let ends = ["cursor-shape-underline", "cursor-blink-auto"].map(|name| into_view(cx, handle, &view, name).at(name));
+    let ends = ["select-cursor-shape", "cursor-blink-auto"].map(|name| into_view(cx, handle, &view, name).at(name));
     assert!(ends.iter().all(|end| end.x >= body.x && end.right() <= body.right() + 0.5), "inside the card {body:?}: {ends:?}");
-    let shapes = into_view(cx, handle, &view, "cursor-shape-auto");
-    let same_row = ["auto", "block", "rounded", "bar", "underline"].map(|name| shapes.at(&format!("cursor-shape-{name}")).y);
-    assert!(same_row.iter().all(|y| (*y - same_row[0]).abs() < 0.5), "the five stand in one row: {same_row:?}");
+    // The five words of the shape are the rows of the list, one under the other.
+    into_view(cx, handle, &view, "select-cursor-shape");
+    click(cx, handle, "select-cursor-shape");
+    let list = drawn(cx, handle);
+    let words = ["auto", "block", "rounded", "bar", "underline"].map(|name| list.at(&format!("cursor-shape-{name}")));
+    assert!(words.iter().all(|word| (word.x - words[0].x).abs() < 0.5), "the five stand in one column: {words:?}");
+    assert!(words.windows(2).all(|pair| same(pair[1].y - pair[0].y, controls::MENU_PITCH)), "one under the other: {words:?}");
     let presses = [
         ("cursor-shape-rounded", Pick::CursorShape(CursorShapeSetting::Rounded)),
         ("cursor-shape-bar", Pick::CursorShape(CursorShapeSetting::Bar)),
@@ -56,8 +59,16 @@ fn the_terminal_page_has_a_row_each_for_the_shape_the_blink_and_the_fade_and_a_p
         ("cursor-blink-auto", Pick::CursorBlink(CursorBlink::Auto)),
         ("cursor-fade", Pick::CursorFade(false)),
     ];
-    for (name, pick) in &presses {
-        into_view(cx, handle, &view, name);
+    for (ix, (name, pick)) in presses.iter().enumerate() {
+        if name.starts_with("cursor-shape-") {
+            // The list is open for the first of them already: the others open it again.
+            if ix > 0 {
+                into_view(cx, handle, &view, "select-cursor-shape");
+                click(cx, handle, "select-cursor-shape");
+            }
+        } else {
+            into_view(cx, handle, &view, name);
+        }
         click(cx, handle, name);
         assert_eq!(picked.borrow().last(), Some(pick), "a press on {name}");
     }

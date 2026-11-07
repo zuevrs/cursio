@@ -28,9 +28,9 @@ use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, AnyView, App, BoxShadow, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement,
-    Interactivity, IntoElement, MouseButton, ParentElement, RenderOnce, SharedString, Stateful, StatefulInteractiveElement,
-    StyleRefinement, Styled, Window, anchored, div, point, };
+    Animation, AnimationExt as _, AnyElement, AnyView, App, Bounds, BoxShadow, Div, ElementId, Entity, FocusHandle, FontWeight, Hsla,
+    InteractiveElement, Interactivity, IntoElement, KeyDownEvent, MouseButton, ParentElement, Pixels, RenderOnce, ScrollHandle,
+    SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, anchored, div, point, };
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -1346,9 +1346,356 @@ pub fn key_stop(element: Stateful<Div>, handle: &gpui_kit::FocusHandle, name: im
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
 }
 
+// ---- the select ---------------------------------------------------------------------------------------------------------
+
+/// How wide the chip of a select is at the least and at the most, in points: a short word and its chevron fill the least, and a value
+/// that is longer is cut at the most (omp's own sheet keeps its 168). The chip stands at the right of a row of the settings, where a
+/// control of more than 260 points (`settings_ui/window_tests/row_kit.rs`) takes the room of the sentence.
+pub const SELECT_LEAST: f32 = 96.0;
+pub const SELECT_MOST: f32 = 160.0;
+/// From this many words a choice is a select and not a track: a track of four words is 255 to 376 points.
+pub const SELECT_FROM: usize = 4;
+/// The widest the list under a chip is, so that a long word does not make it a sheet of its own.
+const SELECT_LIST_MOST: f32 = 300.0;
+/// How far the list is from its chip, and how far it keeps from the edge of what it has to stay in.
+const SELECT_GAP: f32 = 4.0;
+const SELECT_EDGE: f32 = SM;
+/// The room inside the card of the list, over its first row and under its last (`workspace::popover_kit::PAD`).
+const SELECT_PAD: f32 = 6.0;
+/// How many rows the list shows before it scrolls, and how few it is given however little room there is.
+const SELECT_ROWS: usize = 8;
+const SELECT_LEAST_ROWS: usize = 3;
+
+/// How tall the card of a list of `rows` rows is, in points of design.
+fn select_height(rows: usize) -> f32 {
+    rows as f32 * MENU_PITCH + 2.0 * SELECT_PAD
+}
+
+/// Which side of its chip a list opens on, and how tall it may be there: under the chip when it fits, else over it when it fits there,
+/// else on the side that has more room, cut to it (the list then scrolls) but never to less than `least`. Everything is in one unit, the
+/// window's points: `wanted` is what the whole list takes, `below` and `above` the room each side has.
+pub fn select_side(wanted: f32, least: f32, below: f32, above: f32) -> (bool, f32) {
+    if wanted <= below {
+        (true, wanted)
+    } else if wanted <= above {
+        (false, wanted)
+    } else if below >= above {
+        (true, below.max(least).min(wanted))
+    } else {
+        (false, above.max(least).min(wanted))
+    }
+}
+
+/// What a select keeps from one frame to the next.
+struct SelectState {
+    /// Whether its list is open, and the row the keys are on (which is also the row that the pointer is on).
+    open: bool,
+    cursor: usize,
+    /// Where its chip stood in the frame before: the list is put by it.
+    chip: Option<Bounds<Pixels>>,
+    /// The keyboard's handle when the caller has not given one of its own, and the list's scroll.
+    focus: FocusHandle,
+    scroll: ScrollHandle,
+}
+
+/// The face of a choice that opens a list: the well of a field (the corners of a control, the edge of the design), the value, and a chevron
+/// at its end, as omp's own sheet draws its choice. It is a control tall and `SELECT_LEAST` to `SELECT_MOST` wide, a step of tone under the
+/// pointer, and the ring while its list is open. What a press does is for the caller to add.
+pub fn select_chip(id: impl Into<ElementId>, value: impl Into<SharedString>, open: bool, theme: &Theme) -> Stateful<Div> {
+    chip_face(id, value, open, assets::CHEVRON_DOWN, theme)
+}
+
+/// The same face for a line that opens a place under it and not a list (`Name it` on the Computers page): the chevron says which way
+/// it goes, and there is no ring, since what opens is not a list that has the keyboard.
+pub fn fold_chip(id: impl Into<ElementId>, value: impl Into<SharedString>, open: bool, theme: &Theme) -> Stateful<Div> {
+    chip_face(id, value, false, if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, theme)
+}
+
+fn chip_face(id: impl Into<ElementId>, value: impl Into<SharedString>, ring: bool, chevron: &'static str, theme: &Theme) -> Stateful<Div> {
+    field_well(theme, FieldState::Rest)
+        .id(id)
+        .relative()
+        .flex_none()
+        .min_w(px(SELECT_LEAST))
+        .max_w(px(SELECT_MOST))
+        .justify_between()
+        .cursor_pointer()
+        .hover_tone(theme, Tone::Well)
+        .when(ring, |well| well.shadow(focus_ring(theme)))
+        .child(div().min_w_0().truncate().text_color(theme.text).child(value.into()))
+        .child(glyph(chevron, ICON_SMALL, theme.text_faint))
+}
+
+/// A choice of four words or more: a chip with the value, and a short list that opens under it (or over it) with the chosen one ticked.
+/// A track of that many words is 255 to 376 points and takes the room of the sentence of its row; the chip is 96 to 160, whatever the
+/// words, so every row has the pitch of its sentence. Up and Down open the list from the chip and walk it (by `walk`: round, and Home and
+/// End), Return and Space take the row the keys are on, Escape puts the list away and leaves the keyboard on the chip (and so does a press
+/// beside it), Tab leaves for the next stop. `name` is what a script calls it: the chip is `select-NAME`, the list `select-NAME-list`, and
+/// each row keeps the name that its word had in a track, `NAME-WORD`. `on_pick` is told the index of the row that was taken.
+pub fn select(
+    name: &'static str,
+    options: Vec<SharedString>,
+    chosen: Option<usize>,
+    theme: Theme,
+    on_pick: impl Fn(usize, &mut Window, &mut App) + 'static,
+) -> Select {
+    Select { name, options, chosen, theme, on_pick: Rc::new(on_pick), within: None, focus: None }
+}
+
+/// What `select` is made of when it is drawn, which is when its keyed state is known.
+#[derive(IntoElement)]
+pub struct Select {
+    name: &'static str,
+    options: Vec<SharedString>,
+    chosen: Option<usize>,
+    theme: Theme,
+    on_pick: Rc<dyn Fn(usize, &mut Window, &mut App)>,
+    within: Option<Bounds<Pixels>>,
+    focus: Option<FocusHandle>,
+}
+
+impl Select {
+    /// The room its list stays inside (in the settings, the page under its head): it opens over the chip where that has more room, and
+    /// is cut to the room it has. Where it is not said, or is not laid out yet, the window is the room.
+    pub fn within(mut self, room: Bounds<Pixels>) -> Self {
+        self.within = Some(room).filter(|room| room.size.width > px(0.0) && room.size.height > px(0.0));
+        self
+    }
+
+    /// The handle of a stop that the caller keeps, so that the caller knows who has the keyboard.
+    pub fn stop(mut self, focus: FocusHandle) -> Self {
+        self.focus = Some(focus);
+        self
+    }
+}
+
+impl RenderOnce for Select {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Select { name, options, chosen, theme, on_pick, within, focus } = self;
+        let child = |part: &'static str| ElementId::NamedChild(Arc::new(ElementId::from(name)), part.into());
+        let state = window.use_keyed_state(child("select"), cx, |_, cx| SelectState {
+            open: false,
+            cursor: 0,
+            chip: None,
+            focus: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
+        });
+        let count = options.len();
+        let (open, cursor, chip_at, own, scroll) = {
+            let state = state.read(cx);
+            (state.open && count > 0, state.cursor.min(count.saturating_sub(1)), state.chip, state.focus.clone(), state.scroll.clone())
+        };
+        // GPUI reads whether a tracked handle is a stop of the Tab key from the handle itself (the element's own `tab_stop` is for the handle it
+        // makes), and a handle that the caller made with `cx.focus_handle()` is not one: the chip would be passed over by Tab.
+        let handle = focus.unwrap_or(own).tab_stop(true);
+        let value = chosen.and_then(|at| options.get(at)).cloned().unwrap_or_default();
+
+        let put_away = {
+            let state = state.clone();
+            move |cx: &mut App| {
+                state.update(cx, |state, cx| {
+                    state.open = false;
+                    cx.notify();
+                })
+            }
+        };
+        let open_it = {
+            let state = state.clone();
+            move |cx: &mut App| {
+                state.update(cx, |state, cx| {
+                    state.open = true;
+                    state.cursor = chosen.unwrap_or(0);
+                    state.scroll.scroll_to_item(state.cursor);
+                    cx.notify();
+                })
+            }
+        };
+
+        let chip = key_stop(select_chip(child("chip"), value, open, &theme), &handle, name, &theme)
+            .on_click({
+                let (state, handle, on_pick, put_away, open_it) = (state.clone(), handle.clone(), on_pick.clone(), put_away.clone(), open_it.clone());
+                move |_, window, cx| {
+                    if state.read(cx).open {
+                        // Only a key gets here while the list is open (what lies over the window takes the pointer): Return and Space take
+                        // the row that the keys are on, and on the word that is chosen already they only put the list away.
+                        let at = state.read(cx).cursor;
+                        put_away(cx);
+                        if Some(at) != chosen {
+                            on_pick(at, window, cx);
+                        }
+                    } else {
+                        window.focus(&handle, cx);
+                        open_it(cx);
+                    }
+                }
+            })
+            .on_key_down({
+                let (state, put_away, open_it) = (state.clone(), put_away.clone(), open_it);
+                move |event: &KeyDownEvent, _, cx| {
+                    let key = event.keystroke.key.as_str();
+                    let held = &event.keystroke.modifiers;
+                    let open = state.read(cx).open;
+                    if open && key == "tab" {
+                        // The keyboard moves on (Shift goes back), and the list is not left open behind it.
+                        put_away(cx);
+                        return;
+                    }
+                    if held.control || held.alt || held.platform || held.shift {
+                        return;
+                    }
+                    if !open {
+                        // The chip at rest: an arrow up or down opens the list, as the popup button of the system does.
+                        if matches!(key, "up" | "down") && !event.is_held {
+                            open_it(cx);
+                            cx.stop_propagation();
+                        }
+                        return;
+                    }
+                    if key == "escape" {
+                        put_away(cx);
+                        cx.stop_propagation();
+                    } else if let Some(to) = walk(key, state.read(cx).cursor, count, event.is_held) {
+                        state.update(cx, |state, cx| {
+                            state.cursor = to;
+                            state.scroll.scroll_to_item(to);
+                            cx.notify();
+                        });
+                        cx.stop_propagation();
+                    }
+                }
+            })
+            .child({
+                let state = state.clone();
+                gpui_kit::canvas(
+                    move |bounds, _, cx| state.update(cx, |state, _| state.chip = Some(bounds)),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+            });
+        let chip = crate::probe::named(chip, move || format!("select-{name}"));
+
+        if !open {
+            return chip.into_any_element();
+        }
+
+        // Where the list goes: under the chip, its right edge on the chip's, or over it where there is not the room under it. The room and
+        // the chip are in the window's points; the list's own sizes are in design points and are made so (`lens`) to be told against them.
+        let viewport = window.viewport_size();
+        let room = within.unwrap_or_else(|| Bounds::new(point(gpui_kit::px(0.0), gpui_kit::px(0.0)), viewport));
+        let shown = count.min(SELECT_ROWS);
+        let (below, tall) = match chip_at {
+            Some(chip) => {
+                let gap = crate::scale::lens(SELECT_GAP + SELECT_EDGE);
+                let under = f32::from(room.bottom() - chip.bottom()) - gap;
+                let over = f32::from(chip.top() - room.top()) - gap;
+                select_side(crate::scale::lens(select_height(shown)), crate::scale::lens(select_height(SELECT_LEAST_ROWS)), under, over)
+            }
+            None => (true, crate::scale::lens(select_height(shown))),
+        };
+        let wide = chip_at.map_or(0.0, |chip| crate::scale::design(f32::from(chip.size.width)));
+        let rows = options.iter().enumerate().map(|(ix, label)| {
+            let slug = crate::probe::slug(label, || ix.to_string());
+            let (state, on_pick, put_away) = (state.clone(), on_pick.clone(), put_away.clone());
+            crate::probe::named(
+                div()
+                    .id(ElementId::NamedChild(Arc::new(child("row")), ix.to_string().into()))
+                    .flex_none()
+                    .w_full()
+                    .h(px(MENU_PITCH))
+                    .px(px(SM))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(SM))
+                    .rounded(px(design::R_SMALL))
+                    .cursor_pointer()
+                    .text_size(px(12.5))
+                    .text_color(theme.text)
+                    .hover_tone(&theme, Tone::Floating)
+                    .pressed_tone(&theme, Tone::Floating)
+                    .when(ix == cursor, |row| row.selected_tone(&theme, Tone::Floating))
+                    // The row the pointer is on is the row the keys are on, so that one row is lit and Return takes the one that is.
+                    .on_hover({
+                        let state = state.clone();
+                        move |on, _, cx| {
+                            if *on && state.read(cx).cursor != ix {
+                                state.update(cx, |state, cx| {
+                                    state.cursor = ix;
+                                    cx.notify();
+                                });
+                            }
+                        }
+                    })
+                    .on_click(move |_, window, cx| {
+                        put_away(cx);
+                        on_pick(ix, window, cx);
+                    })
+                    .child(div().min_w_0().truncate().child(label.clone()))
+                    .when(Some(ix) == chosen, |row| {
+                        row.child(crate::probe::named(div().flex_none().child(glyph(assets::CHECK, ICON_SMALL, theme.text)), move || format!("select-{name}-tick")))
+                    }),
+                move || format!("{name}-{slug}"),
+            )
+        });
+        let area = div()
+            .id(child("area"))
+            .max_h(px(crate::scale::design(tall)))
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .flex()
+            .flex_col()
+            .p(px(SELECT_PAD))
+            .children(rows);
+        let card = widgets::card(theme)
+            .min_w(px(wide))
+            .max_w(px(SELECT_LIST_MOST))
+            .rounded(px(design::R_CONTROL))
+            .edge(&theme, Tone::Floating)
+            // A press on the card is the card's: the layer under it must not hear it and put it away.
+            .occlude()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            .child(widgets::scrolling(area, &scroll).flex_none());
+        let (away_left, away_right) = (put_away.clone(), put_away);
+        let scrim = gpui_kit::deferred(anchored().position(point(gpui_kit::px(0.0), gpui_kit::px(0.0))).child(
+            div()
+                .id(child("scrim"))
+                .w(viewport.width)
+                .h(viewport.height)
+                .occlude()
+                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                    away_left(cx);
+                    cx.stop_propagation();
+                })
+                .on_mouse_down(MouseButton::Right, move |_, _, cx| {
+                    away_right(cx);
+                    cx.stop_propagation();
+                }),
+        ))
+        .with_priority(2);
+        let list = gpui_kit::deferred(
+            anchored()
+                .anchor(if below { gpui_kit::Anchor::TopRight } else { gpui_kit::Anchor::BottomRight })
+                .snap_to_window_with_margin(px(SELECT_EDGE))
+                .child(mount(crate::probe::named(card, move || format!("select-{name}-list")), "select-menu")),
+        )
+        .with_priority(2);
+        // A point at the chip's right edge, a little under it or over it: what is anchored takes it for its corner.
+        let corner = div().absolute().right_0().w(gpui_kit::px(0.0)).h(gpui_kit::px(0.0));
+        let corner = if below { corner.top(px(CONTROL + SELECT_GAP)) } else { corner.top(px(-SELECT_GAP)) };
+        chip.child(corner.child(scrim).child(list)).into_any_element()
+    }
+}
+
 #[cfg(test)]
 #[path = "controls/corner_tests.rs"]
 mod corner_tests;
+#[cfg(test)]
+#[path = "controls/select_tests.rs"]
+mod select_tests;
 #[cfg(test)]
 #[path = "controls/keys_tests.rs"]
 mod keys_tests;

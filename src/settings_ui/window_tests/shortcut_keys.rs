@@ -112,11 +112,10 @@ fn enter_on_a_key_box_begins_recording_and_escape_stops_it_and_enter_on_a_cross_
 
 #[gpui_kit::test]
 fn the_arrows_move_the_lit_choice_and_the_pick_of_a_row_together_and_go_round_at_each_end(cx: &mut TestAppContext) {
-    use config::{AgentIcons, RailShow, RailSide};
+    use config::{RailShow, RailSide};
     let mut config = Config::default();
     config.rail.show = RailShow::Auto;
     config.rail.side = RailSide::Left;
-    config.agent_icons = AgentIcons::Plain;
     // Each row: the page it is on, its name, and the walk: the key, what that key picks, and what the owner of the window then writes.
     type Step = (&'static str, Pick, Box<dyn Fn(&mut Config)>);
     let rows: Vec<(Page, &str, Vec<Step>)> = vec![
@@ -140,21 +139,8 @@ fn the_arrows_move_the_lit_choice_and_the_pick_of_a_row_together_and_go_round_at
                 ("left", Pick::RailSide(RailSide::Right), set(|config| config.rail.side = RailSide::Right)),
             ],
         ),
-        (
-            Page::Appearance,
-            "agent-icons",
-            vec![
-                // build147: the row has a fourth choice, Tile, after Colour, so the walk goes round at Tile and not at Colour.
-                ("right", Pick::AgentIcons(AgentIcons::Brand), set(|config| config.agent_icons = AgentIcons::Brand)),
-                ("right", Pick::AgentIcons(AgentIcons::Colour), set(|config| config.agent_icons = AgentIcons::Colour)),
-                ("right", Pick::AgentIcons(AgentIcons::Tile), set(|config| config.agent_icons = AgentIcons::Tile)),
-                ("right", Pick::AgentIcons(AgentIcons::Plain), set(|config| config.agent_icons = AgentIcons::Plain)),
-                ("left", Pick::AgentIcons(AgentIcons::Tile), set(|config| config.agent_icons = AgentIcons::Tile)),
-                ("left", Pick::AgentIcons(AgentIcons::Colour), set(|config| config.agent_icons = AgentIcons::Colour)),
-                ("left", Pick::AgentIcons(AgentIcons::Brand), set(|config| config.agent_icons = AgentIcons::Brand)),
-                ("left", Pick::AgentIcons(AgentIcons::Plain), set(|config| config.agent_icons = AgentIcons::Plain)),
-            ],
-        ),
+        // Mended to the new fact (`build169`, k2): Agent icons has four choices and is a select now, which an arrow opens the list of and Up and Down walk (the
+        // walk of it is pinned in `select.rs`); no row of the settings is a track of four words or more any more, so the two rows here are the tracks that go round.
     ];
     let mut shown: Option<(Page, WindowGuard, AnyWindowHandle, Entity<SettingsView>)> = None;
     for (page, row, steps) in rows {

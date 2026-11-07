@@ -5,42 +5,45 @@ use super::cursor_rows::{how_clear, into_view};
 use super::*;
 use crate::config::SCROLL_SPEED_STEPS;
 
+// Mended to the new fact (`build169`, k2): the five speeds are a select, so the page draws the chip `select-scroll-speed` and the five stand in its list, one under
+// the other, under the names they had in the track.
 #[gpui_kit::test]
 fn the_terminal_page_has_a_scrolling_section_with_three_rows_and_a_press_picks_each_key(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let boxes = drawn(cx, handle);
-    for name in [
-        "smooth-scroll",
-        "overscroll",
-        "scroll-speed-slowest",
-        "scroll-speed-slow",
-        "scroll-speed-normal",
-        "scroll-speed-fast",
-        "scroll-speed-fastest",
-        "settings-row-smooth-scrolling",
-        "settings-row-overscroll",
-        "settings-row-scroll-speed",
-    ] {
+    for name in ["smooth-scroll", "overscroll", "select-scroll-speed", "settings-row-smooth-scrolling", "settings-row-overscroll", "settings-row-scroll-speed"] {
         assert!(boxes.has(name), "{name} is on the Terminal page; what is: {:?}", boxes.0.keys().filter(|name| name.contains("scroll")).collect::<Vec<_>>());
     }
-    // The five steps of the speed stand in one row, inside the card.
+    assert!(!boxes.has("scroll-speed-normal"), "the five steps are in the list, which is shut");
+    // The chip of the speed stands inside the card, and the five steps are one column when the list is open.
     let body = boxes.at("settings-body");
-    let steps = into_view(cx, handle, &view, "scroll-speed-normal");
-    let same_row = ["slowest", "slow", "normal", "fast", "fastest"].map(|name| steps.at(&format!("scroll-speed-{name}")).y);
-    assert!(same_row.iter().all(|y| (*y - same_row[0]).abs() < 0.5), "the five stand in one row: {same_row:?}");
-    let ends = ["scroll-speed-slowest", "scroll-speed-fastest"].map(|name| steps.at(name));
-    assert!(ends.iter().all(|end| end.x >= body.x && end.right() <= body.right() + 0.5), "inside the card {body:?}: {ends:?}");
+    let steps = into_view(cx, handle, &view, "select-scroll-speed");
+    let chip = steps.at("select-scroll-speed");
+    assert!(chip.x >= body.x && chip.right() <= body.right() + 0.5, "inside the card {body:?}: {chip:?}");
+    click(cx, handle, "select-scroll-speed");
+    let list = drawn(cx, handle);
+    let words = ["slowest", "slow", "normal", "fast", "fastest"].map(|name| list.at(&format!("scroll-speed-{name}")));
+    assert!(words.iter().all(|word| (word.x - words[0].x).abs() < 0.5), "the five stand in one column: {words:?}");
+    assert!(words.windows(2).all(|pair| same(pair[1].y - pair[0].y, controls::MENU_PITCH)), "one under the other: {words:?}");
+    // The list is open already, so the first press is on one of its rows; the others open it again, and the switches are pressed in between.
     let presses = [
+        ("scroll-speed-slowest", Pick::ScrollSpeed(0.25)),
         ("smooth-scroll", Pick::SmoothScroll(true)),
         ("overscroll", Pick::Overscroll(true)),
-        ("scroll-speed-slowest", Pick::ScrollSpeed(0.25)),
         ("scroll-speed-slow", Pick::ScrollSpeed(0.5)),
         ("scroll-speed-fast", Pick::ScrollSpeed(2.0)),
         ("scroll-speed-fastest", Pick::ScrollSpeed(4.0)),
     ];
-    for (name, pick) in &presses {
-        into_view(cx, handle, &view, name);
+    for (ix, (name, pick)) in presses.iter().enumerate() {
+        if name.starts_with("scroll-speed-") {
+            if ix > 0 {
+                into_view(cx, handle, &view, "select-scroll-speed");
+                click(cx, handle, "select-scroll-speed");
+            }
+        } else {
+            into_view(cx, handle, &view, name);
+        }
         click(cx, handle, name);
         assert_eq!(picked.borrow().last(), Some(pick), "a press on {name}");
     }

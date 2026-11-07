@@ -358,3 +358,5 @@ mod agents_update_said;
 mod automation_field_step;
 // The kit's row and head (`build169_settings_kit_select`, k1): no control wider than 260 points at the right of a title, and one size of head on the Computers page.
 mod row_kit;
+// The select (`build169_settings_kit_select`, k2): a choice of four words or more is one chip and a list.
+mod select;

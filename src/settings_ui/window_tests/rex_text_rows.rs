@@ -3,6 +3,7 @@
 //! and the switch that holds the text to the theme's sixteen colours (while it is on, the contrast row says it is included).
 
 use super::cursor_rows::{how_clear, into_view};
+use super::select::choose;
 use super::*;
 use crate::config::{CursorBlinkSpeed, FontWeight, OptionKey, TabTitle};
 
@@ -11,21 +12,32 @@ fn said(text: &str) -> Config {
     Config::parse(text).expect("a config the tests wrote")
 }
 
+// Mended to the new fact (`build169`, k2): five words are a select, so the Option key is ONE chip inside the card and the five stand in its list, one
+// under the other, under the names they had in the track.
 #[gpui_kit::test]
-fn the_five_choices_of_the_option_key_stand_in_one_row_inside_the_card_and_each_press_picks_its_key(cx: &mut TestAppContext) {
+fn the_five_choices_of_the_option_key_are_one_select_inside_the_card_and_each_press_picks_its_key(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let body = drawn(cx, handle).at("settings-body");
     let names: [&'static str; 5] = ["option-as-meta-alt", "option-as-meta-special", "option-as-meta-left", "option-as-meta-right", "option-as-meta-auto"];
-    let first = into_view(cx, handle, &view, names[0]);
-    let heights = names.map(|name| first.at(name).y);
-    assert!(heights.iter().all(|y| (*y - heights[0]).abs() < 0.5), "the five stand in one row: {heights:?}");
-    let ends = [names[0], names[4]].map(|name| first.at(name));
-    assert!(ends.iter().all(|end| end.x >= body.x && end.right() <= body.right() + 0.5), "inside the card {body:?}: {ends:?}");
+    let first = into_view(cx, handle, &view, "select-option-as-meta");
+    let chip = first.at("select-option-as-meta");
+    assert!(chip.x >= body.x && chip.right() <= body.right() + 0.5, "inside the card {body:?}: {chip:?}");
+    assert!(names.iter().all(|name| !first.has(name)), "the five are in the list, which is shut");
+    click(cx, handle, "select-option-as-meta");
+    let list = drawn(cx, handle);
+    let rows = names.map(|name| list.at(name));
+    assert!(rows.iter().all(|row| (row.x - rows[0].x).abs() < 0.5), "the five stand in one column: {rows:?}");
+    assert!(rows.windows(2).all(|pair| same(pair[1].y - pair[0].y, controls::MENU_PITCH)), "one under the other: {rows:?}");
     let keys = [OptionKey::Alt, OptionKey::Special, OptionKey::Left, OptionKey::Right, OptionKey::Auto];
-    for (name, key) in names.into_iter().zip(keys) {
-        into_view(cx, handle, &view, name);
-        click(cx, handle, name);
+    for (ix, (name, key)) in names.into_iter().zip(keys).enumerate() {
+        if ix == 0 {
+            // The list is open already.
+            click(cx, handle, name);
+        } else {
+            into_view(cx, handle, &view, "select-option-as-meta");
+            choose(cx, handle, "select-option-as-meta", name);
+        }
         assert_eq!(picked.borrow().last(), Some(&Pick::OptionKey(key)), "a press on {name}");
     }
     assert_eq!(picked.borrow().len(), keys.len(), "one pick for each press: {:?}", picked.borrow());
@@ -47,27 +59,42 @@ fn the_weight_row_has_three_steps_and_a_fourth_only_while_the_file_says_a_number
     drop(guard);
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &said("[font]\nweight = 350\n"));
     let (picked, _listening) = listen(cx, &view);
-    let boxes = into_view(cx, handle, &view, "font-weight-custom-350");
-    assert!(boxes.has("font-weight-custom-350"), "the file's own number is a step: {:?}", boxes.0.keys().filter(|name| name.starts_with("font-weight")).collect::<Vec<_>>());
-    for (name, pick) in [("font-weight-medium", FontWeight::Medium), ("font-weight-regular", FontWeight::Regular)] {
-        into_view(cx, handle, &view, name);
-        click(cx, handle, name);
-        assert_eq!(picked.borrow().last(), Some(&Pick::FontWeight(pick)), "a press on {name}");
-    }
+    // Mended to the new fact (`build169`, k2): the fourth step makes the row four words, which are a select, so it is the chip `select-font-weight` while the
+    // file says a number of its own and the four stand in its list (the three words alone are a track, above).
+    let boxes = into_view(cx, handle, &view, "select-font-weight");
+    assert!(boxes.has("select-font-weight") && !boxes.has("font-weight-light"), "four steps are one chip: {:?}", boxes.0.keys().filter(|name| name.contains("font-weight")).collect::<Vec<_>>());
+    click(cx, handle, "select-font-weight");
+    let list = drawn(cx, handle);
+    assert!(list.has("font-weight-custom-350"), "the file's own number is a step: {:?}", list.0.keys().filter(|name| name.starts_with("font-weight")).collect::<Vec<_>>());
+    click(cx, handle, "font-weight-medium");
+    assert_eq!(picked.borrow().last(), Some(&Pick::FontWeight(FontWeight::Medium)), "a press on font-weight-medium");
+    into_view(cx, handle, &view, "select-font-weight");
+    choose(cx, handle, "select-font-weight", "font-weight-regular");
+    assert_eq!(picked.borrow().last(), Some(&Pick::FontWeight(FontWeight::Regular)), "a press on font-weight-regular");
 }
 
+// Mended to the new fact (`build169`, k2): the four speeds are a select, so the page draws the chip `select-cursor-blink-speed` and the four stand in its list.
 #[gpui_kit::test]
 fn the_blink_has_a_speed_row_of_four_and_an_interval_that_moves_from_the_rate_in_force(cx: &mut TestAppContext) {
     let (guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    let boxes = into_view(cx, handle, &view, "cursor-blink-speed-slow");
-    for name in ["cursor-blink-speed-slow", "cursor-blink-speed-normal", "cursor-blink-speed-fast", "cursor-blink-speed-custom", "cursor-blink-interval-down", "cursor-blink-interval-up"] {
+    let boxes = into_view(cx, handle, &view, "select-cursor-blink-speed");
+    for name in ["select-cursor-blink-speed", "cursor-blink-interval-down", "cursor-blink-interval-up"] {
         assert!(boxes.has(name), "{name} is on the Terminal page");
     }
+    click(cx, handle, "select-cursor-blink-speed");
+    let list = drawn(cx, handle);
+    for name in ["cursor-blink-speed-slow", "cursor-blink-speed-normal", "cursor-blink-speed-fast", "cursor-blink-speed-custom"] {
+        assert!(list.has(name), "{name} is in the list of the speed");
+    }
+    click(cx, handle, "cursor-blink-speed-slow");
+    assert_eq!(picked.borrow().last(), Some(&Pick::CursorBlinkSpeed(CursorBlinkSpeed::Slow)), "a press on cursor-blink-speed-slow");
+    for (name, speed) in [("cursor-blink-speed-fast", CursorBlinkSpeed::Fast), ("cursor-blink-speed-custom", CursorBlinkSpeed::Custom)] {
+        into_view(cx, handle, &view, "select-cursor-blink-speed");
+        choose(cx, handle, "select-cursor-blink-speed", name);
+        assert_eq!(picked.borrow().last(), Some(&Pick::CursorBlinkSpeed(speed)), "a press on {name}");
+    }
     let presses = [
-        ("cursor-blink-speed-slow", Pick::CursorBlinkSpeed(CursorBlinkSpeed::Slow)),
-        ("cursor-blink-speed-fast", Pick::CursorBlinkSpeed(CursorBlinkSpeed::Fast)),
-        ("cursor-blink-speed-custom", Pick::CursorBlinkSpeed(CursorBlinkSpeed::Custom)),
         // The usual blink is 530 ms, and a press moves it by 50 from there.
         ("cursor-blink-interval-up", Pick::CursorBlinkInterval(580)),
         ("cursor-blink-interval-down", Pick::CursorBlinkInterval(480)),
