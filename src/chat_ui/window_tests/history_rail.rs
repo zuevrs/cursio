@@ -342,6 +342,9 @@ fn a_pointer_on_a_tick_lights_it_grows_its_neighbours_as_cursors_were_measured_a
 #[gpui_kit::test]
 fn the_ticks_glide_to_their_lengths_in_a_hundred_milliseconds_where_motion_is_wanted(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(12, 6));
+    // The clock is the test's own: it moves by `advance_clock` and never by the time that the frames take on a loaded machine (a glide read at its
+    // half had run to its end before the read, once, with the whole group of rail tests beside it).
+    let _clock = crate::widgets::step_clock_in_test();
     size_to(cx, handle, 1280.0, 700.0);
     let tick = boxes(cx, handle)["history-tick-5"];
     cx.update_window(handle, |_, window, cx| move_to(window, cx, tick.0 + 2.0, tick.1 + tick.3 / 2.0 - 1.0)).unwrap();
