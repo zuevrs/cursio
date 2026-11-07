@@ -61,8 +61,8 @@ pub(super) enum StripItem {
     Computer { name: String, link: LinkState },
     Tools,
     Allowing(usize),
-    /// A word of what the thread has off (`No tools`), after the chips of what it has: the last place of the strip. The word of undo is not one of them: it
-    /// is a chip of the row over the field.
+    /// A word of what the thread has off (`No tools`), after the chips of what it has: the last place of the strip. The word of undo is not one of them: it is
+    /// said nowhere in the footer (fix227; it was a chip of the row over the field from b770 to then).
     Quiet(QuietKey),
 }
 
@@ -94,7 +94,8 @@ pub(super) fn strip_items(facts: &StripFacts) -> Vec<StripItem> {
     if facts.allowed > 0 {
         items.push(StripItem::Allowing(facts.allowed));
     }
-    // `Undo off` is the last chip of the row over the field (`foot_row::Kind::Undo`, b770): it is said once, and nothing stands under the field for it.
+    // `Undo off` is said nowhere in the footer (fix227, the owner's A612: it was the last chip of the row over the field from b770, and a bare word under the field before that), so
+    // the strip leaves its key out although the Thread still holds it: a Thread with no way back has no `Undo All`, and the reason is said where a person asks for it.
     items.extend(facts.quiet.iter().copied().filter(|key| *key != QuietKey::Undo).map(StripItem::Quiet));
     items
 }
@@ -624,12 +625,13 @@ mod tests {
         assert_eq!(steering("Steer: use tabs", "explore", "a-1"), send("Steer: use tabs"));
     }
 
-    // Mended to the new fact (fix186 t4, b770): `Undo off` is the last chip of the row over the field, so the strip under it never has the word, alone or with others.
+    // Mended to the new fact twice: fix186 t4 (b770) took the word of undo from under the field into the row over it, and fix227 (the owner's A612) took it out of the row too, so the
+    // strip never has the word, alone or with others, and no chip of the row has it either: nothing in the footer says it.
     #[test]
-    fn a_thread_with_nothing_off_says_no_word_and_one_with_something_off_says_it_last_but_undo_which_the_row_over_the_field_says() {
+    fn a_thread_with_nothing_off_says_no_word_and_one_with_something_off_says_it_last_but_undo_which_nothing_in_the_footer_says() {
         assert_eq!(strip_items(&local_facts()), Vec::new(), "a plain thread has an empty strip");
         let off = StripFacts { quiet: vec![QuietKey::Undo], ..local_facts() };
-        assert_eq!(strip_items(&off), Vec::new(), "the word of undo is not under the field: it is said once, in the row over it");
+        assert_eq!(strip_items(&off), Vec::new(), "the word of undo is not under the field, and it has no chip over it either: it is not said in the footer");
         let tools_off = StripFacts { quiet: vec![QuietKey::Tools], ..local_facts() };
         assert_eq!(strip_items(&tools_off), vec![StripItem::Quiet(QuietKey::Tools)], "the other words are a strip");
         let all = StripFacts {

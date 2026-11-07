@@ -1,4 +1,4 @@
-//! What the Thread says about itself and stops: the quiet words of its footer (`Undo off`) that used to be a row of the conversation, and the
+//! What the Thread says about itself and stops: the quiet words of its footer (`No tools`, and `Undo off` until fix227 took its chip away) that used to be a row of the conversation, and the
 //! one Stop (`chat-stop`) that was a black disc beside a pill that said `esc to stop`, and is the round button of Send with a square in it.
 
 use super::*;
@@ -26,9 +26,9 @@ fn a_turn() -> Vec<Event> {
 /// The boxes of a window by name, as `frames_of` has them: x, y, width, height.
 type Drawn = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;
 
-/// What a window shows of a Thread: how many things its conversation holds, which rows of notes are drawn, the box of the footer's word,
-/// and the lines that a script reads of it.
-type Shown = (usize, Vec<String>, Option<(f32, f32, f32, f32)>, Vec<String>);
+/// What a window shows of a Thread: how many things its conversation holds, which rows of notes are drawn, the names drawn where the word of undo stood (the chip of the
+/// row over the field, the parts of its card and the word under the field: none since fix227), and the lines that a script reads of it.
+type Shown = (usize, Vec<String>, Vec<String>, Vec<String>);
 
 /// What a window shows of a Thread whose Undo is off (`off`) or works.
 fn what_the_window_shows(cx: &mut TestAppContext, off: bool) -> Shown {
@@ -42,30 +42,31 @@ fn what_the_window_shows(cx: &mut TestAppContext, off: bool) -> Shown {
             let boxes = drawn_boxes(window, cx);
             let log = terminal.read(cx).chat().expect("a conversation");
             let notes = boxes.keys().filter(|name| name.starts_with("chat-note-")).cloned().collect();
-            (log.items.len(), notes, boxes.get("chat-foot-chip-undo").copied(), log.describe())
+            let word = boxes.keys().filter(|name| ["chat-foot-chip-undo", "chat-foot-card-undo", "chat-footer-undo"].iter().any(|place| name.starts_with(place))).cloned().collect();
+            (log.items.len(), notes, word, log.describe())
         })
         .unwrap()
 }
 
-/// A thread that cannot keep the files for undo says so in its footer, once, and its conversation has no row for it: the same rows as one
-/// whose Undo works. (Before, the engine put a note into the conversation, the first row of every such thread.)
+/// A thread that cannot keep the files for undo has no row of the conversation for it, the same rows as one whose Undo works, and its footer draws nothing for it either
+/// (fix227, the owner's A612: mended to the new fact; it said the word, once, as the last chip of the row over the field): the engine still tells the word, which a script
+/// reads in `describe`. (Before b770 the engine put a note into the conversation, the first row of every such thread.)
 #[gpui_kit::test]
-fn a_thread_that_cannot_keep_copies_of_the_files_has_no_note_row_and_says_undo_off_in_its_footer(cx: &mut TestAppContext) {
+fn a_thread_that_cannot_keep_copies_of_the_files_has_no_note_row_and_no_word_in_its_footer_though_the_engine_tells_it(cx: &mut TestAppContext) {
     let (on_items, on_notes, on_word, on_lines) = what_the_window_shows(cx, false);
     let (off_items, off_notes, off_word, off_lines) = what_the_window_shows(cx, true);
     assert_eq!(off_items, on_items, "the conversation has the same things with Undo off as with Undo on: {off_lines:?} against {on_lines:?}");
     assert!(on_notes.is_empty() && off_notes.is_empty(), "no note row is drawn in either: {on_notes:?} {off_notes:?}");
-    assert!(on_word.is_none(), "a thread whose Undo works says nothing of it");
-    let word = off_word.expect("the footer says the word");
-    assert!(word.3 >= crate::controls::HIT, "a word that can be pressed is at least {} pt high: {word:?}", crate::controls::HIT);
-    assert!(off_lines.iter().any(|line| line == "quiet undo: Undo off"), "a script reads the word: {off_lines:?}");
+    assert!(on_word.is_empty() && off_word.is_empty(), "the footer draws no word of undo, with Undo off or with it working: {on_word:?} {off_word:?}");
+    assert!(off_lines.iter().any(|line| line == "quiet undo: Undo off"), "a script still reads the word that the engine told: {off_lines:?}");
     assert!(!on_lines.iter().any(|line| line.starts_with("quiet ")), "{on_lines:?}");
 }
 
-/// The word is the last chip of the row over the field (fix186 t4, b770: mended to the new fact; it was a chip of the strip under the field, beside the
-/// Tools chip): as high as the other chips of the row, and the strip under the field has the Tools chip and no word of undo.
+/// The word of undo is in neither the row over the field nor the strip under it (fix227, the owner's A612: mended to the new fact; it was the last chip of the row from fix186 t4,
+/// b770, and a chip of the strip, beside the Tools chip, before that): the strip has the Tools chip and no word of undo, and there is no row, for the Thread has nothing else to
+/// say there. (The test of the card that a press on the word opened went with the card.)
 #[gpui_kit::test]
-fn the_word_of_what_is_off_is_a_chip_of_the_row_over_the_field_and_not_of_the_strip_under_it(cx: &mut TestAppContext) {
+fn the_word_of_what_is_off_is_in_neither_the_row_over_the_field_nor_the_strip_under_it(cx: &mut TestAppContext) {
     let mut said = a_turn();
     said.insert(0, Event::Quiet { key: QuietKey::Undo, quiet: Some(undo_off()) });
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
@@ -76,32 +77,10 @@ fn the_word_of_what_is_off_is_a_chip_of_the_row_over_the_field_and_not_of_the_st
                 cx.notify();
             });
             let boxes = drawn_boxes(window, cx);
-            let (word, tools, bar, row) = (boxes["chat-foot-chip-undo"], boxes["chat-footer-tools"], boxes["chat-footer-bar"], boxes["chat-foot-row"]);
-            assert!((word.3 - PILL).abs() <= 1.0, "as high as the other chips of the row: {word:?}");
-            assert!(word.1 >= row.1 - 1.0 && word.1 + word.3 <= row.1 + row.3 + 1.0, "inside the row: {word:?} {row:?}");
-            assert!(word.1 + word.3 <= bar.1 + 0.5, "over the strip, which is under the field: {word:?} {bar:?}");
-            assert!(tools.1 >= bar.1 - 1.0 && !boxes.contains_key("chat-footer-undo"), "the strip has the Tools chip and no word of undo: {:?}", boxes.keys().collect::<Vec<_>>());
-        })
-        .unwrap();
-}
-
-/// A press on the word opens a small card: why, what to do, and what the program said under a line that says `Details`. (Mended to the new fact, fix186 t4: the
-/// chip is `chat-foot-chip-undo`, the card stands over the row, its parts are `chat-foot-card-undo-*`, and its column is up to 420 points.)
-#[gpui_kit::test]
-fn a_press_on_undo_off_opens_a_card_that_says_why_and_what_to_do_and_keeps_the_programs_words_under_details(cx: &mut TestAppContext) {
-    let mut said = a_turn();
-    said.insert(0, Event::Quiet { key: QuietKey::Undo, quiet: Some(undo_off()) });
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
-    handle
-        .update(cx, |_, window, cx| {
-            let boxes = drawn_boxes(window, cx);
-            assert!(boxes.contains_key("chat-foot-chip-undo"));
-            assert!(!boxes.keys().any(|name| name.starts_with("chat-foot-card-undo-")), "the card is shut: {:?}", boxes.keys().collect::<Vec<_>>());
-            click_on(window, cx, "chat-foot-chip-undo");
-            let boxes = drawn_boxes(window, cx);
-            let (reason, todo, details) = (boxes["chat-foot-card-undo-reason"], boxes["chat-foot-card-undo-todo"], boxes["chat-foot-card-undo-details"]);
-            assert!(reason.1 < todo.1 && todo.1 < details.1, "why, then what to do, then the details: {reason:?} {todo:?} {details:?}");
-            assert!(reason.2 <= 421.0 && todo.2 <= 421.0, "a column that reads: {reason:?} {todo:?}");
+            let (tools, bar) = (boxes["chat-footer-tools"], boxes["chat-footer-bar"]);
+            assert!(tools.1 >= bar.1 - 1.0, "the strip has the Tools chip: {tools:?} in {bar:?}");
+            assert!(!boxes.contains_key("chat-footer-undo"), "and no word of undo: {:?}", boxes.keys().collect::<Vec<_>>());
+            assert!(!boxes.contains_key("chat-foot-chip-undo") && !boxes.contains_key("chat-foot-row"), "no chip for it over the field, and no row, which it was the only chip of: {:?}", names_with(&boxes, "chat-foot"));
         })
         .unwrap();
 }
@@ -121,10 +100,12 @@ fn no_tools() -> Quiet {
 }
 
 /// Where a person reads one kind of note: as a row of the conversation (the line it shows, what is behind `Details`, and whether it is red,
-/// which only a failure is), or as a word of the footer, and then there is no row.
+/// which only a failure is), or as a word of the footer, and then there is no row, or not at all: the engine tells the word and nothing in the
+/// window draws it (fix227: `Undo off`, which has no chip).
 enum Place {
     Row(&'static str, Option<&'static str>, bool),
     Footer(QuietKey, &'static str),
+    Unseen(QuietKey, &'static str),
 }
 
 fn note(text: &str, bad: bool) -> Event {
@@ -137,7 +118,7 @@ fn the_kinds_of_notes() -> Vec<(&'static str, Event, Place)> {
     // fix125: the note says it in plain words now (it said `native session fork` and `replaying the transcript`), as the engine says it.
     let fork = "Claude cannot fork a session. Cursio starts a new session with what was said before\u{2026}";
     vec![
-        ("undo is off here", Event::Quiet { key: QuietKey::Undo, quiet: Some(undo_off()) }, Place::Footer(QuietKey::Undo, "Undo off")),
+        ("undo is off here", Event::Quiet { key: QuietKey::Undo, quiet: Some(undo_off()) }, Place::Unseen(QuietKey::Undo, "Undo off")),
         ("the agent takes no tools", Event::Quiet { key: QuietKey::Tools, quiet: Some(no_tools()) }, Place::Footer(QuietKey::Tools, "No tools")),
         (
             "went back to before a message",
@@ -215,10 +196,19 @@ fn each_kind_of_note_is_a_word_of_the_footer_or_one_short_line_with_the_rest_beh
                 assert!(rows.is_empty() && drawn.is_empty(), "{kind}: a word of the footer has no row: {rows:?} {drawn:?}");
                 let slug = format!("{key:?}").to_lowercase();
                 assert!(lines.iter().any(|line| *line == format!("quiet {slug}: {word}")), "{kind}: the word is `{word}`: {lines:?}");
-                // The word of undo is the last chip of the row over the field (fix186 t4); the others are chips of the strip under it.
-                let name = if key == QuietKey::Undo { "chat-foot-chip-undo".to_string() } else { super::super::view_strips::quiet_name(key) };
+                // The words of the footer are chips of the strip under the field (the word of undo was the last chip of the row over it, fix186 t4, until fix227).
+                let name = super::super::view_strips::quiet_name(key);
                 let chip = boxes.get(&name).unwrap_or_else(|| panic!("{kind}: the footer draws the word: {:?}", boxes.keys().collect::<Vec<_>>()));
                 assert!(chip.1 > 0.0 && chip.0 + chip.2 <= 360.0 + 0.5, "{kind}: the word is inside the pane: {chip:?}");
+            }
+            // Mended to the new fact (fix227, the owner's A612): the engine tells the word of undo (a script reads it in `describe`) and nothing draws it.
+            Place::Unseen(key, word) => {
+                assert!(rows.is_empty() && drawn.is_empty(), "{kind}: a word that is not drawn has no row: {rows:?} {drawn:?}");
+                let slug = format!("{key:?}").to_lowercase();
+                assert!(lines.iter().any(|line| *line == format!("quiet {slug}: {word}")), "{kind}: the engine still tells the word `{word}`: {lines:?}");
+                let places = ["chat-foot-chip-undo", "chat-foot-card-undo", "chat-footer-undo"];
+                let said: Vec<&String> = boxes.keys().filter(|name| places.iter().any(|place| name.starts_with(place))).collect();
+                assert!(said.is_empty(), "{kind}: nothing in the window is drawn for it: {said:?}");
             }
             Place::Row(line, more, bad) => {
                 let text = text.expect("a row is a note");
