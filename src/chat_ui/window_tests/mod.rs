@@ -305,6 +305,7 @@ mod switch_way_held;
 mod plan_of_its_turn;
 mod roster_after_turn;
 mod foot_agent_row;
+mod agent_list_way_in;
 mod sticky_card_lines;
 mod msg_menu_keyboard;
 mod family_question_lines;
