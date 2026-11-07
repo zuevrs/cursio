@@ -627,6 +627,17 @@ pub(crate) fn hand_back(prompt: &str) -> Option<SubagentNote> {
     Some(SubagentNote { id: from.to_string(), activity: found, done: true, ..SubagentNote::default() })
 }
 
+/// Whether `words` are only Claude Code's own notice that it needs a permission: `Claude needs your permission`, which an older Claude Code ends
+/// with ` to use ` and the tool's name. It says so some seconds after the `PermissionRequest` that said what is wanted, and says less than that did,
+/// so a pane that has those words does not take the notice's in their place (`Said::only_repeats_the_ask`, b1013); said alone, by a Claude Code that
+/// has no `PermissionRequest`, it is all there is of the card and is shown as it is.
+pub(crate) fn is_permission_notice(words: &str) -> bool {
+    words
+        .trim()
+        .strip_prefix("Claude needs your permission")
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(" to use "))
+}
+
 /// What Claude Code's hooks are told, on standard input, when something
 /// happens: which event, and its particulars.
 pub fn claude(report: &Value) -> Verdict {
@@ -704,6 +715,8 @@ pub fn claude(report: &Value) -> Verdict {
         },
         "Notification" => match text(report, "notification_type") {
             Some("permission_prompt" | "elicitation_dialog" | "agent_needs_input") | None => {
+                // Told as it is: the parser keeps no state. A generic notice does not take the words of a `PermissionRequest` off a pane
+                // (`is_permission_notice`); the server, which has the pane's words, decides that.
                 Verdict::state(AgentState::Waiting, text(report, "message").map(str::to_string))
             }
             // The turn is over (the Stop hook said so); this is a reminder.
@@ -1334,6 +1347,22 @@ mod tests {
                 Verdict::Nothing
             );
         }
+    }
+
+    #[test]
+    fn claude_s_notice_that_it_needs_a_permission_is_known_by_its_words_and_no_other_words_are_it() {
+        // The `Notification` of Claude Code 2.1.295 (the real check C107), and the older one that names the tool.
+        assert!(is_permission_notice("Claude needs your permission"));
+        assert!(is_permission_notice("  Claude needs your permission to use Bash "));
+        // What says what is asked is more than the notice, and words that only begin like it are not it.
+        for words in ["", "Wants to run touch x", "Claude is waiting", "Claude needs your permissions", "Claude needs your permission: rm x", "Allow Bash(git push)?"] {
+            assert!(!is_permission_notice(words), "{words}");
+        }
+        // The parser itself keeps no state: the notice is told as it is, and the server decides what a pane keeps of it.
+        assert_eq!(
+            said(json!({"hook_event_name": "Notification", "notification_type": "permission_prompt", "message": "Claude needs your permission"})),
+            state(AgentState::Waiting, Some("Claude needs your permission"))
+        );
     }
 
     #[test]
