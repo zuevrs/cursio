@@ -76,7 +76,7 @@ pub(super) fn narrow(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f3
 #[gpui_kit::test]
 fn in_a_narrow_window_the_way_to_the_config_file_is_not_in_the_row_of_the_pages(cx: &mut TestAppContext) {
     for width in [640.0, 420.0] {
-        let (_guard, handle, _view) = settings_window(cx, Page::Library, &Config::default());
+        let (_guard, handle, _view) = settings_window(cx, Page::Customize, &Config::default());
         let boxes = narrow(cx, handle, width, 800.0);
         let chips: Vec<Spot> = Page::ALL.iter().map(|page| boxes.at(&format!("page-{}", page.name()))).collect();
         let (link, body) = (boxes.at("open-config"), boxes.at("settings-body"));

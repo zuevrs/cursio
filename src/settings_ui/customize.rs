@@ -1,0 +1,969 @@
+//! The Customize view (`build172_customize_one_place`, C4): what the agents on this Mac have of skills, MCP servers, rules, commands, hooks,
+//! subagents and plugins, in one place. Kinds first (the pills), and the agents as marks on each row; a press on a row opens the line of each
+//! agent under it.
+//!
+//! It READS everywhere and WRITES through the three doors that already exist, and no other: a skill or a server of the library is Given to an
+//! agent or Taken back (the library's own dry run, then Apply: `library_chip`), a thing is Added to the library (`library_form`), and Cursio's own
+//! hooks and skill are set up on the Agents page. A rule, a subagent, a plugin, a hook of a person's own has `Open file` and nothing more. What it
+//! draws is `customize::Customize`, read out of the window's way (`customize::policy`): the first open says `Loading`, a later one keeps the
+//! list it had while it reads again.
+//!
+//! The words and probe names are the mock's of `research41_customize_one_place` (`customize-pill-KIND`, `customize-row-KIND-NAME`,
+//! `customize-line-KIND-NAME-AGENT`, `customize-agent-KEY`, `customize-scope`, `customize-search`, `customize-door`).
+
+use super::*;
+use crate::chat_ui::agent_list::face_of;
+use crate::customize::policy::{Job, Shelf, LOOK_EVERY};
+use crate::customize::{self as data, Customize, Reading, Row as Thing, Scope, Source, World};
+use crate::library::{self as store, Agent as Who, State as Has};
+use crate::vendors::customize::{Cell, Kind as Sort, Standing};
+use crate::vendors::{VendorId, VendorSpec};
+use gpui_kit::App;
+use std::time::Instant;
+
+mod empty;
+
+/// What the page says of itself, at its head.
+const LEAD: &str = "What your agents can use, in one place.";
+/// The one rule of what Cursio writes, under the list.
+const FOOT: &str = "Cursio changes an agent's own files only when you give a thing or take it back. Everything else on this page is read, never changed.";
+/// More words that find the page in the settings' own search.
+const WORDS: &str = "customize skills mcp servers rules commands prompts prompt hooks subagents plugins agents claude codex cursor omp pi opencode gemini give take library";
+/// The most rows of a pill that are drawn at once: a search or an agent narrows the rest, and a line under the list says so.
+const MOST_ROWS: usize = 200;
+/// The width under which a line of an agent says it in two or three words.
+const NARROW: f32 = 600.0;
+
+/// What a pill's one button does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Door {
+    AddSkill,
+    AddServer,
+    AddPrompt,
+    OpenFolder,
+    SetUp,
+}
+
+/// A page of the settings that a row of Cursio's own points to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Go {
+    Tools,
+    Teach,
+}
+
+/// The one door of a pill: its words, and what it does. Rules have the folder, hooks have the page that sets Cursio's own up, and the two
+/// kinds that an agent keeps for itself have none.
+pub(super) fn door_of(sort: Sort) -> Option<(&'static str, Door)> {
+    match sort {
+        Sort::Skills => Some(("Add skill", Door::AddSkill)),
+        Sort::Servers => Some(("Add server", Door::AddServer)),
+        Sort::Rules => Some(("Open folder", Door::OpenFolder)),
+        Sort::Commands => Some(("Add prompt", Door::AddPrompt)),
+        Sort::Hooks => Some(("Set up agents", Door::SetUp)),
+        Sort::Subagents | Sort::Plugins => None,
+    }
+}
+
+/// What a kind is called in a sentence about many of them.
+pub(super) fn things(sort: Sort) -> &'static str {
+    match sort {
+        Sort::Skills => "skills",
+        Sort::Servers => "MCP servers",
+        Sort::Rules => "rules",
+        Sort::Commands => "commands",
+        Sort::Hooks => "hooks",
+        Sort::Subagents => "subagents",
+        Sort::Plugins => "plugins",
+    }
+}
+
+/// Names in a sentence: `A`, `A and B`, `A, B and C`.
+pub(super) fn join_names(names: &[&str]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => (*one).to_string(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
+
+/// Which places the list shows things from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Ticks {
+    pub user: bool,
+    pub project: bool,
+    pub library: bool,
+    pub built_in: bool,
+}
+
+impl Ticks {
+    /// A first open: what a person made and what Cursio keeps, and not what an agent ships with.
+    pub(super) const FIRST: Ticks = Ticks { user: true, project: true, library: true, built_in: false };
+
+    pub(super) fn has(self, scope: Scope) -> bool {
+        match scope {
+            Scope::User => self.user,
+            Scope::Project => self.project,
+            Scope::Library => self.library,
+            Scope::BuiltIn => self.built_in,
+        }
+    }
+
+    fn flip(&mut self, scope: Scope) {
+        let slot = match scope {
+            Scope::User => &mut self.user,
+            Scope::Project => &mut self.project,
+            Scope::Library => &mut self.library,
+            Scope::BuiltIn => &mut self.built_in,
+        };
+        *slot = !*slot;
+    }
+}
+
+/// What the view remembers between frames.
+pub(super) struct CustomizePage {
+    /// What was read, and when to read again (`customize::policy`).
+    shelf: Shelf,
+    task: Option<gpui_kit::Task<()>>,
+    /// The timer that wakes the view to look at the files again while it is drawn.
+    tick: Option<gpui_kit::Task<()>>,
+    sort: Sort,
+    /// The agent the list is narrowed to.
+    filter: Option<VendorId>,
+    ticks: Ticks,
+    /// Whether the menu of places is open.
+    menu: bool,
+    search: Entity<Field>,
+    _typing: Subscription,
+    /// The row that is open: its kind and its name.
+    open: Option<(Sort, String)>,
+    /// A door that adds to the library was pressed: its form is drawn over the list.
+    adding: bool,
+    /// The Computer that the front tab runs on, when it is not this Mac: the files here are not its.
+    computer: Option<String>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Where a window test looks: its own home, never the person's.
+    static TEST_WORLD: std::cell::RefCell<Option<World>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(super) fn set_test_world(world: Option<World>) {
+    TEST_WORLD.with(|slot| *slot.borrow_mut() = world);
+}
+
+impl CustomizePage {
+    pub(super) fn new(theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> CustomizePage {
+        let search = cx.new(|cx| Field::new("Search skills, servers, rules\u{2026}", theme, 13.0, window, cx));
+        let typing = cx.subscribe(&search, |_, _, _: &FieldEvent, cx| cx.notify());
+        CustomizePage {
+            shelf: Shelf::new(),
+            task: None,
+            tick: None,
+            sort: Sort::Skills,
+            filter: None,
+            ticks: Ticks::FIRST,
+            menu: false,
+            search,
+            _typing: typing,
+            open: None,
+            adding: false,
+            computer: None,
+        }
+    }
+
+    /// The list of the last time, for a view that opens later: it has something to draw from its first frame.
+    pub(super) fn keep(&mut self, list: std::sync::Arc<Customize>) {
+        self.shelf = Shelf::kept(list);
+    }
+
+    /// What was read last, for the window to keep.
+    pub(super) fn last_list(&self) -> Option<std::sync::Arc<Customize>> {
+        self.shelf.list().cloned()
+    }
+
+    pub(super) fn field(&self) -> &Entity<Field> {
+        &self.search
+    }
+}
+
+impl SettingsView {
+    // ---- reading ------------------------------------------------------------------------------------------------------------
+
+    /// Asked once for every frame that is drawn: starts the thread that reads, or looks, when the policy says so, and sets the timer that wakes
+    /// the view for the next look. Nothing here opens a file.
+    pub(super) fn customize_prepare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page != Page::Customize {
+            return;
+        }
+        if let Some(job) = self.customize.shelf.due(Instant::now(), window.is_window_active()) {
+            self.customize_start(job, cx);
+        }
+        if self.customize.tick.is_none() {
+            self.customize.tick = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(LOOK_EVERY).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.customize.tick = None;
+                    cx.notify();
+                });
+            }));
+        }
+    }
+
+    /// Where to look: the front tab's folder where it has a project, the person's own home, library and agents.
+    fn customize_world(&self) -> World {
+        #[cfg(test)]
+        if let Some(world) = TEST_WORLD.with(|slot| slot.borrow().clone()) {
+            return world;
+        }
+        World::current(self.front.as_ref().map(|front| front.root.clone()))
+    }
+
+    fn customize_start(&mut self, job: Job, cx: &mut Context<Self>) {
+        let world = self.customize_world();
+        let held = self.customize.shelf.list().cloned();
+        self.customize.task = Some(cx.spawn(async move |this, cx| {
+            let read = cx
+                .background_executor()
+                .spawn(async move {
+                    match (job, held) {
+                        (Job::Look, Some(held)) if !held.is_stale(&world) => None,
+                        _ => Some(data::read(&world)),
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.customize.task = None;
+                if this.customize.shelf.done(read) {
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// The view changed an agent's files, or the library, itself: the list is read again at the next frame, whatever the stamp says.
+    pub(super) fn customize_changed(&mut self) {
+        self.customize.shelf.changed_by_us();
+    }
+
+    /// What the form added is in the library: the form is put away, and the list shows the new thing when it is read.
+    pub(super) fn customize_form_done(&mut self) {
+        self.customize.adding = false;
+    }
+
+    /// The page is opened: what was said is let go, and the files are looked at again (the list of the last time stays until they are).
+    pub(super) fn customize_open(&mut self, cx: &mut Context<Self>) {
+        self.customize.open = None;
+        self.customize.menu = false;
+        self.customize.adding = false;
+        self.customize.shelf.look_again();
+        self.library_open(cx);
+    }
+
+    /// The page opened on a pill, narrowed to an agent where one is asked for (`Customize <Agent>...` of the agent's sheet, the palette).
+    pub fn customize_show(&mut self, sort: Option<&str>, agent: Option<&str>, cx: &mut Context<Self>) {
+        if let Some(sort) = sort.and_then(Sort::from_slug) {
+            self.customize.sort = sort;
+        }
+        self.customize.filter = agent.and_then(crate::vendors::by_key);
+        self.customize.open = None;
+        cx.notify();
+    }
+
+    /// The Computer that the front tab runs on, which the window gives when it opens the page: the files drawn are this Mac's.
+    pub fn customize_set_computer(&mut self, computer: Option<String>, cx: &mut Context<Self>) {
+        self.customize.computer = computer;
+        cx.notify();
+    }
+
+    // ---- keys ---------------------------------------------------------------------------------------------------------------
+
+    /// Whether the keyboard is in the search of the page.
+    pub(super) fn customize_has_keyboard(&self, window: &Window, cx: &App) -> bool {
+        self.page == Page::Customize && self.customize.search.read(cx).focus.is_focused(window)
+    }
+
+    /// Escape on the page puts away what is nearest first: the words in the search, the menu of places, the form, the open row. False when
+    /// there is nothing of the page to put away, and the settings are for it.
+    pub(super) fn customize_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.page != Page::Customize {
+            return false;
+        }
+        let search = self.customize.search.clone();
+        if !search.read(cx).text().is_empty() {
+            search.update(cx, |field, cx| field.clear(window, cx));
+        } else if self.customize.menu {
+            self.customize.menu = false;
+        } else if self.customize.adding {
+            self.customize.adding = false;
+        } else if self.customize.open.is_some() {
+            self.customize.open = None;
+        } else if search.read(cx).focus.is_focused(window) {
+            window.focus(&self.focus, cx);
+        } else {
+            return false;
+        }
+        cx.notify();
+        true
+    }
+
+    // ---- what a press does ----------------------------------------------------------------------------------------------------
+
+    fn customize_door_pressed(&mut self, door: Door, window: &mut Window, cx: &mut Context<Self>) {
+        match door {
+            Door::AddSkill | Door::AddServer | Door::AddPrompt => {
+                let kind = match door {
+                    Door::AddSkill => store::Kind::Skill,
+                    Door::AddServer => store::Kind::Server,
+                    _ => store::Kind::Prompt,
+                };
+                self.customize.adding = true;
+                self.customize.menu = false;
+                self.library_start(kind, window, cx);
+            }
+            Door::OpenFolder => {
+                let folder = self.front.as_ref().map(|front| front.root.clone()).or_else(|| crate::procinfo::home());
+                if let Some(folder) = folder {
+                    cx.emit(SettingsEvent::OpenPath(folder));
+                }
+            }
+            Door::SetUp => self.customize_go(Go::Teach, window, cx),
+        }
+        cx.notify();
+    }
+
+    /// A row of Cursio's own points to the page that already does what it says.
+    fn customize_go(&mut self, go: Go, window: &mut Window, cx: &mut Context<Self>) {
+        match go {
+            Go::Tools => self.go(Page::Tools, window, cx),
+            Go::Teach => self.show_teach(window, cx),
+        }
+    }
+
+    // ---- what is drawn --------------------------------------------------------------------------------------------------------
+
+    pub(super) fn customize_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
+        vec![("Customize", String::new(), WORDS, None)]
+    }
+
+    /// What the page says, for tests and scripts.
+    pub(super) fn customize_describe(&self, cx: &App) -> String {
+        if self.page != Page::Customize {
+            return String::new();
+        }
+        let state = &self.customize;
+        let mut out = format!("  customize pill: {}\n", state.sort.slug());
+        out.push_str(&format!(
+            "  customize agent: {}\n",
+            state.filter.map(|id| id.spec().key).unwrap_or("all")
+        ));
+        out.push_str(&format!(
+            "  customize places: user {}, project {}, library {}, built in {}\n",
+            state.ticks.user, state.ticks.project, state.ticks.library, state.ticks.built_in
+        ));
+        out.push_str(&format!("  customize search: {:?}\n", state.search.read(cx).text()));
+        out.push_str(&format!("  customize menu: {}, form: {}\n", if state.menu { "open" } else { "shut" }, if state.adding { "open" } else { "shut" }));
+        if let Some((sort, name)) = &state.open {
+            out.push_str(&format!("  customize open: {} {name}\n", sort.slug()));
+        }
+        match state.shelf.list() {
+            None => out.push_str("  customize: loading\n"),
+            Some(list) => {
+                let keys: Vec<&str> = list.here.iter().map(|id| id.spec().key).collect();
+                out.push_str(&format!("  customize agents here: {}\n", keys.join(", ")));
+                // What each pill lists is what the words in the search leave of it, as the list draws it.
+                let query = state.search.read(cx).text().trim().to_string();
+                for sort in Sort::ALL {
+                    let rows = self.customize_things(list, sort, &query);
+                    let names: Vec<String> = rows
+                        .iter()
+                        .map(|row| {
+                            let marks: Vec<&str> = row.agents.iter().map(|id| id.spec().key).collect();
+                            let scopes: Vec<&str> = row.scopes.iter().map(|scope| scope_word(*scope)).collect();
+                            format!("{} [{}; {}]", row.name, scopes.join("+"), marks.join(","))
+                        })
+                        .collect();
+                    out.push_str(&format!("  customize {}: {} ({})\n", sort.slug(), rows.len(), names.join(" | ")));
+                    if let Some(unread) = self.customize_unread(list, sort) {
+                        out.push_str(&format!("  customize unread {}: {unread}\n", sort.slug()));
+                    }
+                }
+                if self.customize_things(list, state.sort, &query).is_empty() {
+                    let (title, about) = self.customize_empty_words(list, state.sort, &query);
+                    let line = if about.is_empty() { title } else { format!("{title} | {about}") };
+                    out.push_str(&format!("  customize empty: {line}\n"));
+                }
+            }
+        }
+        out
+    }
+
+    pub(super) fn customize_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
+        let mut items: Vec<Item> = self.library_look_items(cx);
+        items.push(Item::About(LEAD));
+        if self.customize.adding {
+            items.push(Item::Block {
+                label: "Add to the library",
+                words: "library add new form prompt skill server mcp folder command address",
+                body: self.customize_form(window, cx).into_any_element(),
+            });
+        }
+        let narrow = window.viewport_size().width < px(NARROW);
+        items.push(Item::Card { label: "Customize", words: WORDS, body: self.customize_body(narrow, window, cx).into_any_element() });
+        items
+    }
+
+    /// The form that adds to the library, over the list, with the door to what the agents already have and a way to put it away.
+    fn customize_form(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(controls::MD))
+            .child(self.library_form(window, cx))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(controls::SM))
+                    .child(self.library_import_block(cx))
+                    .child(named(
+                        widgets::button("customize-form-close", "Close", widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.customize.adding = false;
+                            cx.notify();
+                        })),
+                        || "customize-form-close".to_string(),
+                    )),
+            )
+    }
+
+    fn customize_body(&self, narrow: bool, window: &Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let list = self.customize.shelf.list().cloned();
+        let query = self.customize.search.read(cx).text().trim().to_string();
+        let sort = self.customize.sort;
+        let (here, sorts): (Vec<VendorId>, Vec<Sort>) = match &list {
+            Some(list) => {
+                let cards: Vec<&VendorSpec> = list.here.iter().map(|id| id.spec()).collect();
+                (list.here.clone(), crate::vendors::customize::kinds_here(&cards))
+            }
+            None => (Vec::new(), Sort::ALL.to_vec()),
+        };
+        let sorts = if sorts.is_empty() { Sort::ALL.to_vec() } else { sorts };
+        let rows: Vec<Thing<'_>> = list.as_ref().map(|list| self.customize_things(list, sort, &query)).unwrap_or_default();
+        // An empty list carries the pill's door in its own block (a place has at most one action), so the row over it does not draw the door then.
+        let carries = list.as_deref().is_some_and(|list| rows.is_empty() && self.customize_block_has_the_door(list, sort, &query));
+        let top = self.customize_top(sort, carries, window, cx);
+        let pills = self.customize_pills(&sorts, list.as_deref(), &query, cx);
+        let agents = (here.len() > 1).then(|| self.customize_agents(&here, cx));
+        let body = match &list {
+            None => div()
+                .w_full()
+                .py(px(controls::XL))
+                .child(controls::state_block(controls::Phase::Loading, controls::Room::Page, "Reading what your agents have\u{2026}", &theme).named("customize-loading")),
+            Some(list) if rows.is_empty() => self.customize_empty(list, sort, &query, cx),
+            Some(list) => self.customize_list(list, &rows, &here, narrow, cx),
+        };
+        div()
+            .relative()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(controls::MD))
+            .child(top)
+            .child(pills)
+            .children(agents)
+            .child(controls::settings_card(&theme).child(body))
+            .child(self.customize_foot())
+            .when(self.customize.menu, |page| page.child(self.customize_scope_menu(cx)))
+    }
+
+    /// The rows of a pill that a person sees: the places that are ticked, the agent that is chosen, and what the search says.
+    fn customize_things<'a>(&self, list: &'a Customize, sort: Sort, query: &str) -> Vec<Thing<'a>> {
+        let (ticks, only) = (self.customize.ticks, self.customize.filter);
+        let query = query.trim().to_lowercase();
+        list.rows_where(sort, |entry| ticks.has(entry.scope) && only.map_or(true, |agent| entry.readers.contains(&agent)))
+            .into_iter()
+            .filter(|row| query.is_empty() || row.name.to_lowercase().contains(&query) || row.about.to_lowercase().contains(&query))
+            .collect()
+    }
+
+    /// The search, the menu of places and the one door of the pill, in one row (the door is left out when the empty list under it carries it).
+    fn customize_top(&self, sort: Sort, carries: bool, window: &Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let focus = self.customize.search.read(cx).focus.clone();
+        let state = if focus.is_focused(window) { controls::FieldState::Focused } else { controls::FieldState::Rest };
+        let search = named(
+            controls::field_well(&theme, state)
+                .id("customize-search")
+                .flex_1()
+                .min_w_0()
+                .cursor_text()
+                .on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, window, cx| {
+                    window.focus(&focus, cx);
+                    cx.stop_propagation();
+                })
+                .child(glyph(assets::SEARCH, controls::ICON, theme.text_faint))
+                .child(div().flex_1().min_w_0().child(self.customize.search.clone())),
+            || "customize-search".to_string(),
+        );
+        let scope = named(
+            controls::chip("customize-scope", self.customize_places_words(), theme)
+                .boxed(controls::CONTROL)
+                .icon(assets::GLOBE)
+                .chevron()
+                .selected(self.customize.menu)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.customize.menu = !this.customize.menu;
+                    cx.notify();
+                })),
+            || "customize-scope".to_string(),
+        );
+        let door = door_of(sort).filter(|_| !carries).map(|(label, door)| {
+            named(
+                widgets::button("customize-door", label, widgets::Kind::Secondary, theme)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.customize_door_pressed(door, window, cx))),
+                || "customize-door".to_string(),
+            )
+        });
+        div().w_full().flex().items_center().gap(px(controls::SM)).child(search).child(scope).children(door)
+    }
+
+    /// What the chip of places says: all of them, the one that is left, or how many.
+    fn customize_places_words(&self) -> SharedString {
+        let ticks = self.customize.ticks;
+        let in_a_project = self.front.is_some();
+        if ticks.user && ticks.library && (ticks.project || !in_a_project) {
+            return SharedString::from("All places");
+        }
+        let mut named: Vec<String> = Vec::new();
+        if ticks.user {
+            named.push("User".to_string());
+        }
+        if ticks.project && in_a_project {
+            named.push(self.customize_project_words());
+        }
+        if ticks.library {
+            named.push("Library".to_string());
+        }
+        if ticks.built_in {
+            named.push("Built in".to_string());
+        }
+        match named.len() {
+            0 => SharedString::from("No place"),
+            1 => SharedString::from(named.remove(0)),
+            more => SharedString::from(format!("{more} places")),
+        }
+    }
+
+    fn customize_project_words(&self) -> String {
+        match &self.front {
+            Some(front) => format!("Project: {}", front.name),
+            None => "Project".to_string(),
+        }
+    }
+
+    /// What the chip of places opens: where the things come from, each with a tick. It hangs under the chip, on top of the page.
+    fn customize_scope_menu(&self, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let ticks = self.customize.ticks;
+        let mut lines: Vec<(Scope, String, &'static str)> = vec![(Scope::User, "User".to_string(), "your home folder")];
+        if self.front.is_some() {
+            lines.push((Scope::Project, self.customize_project_words(), "this folder"));
+        }
+        lines.push((Scope::Library, "Library".to_string(), "kept by Cursio"));
+        lines.push((Scope::BuiltIn, "Built in".to_string(), "put there by the agent"));
+        let rows = lines.into_iter().map(|(scope, label, note)| {
+            let id = format!("customize-scope-{}", scope_word(scope).to_lowercase().replace(' ', "-"));
+            let on = ticks.has(scope);
+            let row = div()
+                .id(SharedString::from(id.clone()))
+                .w_full()
+                .h(px(controls::MENU_ROW))
+                .px(px(controls::SM))
+                .flex()
+                .items_center()
+                .gap(px(controls::SM))
+                .rounded(px(controls::RADIUS))
+                .cursor_pointer()
+                .hover_tone(&theme, Tone::Well)
+                .child(div().w(px(16.0)).flex_none().children(on.then(|| glyph(assets::CHECK, controls::ICON_SMALL, theme.text))))
+                .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(label)))
+                .child(div().flex_none().text_size(px(12.0)).text_color(theme.text_faint).child(note))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.customize.ticks.flip(scope);
+                    this.customize.open = None;
+                    cx.notify();
+                }));
+            named(row, move || id).into_any_element()
+        });
+        named(
+            div()
+                .absolute()
+                .top(px(34.0))
+                .right_0()
+                .w(px(300.0))
+                .p(px(controls::XS))
+                .flex()
+                .flex_col()
+                .rounded(px(controls::RADIUS_CARD))
+                .tone(&theme, Tone::Floating)
+                .edge(&theme, Tone::Floating)
+                .shadow(crate::design::shadow(&theme, Tone::Floating))
+                .child(div().px(px(controls::SM)).h(px(24.0)).flex().items_center().text_size(px(11.0)).text_color(theme.text_faint).child("Show things from"))
+                .children(rows),
+            || "customize-scope-menu".to_string(),
+        )
+    }
+
+    /// The pills of the kinds that an agent here has, each with how many things it holds. A kind that no agent here is read for has no number: a
+    /// count of none would say that there is nothing, when Cursio has not looked.
+    fn customize_pills(&self, sorts: &[Sort], list: Option<&Customize>, query: &str, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        div().w_full().flex().flex_wrap().gap(px(6.0)).children(sorts.iter().map(|&sort| {
+            let id = format!("customize-pill-{}", sort.slug());
+            let number = list
+                .filter(|list| list.here.iter().any(|agent| agent.spec().customize.cell(sort).standing() == Standing::Reads))
+                .map(|list| self.customize_things(list, sort, query).len())
+                .filter(|number| *number > 0);
+            let pill = controls::chip(SharedString::from(id.clone()), sort.title(), theme)
+                .boxed(controls::CONTROL)
+                .selected(self.customize.sort == sort)
+                .child(div().text_size(px(11.5)).text_color(theme.text_faint).child(number.map(|number| number.to_string()).unwrap_or_default()))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.customize.sort = sort;
+                    this.customize.open = None;
+                    this.customize.menu = false;
+                    cx.notify();
+                }));
+            named(pill, move || id).into_any_element()
+        }))
+    }
+
+    /// The agents that are here as one row of choices: all of them, or one.
+    fn customize_agents(&self, here: &[VendorId], cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let all = named(
+            controls::segment("customize-agent-all", "All agents", self.customize.filter.is_none(), theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.customize.filter = None;
+                this.customize.open = None;
+                cx.notify();
+            })),
+            || "customize-agent-all".to_string(),
+        );
+        let marks = here.iter().map(|&agent| {
+            let card = agent.spec();
+            let id = format!("customize-agent-{}", card.key);
+            let on = self.customize.filter == Some(agent);
+            named(
+                controls::segment(SharedString::from(id.clone()), "", on, theme)
+                    .px(px(6.0))
+                    .gap(px(6.0))
+                    .child(mark(card, 18.0, theme))
+                    .when(on, |segment| segment.child(div().text_size(px(12.5)).child(card.display_name)))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.customize.filter = Some(agent);
+                        this.customize.open = None;
+                        cx.notify();
+                    })),
+                move || id,
+            )
+        });
+        div().w_full().flex().child(controls::segmented(theme).child(all).children(marks))
+    }
+
+    /// The rows of the pill, each with its open line under it where a press opened it, and the quiet words of what Cursio does not read.
+    fn customize_list(&self, list: &Customize, rows: &[Thing<'_>], here: &[VendorId], narrow: bool, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let sort = self.customize.sort;
+        let mut drawn: Vec<AnyElement> = Vec::new();
+        for row in rows.iter().take(MOST_ROWS) {
+            drawn.push(self.customize_row(row, here, cx).into_any_element());
+            if self.customize.open.as_ref().is_some_and(|(open_sort, name)| *open_sort == sort && *name == row.name) {
+                drawn.push(self.customize_detail(row, here, narrow, cx).into_any_element());
+            }
+        }
+        let cut = (rows.len() > MOST_ROWS).then(|| format!("Showing the first {MOST_ROWS} of {}. Search to narrow them.", rows.len()));
+        let notes: Vec<String> = list
+            .notes
+            .iter()
+            .filter(|note| note.kind == sort && self.customize.filter.is_none_or(|agent| note.agent == Some(agent)))
+            .map(|note| note.text.clone())
+            .collect();
+        let quiet = |text: String| div().px(px(controls::MD)).pt(px(controls::XS)).pb(px(controls::SM)).text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(text));
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .children(drawn)
+            .children(cut.map(quiet))
+            .children(notes.into_iter().map(quiet))
+            .children(self.customize_unread(list, sort).map(quiet))
+    }
+
+    /// The words about agents whose files of this kind Cursio does not read yet: said under the list, so that a list that is short for want of
+    /// reading is not taken for the whole.
+    fn customize_unread(&self, list: &Customize, sort: Sort) -> Option<String> {
+        let names: Vec<&str> = list
+            .here
+            .iter()
+            .filter(|agent| self.customize.filter.is_none_or(|only| only == **agent))
+            .map(|agent| agent.spec())
+            .filter(|card| card.customize.cell(sort).standing() == Standing::DoesNotRead)
+            .map(|card| card.display_name)
+            .collect();
+        (!names.is_empty()).then(|| format!("Cursio does not read the {} of {} yet.", things(sort), join_names(&names)))
+    }
+
+    /// The words of a row: its name, where it is kept, and what it says of itself.
+    fn customize_words(&self, row: &Thing<'_>) -> Div {
+        let theme = self.theme;
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(controls::SM))
+                    .child(div().min_w_0().truncate().text_size(px(controls::SETTING_TITLE)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(row.name.clone())))
+                    .child(div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(self.customize_from(row)))),
+            )
+            .when(!row.about.is_empty(), |words| {
+                words.child(div().min_w_0().truncate().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(row.about.clone())))
+            })
+    }
+
+    /// Where a thing is kept, as a person says it.
+    fn customize_from(&self, row: &Thing<'_>) -> String {
+        match row.source {
+            Source::Cursio => return "Cursio".to_string(),
+            Source::Plugin => return "Plugin".to_string(),
+            Source::Library | Source::Own => {}
+        }
+        let words: Vec<String> = row
+            .scopes
+            .iter()
+            .map(|scope| match scope {
+                Scope::Project => self.customize_project_words(),
+                other => scope_word(*other).to_string(),
+            })
+            .collect();
+        words.join(", ")
+    }
+
+    /// One row: the words, and at the right the marks of the agents that have it. A press opens it under itself.
+    fn customize_row(&self, row: &Thing<'_>, here: &[VendorId], cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let sort = row.kind;
+        let id = format!("customize-row-{}-{}", sort.slug(), crate::probe::slug(&row.name, || "thing".to_string()));
+        let open = self.customize.open.as_ref().is_some_and(|(open_sort, name)| *open_sort == sort && *name == row.name);
+        let name = row.name.clone();
+        // The marks say which agents have it: with ONE agent, or with the list already narrowed to one, they would say nothing.
+        let cross = here.len() > 1 && self.customize.filter.is_none() && !row.agents.is_empty();
+        let ours = matches!(row.source, Source::Cursio | Source::Library);
+        let quiet = if row.agents.is_empty() {
+            if ours { "not given yet" } else { "no agent reads it" }
+        } else if ours {
+            "linked by Cursio"
+        } else {
+            "its own file"
+        };
+        let marks = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .children(cross.then(|| div().flex().items_center().gap(px(4.0)).children(row.agents.iter().map(|agent| mark(agent.spec(), 18.0, theme)))))
+            .children((!cross).then(|| div().text_size(px(12.0)).text_color(theme.text_faint).child(quiet)))
+            .child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON_SMALL, theme.text_faint));
+        let press = named(
+            self.press_area().id(SharedString::from(id.clone())).child(self.customize_words(row)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                let now = (sort, name.clone());
+                this.customize.open = if this.customize.open.as_ref() == Some(&now) { None } else { Some(now) };
+                this.customize.menu = false;
+                cx.notify();
+            })),
+            move || id,
+        );
+        self.list_row_to_press().child(press).child(div().flex_none().flex().items_center().child(marks))
+    }
+
+    /// The row of one thing opened: each agent that is here, how it stands with it, and what a press does.
+    fn customize_detail(&self, row: &Thing<'_>, here: &[VendorId], narrow: bool, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let sort = row.kind;
+        let from_library = row.source == Source::Library;
+        let cursio = row.source == Source::Cursio;
+        let lines: Vec<Div> = here.iter().map(|&agent| {
+            let card = agent.spec();
+            let cell = card.customize.cell(sort);
+            let has = row.agents.contains(&agent);
+            let own = row.entries.iter().find(|entry| entry.agent == Some(agent) && entry.reading != Reading::Read);
+            let (words, action): (String, Option<(&'static str, Has)>) = match cell {
+                Cell::Not(_) => (format!("has no {}", sort.noun()), None),
+                Cell::Unknown => (format!("Cursio does not read its {}", things(sort)), None),
+                Cell::Has(_) if cursio => match sort {
+                    Sort::Servers => ((if has { "has Cursio's tools" } else { "does not have them" }).to_string(), None),
+                    _ => {
+                        let state = row.entries.iter().find(|entry| entry.agent == Some(agent)).map(|entry| entry.note.clone()).filter(|note| !note.is_empty());
+                        (state.unwrap_or_else(|| (if has { "set up" } else { "not set up" }).to_string()), None)
+                    }
+                },
+                Cell::Has(_) if from_library && matches!(sort, Sort::Skills | Sort::Servers) => match Who::try_from(agent).ok().and_then(|who| self.library_state_of(if sort == Sort::Skills { store::Kind::Skill } else { store::Kind::Server }, &row.name, who)) {
+                    Some(Has::Installed) => (format!("a link Cursio made in its {}", sort.noun()), Some(("Take", Has::Installed))),
+                    Some(Has::Not) => ("not given".to_string(), Some(("Give", Has::Not))),
+                    Some(Has::Different(_)) => (format!("has its own with that name, in its {}", sort.noun()), None),
+                    None if has => (format!("a link Cursio made in its {}", sort.noun()), None),
+                    None => ("not given".to_string(), None),
+                },
+                Cell::Has(_) if has => (format!("its own, in its {}", sort.noun()), None),
+                Cell::Has(_) => ("does not have it".to_string(), None),
+            };
+            let words = match own {
+                Some(entry) => match &entry.reading {
+                    Reading::Unreadable(why) => format!("{words}, but it {why}"),
+                    Reading::Read => words,
+                },
+                None => words,
+            };
+            let words = if narrow { short_words(&words, has, from_library || cursio) } else { words };
+            let line_id = format!("customize-line-{}-{}-{}", sort.slug(), crate::probe::slug(&row.name, || "thing".to_string()), card.key);
+            let name = row.name.clone();
+            let button = action.map(|(label, state)| {
+                let id = format!("{line_id}-do");
+                let name = name.clone();
+                named(
+                    widgets::button(SharedString::from(id.clone()), label, widgets::Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        if let Ok(who) = Who::try_from(agent) {
+                            let kind = if sort == Sort::Servers { store::Kind::Server } else { store::Kind::Skill };
+                            this.library_chip(kind, &name, who, &state, cx);
+                        }
+                    })),
+                    move || id,
+                )
+            });
+            named(
+                div()
+                .w_full()
+                .h(px(32.0))
+                .px(px(controls::MD))
+                .flex()
+                .items_center()
+                .gap(px(controls::MD))
+                .child(
+                    div()
+                        .w(px(if narrow { 96.0 } else { 120.0 }))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(controls::SM))
+                        .child(mark(card, 18.0, theme))
+                        .child(div().min_w_0().truncate().text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(if cell.may_have() { theme.text } else { theme.text_faint }).child(card.chip_label)),
+                )
+                .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(if has { theme.text_dim } else { theme.text_faint }).child(SharedString::from(words)))
+                .child(div().w(px(64.0)).flex_none().flex().justify_end().children(button)),
+                move || line_id,
+            )
+        }).collect();
+        let file = row.entries.iter().find_map(|entry| entry.file.clone());
+        let open_file = file.map(|path| self.customize_action("customize-open-file", "Open file", cx, move |_, _, cx| cx.emit(SettingsEvent::OpenPath(path.clone()))));
+        let remove = (from_library && matches!(sort, Sort::Skills | Sort::Servers | Sort::Commands)).then(|| {
+            let kind = match sort {
+                Sort::Skills => store::Kind::Skill,
+                Sort::Servers => store::Kind::Server,
+                _ => store::Kind::Prompt,
+            };
+            self.library_remove_button(kind, &row.name, cx)
+        });
+        let door: Option<(&'static str, &'static str, Go)> = match (sort, cursio) {
+            (Sort::Servers, true) => Some(("customize-open-tools", "Open Tools", Go::Tools)),
+            (Sort::Hooks | Sort::Skills, true) => Some(("customize-set-up", "Set up agents", Go::Teach)),
+            _ => None,
+        };
+        let foot = div()
+            .w_full()
+            .px(px(controls::SM))
+            .py(px(controls::XS))
+            .flex()
+            .items_center()
+            .gap(px(controls::XS))
+            .children(open_file)
+            .children(remove)
+            .children(door.map(|(id, label, go)| self.customize_action(id, label, cx, move |this, window, cx| this.customize_go(go, window, cx))));
+        named(
+            div()
+                .w_full()
+                .mb(px(controls::SM))
+                .px(px(controls::XS))
+                .child(div().w_full().py(px(controls::XS)).rounded(px(controls::RADIUS_CARD)).tone(&theme, Tone::Well).children(lines).child(foot)),
+            || "customize-detail".to_string(),
+        )
+    }
+
+    /// A quiet button of the open row that does something with the view.
+    fn customize_action(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        cx: &mut Context<Self>,
+        what: impl Fn(&mut SettingsView, &mut Window, &mut Context<SettingsView>) + 'static,
+    ) -> AnyElement {
+        named(
+            widgets::button(id, label, widgets::Kind::Quiet, self.theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| what(this, window, cx))),
+            move || id.to_string(),
+        )
+        .into_any_element()
+    }
+
+    /// The words under the list: the one rule of what Cursio writes, and where these files are when the tab is on another computer.
+    fn customize_foot(&self) -> Div {
+        let theme = self.theme;
+        let computer = self.customize.computer.as_ref().map(|name| format!("These are this Mac's files, not {name}'s."));
+        div()
+            .w_full()
+            .px(px(controls::MD))
+            .flex()
+            .flex_col()
+            .gap(px(controls::XS))
+            .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_faint).child(FOOT))
+            .children(computer.map(|line| named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_faint).child(SharedString::from(line)), || "customize-computer".to_string())))
+    }
+}
+
+/// The mark of an agent, as the rail has it.
+fn mark(card: &VendorSpec, size: f32, theme: Theme) -> Div {
+    widgets::brand_tile(size, crate::design::R_SMALL, crate::mark::auto_rgb(card.key), face_of(card.key), None, theme)
+}
+
+/// A place as a person says it.
+pub(super) fn scope_word(scope: Scope) -> &'static str {
+    match scope {
+        Scope::User => "User",
+        Scope::Project => "Project",
+        Scope::Library => "Library",
+        Scope::BuiltIn => "Built in",
+    }
+}
+
+/// The line of an agent in a window under 600 points: two or three words.
+fn short_words(words: &str, has: bool, ours: bool) -> String {
+    if words.starts_with("has no") || words.starts_with("Cursio does not read") {
+        return words.to_string();
+    }
+    match (has, ours) {
+        (true, true) => "linked by Cursio",
+        (true, false) => "its own",
+        (false, true) => "not given",
+        (false, false) => "",
+    }
+    .to_string()
+}
+
+#[cfg(test)]
+mod tests;

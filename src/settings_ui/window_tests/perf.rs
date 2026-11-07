@@ -114,13 +114,15 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
             (Page::Shortcuts, "Go to the next prompt", None),
             (Page::Shortcuts, "Go to the previous prompt", None),
             (Page::Shortcuts, "Quick Entry", None),
-            (Page::Library, "Prompts", None),
-            (Page::Library, "Add to the library", None),
             (Page::Terminal, "Fold old prompts", None),
             // build71 k3: the row of the Terminal page that says what it protects (the key `auto_secure_input`) has the word in its title.
             (Page::Terminal, "Protect password prompts", None),
             (Page::Terminal, "Let shells say where commands are", None),
             (Page::Terminal, "Tab menu", None),
+            // build172, MENDED to the new fact: the Library page is Customize, whose one row has `prompts` among its words (the Commands pill) and
+            // not in its title, so it stands after every row that says the word in its title (it was two rows, `Prompts` and `Add to the library`,
+            // and stood after the Shortcuts).
+            (Page::Customize, "Customize", None),
             // build117, t5, mended to the NEW fact: the row `Shell icons` of the Appearance page says `Plain is one prompt for every tab with no
             // agent`, so the word finds it, after everything that is about the prompts themselves.
             (Page::Appearance, "Shell icons", None),
@@ -223,7 +225,7 @@ fn opening_settings_on_appearance_with_200_library_items_does_not_read_library_u
 
     // Switching to the Library page schedules the read on the background executor, not on the UI thread.
     cx.update_window(handle, |_, window, cx| {
-        view.update(cx, |view, cx| view.go(Page::Library, window, cx));
+        view.update(cx, |view, cx| view.go(Page::Customize, window, cx));
     })
     .expect("the window is open");
     assert_eq!(

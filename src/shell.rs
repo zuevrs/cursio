@@ -1370,6 +1370,11 @@ impl Shell {
                 let (key, seen) = (*key, self.active == 0);
                 self.local().update(cx, |workspace, cx| workspace.agent_update_by_key(key, seen, window, cx));
             }
+            SettingsEvent::OpenPath(path) => {
+                // What a row of Customize points at is shown in this Mac's window, as `cursio PATH` shows it, so the settings are put away.
+                self.close_settings(window, cx);
+                self.open_path_handed_over(path, window, cx);
+            }
             SettingsEvent::Import => self.open_import(None, window, cx),
             SettingsEvent::CheckForUpdates => self.check_for_updates(cx),
             SettingsEvent::Plugin(what) => {
