@@ -647,6 +647,11 @@ pub(super) fn work_folds(calls: Calls, after: &[Slot]) -> bool {
 /// Whether a message that is sent from the end goes up to its line as a move: where motion is wanted. A test of the window leaves it off, as a script does
 /// (`widgets::moves` is true in a unit test, which cannot tell it from a window with motion, and every older pin of the page is of the list that is put there at
 /// once); a test of the move turns it on with `glide_in_test` and gives it back when it ends.
+///
+/// It is also what pages a SHORT Thread (b1013, A579's rule, pinned by `note_first_message.rs`): without the move (a script, reduced motion) the list is put on the message
+/// at once and a Thread that holds only a note and one message has nothing to scroll, so the note stays in sight at the list's top and the message under it (at 16 and 40
+/// points); with the move the room comes up under the end over its time and the note goes out of sight. Giving the short list that room at once would move every picture that
+/// sends a message into a short Thread, so the rule stays the move's.
 fn glides() -> bool {
     #[cfg(test)]
     {

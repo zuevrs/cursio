@@ -143,9 +143,9 @@ impl Drop for Gliding {
 }
 
 /// The agent is up when Return is pressed (the other way round from the last test): the page of A579 is armed. What it does to the VIEW is read with the move
-/// of a page on (`moves`; the tests below call it so, see why under them) and with the turn at its start or at its end (`ends`: the answer and `Done`); the log
-/// must hold the note in both.
-fn the_up_path(cx: &mut TestAppContext, moves: bool, ends: bool) {
+/// of a page on (`moves`; the tests below call it so, see why under them) or off, and with the turn at its start or at its end (`ends`: the answer and `Done`); the log
+/// must hold the note in all of them. It says where the note and the message stand under the top of the list, as the last frame drew them, and whether the note is in sight.
+fn the_up_path(cx: &mut TestAppContext, moves: bool, ends: bool) -> (Option<f32>, Option<f32>, bool) {
     let _glide = moves.then(Gliding::on);
     let seen = window_over(cx, vec![the_note()]);
     assert_eq!(seen.note_at(cx), Some(0), "the Thread opens with the note");
@@ -161,21 +161,39 @@ fn the_up_path(cx: &mut TestAppContext, moves: bool, ends: bool) {
     assert_eq!(seen.note_at(cx), Some(0), "the log still holds the note, above the message");
     let (note, message) = (seen.line_of(0, cx), seen.line_of(1, cx));
     assert!(message.is_some(), "the message was drawn: {note:?} {message:?}");
-    assert!(!seen.in_sight(0, cx), "moves {moves}, ends {ends}: the line of the note and of the message, under the top of the list: {note:?} {message:?}");
+    (note, message, seen.in_sight(0, cx))
 }
 
 /// The page is pinned WITH its move (`Gliding`) only. Without the move (a test, a script) the list of a Thread that holds just the note and one message is not
 /// scrolled: the note stays at 16 points and the message at 40, the note in sight. That was measured in r203's gate, where the two variants without the move that were
 /// first written here failed alone and no other commit of the round touches the page; they are taken out, the page of a long list put there at once is pinned by
-/// the older pins of the page, and `b1013` asks whether a window with reduced motion should page a short Thread too.
+/// the older pins of the page, and `b1013` asks whether a window with reduced motion should page a short Thread too (the test after these two holds its answer).
 #[gpui_kit::test]
 fn the_first_message_to_an_agent_that_is_up_leaves_the_note_in_the_log_and_out_of_sight_with_the_move_at_the_start_of_its_turn(cx: &mut TestAppContext) {
-    the_up_path(cx, true, false);
+    let (note, message, in_sight) = the_up_path(cx, true, false);
+    assert!(!in_sight, "with the move, at the start of the turn: the line of the note and of the message, under the top of the list: {note:?} {message:?}");
 }
 
 #[gpui_kit::test]
 fn the_first_message_to_an_agent_that_is_up_leaves_the_note_in_the_log_and_out_of_sight_with_the_move_at_the_end_of_its_turn(cx: &mut TestAppContext) {
-    the_up_path(cx, true, true);
+    let (note, message, in_sight) = the_up_path(cx, true, true);
+    assert!(!in_sight, "with the move, at the end of the turn: the line of the note and of the message, under the top of the list: {note:?} {message:?}");
+}
+
+/// b1013 (r203's gate): THE TWO END STATES in one test, so that the rule is pinned and not only remembered. A message sent to an agent that is up pages the Thread (the note goes out
+/// of sight, one scroll above the message at the top) only WITH the move of A579; without it (a script, reduced motion: `page::glides` is false in a test unless it is turned on) the
+/// list of a Thread that holds just the note and one message is not scrolled, the note stays under the top padding of the list and the message under it, the note in sight. It is the
+/// rule and not a fault: the room that lets the list put a message at the top comes with the move, and giving a short list that room at once would move every picture that sends a
+/// message into a short Thread (`page::glides` says so over the rule). A change of either state is a deliberate change of A579's rule and is written here as one.
+#[gpui_kit::test]
+fn a_message_to_an_agent_that_is_up_pages_a_short_thread_only_with_the_move_and_without_it_the_list_is_not_scrolled(cx: &mut TestAppContext) {
+    let (note, message, in_sight) = the_up_path(cx, true, false);
+    assert!(!in_sight, "with the move the Thread is paged and the note is out of sight: {note:?} {message:?}");
+    let (note, message, in_sight) = the_up_path(cx, false, false);
+    assert!(in_sight, "without the move the list is not scrolled and the note stays in sight: {note:?} {message:?}");
+    let (note, message) = (note.expect("the note was drawn"), message.expect("the message was drawn"));
+    assert!((note - S4).abs() <= 1.0, "the note stays at the top padding of the list: {note}");
+    assert!(message > note, "and the message stands under it: {note} {message}");
 }
 
 #[gpui_kit::test]
