@@ -29,6 +29,15 @@ pub(super) struct Inheritance {
     pub settings: Vec<Setting>,
 }
 
+/// What a pane that is switched to the other form of its agent takes with it (`Workspace::picks_to_carry`): the options that the person had picked in the Thread, and
+/// the agent they were picked in, so that they are never given to another one.
+#[derive(Clone, Debug)]
+pub(super) struct Picks {
+    /// The agent's key (`Product::key`).
+    pub agent: String,
+    pub settings: Vec<Setting>,
+}
+
 /// Whether an option is the model: the one that has to be chosen first, since the levels of the others may be those of that model.
 fn is_model(setting: &Setting) -> bool {
     setting.id == "model" || setting.category == "model"
@@ -97,6 +106,32 @@ impl Workspace {
         }
     }
 
+    /// What the person has picked in the pane `id` that a switch to the other form of its agent is to keep (`build176_switch_keeps_the_picks`): what a Thread has now
+    /// (a fork is given the same: nothing is asked for what the next Thread already has), or what a screen holds from its Thread (`Terminal::carries_picks`), and none of it
+    /// for a screen whose agent is not the one the picks were made in (the person ran another one there). A pane that is still opening has no agent that can be read, and is
+    /// the one it was made for.
+    pub(super) fn picks_to_carry(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Picks> {
+        let terminal = self.panes.get(&id)?.terminal.read(cx);
+        let in_front = self.switch_of(id, cx).map(|switch| switch.product.key().to_string());
+        if let Some(log) = terminal.chat().filter(|log| !log.settings.is_empty()) {
+            let agent = in_front.or_else(|| crate::sessions::Product::named(&log.who).map(|product| product.key().to_string()))?;
+            return Some(Picks { agent, settings: log.settings.clone() });
+        }
+        let (agent, settings) = terminal.picks()?;
+        in_front.as_deref().is_none_or(|key| key == agent).then(|| Picks { agent: agent.to_string(), settings: settings.to_vec() })
+    }
+
+    /// The pane `new` took the place of a pane whose picks were `picks`: the pane holds them (a screen has no options that the window reads, and a Thread that is still
+    /// coming up has none yet, so a second switch goes on with them), and a Thread (`to_thread`) is asked for them once its agent is up.
+    pub(super) fn keep_picks(&mut self, new: PaneId, picks: Picks, to_thread: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(terminal) = self.panes.get(&new).map(|pane| pane.terminal.clone()) {
+            terminal.update(cx, |terminal, _| terminal.carries_picks(&picks.agent, picks.settings.clone()));
+        }
+        if to_thread {
+            self.carry_options_into(new, picks.settings, window, cx);
+        }
+    }
+
     /// The brief of a fork waits for the first words of the person (`prelude` is `handoff::quiet_prelude` of its first message): the card of the pointer
     /// is in the Thread now, and the pointer goes in front of the message that is sent next. It is what a switch of agent does where the last turn ended
     /// well (`replace_chat_in_pane`), and it costs no turn of the agent that answers a brief and nothing else (`noted`).
@@ -115,16 +150,23 @@ impl Workspace {
         if let Some(terminal) = self.panes.get(&fork).map(|pane| pane.terminal.clone()) {
             terminal.update(cx, |terminal, _| terminal.carries_title(parent.title.clone()));
         }
-        if parent.settings.is_empty() {
+        self.carry_options_into(fork, parent.settings, window, cx);
+    }
+
+    /// The Thread in `pane` is asked for the options in `wanted`, one at a time and the model first, once its agent is up (`to_repeat`: nothing is asked
+    /// for what the Thread has already). A fork is given its parent's this way, and so is a Thread that comes back from the agent's own screen
+    /// (`keep_picks`, `build176_switch_keeps_the_picks`): a new Thread on an old session begins at what the agent gives a session, and the person's picks
+    /// are not its.
+    pub(super) fn carry_options_into(&mut self, pane: PaneId, wanted: Vec<Setting>, window: &mut Window, cx: &mut Context<Self>) {
+        if wanted.is_empty() {
             return;
         }
-        let wanted = parent.settings;
         cx.spawn_in(window, async move |this, cx| {
             let (mut looks, mut quiet) = (0u32, 0u32);
             let mut asked: Vec<String> = Vec::new();
             loop {
                 let step = this.update_in(cx, |this, _, cx| {
-                    let Some(terminal) = this.panes.get(&fork).map(|pane| pane.terminal.clone()) else { return Look::Over };
+                    let Some(terminal) = this.panes.get(&pane).map(|pane| pane.terminal.clone()) else { return Look::Over };
                     let terminal = terminal.read(cx);
                     match terminal.chat() {
                         Some(log) if log.over => Look::Over,
@@ -132,7 +174,7 @@ impl Workspace {
                             Some((id, value)) => {
                                 // No agent runs in a window test and nothing is sent there: what would have been is written down.
                                 #[cfg(test)]
-                                ASKED_IN_TEST.with(|seen| seen.borrow_mut().push((fork, id.clone(), value.clone())));
+                                ASKED_IN_TEST.with(|seen| seen.borrow_mut().push((pane, id.clone(), value.clone())));
                                 // Not sent now (the agent's sign-in goes on): it is asked for again at the next look. A window test sends nothing, ever, and
                                 // the option counts as asked there, so that the next one is looked at.
                                 if terminal.send_chat(&chat::Input::Set { id: id.clone(), value }) || cfg!(test) {

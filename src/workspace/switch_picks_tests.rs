@@ -1,0 +1,153 @@
+//! The picks of a Thread go with it to the agent's own screen and back (`build176_switch_keeps_the_picks`, s1; A635 and A636).
+//!
+//! The owner set the effort of a Claude Thread to `xhigh`, pressed `Show Terminal`, read `max` on the screen, came back, and the Thread stood at the
+//! agent's default again. The Thread that comes back is a new one on the old session, and an agent says what it gives a session, not what the person
+//! had picked in the Thread. A switch now keeps the Thread's options with the pane (the screen that takes its place holds them, `Terminal::carries_picks`)
+//! and the Thread that takes the screen's place is asked for them once its agent is up, as a fork is (`fork_carry::carry_options_into`).
+//!
+//! Nothing here starts an agent: the Thread and the screen are the stand-ins of `switch_unwritten_tests`, each Thread is told what its agent would tell
+//! it when it comes up, and what the window would have asked of the agent is read from `fork_carry::asked_in_test`.
+
+use super::fork_carry::asked_in_test;
+use super::limit_continue_window_tests::settle;
+use super::switch_unwritten_tests::{folder, homes_in, let_card_in, scene, screen_is_up, session_of, stand_in_wrote, with};
+use super::*;
+use crate::chat::{Choose, Event, Setting};
+use crate::sessions::{self, Product};
+use gpui_kit::TestAppContext;
+
+/// The pane of the Thread that goes to the screen and back.
+const PANE: PaneId = 760;
+
+fn choice(value: &str) -> Choose {
+    Choose { value: value.to_string(), name: value.to_string(), note: String::new(), group: String::new() }
+}
+
+/// An option of the agent with the values that it takes, and the one it is at.
+fn option(id: &str, category: &str, current: &str, values: &[&str]) -> Setting {
+    Setting { id: id.to_string(), name: id.to_string(), category: category.to_string(), current: current.to_string(), choices: values.iter().map(|value| choice(value)).collect(), note: String::new() }
+}
+
+/// Claude Code's own levels of effort and two of its models, as its adapter lists them.
+const LEVELS: [&str; 6] = ["default", "low", "medium", "high", "xhigh", "max"];
+const MODELS: [&str; 2] = ["sonnet", "opus"];
+
+/// What the person picked in the Thread: the second model, at the effort `xhigh`.
+fn picked() -> Vec<Setting> {
+    vec![option("model", "model", "opus", &MODELS), option("effort", "thought_level", "xhigh", &LEVELS)]
+}
+
+/// What a Thread that begins has: the agent's own defaults (the first model, and no effort of the person's).
+fn defaults() -> Vec<Setting> {
+    vec![option("model", "model", "sonnet", &MODELS), option("effort", "thought_level", "default", &LEVELS)]
+}
+
+/// What a trip through the screen asked of the Thread that came back, in order: the option and the value.
+struct Trip {
+    asked: Vec<(String, String)>,
+}
+
+/// The Thread of `product` in a window, with `picks` on it and `messages` written in its session. It goes to its screen (`in_front` is the agent that
+/// the screen turns out to be: its own, as it should, unless the person ran another one there) and back, and the agent of the Thread that comes back
+/// says `comes_back_with` when it is up.
+fn there_and_back(cx: &mut TestAppContext, label: &str, product: Product, messages: usize, picks: Vec<Setting>, comes_back_with: Vec<Setting>, in_front: Option<Product>) -> Trip {
+    let came_to = in_front.unwrap_or(product);
+    let dir = folder(&format!("picks-{label}"));
+    let (root, session) = (dir.join("project"), session_of(product));
+    stand_in_wrote(&homes_in(&dir), &root, product, &session, messages);
+    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let (_guard, handle, workspace) = scene(cx, PANE, product, &session, &root);
+    with(cx, handle, &workspace, |ws, _, cx| ws.panes[&PANE].terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Settings { items: picks }], cx)));
+    // Show Terminal: the screen takes the place of the Thread, comes up, and the card goes out.
+    let opening = with(cx, handle, &workspace, |ws, window, cx| {
+        ws.switch_form_with(PANE, None, false, window, cx);
+        ws.tabs[0].focused
+    });
+    assert_ne!(opening, PANE, "{label}: the pane is replaced by the one that opens the screen");
+    with(cx, handle, &workspace, |ws, _, cx| {
+        screen_is_up(ws, opening, came_to.key(), &root, cx);
+        let_card_in(ws, opening, Duration::from_millis(400));
+        ws.watch_switch(opening, cx);
+        ws.panes.get_mut(&opening).expect("the pane").switching = None;
+    });
+    // Show Thread on the screen: a new Thread takes its place.
+    asked_in_test();
+    let thread = with(cx, handle, &workspace, |ws, window, cx| {
+        ws.switch_form_with(opening, None, false, window, cx);
+        ws.tabs[0].focused
+    });
+    assert_ne!(thread, opening, "{label}: the Thread takes the place of the screen");
+    comes_up(cx, &workspace, handle, thread, came_to, comes_back_with, &session, &root);
+    let _ = std::fs::remove_dir_all(&dir);
+    Trip { asked: asked_for(thread, label) }
+}
+
+/// What a program that starts says: that the conversation begins, its options, and that it is ready with this session. The window then has all the
+/// time it needs to look at the Thread (`settle`).
+fn comes_up(cx: &mut TestAppContext, workspace: &Entity<Workspace>, handle: gpui_kit::AnyWindowHandle, pane: PaneId, product: Product, settings: Vec<Setting>, session: &str, root: &std::path::Path) {
+    let said = [Event::Reset, Event::Settings { items: settings }, Event::Hello { who: product.name().into(), cwd: root.to_string_lossy().into_owned(), ready: true, session: Some(session.into()) }];
+    with(cx, handle, workspace, |ws, _, cx| ws.panes[&pane].terminal.update(cx, |terminal, cx| terminal.hears(&said, cx)));
+    for _ in 0..3 {
+        settle(cx, handle);
+    }
+}
+
+/// What the window asked of the Thread in `pane`; an ask of any other pane is a fault.
+fn asked_for(pane: PaneId, label: &str) -> Vec<(String, String)> {
+    asked_in_test()
+        .into_iter()
+        .map(|(asked, id, value)| {
+            assert_eq!(asked, pane, "{label}: a Thread that is not the one that came back was asked for {id}");
+            (id, value)
+        })
+        .collect()
+}
+
+fn pair(id: &str, value: &str) -> (String, String) {
+    (id.to_string(), value.to_string())
+}
+
+#[gpui_kit::test]
+fn the_picks_of_a_thread_are_asked_of_the_thread_that_comes_back_from_the_screen_the_model_first(cx: &mut TestAppContext) {
+    // The session is written (a message was answered): the Thread goes back to it, and it is a new Thread on the old session.
+    let trip = there_and_back(cx, "written", Product::Claude, 1, picked(), defaults(), None);
+    assert_eq!(trip.asked, [pair("model", "opus"), pair("effort", "xhigh")], "the Thread is asked for what the person had picked, the model first");
+}
+
+#[gpui_kit::test]
+fn a_thread_with_nothing_written_that_begins_anew_after_the_screen_takes_the_picks_too(cx: &mut TestAppContext) {
+    // Nothing was said in the Thread, so the agent wrote no session: what comes back is a Thread that begins anew (`Back::New`), and the person's
+    // picks (made before the first message) are still theirs.
+    let trip = there_and_back(cx, "anew", Product::Claude, 0, picked(), defaults(), None);
+    assert_eq!(trip.asked, [pair("model", "opus"), pair("effort", "xhigh")]);
+}
+
+#[gpui_kit::test]
+fn a_thread_that_never_left_its_defaults_asks_nothing_of_the_one_that_comes_back(cx: &mut TestAppContext) {
+    let trip = there_and_back(cx, "defaults", Product::Claude, 1, defaults(), defaults(), None);
+    assert_eq!(trip.asked, [], "nothing was picked, so nothing is asked");
+}
+
+#[gpui_kit::test]
+fn what_the_thread_that_comes_back_has_already_is_not_asked(cx: &mut TestAppContext) {
+    // The agent gave the new Thread the effort the person had picked (it kept it in its own settings): only the model is left to ask.
+    let kept = vec![option("model", "model", "sonnet", &MODELS), option("effort", "thought_level", "xhigh", &LEVELS)];
+    let trip = there_and_back(cx, "has", Product::Claude, 1, picked(), kept, None);
+    assert_eq!(trip.asked, [pair("model", "opus")], "the model was not the same, the effort was");
+}
+
+#[gpui_kit::test]
+fn a_level_the_agent_does_not_offer_is_not_asked_for(cx: &mut TestAppContext) {
+    // The new Thread's agent has no `xhigh` among its levels: a value it cannot take is not asked for (`fork_carry::to_repeat`).
+    let fewer = vec![option("model", "model", "sonnet", &MODELS), option("effort", "thought_level", "default", &["default", "low", "high"])];
+    let trip = there_and_back(cx, "fewer", Product::Claude, 1, picked(), fewer, None);
+    assert_eq!(trip.asked, [pair("model", "opus")]);
+}
+
+#[gpui_kit::test]
+fn the_picks_of_one_agent_are_not_given_to_the_screen_that_turned_out_to_be_another(cx: &mut TestAppContext) {
+    // The pane was Claude Code's Thread; what is in front on the screen that took its place is Codex (the person ran it there). The words of the new
+    // Thread are the same as the picks' ON PURPOSE: only the agent that the picks were made in keeps them apart, and Claude's `xhigh` is not Codex's.
+    let trip = there_and_back(cx, "other", Product::Claude, 1, picked(), defaults(), Some(Product::Codex));
+    assert_eq!(trip.asked, [], "what was picked in another agent's Thread is forgotten");
+}

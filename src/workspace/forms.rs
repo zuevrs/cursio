@@ -755,8 +755,15 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<PaneId> {
+        // What the person picked in the Thread (the model, how much it thinks) goes on with the pane too: the screen holds it, and the Thread that comes back is
+        // asked for it (`fork_carry`; A635, A636). It is read before the pane is let go of, and a pane that is still opening hands over what it held.
+        let picks = self.picks_to_carry(id, cx);
+        let to_thread = agents::form_of(input.trim()) == Form::Chat;
         let new = self.replace_pane(id, input, cwd, session, window, cx)?;
         ChatView::carry_draft(self.machine.as_deref().unwrap_or(""), id, new);
+        if let Some(picks) = picks {
+            self.keep_picks(new, picks, to_thread, window, cx);
+        }
         Some(new)
     }
 
@@ -1171,6 +1178,11 @@ mod switch_fresh_screen_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_states_tests.rs"]
 mod switch_states_tests;
+
+// The picks of a Thread (model, effort) go with it to the agent's own screen and back (`build176_switch_keeps_the_picks`, s1; A635, A636).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_picks_tests.rs"]
+mod switch_picks_tests;
 
 #[cfg(test)]
 mod tests {
