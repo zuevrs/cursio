@@ -364,3 +364,4 @@ mod select;
 mod kit_rules;
 // The form of an Automation in the order a person thinks it, and a foot that stays (build171_automation_form_calm, f1).
 mod schedule_form_order;
+mod schedule_form_when;

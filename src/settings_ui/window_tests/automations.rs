@@ -16,7 +16,8 @@ fn a_schedule_is_made_in_the_form_once_its_time_is_one_and_a_wrong_one_is_told_a
     for name in [
         "schedule-form",
         "schedule-form-name",
-        "schedule-form-when",
+        // Mended to the NEW fact of build171 (f2), not loosened: the time is chosen by KIND from a list, and the field where it is typed is under More options.
+        "select-schedule-form-when-kind",
         "schedule-form-project",
         "schedule-form-agent",
         "schedule-form-more",
@@ -27,7 +28,7 @@ fn a_schedule_is_made_in_the_form_once_its_time_is_one_and_a_wrong_one_is_told_a
     }
     // Mended to the NEW fact of build171 (f1), not loosened: what an agent is asked first is no option, it is under What in the first screen; the wait and the next times are the options.
     assert!(open.has("schedule-form-prompt"), "the first message is the field of What, which is not behind More options");
-    for name in ["schedule-form-overlap", "schedule-form-next"] {
+    for name in ["schedule-form-overlap", "schedule-form-next", "schedule-form-when"] {
         assert!(!open.has(name), "{name} is under More options, which is shut");
     }
     assert!(!open.has("schedule-form-command"), "a new schedule starts an agent, so no command is asked for");
@@ -163,8 +164,7 @@ fn the_options_of_a_rule_that_has_some_are_open_when_it_is_changed_and_shut_for_
     let new = drawn(cx, handle);
     assert!(new.has("schedule-form-prompt") && !new.has("schedule-form-overlap") && !new.has("schedule-form-next"), "a new rule has the defaults: its message is asked, and the options are shut");
     assert!(said(cx, &view).contains("more options: shut"));
-    // The next runs are told once there is a time to tell them from: a pill on the time gives one.
-    click(cx, handle, "schedule-form-time-daily");
+    // The next runs are told once there is a time to tell them from: a new automation is Daily at nine (build171, f2: it was an empty field, and a pill gave one).
     click(cx, handle, "schedule-form-more");
     let more = drawn(cx, handle);
     assert!(more.has("schedule-form-prompt") && more.has("schedule-form-overlap") && more.has("schedule-form-next"), "a press on More options opens them");
@@ -236,9 +236,10 @@ fn the_empty_automations_page_keeps_its_words_and_lists_four_templates_that_open
 
 /// Mended to the NEW fact of build140 (t2), not loosened: the three pills under the field of the agent (`claude`, `codex`, `omp`, a guess of what a
 /// person has) are the chips of the agents that ARE here, over the field (`schedule_agents`; `window_tests/schedule_agents.rs` pins them), and the
-/// commands are the only pills of what starts. The three agents are stood in: this Mac's own are not read.
+/// commands are the only pills of what starts. The three agents are stood in: this Mac's own are not read. Mended again for build171 (f2): the time has no pills,
+/// it is a KIND chosen from a list (`schedule_form_when.rs` pins the kinds), and what is left of this test is the chips, the commands and the order.
 #[gpui_kit::test]
-fn the_form_has_pills_for_the_time_and_for_what_starts_and_a_click_on_one_fills_its_field(cx: &mut TestAppContext) {
+fn the_form_has_a_list_for_the_time_and_pills_for_what_starts_and_a_click_on_one_fills_its_field(cx: &mut TestAppContext) {
     use crate::catalogue::State;
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &a_schedule());
     agents_are(cx, handle, &view, &[("Claude Code", State::Ready), ("Codex", State::Ready), ("omp", State::Ready)]);
@@ -246,9 +247,10 @@ fn the_form_has_pills_for_the_time_and_for_what_starts_and_a_click_on_one_fills_
     drawn(cx, handle);
     click(cx, handle, "schedule-new");
     let open = drawn(cx, handle);
-    for id in ["30m", "hourly", "daily", "weekdays", "change"] {
-        assert!(open.has(&format!("schedule-form-time-{id}")), "{id}");
+    for id in ["30m", "hourly", "daily", "weekdays", "change", "once"] {
+        assert!(!open.has(&format!("schedule-form-time-{id}")), "{id}: the time is a kind in a list, not a pill");
     }
+    assert!(open.has("select-schedule-form-when-kind") && open.has("schedule-form-time"), "the list of kinds, and a time of day for Daily, which a new automation is");
     for id in ["claude", "codex", "omp"] {
         assert!(open.has(&format!("schedule-form-agent-chip-{id}")), "{id}: an agent's field is offered the agents that are here");
         assert!(!open.has(&format!("schedule-form-aim-{id}")), "{id}: and no pill that guesses them");
@@ -256,23 +258,28 @@ fn the_form_has_pills_for_the_time_and_for_what_starts_and_a_click_on_one_fills_
     for id in ["cargo-test", "git-status"] {
         assert!(!open.has(&format!("schedule-form-aim-{id}")), "{id}: and not the commands, which would be taken for agents");
     }
-    let (when, check, time) = (open.at("schedule-form-when"), open.at("schedule-form-when-check"), open.at("schedule-form-time-30m"));
-    assert!(time.y >= when.bottom() && time.bottom() <= check.y, "the times are under the field for the time and over the line about it");
+    let (kind, check, time) = (open.at("select-schedule-form-when-kind"), open.at("schedule-form-when-check"), open.at("schedule-form-time"));
+    assert!(same(time.y, kind.y) || time.y >= kind.y, "the time of day is beside the list of kinds or under it: {kind:?} {time:?}");
+    assert!(time.bottom() <= check.y && kind.bottom() <= check.y, "and both are over the line about the time");
     // Mended to the NEW fact of build171 (f1), not loosened: the agents are the chips UNDER the label Agent (they were over the field of the agent) and over When, the folder is
     // under When, and Save is the foot of the page, under the body that scrolls (it was the last row of the form, in the first screen).
     let (label, when_label, chip) = (open.at("schedule-form-label-agent"), open.at("schedule-form-label-when"), open.at("schedule-form-agent-chip-claude"));
     assert!(label.bottom() <= chip.y && chip.bottom() <= when_label.y, "the agents are under their label and over When");
     assert!(open.at("schedule-form-label-where").y >= check.bottom(), "and Where is under When");
     assert!(!open.has("schedule-form-agent"), "the start line is under More options, which is shut: the chips are what chooses the agent");
-    assert!(open.at("schedule-form-time-change").right() <= open.at("schedule-form").right(), "a row that is inside the card");
+    assert!(open.at("select-schedule-form-when-kind").right() <= open.at("schedule-form").right(), "a row that is inside the card");
     assert!(open.at("schedule-form-save").y >= open.at("settings-body").bottom() - 0.5, "Save is the foot of the page: under the body, in sight");
 
-    // One click writes the time, and the line under it says what it comes to.
-    click(cx, handle, "schedule-form-time-weekdays");
+    // A kind chosen from the list writes the time, and the line under it says what it comes to.
+    click(cx, handle, "select-schedule-form-when-kind");
+    drawn(cx, handle);
+    click(cx, handle, "schedule-form-when-kind-weekdays");
     let told = said(cx, &view);
     assert!(told.contains("when \"weekdays 09:00\"") && told.contains("when comes next, 5 times:"), "{told}");
     drawn(cx, handle);
-    click(cx, handle, "schedule-form-time-change");
+    click(cx, handle, "select-schedule-form-when-kind");
+    drawn(cx, handle);
+    click(cx, handle, "schedule-form-when-kind-on-file-change");
     let told = said(cx, &view);
     assert!(told.contains("when is an event: When files that match src/** change"), "{told}");
 
@@ -329,7 +336,8 @@ fn the_form_has_one_title_and_a_label_over_each_field_that_stays_when_the_field_
         ("name", "schedule-form-name"),
         ("what", "schedule-form-prompt"),
         ("agent", "schedule-form-agent"),
-        ("when", "schedule-form-when"),
+        // The time is the list of kinds (the field where its words are typed is under More options, with a label of its own).
+        ("when", "select-schedule-form-when-kind"),
         ("where", "schedule-form-project"),
     ];
     for (key, field) in asked {
@@ -370,11 +378,12 @@ fn the_time_has_one_line_under_it_and_the_next_five_runs_are_under_more_options(
     // That it is one line at the width of the window is read by `automations_page_gui.sh`, with the real fonts: the text of this test
     // platform has widths of its own, and wraps what the window does not.
     let check = open.at("schedule-form-when-check");
-    assert!(check.right() <= open.at("schedule-form").right() && check.y >= open.at("schedule-form-time-30m").bottom(), "under the pills, inside the form");
+    assert!(check.right() <= open.at("schedule-form").right() && check.y >= open.at("schedule-form-time").bottom(), "under the fields of the time, inside the form");
     let empty_height = check.h;
     assert!(empty_height <= 18.0, "while nothing is typed the line has the height of one and says nothing: {empty_height}");
     let told = said(cx, &view);
-    assert!(told.contains("when says: nothing yet") && !told.contains("example:"), "the pills and the hint of the field are the examples: {told}");
+    // Mended to the NEW fact of build171 (f2), not loosened: a new automation is Daily at nine, so its line says when it comes next from the start, in words.
+    assert!(told.contains("when line: Next: ") && !told.contains("example:") && !told.contains("when says: nothing yet"), "{told}");
     assert!(told.contains("overlap asks: If the last run is not done: Skip | Wait"), "{told}");
 
     // Once something is typed, the line says what it comes to, and is as high as it was; the five times are not under it.
@@ -386,7 +395,10 @@ fn the_time_has_one_line_under_it_and_the_next_five_runs_are_under_more_options(
     }
     type_schedule(cx, handle, &view, "when", "daily 09:00");
     drawn(cx, handle);
-    click(cx, handle, "schedule-form-more");
+    // `sometimes` is a time that no kind says, so it was shown where it is typed (More options opened by themselves): a form that has them open is not pressed again.
+    if said(cx, &view).contains("more options: shut") {
+        click(cx, handle, "schedule-form-more");
+    }
     let more = drawn(cx, handle);
     let next = more.at("schedule-form-next");
     assert!(next.h >= 5.0 * 16.0, "the five next times are a line each: {} points", next.h);
