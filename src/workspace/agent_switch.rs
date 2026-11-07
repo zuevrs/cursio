@@ -112,6 +112,16 @@ pub(super) fn same_agent(entry: &catalogue::Entry, who: &str) -> bool {
     matches!((Product::named(&entry.name), Product::named(who)), (Some(one), Some(other)) if one == other)
 }
 
+/// Whether an agent of the catalogue is a row of the Thread's list of agents (`build162_agent_list_plain`, the owner's A610: "зачем все 22 агента еще если мы под
+/// них ничего не настраивали и не тестили"). ONE rule, said here: it is installed (`State::can_start`) AND Cursio has a card for it (`vendors::by_name`: its
+/// launch, its hooks, its sessions, what it can and cannot do, and for seven of the nine a real check in `.par/ref/real_checks_matrix.md`). A program that is
+/// installed and that no card knows is not a row, and neither is an agent that is not installed. The one exception is the person's own: an agent that stands in
+/// their config (`[[acp_agent]]`, `Entry::own`) was added by hand, so it is a row where its program is found. The agent a Thread is with is a row whatever this
+/// says (`agent_rows`).
+pub(super) fn is_a_row(entry: &catalogue::Entry, state: &catalogue::State) -> bool {
+    state.can_start() && (entry.own || crate::vendors::by_name(&entry.name).is_some())
+}
+
 /// The one word at the right of a row (`AgentRow::word`): said only where there is something to do or something wrong, never for an agent that is ready or only
 /// found. The Automation form's chips say every state (`State::short_word`) and are not this.
 fn word_of(state: &catalogue::State) -> &'static str {
@@ -123,7 +133,7 @@ fn word_of(state: &catalogue::State) -> &'static str {
     }
 }
 
-/// The list of agents for a Thread that is with `who`: the agents of the catalogue that speak to a Thread and are here, in the
+/// The list of agents for a Thread that is with `who`: the agents of the catalogue that speak to a Thread and are rows (`is_a_row`: here, and with a card), in the
 /// order of use (build126): the one in use, the default where it can be started, the one used last in the folder (`last`, an id), and then the ones that are ready,
 /// those that wait for a sign-in and those that are only found; what is equally good keeps the order of the catalogue. The agents that are not rows are not in the
 /// list at all (the last line of it, `Add an agent…`, is the way to them). The agent in use is ticked, and stays a row where it is not a row (the person
@@ -148,7 +158,7 @@ pub(super) fn agent_rows(
     for (entry, state, default) in listed {
         let in_use = same_agent(entry, who);
         in_use_found |= in_use;
-        if !in_use && !state.can_start() {
+        if !in_use && !is_a_row(entry, &state) {
             continue;
         }
         // What the row's tip says under the command: that it is the default, how much of its plan it has told it has left, why its check failed.

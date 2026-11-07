@@ -4,7 +4,7 @@
 //! and a name that is nowhere.
 
 use super::agent_door_tests::{begins_a_thread, window_of};
-use super::agent_switch::{agent_rows, same_agent};
+use super::agent_switch::{agent_rows, is_a_row, same_agent};
 use super::handoff_door::Door;
 use super::*;
 use crate::agent_sheet::test_home::TestHome;
@@ -94,6 +94,55 @@ fn a_row_has_a_word_only_where_there_is_something_to_do_or_something_wrong() {
     let list = agent_rows(&entries, None, None, "Ready one", &state, &|_| None, &|_| 0);
     let word = |id: &str| list.rows.iter().find(|row| row.id == id).unwrap_or_else(|| panic!("{id} is a row")).word.clone();
     assert_eq!([word("ready"), word("found"), word("signin"), word("failed")], ["", "", "Sign in", "Failed"]);
+}
+
+#[test]
+fn the_rows_are_the_agents_that_are_here_and_have_a_card_or_are_the_persons_own() {
+    // `build162_agent_list_plain` item 4 (the owner's A610: "зачем все 22 агента еще если мы под них ничего не настраивали и не тестили"): the ONE rule of which agents
+    // are rows. Here AND a card of `vendors` (all nine of them, by the name the catalogue gives): a program that is installed and that no card knows is not a row,
+    // and neither is an agent that is not installed. The agent of the person's own config is a row where its program is found, and the agent a Thread is with is a
+    // row whatever the rule says.
+    for vendor in crate::vendors::all() {
+        let name = vendor.spec().display_name;
+        let mut card = entry(name, name, EntryKind::Acp, None);
+        card.own = false;
+        assert!(is_a_row(&card, &State::Found), "{name} has a card and is installed: a row");
+        assert!(is_a_row(&card, &State::NeedsSignIn) && is_a_row(&card, &State::Failed("x".into())), "{name}: waiting for a sign-in or failing a check, it is still here");
+        assert!(!is_a_row(&card, &State::NotFound), "{name} is not installed: not a row");
+    }
+    let goose = Entry { own: false, ..entry("goose", "Goose", EntryKind::Acp, None) };
+    assert!(!is_a_row(&goose, &State::Ready), "an installed program that no card knows is not a row");
+    assert!(is_a_row(&entry("mine", "My own agent", EntryKind::Acp, None), &State::Found), "the person's own agent is");
+    assert!(!is_a_row(&entry("mine", "My own agent", EntryKind::Acp, None), &State::NotFound), "where its program is found");
+    // The list: the one with a card, the person's own and the one in use; not Goose, not what is not installed.
+    let entries = vec![
+        Entry { own: false, ..entry("claude-code", "Claude Code", EntryKind::Acp, None) },
+        Entry { own: false, ..entry("codex", "Codex", EntryKind::Acp, None) },
+        goose.clone(),
+        entry("mine", "My own agent", EntryKind::Acp, None),
+        Entry { own: false, ..entry("aider", "Aider", EntryKind::Acp, None) },
+    ];
+    let state = states(&[("claude-code", State::Ready), ("goose", State::Ready), ("mine", State::Found), ("aider", State::Ready)]);
+    let ids = |list: &crate::chat_ui::agent_list::AgentList| list.rows.iter().map(|row| row.id.clone()).collect::<Vec<_>>();
+    assert_eq!(ids(&agent_rows(&entries, None, None, "Claude Code", &state, &|_| None, &|_| 0)), ["claude-code", "mine"]);
+    assert_eq!(
+        ids(&agent_rows(&entries, None, None, "Goose", &state, &|_| None, &|_| 0)),
+        ["goose", "claude-code", "mine"],
+        "a Thread that is with Goose has it, ticked, though no card knows it"
+    );
+}
+
+#[test]
+fn the_agent_used_last_in_the_folder_comes_after_the_default_and_before_the_rest() {
+    let entries = five_and_a_screen();
+    let list = agent_rows(&entries, Some("Beta"), Some("echo"), "Alpha", &here(), &|_| None, &|_| 0);
+    let ids: Vec<&str> = list.rows.iter().map(|row| row.id.as_str()).collect();
+    assert_eq!(ids, ["alpha", "beta", "echo", "gamma"], "in use, the default, the one used last (a found one before a sign-in), then the rest by how ready each is");
+    // A last agent that is not here, or is not known, changes nothing.
+    for last in [Some("delta"), Some("nobody"), Some("  "), None] {
+        let list = agent_rows(&entries, Some("Beta"), last, "Alpha", &here(), &|_| None, &|_| 0);
+        assert_eq!(list.rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), ["alpha", "beta", "gamma", "echo"], "{last:?}");
+    }
 }
 
 #[test]
