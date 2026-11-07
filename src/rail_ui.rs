@@ -436,23 +436,6 @@ fn badge(agent: &Agent, theme: Theme) -> gpui_kit::Div {
     rail_tile(agent, HEADER as f32 - 2.0, None, theme, Duration::ZERO, false)
 }
 
-/// What the pill and the card cast. Their windows leave `PAD` points of margin round them, and a shadow that goes past it is cut off
-/// by the window's edge and shows as a line there: so it is the soft shadow of what floats, kept inside the margin.
-fn cast(theme: &Theme) -> Vec<gpui_kit::BoxShadow> {
-    let dark = theme.appearance == crate::theme::Appearance::Dark;
-    let (near, far) = if dark { (0.34, 0.30) } else { (0.08, 0.16) };
-    [(1.0, 2.0, near), (2.0, 7.0, far)]
-        .into_iter()
-        .map(|(down, blur, alpha)| gpui_kit::BoxShadow {
-            color: gpui_kit::hsla(0.0, 0.0, 0.0, alpha),
-            offset: gpui_kit::point(px(0.0), px(down)),
-            blur_radius: px(blur),
-            spread_radius: px(0.0),
-            inset: false,
-        })
-        .collect()
-}
-
 /// The colour of a limit's bar and arc, from how full it is and whether it is going faster than its time.
 fn limit_tone(part: &crate::limits::Part, theme: &Theme) -> Hsla {
     level_tone(rail::Level::of(part), theme)
@@ -796,8 +779,7 @@ impl Render for Pill {
             .items_center()
             .py(px(PILL_PAD as f32))
             .rounded(px(RADIUS as f32))
-            .bg(design::fill(&theme, Tone::Floating))
-            .shadow(cast(&theme))
+            .tone(&theme, Tone::Floating)
             .when(shown > 0, |this| {
                 this.child(
                     div()
@@ -1125,9 +1107,9 @@ fn main_action(id: &'static str, icon: &'static str, text: &'static str, theme: 
 }
 
 /// The frame of the card, the one surface that fills its window but for the margins: the floating tone, the corner, the padding and the gap
-/// of the anatomy of the cards (`INSET`, `RADIUS` and `SECTION` are its `PAD`, `CORNER` and `GAP`), and the ring that every card has. The
-/// tone's own shadow reaches 38 points and the window leaves 10 of margin, so it would be cut off there and show as a line: the card casts
-/// `cast`, the same soft shadow kept inside the margin, and the ring is said after it (a shadow said later would replace both).
+/// of the anatomy of the cards (`INSET`, `RADIUS` and `SECTION` are its `PAD`, `CORNER` and `GAP`), and the ring that every card has. What the
+/// tone casts (`SHADOW_POP`) is seen out to 11 points and the window leaves 10 of margin, where it is under one per cent (`halo_tests.rs`), so no
+/// line shows at the window's edge; the ring is said after the tone (a shadow said later would replace both).
 fn frame(theme: &Theme) -> gpui_kit::Div {
     div()
         .relative()
@@ -1138,17 +1120,16 @@ fn frame(theme: &Theme) -> gpui_kit::Div {
         .gap(px(SECTION as f32))
         .p(px(INSET as f32))
         .rounded(px(RADIUS as f32))
-        .bg(design::fill(theme, Tone::Floating))
-        .shadow(cast(theme))
+        .tone(theme, Tone::Floating)
         .edge(theme, Tone::Floating)
         .text_color(theme.text)
 }
 
 /// The bubble of a tip is a tray of the anatomy of the cards, which is smaller than a card and has the corner of what stands in one
-/// (`CORNER_IN`): the floating tone, the same soft shadow kept inside its window's margin, and the ring that every card has, said after
-/// the shadow so that it does not replace it.
+/// (`CORNER_IN`): the floating tone with what it casts, which stays inside its window's margin, and the ring that every card has, said after
+/// the tone so that it does not replace the shadow.
 fn tray(theme: &Theme) -> gpui_kit::Div {
-    div().rounded(px(anatomy::CORNER_IN)).bg(design::fill(theme, Tone::Floating)).shadow(cast(theme)).edge(theme, Tone::Floating)
+    div().rounded(px(anatomy::CORNER_IN)).tone(theme, Tone::Floating).edge(theme, Tone::Floating)
 }
 
 /// The note on a card that says why Cursio does not know how the agent is, and

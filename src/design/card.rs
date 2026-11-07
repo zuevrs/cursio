@@ -7,8 +7,8 @@
 //! `design11_cards` for all of them (2026-10-21, way A), and this module is that way, as numbers and as the four parts that every card is
 //! made of:
 //!
-//! - the FRAME (`frame`): one corner, the tone's fill and what the tone casts, and the edge, which is the 7 per cent ring (`Surface::edge`)
-//!   and not a border. Nothing else is drawn round a card: `look_rules` reads the files of the cards for a `border_1` and for a shadow
+//! - the FRAME (`frame`): one corner, the tone's fill and what the tone casts, and the edge, which is the ring (`Surface::edge`: 7 per cent of the
+//!   text, 12 on what floats) and not a border. Nothing else is drawn round a card: `look_rules` reads the files of the cards for a `border_1` and for a shadow
 //!   written by hand;
 //! - the HEAD (`head`): the name, `HEAD` over `HEAD_LINE` and medium, and under it the lines of `SUB` over `SUB_LINE` that say how the
 //!   card stands (`sub`);
@@ -64,11 +64,18 @@ const LABEL_LINE: f32 = 14.0;
 const LABEL_GAP: f32 = 1.0;
 const LINE_GAP: f32 = 2.0;
 
-/// The frame of a card: its corner, the tone's fill with what the tone casts, and the edge (the 7 per cent ring that takes no room, so
-/// the box that is seen is the box a script reads). A column, because every card is one. No border and no shadow of its own is said
-/// after this: a shadow said later would replace both the tone's and the ring.
+/// The frame of a card: its corner, the tone's fill with what the tone casts, and the edge (the ring that takes no room, 7 per cent of the
+/// text on a pane and 12 on what floats, so the box that is seen is the box a script reads). A column, because every card is one. No border
+/// and no shadow of its own is said after this: a shadow said later would replace both the tone's and the ring.
 pub fn frame(theme: &Theme, tone: Tone) -> Div {
     div().flex().flex_col().rounded(px(CORNER)).tone(theme, tone).edge(theme, tone)
+}
+
+/// The frame of a sheet, the card that comes down over the window and a scrim (the agent sheet, the picker sheets of omp, New Task): the frame
+/// of a card of what floats with the far shadow of a sheet (`SHADOW_SHEET`) in place of the tight one that a card casts, which keeps it apart
+/// from the window it covers; the corner and the ring are the card's.
+pub fn sheet_frame(theme: &Theme) -> Div {
+    div().flex().flex_col().rounded(px(CORNER)).sheet_tone(theme).edge(theme, Tone::Floating)
 }
 
 /// The name of a card, on one line that is cut with an ellipsis.
