@@ -93,7 +93,7 @@ fn both_switches_are_off_in_the_panel_under_the_checks_and_a_press_turns_one_on_
     let on = loop_lines(cx, &scene);
     assert!(on.contains(": fix on, merge off, ") && !on.contains("no line"), "the loop has something to say once it is on: {on}");
     let names = show(cx, &scene, "branch-", "branch-loop-line");
-    // The line is drawn as tall as the plan says for its words (the usual one is 40 characters: two rows of the panel's 244 points), and
+    // The line is drawn as tall as the plan says for its words (the usual one is 40 characters: two rows by the plan's count, `LOOP_LINE_PANEL`), and
     // the block is as tall as the plan says with it.
     let plan = plan_of(cx, &scene);
     let words = plan.looking.as_ref().and_then(|section| section.line.as_ref()).map(|line| line.words.clone()).expect("the plan has the line");

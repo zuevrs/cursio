@@ -1179,7 +1179,8 @@ mod tests {
             head_of(files("5 files"), false, 6, (0, 5), 244.0),
             Head { words: files("5 files"), cut: false, aside: None, in_words: false }
         );
-        // The panel as it begins (244 points): `5 files +14 -2` and `2 of 5 viewed` stand side by side, as the first picture of it shows.
+        // A panel of 244 points (what it began at before `b868`, which made it 280, and what a person who made it narrower has): `5 files +14 -2`
+        // and `2 of 5 viewed` stand side by side, as the first picture of it shows.
         let side_by_side = head_of(files("5 files"), false, 6, (2, 5), 244.0);
         assert_eq!(side_by_side.aside.as_deref(), Some("2 of 5 viewed"));
         assert!(!side_by_side.in_words && !side_by_side.cut && side_by_side.words == "5 files");

@@ -87,8 +87,8 @@ pub(super) fn panel_of_stop(name: &str) -> Option<Side> {
 /// word outside the window. Measured in a scripted run (`changes-scope`), as `HEAD_SWITCH` is.
 const CHANGES_SWITCH: f32 = 226.0;
 const CHANGES_LIST_PAD: f32 = 6.0;
-/// The least the panel at the right is made: the switch, the room at each side of it and a point of air at each end. A few points
-/// under the panel as it begins (`FILES_WIDTH`), which is wide enough with room to spare.
+/// The least the panel at the right is made: the switch, the room at each side of it and a point of air at each end. Well under
+/// the panel as it begins (`FILES_WIDTH`, 40 points under since `b868`), which is wide enough with room to spare.
 pub(super) const CHANGES_LEAST: f32 = CHANGES_SWITCH + 2.0 * CHANGES_LIST_PAD + 2.0;
 
 impl Side {

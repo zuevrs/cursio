@@ -471,8 +471,9 @@ pub(in crate::workspace) struct LoopSwitch {
     pub enabled: bool,
 }
 
-/// How many characters of the loop's line one row holds: in the panel (244 points: the dot, a gap and 11.5 points of type leave room for
-/// about this many) and in the card of the popover (360 points). The words of a refusal are the long ones, and they are what the person must
+/// How many characters of the loop's line one row holds: in the panel (counted at 244 points, where it began before `b868`: the dot, a gap and
+/// 11.5 points of type leave room for about this many; at its 280 now a row holds a few more, so the line may keep a row that it does not fill
+/// and never cuts one that it needs) and in the card of the popover (360 points). The words of a refusal are the long ones, and they are what the person must
 /// read, so the line has as many rows as its words need, to `LOOP_LINE_ROWS`; an ellipsis comes only after the last.
 pub(in crate::workspace) const LOOP_LINE_PANEL: usize = 34;
 pub(in crate::workspace) const LOOP_LINE_CARD: usize = 50;
