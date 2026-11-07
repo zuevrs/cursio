@@ -1,5 +1,7 @@
 //! Window test that a rail card of a Thread whose usage says `CNY` (or `EUR`) has no `$` figure, and one that says `USD` (or an empty
-//! currency) shows it (`fix19_dsh_blue_rail_currency`).
+//! currency) shows it (`fix19_dsh_blue_rail_currency`). MENDED to the new fact (`build167_surfaces_strip_and_rail_card`, s5): the figure is a word of the
+//! one quiet line of facts under the words (`Block::Facts`, probe `rail-card-facts`), and the black chip it was (`rail-card-cost`, in a strip of limits that
+//! it made) is gone.
 
 use super::super::door_tests::{quiet_workspace, tab_of};
 use super::super::popover_kit::window;
@@ -56,14 +58,16 @@ fn a_rail_card_of_a_thread_whose_usage_says_cny_has_no_dollar_figure_and_one_tha
         stack: Default::default(),
     };
 
-    // 1. Thread usage reports CNY: no USD cost on the slot, no Limits block, and no `rail-card-cost` badge in the card window.
+    // 1. Thread usage reports CNY: no USD cost on the slot, no Limits block, no `$` in the line of facts, and no chip in the card window.
     let cny_agent = give_cost(cx, 2.50, "CNY");
     assert_eq!(cny_agent.cost_usd(), None, "CNY must not be stored as USD on the rail slot");
     assert_eq!(cny_agent.cost_words(), None, "CNY must not format as a `$` figure");
     let cny_card = card_for(cny_agent.clone());
+    let cny_blocks = rail::blocks_of(&cny_card, rail::limits_told(&cny_card.agent));
+    assert!(!cny_blocks.contains(&rail::Block::Limits), "no Limits block when only CNY was reported");
     assert!(
-        !rail::blocks_of(&cny_card, rail::limits_told(&cny_card.agent)).contains(&rail::Block::Limits),
-        "no Limits block when only CNY was reported"
+        !cny_blocks.iter().any(|block| matches!(block, rail::Block::Facts(facts) if facts.contains('$'))),
+        "a CNY Thread's line of facts has no `$` figure: {cny_blocks:?}"
     );
 
     let theme = crate::theme::Theme::new(crate::theme::Appearance::Dark);
@@ -87,19 +91,21 @@ fn a_rail_card_of_a_thread_whose_usage_says_cny_has_no_dollar_figure_and_one_tha
         window.resize(gpui_kit::size(px(368.0), px(300.0)));
         crate::probe::forget_named("rail-");
         window.render_frame(cx);
-        assert_eq!(crate::probe::centre("rail-card-cost"), None, "a CNY Thread must not draw a `$` cost badge on the rail card");
+        assert_eq!(crate::probe::centre("rail-card-cost"), None, "no Thread draws a cost chip on the rail card any more");
     })
     .unwrap();
 
-    // 2. Thread usage reports USD: the slot has `$0.42`, the card has `Block::Limits`, and `rail-card-cost` is drawn.
+    // 2. Thread usage reports USD: the slot has `$0.42`, and the line of facts says it (`rail-card-facts`); no strip of limits is made for it.
     let usd_agent = give_cost(cx, 0.42, "USD");
     assert_eq!(usd_agent.cost_usd(), Some(0.42));
     assert_eq!(usd_agent.cost_words().as_deref(), Some("$0.42"));
     let usd_card = card_for(usd_agent.clone());
+    let usd_blocks = rail::blocks_of(&usd_card, rail::limits_told(&usd_card.agent));
     assert!(
-        rail::blocks_of(&usd_card, rail::limits_told(&usd_card.agent)).contains(&rail::Block::Limits),
-        "USD cost adds the Limits block to the rail card"
+        usd_blocks.iter().any(|block| matches!(block, rail::Block::Facts(facts) if facts.ends_with("$0.42"))),
+        "USD cost is a fact of the rail card: {usd_blocks:?}"
     );
+    assert!(!usd_blocks.contains(&rail::Block::Limits), "and it makes no strip of limits: {usd_blocks:?}");
 
     cx.update_window(card_handle, |_, window, cx| {
         state.update(cx, |state, cx| {
@@ -109,7 +115,8 @@ fn a_rail_card_of_a_thread_whose_usage_says_cny_has_no_dollar_figure_and_one_tha
         });
         crate::probe::forget_named("rail-");
         window.render_frame(cx);
-        assert!(crate::probe::centre("rail-card-cost").is_some(), "a USD Thread draws the `$0.42` cost badge on the rail card");
+        assert!(crate::probe::centre("rail-card-facts").is_some(), "a USD Thread draws the `$0.42` in the line of facts of the rail card");
+        assert_eq!(crate::probe::centre("rail-card-cost"), None, "and no chip");
     })
     .unwrap();
 

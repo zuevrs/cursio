@@ -865,10 +865,18 @@ pub fn tip_sentence(agent: &Agent) -> String {
     format!("{name} {how}")
 }
 
+/// How the rail says where an agent is: the home folder, which a pane's folder is written `~` for, is `Home` here, where a bare tilde told nothing
+/// to someone who looks at the card for what it is about (the owner's A613: the folder line shows the Project, or `Home`). The pane's head and the card
+/// of a tab keep the `~`. Only a part that is the tilde alone is changed: a folder under it, `~/api`, is a folder. The parts of a place that has a
+/// machine or `Parked` before it are looked at one by one.
+pub fn folder_words(place: &str) -> String {
+    place.split(" \u{b7} ").map(|part| if part.trim() == "~" { "Home" } else { part }).collect::<Vec<_>>().join(" \u{b7} ")
+}
+
 /// What the bubble beside a tile says of it, a line each: ONE sentence first, who it is and how it stands (`tip_sentence`: `Codex needs you`, with the
-/// dot of how it stands before it in the window), then what it was asked to do as one quiet line, where it is (`~` for the home folder, as the card,
-/// the head of a pane and the card of a tab say it) with how long it has stood so once that is a minute (`api · 2m`), and how much of its limit is used
-/// when it has told. A tile has no caption of its own: this is what resting the pointer on it is for.
+/// dot of how it stands before it in the window), then what it was asked to do as one quiet line, where it is (the Project, or `Home` for the home
+/// folder: `folder_words`; the head of a pane and the card of a tab keep the `~`) with how long it has stood so once that is a minute (`api · 2m`),
+/// and how much of its limit is used when it has told. A tile has no caption of its own: this is what resting the pointer on it is for.
 pub fn tip_lines(agent: &Agent, said: Option<&crate::limits::Said>) -> Vec<TipLine> {
     let line = |words: String, tone| TipLine { words, tone };
     // The dot before the sentence is the one the tile has for how the agent stands (the grey of `Idle` too), and the sentence is in the ink of a title in
@@ -878,8 +886,9 @@ pub fn tip_lines(agent: &Agent, said: Option<&crate::limits::Said>) -> Vec<TipLi
     if let Some(task) = crate::tabs::non_empty(agent.task.as_deref()) {
         lines.push(line(task.split_whitespace().collect::<Vec<_>>().join(" "), TipTone::Quiet));
     }
-    // Where it is, and for how long it has stood so from a minute on: the line of its state and age that stood here is gone, the sentence says the state.
-    let place = crate::tabs::non_empty(agent.place.as_deref()).map(str::to_string);
+    // Where it is (the Project, or `Home` for the home folder: `folder_words`), and for how long it has stood so from a minute on: the line of
+    // its state and age that stood here is gone, the sentence says the state.
+    let place = crate::tabs::non_empty(agent.place.as_deref()).map(folder_words);
     let age = (agent.for_secs >= 60).then(|| crate::elapsed::span(agent.for_secs));
     let whereabouts = match (place, age) {
         (Some(place), Some(age)) => Some(format!("{place} \u{b7} {age}")),
@@ -1632,7 +1641,7 @@ impl Jumped {
 /// What is said of a jump, on the pill: which agent it went to, and where it is in the order, as
 /// `2 of 3 waiting: Claude Code in api`; one that finished or failed says so, and one on another computer says which.
 pub fn jump_words(jump: &Jump, agent: &Agent) -> String {
-    let place = agent.place.as_deref().map(|place| format!(" in {place}")).unwrap_or_default();
+    let place = agent.place.as_deref().map(|place| format!(" in {}", folder_words(place))).unwrap_or_default();
     let machine = agent.machine().map(|machine| format!(" on {machine}")).unwrap_or_default();
     let kind = match agent.look {
         Look::Done => " (finished)",
@@ -1792,9 +1801,10 @@ pub const LABEL: f64 = 16.0;
 /// Between a title (`ASKED`) and what it is over.
 pub const LABEL_GAP: f64 = 4.0;
 pub const ACTIVITY: f64 = 18.0;
-/// The one quiet line that says what a Thread runs on.
-pub const HOW: f64 = 18.0;
-/// What is used of the limits of the agent (see `limits`), with its bars, when it has told, or its session cost.
+/// The one quiet line of facts that closes what the agent said: what its Thread runs on and what the session cost, in the size of a label
+/// (11 on 14: `anatomy::LABEL`).
+pub const FACTS: f64 = 14.0;
+/// What is used of the limits of the agent (see `limits`), with its bars, when it has told.
 pub const LIMITS: f64 = 26.0;
 pub const OPTION: f64 = 36.0;
 pub const OPTION_GAP: f64 = 6.0;
@@ -1826,6 +1836,57 @@ pub fn lines_of(text: &str, most: usize) -> usize {
     lines.clamp(1, most)
 }
 
+/// What the card shows of an answer that has `most` lines, cut so that its end has ONE ellipsis. `last_reply_snippet` ends a line it cut with an
+/// ellipsis, and the box that shows the answer ends what it drops with one of its own: a snippet of two lines whose first was cut drew
+/// `\u{2026}\u{2026}` (the owner's picture of 2026-11-07). Here a line is cut by the same count `lines_of` uses, what is left out is ONE mark at the
+/// end of what is kept, and the box has nothing left to cut. A text that fits is given back as it is, with a run of marks at its end made one.
+pub fn one_mark(text: &str, most: usize) -> String {
+    use unicode_segmentation::UnicodeSegmentation as _;
+    use unicode_width::UnicodeWidthStr as _;
+    const MARK: char = '\u{2026}';
+    let most = most.max(1);
+    let rows_of = |line: &str| line.width().div_ceil(LETTERS_A_LINE).max(1);
+    // The line closed with one mark within `rows` rows: what is there stays, a mark it carried is not said twice, and when it is too long it is
+    // cut at a whole cluster to leave one cell for the mark.
+    let closed = |line: &str, rows: usize| -> String {
+        let room = rows * LETTERS_A_LINE;
+        let bare = line.trim_end().trim_end_matches(MARK).trim_end();
+        let (mut head, mut cells) = (String::new(), 0);
+        for cluster in bare.graphemes(true) {
+            let wide = cluster.width();
+            if cells + wide + 1 > room {
+                break;
+            }
+            head.push_str(cluster);
+            cells += wide;
+        }
+        format!("{}{MARK}", head.trim_end())
+    };
+    let mut kept: Vec<(&str, usize)> = Vec::new();
+    let mut used = 0;
+    for line in text.lines() {
+        let rows = rows_of(line);
+        if used + rows <= most {
+            kept.push((line, rows));
+            used += rows;
+            continue;
+        }
+        // It does not fit whole. The rows that are left take its head and the mark; with none left, the last line that was kept takes the mark.
+        let last = if used < most { closed(line, most - used) } else {
+            match kept.pop() {
+                Some((line, rows)) => closed(line, rows),
+                None => String::new(),
+            }
+        };
+        let mut said: Vec<&str> = kept.iter().map(|(line, _)| *line).collect();
+        said.push(&last);
+        return said.join("\n");
+    }
+    let said = kept.iter().map(|(line, _)| *line).collect::<Vec<_>>().join("\n");
+    let bare = said.trim_end_matches(MARK);
+    if said.len() - bare.len() > MARK.len_utf8() { format!("{bare}{MARK}") } else { said }
+}
+
 /// The helpers of an agent that the card lists: those at work first, and in
 /// the order they began, so that a line does not move when another ends; and
 /// how many there are that it does not list.
@@ -1850,9 +1911,19 @@ pub fn helpers_height(agent: &Agent) -> f64 {
     LABEL + LABEL_GAP + HELPER * (shown.len() + usize::from(left > 0)) as f64
 }
 
-/// Whether the card has a line of limits (or the cost of the session) to say: the first thing in its body.
+/// Whether the card has a line of limits to say: the first thing in its body. What the session cost is no part of it any more: it is a fact of the
+/// quiet line that closes the words (`facts_of`), and the black chip it had in the strip of the limits is gone (`build167_surfaces_strip_and_rail_card`).
 pub fn limits_told(agent: &Agent) -> bool {
-    crate::limits::line_for(&agent.name).is_some() || agent.cost_words().is_some()
+    crate::limits::line_for(&agent.name).is_some()
+}
+
+/// The one quiet line of facts under what the agent said: what its Thread runs on and, after it, what the session cost
+/// (`deepseek-official \u{b7} high \u{b7} $0.20`). Nothing where there is neither: a Terminal says no model, and a cost that was not told in
+/// dollars is never written as dollars (`cost_words`).
+pub fn facts_of(agent: &Agent) -> Option<String> {
+    let how = agent.how.as_deref().map(str::trim).filter(|how| !how.is_empty()).map(str::to_string);
+    let parts: Vec<String> = how.into_iter().chain(agent.cost_words()).collect();
+    (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
 }
 
 /// One thing the body of a card says. The card is drawn from these and is as tall as they add up to, so that what is
@@ -1860,7 +1931,7 @@ pub fn limits_told(agent: &Agent) -> bool {
 /// and not counted is cut off at the bottom of the card.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Block {
-    /// How much of its limits it has used, and what the session cost.
+    /// How much of its limits it has used.
     Limits,
     /// Why Cursio does not know how the agent is.
     Silence,
@@ -1872,8 +1943,6 @@ pub enum Block {
     Activity(String),
     /// The helpers it started.
     Helpers,
-    /// What its Thread runs on, where the Thread knows it: `Sonnet 5.5 \u{b7} high`.
-    How(String),
     /// The question it asks of the user.
     Question(String),
     /// The answers it offers.
@@ -1887,6 +1956,8 @@ pub enum Block {
     /// The command an agent asks leave to run, in the lines of a box of its own under the words that lead to it (`command_of`). Last in the
     /// list: it is drawn after the lead (`blocks_of` puts it there), not at the end of the body.
     Command(Vec<String>),
+    /// The one quiet line of facts that closes the words, over the reply: what its Thread runs on and what the session cost, `facts_of`.
+    Facts(String),
 }
 
 impl Block {
@@ -1899,13 +1970,13 @@ impl Block {
             Block::Said(_) => "said",
             Block::Activity(_) => "activity",
             Block::Helpers => "helpers",
-            Block::How(_) => "model",
             Block::Question(_) => "question",
             Block::Options => "options",
             Block::Screen(_) => "screen",
             Block::Stack => "stack",
             Block::Kids => "kids",
             Block::Command(_) => "command",
+            Block::Facts(_) => "facts",
         }
     }
 
@@ -1918,7 +1989,6 @@ impl Block {
             Block::Said(text) => LINE * lines_of(text, SAID_LINES) as f64,
             Block::Activity(_) => ACTIVITY,
             Block::Helpers => helpers_height(&card.agent),
-            Block::How(_) => HOW,
             Block::Question(text) => LINE * lines_of(text, QUESTION_LINES) as f64,
             Block::Options => options_height(card.menu.as_ref().map_or(0, |menu| menu.options.len())),
             Block::Screen(lines) => TAIL_PAD + TAIL_LINE * lines.len() as f64,
@@ -1926,6 +1996,7 @@ impl Block {
             Block::Kids => kids_height(&card.agent.key),
             // The box of the screen's lines, which is the one that draws it too (`screen_view`): one count for both.
             Block::Command(lines) => TAIL_PAD + TAIL_LINE * lines.len() as f64,
+            Block::Facts(_) => FACTS,
         }
     }
 }
@@ -2075,10 +2146,6 @@ pub fn blocks_of(card: &Card, limits: bool) -> Vec<Block> {
     if agent.silence.is_some() {
         blocks.push(Block::Silence);
     }
-    // What it runs on, where its Thread knows it: one quiet line over what it was asked.
-    if let Some(how) = agent.how.as_deref().map(str::trim).filter(|how| !how.is_empty()) {
-        blocks.push(Block::How(how.to_string()));
-    }
     if let Some(task) = agent.task.as_deref().map(str::trim).filter(|task| !task.is_empty()) {
         blocks.push(Block::Task(task.to_string()));
     }
@@ -2125,6 +2192,10 @@ pub fn blocks_of(card: &Card, limits: bool) -> Vec<Block> {
     }
     if kid_count(&agent.key) > 0 {
         blocks.push(Block::Kids);
+    }
+    // What it runs on and what the session cost: ONE quiet line, the last of the words, over the reply field.
+    if let Some(facts) = facts_of(agent) {
+        blocks.push(Block::Facts(facts));
     }
     blocks
 }
@@ -2177,6 +2248,12 @@ pub fn tools_of(agent: &Agent) -> Vec<Tool> {
     }
     tools.push(Tool::Send);
     tools
+}
+
+/// What the arrow in the reply field says it opens, as its tip: the Thread, for an agent whose Thread says what it runs on (`how`: a Terminal has
+/// no Thread and says nothing), and else Cursio's pane. The arrow stood among a check and a send with no word (the owner's A613).
+pub fn open_words(agent: &Agent) -> &'static str {
+    if agent.how.is_some() { "Open in Thread" } else { "Open in Cursio" }
 }
 
 /// How tall the part under the body is: the capsule the reply is written in, with the keys under it. An agent outside
@@ -2561,15 +2638,93 @@ mod tests {
         // An agent in a terminal says no model: its screen says what it says, and nothing is made up.
         let without = chat.clone();
         assert_eq!(names(&blocks_of(&card(&without), false)), ["task"]);
-        // A Thread that knows what it runs on says it in one quiet line over what it was asked, and the card counts the line and its gap.
+        // A Thread that knows what it runs on says it in one quiet line, and the card counts the line and its gap.
+        // MENDED to the new fact (build167_surfaces_strip_and_rail_card, s5): the line was a block of its own OVER what it was asked (`HOW`, 18 points,
+        // named `model`); it is the one line of facts (`FACTS`, 14 points, named `facts`) that CLOSES the words, over the reply field.
         chat.how = Some("Sonnet 5.5 \u{b7} high".to_string());
         let (with, bare) = (card(&chat), card(&without));
-        assert_eq!(names(&blocks_of(&with, false)), ["model", "task"]);
-        assert_eq!(blocks_of(&with, false)[0], Block::How("Sonnet 5.5 \u{b7} high".to_string()));
-        assert_eq!(body_height(&blocks_of(&with, false), &with) - body_height(&blocks_of(&bare, false), &bare), HOW + BLOCK);
+        assert_eq!(names(&blocks_of(&with, false)), ["task", "facts"]);
+        assert_eq!(blocks_of(&with, false)[1], Block::Facts("Sonnet 5.5 \u{b7} high".to_string()));
+        assert_eq!(body_height(&blocks_of(&with, false), &with) - body_height(&blocks_of(&bare, false), &bare), FACTS + BLOCK);
         // A line of blanks is no line.
         chat.how = Some("   ".to_string());
         assert_eq!(names(&blocks_of(&card(&chat), false)), ["task"]);
+    }
+
+    #[test]
+    fn the_facts_are_the_model_then_the_cost_in_one_line_and_the_cost_is_no_part_of_the_limits() {
+        let card = |agent: &Agent| Card { agent: agent.clone(), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Stack::default() };
+        let mut chat = agent(1, Look::Idle);
+        assert_eq!(facts_of(&chat), None);
+        // The model first, with its level as the Thread words it, and the blanks round it taken off.
+        chat.how = Some(" deepseek-official \u{b7} high ".to_string());
+        assert_eq!(facts_of(&chat).as_deref(), Some("deepseek-official \u{b7} high"));
+        // What the session cost follows it, in the same quiet line: it was a black chip in the strip of the limits.
+        let priced = chat.clone().with_cost_usd(0.2);
+        assert_eq!(facts_of(&priced).as_deref(), Some("deepseek-official \u{b7} high \u{b7} $0.20"));
+        // A cost with no model is the line alone, and a cost nobody told is no fact.
+        let terminal = agent(2, Look::Idle).with_cost_usd(0.04);
+        assert_eq!(facts_of(&terminal).as_deref(), Some("$0.04"));
+        assert_eq!(facts_of(&agent(3, Look::Idle)), None);
+        // It is no limit: an agent with only a cost has no strip of limits, and the line is the last block of the words (a block of the body, counted at
+        // 14 points with the gap that goes with it).
+        assert!(!limits_told(&terminal));
+        let mut asked = priced.clone();
+        asked.task = Some("fix the build".into());
+        let last = blocks_of(&card(&asked), false).pop();
+        assert_eq!(last, Some(Block::Facts("deepseek-official \u{b7} high \u{b7} $0.20".to_string())));
+        assert_eq!(Block::Facts(String::new()).height(&card(&asked)), FACTS);
+        assert_eq!(FACTS, 14.0, "a label's line (11 on 14)");
+    }
+
+    #[test]
+    fn an_answer_that_is_cut_ends_in_one_ellipsis_whatever_cut_it() {
+        let marks = |text: &str| text.matches('\u{2026}').count();
+        // What fits is what was said, with nothing added.
+        assert_eq!(one_mark("All green.", SAID_LINES), "All green.");
+        assert_eq!(one_mark("Refactored the sort\nAll tests green", SAID_LINES), "Refactored the sort\nAll tests green");
+        // A snippet whose first line was cut by `last_reply_snippet` (95 letters and its mark) takes the three lines, and the second line it had
+        // is what the box used to cut with a mark of its own: `\u{2026}\u{2026}` in the owner's picture. Now it is one mark, and the same line.
+        let first = format!("{}\u{2026}", "a".repeat(95));
+        let cut = one_mark(&format!("{first}\nthe second line of the reply"), SAID_LINES);
+        assert_eq!((cut.as_str(), marks(&cut)), (first.as_str(), 1));
+        // A short line and a long one: the long one gives way to the rows that are left, and ends in one mark.
+        let long = "word ".repeat(60);
+        let cut = one_mark(&format!("Done:\n{long}"), SAID_LINES);
+        assert_eq!(marks(&cut), 1, "{cut:?}");
+        assert!(cut.ends_with('\u{2026}') && cut.starts_with("Done:\nword word"), "{cut:?}");
+        assert_eq!(lines_of(&cut, SAID_LINES), SAID_LINES, "it takes the rows it was counted for, and no more: {cut:?}");
+        assert!(unicode_width::UnicodeWidthStr::width(cut.lines().last().unwrap()) <= (SAID_LINES - 1) * LETTERS_A_LINE, "{cut:?}");
+        // More lines than rows: the last that fits closes with the mark, and what is below it is not there.
+        assert_eq!(one_mark("a\nb\nc\nd\ne", 3), "a\nb\nc\u{2026}");
+        assert_eq!(one_mark("a\nb\nc\nd\ne", 2), "a\nb\u{2026}");
+        // A run of marks at the end of what fits is one.
+        assert_eq!(one_mark("so far\u{2026}\u{2026}", SAID_LINES), "so far\u{2026}");
+        // One line longer than all its rows is cut to them, by cells (a han is two) and never in the middle of a cluster.
+        let wide = "\u{6f22}".repeat(100);
+        let cut = one_mark(&wide, SAID_LINES);
+        assert_eq!(marks(&cut), 1);
+        assert!(unicode_width::UnicodeWidthStr::width(cut.as_str()) <= SAID_ROOM, "{cut:?}");
+        let family = format!("{}\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}{}", "a".repeat(SAID_ROOM - 2), "b".repeat(20));
+        let cut = one_mark(&family, SAID_LINES);
+        assert!(!cut.contains('\u{1f468}') && !cut.contains('\u{200d}') && cut.ends_with('\u{2026}'), "a family is whole or not there: {cut:?}");
+        // The count of rows that was made of the whole is the count of what is drawn.
+        for text in ["x", long.as_str(), wide.as_str(), first.as_str(), "a\nb\nc\nd\ne"] {
+            assert_eq!(lines_of(&one_mark(text, SAID_LINES), SAID_LINES), lines_of(text, SAID_LINES), "{text:?}");
+        }
+        // Nothing, and a row's worth of nothing.
+        assert_eq!(one_mark("", SAID_LINES), "");
+    }
+
+    #[test]
+    fn the_home_folder_is_home_on_the_rail_and_a_folder_under_it_is_a_folder() {
+        assert_eq!(folder_words("~"), "Home");
+        assert_eq!(folder_words("cursio"), "cursio");
+        assert_eq!(folder_words("~/api"), "~/api");
+        assert_eq!(folder_words("Parked \u{b7} ~"), "Parked \u{b7} Home");
+        assert_eq!(folder_words("host \u{b7} ~"), "host \u{b7} Home");
+        assert_eq!(folder_words("host \u{b7} ~/api"), "host \u{b7} ~/api");
+        assert_eq!(folder_words(""), "");
     }
 
     #[test]
@@ -3672,12 +3827,12 @@ The folder is /tmp \u{b7} not a banner
     }
 
     #[test]
-    fn the_home_folder_is_a_tilde_as_in_the_card_the_head_and_the_tab_card_and_a_place_that_is_none_has_no_line() {
+    fn the_home_folder_is_home_in_the_bubble_and_a_place_that_is_none_has_no_line() {
         let home = Agent { place: Some("~".to_string()), ..agent(1, Look::Idle) };
-        // MENDED to the new fact (fix212 item 7, his Q5): the bubble said `Home folder`, the one place in the window that did; the card, the
-        // head of a pane and the card of a tab say `~`, and so does the bubble now. (Item 8 then moved how it stands to the first line, and build161
-        // item 4 made that line the sentence `Claude Code is idle`.)
-        assert_eq!(said(&tip_lines(&home, None)), ["Claude Code is idle", "~"]);
+        // MENDED to the new fact (r205: fix212 item 7 made the bubble say `~`, as the card, the head of a pane and the card of a tab do; build167's s5, the owner's A613,
+        // says `Home` where it would print a bare tilde, in the bubble and in the card (`folder_words`) and the pane's head and the tab's card keep the tilde; build161
+        // item 4 made the first line the sentence `Claude Code is idle`).
+        assert_eq!(said(&tip_lines(&home, None)), ["Claude Code is idle", "Home"]);
         // Only a place that is the home folder itself: a folder with a name that has a `~` in it is a folder.
         let under = Agent { place: Some("host \u{b7} ~/api".to_string()), ..agent(1, Look::Idle) };
         assert_eq!(tip_lines(&under, None)[1].words, "host \u{b7} ~/api");

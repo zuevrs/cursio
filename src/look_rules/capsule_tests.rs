@@ -54,7 +54,8 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/machines.rs", "dot 1", "the status dot of a computer, 7 points"),
     ("src/palette.rs", "dot 1", "the dots of a colour scheme's swatch, 5 points"),
     ("src/quick_entry_ui.rs", "icon 2", "the round Send button and the remove cross of a file chip, icon only"),
-    ("src/rail_ui.rs", "count 2, dot 7, bar 4", "the number badge and the cost say a count; the rest are dots and bars"),
+    // MENDED to the new fact (build167, s5): the session cost was the second count, a black chip; it is a word of the card's line of facts now.
+    ("src/rail_ui.rs", "count 1, dot 7, bar 4", "the number badge says a count; the rest are dots and bars"),
     ("src/rail_ui/runs.rs", "state 1, dot 1", "the chip that says how a run stands, and its dot"),
     ("src/region_ui.rs", "count 1", "the size of the frame (W x H) is a figure that is read and not pressed"),
     ("src/settings_ui/computers.rs", "bar 4, disc 1", "the transfer bar, the load meter and the disc of a step badge"),
