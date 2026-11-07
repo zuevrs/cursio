@@ -565,8 +565,7 @@ pub struct Elevation {
     pub shadow: Shadow,
     /// The room round what it holds, of a card of text: a list of rows has less (`list`).
     pub pad: Pad,
-    /// The room between the parts of what it holds. A menu has no parts apart: the steps of a card (`CARD`, `SHEET`) read it when they land.
-    #[allow(dead_code)]
+    /// The room between the parts of what it holds.
     pub gap: f32,
 }
 
