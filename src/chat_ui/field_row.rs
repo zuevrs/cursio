@@ -5,10 +5,6 @@
 use super::*;
 use field::Shape;
 
-/// Whether the card may be the one row at all. It is off in the commit that puts every reader of the card's height on `field`: the card is the
-/// stacked one of 80 everywhere then, as it was, and nothing moves (the pictures and the old pins say so). The commit after it turns this on.
-const ROW_ON: bool = false;
-
 /// What the view keeps of the card's shape.
 #[derive(Default)]
 pub(super) struct Kept {
@@ -44,9 +40,6 @@ impl ChatView {
     /// How much room the one row gives the text in this pane, in points; none where the controls leave it less than `field::TEXT_LEAST` (the
     /// card is stacked there) or the model would have to be cut to give it that.
     pub(super) fn row_room(&self) -> Option<f32> {
-        if !ROW_ON {
-            return None;
-        }
         let seen = self.bar_seen();
         let row = slots::one_row(seen.width, &seen.items, seen.bare);
         row.fits.then_some(row.text)

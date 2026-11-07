@@ -26,6 +26,8 @@ use gpui_kit::{AvailableSpace, Bounds, Element, ElementId, GlobalElementId, Insp
 use std::rc::Rc;
 
 mod row;
+#[cfg(test)]
+mod row_tests;
 
 /// How high every control of the bar is (the Send button's 28), and the room between one and the next.
 pub(super) const HEIGHT: f32 = 28.0;
@@ -276,7 +278,9 @@ pub(super) struct OneRow {
     /// How wide the text's room is, the kit's padding at its sides included, in points.
     pub text: f32,
     /// Whether this is a row at all: the chips stand whole in one line (the model neither cut nor without the word of how much it
-    /// thinks: a card that has to squeeze the model is better the stacked one) and the text has `field::TEXT_LEAST`.
+    /// thinks: a card that has to squeeze the model is better the stacked one), the text has `field::TEXT_LEAST`, and nothing that the
+    /// stacked card's bar shows is put behind the overflow or left out for it (a chip that says the sandbox is open, or the plan that is
+    /// nearly gone, is never hidden to give the text its room: the card is stacked then and the bar has all of its width, as it had).
     pub fits: bool,
 }
 
@@ -295,7 +299,11 @@ pub(super) fn one_row(width: f32, items: &[Item], bare: Option<f32>) -> OneRow {
     };
     let used: f32 = shown.iter().map(|&slot| each(slot)).sum::<f32>() + GAP * shown.len().saturating_sub(1) as f32;
     let text = width - lead - if shown.is_empty() { 0.0 } else { GAP + used };
-    let whole = plan.rows.len() == 1 && plan.model.is_none() && !plan.bare;
+    // What the bar would show of the chips in the stacked card: the row loses none of it, behind the overflow or not at all.
+    let stacked = plan_with_bare(width, items, bare);
+    let chips_of = |plan: &Plan| plan.rows.first().map_or(0, |row| row.iter().filter(|slot| !matches!(slot, Slot::Attach | Slot::Text)).count());
+    let loses_none = plan.behind.len() == stacked.behind.len() && chips_of(&plan) >= chips_of(&stacked);
+    let whole = plan.rows.len() == 1 && plan.model.is_none() && !plan.bare && loses_none;
     OneRow { fits: whole && text + EPS >= field::TEXT_LEAST, text, lead, plan }
 }
 
