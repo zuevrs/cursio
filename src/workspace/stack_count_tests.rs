@@ -170,11 +170,12 @@ fn open_threads(cx: &mut TestAppContext, icons: AgentIcons) -> Opened {
     (guard, handle, workspace)
 }
 
-/// How many cards a stack of this `shape` holds that is `width` wide (`mark::stack::width` the other way round).
-fn cards_of(shape: stack::Shape, width: f32) -> usize {
+/// How many cards a stack of this `shape` holds that is `width` wide (`mark::stack::width` the other way round), and none for a stack that was not drawn.
+fn cards_of(shape: stack::Shape, drawn: Option<&[f32; 4]>) -> usize {
+    let Some(drawn) = drawn else { return 0 };
     (1..=stack::MOST)
-        .find(|cards| (stack::width(shape, *cards) - width).abs() < 0.5)
-        .unwrap_or_else(|| panic!("no stack of {} points is {width} wide", shape.w))
+        .find(|cards| (stack::width(shape, *cards) - drawn[2]).abs() < 0.5)
+        .unwrap_or_else(|| panic!("no stack of {} points is {} wide", shape.w, drawn[2]))
 }
 
 /// What the window has changed for the next frame: the layout of the tabs, whether the tab is pinned.
@@ -190,15 +191,14 @@ fn set(cx: &mut TestAppContext, workspace: &Entity<Workspace>, change: impl FnOn
 /// stack at the corner of the overview's card (`overview-stack-0`).
 fn cards_drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) -> [usize; 4] {
     set(cx, workspace, |ws| ws.config.tabs = TabsLayout::Vertical);
-    let list = cards_of(stack::LIST, spots(cx, handle, "side-pile-")["side-pile-0"][2]);
+    let list = cards_of(stack::LIST, spots(cx, handle, "side-pile-").get("side-pile-0"));
     set(cx, workspace, |ws| ws.config.tabs = TabsLayout::Horizontal);
     let strip = spots(cx, handle, "tab-disc-").keys().filter(|name| name.starts_with("tab-disc-0-")).count();
     set(cx, workspace, |ws| ws.tabs[0].pinned = true);
-    let chip = (1..=stack::MOST)
-        .find(|cards| (tabs::pinned_width(stack::width(stack::STRIP, *cards)) - spots(cx, handle, "tab-")["tab-0"][2]).abs() < 0.5)
-        .expect("the chip of the pinned tab is as wide as a stack of one to three cards");
+    let chip_width = spots(cx, handle, "tab-").get("tab-0").map_or(0.0, |chip| chip[2]);
+    let chip = (1..=stack::MOST).find(|cards| (tabs::pinned_width(stack::width(stack::STRIP, *cards)) - chip_width).abs() < 0.5).unwrap_or(0);
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_overview_in(ViewMode::Grid, window, cx))).expect("the window is open");
-    let overview = cards_of(stack::STRIP, spots(cx, handle, "overview-stack-")["overview-stack-0"][2]);
+    let overview = cards_of(stack::STRIP, spots(cx, handle, "overview-stack-").get("overview-stack-0"));
     [list, strip, chip, overview]
 }
 
@@ -223,9 +223,11 @@ fn in_the_plain_look_the_same_tab_counts_three_programs_and_draws_the_old_bands_
     assert_eq!(rows[0].programs, 3, "the same count as in the tile look");
     assert_eq!(crate::sidebar::cards_behind(rows[0].programs), 2, "two bands behind the tile");
     let list = spots(cx, handle, "side-");
+    assert!(list.contains_key("side-tab-0"), "the row of the tab is drawn: {:?}", list.keys().collect::<Vec<_>>());
     assert!(!list.contains_key("side-pile-0"), "no stack of cards is drawn in the plain look: {:?}", list.keys().collect::<Vec<_>>());
     set(cx, &workspace, |ws| ws.config.tabs = TabsLayout::Horizontal);
     let strip = spots(cx, handle, "tab-");
-    assert!(!strip.keys().any(|name| name.starts_with("tab-disc-0-1")), "the strip draws ONE tile: {:?}", strip.keys().collect::<Vec<_>>());
+    assert!(strip.contains_key("tab-disc-0-0"), "the tab's tile is drawn: {:?}", strip.keys().collect::<Vec<_>>());
+    assert!(!strip.contains_key("tab-disc-0-1"), "the strip draws ONE tile: {:?}", strip.keys().collect::<Vec<_>>());
     assert!(strip.contains_key("tab-more-0"), "and counts the rest in a quiet `+2`: {:?}", strip.keys().collect::<Vec<_>>());
 }
