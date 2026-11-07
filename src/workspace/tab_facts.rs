@@ -368,8 +368,15 @@ impl Workspace {
         let badge = self.badges(&[id], agents).pop()?;
         let tile = mark::head_tile(Some(&badge), terminal.process.as_deref());
         let agent = agents.iter().find(|agent| agent.key == (self.machine.clone(), id));
-        // A program that ended has the name it had; where none was ever heard, the pane says what it is called.
-        let program = terminal.process.as_deref().map(|process| self.program_name(process)).or_else(|| terminal.exited.map(|_| terminal.heading()));
+        // The pane's own shell at its prompt is no program that a person started, so it is none and the row says `Terminal` (`facts::called`): the window
+        // hears a fresh pane's program as the pane is seated (b950), and a row called `zsh` said what no other place of the window says. A program that
+        // ended has the name it had, a shell too; where none was ever heard, the pane says what it is called.
+        let program = terminal
+            .process
+            .as_deref()
+            .filter(|process| terminal.exited.is_some() || !is_shell(process))
+            .map(|process| self.program_name(process))
+            .or_else(|| terminal.exited.map(|_| terminal.heading()));
         let called = (!here)
             .then(|| self.tabs.iter().find(|tab| self.float.holds(tab, id)))
             .flatten()
