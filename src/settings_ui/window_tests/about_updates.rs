@@ -6,7 +6,7 @@
 use super::welcome_settings::narrow;
 use super::*;
 use crate::config_edit::Pick;
-use crate::update_check::download::Standing;
+use crate::update_check::download::{Failure, Standing};
 use std::path::PathBuf;
 
 const LATEST: &str = "https://github.com/cursio-dev/cursio/releases/latest";
@@ -77,7 +77,7 @@ fn the_row_of_a_newer_version_says_where_the_download_stands_and_its_main_button
     for (standing, line) in [
         (Standing::Waiting, "Waiting: an agent is at work"),
         (Standing::Going, "Downloading"),
-        (Standing::Failed("The download did not match its checksum and was removed".to_string()), "The download did not match its checksum and was removed"),
+        (Standing::Failed("Bad checksum, so the file was removed".to_string()), "Bad checksum, so the file was removed"),
     ] {
         tell(cx, &view, standing);
         assert_eq!(detail(cx, &view, "A newer version is out"), format!("{versions}\n{line}"));
@@ -199,5 +199,55 @@ fn the_new_rows_are_found_by_a_search_and_stand_between_the_look_and_the_file(cx
     let words = |title: &str| rows.iter().find(|row| row.0 == title).unwrap().2;
     for (title, typed) in [("Look for updates", "check now"), ("Download updates", "checksum"), ("Download updates", "finder"), ("Update channel", "preview"), ("Update channel", "pre-release")] {
         assert!(words(title).contains(typed.split_whitespace().next().unwrap()), "{title} is found by `{typed}`");
+    }
+}
+
+/// The sentences that Cursio words itself for a download that failed (`Failure::words`): the ones that carry the system's own words (`Net`, `Disk`,
+/// `Unchecked`) are as long as those are, and are said whole, so they are not here.
+fn failure_sentences() -> Vec<(String, String)> {
+    let all = [
+        ("Refused", Failure::Refused),
+        ("Gone", Failure::Gone),
+        ("Foreign", Failure::Foreign),
+        ("BadSum", Failure::BadSum),
+        ("Sum", Failure::Sum),
+        ("TooBig", Failure::TooBig),
+        ("Short", Failure::Short),
+    ];
+    all.into_iter().map(|(name, failure)| (name.to_string(), failure.words())).collect()
+}
+
+#[gpui_kit::test]
+fn the_sentence_of_a_failed_download_is_one_line_at_700_points_as_it_is_for_a_whole_file(cx: &mut TestAppContext) {
+    // b904: `golden_update_failed_700` drew the sentence of a bad sum on two lines, `... and was` and `removed` alone under it, so the row of the
+    // newer version was a line taller than it is in every other state (the test above keeps its height for the three that were looked at; a
+    // failure was not one of them). The row that says the file is whole is one line under its versions, and a failure takes the same.
+    let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
+    cx.update(|cx| view.update(cx, |view, cx| view.update_checked("Cursio is up to date (0.1.0-alpha.3)".to_string(), cx)));
+    a_newer(cx, &view);
+    tell(cx, &view, Standing::Whole(the_file()));
+    let one_line = narrow(cx, handle, 700.0, 900.0).at("update-check").y;
+    let mut longer = Vec::new();
+    for (name, words) in failure_sentences() {
+        tell(cx, &view, Standing::Failed(words.clone()));
+        let y = narrow(cx, handle, 700.0, 900.0).at("update-check").y;
+        if !same(y, one_line) {
+            longer.push(format!("{name}: {words:?} ({:+.0} points)", y - one_line));
+        }
+    }
+    assert!(longer.is_empty(), "a sentence that takes more than one line makes its row taller at 700 points:\n{}", longer.join("\n"));
+}
+
+#[gpui_kit::test]
+fn the_switch_of_the_download_is_known_as_about_download_beside_its_own_name_dimmed_or_not(cx: &mut TestAppContext) {
+    // b904: the page names its controls `about-check-now` and `about-channel`, and the switch of the download had `update-download-switch` and no
+    // name of the same kind. It has both now, for one box; the old name is the one that every script and test of the page already presses.
+    for (look, which) in [(None, "on"), (Some(false), "dimmed")] {
+        let config = Config { check_updates: look, ..Config::default() };
+        let (_guard, handle, _view) = settings_window(cx, Page::About, &config);
+        let boxes = drawn(cx, handle);
+        assert!(boxes.has("about-download") && boxes.has("update-download-switch"), "{which}: both names are drawn: {:?}", boxes.0.keys().collect::<Vec<_>>());
+        let (new, old) = (boxes.at("about-download"), boxes.at("update-download-switch"));
+        assert!(same(new.x, old.x) && same(new.y, old.y) && same(new.w, old.w) && same(new.h, old.h), "{which}: one box under two names: {new:?} {old:?}");
     }
 }

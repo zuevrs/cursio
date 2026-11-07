@@ -261,7 +261,8 @@ fn a_download_that_did_not_match_says_so_once_in_words_and_the_next_day_asks_aga
     let told = heard(cx, &workspace);
     start_downloading(cx, &workspace, &dir, Some(REPO));
     press(cx, &workspace);
-    let words = "The download did not match its checksum and was removed";
+    // MENDED to the new fact (b904): the sentence of a bad checksum is short enough for one line of the About page (`Failure::words`).
+    let words = "Bad checksum, so the file was removed";
     assert_eq!(standing(cx, &workspace), Standing::Failed(words.to_string()));
     assert_eq!(told.borrow().last(), Some(&Standing::Failed(words.to_string())));
     assert!(!the_file(&dir).exists() && !dir.join("updates").join(TAG).join(format!("{NAME}.part")).exists(), "nothing of it is left");
