@@ -135,6 +135,8 @@ const HOSTS: &[(&str, &str)] = &[
     ("kilo.ai", "a homepage of the catalogue"),
     ("www.anthropic.com", "a homepage of the catalogue"),
     ("www.augmentcode.com", "a homepage of the catalogue"),
+    ("docs.claude.com", "the `Documentation` button of the empty Subagents and Plugins lists of Customize (`settings_ui/customize/empty.rs`, build172): two pages of Claude Code's \
+        own documentation, opened in the person's own browser by a click, never fetched by Cursio"),
     ("127.0.0.1", "this computer: a forwarded port opened in the browser card (`forward.rs`), a dev server's link in a Thread (`chat_ui/cursor.rs`), and the page of a port (`workspace/tab_facts.rs`)"),
     ("localhost", "this computer, as above"),
     ("0.0.0.0", "recognised as this computer in the text of a Thread (`chat_ui/cursor.rs`), never contacted"),

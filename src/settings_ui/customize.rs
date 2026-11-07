@@ -318,7 +318,7 @@ impl SettingsView {
                 self.library_start(kind, window, cx);
             }
             Door::OpenFolder => {
-                let folder = self.front.as_ref().map(|front| front.root.clone()).or_else(|| crate::procinfo::home());
+                let folder = self.front.as_ref().map(|front| front.root.clone()).or_else(crate::procinfo::home);
                 if let Some(folder) = folder {
                     cx.emit(SettingsEvent::OpenPath(folder));
                 }
@@ -493,7 +493,7 @@ impl SettingsView {
     fn customize_things<'a>(&self, list: &'a Customize, sort: Sort, query: &str) -> Vec<Thing<'a>> {
         let (ticks, only) = (self.customize.ticks, self.customize.filter);
         let query = query.trim().to_lowercase();
-        list.rows_where(sort, |entry| ticks.has(entry.scope) && only.map_or(true, |agent| entry.readers.contains(&agent)))
+        list.rows_where(sort, |entry| ticks.has(entry.scope) && only.is_none_or(|agent| entry.readers.contains(&agent)))
             .into_iter()
             .filter(|row| query.is_empty() || row.name.to_lowercase().contains(&query) || row.about.to_lowercase().contains(&query))
             .collect()
