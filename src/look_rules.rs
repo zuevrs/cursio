@@ -883,11 +883,12 @@ const CARD_FILES: &[(&str, usize, usize, &str)] = &[
         0,
         "the plan strip draws no border or shadow of its own; the three borders are the dot of a pending step and the two quiet buttons of a helper's row",
     ),
+    // MENDED to the new fact (build161 item 3): 4 -> 5. The fifth is the 1 px inset ring of the open tile (`open_ring`), which the landing's open tile has.
     (
         "src/rail_ui.rs",
         0,
-        4,
-        "the pill, the card and the tip cast `cast`, which keeps the shadow inside the window's margin of 10 points, and `cast` builds it once",
+        5,
+        "the pill, the card and the tip cast `cast`, which keeps the shadow inside the window's margin of 10 points, and `cast` builds it once; the fifth is the ring of the open tile",
     ),
     (
         "src/rail_ui/runs.rs",
