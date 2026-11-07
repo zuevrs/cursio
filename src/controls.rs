@@ -1242,8 +1242,8 @@ pub fn pop_wrapper(dark: bool) -> Div {
 }
 
 /// A menu of the library where it was asked for, over the whole window: what is behind it takes no clicks, and a click on the
-/// layer is a click "anywhere else" (`away`). It floats as a card does (10 points of corner, the shadow of what floats, no
-/// line), arrives as a sheet does, and is kept inside the window.
+/// layer is a click "anywhere else" (`away`). It floats as a menu does (`pop_wrapper`: the corner and the three layers of step 1 round the library's own frame),
+/// comes in as a menu does (`mount`), and is kept inside the window.
 pub fn popup_layer(id: &'static str, menu: &Entity<PopupMenu>, at: (f32, f32), away: MenuDismiss) -> AnyElement {
     PopupLayer { id, menu: menu.clone(), at, away }.into_any_element()
 }
@@ -1260,7 +1260,7 @@ struct PopupLayer {
 
 impl RenderOnce for PopupLayer {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let shadow = design::shadow_in(gpui_kit::component::Theme::global(cx).mode.is_dark(), Tone::Floating);
+        let dark = gpui_kit::component::Theme::global(cx).mode.is_dark();
         let (away_left, away_right) = (self.away.clone(), self.away);
         let (id, at, menu) = (self.id, self.at, self.menu);
         div()
@@ -1274,8 +1274,8 @@ impl RenderOnce for PopupLayer {
             .on_mouse_down(MouseButton::Right, move |_, window, cx| away_right(window, cx))
             .child(
                 anchored().position(point(px(at.0), px(at.1))).snap_to_window_with_margin(px(SM)).child(mount(
-                    // The library draws its menu flat (see `theme::apply_component_theme`): this one floats like the rest.
-                    div().rounded(px(RADIUS_CARD)).shadow(shadow).child(crate::probe::named(div().child(menu), move || id.to_string())),
+                    // The library draws its own ring and two thin shadows on its menu and cannot be told not to: the wrapper adds the corner and the three layers of step 1.
+                    pop_wrapper(dark).child(crate::probe::named(div().child(menu), move || id.to_string())),
                     id,
                 )),
             )
