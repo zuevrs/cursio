@@ -145,15 +145,18 @@ pub enum Failure {
 
 impl Failure {
     /// The sentence: it says what happened and, where it matters, that the file was removed. No full stop, as the lines of the page have none.
+    /// The ones that Cursio words itself are at most 38 letters (`b904`): the row of the newer version has about 40 letters of room beside its
+    /// buttons at 700 points, and a sentence that took two lines made that row, and the page under it, a line taller than in every other state
+    /// (`golden_update_failed_700`). The three that carry the system's own words (`Net`, `Disk`, `Unchecked`) are as long as those are, and are said whole.
     pub fn words(&self) -> String {
         match self {
-            Failure::Refused => "This version has no name that Cursio downloads".to_string(),
-            Failure::Gone => "This release has no download for this Mac".to_string(),
-            Failure::Foreign => "GitHub sent the download to another place, so Cursio did not take it".to_string(),
-            Failure::BadSum => "The checksum that came with it could not be read, so nothing was downloaded".to_string(),
-            Failure::Sum => "The download did not match its checksum and was removed".to_string(),
-            Failure::TooBig => "The download was bigger than Cursio takes and was removed".to_string(),
-            Failure::Short => "The download came to nothing and was removed".to_string(),
+            Failure::Refused => "This version cannot be downloaded".to_string(),
+            Failure::Gone => "No download for this Mac".to_string(),
+            Failure::Foreign => "The download came from another place".to_string(),
+            Failure::BadSum => "The checksum could not be read".to_string(),
+            Failure::Sum => "Bad checksum, so the file was removed".to_string(),
+            Failure::TooBig => "The file was too big and was removed".to_string(),
+            Failure::Short => "The file was empty and was removed".to_string(),
             Failure::Net(why) => format!("The download did not finish: {why}"),
             Failure::Disk(why) => format!("The download could not be saved: {why}"),
             Failure::Unchecked(why) => format!("The download could not be checked, so it was removed: {why}"),

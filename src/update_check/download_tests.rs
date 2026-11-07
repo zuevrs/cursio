@@ -208,9 +208,22 @@ fn the_sum_is_the_first_line_of_the_release_checksum_for_this_file_and_nothing_e
 }
 
 #[test]
+fn the_sentences_that_cursio_words_itself_fit_one_line_of_the_about_page() {
+    // b904: the row of the newer version has about 40 letters of room beside its buttons at 700 points (42 in the font of the window tests, which
+    // draws every letter 0.6 em wide), and `golden_update_failed_700` drew the sentence of a bad checksum on two lines, `... and was` and `removed`
+    // alone under it. The three that carry the system's own words are as long as those are, and are not counted.
+    for failure in [Failure::Refused, Failure::Gone, Failure::Foreign, Failure::BadSum, Failure::Sum, Failure::TooBig, Failure::Short] {
+        let words = failure.words();
+        assert!(words.chars().count() <= 38, "{words:?} is {} letters, and the row has room for about 40", words.chars().count());
+    }
+}
+
+#[test]
 fn each_failure_is_one_sentence_with_no_full_stop_and_the_checksum_one_says_it_was_removed() {
-    assert_eq!(Failure::Sum.words(), "The download did not match its checksum and was removed");
-    assert_eq!(Failure::Gone.words(), "This release has no download for this Mac");
+    // MENDED to the new fact (b904): the sentences that Cursio words itself were up to 75 letters, and the row of the About page has room for about
+    // 40, so a failed download made the row two lines (`the_sentences_that_cursio_words_itself_fit_one_line_of_the_about_page`).
+    assert_eq!(Failure::Sum.words(), "Bad checksum, so the file was removed");
+    assert_eq!(Failure::Gone.words(), "No download for this Mac");
     assert_eq!(Failure::Net("the connection was lost".into()).words(), "The download did not finish: the connection was lost");
     assert_eq!(Failure::Disk("the disk is full".into()).words(), "The download could not be saved: the disk is full");
     for failure in [
@@ -266,7 +279,7 @@ fn what_a_download_leaves_in_the_record_is_the_tag_the_time_and_the_words_and_no
     let had = download::learn(record.clone(), TAG, &Outcome::Had(PathBuf::from("/p")), NOW);
     assert_eq!(had.downloaded, TAG);
     let bad = download::learn(Record::default(), TAG, &Outcome::Failed(Failure::Sum), NOW);
-    assert_eq!((bad.downloaded.as_str(), bad.download_failed.as_str(), bad.download_failed_at, bad.download_words.as_str()), ("", TAG, NOW, "The download did not match its checksum and was removed"));
+    assert_eq!((bad.downloaded.as_str(), bad.download_failed.as_str(), bad.download_failed_at, bad.download_words.as_str()), ("", TAG, NOW, "Bad checksum, so the file was removed"));
     assert_eq!(download::learn(record.clone(), TAG, &Outcome::Busy, NOW), record, "another window is at it: nothing changes");
 }
 

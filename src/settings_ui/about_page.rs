@@ -217,13 +217,16 @@ impl SettingsView {
         });
         // The download is the look's own: where the look is off the switch is dimmed, says off, and takes no press (nothing is asked, so nothing is
         // downloaded); the file's word is kept for when the look is back.
+        // The switch is known by two names for one box (`b904`): `update-download-switch`, which the tests and scripts of the page press, and
+        // `about-download`, beside `about-check-now` and `about-channel` as the page's other controls are named.
         if self.config.check_updates() {
-            let download = self.switch("update-download-switch", self.config.download_updates(), Pick::DownloadUpdates, cx);
+            let mut download = self.switch("update-download-switch", self.config.download_updates(), Pick::DownloadUpdates, cx);
+            download.el = named(download.el, || "about-download".to_string());
             items.push(self.row("Download updates", DOWNLOAD_DETAIL, DOWNLOAD_WORDS, download));
         } else {
             let dim = named(
-                div().opacity(0.45).child(Switch::new("update-download-dimmed").checked(false)),
-                || "update-download-switch".to_string(),
+                named(div().opacity(0.45).child(Switch::new("update-download-dimmed").checked(false)), || "update-download-switch".to_string()),
+                || "about-download".to_string(),
             );
             items.push(self.row("Download updates", DOWNLOAD_OFF_DETAIL, DOWNLOAD_WORDS, dim));
         }
