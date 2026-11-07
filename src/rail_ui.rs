@@ -341,9 +341,17 @@ fn turning(colour: Hsla, clock: Duration) -> AnyElement {
 /// The tile of an agent, `size` across: the one every surface has (`mark::tile_with`), with `status` at its corner. An agent that runs
 /// outside Cursio, and the entry of a computer that cannot be reached, sit in a quiet well with their glyph in it and say nothing at
 /// the corner: little or nothing is known of how they are, and the quieter the glyph, the less.
-fn rail_tile(agent: &Agent, size: f32, status: Option<crate::mark::Status>, theme: Theme, clock: Duration) -> gpui_kit::Div {
+///
+/// `bare` is for the tile whose slot is lit as the open one (build161 item 3, the landing's open tile is ONE lighter square): where the tile has only
+/// the neutral ground that every agent without a colour has (`tile_fill`), it is not drawn, and the glyph stands on the lit plate. A tile of a colour
+/// keeps its colour: the colour is what tells it.
+fn rail_tile(agent: &Agent, size: f32, status: Option<crate::mark::Status>, theme: Theme, clock: Duration, bare: bool) -> gpui_kit::Div {
     use crate::theme::mix;
     if agent.gone.is_none() && agent.outside.is_none() {
+        let paint = widgets::card_painted(0, agent.tint(), &face_of(agent), true, theme);
+        if tile_fill(bare, &paint, theme).is_none() {
+            return open_tile(size, paint, face_of(agent), status, theme, clock);
+        }
         return crate::mark::tile_with(size, agent.tint(), face_of(agent), status, theme, || turning(theme.working(), clock));
     }
     let well = widgets::quiet_tile(theme);
@@ -376,17 +384,56 @@ fn rail_tile(agent: &Agent, size: f32, status: Option<crate::mark::Status>, them
         .items_center()
         .justify_center()
         .rounded(px(widgets::tile_corner(size)))
-        .bg(well)
+        .when(!bare, |tile| tile.bg(well))
         .text_size(px(size * 0.36))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(ink)
         .child(face)
 }
 
+/// What a tile of the pill is filled with: its own ground, or none where it is the OPEN one (`bare`) and its ground is only the neutral one of every
+/// agent that has no colour of its own. The lit plate under it is then the one square, with the glyph on it, as the landing's open tile is
+/// (`rail.css`: one lighter square and a 1 px ring), and not a plate with a darker card inside it (his picture 17). A tile of a colour is filled
+/// with it whether it is open or not. (build161 item 3.)
+fn tile_fill(bare: bool, paint: &widgets::Painted, theme: Theme) -> Option<Hsla> {
+    if bare && neutral_ground(paint, theme) { None } else { Some(paint.plate) }
+}
+
+/// Whether a tile's paint is the neutral ground and no colour of an agent: the neutral card of the tile look (`tile_look::neutral`, what `painted` makes
+/// of a mark with no colour, or none that an ink reads on), or, in the other looks, the quiet well itself.
+fn neutral_ground(paint: &widgets::Painted, theme: Theme) -> bool {
+    match paint.card {
+        Some(card) => widgets::tile_look::neutral(theme, paint.on, 0)
+            .card
+            .is_some_and(|neutral| neutral.top == card.top && neutral.bottom == card.bottom),
+        None => paint.plate == widgets::quiet_tile(theme),
+    }
+}
+
+/// The tile of the agent whose slot is the open one, with no ground, no rim and no lift of its own: the glyph and the mark at the corner (a dot, or
+/// the ring that turns) are where `mark::tile_at` puts them on the tile that has a ground.
+fn open_tile(
+    size: f32,
+    paint: widgets::Painted,
+    face: Face,
+    status: Option<crate::mark::Status>,
+    theme: Theme,
+    clock: Duration,
+) -> gpui_kit::Div {
+    use crate::mark::Status;
+    let paint = widgets::Painted { plate: gpui_kit::hsla(0.0, 0.0, 0.0, 0.0), shaded: false, card: None, ..paint };
+    let dot = status.filter(|status| *status != Status::Working).map(|status| status.colour(theme));
+    let tile = widgets::tile_painted(size, widgets::tile_corner(size), paint, face, dot);
+    match status {
+        Some(Status::Working) => tile.child(div().absolute().top(px(-5.0)).right(px(-5.0)).child(turning(theme.working(), clock))),
+        _ => tile,
+    }
+}
+
 /// The tile of an agent at the head of its card, the one the pill has: how it stands is said in the line under its name, so the tile
 /// has no mark of its own.
 fn badge(agent: &Agent, theme: Theme) -> gpui_kit::Div {
-    rail_tile(agent, HEADER as f32 - 2.0, None, theme, Duration::ZERO)
+    rail_tile(agent, HEADER as f32 - 2.0, None, theme, Duration::ZERO, false)
 }
 
 /// What the pill and the card cast. Their windows leave `PAD` points of margin round them, and a shadow that goes past it is cut off
@@ -422,7 +469,8 @@ fn level_tone(level: rail::Level, theme: &Theme) -> Hsla {
 
 /// The item of an agent in the pill: a `DOT` (40) square with the agent's tile (`TILE`, 32) at its middle and how the agent stands as one mark
 /// at the tile's corner. Where the pointer is on its slot (`group`) the square takes a tone, and a stronger one when it is the one whose card is
-/// open: a soft shape under the tile, and no line anywhere. `kids` is how the panes that stand under it are (see
+/// open: ONE lit square with the glyph on it (a tile that has only the neutral ground has none of its own then, `tile_fill`) and a point of ring
+/// inside its edge, as the landing's open tile is (build161 item 3). `kids` is how the panes that stand under it are (see
 /// `rail::arrange`): a dot on its lower left for each.
 fn item(
     agent: &Agent,
@@ -434,7 +482,9 @@ fn item(
     clock: Duration,
 ) -> gpui_kit::Div {
     let hover = design::hover(&theme, Tone::Floating);
-    let mut tile = rail_tile(agent, TILE as f32, status_of(agent), theme, clock);
+    let ring = open_ring(&theme);
+    // The tile whose card is open has no ground of its own when it has only the neutral one: the lit plate is the one square (`tile_fill`).
+    let mut tile = rail_tile(agent, TILE as f32, status_of(agent), theme, clock, selected);
     // The computer it is on, when that is not this Mac: a few letters on the tile's top left corner, for the same pane number and the same
     // program on two computers are two items that look alike. (build161 item 2: they stand on the TILE's corners, as the state's dot and the
     // ring that turns do, and not on the slot's, which are 4 points farther out now that the tile is a size up in it.)
@@ -491,13 +541,20 @@ fn item(
         .items_center()
         .justify_center()
         .rounded(px(design::R_CONTROL))
-        .when(selected, |this| this.selected_tone(&theme, Tone::Floating))
+        .when(selected, |this| this.selected_tone(&theme, Tone::Floating).shadow(vec![design::edge_ring(ring)]))
         .when(!selected, |this| this.group_hover(group.clone(), move |style| style.bg(hover)))
         .child(tile);
     for dot in satellites(kids, DOT as f32, group, &theme) {
         item = item.child(dot);
     }
     item
+}
+
+/// The ring of the open tile's plate, a point inside its edge: the design's edge (7 per cent of the text) of the plate's OWN colour, so it stands on the
+/// text's side of the plate, a little lighter on a dark look and a little darker on a light one, as the landing's is (white at 16 per cent on its lit tile).
+/// The edge of the pill's tone (`design::edge(.., Floating)`) would be between the pill and the plate, and so no line against the plate at all.
+fn open_ring(theme: &Theme) -> Hsla {
+    design::edge_on(theme, design::selected(theme, Tone::Floating))
 }
 
 /// How far the letters of a computer and the number of helpers stand out of the corner of the tile they are on (the ring that turns is 5 out
@@ -1674,6 +1731,7 @@ fn kids_view(head: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Di
                     status_of(kid),
                     theme,
                     Duration::ZERO,
+                    false,
                 )))
                 .child(
                     div()
@@ -3217,6 +3275,7 @@ mod tests {
     use super::*;
 
     mod calm;
+    mod open_tile;
     #[cfg(feature = "offscreen")]
     mod gone_words;
     #[cfg(feature = "offscreen")]
