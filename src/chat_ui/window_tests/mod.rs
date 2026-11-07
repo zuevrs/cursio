@@ -303,6 +303,7 @@ mod scroll_scan;
 mod scroll_proof;
 mod scroll_way_back;
 mod scroll_buttons;
+mod latest_pill_press;
 mod scroll_changes;
 mod omp_plan_held;
 mod switch_way_held;
