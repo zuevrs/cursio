@@ -492,8 +492,8 @@ fn item(
         tile = tile.child(
             div()
                 .absolute()
-                .left(px(-CORNER))
-                .top(px(-CORNER))
+                .left(px(-STANDS_OUT))
+                .top(px(-STANDS_OUT))
                 .h(px(14.0))
                 .min_w(px(14.0))
                 .px(px(3.0))
@@ -515,8 +515,8 @@ fn item(
         tile = tile.child(
             div()
                 .absolute()
-                .right(px(-CORNER))
-                .bottom(px(-CORNER))
+                .right(px(-STANDS_OUT))
+                .bottom(px(-STANDS_OUT))
                 .h(px(16.0))
                 .min_w(px(16.0))
                 .px(px(2.0))
@@ -558,8 +558,9 @@ fn open_ring(theme: &Theme) -> Hsla {
 }
 
 /// How far the letters of a computer and the number of helpers stand out of the corner of the tile they are on (the ring that turns is 5 out
-/// of its corner too).
-const CORNER: f32 = 5.0;
+/// of its corner too). Not called `CORNER`: the corner lint (`look_rules`) finds a const by its name across the program, and a second `CORNER` of
+/// another value makes the cards' `anatomy::CORNER` ambiguous for it.
+const STANDS_OUT: f32 = 5.0;
 
 /// How many dots a tile shows for the panes that stand under it: the rest are in its card.
 const SATELLITES: usize = 3;
