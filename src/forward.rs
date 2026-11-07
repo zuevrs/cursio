@@ -74,7 +74,8 @@ pub fn local_free(port: u16) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether something has the port: what ssh does once it listens.
+/// Whether something has the port: what ssh does once it listens. It looks by binding, so for an instant the port is held
+/// by this program itself: `supervise` allows for ssh meeting that.
 fn taken(port: u16) -> bool {
     matches!(TcpListener::bind((Ipv4Addr::LOCALHOST, port)), Err(error) if error.kind() == std::io::ErrorKind::AddrInUse)
 }
@@ -239,7 +240,11 @@ fn last_said(said: &str) -> String {
 
 fn supervise(run: &Run, program: &str, machine: &MachineConfig, unit: Duration) {
     let mut failures = 0u32;
+    // Set when ssh said "in use" for a port that nothing had a moment later (below): the start that follows is the one more
+    // try, and its own "in use" is a failure. It holds for that one start only, so every other start is given one try more.
+    let mut blipped = false;
     loop {
+        let retried = std::mem::take(&mut blipped);
         if run.stopped() {
             break;
         }
@@ -322,7 +327,20 @@ fn supervise(run: &Run, program: &str, machine: &MachineConfig, unit: Duration) 
                 break;
             }
         } else if lower.contains("address already in use") || lower.contains("cannot listen") || lower.contains("forwarding failed") {
-            run.set(State::Failed(format!("{} {}", local_free(run.local).err().unwrap_or_else(|| format!("Port {} could not be listened on.", run.local)), last_said(&said))));
+            let free = local_free(run.local);
+            // This program holds the port for an instant each time it looks at it (`taken` every `LOOK`, `local_free`), and ssh may
+            // bind it just then. When nothing has the port now it was that: ask ssh once more after a pause, with no word of it
+            // (the forward is not `Lost`, no connection dropped). A second "in use" with the port free, or any while it is taken,
+            // is for a person to see to.
+            if free.is_ok() && !retried {
+                blipped = true;
+                run.set(State::Starting);
+                if !run.wait(Some(unit)) {
+                    break;
+                }
+                continue;
+            }
+            run.set(State::Failed(format!("{} {}", free.err().unwrap_or_else(|| format!("Port {} could not be listened on.", run.local)), last_said(&said))));
             if !run.wait(None) {
                 break;
             }
@@ -902,12 +920,47 @@ mod tests {
         // The port is let go of, and the person asks again.
         drop(held);
         retry(name, local);
-        until("ssh to be started", || standin.started() == 1);
-        // It says the port is in use after all (another program was quicker): failed, and not tried at once again.
-        until("it to fail again", || matches!(state(name, local), Some(State::Failed(_))));
+        // It says the port is in use although nothing has it now (the stand-in always does): that may be a blip, so it is started
+        // once more after a pause, says it again, and is failed, and not tried a third time.
+        until("it to fail again", || standin.started() == 2 && matches!(state(name, local), Some(State::Failed(_))));
         std::thread::sleep(Duration::from_millis(250));
-        assert_eq!(standin.started(), 1);
+        // MENDED (fix247): was 1: one more try after a blip, then Failed
+        assert_eq!(standin.started(), 2);
         stop_machine(name);
+    }
+
+    #[test]
+    fn a_forward_that_meets_a_blip_of_a_port_in_use_is_started_once_more_and_listens() {
+        // ssh is told the port is in use although nothing has it: its bind came just as this program looked at the port by
+        // binding it for an instant (`taken`, every `LOOK`). The stand-in says so the first time it is started (it counts its starts
+        // in `count`, with builtins only) and holds on the second; the test is the one that holds the port, as in the test above.
+        let standin = Standin::new(
+            "blip",
+            "n=0; while read -r line; do n=$((n+1)); done < \"${0%/*}/count\"\n\
+             [ \"$n\" -ge 2 ] || { echo 'bind [127.0.0.1]:1: Address already in use' >&2; exit 255; }\n\
+             exec sleep 600",
+        );
+        let (local, name) = (free_port(), "fwd-blip");
+        sync_with(&standin.program, Duration::from_millis(10), &machine(name), &[forward(name, local, local, true)]);
+        // On the way to the second start it is neither `Lost` (a connection that dropped) nor `Failed` (what a person must see to).
+        until("ssh to be started once more", || {
+            let now = state(name, local);
+            assert!(!matches!(now, Some(State::Lost(_) | State::Failed(_))), "{now:?}");
+            standin.started() >= 2
+        });
+        let held = {
+            let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
+            loop {
+                match TcpListener::bind((Ipv4Addr::LOCALHOST, local)) {
+                    Err(error) if error.kind() == std::io::ErrorKind::AddrInUse && Instant::now() < until => std::thread::sleep(Duration::from_millis(5)),
+                    other => break other.unwrap(),
+                }
+            }
+        };
+        until("it to be listening", || state(name, local) == Some(State::Listening));
+        assert_eq!(standin.started(), 2);
+        stop_machine(name);
+        drop(held);
     }
 
     #[test]
