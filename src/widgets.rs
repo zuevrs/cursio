@@ -3005,16 +3005,17 @@ mod tests {
             (got - want).abs() <= 1.5
         }
 
-        /// The padding is 7 over and under, a line of the label is 17 and a line of the hint 16 with 3 between: a tooltip is as
-        /// high as the lines it has, wherever the layout asks how wide it would be.
-        const ONE: f32 = 7.0 + 17.0 + 7.0;
+        /// The padding is 6 over and under, a line of the label is 17 and a line of the hint 14 with 3 between: a tooltip is as
+        /// high as the lines it has, wherever the layout asks how wide it would be. build168 s8 mended these numbers to the new fact: the
+        /// room over and under was 7 and is `HALF` of the table, 6, and the line under the rows was 16 (in 11.5) and is 14 (in 11).
+        const ONE: f32 = 6.0 + 17.0 + 6.0;
 
         #[gpui_kit::test]
         fn a_tooltip_that_fits_on_a_line_is_as_high_as_its_lines_and_not_as_its_words(cx: &mut TestAppContext) {
             let (_, label) = size_of(cx, "Close the tab", None, None);
             assert!(is(label, ONE), "a label of three words is {label} high");
             let (_, both) = size_of(cx, "Fork from here", Some("Branch a new thread"), None);
-            assert!(is(both, ONE + 3.0 + 16.0), "a label and a line of five words under it are {both} high");
+            assert!(is(both, ONE + 3.0 + 14.0), "a label and a line of five words under it are {both} high");
             // The line that says the label again is not there: a tab named for its folder.
             let (_, again) = size_of(cx, "tmp project", Some("tmp  project"), None);
             assert!(is(again, ONE), "the label said twice is {again} high");
@@ -3023,7 +3024,7 @@ mod tests {
         #[gpui_kit::test]
         fn a_tooltip_with_a_key_that_fits_on_a_line_has_one_line_and_the_key_beside_it(cx: &mut TestAppContext) {
             let (width, high) = size_of(cx, "Close browser window", Some("Back to the panes"), Some("Esc"));
-            assert!(is(high, ONE + 3.0 + 16.0), "a label with its key and a line of four words under it are {high} high");
+            assert!(is(high, ONE + 3.0 + 14.0), "a label with its key and a line of four words under it are {high} high");
             assert!(width < 320.0, "{width}");
             // The key does not take a line of its own: with none, it is as high.
             let (_, without) = size_of(cx, "Close browser window", Some("Back to the panes"), None);
@@ -3132,12 +3133,13 @@ mod tests {
 
         #[gpui_kit::test]
         fn a_tooltip_with_more_to_say_than_a_line_holds_wraps_at_its_width_and_is_cut_at_six_lines(cx: &mut TestAppContext) {
+            // build168 s8: the room over and under is 6 (it was 7) and a line of the hint is 14 (it was 16), so the two cards are 114 and 116 high, not 116 and 130.
             let (width, high) = size_of(cx, &"word ".repeat(60), None, None);
             assert!(is(width, 320.0), "{width}");
-            assert!(is(high, 7.0 + 6.0 * 17.0 + 7.0), "{high}");
+            assert!(is(high, 6.0 + 6.0 * 17.0 + 6.0), "{high}");
             let (width, high) = size_of(cx, "Fork from here", Some(&"another word ".repeat(30)), None);
             assert!(is(width, 320.0), "{width}");
-            assert!(is(high, 7.0 + 17.0 + 3.0 + 6.0 * 16.0 + 7.0), "{high}");
+            assert!(is(high, 6.0 + 17.0 + 3.0 + 6.0 * 14.0 + 6.0), "{high}");
         }
 
         #[gpui_kit::test]
