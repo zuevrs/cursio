@@ -988,7 +988,7 @@ mod tests {
         for (fullscreen, scale) in [(false, 1.0), (false, 0.8), (false, 1.5), (true, 1.0), (true, 0.8)] {
             assert_eq!(left_room_for(true, fullscreen, scale), 12.0, "fullscreen {fullscreen}, scale {scale}");
         }
-        assert!(BAR_LEFT > 12.0, "and it is the Mac that keeps the room");
+        const { assert!(BAR_LEFT > 12.0, "and it is the Mac that keeps the room") };
     }
 
     #[test]
