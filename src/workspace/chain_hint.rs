@@ -1,7 +1,8 @@
-//! The chip that lists what the key after the prefix does (k5 of `build83_keys_layer`). While a person has pressed the prefix (`keymap_prefix`)
-//! and the second key is waited for, a small card stands near the foot of the panes: the prefix, `then`, and each key with what it runs, and
-//! that Esc ends the wait. It is told by `keymap::listen` (which knows the clock and the keys, and holds the wait), draws nothing when no wait is
-//! on, and takes neither the keyboard nor the pointer.
+//! The chip that lists what the key after the prefix does (k5 of `build83_keys_layer`), and what goes on from the chords of a sequence (k1 of
+//! `build184`). While a person has pressed the prefix (`keymap_prefix`), or the first chord of a sequence (`cmd-k>cmd-s`), and the next key is waited
+//! for, a small card stands near the foot of the panes: the chords pressed so far, `then`, and each key with what it runs, and that Esc ends the
+//! wait. It is told by `keymap::listen` (which knows the clock and the keys, and holds the wait), draws nothing when no wait is on, and takes
+//! neither the keyboard nor the pointer.
 
 use super::*;
 use crate::design::{self, Surface as _};
@@ -23,12 +24,14 @@ impl Workspace {
         Some(chip(&hint, area, self.theme))
     }
 
-    /// What a script reads of the chip: the prefix and what each key after it does, or nothing when no wait is on.
+    /// What a script reads of the chip: the prefix and what each key after it does (`prefix hint:`), or the chords of a sequence that were pressed
+    /// and what each key after them does (`sequence hint:`), or nothing when no wait is on.
     pub(super) fn chain_hint_report(&self) -> String {
         match listen::hint_anywhere() {
             Some(hint) => format!(
-                "prefix hint: {} then {}\n",
-                hint.prefix.glyphs(),
+                "{} hint: {} then {}\n",
+                if crate::keymap::live::armed().prefix.as_ref() == Some(&hint.prefix) { "prefix" } else { "sequence" },
+                hint.typed.iter().map(|chord| chord.glyphs()).collect::<Vec<_>>().join(" "),
                 hint.choices.iter().map(|choice| format!("{} {}", choice.keys, choice.words)).collect::<Vec<_>>().join(", ")
             ),
             None => String::new(),
@@ -59,7 +62,15 @@ fn chip(hint: &Hint, area: Rect, theme: Theme) -> gpui_kit::AnyElement {
     let body = frame(&theme)
         .id("chain-hint")
         .max_w(px(WIDTH_MOST.min((area.w - 2.0 * design::MD).max(0.0))))
-        .child(div().flex().flex_none().items_center().gap(px(design::XS)).child(controls::keys(&hint.prefix.glyphs(), &theme)).child(faint("then")))
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(design::XS))
+                .children(hint.typed.iter().map(|chord| controls::keys(&chord.glyphs(), &theme)))
+                .child(faint("then")),
+        )
         .children(hint.choices.iter().map(|choice| pair(choice.keys.clone(), choice.words.to_string())))
         .child(faint("Esc cancels"));
     let body = probe::named(body, || "chain-hint".to_string());

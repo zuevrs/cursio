@@ -46,3 +46,5 @@ mod add_to_prompt_tests;
 mod send_tests;
 #[cfg(test)]
 mod switch_key_tests;
+#[cfg(test)]
+mod sequences_tests;

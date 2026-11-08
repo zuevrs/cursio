@@ -3,7 +3,8 @@
 //! each rule is a test here and not a click in a window.
 //!
 //! A command's keys are `Token`s. The file writes them as words (`cmd-shift-p`), the page shows them as a Mac draws them (`⇧⌘P`), and a token that is
-//! not a single chord (a second key after the prefix, a double tap of a modifier) joins the list with the work that gives it a meaning.
+//! not a single chord (a second key after the prefix, a double tap of a modifier, two or three chords one after another) joins the list with the
+//! work that gives it a meaning.
 
 use super::chord::{Chord, Mods};
 use super::layout::Layout;
@@ -22,6 +23,9 @@ pub enum Token {
     Chain(Chord),
     /// A modifier tapped twice, with no other key between the taps: `double-cmd` in the file.
     Double(Tap),
+    /// Two or three chords one after another, joined by `>` in the file (`ctrl-a>c`, `cmd-k>cmd-s`): the window waits after each for the next
+    /// (`chains.rs`, `listen.rs`). Never one chord and never more than `SEQUENCE_MOST`.
+    Sequence(Vec<Chord>),
 }
 
 /// The word that starts a chain in the file.
@@ -29,6 +33,48 @@ const CHAIN_WORD: &str = "prefix ";
 
 /// The word that starts a double tap in the file; a modifier follows it.
 const DOUBLE_WORD: &str = "double-";
+
+/// What joins the chords of a sequence in the file. `>` is also a key (`shift-.` on a US keyboard types it), so it is a joint only where a whole
+/// chord stands before it (`sequence_pieces`).
+const SEQUENCE_JOIN: char = '>';
+
+/// The most chords that one sequence holds. A longer one is a thing to remember and not a shortcut, and the wait for the next chord is only
+/// `chains::HOLD` long for each.
+pub const SEQUENCE_MOST: usize = 3;
+
+/// The words of a file that holds `>` cut at each `>` that has a whole chord before it: `a>>b` is `a` and `>b`, `a>>` is `a` and `>`, `cmd->` is
+/// itself (the `>` of a chord comes after `cmd-`, which is no chord). A piece may still be no chord, which the caller finds out.
+fn sequence_pieces(word: &str) -> Vec<&str> {
+    let mut pieces = Vec::new();
+    let mut start = 0;
+    for (at, joint) in word.char_indices() {
+        if joint == SEQUENCE_JOIN && Chord::parse(&word[start..at]).is_some() {
+            pieces.push(&word[start..at]);
+            start = at + SEQUENCE_JOIN.len_utf8();
+        }
+    }
+    pieces.push(&word[start..]);
+    pieces
+}
+
+/// What a word with `>` in it is as a sequence: its chords, or the count of them when they are too many (each a chord).
+enum Pieces {
+    Chords(Vec<Chord>),
+    TooMany(usize),
+    NotKeys,
+}
+
+fn read_sequence(word: &str) -> Pieces {
+    let pieces = sequence_pieces(word);
+    let Some(chords) = pieces.iter().map(|piece| Chord::parse(piece)).collect::<Option<Vec<Chord>>>() else {
+        return Pieces::NotKeys;
+    };
+    match chords.len() {
+        0 | 1 => Pieces::NotKeys,
+        count if count > SEQUENCE_MOST => Pieces::TooMany(count),
+        _ => Pieces::Chords(chords),
+    }
+}
 
 impl Token {
     /// Reads a word of the file; nothing for a word that is no key.
@@ -40,7 +86,23 @@ impl Token {
         if let Some(modifier) = word.strip_prefix(DOUBLE_WORD) {
             return Tap::parse(modifier).map(Token::Double);
         }
-        Chord::parse(word).map(Token::Chord)
+        // A word that is one chord is one (`cmd->` and a lone `>` are chords); one that holds a `>` after a whole chord is a sequence.
+        if let Some(chord) = Chord::parse(word) {
+            return Some(Token::Chord(chord));
+        }
+        match read_sequence(word) {
+            Pieces::Chords(chords) => Some(Token::Sequence(chords)),
+            _ => None,
+        }
+    }
+
+    /// How many chords a word has when it is a sequence that is too long, for the line that says so; `None` for every other word (the page
+    /// says "is not a key").
+    pub fn too_long(word: &str) -> Option<usize> {
+        match read_sequence(word.trim()) {
+            Pieces::TooMany(count) => Some(count),
+            _ => None,
+        }
     }
 
     /// The word the file has for it, in GPUI's order of modifiers.
@@ -49,15 +111,18 @@ impl Token {
             Token::Chord(chord) => chord.unparse(),
             Token::Chain(chord) => format!("{CHAIN_WORD}{}", chord.unparse()),
             Token::Double(tap) => format!("{DOUBLE_WORD}{}", tap.word()),
+            Token::Sequence(chords) => chords.iter().map(Chord::unparse).collect::<Vec<_>>().join(&SEQUENCE_JOIN.to_string()),
         }
     }
 
-    /// How the page draws it, where the prefix is not known: `⇧⌘P`, `Prefix C` for a chain, and the modifier twice (`⌘⌘`) for a double tap.
+    /// How the page draws it, where the prefix is not known: `⇧⌘P`, `Prefix C` for a chain, the modifier twice (`⌘⌘`) for a double tap, and the
+    /// chords of a sequence one after another with a space between (`⌘K ⌘S`).
     pub fn glyphs(&self) -> String {
         match self {
             Token::Chord(chord) => chord.glyphs(),
             Token::Chain(chord) => format!("Prefix {}", chord.glyphs()),
             Token::Double(tap) => format!("{0}{0}", tap.glyph()),
+            Token::Sequence(chords) => chords.iter().map(Chord::glyphs).collect::<Vec<_>>().join(" "),
         }
     }
 
@@ -78,6 +143,11 @@ impl Token {
     #[cfg(test)]
     pub fn is_double(&self) -> bool {
         matches!(self, Token::Double(_))
+    }
+
+    /// Whether it is two or three chords one after another.
+    pub fn is_sequence(&self) -> bool {
+        matches!(self, Token::Sequence(_))
     }
 }
 
@@ -206,6 +276,18 @@ pub fn hear(press: &Keystroke, layout: Option<&Layout>) -> Heard {
 /// What a chord costs the programs in a pane, in a sentence, when it is one that they use: Control with a letter is what a shell and an editor are
 /// given, and Option alone is how a shell moves by a word. The window takes the key, so the program no longer gets it.
 pub fn care(token: &Token) -> Option<String> {
+    // The first chord of a sequence is waited on: a program in a pane gets it after a short wait, or at once when the next key is not the sequence's.
+    if let Token::Sequence(chords) = token {
+        let first = chords.first()?;
+        let plain = !first.mods.cmd && !first.mods.ctrl && !first.mods.alt && first.is_char_key();
+        let costly = !first.mods.cmd && ((first.mods.ctrl && first.is_char_key()) || (first.mods.alt && !first.mods.ctrl));
+        return (costly || plain).then(|| {
+            format!(
+                "{} starts a sequence, so a shell or an editor in a pane gets it after a short wait, or when the next key is none of the sequence's",
+                first.glyphs()
+            )
+        });
+    }
     // The key after the prefix is a plain key and goes to no program: the prefix before it is what costs a key, and that is said once, under the prefix.
     let Token::Chord(chord) = token else { return None };
     let costly = !chord.mods.cmd && ((chord.mods.ctrl && chord.is_char_key()) || (chord.mods.alt && !chord.mods.ctrl));
@@ -313,6 +395,7 @@ pub fn same_token(token: &Token) -> Token {
         Token::Chord(chord) => Token::Chord(same_key(chord)),
         Token::Chain(chord) => Token::Chain(same_key(chord)),
         Token::Double(tap) => Token::Double(*tap),
+        Token::Sequence(chords) => Token::Sequence(chords.iter().map(same_key).collect()),
     }
 }
 
@@ -330,6 +413,8 @@ pub fn runs_on(held: &Token, recorded: &Token, press: &Chord, layout: Option<&La
         (Token::Chain(held), Token::Chain(recorded)) => same_key(held) == same_key(recorded) || same_key(held) == same_key(press),
         // A double tap is the modifier and nothing else: the press is no part of it.
         (Token::Double(held), Token::Double(recorded)) => held == recorded,
+        // A sequence is the same chords in the same order: the press is one of them and settles nothing alone.
+        (Token::Sequence(held), Token::Sequence(recorded)) => held.iter().map(same_key).eq(recorded.iter().map(same_key)),
         _ => false,
     }
 }
@@ -419,6 +504,44 @@ pub fn double_clashes(keys: &KeysConfig) -> Vec<(&'static Row, &'static Row, Tap
     found
 }
 
+/// The chords that a key walks from the first press to the last, for the keys that are more than one: a sequence's own, and a key after the prefix as
+/// the prefix and the key (so that `ctrl-b>c` and `prefix c` meet as the one path they are, which is what `chains::Machine` makes of both).
+fn path_of(token: &Token, prefix: Option<&Chord>) -> Option<Vec<Chord>> {
+    match token {
+        Token::Sequence(chords) => Some(chords.iter().map(same_key).collect()),
+        Token::Chain(chord) => prefix.map(|prefix| vec![same_key(prefix), same_key(chord)]),
+        _ => None,
+    }
+}
+
+/// Two commands that have the same path of chords, at least one of them a sequence: the pair and the path. (Two keys after the prefix are
+/// `chain_clashes`.) The commands that one chord is the start of, and a sequence goes on from, are no pair: the chord runs after the wait.
+pub fn sequence_clashes(keys: &KeysConfig) -> Vec<(&'static Row, &'static Row, Vec<Chord>)> {
+    let prefix = super::chains::prefix_of(keys);
+    let paths_of = |row: &Row| -> Vec<(bool, Vec<Chord>)> {
+        tokens_of(row, keys).iter().filter_map(|token| path_of(token, prefix.as_ref()).map(|path| (token.is_sequence(), path))).collect()
+    };
+    let mut found: Vec<(&'static Row, &'static Row, Vec<Chord>)> = Vec::new();
+    for (at, first) in ROWS.iter().enumerate().filter(|(_, row)| row.rebindable) {
+        let mine = paths_of(first);
+        for second in ROWS[at + 1..].iter().filter(|row| row.rebindable) {
+            let theirs = paths_of(second);
+            for (is_sequence, path) in &mine {
+                let same = theirs.iter().any(|(other_is_sequence, other)| other == path && (*is_sequence || *other_is_sequence));
+                if same && !found.iter().any(|(a, b, held)| a.id == first.id && b.id == second.id && held == path) {
+                    found.push((first, second, path.clone()));
+                }
+            }
+        }
+    }
+    found
+}
+
+/// How a path of chords is said in a line of words: `⌘K ⌘S`.
+pub fn path_glyphs(path: &[Chord]) -> String {
+    path.iter().map(Chord::glyphs).collect::<Vec<_>>().join(" ")
+}
+
 /// Two commands that have the same key after the prefix: the pair and the key.
 pub fn chain_clashes(keys: &KeysConfig) -> Vec<(&'static Row, &'static Row, Chord)> {
     let mut found: Vec<(&'static Row, &'static Row, Chord)> = Vec::new();
@@ -496,7 +619,10 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
         }
         for word in words {
             if Token::parse(word).is_none() {
-                out.push(format!("keys.{id}: \"{word}\" is not a key (they are written like cmd-shift-p): it is left out"));
+                out.push(match Token::too_long(word) {
+                    Some(count) => format!("keys.{id}: \"{word}\" is {count} chords one after another and a sequence has at most {SEQUENCE_MOST}: it is left out"),
+                    None => format!("keys.{id}: \"{word}\" is not a key (they are written like cmd-shift-p): it is left out"),
+                });
             }
         }
     }
@@ -519,6 +645,9 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
     }
     for (first, second, chord) in chain_clashes(keys) {
         out.push(format!("{} and {} both have {} after the prefix: only one of them runs", first.words, second.words, chord.glyphs()));
+    }
+    for (first, second, path) in sequence_clashes(keys) {
+        out.push(format!("{} and {} both have {}: only one of them runs", first.words, second.words, path_glyphs(&path)));
     }
     for (first, second, tap) in double_clashes(keys) {
         out.push(format!("{} and {} both have a double tap of {}: only one of them runs", first.words, second.words, tap.glyph()));

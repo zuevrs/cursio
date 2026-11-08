@@ -1,22 +1,30 @@
-//! Where a window listens for the keys that a chord cannot say (k5 and k6 of `build83_keys_layer`): a prefix and the key after it, and a modifier
-//! tapped twice. The keymap binds chords; this reads the press before the keymap does, because the press that is the prefix must reach nobody, not
-//! the program in the pane and not a command, and the key after it must run the command that has it and be heard by nobody else.
+//! Where a window listens for the keys that a chord cannot say (k5 and k6 of `build83_keys_layer`, k1 of `build184`): a prefix and the key after it, two
+//! or three chords one after another, and a modifier tapped twice. The keymap binds chords; this reads the press before the keymap does, because the
+//! press that is the prefix must reach nobody, not the program in the pane and not a command, and the key after it must run the command that has it and
+//! be heard by nobody else.
 //!
 //! ONE interceptor on the whole app (`install`), put on once however often the keys are bound again. It asks `taps::Taps` and `chains::Machine`
 //! what each press does, with the time `widgets::now()` gives (a test steps that clock by hand), and then does the one thing they say: lets the
-//! press go on, takes it and waits, takes it and runs a command, or takes it and cancels. A window with no prefix and no double tap set costs one
-//! comparison a press.
+//! press go on, takes it and waits, takes it and runs a command, or takes it and cancels. A window with no prefix, no sequence and no double tap set
+//! costs one comparison a press.
+//!
+//! A sequence never swallows a key. The chords of a wait are taken, so the program in the pane does not hear a chord that may be the start of a
+//! sequence, and are kept as they were pressed (`Wait::held`); when the wait ends with no command (the next key is none of the sequence's, or the
+//! time is over) they are given back to the window, oldest first and then the press that ended it, each through `Window::dispatch_keystroke` with
+//! this interceptor standing aside (`GIVING_BACK`), so that the first chord alone does what it did. That is done after the press that ended the wait
+//! has been handled (`cx.defer`), in the window the wait was begun in. The prefix's wait is tmux's and gives nothing back.
 //!
 //! The wait is the thread's, as everything of the keymap is (`live`): one window is one thread, and a person presses keys in one window.
 //! A double tap is heard in any window of Cursio, a terminal pane or not; a press that is in no window of Cursio is nobody's (see `taps`).
 
-use super::chains::{self, Choice, Machine, Step};
+use super::chains::{self, Broken, Choice, Machine, Step};
 use super::chord::Chord;
+use super::table::Row;
 use super::taps::Taps;
 use super::{edit, live};
 use crate::widgets;
 use gpui_kit::{AnyWindowHandle, App, Global, Keystroke, Subscription, Window};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::time::Instant;
 
 /// The app has the interceptor.
@@ -24,10 +32,13 @@ struct Listening(#[allow(dead_code)] Subscription);
 
 impl Global for Listening {}
 
-/// Whether the wait is on, and in which window it was begun; and the last tap, and in which window it was.
+/// Whether the wait is on, in which window it was begun and with which presses; and the last tap, and in which window it was.
 #[derive(Default)]
 struct Wait {
     machine: Machine,
+    /// The presses of the chords that `machine` holds, in the order they came and as the window gave them: what is given back when a sequence is
+    /// not finished. Always as many as `machine.typed()`.
+    held: Vec<Keystroke>,
     window: Option<AnyWindowHandle>,
     taps: Taps,
     tapped_in: Option<AnyWindowHandle>,
@@ -37,6 +48,8 @@ thread_local! {
     static WAIT: RefCell<Wait> = RefCell::new(Wait::default());
     /// The windows that are recording a key: what is pressed in them is the page's, and the keys that run a command here do not run it.
     static HELD: RefCell<Vec<AnyWindowHandle>> = const { RefCell::new(Vec::new()) };
+    /// Whether a press is being given back to its window: this listener has heard it already, so it goes on as it was pressed.
+    static GIVING_BACK: Cell<bool> = const { Cell::new(false) };
 }
 
 /// A window that is recording a key is not listened to for as long as this is held: the page that records hears a double tap of the modifier
@@ -61,11 +74,23 @@ impl Drop for Hold {
     }
 }
 
-/// What the chip lists: the prefix that was pressed, and what each key after it does.
+/// What the chip lists: the chords that were pressed (the prefix, or the first chord of a sequence, and the ones after it), and what each key that
+/// goes on from them does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hint {
+    /// The first chord of the wait: the prefix, or the chord that began a sequence.
     pub prefix: Chord,
+    /// Every chord pressed in the wait so far, `prefix` first.
+    pub typed: Vec<Chord>,
     pub choices: Vec<Choice>,
+}
+
+/// What is done after a wait that ended, in order, in the window it was begun in.
+enum Todo {
+    /// A press that is given back to the window as it was pressed.
+    Press(Keystroke),
+    /// A command that runs, as if its key had been pressed: along the focused element's path, as the keymap does.
+    Run(&'static Row),
 }
 
 /// Puts the interceptor on the app, once. It is the first to see a press, as it is put on when the keys are first bound and the page that records
@@ -82,13 +107,27 @@ pub fn install(cx: &mut App) {
     cx.set_global(Listening(subscription));
 }
 
+/// What a wait that ended without a command at its last chord leaves to be done: the commands to run and the presses to give back.
+fn todos_of(broken: Option<Broken>, held: Vec<Keystroke>) -> Vec<Todo> {
+    match broken {
+        Some(Broken::Replay(_)) => held.into_iter().map(Todo::Press).collect(),
+        Some(Broken::Run(row)) => vec![Todo::Run(row)],
+        None => Vec::new(),
+    }
+}
+
 /// Whether the press was used up here, so that the keymap and the program do not get it.
 fn heard(keystroke: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
+    // A press that is being given back goes on as it was pressed: this listener has had it.
+    if GIVING_BACK.with(Cell::get) {
+        return false;
+    }
     let armed = live::armed();
     if armed.is_idle() {
         WAIT.with(|wait| {
             let mut wait = wait.borrow_mut();
             wait.machine.reset();
+            wait.held.clear();
             wait.taps.reset();
         });
         return false;
@@ -101,34 +140,103 @@ fn heard(keystroke: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
     if doubled(keystroke, handle, now, &armed, window, cx) {
         return true;
     }
-    if armed.prefix.is_none() {
-        WAIT.with(|wait| wait.borrow_mut().machine.reset());
+    if armed.prefix.is_none() && armed.sequences.is_empty() {
+        WAIT.with(|wait| {
+            let mut wait = wait.borrow_mut();
+            wait.machine.reset();
+            wait.held.clear();
+        });
         return false;
     }
     let press = Chord::new(edit::mods_of(keystroke), &keystroke.key);
     let terminal = window.context_stack().iter().any(|context| context.contains("Terminal"));
     let layout = live::layout();
-    let step = WAIT.with(|wait| {
+    let (elsewhere, mut todos, step) = WAIT.with(|wait| {
         let mut wait = wait.borrow_mut();
-        // A press in another window ends a wait that was begun in this one: the second key is for the window of the first.
-        if wait.window != Some(handle) {
-            wait.machine.reset();
+        // A press in another window ends a wait that was begun in this one: what the first window typed goes back to the first window.
+        let mut elsewhere = None;
+        if wait.window != Some(handle) && !wait.machine.typed().is_empty() {
+            let broken = wait.machine.give_up(&armed, layout.as_deref());
+            let held = std::mem::take(&mut wait.held);
+            elsewhere = wait.window.map(|old| (old, todos_of(broken, held)));
         }
-        let step = wait.machine.press(&press, now, &armed, terminal, layout.as_deref());
+        let (broken, step) = wait.machine.advance(&press, now, &armed, terminal, layout.as_deref());
+        let mut held = std::mem::take(&mut wait.held);
+        let todos = match broken {
+            Some(Broken::Replay(_)) => todos_of(broken, std::mem::take(&mut held)),
+            Some(Broken::Run(_)) => todos_of(broken, Vec::new()),
+            None => Vec::new(),
+        };
         if step == Step::Wait {
+            held.truncate(wait.machine.typed().len().saturating_sub(1));
+            held.push(keystroke.clone());
             wait.window = Some(handle);
+        } else {
+            held.clear();
         }
-        step
+        wait.held = held;
+        (elsewhere, todos, step)
     });
+    if let Some((old, todos)) = elsewhere.filter(|(_, todos)| !todos.is_empty()) {
+        give_back(old, todos, cx);
+    }
+    if todos.is_empty() {
+        match step {
+            Step::Pass => return false,
+            Step::Wait => settle_when_over(handle, cx),
+            // The command runs as if its key had been pressed: along the focused element's path, as the keymap does.
+            Step::Run(row) => window.dispatch_action((row.make)(), cx),
+            Step::Cancel => {}
+        }
+        window.refresh();
+        return true;
+    }
+    // The wait ended with something to give back or to run, and it comes first: this press is handled after it, in the same order.
     match step {
-        Step::Pass => return false,
-        Step::Wait => repaint_when_over(handle, cx),
-        // The command runs as if its key had been pressed: along the focused element's path, as the keymap does.
-        Step::Run(row) => window.dispatch_action((row.make)(), cx),
+        Step::Pass => todos.push(Todo::Press(keystroke.clone())),
+        Step::Wait => settle_when_over(handle, cx),
+        Step::Run(row) => todos.push(Todo::Run(row)),
         Step::Cancel => {}
     }
+    give_back(handle, todos, cx);
     window.refresh();
     true
+}
+
+/// Does `todos` in `handle`'s window once the press that is being heard has been handled: the presses go to the window as they were pressed, in
+/// order, and the commands run between them.
+fn give_back(handle: AnyWindowHandle, todos: Vec<Todo>, cx: &mut App) {
+    cx.defer(move |cx| {
+        handle
+            .update(cx, |_, window, cx| {
+                for todo in todos {
+                    match todo {
+                        Todo::Press(keystroke) => {
+                            let _giving = GivingBack::begin();
+                            window.dispatch_keystroke(keystroke, cx);
+                        }
+                        Todo::Run(row) => window.dispatch_action((row.make)(), cx),
+                    }
+                }
+                window.refresh();
+            })
+            .ok();
+    });
+}
+
+/// `GIVING_BACK` while a press is given back, and put back when this goes, also when what the press does panics.
+struct GivingBack(bool);
+
+impl GivingBack {
+    fn begin() -> GivingBack {
+        GivingBack(GIVING_BACK.with(|giving| giving.replace(true)))
+    }
+}
+
+impl Drop for GivingBack {
+    fn drop(&mut self) {
+        GIVING_BACK.with(|giving| giving.set(self.0));
+    }
 }
 
 /// Whether this press is the second tap of a modifier that a command has a double tap of: the command runs as if its key had been pressed, and the
@@ -148,25 +256,60 @@ fn doubled(keystroke: &Keystroke, handle: AnyWindowHandle, now: Instant, armed: 
     });
     let Some(row) = tap.and_then(|tap| armed.double_of(tap)) else { return false };
     // Another command ran: a wait for the key after the prefix is over.
-    WAIT.with(|wait| wait.borrow_mut().machine.reset());
+    WAIT.with(|wait| {
+        let mut wait = wait.borrow_mut();
+        wait.machine.reset();
+        wait.held.clear();
+    });
     window.dispatch_action((row.make)(), cx);
     window.refresh();
     true
 }
 
-/// Asks the window for a frame when the wait is over, so that the chip goes without another key. Not where the clock is stepped by hand: there a
-/// script takes the picture after it has said how much time went by.
-fn repaint_when_over(handle: AnyWindowHandle, cx: &mut App) {
+/// Asks the window to settle the wait when it is over, so that the chip goes, and the chords of a sequence that was not finished go back to the
+/// window, without another key. Not where the clock is stepped by hand: there a script takes the picture after it has said how much time went by
+/// (and `settle` is what it calls then).
+fn settle_when_over(handle: AnyWindowHandle, cx: &mut App) {
     if widgets::step_mode() {
         return;
     }
     cx.spawn(async move |cx| {
         cx.background_executor().timer(chains::HOLD).await;
-        cx.update(|cx| {
-            handle.update(cx, |_, window, _| window.refresh()).ok();
-        });
+        cx.update(|cx| settle_in(handle, cx));
     })
     .detach();
+}
+
+/// The wait that was begun in `handle` is over if its time is: what it leaves to be done is done now, once. A newer chord has made a later end,
+/// and a wait that is still on is left alone.
+fn settle_in(handle: AnyWindowHandle, cx: &mut App) {
+    let (armed, layout) = (live::armed(), live::layout());
+    let todos = WAIT.with(|wait| {
+        let mut wait = wait.borrow_mut();
+        if wait.window != Some(handle) {
+            return Vec::new();
+        }
+        let broken = wait.machine.settle(widgets::now(), &armed, layout.as_deref());
+        if wait.machine.typed().is_empty() {
+            let held = std::mem::take(&mut wait.held);
+            return todos_of(broken, held);
+        }
+        Vec::new()
+    });
+    if todos.is_empty() {
+        handle.update(cx, |_, window, _| window.refresh()).ok();
+    } else {
+        give_back(handle, todos, cx);
+    }
+}
+
+/// Settles the wait of whichever window began it, if its time is over. What a script that steps the clock by hand calls after it has (the `tick`
+/// step), and a test: a real run is settled by the timer that the press that began the wait set.
+pub fn settle(cx: &mut App) {
+    let begun = WAIT.with(|wait| wait.borrow().window);
+    if let Some(handle) = begun {
+        settle_in(handle, cx);
+    }
 }
 
 /// The chip's words while the wait is on in `window`, else nothing.
@@ -185,8 +328,11 @@ pub fn hint_anywhere() -> Option<Hint> {
 }
 
 fn hint_now() -> Option<Hint> {
-    let armed = live::armed();
-    Some(Hint { prefix: armed.prefix.clone()?, choices: armed.choices() })
+    let (armed, layout) = (live::armed(), live::layout());
+    let typed = WAIT.with(|wait| wait.borrow().machine.typed().to_vec());
+    let prefix = typed.first()?.clone();
+    let choices = armed.choices_after(&typed, layout.as_deref());
+    Some(Hint { prefix, typed, choices })
 }
 
 /// The wait is over without a key: a test ends one.

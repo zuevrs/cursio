@@ -253,6 +253,8 @@ impl SettingsView {
                     .child(card_keys(&prefix, &theme))
                     .child(card_keys(&chord.glyphs(), &theme))
             }
+            // A sequence reads as the presses it is: the caps of each chord, one after another with a gap between.
+            Token::Sequence(chords) => div().flex_none().flex().items_center().gap(px(controls::XS)).children(chords.iter().map(|chord| card_keys(&chord.glyphs(), &theme))),
         }
     }
 
