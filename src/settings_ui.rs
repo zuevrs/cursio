@@ -3447,11 +3447,11 @@ impl SettingsView {
 
     /// The rows of pointing at the screen: the key, and talking after it.
     fn region_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        let mut items = vec![self.row_told(
-            shortcut_name(Shortcut::Region),
+        let mut items = vec![self.row_mac_only(
+            mac_only::MacOnly::RegionKey,
             self.shortcut_detail(Shortcut::Region, "Draw a frame; the picture goes to the agent"),
             "hotkey global region screenshot picture capture frame",
-            self.shortcut(Shortcut::Region, cx),
+            || self.shortcut(Shortcut::Region, cx),
         )];
         if self.config.region.enabled {
             items.push(self.row(
@@ -3465,12 +3465,13 @@ impl SettingsView {
     }
 
     fn shortcut_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let note = |words: &'static str| Some((SharedString::from(words), self.theme.text_dim));
         let mut items = vec![
-            self.row_told(
-                shortcut_name(Shortcut::Window),
+            self.row_mac_only(
+                mac_only::MacOnly::SummonKey,
                 self.shortcut_detail(Shortcut::Window, "Works from any app. Press it again to hide Cursio"),
                 "hotkey global summon window",
-                self.shortcut(Shortcut::Window, cx),
+                || self.shortcut(Shortcut::Window, cx),
             ),
             self.row_mac_only(
                 mac_only::MacOnly::QuickEntryKey,
@@ -3478,23 +3479,25 @@ impl SettingsView {
                 "hotkey global quick entry bar prompt field send agent",
                 || self.shortcut(Shortcut::QuickEntry, cx),
             ),
-            self.row(
-                "Click on the menu bar icon",
-                "Opens the Quick Entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window",
+            self.row_mac_only(
+                mac_only::MacOnly::MenuBarClick,
+                note("Opens the Quick Entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window"),
                 "menu bar icon click left right quick entry bar menu status item",
-                self.segments(
-                    "menubar-click",
-                    &[("Quick Entry", config::MenubarClick::Bar), ("Menu", config::MenubarClick::Menu)],
-                    self.config.menubar_click,
-                    Pick::MenubarClick,
-                    cx,
-                ),
+                || {
+                    self.segments(
+                        "menubar-click",
+                        &[("Quick Entry", config::MenubarClick::Bar), ("Menu", config::MenubarClick::Menu)],
+                        self.config.menubar_click,
+                        Pick::MenubarClick,
+                        cx,
+                    )
+                },
             ),
-            self.row_told(
-                shortcut_name(Shortcut::Agents),
+            self.row_mac_only(
+                mac_only::MacOnly::AgentsKey,
                 self.shortcut_detail(Shortcut::Agents, "Opens the agent that waits most"),
                 "hotkey global rail inbox card waiting",
-                self.shortcut(Shortcut::Agents, cx),
+                || self.shortcut(Shortcut::Agents, cx),
             ),
         ];
         items.extend(self.region_items(cx));
@@ -3507,11 +3510,11 @@ impl SettingsView {
             Page::Dictation,
             cx,
         ));
-        items.push(self.row_told(
-            shortcut_name(Shortcut::NextWaiting),
+        items.push(self.row_mac_only(
+            mac_only::MacOnly::NextWaitingKey,
             self.shortcut_detail(Shortcut::NextWaiting, "Press again for the next"),
             "hotkey global rail jump next waiting agent asks finished failed longest cycle",
-            self.shortcut(Shortcut::NextWaiting, cx),
+            || self.shortcut(Shortcut::NextWaiting, cx),
         ));
         // What the system said of the keys that work from anywhere comes before the long list under them.
         items.extend(self.trouble.iter().map(|line| Item::Trouble(SharedString::from(line.clone()))));

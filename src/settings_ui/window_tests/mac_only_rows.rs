@@ -1,7 +1,8 @@
 //! The settings that only a Mac can keep, on Windows (`build177_win_keys_fonts_and_look`, t6): where the pages are drawn as Windows draws them, the
-//! glass look, Quick Entry's key and the Dock badge (with what it counts) have one quiet line, `Not available on Windows`, where their control
-//! stood, and no control; where the pages are drawn as a Mac draws them, they have their controls and not the line. The Dock icon's bounce has no
-//! setting to show either way.
+//! glass look, the keys that work from any app (Quick Entry's, and p4-2 of `build199_win_one_row_native`: Show Cursio, Answer agents, Point at the
+//! screen, Next agent that waits), the click on the menu bar icon and the Dock badge (with what it counts) have one quiet line, `Not available on
+//! Windows`, where their control stood, and no control; where the pages are drawn as a Mac draws them, they have their controls and not the line.
+//! The Dock icon's bounce has no setting to show either way.
 
 use super::welcome_settings::narrow;
 use super::*;
@@ -25,9 +26,14 @@ impl Drop for PretendWindows {
 }
 
 /// Each of them: the page that holds it, and the controls that a Mac draws for it, by the names a script clicks.
-const THEM: [(Page, MacOnly, &[&str]); 4] = [
+const THEM: [(Page, MacOnly, &[&str]); 9] = [
     (Page::Appearance, MacOnly::Glass, &["style-card-glass", "style-card-classic"]),
+    (Page::Shortcuts, MacOnly::SummonKey, &["shortcut-0"]),
     (Page::Shortcuts, MacOnly::QuickEntryKey, &["shortcut-5"]),
+    (Page::Shortcuts, MacOnly::MenuBarClick, &["menubar-click-quick-entry", "menubar-click-menu"]),
+    (Page::Shortcuts, MacOnly::AgentsKey, &["shortcut-2"]),
+    (Page::Shortcuts, MacOnly::RegionKey, &["shortcut-3"]),
+    (Page::Shortcuts, MacOnly::NextWaitingKey, &["shortcut-4"]),
     (Page::Notifications, MacOnly::DockBadge, &["dock-badge"]),
     (Page::Notifications, MacOnly::DockBadgeCounts, &["dock-badge-counts-waiting", "dock-badge-counts-waiting-and-done"]),
 ];
@@ -65,14 +71,30 @@ fn each_page_draws(cx: &mut TestAppContext, windows: bool) {
 }
 
 #[gpui_kit::test]
-fn on_windows_the_glass_the_quick_entry_key_and_the_dock_badge_have_the_one_line_and_no_control(cx: &mut TestAppContext) {
+fn on_windows_the_glass_the_keys_from_any_app_the_menu_bar_click_and_the_dock_badge_have_the_one_line_and_no_control(cx: &mut TestAppContext) {
     each_page_draws(cx, true);
 }
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn on_a_mac_the_same_four_have_their_controls_and_not_the_line(cx: &mut TestAppContext) {
+fn on_a_mac_the_same_nine_have_their_controls_and_not_the_line(cx: &mut TestAppContext) {
     each_page_draws(cx, false);
+}
+
+/// The title of the row of a key that works from any app is the name of its shortcut (`shortcut_name`, which the message of a taken key says too), so that the
+/// list of `MacOnly` and the page cannot say two names.
+#[test]
+fn the_rows_of_the_keys_from_any_app_that_a_mac_keeps_are_titled_as_their_shortcuts_are_named() {
+    use crate::settings_ui::{shortcut_name, Shortcut};
+    for (shortcut, setting) in [
+        (Shortcut::Window, MacOnly::SummonKey),
+        (Shortcut::QuickEntry, MacOnly::QuickEntryKey),
+        (Shortcut::Agents, MacOnly::AgentsKey),
+        (Shortcut::Region, MacOnly::RegionKey),
+        (Shortcut::NextWaiting, MacOnly::NextWaitingKey),
+    ] {
+        assert_eq!(setting.title(), shortcut_name(shortcut), "{setting:?}");
+    }
 }
 
 #[gpui_kit::test]
