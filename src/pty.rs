@@ -40,6 +40,13 @@ pub struct Spawned {
     pub master: WinPtyHandle,
 }
 
+/// The master end of a pane's terminal, by the name that a place that holds one gives it: the `File` of a Unix, and on Windows `os_pty::WinPtyHandle`,
+/// which is what `Spawned::master` is there. The code that reads a pane, types into it and hangs it up names this and not the type.
+#[cfg(unix)]
+pub type Master = File;
+#[cfg(windows)]
+pub type Master = WinPtyHandle;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Size {
     pub cols: u16,

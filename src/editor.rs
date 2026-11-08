@@ -8,9 +8,8 @@
 //! the thing is and says what this module returns.
 
 use crate::config::MachineConfig;
+use crate::os_fs::OsStrExt as _;
 use std::ffi::OsString;
-use std::os::unix::ffi::OsStrExt as _;
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 /// The editors a folder or a file can be opened in, in the order the first one that is installed is taken.
@@ -123,9 +122,10 @@ pub fn found() -> Vec<Found> {
     detect(&Roots::system())
 }
 
-/// A file that can be run: a folder of the name is not one, nor a file that nobody may run.
+/// A file that can be run: a folder of the name is not one, nor a file that nobody may run (`os_fs::is_executable`: the exec bit, or on
+/// Windows the extension of a program).
 fn runs(path: &Path) -> bool {
-    std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+    crate::os_fs::is_executable(path)
 }
 
 /// What is to be opened, and where it is. A line says it is a file; none says it is a folder.

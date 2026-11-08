@@ -11,7 +11,6 @@
 use super::*;
 use crate::probe::forget_exact;
 use crate::welcome::Agent;
-use std::os::unix::fs::PermissionsExt as _;
 
 /// Why the program behind a Thread is not there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,7 +141,7 @@ pub fn program_missing(command: &str) -> bool {
     };
     let program = program.trim_matches(['"', '\'']);
     if program.contains('/') {
-        return !std::fs::metadata(program).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0);
+        return !crate::os_fs::is_executable(std::path::Path::new(program));
     }
     !crate::agents::installed(&[program], &crate::agents::search_dirs()).contains(program)
 }

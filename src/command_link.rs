@@ -126,12 +126,10 @@ impl Disk for RealDisk {
     }
 
     fn mine(&self, dir: &Path) -> bool {
-        use std::os::unix::fs::MetadataExt as _;
         let Some(there) = dir.ancestors().find(|folder| folder.exists()) else {
             return false;
         };
-        // SAFETY: `geteuid` cannot fail.
-        std::fs::metadata(there).is_ok_and(|meta| meta.uid() == unsafe { libc::geteuid() })
+        std::fs::metadata(there).is_ok_and(|meta| crate::os_fs::is_owned_by_me(&meta))
     }
 }
 

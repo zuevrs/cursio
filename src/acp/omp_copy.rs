@@ -10,12 +10,12 @@
 //! The original is only read. A session that is being written to may end in half a row: that row is left out, so the copy is as whole as the
 //! original was a moment ago. A copy is never written over another file, and one that cannot be made says why, in a word of `io_words`.
 
+use crate::os_fs::OpenOptionsExt;
 use serde_json::Value;
 use std::collections::hash_map::RandomState;
 use std::fs::{File, OpenOptions};
 use std::hash::BuildHasher;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};

@@ -8,11 +8,12 @@
 //! hand over are `file:` addresses, which are read here too (`path_of_url`), with the same reading of `%`.
 
 use crate::io_words;
-#[cfg(any(feature = "gui", test))]
+use crate::os_fs::OsStrExt;
+// What the tests make a name of bytes with (a Windows name is not made of bytes).
+#[cfg(test)]
 use std::ffi::OsString;
 use std::io::{ErrorKind, Read, Write};
-use std::os::unix::ffi::OsStrExt;
-#[cfg(any(feature = "gui", test))]
+#[cfg(all(test, unix))]
 use std::os::unix::ffi::OsStringExt;
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
@@ -122,7 +123,7 @@ pub fn encode(path: &Path) -> String {
 #[cfg(any(feature = "gui", test))]
 pub fn decode(word: &str) -> Option<PathBuf> {
     let bytes = unescape(word)?;
-    (!bytes.contains(&0)).then(|| PathBuf::from(OsString::from_vec(bytes)))
+    (!bytes.contains(&0)).then(|| PathBuf::from(crate::os_fs::os_str_from_bytes(&bytes).into_owned()))
 }
 
 #[cfg(any(feature = "gui", test))]
@@ -153,7 +154,7 @@ pub fn path_of_url(url: &str) -> Option<PathBuf> {
     let decoded = decode(path)?;
     let text = decoded.as_os_str().as_bytes();
     let trimmed = if text.len() > 1 { text.strip_suffix(b"/").unwrap_or(text) } else { text };
-    Some(PathBuf::from(OsString::from_vec(trimmed.to_vec())))
+    Some(PathBuf::from(crate::os_fs::os_str_from_bytes(trimmed).into_owned()))
 }
 
 /// What the window says back.

@@ -57,15 +57,13 @@ fn paths_in(value: &Value, found: &mut Vec<String>, depth: usize) {
 
 /// The file that `path` names, when it is a plain file standing directly in `folder` and `folder` is Cursio's own: see the list at the top.
 fn own_file_in(path: &str, folder: &Path) -> Option<PathBuf> {
-    use std::os::unix::fs::MetadataExt as _;
     let path = Path::new(path);
     if !path.is_absolute() || path.components().any(|part| matches!(part, Component::ParentDir)) {
         return None;
     }
     // The folder is looked at as it is named, never through a link: a folder that is a link is a way out of it.
     let own = std::fs::symlink_metadata(folder).ok()?;
-    // SAFETY: geteuid takes nothing and cannot fail.
-    if !own.is_dir() || own.uid() != unsafe { libc::geteuid() } || own.mode() & 0o077 != 0 {
+    if !crate::os_fs::is_own_private_folder(&own) {
         return None;
     }
     if !std::fs::symlink_metadata(path).ok()?.is_file() {

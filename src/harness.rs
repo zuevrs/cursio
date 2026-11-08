@@ -208,6 +208,8 @@
 //! workspace transitions step deterministically with `widgets::now()`.
 
 use crate::config::SummonStyle;
+// The CPU time of a thread, which each system counts its own way.
+use crate::os_time::thread_cpu_ms;
 use crate::shell::Shell;
 use crate::summon::Command;
 use crate::workspace::Workspace;
@@ -2470,15 +2472,6 @@ async fn pace_after_picture(elapsed: Duration, cx: &mut gpui_kit::AsyncApp) {
     {
         cx.background_executor().timer(left).await;
     }
-}
-
-/// The CPU time that this thread has used so far, in milliseconds: what a frame costs when the machine is busy with other work, which
-/// the clock on the wall counts as well.
-fn thread_cpu_ms() -> f64 {
-    let mut at = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-    // SAFETY: `at` is a timespec that the call fills in, and nothing else is read or written.
-    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut at) };
-    at.tv_sec as f64 * 1000.0 + at.tv_nsec as f64 / 1_000_000.0
 }
 
 /// A run of readings, sorted, with their mean.

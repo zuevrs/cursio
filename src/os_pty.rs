@@ -54,6 +54,26 @@ impl Write for WinPtyHandle {
     }
 }
 
+/// A `File` is read and written through a shared reference too (`impl Read for &File`), and the thread that reads a pane does so (`server::read_pane`):
+/// the handle says the same words through one.
+#[cfg(any(windows, test))]
+impl Read for &WinPtyHandle {
+    fn read(&mut self, _buffer: &mut [u8]) -> io::Result<usize> {
+        Err(not_yet("reading from a pseudo-console"))
+    }
+}
+
+#[cfg(any(windows, test))]
+impl Write for &WinPtyHandle {
+    fn write(&mut self, _bytes: &[u8]) -> io::Result<usize> {
+        Err(not_yet("typing into a pseudo-console"))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Err(not_yet("typing into a pseudo-console"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

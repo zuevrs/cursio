@@ -360,20 +360,20 @@ enum Taken {
     NoTurn,
 }
 
+/// The turn is a lock on the open folder, asked for with no waiting every 2 ms (`os_socket::try_lock`: `flock` on a Unix). A Windows cannot open a
+/// folder as a file (`File::open` is refused there), so it has no turn to wait for and the writers go on with none, as they do on a disk that
+/// cannot lock.
 fn take_turn(folder: &Path, wait: std::time::Duration) -> Taken {
-    use std::os::fd::AsRawFd as _;
+    use crate::os_socket::{Lock, try_lock};
     let Ok(handle) = std::fs::File::open(folder) else {
         return Taken::NoTurn;
     };
     let started = std::time::Instant::now();
     loop {
-        // SAFETY: the descriptor is owned by `handle`, which is there for the whole call.
-        if unsafe { libc::flock(handle.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-            return Taken::Had(handle);
-        }
-        let busy = matches!(std::io::Error::last_os_error().raw_os_error(), Some(libc::EWOULDBLOCK | libc::EINTR));
-        if !busy {
-            return Taken::NoTurn;
+        match try_lock(&handle) {
+            Lock::Taken => return Taken::Had(handle),
+            Lock::Unknown => return Taken::NoTurn,
+            Lock::Busy => {}
         }
         if started.elapsed() >= wait {
             return Taken::GaveUp;

@@ -318,6 +318,8 @@ mod secure_input;
 mod session;
 // The local socket of the session server, and the turn on a file, for every system (Windows has no Unix socket in the standard library).
 mod os_socket;
+// The zone of the clock and the CPU time of a thread, asked of each system its own way (a Windows `tm` has no offset from UTC).
+mod os_time;
 #[cfg(feature = "gui")]
 mod settings_search;
 #[cfg(feature = "gui")]

@@ -830,7 +830,7 @@ pub fn apply_hunk(cwd: &std::path::Path, fallback_path: Option<&str>, hunk: &Too
 /// that the file has. Whether the file may be written at all is asked first, as a plain write asks it: a file that is read only, or is
 /// another account's, is refused, where the rename would take its place whatever its own mode (whoever made it read only did so to keep it).
 fn write_whole(target: &std::path::Path, text: &str) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt as _;
+    use crate::os_fs::PermissionsExt as _;
     drop(std::fs::OpenOptions::new().write(true).open(target)?);
     let mode = std::fs::metadata(target)?.permissions().mode() & 0o7777;
     crate::atomic_file::write(target, text.as_bytes(), crate::atomic_file::Mode::Exact(mode))

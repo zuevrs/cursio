@@ -1417,7 +1417,7 @@ impl Workspace {
             let shell = self.session.shell_pid(*id).or_else(|| self.session.panes().iter().find(|info| info.id == *id).map(|info| info.pid));
             let Some(shell) = shell.filter(|pid| *pid > 1) else { continue };
             programs.push(shell);
-            if let Ok(shell) = libc::pid_t::try_from(shell) {
+            if let Ok(shell) = crate::os_process::Pid::try_from(shell) {
                 programs.extend(crate::procinfo::child_tree(shell));
             }
         }

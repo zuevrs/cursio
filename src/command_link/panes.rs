@@ -29,9 +29,19 @@ pub fn bin_in(cursio_home: Option<&OsStr>, home: Option<&Path>) -> Option<PathBu
 }
 
 /// Whether a folder can be one entry of a PATH: the colon is what a PATH is cut at, so a folder with one in its name cannot be named there.
+/// On Windows none can yet: a PATH is cut at `;` there (and every folder has the colon of its drive), and `in_front` below puts the
+/// folder in front of it with a colon, so a pane starts with the PATH that it would have had until the console story writes it right.
 fn stands_on_a_path(dir: &Path) -> bool {
-    use std::os::unix::ffi::OsStrExt as _;
-    !dir.as_os_str().as_bytes().contains(&b':')
+    #[cfg(unix)]
+    {
+        use crate::os_fs::OsStrExt as _;
+        !dir.as_os_str().as_bytes().contains(&b':')
+    }
+    #[cfg(windows)]
+    {
+        let _ = dir;
+        false
+    }
 }
 
 /// Why nothing was put on the PATH of a pane. None of them is an error to say: a pane that starts without the folder is a pane as it always was.
