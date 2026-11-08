@@ -62,5 +62,7 @@ pub fn bindings(keys: &KeysConfig) -> Vec<KeyBinding> {
     all.extend(super::send::bindings(keys));
     // So do the entries that turn a key mode on or off (`modes.rs`), for the same reason.
     all.extend(super::modes::bindings(keys));
+    // And the keys that run a program (`scripts.rs`), last of all: a key that a person gave a program is theirs over a command's default.
+    all.extend(super::scripts::bindings(keys));
     all
 }

@@ -9,6 +9,7 @@ use super::chord::Chord;
 use super::edit::Token;
 use super::layout::Layout;
 use super::modes::Modes;
+use super::scripts::Scripts;
 use super::table::{row_of, Row};
 use crate::config::KeysConfig;
 use std::cell::RefCell;
@@ -25,6 +26,8 @@ struct Live {
     layout: Option<Rc<Layout>>,
     /// The key modes the file defines, as the window works with them (`modes.rs`): none until the file defines one.
     modes: Rc<Modes>,
+    /// The keys that run a program, as the window works with them (`scripts.rs`): none until the file has one.
+    scripts: Rc<Scripts>,
 }
 
 thread_local! {
@@ -38,7 +41,13 @@ pub fn remember(keys: &KeysConfig) {
         live.keys = keys.clone();
         live.armed = Armed::of(keys);
         live.modes = Rc::new(Modes::of(keys));
+        live.scripts = Rc::new(Scripts::of(keys));
     });
+}
+
+/// The keys that run a program: the action of a key names one by its place in this list, so a file that no longer has it runs nothing.
+pub fn scripts() -> Rc<Scripts> {
+    LIVE.with(|live| live.borrow().scripts.clone())
 }
 
 /// The key modes the file defines: the mode that is on is looked up here by its name each time, so that a file that no longer has it ends it.

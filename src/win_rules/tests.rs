@@ -86,6 +86,7 @@ const COMMAND: Table = Table {
         ("src/gitops.rs", 1, "`run_once` runs git, or `gh` for the pull requests"),
         ("src/harness.rs", 4, "the scripted app runs this program and `/usr/sbin/screencapture`, only where `CURSIO_SCRIPT` is set"),
         ("src/import/plist.rs", 1, "`plutil_xml` runs `/usr/bin/plutil` to turn a property list into text"),
+        ("src/keymap/scripts_run.rs", 1, "`run` starts the program of a key of the person's own, out of sight and off the window's thread"),
         ("src/known_bad_file.rs", 1, "`fetch` runs `curl` for the one small file of the agent versions that are known not to work"),
         ("src/limits.rs", 1, "`run_original` runs `/bin/sh -c` with the status line command that the person had before Cursio's"),
         ("src/mcp.rs", 1, "`run` starts this program, or the command of a tool server that the person's list names"),

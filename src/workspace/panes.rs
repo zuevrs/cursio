@@ -240,6 +240,7 @@ impl Workspace {
             foot_menus: Default::default(),
             open_repo: Default::default(),
             auto_clean: Default::default(),
+            key_run: key_run::Here::from_state(&state.key_runs_allowed),
         };
         workspace.restore(&state, window, cx);
         workspace.start_listening(window, cx);

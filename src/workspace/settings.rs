@@ -140,6 +140,7 @@ impl Workspace {
             limit_waits: self.limit_waits.saved(),
             project_colours: self.colours.saved(),
             muted: self.muted_saved(),
+            key_runs_allowed: self.key_run.saved(),
             mended: Default::default(),
         }
     }

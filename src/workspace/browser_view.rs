@@ -3684,6 +3684,7 @@ mod tests {
                     foot_menus: Default::default(),
                     open_repo: Default::default(),
                     auto_clean: Default::default(),
+                    key_run: Default::default(),
                 }
             })
         }

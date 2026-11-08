@@ -642,6 +642,7 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
         out.push(format!("keys.{id} and {} both have {}: in a terminal pane the entry is heard first", row.words, chord.glyphs()));
     }
     out.extend(super::modes::problems(keys));
+    out.extend(super::scripts::problems(keys));
     let prefix = super::chains::prefix_of(keys);
     for row in ROWS.iter().filter(|row| row.rebindable) {
         if prefix.is_none() && keys.rows.contains_key(row.id) && tokens_of(row, keys).iter().any(Token::is_chain) {

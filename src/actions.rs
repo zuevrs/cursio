@@ -164,3 +164,9 @@ pub struct SendKey(pub String);
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = cursio, no_json)]
 pub struct EnterKeyMode(pub String);
+
+/// A key of `[[key_run]]` (`keymap::scripts`): runs the program of the entry at this place in the file's list, after one question when its line has
+/// not been said yes to (`workspace/key_run.rs`; k3 of `build184`).
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = cursio, no_json)]
+pub struct RunKeyScript(pub usize);

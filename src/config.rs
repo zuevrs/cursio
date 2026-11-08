@@ -2738,6 +2738,8 @@ pub struct KeysConfig {
     pub prefix: Option<String>,
     /// The key modes the file defines, `[[key_mode]]` (`config/key_modes.rs`): the words only, kept whole; the window judges them (`keymap::modes`).
     pub modes: key_modes::KeyModes,
+    /// The keys that run a program of the person's own, `[[key_run]]` (`config/key_runs.rs`): the words only, kept whole; the window judges them (`keymap::scripts`).
+    pub runs: key_runs::KeyRuns,
     /// What is wrong with the table, a line each.
     pub problems: Vec<String>,
 }
@@ -3983,6 +3985,8 @@ impl Config {
             config.projects = projects;
             // `[[key_mode]]` is read as text too, a table at a time, and judged by the window (`keymap::modes`).
             config.keys.modes = key_modes::KeyModes::read(table.get("key_mode"));
+            // So is `[[key_run]]`, the keys that run a program: the words, a table at a time (`keymap::scripts` judges them).
+            config.keys.runs = key_runs::KeyRuns::read(table.get("key_run"));
         }
         config
     }
@@ -5462,6 +5466,10 @@ pub struct State {
     /// before the mute has none, and a number that no tab has any more mutes nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub muted: Vec<u32>,
+    /// The command lines of `[[key_run]]` that the person said yes to, the oldest first (`workspace/key_run.rs`): the first run of a line asks once, and
+    /// the answer is kept for the text of the line, here and never in the config file. A layout from before the keys that run programs has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub key_runs_allowed: Vec<String>,
     /// Whether the file had to be put right for it to be read (it was cut short, and what was whole in it was taken): set by the reading and never
     /// written; the window that restores the layout says it once, with what it had to put right itself (`mend`, b490).
     #[serde(skip)]
@@ -7190,6 +7198,7 @@ mod tests {
             limit_waits: vec![LimitWait { thread: "5f2c".into(), name: "build".into(), resets_at: 1_790_000_000, row: None }],
             project_colours: [("/Users/me/code/app".to_string(), "teal".to_string())].into(),
             muted: vec![1, 3],
+            key_runs_allowed: vec!["~/bin/thing".into()],
             mended: Default::default(),
         };
         let text = serde_json::to_string(&state).unwrap();
@@ -7899,3 +7908,9 @@ mod file_icons_tests;
 
 // Key modes, `[[key_mode]]` (build184, k2): a named set of keys that is on for a while. The words only; `keymap::modes` is what judges them.
 pub mod key_modes;
+
+// Keys that run a program of the person's own, `[[key_run]]` (build184, k3). The words only; `keymap::scripts` is what judges them.
+pub mod key_runs;
+
+#[cfg(test)]
+mod key_runs_tests;
