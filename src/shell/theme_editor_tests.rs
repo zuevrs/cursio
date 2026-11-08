@@ -1,0 +1,169 @@
+//! The sheet that edits a colour scheme, as the shell holds it (`build185_rex_theme_editor`, e1): Settings, Appearance asks for it and is put away; the
+//! window in front wears every colour that is typed whole and nothing else; Revert and closing put the window back in the look it wore and write nothing;
+//! a look of the person's own is changed where it stands and a built-in one is copied. The shell is GPUI's test platform over a session that is closed.
+
+use super::*;
+use crate::config::{Config, State};
+use crate::session::Session;
+use crate::settings_ui::SettingsEvent;
+use crate::theme::custom::edit::{TRYING_ID, Well};
+use crate::theme::schemes;
+use crate::theme_editor_ui::ThemeEditorView;
+use alacritty_terminal::vte::ansi::Rgb;
+use gpui_kit::{AnyWindowHandle, TestAppContext};
+
+struct Opened {
+    _guard: crate::probe::WindowGuard,
+    handle: AnyWindowHandle,
+    shell: Entity<Shell>,
+}
+
+/// The window's shell, which starts in this look.
+fn opened(cx: &mut TestAppContext, look: &'static crate::theme::Scheme) -> Opened {
+    let guard = crate::probe::lock_window();
+    crate::welcome_ui::stand_in_agents(Vec::new());
+    let (handle, shell) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
+            let session = Session::connect(false).expect("test session");
+            session.close();
+            cx.new(|cx| Shell::new(look, Config::default(), session, State::default(), true, window, cx))
+        })
+        .expect("a window")
+    });
+    Opened { _guard: guard, handle, shell }
+}
+
+fn nord() -> &'static crate::theme::Scheme {
+    schemes::find("nord").expect("Nord is built in")
+}
+
+fn ask(cx: &mut TestAppContext, o: &Opened, what: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>)) {
+    o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| what(shell, window, cx))).expect("the window is open");
+}
+
+/// What the window in front wears: the id of its look and the colour of its panes.
+fn worn(cx: &mut TestAppContext, o: &Opened) -> (&'static str, Rgb) {
+    o.shell.read_with(cx, |shell, cx| {
+        let theme = shell.local().read(cx).theme;
+        (theme.scheme, theme.term.bg)
+    })
+}
+
+fn the_sheet(cx: &mut TestAppContext, o: &Opened) -> Option<Entity<ThemeEditorView>> {
+    o.shell.read_with(cx, |shell, _| shell.theme_editor.as_ref().map(|open| open.view.clone()))
+}
+
+fn typed(cx: &mut TestAppContext, o: &Opened, well: Well, text: &str) {
+    let sheet = the_sheet(cx, o).expect("the sheet is open");
+    o.handle.update(cx, |_, window, cx| sheet.update(cx, |sheet, cx| sheet.type_in(well, text, window, cx))).expect("the window is open");
+}
+
+fn said(cx: &mut TestAppContext, o: &Opened) -> String {
+    o.shell.read_with(cx, |shell, cx| shell.describe_theme_editor(cx))
+}
+
+fn rgb(r: u8, g: u8, b: u8) -> Rgb {
+    Rgb { r, g, b }
+}
+
+#[gpui_kit::test]
+fn the_sheet_opens_on_the_look_in_use_and_the_window_is_not_changed_by_asking_for_it(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    let before = worn(cx, &o);
+    assert_eq!(before.0, "nord");
+    ask(cx, &o, |shell, window, cx| shell.open_theme_editor(false, window, cx));
+    assert!(the_sheet(cx, &o).is_some());
+    assert_eq!(worn(cx, &o), before, "the window wears what it wore");
+    let said = said(cx, &o);
+    assert!(said.contains("theme editor: open"), "{said}");
+    // A built-in look is not changed where it stands: the sheet is a copy of it, with a name of its own.
+    assert!(said.contains("mode: new"), "{said}");
+    assert!(said.contains("name: My Nord"), "{said}");
+    assert!(said.contains("changed: no"), "{said}");
+    ask(cx, &o, |shell, window, cx| shell.open_theme_editor(true, window, cx));
+    assert!(the_sheet(cx, &o).is_some(), "asked again, it is still the one sheet");
+}
+
+#[gpui_kit::test]
+fn a_colour_typed_whole_is_worn_by_the_window_and_half_of_one_is_not(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    ask(cx, &o, |shell, window, cx| shell.open_theme_editor(false, window, cx));
+    typed(cx, &o, Well::Background, "#102030");
+    assert_eq!(worn(cx, &o), (TRYING_ID, rgb(0x10, 0x20, 0x30)), "the window wears the colour as it is typed, and is not any look of the list");
+    typed(cx, &o, Well::Background, "#10203");
+    assert_eq!(worn(cx, &o).1, rgb(0x10, 0x20, 0x30), "half a colour keeps the whole one before it");
+    let said = said(cx, &o);
+    assert!(said.contains("says: Write it as #rrggbb, six digits"), "and the sheet says why: {said}");
+    typed(cx, &o, Well::Background, "#405060");
+    assert_eq!(worn(cx, &o).1, rgb(0x40, 0x50, 0x60));
+}
+
+#[gpui_kit::test]
+fn revert_puts_back_what_the_sheet_began_with_and_closing_puts_the_look_back_and_keeps_nothing(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    let before = worn(cx, &o);
+    ask(cx, &o, |shell, window, cx| shell.open_theme_editor(false, window, cx));
+    typed(cx, &o, Well::Background, "#102030");
+    typed(cx, &o, Well::Accent, "#ff8040");
+    assert_ne!(worn(cx, &o), before);
+    let sheet = the_sheet(cx, &o).expect("the sheet is open");
+    o.handle.update(cx, |_, window, cx| sheet.update(cx, |sheet, cx| sheet.press_revert(window, cx))).expect("the window is open");
+    assert_eq!(worn(cx, &o).1, before.1, "Revert puts the window's colours back");
+    assert!(said(cx, &o).contains("changed: no"));
+    typed(cx, &o, Well::Background, "#102030");
+    assert_ne!(worn(cx, &o).1, before.1);
+    ask(cx, &o, |shell, window, cx| shell.close_theme_editor(window, cx));
+    assert!(the_sheet(cx, &o).is_none(), "the sheet is gone");
+    assert_eq!(worn(cx, &o), before, "the window is in the look it wore");
+    let kept = o.shell.read_with(cx, |shell, cx| shell.local().read(cx).kept_look().id);
+    assert_eq!(kept, "nord", "and what a save of the settings would write is the look it was");
+}
+
+#[gpui_kit::test]
+fn the_sheet_is_put_away_by_the_close_it_sends_and_a_second_close_is_nothing(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    let before = worn(cx, &o);
+    ask(cx, &o, |shell, window, cx| shell.open_theme_editor(true, window, cx));
+    typed(cx, &o, Well::Text, "#ffffff");
+    let sheet = the_sheet(cx, &o).expect("the sheet is open");
+    o.handle.update(cx, |_, _, cx| sheet.update(cx, |_, cx| cx.emit(crate::theme_editor_ui::ThemeEditorEvent::Close))).expect("the window is open");
+    assert!(the_sheet(cx, &o).is_none());
+    assert_eq!(worn(cx, &o), before);
+    ask(cx, &o, |shell, window, cx| shell.close_theme_editor(window, cx));
+    assert_eq!(worn(cx, &o), before, "closed again, nothing moves");
+}
+
+#[gpui_kit::test]
+fn settings_ask_for_the_sheet_and_are_put_away_for_it(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    ask(cx, &o, |shell, window, cx| shell.open_settings(window, cx));
+    let settings = o.shell.read_with(cx, |shell, _| shell.settings_view()).expect("the settings are open");
+    cx.update(|cx| settings.update(cx, |_, cx| cx.emit(SettingsEvent::EditLook { new: true })));
+    assert!(o.shell.read_with(cx, |shell, _| shell.settings_view().is_none()), "the settings are put away to let the window be seen");
+    assert!(said(cx, &o).contains("mode: new"));
+}
+
+#[gpui_kit::test]
+fn a_look_of_the_persons_own_is_changed_where_it_stands(cx: &mut TestAppContext) {
+    let dir = std::env::temp_dir().join(format!("cursio-theme-editor-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a folder");
+    std::fs::write(dir.join("mine-test.toml"), "name = \"Mine Test\"\nextends = \"nord\"\naccent = \"#ff8040\"\n").expect("a file of a look");
+    let own = crate::theme::custom::OwnList::begin();
+    assert!(own.reload(&dir).is_empty(), "the file is a look");
+    let mine = schemes::find("mine-test").expect("the look of the file");
+    let o = opened(cx, mine);
+    ask(cx, &o, |shell, window, cx| shell.open_theme_editor(false, window, cx));
+    let said_in_place = said(cx, &o);
+    assert!(said_in_place.contains("mode: edit"), "{said_in_place}");
+    assert!(said_in_place.contains("name: Mine Test"), "{said_in_place}");
+    assert!(said_in_place.contains("accent: #ff8040"), "{said_in_place}");
+    ask(cx, &o, |shell, window, cx| shell.close_theme_editor(window, cx));
+    // `New scheme` is a copy of it, whoever's it is.
+    ask(cx, &o, |shell, window, cx| shell.open_theme_editor(true, window, cx));
+    let said_new = said(cx, &o);
+    assert!(said_new.contains("mode: new") && said_new.contains("name: My Mine Test"), "{said_new}");
+    drop(o);
+    drop(own);
+    std::fs::remove_dir_all(&dir).ok();
+}

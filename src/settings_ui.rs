@@ -90,6 +90,8 @@ pub(crate) mod switches;
 mod style_cards;
 // The agents that are here, as chips over the field of the agent of an Automation (build140, t2).
 mod schedule_agents;
+// The row `Scheme editor` of the Appearance page: the two buttons that open the sheet that edits a colour scheme (`build185_rex_theme_editor`).
+mod scheme_editor_row;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -154,6 +156,9 @@ pub enum SettingsEvent {
     Show(Place),
     /// The settings' own door to Customize was pressed (the button at the head of the Agents page): the settings are put away and the sheet opens.
     OpenCustomize,
+    /// The sheet that edits a colour scheme is asked for (`Edit this scheme...` is `new: false`, `New scheme...` is `new: true`), and the settings
+    /// are put away to let the window be seen, for the window is the preview (`build185_rex_theme_editor`).
+    EditLook { new: bool },
 }
 
 /// Where a door of the sheet of Customize leads in the settings themselves (`SettingsEvent::Show`).
@@ -3740,6 +3745,8 @@ impl SettingsView {
                     "import migrate move bring ghostty wezterm iterm iterm2 alacritty terminal.app settings colours colors theme another terminal scrollback option key config is copied first",
                     None,
                 ),
+                // After the import, in the group of the actions at the end of the page: no row a script clicks without scrolling has moved.
+                ("Scheme editor", scheme_editor_row::ABOUT.to_string(), scheme_editor_row::WORDS, None),
                 ];
                 // The rows `Light` and `Dark` stand after the last row of the group (`Pane style`, beside Density) while Auto is chosen (`theme_pair.rs`).
                 let at = rows.iter().position(|(title, ..)| *title == "Pane style").map_or(rows.len(), |last| last + 1);

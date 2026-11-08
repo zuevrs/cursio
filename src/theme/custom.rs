@@ -17,6 +17,7 @@ use std::sync::{Mutex, RwLock};
 
 mod by_hand;
 pub mod delete;
+pub mod edit;
 
 pub use by_hand::Mistake;
 

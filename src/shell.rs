@@ -82,6 +82,10 @@ mod tab_mute_tests;
 mod far_tabs;
 #[cfg(all(test, feature = "offscreen"))]
 mod far_tabs_tests;
+// The sheet that edits a colour scheme, and the window as its preview (`build185_rex_theme_editor`).
+mod theme_editor;
+#[cfg(all(test, feature = "offscreen"))]
+mod theme_editor_tests;
 use point_words::{picture_added_to, picture_on_the_line};
 use watching::{FarJob, Watching};
 
@@ -311,6 +315,8 @@ pub struct Shell {
     secure: crate::secure_input::Keeper,
     /// The folder of the looks that a person writes by hand, listened to (`schemes_heard.rs`).
     schemes_listening: schemes_heard::Listening,
+    /// The sheet that edits a colour scheme, while it is open over the window (`theme_editor.rs`).
+    theme_editor: Option<theme_editor::OpenEditor>,
 }
 
 impl Shell {
@@ -492,6 +498,7 @@ impl Shell {
             _import_events: None,
             secure: crate::secure_input::Keeper::new(crate::secure_input::system()),
             schemes_listening: schemes_heard::Listening::default(),
+            theme_editor: None,
         };
         shell.style = state.style.unwrap_or(shell.config.hotkey.style);
         // What the microphone and the recognizer say comes here, from any thread.
@@ -1435,6 +1442,11 @@ impl Shell {
                 self.open_path_handed_over(path, window, cx);
             }
             SettingsEvent::Import => self.open_import(None, window, cx),
+            SettingsEvent::EditLook { new } => {
+                // The window is the preview, so the settings are put away to let it be seen.
+                self.close_settings(window, cx);
+                self.open_theme_editor(*new, window, cx);
+            }
             SettingsEvent::CheckForUpdates => self.check_for_updates(cx),
             SettingsEvent::Plugin(what) => {
                 // The chat of a new plugin is in the window, so the settings are put away to let it be seen.
@@ -1643,6 +1655,7 @@ impl Shell {
             let theme = self.local().read(cx).theme;
             import.update(cx, |import, cx| import.set_theme(theme, cx));
         }
+        self.sync_theme_editor(cx);
         self.refresh_rail(window, cx);
         self.follow_secure_input(window, cx);
         cx.notify();
@@ -3964,6 +3977,7 @@ impl Shell {
         if let Some(import) = &self.import {
             out.push_str(&import.read(cx).describe());
         }
+        out.push_str(&self.describe_theme_editor(cx));
         out
     }
 
@@ -4165,7 +4179,7 @@ impl Render for Shell {
         // would show dimmed and cut in half. The window under is told when this changes, and every sheet notifies the shell as it opens
         // and closes.
         if let Slot::Ready { workspace, .. } = &self.list[self.active].slot {
-            let covered = self.settings.is_some() || self.welcome.is_some() || self.import.is_some();
+            let covered = self.settings.is_some() || self.welcome.is_some() || self.import.is_some() || self.theme_editor.is_some();
             if workspace.read(cx).update_covered() != covered {
                 let workspace = workspace.clone();
                 cx.defer(move |cx| workspace.update(cx, |workspace, cx| workspace.set_update_covered(covered, cx)));
@@ -4177,7 +4191,9 @@ impl Render for Shell {
             .on_action(|_: &Minimize, window, _| window.minimize_window())
             .on_action(|_: &Zoom, window, _| window.zoom_window())
             .on_action(cx.listener(|this, _: &ClosePane, window, cx| {
-                if this.import.is_some() {
+                if this.theme_editor.is_some() {
+                    this.close_theme_editor(window, cx);
+                } else if this.import.is_some() {
                     this.close_import(window, cx);
                 } else if this.welcome.is_some() {
                     this.close_welcome(window, cx);
@@ -4210,5 +4226,6 @@ impl Render for Shell {
             .children(self.settings.clone())
             .children(self.welcome.clone())
             .children(self.import.clone())
+            .children(self.theme_editor.as_ref().map(|open| open.view.clone()))
     }
 }

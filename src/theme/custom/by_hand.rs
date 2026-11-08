@@ -200,7 +200,7 @@ fn blend(from: Rgb, to: Rgb, toward: f32) -> Rgb {
 }
 
 /// The accent a look has: its own, and for the two that were written by hand (`Chrome::Hand`) the one of their window.
-fn accent_of(look: &Scheme) -> Rgb {
+pub(super) fn accent_of(look: &Scheme) -> Rgb {
     match look.chrome {
         Chrome::Derived { accent } => accent,
         Chrome::Hand => crate::theme::to_rgb(crate::theme::Theme::from_scheme(look).accent),

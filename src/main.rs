@@ -408,6 +408,9 @@ mod glass_style;
 // The colour of the icon of a file by its type (`file_icons = "colour"`, build148).
 #[cfg(feature = "gui")]
 mod file_icon_colour;
+// The sheet that edits a colour scheme: a name, five colours, and the window as the preview (build185).
+#[cfg(feature = "gui")]
+mod theme_editor_ui;
 
 use wire::Request;
 

@@ -25,7 +25,9 @@ fn the_row_stands_right_after_density_and_a_press_picks_that_style_and_nothing_e
     assert_eq!(rows[..3], ["Theme", "Color scheme", "Tabs"], "{rows:?}");
     // Since build127 the row `Buttons` (two buttons that open the lists of Customize view) stands after it, at the end of the rows and before the
     // import, for the same reason: so the pin is mended to that one new fact and `Interface style` is still the last of the rows of the page's own.
-    assert_eq!(rows[rows.len() - 3..], ["Interface style", "Buttons", "Import from another terminal"], "{rows:?}");
+    // Since build185 the row `Scheme editor` (two buttons that open the sheet that edits a colour scheme) stands after the import, in the group of the
+    // actions at the end of the page, for the same reason: the pin is mended to that one new fact and the import is still the last but one.
+    assert_eq!(rows[rows.len() - 4..], ["Interface style", "Buttons", "Import from another terminal", "Scheme editor"], "{rows:?}");
     let (picked, _listening) = listen(cx, &view);
     touch(cx, handle, &view, "pane-style-compact");
     touch(cx, handle, &view, "pane-style-comfortable");

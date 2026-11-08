@@ -395,6 +395,8 @@ impl SettingsView {
                     || "import-terminal".to_string(),
                 ),
             ),
+            // The editor of a colour scheme is an action too, and stands after the import so that no row a script clicks without scrolling has moved.
+            self.scheme_editor_item(cx),
         ];
         if !pair.is_empty() {
             let at = items.iter().position(|item| matches!(item, Item::Heading("Icons"))).unwrap_or(items.len());

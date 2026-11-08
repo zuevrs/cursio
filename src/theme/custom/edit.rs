@@ -1,0 +1,459 @@
+//! The editor of a look (build185, e1): what the sheet of `Edit this scheme` and `New scheme` holds, as plain values with no window.
+//!
+//! A look is five colours that a person can say and one name. The terminal's background, its text, its cursor, the colour of a selection
+//! and the accent are the wells of the sheet; everything else is worked out from them by the rules that every look has had since the
+//! first (`Theme::from_scheme`: the surfaces of the window from the background, the ink from the text, the hues of the terminal moved
+//! to read on the ground), and the sixteen colours of a terminal stay what the look the sheet began with has, as the file of a look written
+//! by hand has them when it says nothing of them. So a look that was typed in the sheet is the same value as the look of a file that
+//! says those five colours (`by_hand::made_of`), which is what lets the sheet show the window in it before anything is written.
+//!
+//! The text of each well is kept as it was typed: a colour that is not whole yet (`#1a2`) is told in words under its well and the
+//! colour that was whole before it is the one the window keeps wearing. The window itself is the preview, and while it is, it carries
+//! `TRYING_ID`: a word that no file can have, so that nothing that is chosen, saved or looked up by id can mistake the colours that are
+//! only being tried for a look of the list.
+
+use super::by_hand::{Hand, accent_of, made_of};
+use super::Scheme;
+use crate::graphemes;
+use crate::import;
+use crate::theme::{over, to_hsla, to_rgb};
+use alacritty_terminal::vte::ansi::Rgb;
+
+/// The id that the window's theme carries while the sheet is trying colours on. It is not an id that a file of looks could be called
+/// (`import::hand_id_ok` wants lower-case letters, digits and dashes), and no look of the list has it.
+pub const TRYING_ID: &str = "(editing)";
+
+/// What the window's theme is called while the sheet is trying colours on.
+pub const TRYING_NAME: &str = "Editing";
+
+/// The most letters a name may have: the reader of a file cuts a longer one, and the sheet says so before it is cut.
+pub const MOST_LETTERS: usize = 60;
+
+/// One of the colours a person says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Well {
+    /// What the terminal's panes are painted with, and what the window's own surfaces are worked out from.
+    Background,
+    /// What the terminal's text is painted with.
+    Text,
+    /// What can be pressed, and what a link is written in.
+    Accent,
+    /// The block that stands where the next letter goes.
+    Cursor,
+    /// What is painted behind the text that was selected.
+    Selection,
+}
+
+impl Well {
+    /// The five, in the order the sheet lists them.
+    pub const ALL: [Well; 5] = [Well::Background, Well::Text, Well::Accent, Well::Cursor, Well::Selection];
+
+    fn at(self) -> usize {
+        match self {
+            Well::Background => 0,
+            Well::Text => 1,
+            Well::Accent => 2,
+            Well::Cursor => 3,
+            Well::Selection => 4,
+        }
+    }
+
+    /// What the row of the sheet calls it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Well::Background => "Background",
+            Well::Text => "Text",
+            Well::Accent => "Accent",
+            Well::Cursor => "Cursor",
+            Well::Selection => "Selection",
+        }
+    }
+
+    /// The word the probe names of the sheet carry for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Well::Background => "background",
+            Well::Text => "text",
+            Well::Accent => "accent",
+            Well::Cursor => "cursor",
+            Well::Selection => "selection",
+        }
+    }
+}
+
+/// The five colours of a look as the sheet holds them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tokens {
+    colours: [Rgb; 5],
+}
+
+impl Tokens {
+    /// The colours a look has now: the ones the sheet opens with. A selection is the colour it comes to on the pane: Cursio's own two let the pane
+    /// through theirs, and the file of a look has no way to say that, only a colour.
+    pub fn of(look: &Scheme) -> Tokens {
+        let selection = to_rgb(over(look.term.selection, to_hsla(look.term.bg)));
+        Tokens { colours: [look.term.bg, look.term.fg, accent_of(look), look.term.cursor, selection] }
+    }
+
+    pub fn get(&self, well: Well) -> Rgb {
+        self.colours[well.at()]
+    }
+
+    fn put(&mut self, well: Well, colour: Rgb) {
+        self.colours[well.at()] = colour;
+    }
+
+    /// What each well says, as the field of it is written.
+    fn texts(&self) -> [String; 5] {
+        std::array::from_fn(|at| hex(self.colours[at]))
+    }
+}
+
+/// A colour as the file of a look writes it and the field of the sheet shows it: `#rrggbb`, lower case.
+pub fn hex(colour: Rgb) -> String {
+    format!("#{:02x}{:02x}{:02x}", colour.r, colour.g, colour.b)
+}
+
+/// What a field of the sheet says, read as a colour: six hexadecimal digits, with or without the `#`, in either case, and blanks round it
+/// left alone. Three digits are not read: a colour that the sheet is given as `#1a2` on the way to `#1a2b3c` would flash the window
+/// in a colour nobody typed.
+pub fn read_hex(text: &str) -> Option<Rgb> {
+    let text = text.trim();
+    let digits = text.strip_prefix('#').unwrap_or(text);
+    if digits.len() != 6 || !digits.chars().all(|ch| ch.is_ascii_hexdigit()) {
+        return None;
+    }
+    let value = u32::from_str_radix(digits, 16).ok()?;
+    Some(Rgb { r: (value >> 16) as u8, g: (value >> 8) as u8, b: value as u8 })
+}
+
+/// What is said under the well whose text is not a colour (yet). The same words whether the field is empty or half written.
+pub const NOT_A_COLOUR: &str = "Write it as #rrggbb, six digits";
+
+/// What a name says about itself: its letters, as the picker will show them. Control characters are not letters, and the blanks at
+/// its ends and the second of two in a row are not either.
+pub fn clean_name(text: &str) -> String {
+    let kept: String = text.chars().filter(|ch| !ch.is_control()).collect();
+    kept.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Two names are one name when they read the same: the case and the blanks are not what tells one from another.
+pub fn same_name(a: &str, b: &str) -> bool {
+    clean_name(a).to_lowercase() == clean_name(b).to_lowercase()
+}
+
+/// A name for a look that starts from this one and is the person's own: `My Nord`, and `My Nord 2` when that is taken.
+pub fn first_name_over(of: &str, taken: &[(String, String)]) -> String {
+    let mut name = format!("My {of}");
+    let mut number = 1;
+    while taken.iter().any(|(_, name_taken)| same_name(name_taken, &name)) {
+        number += 1;
+        name = format!("My {of} {number}");
+    }
+    name
+}
+
+/// What the sheet holds while it is open: the look it began with, what was typed, and the name.
+#[derive(Clone, Debug)]
+pub struct Draft {
+    /// The look the sheet began with: the sixteen colours of the terminal and the family come from it until the background says another.
+    base: Scheme,
+    /// The id of the look that is being changed where it stands (a look of the person's own), none for a look that is new.
+    in_place: Option<&'static str>,
+    /// What the name was when the sheet opened.
+    began_name: String,
+    name: String,
+    /// What the five colours were when the sheet opened.
+    began: Tokens,
+    /// The colours as the last whole texts say them: what the window wears while a text is not whole.
+    good: Tokens,
+    /// What each field says now.
+    texts: [String; 5],
+}
+
+impl Draft {
+    /// The sheet over `base`. `in_place` says that the look is changed where it stands (it must be one the person's own); otherwise it is a
+    /// new look that starts from `base`, with a name of its own that no look has (`taken` is `(id, name)` of every look there is).
+    pub fn new(base: &Scheme, in_place: bool, taken: &[(String, String)]) -> Draft {
+        let began = Tokens::of(base);
+        let name = if in_place { base.name.to_string() } else { first_name_over(base.name, taken) };
+        Draft {
+            base: *base,
+            in_place: in_place.then_some(base.id),
+            began_name: name.clone(),
+            name,
+            began,
+            good: began,
+            texts: began.texts(),
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Whether the look is changed where it stands (a look of the person's own), and not copied into a new one.
+    pub fn is_in_place(&self) -> bool {
+        self.in_place.is_some()
+    }
+
+    pub fn set_name(&mut self, text: &str) {
+        self.name = text.to_string();
+    }
+
+    /// What the field of this well says.
+    pub fn text(&self, well: Well) -> &str {
+        &self.texts[well.at()]
+    }
+
+    /// The field of this well says this now. A text that is a colour becomes the colour of the well; one that is not leaves the colour as
+    /// it was, and the sheet tells why under the well (`trouble`).
+    pub fn set_text(&mut self, well: Well, text: &str) {
+        self.texts[well.at()] = text.to_string();
+        if let Some(colour) = read_hex(text) {
+            self.good.put(well, colour);
+        }
+    }
+
+    /// What is said under the well when its text is not a colour.
+    pub fn trouble(&self, well: Well) -> Option<&'static str> {
+        read_hex(self.text(well)).is_none().then_some(NOT_A_COLOUR)
+    }
+
+    /// The five colours as they stand: the whole ones that were typed, and for a well whose text is not whole the colour it had before.
+    pub fn tokens(&self) -> Tokens {
+        self.good
+    }
+
+    /// Whether anything is different from when the sheet opened: a colour or the name.
+    pub fn changed(&self) -> bool {
+        self.good != self.began || clean_name(&self.name) != clean_name(&self.began_name)
+    }
+
+    /// Everything is put back as it was when the sheet opened: the five fields and the name.
+    pub fn revert(&mut self) {
+        self.good = self.began;
+        self.texts = self.began.texts();
+        self.name = self.began_name.clone();
+    }
+
+    /// The look that these colours make, with the sixteen colours of the terminal of the look the sheet began with, and the family that the
+    /// background says. This is what the file of a look that says the five colours would be read as.
+    pub fn look(&self, id: &'static str, name: &'static str) -> Scheme {
+        let said = |colour: Rgb| Some([colour.r, colour.g, colour.b]);
+        let tokens = self.good;
+        let hand = Hand {
+            background: said(tokens.get(Well::Background)),
+            foreground: said(tokens.get(Well::Text)),
+            accent: said(tokens.get(Well::Accent)),
+            cursor: said(tokens.get(Well::Cursor)),
+            selection: said(tokens.get(Well::Selection)),
+            ..Hand::default()
+        };
+        let mut look = made_of(id, name, &hand, &self.base);
+        // Said as a colour, so a selection that lets the pane through (Cursio's own two) is the colour it comes to on the pane, as `Tokens::of` has it.
+        look.term.selection = to_hsla(to_rgb(over(look.term.selection, to_hsla(look.term.bg))));
+        look
+    }
+
+    /// What the window wears while the sheet is open: the look the sheet began with while nothing is different from it (so that the window
+    /// does not change by being asked for the sheet), and the colours typed after that, under `TRYING_ID`.
+    pub fn preview(&self) -> Scheme {
+        if self.good == self.began { self.base } else { self.look(TRYING_ID, TRYING_NAME) }
+    }
+
+    /// Why the name cannot be kept, in a sentence, or none. `others` is `(id, name)` of every look there is; the look that is changed where
+    /// it stands is not one of the others.
+    pub fn name_trouble(&self, others: &[(String, String)]) -> Option<String> {
+        let name = clean_name(&self.name);
+        if name.is_empty() {
+            return Some("Give the scheme a name".to_string());
+        }
+        if graphemes::head(&name, MOST_LETTERS).len() < name.len() {
+            return Some(format!("A name has at most {MOST_LETTERS} letters"));
+        }
+        let own = self.in_place;
+        others
+            .iter()
+            .find(|(id, other)| Some(id.as_str()) != own && same_name(other, &name))
+            .map(|(_, other)| format!("There is already a scheme called {other}"))
+    }
+}
+
+/// Every look there is, as `(id, name)`: what a name is asked against.
+pub fn looks_there_are() -> Vec<(String, String)> {
+    super::all().iter().map(|look| (look.id.to_string(), look.name.to_string())).collect()
+}
+
+/// Whether a look can be changed where it stands: it is a file of the person's own in the folder of looks (`schemes/ID.toml`). The built-in ones have
+/// no file to change, and the ones that came from another terminal are written by the import (`imported-`) and are not made over by hand.
+pub fn editable(id: &str) -> bool {
+    !id.starts_with(import::ID_PREFIX) && super::find(id).is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{OwnList, by_hand};
+    use super::*;
+    use crate::theme::{Chrome, Theme, schemes};
+
+    fn nord() -> Scheme {
+        *schemes::find("nord").expect("Nord is built in")
+    }
+
+    fn rgb(r: u8, g: u8, b: u8) -> Rgb {
+        Rgb { r, g, b }
+    }
+
+    #[test]
+    fn a_colour_is_read_with_or_without_the_hash_in_either_case_and_three_digits_are_not_read() {
+        assert_eq!(read_hex("#1a2b3c"), Some(rgb(0x1a, 0x2b, 0x3c)));
+        assert_eq!(read_hex("1A2B3C"), Some(rgb(0x1a, 0x2b, 0x3c)));
+        assert_eq!(read_hex("  #1a2b3c  "), Some(rgb(0x1a, 0x2b, 0x3c)));
+        assert_eq!(hex(rgb(0, 10, 255)), "#000aff");
+        let long = format!("#{}", "a".repeat(10_000));
+        for not in ["", "#", "#1a2", "1a2", "#1a2b3", "#1a2b3c4", "#12345g", "red", "#1a2b3c;", "# 1a2b3c", "##1a2b3c", "#ab\u{e9}cd", "\u{ff10}\u{ff11}\u{ff12}\u{ff13}\u{ff14}\u{ff15}", long.as_str()]
+        {
+            assert_eq!(read_hex(not), None, "{not:?}");
+        }
+    }
+
+    #[test]
+    fn the_five_colours_of_a_look_are_the_ones_it_has_as_the_pane_shows_them() {
+        let look = nord();
+        let tokens = Tokens::of(&look);
+        assert_eq!(tokens.get(Well::Background), look.term.bg);
+        assert_eq!(tokens.get(Well::Text), look.term.fg);
+        assert_eq!(tokens.get(Well::Cursor), look.term.cursor);
+        match look.chrome {
+            Chrome::Derived { accent } => assert_eq!(tokens.get(Well::Accent), accent),
+            Chrome::Hand => panic!("Nord is a derived look"),
+        }
+        // Cursio's own looks let the pane show through their selection, and are written by hand: the well says the colour a selection comes to on the
+        // pane and the accent of the window.
+        let dark = *schemes::find(schemes::CURSIO_DARK).expect("Cursio Dark");
+        assert!(dark.term.selection.a < 1.0, "the premise: Cursio Dark's selection is see-through");
+        let tokens = Tokens::of(&dark);
+        assert_eq!(tokens.get(Well::Selection), to_rgb(over(dark.term.selection, to_hsla(dark.term.bg))));
+        assert_eq!(tokens.get(Well::Accent), to_rgb(Theme::from_scheme(&dark).accent));
+    }
+
+    #[test]
+    fn a_new_look_is_named_over_the_one_it_starts_from_and_a_number_when_that_is_taken() {
+        let taken = vec![("nord".to_string(), "Nord".to_string())];
+        assert_eq!(first_name_over("Nord", &taken), "My Nord");
+        let taken = vec![("a".to_string(), "My Nord".to_string()), ("b".to_string(), "my  nord 2".to_string())];
+        assert_eq!(first_name_over("Nord", &taken), "My Nord 3");
+        assert!(same_name(" My  NORD ", "my nord"));
+        assert!(!same_name("My Nord", "My-Nord"));
+        assert_eq!(clean_name("  a\u{7}b \t c\n"), "ab c");
+    }
+
+    #[test]
+    fn what_is_typed_that_is_a_colour_is_kept_and_what_is_not_yet_keeps_the_colour_it_had_and_says_why() {
+        let mut draft = Draft::new(&nord(), false, &looks_there_are());
+        assert!(!draft.changed());
+        draft.set_text(Well::Background, "#102030");
+        assert_eq!(draft.tokens().get(Well::Background), rgb(0x10, 0x20, 0x30));
+        assert!(draft.changed());
+        draft.set_text(Well::Background, "#10203");
+        assert_eq!(draft.tokens().get(Well::Background), rgb(0x10, 0x20, 0x30), "half a colour keeps the whole one before it");
+        assert_eq!(draft.trouble(Well::Background), Some(NOT_A_COLOUR));
+        assert_eq!(draft.text(Well::Background), "#10203", "and the field keeps what was typed");
+        draft.set_text(Well::Background, "#102031");
+        assert_eq!(draft.trouble(Well::Background), None);
+        assert_eq!(draft.trouble(Well::Text), None, "the other wells are untouched");
+    }
+
+    #[test]
+    fn the_preview_is_the_look_itself_while_nothing_is_different_and_the_typed_colours_after() {
+        let base = nord();
+        let mut draft = Draft::new(&base, false, &looks_there_are());
+        assert_eq!(draft.preview(), base, "asking for the sheet changes nothing in the window");
+        draft.set_text(Well::Accent, "#ff0000");
+        let seen = draft.preview();
+        assert_eq!(seen.id, TRYING_ID);
+        assert_eq!(seen.term.bg, base.term.bg, "what was not typed is the look's");
+        assert_eq!(accent_of(&seen), rgb(255, 0, 0));
+        draft.set_text(Well::Accent, &hex(Tokens::of(&base).get(Well::Accent)));
+        assert_eq!(draft.preview(), base, "typing the colour that was there is no difference");
+    }
+
+    #[test]
+    fn revert_puts_back_the_name_and_every_colour() {
+        let mut draft = Draft::new(&nord(), false, &looks_there_are());
+        let began_name = draft.name().to_string();
+        draft.set_name("Something else");
+        draft.set_text(Well::Cursor, "#ffffff");
+        draft.set_text(Well::Selection, "#12");
+        assert!(draft.changed());
+        draft.revert();
+        assert!(!draft.changed());
+        assert_eq!(draft.name(), began_name);
+        assert_eq!(draft.text(Well::Selection), hex(Tokens::of(&nord()).get(Well::Selection)), "a half-typed text goes too");
+        assert_eq!(draft.trouble(Well::Selection), None);
+    }
+
+    #[test]
+    fn a_name_that_a_look_has_is_refused_in_words_and_the_look_that_is_changed_may_keep_its_own() {
+        let others = looks_there_are();
+        let mut draft = Draft::new(&nord(), false, &others);
+        assert_eq!(draft.name_trouble(&others), None, "the name it starts with is free");
+        draft.set_name("  nORD ");
+        assert_eq!(draft.name_trouble(&others).as_deref(), Some("There is already a scheme called Nord"));
+        draft.set_name("  ");
+        assert_eq!(draft.name_trouble(&others).as_deref(), Some("Give the scheme a name"));
+        draft.set_name(&"x".repeat(MOST_LETTERS + 1));
+        assert_eq!(draft.name_trouble(&others).as_deref(), Some("A name has at most 60 letters"));
+        draft.set_name(&"x".repeat(MOST_LETTERS));
+        assert_eq!(draft.name_trouble(&others), None);
+        // A look that is changed where it stands is not another look than itself.
+        let mut in_place = Draft::new(&nord(), true, &others);
+        assert_eq!(in_place.name(), "Nord");
+        assert_eq!(in_place.name_trouble(&others), None);
+        in_place.set_name("Cursio Light");
+        assert!(in_place.name_trouble(&others).is_some(), "but it may not take another look's name");
+    }
+
+    #[test]
+    fn the_look_that_was_typed_is_the_look_of_a_file_that_says_the_same_five_colours() {
+        let base = nord();
+        let mut draft = Draft::new(&base, false, &looks_there_are());
+        for (well, text) in [
+            (Well::Background, "#101820"),
+            (Well::Text, "#e0e8f0"),
+            (Well::Accent, "#ff8040"),
+            (Well::Cursor, "#80ff40"),
+            (Well::Selection, "#304050"),
+        ] {
+            draft.set_text(well, text);
+        }
+        let typed = draft.look("typed-test", "Typed Test");
+        let file = "background = \"#101820\"\nforeground = \"#e0e8f0\"\naccent = \"#ff8040\"\ncursor = \"#80ff40\"\nselection = \"#304050\"\n";
+        let hand = by_hand::parse(file).expect("a file of five colours");
+        assert_eq!(by_hand::made_of("typed-test", "Typed Test", &hand, &base), typed);
+        assert_eq!(typed.family, crate::theme::Appearance::Dark, "the family follows the background");
+        draft.set_text(Well::Background, "#f8f4ec");
+        assert_eq!(draft.look("typed-test", "Typed Test").family, crate::theme::Appearance::Light);
+    }
+
+    #[test]
+    fn the_id_of_the_colours_that_are_only_tried_is_no_look_and_no_file() {
+        assert!(schemes::find(TRYING_ID).is_none());
+        assert!(!import::hand_id_ok(TRYING_ID));
+    }
+
+    #[test]
+    fn only_a_look_of_the_persons_own_is_changed_where_it_stands() {
+        assert!(!editable("nord"), "a built-in look has no file");
+        assert!(!editable("dark"));
+        assert!(!editable("nothing-of-this-name"));
+        let dir = import::tests_folder("edit-editable");
+        std::fs::write(dir.join("mine-test.toml"), "name = \"Mine\"\nextends = \"nord\"\naccent = \"#ff8040\"\n").expect("a file of a look");
+        let own = OwnList::begin();
+        assert!(own.reload(&dir).is_empty());
+        assert!(editable("mine-test"), "a file of the person's own");
+        assert!(!editable("imported-mine"), "a look that came from another terminal is not made over by hand");
+        drop(own);
+    }
+}
