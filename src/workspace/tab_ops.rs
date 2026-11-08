@@ -257,11 +257,24 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.split_into_program(axis, cwd, input, None, window, cx);
+    }
+
+    /// `split_into`, with the program that the new pane runs in place of the login shell: a key that runs a program in a pane (`key_run.rs`).
+    pub(super) fn split_into_program(
+        &mut self,
+        axis: Axis,
+        cwd: Option<PathBuf>,
+        input: Option<String>,
+        program: Option<Vec<String>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // A float is in no tree, so a split from it is the split of the pane it floats over.
         let Some(target) = self.tabs.get(self.active).map(|tab| self.float.lead(tab)) else {
             return;
         };
-        let new = self.spawn_pane(cwd, input, window, cx);
+        let new = self.spawn_pane_with_program(cwd, input, program, window, cx);
         let tab = &mut self.tabs[self.active];
         // A zoomed tab shows all its panes again when it is split, the new one among them.
         tab.zoomed = None;

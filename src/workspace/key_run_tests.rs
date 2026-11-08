@@ -46,7 +46,8 @@ fn scene(cx: &mut TestAppContext, text: &str) -> (crate::probe::WindowGuard, Any
     listen::reset();
     let (guard, handle, workspace) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
-        tab_of(&mut ws, &[1], "key-run", window, cx);
+        // Its number is far from the ones that a pane made in the test is given (`new_pane_id` counts up from the first), so that no new pane takes its place.
+        tab_of(&mut ws, &[100], "key-run", window, cx);
         ws
     });
     cx.update(|cx| crate::app::bind_keys_with(cx, &keys_of(text)));
@@ -116,7 +117,7 @@ fn the_first_press_of_a_line_asks_and_runs_nothing_and_run_runs_it_in_its_folder
     let parts: Vec<&str> = one.split('|').collect();
     let [pwd, pane, folder_name, project, words] = parts[..] else { panic!("five parts: {one:?}") };
     assert_eq!(std::fs::canonicalize(pwd).ok(), std::fs::canonicalize(&work).ok(), "it ran in the folder of the entry");
-    assert_eq!((pane, folder_name, project, words), ("1", work.to_string_lossy().as_ref(), "", ""), "the pane that had the keyboard, the folder, no project");
+    assert_eq!((pane, folder_name, project, words), ("100", work.to_string_lossy().as_ref(), "", ""), "the pane that had the keyboard, the folder, no project");
     assert_eq!(allowed(cx, &workspace), [line.clone()], "the yes is kept for the line, in the layout and not in the file");
     assert_eq!(notice(cx, &workspace), None, "a program that ended well says nothing");
 
@@ -163,9 +164,11 @@ fn not_now_by_the_button_by_escape_or_by_a_press_away_runs_nothing_keeps_nothing
 fn the_same_line_under_two_entries_asks_once_and_another_line_asks_again(cx: &mut TestAppContext) {
     let dir = folder("two");
     let program = thing(&dir);
+    // The folder is said: a stand-in pane's own folder is a made-up one, and a program is not started in a folder that is not there.
     let text = format!(
-        "[[key_run]]\nkeys = \"cmd-shift-u\"\nrun = '{0}'\n\n[[key_run]]\nkeys = \"cmd-shift-j\"\nrun = '{0}'\nname = \"Same\"\n\n[[key_run]]\nkeys = \"cmd-shift-k\"\nrun = '{0} other'\n",
-        program.display()
+        "[[key_run]]\nkeys = \"cmd-shift-u\"\nrun = '{0}'\ncwd = '{1}'\n\n[[key_run]]\nkeys = \"cmd-shift-j\"\nrun = '{0}'\ncwd = '{1}'\nname = \"Same\"\n\n[[key_run]]\nkeys = \"cmd-shift-k\"\nrun = '{0} other'\ncwd = '{1}'\n",
+        program.display(),
+        dir.display()
     );
     let (_guard, handle, workspace) = scene(cx, &text);
     press(cx, handle, 0);
@@ -184,8 +187,11 @@ fn a_program_that_fails_is_told_in_one_quiet_line_with_the_first_line_it_said_an
     let dir = folder("fails");
     let program = fails(&dir);
     let missing = dir.join("not-there");
-    let text = format!("{}\n{}", entry(&program, "name = \"Table\"\n"), format!("[[key_run]]\nkeys = \"cmd-shift-j\"\nrun = '{}'\nname = \"Gone\"\n", missing.display()));
-    let (_guard, handle, workspace) = scene(cx, &text);
+    // The folder is said: a stand-in pane's own folder is a made-up one, and a program is not started in a folder that is not there.
+    let here = format!("cwd = '{}'\n", dir.display());
+    let table = entry(&program, &format!("name = \"Table\"\n{here}"));
+    let gone = format!("[[key_run]]\nkeys = \"cmd-shift-j\"\nrun = '{}'\nname = \"Gone\"\n{here}", missing.display());
+    let (_guard, handle, workspace) = scene(cx, &format!("{table}\n{gone}"));
     press(cx, handle, 0);
     click(cx, handle, "key-run-ask-yes", "key-run-ask-yes");
     cx.run_until_parked();
@@ -238,19 +244,25 @@ fn a_window_of_another_computer_runs_nothing_and_says_so(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
-fn a_pane_and_a_new_terminal_open_a_new_one_and_never_type_into_the_one_that_was_there(cx: &mut TestAppContext) {
+fn a_pane_runs_the_program_as_its_own_process_and_a_new_terminal_is_typed_the_line_and_neither_types_into_the_one_that_was_there(cx: &mut TestAppContext) {
     let dir = folder("places");
     let program = thing(&dir);
-    for (word, panes_after, tabs_after) in [("pane", 2, 1), ("new-terminal", 2, 2)] {
+    let path = program.display().to_string();
+    // What the new pane was asked to run in place of the login shell: the program where it was found, for a pane; nothing for a new Terminal, whose shell is typed the line.
+    for (word, panes_after, tabs_after, runs) in [("pane", 2, 1, Some(vec![path.clone()])), ("new-terminal", 2, 2, None)] {
         let (_guard, handle, workspace) = scene(cx, &entry(&program, &format!("in = \"{word}\"\n")));
-        let before = workspace.read_with(cx, |ws, _| (ws.panes.len(), ws.tabs.len()));
-        assert_eq!(before, (1, 1));
+        let old = workspace.read_with(cx, |ws, _| ws.panes.keys().copied().collect::<Vec<_>>());
+        assert_eq!(old.len(), 1);
         press(cx, handle, 0);
         click(cx, handle, "key-run-ask-yes", "key-run-ask-yes");
         cx.run_until_parked();
-        let after = workspace.read_with(cx, |ws, _| (ws.panes.len(), ws.tabs.len()));
+        let (after, programs) = workspace.read_with(cx, |ws, cx| {
+            let new: Vec<Option<Vec<String>>> = ws.panes.iter().filter(|(id, _)| !old.contains(id)).map(|(_, pane)| pane.terminal.read(cx).program.clone()).collect();
+            ((ws.panes.len(), ws.tabs.len()), new)
+        });
         assert_eq!(after, (panes_after, tabs_after), "in = {word}: a new pane, beside the one that was there or in a tab of its own");
-        assert!(ran(&dir).is_empty(), "in = {word}: the line is typed into the new shell, it is not run by the window");
+        assert_eq!(programs, [runs], "in = {word}: the program that the new pane runs");
+        assert!(ran(&dir).is_empty(), "in = {word}: the window does not run it itself");
     }
 }
 
@@ -264,4 +276,17 @@ fn the_lines_that_were_said_yes_to_are_kept_in_the_order_they_came_without_a_lin
     let kept = Here::from_state(&many).saved();
     assert_eq!(kept.len(), 128);
     assert_eq!((kept.first().map(String::as_str), kept.last().map(String::as_str)), (Some("line 172"), Some("line 299")), "the newest are kept");
+}
+
+#[gpui_kit::test]
+fn a_pane_whose_program_is_not_there_says_so_and_no_pane_is_opened_for_it(cx: &mut TestAppContext) {
+    let dir = folder("pane-gone");
+    let missing = dir.join("not-there");
+    let text = format!("[[key_run]]\nkeys = \"cmd-shift-j\"\nrun = '{}'\nin = \"pane\"\nname = \"Gone\"\n", missing.display());
+    let (_guard, handle, workspace) = scene(cx, &text);
+    press(cx, handle, 0);
+    click(cx, handle, "key-run-ask-yes", "key-run-ask-yes");
+    cx.run_until_parked();
+    assert_eq!(workspace.read_with(cx, |ws, _| (ws.panes.len(), ws.tabs.len())), (1, 1), "a pane that could not run it is not opened");
+    assert_eq!(notice(cx, &workspace), Some(format!("Gone did not start: {} is not there", missing.display())));
 }

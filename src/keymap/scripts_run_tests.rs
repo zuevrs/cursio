@@ -2,7 +2,7 @@
 //! names it was given, that what a failed program says is told in one line, and that what a program says never holds it, or the window, up. The programs
 //! are stand-ins of the test's own (`testkit::stage`), shell scripts that write down what they were given or say what the test wants them to say.
 
-use super::scripts_run::{Job, Outcome, READ_MOST, first_line, read_bounded, run};
+use super::scripts_run::{Job, Outcome, READ_MOST, first_line, read_bounded, run, run_in};
 #[cfg(unix)]
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
@@ -178,4 +178,19 @@ fn the_first_line_is_the_first_that_has_something_in_it_with_no_control_characte
     let long = format!("{}{family}", "x".repeat(159));
     assert_eq!(first_line(long.as_bytes()), "x".repeat(159), "a cluster that does not fit is not cut in two");
     assert_eq!(first_line("x".repeat(500).as_bytes()).chars().count(), 160);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_bare_name_is_looked_for_in_the_places_it_is_given_and_a_path_from_the_folder_in_that_folder() {
+    let dir = folder("looked-for");
+    program(&dir, "thing", "#!/bin/sh\nexit 0\n");
+    // A bare name is found in the folders given, and nowhere else (the PATH of an app opened from the Dock is bare).
+    assert_eq!(run_in(&job(&["thing"]), std::slice::from_ref(&dir)), Outcome::Fine);
+    assert_eq!(run_in(&job(&["thing"]), &[]), Outcome::NotStarted("thing is not there".to_string()));
+    // A path that does not begin at the root begins at the folder the program runs in.
+    let from_folder = Job { folder: Some(dir.clone()), ..job(&["./thing"]) };
+    assert_eq!(run_in(&from_folder, &[]), Outcome::Fine);
+    let elsewhere = Job { folder: Some(folder("looked-for-elsewhere")), ..job(&["./thing"]) };
+    assert_eq!(run_in(&elsewhere, &[]), Outcome::NotStarted("./thing is not there".to_string()));
 }
