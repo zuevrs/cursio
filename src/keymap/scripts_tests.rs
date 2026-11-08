@@ -164,7 +164,8 @@ fn an_entry_whose_line_is_not_whole_or_whose_keys_do_not_work_is_not_a_script_an
 
 #[test]
 fn a_function_key_and_a_key_that_holds_command_control_or_option_may_run_a_program_and_a_typed_one_may_not() {
-    for key in ["cmd-u", "ctrl-u", "alt-u", "cmd-shift-u", "f1", "f12", "shift-f10", "ctrl-alt-cmd-x"] {
+    // `shift-f10` is left out on purpose: it is the context menu's own key, and a script on it is a clash (the test of the clashes).
+    for key in ["cmd-u", "ctrl-u", "alt-u", "cmd-shift-u", "f1", "f12", "shift-f9", "ctrl-alt-cmd-x"] {
         let keys = file(&format!("[[key_run]]\nkeys = \"{key}\"\nrun = \"x\"\n"));
         assert_eq!(Scripts::of(&keys).iter().count(), 1, "{key}");
         assert_eq!(problems(&keys), Vec::<String>::new(), "{key}");

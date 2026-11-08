@@ -10,6 +10,7 @@ use crate::testkit::stage;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit::{click, drawn, spots, window};
 use crate::workspace::*;
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 /// A folder of this test's own: new and empty, and gone when the test ends.
@@ -49,13 +50,27 @@ fn scene(cx: &mut TestAppContext, text: &str) -> (crate::probe::WindowGuard, Any
         ws
     });
     cx.update(|cx| crate::app::bind_keys_with(cx, &keys_of(text)));
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.focus_current(window, cx))).expect("the window is open");
+    settle(cx, handle);
     (guard, handle, workspace)
 }
 
-/// The key of script `at` is pressed: the window is handed the action that the keymap binds it to, as a press does.
+/// A frame is drawn twice, as a window on the screen has drawn before a key is pressed in it: an action goes to what the last frame put under the
+/// keyboard, and a window that has drawn nothing has nothing there (the first run of this file found it so).
+fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+}
+
+/// The key of script `at` is pressed: the window is handed the action that the keymap binds it to, as a press does, and the frame that follows is drawn.
 fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, at: usize) {
+    settle(cx, handle);
     cx.update_window(handle, |_, window, cx| window.dispatch_action(Box::new(crate::actions::RunKeyScript(at)), cx)).expect("the window is open");
     cx.run_until_parked();
+    settle(cx, handle);
 }
 
 fn report(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> String {
@@ -186,8 +201,6 @@ fn a_program_that_fails_is_told_in_one_quiet_line_with_the_first_line_it_said_an
 fn the_key_reaches_the_window_through_the_keymap_and_asks(cx: &mut TestAppContext) {
     let dir = folder("keymap");
     let (_guard, handle, workspace) = scene(cx, &entry(&thing(&dir), ""));
-    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.focus_current(window, cx))).expect("the window is open");
-    cx.run_until_parked();
     cx.simulate_keystrokes(handle, "cmd-shift-u");
     cx.run_until_parked();
     assert!(report(cx, &workspace).starts_with("key run ask: thing | "), "the key that the file gave the entry reaches the window");
