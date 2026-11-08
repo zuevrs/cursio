@@ -17,7 +17,7 @@ fn refusal() -> String {
     format!("it failed: {}", told("OpenCode", WORDS))
 }
 
-const AGENTS: [(&str, &str); 3] = [("OpenCode", "sh"), ("Codex", "sh"), ("Gemini CLI", NOT_HERE)];
+const AGENTS: [(&str, &str); 3] = [("OpenCode", crate::testkit::PROGRAM_HERE), ("Codex", crate::testkit::PROGRAM_HERE), ("Gemini CLI", NOT_HERE)];
 
 /// The models that the agent lists, told to the Thread as its session tells them.
 fn knows_models(cx: &mut TestAppContext, scene: &Scene) {
@@ -75,7 +75,7 @@ fn the_press_on_the_agent_goes_on_in_the_same_pane_with_the_old_messages_above_t
 #[gpui_kit::test]
 fn where_no_other_agent_is_ready_only_the_model_is_offered(cx: &mut TestAppContext) {
     let _store = no_accounts("provider-failure-alone");
-    let scene = at_its_failure_after(cx, "provider-failure-alone", "OpenCode", &[("OpenCode", "sh"), ("Gemini CLI", NOT_HERE)], false, Some("say hello"), &refusal());
+    let scene = at_its_failure_after(cx, "provider-failure-alone", "OpenCode", &[("OpenCode", crate::testkit::PROGRAM_HERE), ("Gemini CLI", NOT_HERE)], false, Some("say hello"), &refusal());
     knows_models(cx, &scene);
     let seen = controls(cx, &scene);
     assert!(seen.contains("chat-error-model:") && !seen.contains("chat-limit-continue:") && !seen.contains("chat-retry:"), "only the model:\n{seen}");

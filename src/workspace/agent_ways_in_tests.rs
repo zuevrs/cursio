@@ -35,7 +35,7 @@ fn threads(cx: &mut TestAppContext, home: &TestHome, ids: &[PaneId]) -> (crate::
     cx.update(|cx| {
         ws.update(cx, |ws, _| {
             own_catalogue(ws);
-            ws.config.own_acp.push(crate::config::AcpAgentConfig { name: "An agent whose name is much too long for".to_string(), command: "sh".to_string(), ..Default::default() });
+            ws.config.own_acp.push(crate::config::AcpAgentConfig { name: "An agent whose name is much too long for".to_string(), command: crate::testkit::PROGRAM_HERE.to_string(), ..Default::default() });
         })
     });
     for id in ids {

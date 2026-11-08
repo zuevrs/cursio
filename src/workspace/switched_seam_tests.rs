@@ -81,7 +81,7 @@ fn saved_agent_of(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> ser
 
 #[gpui_kit::test]
 fn a_thread_that_went_on_with_another_agent_is_saved_with_the_note_of_its_switch(cx: &mut TestAppContext) {
-    let (_guard, _handle, workspace) = opened(cx, Some(NewTabOpens::Thread), &[("Alpha", "sh"), ("Beta", "sh")]);
+    let (_guard, _handle, workspace) = opened(cx, Some(NewTabOpens::Thread), &[("Alpha", crate::testkit::PROGRAM_HERE), ("Beta", crate::testkit::PROGRAM_HERE)]);
     let terminal = first_terminal(&workspace, cx);
     let told = told_by_the_session();
     cx.update(|cx| {
@@ -98,7 +98,7 @@ fn a_thread_that_went_on_with_another_agent_is_saved_with_the_note_of_its_switch
 
 #[gpui_kit::test]
 fn a_thread_that_never_went_on_with_another_agent_saves_no_seam(cx: &mut TestAppContext) {
-    let (_guard, _handle, workspace) = opened(cx, Some(NewTabOpens::Thread), &[("Alpha", "sh"), ("Beta", "sh")]);
+    let (_guard, _handle, workspace) = opened(cx, Some(NewTabOpens::Thread), &[("Alpha", crate::testkit::PROGRAM_HERE), ("Beta", crate::testkit::PROGRAM_HERE)]);
     let terminal = first_terminal(&workspace, cx);
     // A person's own message that reads as the pointer, in a Thread that was begun here: no note stands ahead of it, nothing was switched.
     cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&told_by_the_session(), cx)));

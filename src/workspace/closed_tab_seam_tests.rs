@@ -31,7 +31,7 @@ fn told_by_the_session() -> Vec<Said> {
 /// A window whose first tab is a Thread with Claude Code (a stand-in: nothing is started in a test) that has said what a session says. `switched` is
 /// whether it went on from another agent in its pane, which is what puts the note above the pointer.
 fn thread(cx: &mut TestAppContext, switched: bool) -> Scene {
-    let scene = opened(cx, Some(NewTabOpens::Thread), &[("Claude Code", "sh"), ("Codex", "sh")]);
+    let scene = opened(cx, Some(NewTabOpens::Thread), &[("Claude Code", crate::testkit::PROGRAM_HERE), ("Codex", crate::testkit::PROGRAM_HERE)]);
     cx.update(|cx| {
         scene.2.update(cx, |ws, _| {
             ws.config.agents.push(AgentConfig {

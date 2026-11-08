@@ -29,7 +29,7 @@ pub(super) const LIMIT: &str = "rate_limit_error: 5-hour limit reached \u{b7} re
 pub(super) const NOT_HERE: &str = "no-such-agent-limit-continue-4c1e";
 
 /// The agents of the usual scene: the one the Thread is with, one that is here, and one that is not.
-pub(super) const THREE: [(&str, &str); 3] = [("Claude Code", "sh"), ("Codex", "sh"), ("Gemini CLI", NOT_HERE)];
+pub(super) const THREE: [(&str, &str); 3] = [("Claude Code", crate::testkit::PROGRAM_HERE), ("Codex", crate::testkit::PROGRAM_HERE), ("Gemini CLI", NOT_HERE)];
 
 /// What a test holds while its window is open: the lock on the registry of controls, the window, the pane's model and the home whose project
 /// folder the Thread works in (a folder that is gone is a switch that does not go on).
@@ -201,7 +201,7 @@ fn where_an_account_of_the_same_agent_is_ready_switch_account_stays_and_no_other
 #[gpui_kit::test]
 fn where_no_agent_is_ready_the_retry_stays(cx: &mut TestAppContext) {
     let _store = no_accounts("limit-continue-none");
-    let scene = at_its_limit(cx, "limit-continue-none", "Claude Code", &[("Claude Code", "sh"), ("Gemini CLI", NOT_HERE)], false, true);
+    let scene = at_its_limit(cx, "limit-continue-none", "Claude Code", &[("Claude Code", crate::testkit::PROGRAM_HERE), ("Gemini CLI", NOT_HERE)], false, true);
     let seen = controls(cx, &scene);
     assert!(seen.contains("chat-retry:"), "no other agent is here: Try again is the button, as it was:\n{seen}");
     assert!(!seen.contains("chat-limit-continue:"), "{seen}");

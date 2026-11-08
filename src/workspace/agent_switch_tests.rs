@@ -225,7 +225,7 @@ pub(super) fn own_catalogue(ws: &mut Workspace) {
     ws.config.builtin_agents = Some(false);
     ws.config.default_chat_agent = Some("Alpha".to_string());
     let own = |name: &str, command: &str| AcpAgentConfig { name: name.to_string(), command: command.to_string(), ..Default::default() };
-    ws.config.own_acp = vec![own("Alpha", "sh"), own("Beta", "sh"), own("Delta", "no-such-agent-anywhere-1f3a")];
+    ws.config.own_acp = vec![own("Alpha", crate::testkit::PROGRAM_HERE), own("Beta", crate::testkit::PROGRAM_HERE), own("Delta", "no-such-agent-anywhere-1f3a")];
 }
 
 fn ask(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, ws: &Entity<Workspace>, agent: &'static str, alt: bool) {

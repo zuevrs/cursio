@@ -58,7 +58,7 @@ fn first_pane(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> (Option
 
 #[gpui_kit::test]
 fn a_window_with_no_saved_tab_opens_an_empty_thread_with_the_agent_that_is_ready(cx: &mut TestAppContext) {
-    let (_guard, _handle, workspace) = opened(cx, Some(NewTabOpens::Thread), &[("Alpha", "sh"), ("Beta", "sh")]);
+    let (_guard, _handle, workspace) = opened(cx, Some(NewTabOpens::Thread), &[("Alpha", crate::testkit::PROGRAM_HERE), ("Beta", crate::testkit::PROGRAM_HERE)]);
     assert_eq!(cx.update(|cx| workspace.read(cx).tabs.len()), 1, "one tab");
     let (who, agentless, rows, line) = first_pane(&workspace, cx);
     assert_eq!(who.as_deref(), Some("Alpha"), "the first tab is a Thread, with the default agent, which is ready");
@@ -71,7 +71,7 @@ fn a_window_with_no_saved_tab_opens_an_empty_thread_with_the_agent_that_is_ready
 #[gpui_kit::test]
 fn the_agent_of_the_first_thread_is_the_first_that_is_ready_when_the_default_is_not(cx: &mut TestAppContext) {
     // The config names Alpha, which is nowhere; Beta is the first that can be started, and a Thread never starts what is not there.
-    let (_guard, _handle, workspace) = opened(cx, Some(NewTabOpens::Thread), &[("Alpha", "no-such-agent-anywhere-87"), ("Beta", "sh")]);
+    let (_guard, _handle, workspace) = opened(cx, Some(NewTabOpens::Thread), &[("Alpha", "no-such-agent-anywhere-87"), ("Beta", crate::testkit::PROGRAM_HERE)]);
     let (who, agentless, _, line) = first_pane(&workspace, cx);
     assert_eq!(who.as_deref(), Some("Beta"), "the first agent that is ready");
     assert!(!agentless);
@@ -90,7 +90,7 @@ fn with_no_agent_ready_the_first_thread_has_none_and_nothing_is_run_for_the_pers
 
 #[gpui_kit::test]
 fn the_setting_that_returns_the_new_tab_to_the_terminal_returns_the_first_tab_too(cx: &mut TestAppContext) {
-    let (_guard, _handle, workspace) = opened(cx, Some(NewTabOpens::Terminal), &[("Alpha", "sh")]);
+    let (_guard, _handle, workspace) = opened(cx, Some(NewTabOpens::Terminal), &[("Alpha", crate::testkit::PROGRAM_HERE)]);
     assert_eq!(cx.update(|cx| workspace.read(cx).tabs.len()), 1);
     let (who, _, _, line) = first_pane(&workspace, cx);
     assert_eq!(who, None, "a plain shell, with the setting at terminal");
@@ -105,7 +105,7 @@ fn the_window_of_another_computer_keeps_a_shell_for_its_first_tab(cx: &mut TestA
         ws.machine = Some("elsewhere".to_string());
         ws.config.builtin_agents = Some(false);
         ws.config.new_tab = Some(NewTabOpens::Thread);
-        ws.config.own_acp = vec![AcpAgentConfig { name: "Alpha".to_string(), command: "sh".to_string(), ..Default::default() }];
+        ws.config.own_acp = vec![AcpAgentConfig { name: "Alpha".to_string(), command: crate::testkit::PROGRAM_HERE.to_string(), ..Default::default() }];
         ws.restore(&State::default(), window, cx);
         ws
     });
@@ -127,7 +127,7 @@ fn a_window_that_restores_saved_tabs_gets_no_thread_of_its_own(cx: &mut TestAppC
         let mut ws = quiet_workspace(window, cx);
         ws.config.builtin_agents = Some(false);
         ws.config.new_tab = Some(NewTabOpens::Thread);
-        ws.config.own_acp = vec![AcpAgentConfig { name: "Alpha".to_string(), command: "sh".to_string(), ..Default::default() }];
+        ws.config.own_acp = vec![AcpAgentConfig { name: "Alpha".to_string(), command: crate::testkit::PROGRAM_HERE.to_string(), ..Default::default() }];
         ws.persist = true;
         ws.restore(&state, window, cx);
         ws.save_task = None;
@@ -179,7 +179,7 @@ fn tabs(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> Vec<(Option<P
 #[gpui_kit::test]
 fn a_folder_opened_over_an_untouched_thread_replaces_it_with_a_thread_in_that_folder(cx: &mut TestAppContext) {
     let notes = a_folder("replaces");
-    let (_guard, handle, workspace) = opened(cx, Some(NewTabOpens::Thread), &[("Alpha", "sh")]);
+    let (_guard, handle, workspace) = opened(cx, Some(NewTabOpens::Thread), &[("Alpha", crate::testkit::PROGRAM_HERE)]);
     let first = cx.update(|cx| workspace.read(cx).tabs[0].id);
     start(cx, handle, &workspace, &notes);
     let seen = tabs(&workspace, cx);
@@ -192,7 +192,7 @@ fn a_folder_opened_over_an_untouched_thread_replaces_it_with_a_thread_in_that_fo
 #[gpui_kit::test]
 fn a_folder_opened_over_a_thread_with_a_word_typed_in_its_field_opens_beside_it(cx: &mut TestAppContext) {
     let notes = a_folder("typed");
-    let (_guard, handle, workspace) = opened(cx, Some(NewTabOpens::Thread), &[("Alpha", "sh")]);
+    let (_guard, handle, workspace) = opened(cx, Some(NewTabOpens::Thread), &[("Alpha", crate::testkit::PROGRAM_HERE)]);
     let chat = cx.update(|cx| {
         let ws = workspace.read(cx);
         ws.panes[&ws.tabs[0].focused].chat.clone().expect("the Thread has its view")
@@ -208,7 +208,7 @@ fn a_folder_opened_over_a_thread_with_a_word_typed_in_its_field_opens_beside_it(
 #[gpui_kit::test]
 fn a_folder_opened_over_a_thread_that_has_said_something_opens_beside_it(cx: &mut TestAppContext) {
     let notes = a_folder("said");
-    let (_guard, handle, workspace) = opened(cx, Some(NewTabOpens::Thread), &[("Alpha", "sh")]);
+    let (_guard, handle, workspace) = opened(cx, Some(NewTabOpens::Thread), &[("Alpha", crate::testkit::PROGRAM_HERE)]);
     let terminal = first_terminal(&workspace, cx);
     cx.update(|cx| {
         terminal.update(cx, |terminal, cx| {
@@ -224,7 +224,7 @@ fn a_folder_opened_over_a_thread_that_has_said_something_opens_beside_it(cx: &mu
 #[gpui_kit::test]
 fn a_folder_opened_over_the_terminal_of_the_setting_replaces_it_with_a_terminal(cx: &mut TestAppContext) {
     let notes = a_folder("terminal");
-    let (_guard, handle, workspace) = opened(cx, Some(NewTabOpens::Terminal), &[("Alpha", "sh")]);
+    let (_guard, handle, workspace) = opened(cx, Some(NewTabOpens::Terminal), &[("Alpha", crate::testkit::PROGRAM_HERE)]);
     let terminal = first_terminal(&workspace, cx);
     cx.update(|cx| terminal.update(cx, |terminal, _| terminal.process = Some("zsh".to_string())));
     start(cx, handle, &workspace, &notes);
