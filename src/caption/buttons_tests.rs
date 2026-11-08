@@ -29,9 +29,6 @@ impl Render for Stage {
 /// Where each of `names` stood `(left, top, width, height)` in the last frame of a window of the stand-in content (a Windows window or another, covered or not, in full
 /// screen or not), in points, or none where it was not drawn.
 fn painted(cx: &mut TestAppContext, windows: bool, covered: bool, fullscreen: bool, names: &[&str]) -> Vec<Option<[f32; 4]>> {
-    for name in names {
-        crate::probe::forget_exact(name);
-    }
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.0), px(0.0)), size(px(WINDOW.0), px(WINDOW.1))))),
         ..Default::default()
@@ -44,13 +41,22 @@ fn painted(cx: &mut TestAppContext, windows: bool, covered: bool, fullscreen: bo
     cx.update_window(handle, |_, window, cx| {
         if fullscreen {
             window.toggle_fullscreen();
+            assert!(window.is_fullscreen(), "the test window is in full screen");
+        }
+        // The window was drawn once as it opened, before it was put in full screen, and what that frame painted (a button, the strip) is not what the window is now: it is
+        // forgotten, and only the frames drawn from here are read.
+        for name in names {
+            crate::probe::forget_exact(name);
         }
         for _ in 0..3 {
             window.render_frame(cx);
         }
     })
     .expect("the window is open");
-    names.iter().map(|name| crate::probe::drawn_of(name).map(|(x, y, w, h, ..)| [x, y, w, h])).collect()
+    let seen: Vec<Option<[f32; 4]>> = names.iter().map(|name| crate::probe::drawn_of(name).map(|(x, y, w, h, ..)| [x, y, w, h])).collect();
+    // A window that stays open is drawn again when the next one opens (the theme is a global that both read), and would paint its names into the next picture.
+    cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
+    seen
 }
 
 const BUTTONS: [&str; 3] = ["caption-minimize", "caption-maximize", "caption-close"];

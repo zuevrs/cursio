@@ -70,6 +70,13 @@ mod tests {
     }
 
     #[test]
+    fn a_window_that_a_test_draws_is_a_macs_whatever_system_runs_it_and_a_windows_one_is_read_through_the_as_forms() {
+        // Before this, a Windows machine that ran the tests of the window drew them in the Windows shape, and the Mac's facts (one row with a list put away, the room for the traffic
+        // lights) failed there as if they were broken.
+        assert!(!crate::caption::windows_window(), "the tests of the window are the Mac's on every system");
+    }
+
+    #[test]
     fn the_buttons_are_minimize_maximize_and_close_with_the_pictures_of_the_system() {
         assert_eq!(Button::ALL, [Button::Minimize, Button::Maximize, Button::Close]);
         assert_eq!(Button::Minimize.glyph(false), "\u{e921}");
