@@ -72,8 +72,13 @@ fn the_field_starts_with_what_the_file_says(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_line_says_what_a_new_terminal_pane_does_with_the_text(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
-    is_set(cx, handle, &view, "/bin/sh -l 'two words'");
-    assert_eq!(line(cx, &view), "A new Terminal pane runs sh -l two words.");
+    // A program that is there: `/bin/sh` of a Unix, and on Windows (which has none such, and shells in folders that differ by machine) this very test program, told
+    // with `/` and in quotes, as the backslash and a space would not be the path.
+    let program = if cfg!(windows) { std::env::current_exe().unwrap().to_string_lossy().replace('\\', "/") } else { "/bin/sh".to_string() };
+    let name = std::path::Path::new(&program).file_name().unwrap().to_string_lossy().into_owned();
+    let program = if cfg!(windows) { format!("'{program}'") } else { program };
+    is_set(cx, handle, &view, &format!("{program} -l 'two words'"));
+    assert_eq!(line(cx, &view), format!("A new Terminal pane runs {name} -l two words."));
     is_set(cx, handle, &view, "/nonexistent/folder/prog");
     assert_eq!(line(cx, &view), "Terminal command /nonexistent/folder/prog was not found, so your login shell started.");
     is_set(cx, handle, &view, "fish 'never closed");
@@ -83,10 +88,10 @@ fn the_line_says_what_a_new_terminal_pane_does_with_the_text(cx: &mut TestAppCon
     // A very long text is told, and the line stays one short line.
     is_set(cx, handle, &view, &"x ".repeat(3000));
     assert_eq!(line(cx, &view), "The terminal command is too long, so your login shell started.");
-    let long = format!("/bin/sh {}", "\u{1f1e8}\u{1f1ed}".repeat(100));
+    let long = format!("{program} {}", "\u{1f1e8}\u{1f1ed}".repeat(100));
     is_set(cx, handle, &view, &long);
     let shown = line(cx, &view);
-    assert!(shown.starts_with("A new Terminal pane runs sh ") && shown.contains('\u{2026}') && shown.chars().count() < 120, "{shown}");
+    assert!(shown.starts_with(&format!("A new Terminal pane runs {name} ")) && shown.contains('\u{2026}') && shown.chars().count() < 120, "{shown}");
 }
 
 #[gpui_kit::test]
