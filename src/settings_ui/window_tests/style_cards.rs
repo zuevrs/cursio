@@ -4,21 +4,31 @@
 //! Enter and Space pick the card that has the keyboard; Reduce transparency dims the Glass card and says Classic is used; the search finds the row
 //! by the words of the two styles.
 
+// The cards are of the Glass and the Classic, and the Glass is where the system lets the desktop through (`theme::glass_supported`, a Mac): where it is not, the row
+// has no pair of cards, and the tests of the cards are not there either (all but the search, which finds the row by its words on any system).
+#[cfg(unix)]
 use super::keyboard_page::touch;
+#[cfg(unix)]
 use super::rows_keyboard::{keyboard_is, tab_to, tap};
+#[cfg(unix)]
 use super::theme_pair_fit::{dressed, meet, whole_again};
+#[cfg(unix)]
 use super::welcome_settings::narrow;
 use super::*;
+#[cfg(unix)]
 use crate::config::InterfaceStyle;
 
 /// The two cards and the note, as the eye sees them.
+#[cfg(unix)]
 fn row(boxes: &Drawn) -> (Spot, Spot, Spot) {
     (boxes.at("style-card-glass"), boxes.at("style-card-classic"), boxes.at("style-note"))
 }
 
 /// Puts Reduce transparency back to off, whatever a test did before it failed: the window tests of one run share the one flag.
+#[cfg(unix)]
 struct Pretend;
 
+#[cfg(unix)]
 impl Pretend {
     fn reduce_transparency() -> Pretend {
         crate::access::pretend_reduce_transparency(true);
@@ -26,12 +36,14 @@ impl Pretend {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Pretend {
     fn drop(&mut self) {
         crate::access::pretend_reduce_transparency(false);
     }
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn in_a_wide_window_the_two_cards_stand_side_by_side_with_the_note_under_them(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
@@ -58,6 +70,7 @@ fn in_a_wide_window_the_two_cards_stand_side_by_side_with_the_note_under_them(cx
     assert!(boxes.at("import-terminal").y >= note.bottom() - 1.0, "the import is under the note");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn in_a_narrow_window_the_cards_stand_one_over_the_other_and_stay_inside_the_page(cx: &mut TestAppContext) {
     for width in [410.0, 350.0, 300.0] {
@@ -75,6 +88,7 @@ fn in_a_narrow_window_the_cards_stand_one_over_the_other_and_stay_inside_the_pag
     }
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn at_the_most_that_interface_size_makes_of_a_window_the_cards_still_do_not_meet_and_stay_inside_the_page(cx: &mut TestAppContext) {
     for appearance in [Appearance::Dark, Appearance::Light] {
@@ -95,6 +109,7 @@ fn at_the_most_that_interface_size_makes_of_a_window_the_cards_still_do_not_meet
     }
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_press_picks_a_style_and_nothing_else(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
@@ -106,6 +121,7 @@ fn a_press_picks_a_style_and_nothing_else(cx: &mut TestAppContext) {
     assert!(!drawn(cx, handle).has("interface-style-glass"));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_arrows_go_from_card_to_card_and_pick_and_enter_and_space_pick_the_card_that_has_the_keyboard(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
@@ -135,6 +151,7 @@ fn the_arrows_go_from_card_to_card_and_pick_and_enter_and_space_pick_the_card_th
     assert!(!picked.borrow().is_empty() && picked.borrow().iter().all(|pick| *pick == glass), "{:?}", picked.borrow());
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn under_reduce_transparency_the_glass_card_is_dimmed_and_the_note_says_classic_is_used(cx: &mut TestAppContext) {
     let wear_glass = Config { interface_style: InterfaceStyle::Glass, ..Config::default() };
@@ -172,6 +189,7 @@ fn the_search_finds_the_row_by_the_words_of_the_two_styles(cx: &mut TestAppConte
     }
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_scheme_that_is_put_on_while_the_settings_are_open_is_the_one_the_miniatures_are_drawn_in_from_the_same_frame(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
