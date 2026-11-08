@@ -440,7 +440,8 @@ fn stand_in(dir: &Path, body: &str) -> Vec<String> {
     vec!["sh".to_string(), path.to_string_lossy().into_owned()]
 }
 
-/// A program that answers the one question with `words` and logs the question it got to `log`.
+/// A program that answers the one question with `words` and logs the question it got to `log`. It is a script of `sh`, which a Windows has not.
+#[cfg(unix)]
 fn answering(dir: &Path, words: &str, log: &Path) -> Vec<String> {
     let body = format!(
         r#"read -r init
@@ -459,6 +460,7 @@ read -r rest
     stand_in(dir, &body)
 }
 
+#[cfg(unix)]
 #[test]
 fn a_whole_try_reads_the_staged_diff_asks_a_program_and_gives_the_words_it_said() {
     if crate::disk::git().is_none() {
@@ -505,6 +507,7 @@ fn a_try_with_nothing_staged_says_so_and_asks_no_one() {
     assert!(!marker.exists(), "an agent that has nothing to write from is not started");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_try_whose_agent_says_nothing_or_fails_is_a_failure_in_one_line() {
     if crate::disk::git().is_none() {
@@ -630,11 +633,13 @@ fn branch(name: &str) -> Scratch {
     scratch
 }
 
+#[cfg(unix)]
 fn asked_of(log: &Path) -> String {
     let asked: serde_json::Value = serde_json::from_str(std::fs::read_to_string(log).expect("the agent was asked").trim()).unwrap();
     asked["params"]["prompt"][0]["text"].as_str().expect("the question").to_string()
 }
 
+#[cfg(unix)]
 #[test]
 fn a_try_for_a_pull_request_reads_what_the_branch_adds_to_its_base_and_asks_once() {
     if crate::disk::git().is_none() {
@@ -701,7 +706,8 @@ fn a_branch_that_adds_nothing_says_so_and_asks_no_one() {
 }
 
 /// A project whose branch holds what a careless person commits: a file that keeps secrets by its name, keys of the known shapes, a private key,
-/// the person's own folders, a file that is not text and a name with a line break in it.
+/// the person's own folders, a file that is not text and a name with a line break in it (which a Windows does not allow).
+#[cfg(unix)]
 fn careless(name: &str) -> (Scratch, Vec<&'static str>) {
     let scratch = branch(name);
     let dir = scratch.create();
@@ -733,6 +739,7 @@ fn careless(name: &str) -> (Scratch, Vec<&'static str>) {
     (scratch, secrets)
 }
 
+#[cfg(unix)]
 fn assert_clean(ask: &str, project: &Path, secrets: &[&str], what: &str) {
     for secret in secrets {
         assert!(!ask.contains(secret), "{what}: {secret} is in the question");
@@ -747,6 +754,7 @@ fn assert_clean(ask: &str, project: &Path, secrets: &[&str], what: &str) {
     assert!(ask.contains("src/config.rs"), "{what}: the rest of the change is there");
 }
 
+#[cfg(unix)]
 #[test]
 fn what_a_branch_holds_that_is_secret_or_the_persons_own_is_not_in_the_question_for_a_pull_request() {
     if crate::disk::git().is_none() {
@@ -768,6 +776,7 @@ fn what_a_branch_holds_that_is_secret_or_the_persons_own_is_not_in_the_question_
     assert!(ask.contains("not text") || ask.contains("binary"), "the blob is said to be one: {ask}");
 }
 
+#[cfg(unix)]
 #[test]
 fn what_is_staged_that_is_secret_or_the_persons_own_is_not_in_the_question_for_a_commit() {
     if crate::disk::git().is_none() {
