@@ -16,6 +16,15 @@ use gpui_kit::ClipboardItem;
 pub(super) const LOOK_DETAIL: &str =
     "Asks GitHub, npm and your agents' download pages which versions are newest: once a day when Cursio starts, and when you press Check now";
 
+/// The one quiet line under the version, always there (`fix293_update_by_hand`, his A679: he did not know how to update by hand while no newer version is offered).
+/// What Cursio shows of a newer version comes from a page it may not be allowed to read (a repository that is not open answers 404, `update_check.rs`), and then
+/// there is no mark, no card and no download, so the line does not wait for one. The steps are in `docs/INSTALL.md`, section 7, `By hand`; a Mac drags the dmg
+/// onto the old app, and a PC (which fetches nothing, `update_check/download.rs`) unpacks the zip over the old folder.
+#[cfg(not(windows))]
+pub(super) const UPDATE_BY_HAND: &str = "To update by hand, open the new dmg and drag Cursio onto the old one in Applications.";
+#[cfg(windows)]
+pub(super) const UPDATE_BY_HAND: &str = "To update by hand, unpack the new zip into the folder of the old one.";
+
 /// The room that the buttons of the row of a newer version ask for in a narrow window, enough that they go under the words and not beside them
 /// (`ROW_WORDS_LEAST` and the gap between them and this come to more than the row has there).
 const NEWER_UNDER: f32 = 260.0;
@@ -163,7 +172,11 @@ impl SettingsView {
             div().text_size(px(13.0)).text_color(theme.text_dim).child(SharedString::from(self.about.installed.clone())),
             || "about-version".to_string(),
         );
-        let mut items = vec![self.row("Version", "", "about version build number cursio release which", version)];
+        // The words under the title are the line that says how to update by hand, named for the tests and scripts that look for it (`Row::detail_name`).
+        let mut items = vec![match self.row("Version", UPDATE_BY_HAND, "about version build number cursio release which", version) {
+            Item::Row(row) => Item::Row(Row { detail_name: Some("about-update-by-hand"), ..row }),
+            other => other,
+        }];
         if let Some((newest, url)) = self.about_newer().cloned() {
             // Where the file is whole the main button shows it in Finder and the page of the release is the quieter one beside it; until then the
             // button is `Update`, which opens the page, as it always did.
@@ -318,7 +331,7 @@ impl SettingsView {
 
     /// What a search looks through on the page: the same rows, without building a control.
     pub(super) fn about_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
-        let mut entries = vec![("Version", String::new(), "about version build number cursio release which", None)];
+        let mut entries = vec![("Version", UPDATE_BY_HAND.to_string(), "about version build number cursio release which", None)];
         if let Some((newest, _)) = self.about_newer() {
             entries.push((
                 "A newer version is out",

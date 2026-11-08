@@ -443,6 +443,9 @@ struct Row {
     differs: project_scope::Differs,
     /// What the row does when the pointer comes onto it and leaves it, for a row that draws a control only for the pointed row (`Pointed`).
     pointed: Option<Pointed>,
+    /// The name of the box of the words under the title (`probe::named`), for the test or script that looks for that one line: only the row that asks
+    /// has one (the About page's `Version` row, `about-update-by-hand`).
+    detail_name: Option<&'static str>,
 }
 
 /// How the control of a row stands against its words.
@@ -2638,7 +2641,17 @@ impl SettingsView {
     ) -> Item {
         // A switch is told by its type: its row is pressed anywhere to flip it, as the row of a checkbox is.
         let flip = (&control as &dyn Any).downcast_ref::<Switched>().map(|switched| switched.flip.clone());
-        Item::Row(Row { title, detail, words, control: control.into_any_element(), fit: RowFit::Line, flip, differs: project_scope::Differs::Never, pointed: None })
+        Item::Row(Row {
+            title,
+            detail,
+            words,
+            control: control.into_any_element(),
+            fit: RowFit::Line,
+            flip,
+            differs: project_scope::Differs::Never,
+            pointed: None,
+            detail_name: None,
+        })
     }
 
     /// A row whose control is taller than a line: cards with a picture on each. Its words are in the middle of it.
@@ -2719,7 +2732,7 @@ impl SettingsView {
         let chips = row.fit == RowFit::Chips;
         let tall = row.fit == RowFit::Tall;
         let wrap = self.rows_wrap.get();
-        let (title, flip, pointed) = (row.title, row.flip.clone(), row.pointed.clone());
+        let (title, flip, pointed, detail_name) = (row.title, row.flip.clone(), row.pointed.clone(), row.detail_name);
         // Where `This project` is chosen: the row of a setting that no project may say is dimmed and says so, and the row of one that the
         // project says itself carries the mark that takes it away (`project_scope`). Everywhere else the row is drawn as it always was.
         let (dim, mark) = match row.differs {
@@ -2791,14 +2804,17 @@ impl SettingsView {
                         }
                     })
                     .when_some(row.detail, |column, (detail, color)| {
-                        column.child(
-                            div()
-                                .text_size(px(12.0))
-                                .line_height(px(17.0))
-                                .text_color(look.map_or(color, |look| look.detail.0))
-                                .when_some(look.filter(|look| look.detail.1 < 1.0), |words, look| words.opacity(look.detail.1))
-                                .child(detail),
-                        )
+                        let words = div()
+                            .text_size(px(12.0))
+                            .line_height(px(17.0))
+                            .text_color(look.map_or(color, |look| look.detail.0))
+                            .when_some(look.filter(|look| look.detail.1 < 1.0), |words, look| words.opacity(look.detail.1))
+                            .child(detail);
+                        // A row may name the box of its words, for the test or script that looks for that one line (`Row::detail_name`).
+                        match detail_name {
+                            Some(name) => column.child(named(words, move || name.to_string())),
+                            None => column.child(words),
+                        }
                     }),
             )
             .child(
