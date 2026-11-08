@@ -46,6 +46,11 @@ fn the_button_types_the_first_line_of_the_agents_card_and_asks_for_nothing_else(
     ] {
         let room = not_installed(cx, who);
         let seen = spots(cx, room.handle);
+        // On Windows an agent whose card says it has no native way (Codex and OpenCode: `vendors::windows`, `build180` t1) has no line and so no button.
+        if crate::vendors::windows::install_here(vendor.spec()).is_empty() {
+            assert!(!seen.contains_key(probe) && !seen.contains_key("chat-ended-install"), "{who}: no line on this system, so no button: {seen:?}");
+            continue;
+        }
         assert!(seen.contains_key(probe) && seen.contains_key("chat-ended-install"), "{who}: {seen:?}");
         let asked = asked_of(cx, &room);
         click(cx, room.handle, probe);
@@ -57,8 +62,13 @@ fn the_button_types_the_first_line_of_the_agents_card_and_asks_for_nothing_else(
 
 #[gpui_kit::test]
 fn an_agent_whose_card_has_no_line_has_no_button_and_no_line_to_show(cx: &mut TestAppContext) {
-    // Grok and dsh have no line that is known to be right: nothing to type, so neither `Show how to install` nor the button is drawn.
-    for who in ["Grok", "dsh"] {
+    // Grok and dsh have no line that is known to be right: nothing to type, so neither `Show how to install` nor the button is drawn. On Windows
+    // neither have Codex and OpenCode, whose cards say they have no native way there (`vendors::windows`, `build180` t1).
+    let mut without = vec!["Grok", "dsh"];
+    if cfg!(windows) {
+        without.extend(["Codex", "OpenCode"]);
+    }
+    for who in without {
         let room = not_installed(cx, who);
         let seen = spots(cx, room.handle);
         assert!(seen.contains_key("chat-state-card") && seen.contains_key("chat-state-retry"), "{who}: {seen:?}");
@@ -89,10 +99,12 @@ fn only_a_thread_that_was_never_installed_and_has_a_line_is_offered_the_button_a
 
 #[gpui_kit::test]
 fn the_button_that_shows_the_line_stays_and_shows_it_without_asking_the_window_for_anything(cx: &mut TestAppContext) {
-    let room = not_installed(cx, "Codex");
+    // Codex, where it has a line; on Windows it has none (`vendors::windows`, `build180` t1), and Claude Code stands for it.
+    let (who, probe) = if cfg!(windows) { ("Claude Code", "agent-install-terminal-claude-code") } else { ("Codex", "agent-install-terminal-codex") };
+    let room = not_installed(cx, who);
     let asked = asked_of(cx, &room);
     click(cx, room.handle, "chat-ended-install");
     let seen = spots(cx, room.handle);
-    assert!(seen.contains_key("chat-ended-install-line") && seen.contains_key("agent-install-terminal-codex"), "{seen:?}");
+    assert!(seen.contains_key("chat-ended-install-line") && seen.contains_key(probe), "{seen:?}");
     assert!(asked.borrow().is_empty(), "showing the line is the card's own: {:?}", asked.borrow());
 }

@@ -676,7 +676,17 @@ pub fn search_dirs() -> Vec<PathBuf> {
             dirs.push(home.join(sub));
         }
     }
-    // The folders of a Mac and of Linux. Where a Windows keeps the programs of an agent is not guessed here: the PATH is all it has.
+    // The folders of a Mac and of Linux. On Windows the folders the cards name under the profile are added (`OnWindows::program_dirs`, from
+    // the pages the plan kept: Claude Code's `.local\bin`), and nothing is guessed beyond them: the PATH is the rest of what it has.
+    #[cfg(windows)]
+    if let Some(home) = crate::os_paths::home_var().map(PathBuf::from).filter(|home| home.is_absolute()) {
+        let cards: Vec<&crate::vendors::VendorSpec> = crate::vendors::all().iter().map(|id| id.spec()).collect();
+        for dir in crate::vendors::windows::program_dirs_under(&home, &cards) {
+            if !dirs.contains(&dir) {
+                dirs.push(dir);
+            }
+        }
+    }
     #[cfg(unix)]
     for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
         dirs.push(PathBuf::from(dir));

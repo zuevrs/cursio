@@ -33,6 +33,7 @@ pub mod draft_frame;
 pub mod customize;
 pub mod terminal_picks;
 pub mod forced_effort;
+pub mod windows;
 #[cfg(test)]
 mod effort_look_tests;
 #[cfg(test)]
@@ -112,6 +113,9 @@ mod customize_tests;
 // The places that a card and an agent's own files name, on a system whose paths have a drive and `\` (build179, t1).
 #[cfg(test)]
 mod windows_paths_tests;
+// What the cards know of their agents on Windows (build180, t1).
+#[cfg(test)]
+mod windows_facts_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -412,6 +416,11 @@ pub struct VendorSpec {
     /// A level of effort that the agent's own settings force on every session, whatever a Thread or a flag asks (`forced_effort`, `build176_switch_keeps_the_picks` s3): the key, the levels it
     /// takes and the files it is read from. A Thread of such an agent says the level and where it is set instead of offering a slider that does nothing. None where no such setting was seen.
     pub forced_effort: Option<forced_effort::ForcedEffort>,
+    /// What the card knows of the agent on Windows (`windows::OnWindows`, `build180` t1): whether it has a program of its own there or runs in
+    /// WSL only, where its program and its files stand under the profile, and what it asks of the computer. Only what a saved page of the plan
+    /// says is written; an agent that none was read for is `OnWindows::UNKNOWN`. A card that says `NeedsWsl` has no install line on Windows
+    /// (`windows::install_here`).
+    pub windows: windows::OnWindows,
 }
 
 /// What a card's `typical_start_secs` is when its agent has no start that is known to take long.

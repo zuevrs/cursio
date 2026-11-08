@@ -320,9 +320,10 @@ fn probe_in_background_at(rows: &[Row], home: Option<PathBuf>, tell: impl Fn(Fou
 
 /// The command that installs an agent, to be shown and copied: never run by Cursio. None where there is no way that is known to
 /// be right. It is the first line of the agent's card (`VendorSpec::install`), the one every place that tells a person how to get the agent
-/// starts with: this screen, the Thread's band of an agent that is not installed, and the Agents page.
+/// starts with: this screen, the Thread's band of an agent that is not installed, and the Agents page. None on Windows for an agent whose card
+/// says it has no native way there (`vendors::windows::install_here`): a line that does not give a working agent is not offered.
 pub fn install_line(agent: Agent) -> Option<&'static str> {
-    agent.spec().install.first().map(|way| way.line)
+    crate::vendors::windows::install_here(agent.spec()).first().map(|way| way.line)
 }
 
 /// What is typed into a terminal pane to sign in: the agent's own program, and the way it has to be told. The person goes through
@@ -442,7 +443,10 @@ mod tests {
         // Where there is a command for the state of the sign-in it is only a question.
         assert_eq!(check_of(Agent::Claude).command, Some(&["auth", "status"][..]));
         assert_eq!(check_of(Agent::Codex).command, Some(&["login", "status"][..]));
-        assert!(Agent::all().iter().filter(|agent| install_line(**agent).is_none()).count() <= 2);
+        // Two agents have no line on any system (Grok and dsh); on Windows an agent whose card says it has no native way has none either (`vendors::windows`,
+        // `build180` t1: Codex and OpenCode), so there the count is those and the two.
+        let no_native_way = if cfg!(windows) { Agent::all().iter().filter(|agent| agent.spec().windows.way == crate::vendors::windows::Way::NeedsWsl).count() } else { 0 };
+        assert_eq!(Agent::all().iter().filter(|agent| install_line(**agent).is_none()).count(), 2 + no_native_way);
     }
 
     #[cfg(unix)]

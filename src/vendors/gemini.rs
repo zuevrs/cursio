@@ -137,6 +137,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // No saved `--help` of Gemini CLI to read a flag from (`.par/ref/agent_help/` has none) and its program is fenced for a worker: nothing is put on its line (Seen, not mended).
     terminal_picks: super::terminal_picks::TerminalPicks::NONE,
     forced_effort: None,
+    // The plan's table (section 4) did not check Gemini CLI on Windows: nothing is written.
+    windows: super::windows::OnWindows::UNKNOWN,
 };
 
 /// What the words of a Gemini CLI start line mean for its power (`power`). Gemini's default mode "Prompts for approval" (`chat_options.rs`
