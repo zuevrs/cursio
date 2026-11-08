@@ -96,14 +96,17 @@ fn no_program_is_started_by_a_bare_name_that_the_current_folder_could_answer() {
     let mut bare = Vec::new();
     for (rel, lines) in code() {
         for line in lines {
-            let mut rest = line.as_str();
-            while let Some(at) = rest.find("Command::new(\"") {
-                let after = &rest[at + "Command::new(\"".len()..];
-                let name = after.split('"').next().unwrap_or("");
-                if !name.contains('/') && !NOT_CODE.contains(&(rel.as_str(), name)) {
-                    bare.push(format!("{rel}: Command::new(\"{name}\")"));
+            // `os_exec::command(` is the same start with no console window on Windows, and what a helper is started with since the Windows port.
+            for start in ["Command::new(\"", "os_exec::command(\""] {
+                let mut rest = line.as_str();
+                while let Some(at) = rest.find(start) {
+                    let after = &rest[at + start.len()..];
+                    let name = after.split('"').next().unwrap_or("");
+                    if !name.contains('/') && !NOT_CODE.contains(&(rel.as_str(), name)) {
+                        bare.push(format!("{rel}: {start}{name}\")"));
+                    }
+                    rest = after;
                 }
-                rest = after;
             }
         }
     }
