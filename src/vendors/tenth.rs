@@ -152,6 +152,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     customize: CUSTOMIZE,
     terminal_picks: super::terminal_picks::TerminalPicks::NONE,
     forced_effort: None,
+    windows: super::windows::OnWindows::UNKNOWN,
 };
 
 impl VendorHooks for TenthHooks {

@@ -161,6 +161,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its own `--help` (`.par/ref/agent_help/cursor-agent.help.txt`): `--model <model>` (line 34). It names no flag for how much the model thinks (a thinking model is another model id).
     terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None },
     forced_effort: None,
+    // The plan's table (section 4): native on Windows. No page that was kept names its folders, so none is written.
+    windows: super::windows::OnWindows::NATIVE,
 };
 
 /// What the words of a Cursor Agent start line mean for its power (`power`). It is at least `Safe`: its Plan and Ask modes are read only

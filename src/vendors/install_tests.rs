@@ -23,6 +23,12 @@ fn held(vendor: VendorId) -> Vec<(&'static str, &'static str)> {
     vendor.spec().install.iter().map(|way| (way.label, way.line)).collect()
 }
 
+/// The lines the places show on THIS system: the card's own, except that on Windows an agent whose card says it has no native way (`NeedsWsl`:
+/// Codex and OpenCode) is shown none (`windows::install_here`, `build180` t1). A Mac and Linux show what `held` is.
+fn shown_here(vendor: VendorId) -> Vec<(&'static str, &'static str)> {
+    windows::install_here(vendor.spec()).iter().map(|way| (way.label, way.line)).collect()
+}
+
 #[test]
 fn each_card_holds_the_lines_that_the_three_places_showed_before() {
     assert_eq!(LINES.len(), VendorId::ALL.len(), "every card is in the table");
@@ -49,13 +55,14 @@ fn the_first_screen_and_the_agents_page_start_with_the_line_of_the_card_for_each
     let page = crate::catalogue::builtin();
     for vendor in VendorId::ALL {
         let spec = vendor.spec();
-        let first = spec.install.first().map(|way| way.line);
+        // The line the first screen shows is the first the card shows on this system: on Windows none for an agent with no native way (`shown_here`).
+        let first = windows::install_here(spec).first().map(|way| way.line);
         assert_eq!(crate::firstrun::install_line(crate::welcome::Agent::from(vendor)), first, "{}: the first screen", spec.display_name);
         // The page lists the card's lines in the card's order, with the card's labels; an agent that has no line has none there either.
         match page.iter().find(|entry| entry.name == spec.display_name) {
             Some(entry) => {
                 let shown: Vec<(&str, &str)> = entry.how_to_install.iter().map(|hint| (hint.label.as_str(), hint.command.as_str())).collect();
-                assert_eq!(shown, held(vendor), "{}: the Agents page", spec.display_name);
+                assert_eq!(shown, shown_here(vendor), "{}: the Agents page", spec.display_name);
             }
             None => assert!(spec.install.is_empty(), "{} has lines and is not on the Agents page", spec.display_name),
         }
@@ -67,7 +74,8 @@ fn the_first_screen_and_the_agents_page_start_with_the_line_of_the_card_for_each
 fn the_band_of_a_thread_whose_program_is_not_there_starts_with_the_line_of_the_card_by_its_name_and_by_its_command() {
     for vendor in VendorId::ALL {
         let spec = vendor.spec();
-        let first = spec.install.first().map(|way| way.line);
+        // The band shows what the first screen shows: the first line of the card on this system (`shown_here`).
+        let first = windows::install_here(spec).first().map(|way| way.line);
         assert_eq!(crate::chat_states::install_line_of(spec.display_name, None), first, "{}: by the name the Thread has for it", spec.display_name);
         let command = format!("/tmp/cursio acp -- {} acp", spec.tui_binary);
         assert_eq!(crate::chat_states::install_line_of("", Some(&command)), first, "{}: by the program its command starts", spec.display_name);

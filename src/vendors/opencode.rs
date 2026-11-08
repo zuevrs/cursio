@@ -171,6 +171,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its own `--help` (`.par/ref/agent_help/opencode.help.txt`): `-m, --model` (line 46). It names no flag for how much the model thinks.
     terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None },
     forced_effort: None,
+    // The plan's table (section 4): the OpenCode CLI runs through WSL2 on Windows and has no native way, so the card says so and offers no install line there.
+    windows: super::windows::OnWindows::NEEDS_WSL,
 };
 
 /// What the words of an OpenCode start line mean for its power (`power`). It is at least `Safe`: its plan agent has the edit tools off

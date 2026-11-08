@@ -177,6 +177,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     },
     // No setting of Codex's own was seen to force a level over a session's pick: Seen, not mended.
     forced_effort: None,
+    // The plan's table (section 4): Codex runs through WSL2 on Windows and has no native way, so the card says so and offers no install line there.
+    windows: super::windows::OnWindows::NEEDS_WSL,
 };
 
 /// How Codex's own screen draws what is typed and not sent (`draft_frame`, `build140` t1; mended on the real screens of Codex 0.166.0 that were

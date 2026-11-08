@@ -197,6 +197,14 @@ pub const SPEC: VendorSpec = VendorSpec {
         folder_files: &[".claude/settings.local.json", ".claude/settings.json"],
         settings_name: "Claude",
     }),
+    // The plan's table (section 4): native on Windows. Its places are those of `claude_setup.html:1748-1793` of the plan's saved pages: the installer
+    // puts `claude.exe` under `.local\bin` and the versions of the program under `.local\share\claude`; the agent keeps `.claude` and `.claude.json`.
+    windows: super::windows::OnWindows {
+        way: super::windows::Way::Native,
+        program_dirs: &[".local\\bin"],
+        places: &[".local\\share\\claude", ".claude", ".claude.json"],
+        needs: None,
+    },
 };
 
 /// How Claude Code's own screen draws what is typed and not sent (`draft_frame`, `build140` t1; looked at on the real screens of Claude Code 2.1.295

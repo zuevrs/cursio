@@ -506,7 +506,7 @@ fn from_known(agent: &Agent) -> Entry {
         }
     };
     // The card's lines come first, in the card's order: its first line is the one the first screen and the Thread's band show.
-    for way in first_run.map(|agent| agent.spec().install).unwrap_or_default() {
+    for way in first_run.map(|agent| crate::vendors::windows::install_here(agent.spec())).unwrap_or_default() {
         push(way.line, way.label);
     }
     for (label, command) in meta.map(|meta| meta.install).unwrap_or_default() {
@@ -531,6 +531,11 @@ fn from_known(agent: &Agent) -> Entry {
             }
         }
     }
+    // On Windows an agent whose card says it has no native way there says so first, where the line that installs it would have been (`vendors::windows`).
+    let mut notes = meta.map(|meta| meta.notes).unwrap_or_default().to_string();
+    if let Some(words) = first_run.and_then(|agent| crate::vendors::windows::words_here(agent.spec())) {
+        notes = if notes.is_empty() { words.to_string() } else { format!("{words} {notes}") };
+    }
     Entry {
         id: slug(&agent.name),
         name: agent.name.clone(),
@@ -539,7 +544,7 @@ fn from_known(agent: &Agent) -> Entry {
         how_to_install,
         homepage: meta.map(|meta| meta.homepage).unwrap_or_default().to_string(),
         auth,
-        notes: meta.map(|meta| meta.notes).unwrap_or_default().to_string(),
+        notes,
         cwd: None,
         needs,
         own: false,
