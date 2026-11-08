@@ -392,7 +392,7 @@ mod move_tab_tests;
 // The settings key pressed again closes the settings (`build96`, t7).
 #[cfg(all(test, feature = "offscreen"))]
 mod settings_toggle_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 mod customize_doors_tests;
 
 // Tab takes the row that is lit in the palette and the one search, as Return does (`build96`, t9).

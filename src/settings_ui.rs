@@ -45,7 +45,7 @@ mod checkpoints_page;
 mod clean_rows;
 mod customize;
 /// A throwaway home for a window test outside this module that opens the sheet: the sheet reads that, never the home of whoever runs the test.
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 pub(crate) use customize::Stand as CustomizeStand;
 mod library_page;
 pub(crate) mod plugins_get;
