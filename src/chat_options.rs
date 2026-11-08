@@ -82,7 +82,7 @@ pub struct ModelControl {
 pub struct ForcedLevel {
     /// The level in the agent's own name for it, as its list has it (`Max`).
     pub name: String,
-    /// Where it is set and by which key, in the words of the line under the name (`Set in your Claude settings (CLAUDE_CODE_EFFORT_LEVEL)`).
+    /// Where it is set, in the words of the line under the name (`Set in your Claude settings`, or `Set in your environment`: never the name of the variable).
     pub words: String,
     /// The id of the agent's option that the level is of: a pick of it is not sent (`ChatView::change`), for the agent would take no notice.
     pub id: String,
@@ -681,8 +681,12 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
 /// and no level on the chip, which would be the Thread's own and not what the agent does, and it says the level and where it is set (`ModelControl::forced`) for the menu to
 /// say in one line. A Thread that was offered no levels, an agent whose card knows no such setting, and a setting that is not set (or says `auto`) give `footer` exactly, and so does
 /// a Thread whose agent runs on another computer (`cwd` is None): its settings files are there, nothing here can say what they hold, and no level is called forced for it.
-pub fn footer_in(who: &str, settings: &[chat::Setting], cwd: Option<&str>) -> Footer {
+/// `door` is that the agent's adapter has the door through which a pick outranks the forced level (`chat::Event::LevelDoor`, `build196`): the levels stay, as for any agent.
+pub fn footer_in(who: &str, settings: &[chat::Setting], cwd: Option<&str>, door: bool) -> Footer {
     let mut footer = footer(who, settings);
+    if door {
+        return footer;
+    }
     let Some(cwd) = cwd else { return footer };
     let Some(model) = footer.model.as_mut() else { return footer };
     if model.levels.is_empty() {

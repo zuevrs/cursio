@@ -114,9 +114,10 @@ impl ForcedEffort {
         if !self.levels.contains(&level.as_str()) {
             return None;
         }
+        // The words name no variable (A635, A656: «для клода конечно костыльно выглядит»): where it is set, and nothing a person has to look up.
         let words = match found.1 {
-            Place::Environment => format!("Set in your environment ({})", self.key),
-            Place::Settings => format!("Set in your {} settings ({})", self.settings_name, self.key),
+            Place::Environment => "Set in your environment".to_string(),
+            Place::Settings => format!("Set in your {} settings", self.settings_name),
         };
         Some(Forced { level, words })
     }
@@ -269,7 +270,8 @@ mod tests {
         settings(&dir.join("home/settings.json"), &format!(r#"{{"{KEY}":"max","ANTHROPIC_AUTH_TOKEN":"sk-secret-1"}}"#));
         let forced = claude().read_with(None, &dir.join("home"), Some(&dir.join("project"))).expect("max is forced");
         assert_eq!(forced.level, "max");
-        assert_eq!(forced.words, "Set in your Claude settings (CLAUDE_CODE_EFFORT_LEVEL)");
+        // MENDED to the new fact (build196 e3, rule 8): the words were `Set in your Claude settings (CLAUDE_CODE_EFFORT_LEVEL)`; they no longer name the variable.
+        assert_eq!(forced.words, "Set in your Claude settings");
         // Nothing else of the file is kept: not a key, not a word of it.
         assert!(!format!("{forced:?}").contains("sk-secret"), "{forced:?}");
         let _ = fs::remove_dir_all(&dir);
@@ -287,7 +289,8 @@ mod tests {
         assert_eq!(claude().read_with(None, &home, Some(&project)).map(|forced| forced.level), Some("high".to_string()));
         let env = claude().read_with(Some("xhigh".into()), &home, Some(&project)).expect("forced");
         assert_eq!(env.level, "xhigh");
-        assert_eq!(env.words, "Set in your environment (CLAUDE_CODE_EFFORT_LEVEL)");
+        // MENDED to the new fact (build196 e3): `Set in your environment (CLAUDE_CODE_EFFORT_LEVEL)` without the variable.
+        assert_eq!(env.words, "Set in your environment");
         // A Thread with no folder looks at the person's file only.
         assert_eq!(claude().read_with(None, &home, None).map(|forced| forced.level), Some("low".to_string()));
         let _ = fs::remove_dir_all(&dir);
@@ -336,7 +339,7 @@ mod tests {
         assert_eq!(forced_effort_of("my own agent", &cwd), None);
         // The environment that the process has wins over the file, and a variable that is no level hides it.
         let _env = pin_environment_in_test(&[(KEY, "low")]);
-        assert_eq!(forced_effort_of("Claude Code", &cwd).map(|forced| (forced.level, forced.words)), Some(("low".to_string(), "Set in your environment (CLAUDE_CODE_EFFORT_LEVEL)".to_string())));
+        assert_eq!(forced_effort_of("Claude Code", &cwd).map(|forced| (forced.level, forced.words)), Some(("low".to_string(), "Set in your environment".to_string())));
         let _env = pin_environment_in_test(&[(KEY, "auto")]);
         assert_eq!(forced_effort_of("Claude Code", &cwd), None);
         let _ = fs::remove_dir_all(&dir);

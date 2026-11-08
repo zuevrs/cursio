@@ -240,7 +240,7 @@ impl Engine {
         self.can_fork = self.fork_method.is_some();
         self.steering = steering_said(&result);
         // Whether the adapter has the door for a level that the person's own settings force (`level_door.rs`).
-        self.learn_level_door(result.get("agentInfo"));
+        self.learn_level_door(result.get("agentInfo"), out);
         // How it takes tool servers, which with its card says how Cursio's tools are given (`door`).
         let card = self.vendor();
         self.doorway.learn(can, card);
