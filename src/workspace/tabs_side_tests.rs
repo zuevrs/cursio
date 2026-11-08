@@ -550,7 +550,9 @@ fn the_keyboard_goes_over_the_areas_in_the_order_they_are_on_the_screen_for_eith
     }
 }
 
-/// Pane heads are shown whatever side the list is at (Rex's `Right Side` has them always, and ours is the one window that has no setting for it).
+/// Pane heads are shown whatever side the list is at (Rex's `Right Side` has them always, and ours is the one window that has no setting for it). The place of the head at the
+/// LEFT is design22's now (`head_row.rs`, fix275: the pin said "at the card's top", which was true before the head moved up into the bar's row): there it stands in the row,
+/// from the window's top edge to where the card begins; at the right it is inside its card, as it was.
 #[gpui_kit::test]
 fn a_pane_has_its_head_with_the_list_at_either_side(cx: &mut TestAppContext) {
     for side in [TabsSide::Left, TabsSide::Right] {
@@ -560,7 +562,28 @@ fn a_pane_has_its_head_with_the_list_at_either_side(cx: &mut TestAppContext) {
         let pane = first_pane(cx, &workspace);
         let head = seen.get("pane-head-100").copied().unwrap_or_else(|| panic!("{side:?}: the pane has its head; drawn: {:?}", names(&seen)));
         assert!(head[0] >= pane.x - 0.01 && head[0] + head[2] <= pane.right() + 0.01, "{side:?}: the head is inside the pane's width: {head:?} in {pane:?}");
-        assert!(head[1] >= pane.y - 0.01 && head[1] < pane.y + 60.0, "{side:?}: and at its top: {head:?} in {pane:?}");
+        match side {
+            TabsSide::Left => assert!(head[1] >= -0.01 && head[1] + head[3] <= pane.y + 0.01, "{side:?}: and in the bar's row over its card: {head:?} in {pane:?}"),
+            TabsSide::Right => assert!(head[1] >= pane.y - 0.01 && head[1] < pane.y + 60.0, "{side:?}: and at its top: {head:?} in {pane:?}"),
+        }
         drop(guard);
     }
+}
+
+/// Where design22 (the head of a pane in the bar's row, `head_row.rs`) and the list at the right meet (fix275, the owner's to change by a word): the head of the pane at the top
+/// stays INSIDE its card, under the bar, as it does with the tabs along the top, and no head stands in the bar's row, so the right edge keeps the look of its own pictures.
+#[gpui_kit::test]
+fn with_the_list_at_the_right_the_head_of_the_pane_at_the_top_stays_in_its_card(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = plain(cx, TabsSide::Right);
+    // Two frames, as the heads of the bar's row are laid against what the first one found: with the list at the right there are none to find.
+    spots(cx, handle, "");
+    let seen = spots(cx, handle, "");
+    let card = first_pane(cx, &workspace);
+    assert_eq!(card.y, bar_row(), "the card begins under the bar's row, where it always did");
+    assert!(!read(cx, &workspace, |ws| ws.heads_are_in_the_bar()), "no head stands in the bar's row with the list at the right");
+    let head = seen.get("pane-head-100").copied().unwrap_or_else(|| panic!("the pane has its head; drawn: {:?}", names(&seen)));
+    let (edge, height) = (super::one_row::PANE_EDGE, crate::design::pane_head().height);
+    assert_eq!([head[1], head[3]], [card.y + edge, height], "the head is the first thing inside the card, not the bar's row: {head:?} in {card:?}");
+    assert!(head[0] >= card.x && head[0] + head[2] <= card.right() + 0.01, "and inside the card's width: {head:?} in {card:?}");
+    assert_eq!(seen["pane-body-100"][1], card.y + edge + height, "the Thread begins under the head, which has its room: {:?}", seen["pane-body-100"]);
 }
