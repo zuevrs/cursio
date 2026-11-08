@@ -1,0 +1,52 @@
+//! The switch `Cursor trail` of the Terminal page (build186, l3): a row in the Cursor group that is off until it is turned on, a press that picks the one key
+//! and nothing else, a switch that is whole whatever the blink says (the trail is for a cursor that jumps, and needs no blink), and a search that finds it.
+
+use super::cursor_rows::{how_clear, into_view};
+use super::*;
+
+#[gpui_kit::test]
+fn the_cursor_group_has_a_trail_switch_that_is_off_and_a_press_turns_it_on_and_picks_only_its_key(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    let boxes = drawn(cx, handle);
+    for name in ["cursor-trail", "settings-row-cursor-trail"] {
+        assert!(boxes.has(name), "{name} is on the Terminal page; what is: {:?}", boxes.0.keys().filter(|name| name.starts_with("cursor-")).collect::<Vec<_>>());
+    }
+    into_view(cx, handle, &view, "cursor-trail");
+    click(cx, handle, "cursor-trail");
+    assert_eq!(*picked.borrow(), [Pick::CursorTrail(true)], "off by default, so a press turns it on, and nothing else is picked");
+}
+
+#[gpui_kit::test]
+fn a_trail_that_is_on_is_turned_off_by_a_press(cx: &mut TestAppContext) {
+    let config = Config::parse("[terminal]\ncursor_trail = true\n").unwrap();
+    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &config);
+    let (picked, _listening) = listen(cx, &view);
+    into_view(cx, handle, &view, "cursor-trail");
+    click(cx, handle, "cursor-trail");
+    assert_eq!(*picked.borrow(), [Pick::CursorTrail(false)]);
+}
+
+#[gpui_kit::test]
+fn the_switch_is_whole_while_the_blink_is_off_because_a_trail_needs_no_blink(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::parse("[terminal]\ncursor_blink = \"off\"\n").unwrap());
+    let clear = how_clear(cx, handle, &view, "cursor-trail");
+    assert!(clear > 0.99, "the fade's switch is dim while the blink is off (it does nothing then), and the trail's is not: {clear}");
+}
+
+#[gpui_kit::test]
+fn a_search_for_the_trail_finds_its_row_on_the_terminal_page(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    for query in ["cursor trail", "jump", "streak"] {
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| {
+                view.search.update(cx, |field, cx| field.clear(window, cx));
+                view.type_search(query, window, cx);
+            })
+        })
+        .expect("the window is open");
+        drawn(cx, handle);
+        let hits = cx.update(|cx| view.read(cx).results_shown.clone());
+        assert!(hits.iter().any(|(page, found, _)| *page == Page::Terminal && *found == "Cursor trail"), "searching for {query:?} finds `Cursor trail` on Terminal: {hits:?}");
+    }
+}

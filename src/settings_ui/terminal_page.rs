@@ -28,6 +28,11 @@ pub(super) const CURSOR_FADE: (&str, &str) = (
 );
 /// The fade's line while the blink is off: the fade does nothing then.
 const CURSOR_FADE_IDLE: &str = "Does nothing while Blink is off";
+/// What the cursor trail's row says under its title, and the words a search for it goes by (`build186`, l3).
+pub(super) const CURSOR_TRAIL: (&str, &str) = (
+    "A cursor that jumps leaves a short trail of fading cells; not where the system is asked for less motion",
+    "cursor trail jump jumps leaves fading cells follow glow streak motion animation reduce terminal pane caret",
+);
 
 /// What the copy flash's row says under its title, and the words a search for it goes by.
 pub(super) const COPY_FLASH: (&str, &str) = (
@@ -753,6 +758,8 @@ impl SettingsView {
         let fade_matters = self.fade_matters();
         let fade = self.switch("cursor-fade", terminal.cursor_fade, Pick::CursorFade, cx);
         let fade = if fade_matters { fade } else { Switched { el: fade.el.opacity(controls::DISABLED), flip: fade.flip } };
+        // The trail is its own switch and needs no blink: it is for a cursor that jumps (`build186`, l3).
+        let trail = self.switch("cursor-trail", terminal.cursor_trail, Pick::CursorTrail, cx);
         vec![
             Item::Heading("Cursor"),
             self.row("Shape", CURSOR_SHAPE.0, CURSOR_SHAPE.1, shape),
@@ -760,6 +767,7 @@ impl SettingsView {
             self.row("Blink speed", CURSOR_BLINK_SPEED.0, CURSOR_BLINK_SPEED.1, speed),
             self.row("Blink interval", CURSOR_BLINK_INTERVAL.0, CURSOR_BLINK_INTERVAL.1, interval),
             self.row("Fade", self.fade_words(), CURSOR_FADE.1, fade),
+            self.row("Cursor trail", CURSOR_TRAIL.0, CURSOR_TRAIL.1, trail),
         ]
     }
 

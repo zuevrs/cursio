@@ -648,3 +648,6 @@ fn the_fade_key_set_while_the_cursor_blinks_changes_how_it_goes_at_the_next_fram
     assert!(told.iter().all(|(_, alpha)| *alpha == 0.0 || *alpha == 1.0), "with the fade turned off the cursor switches: {told:?}");
     assert!(!told.is_empty(), "and goes on blinking");
 }
+
+// What the window paints for a cursor that jumped, and the frames it asks for (build186, l3).
+mod trail_walk;

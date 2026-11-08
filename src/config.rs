@@ -1111,6 +1111,9 @@ pub struct TerminalConfig {
     pub cursor_blink: CursorBlink,
     /// Whether a cursor that blinks fades (in over 100 ms, out over 250 ms) and does not switch. It does nothing where the cursor does not blink.
     pub cursor_fade: bool,
+    /// Whether a cursor that jumped (to another row, or more than three cells along its own) leaves a short trail of fading cells behind it for 160 ms
+    /// (`cursor_trail`, `build186` l3): off unless the file says on. Where motion is not wanted it leaves none.
+    pub cursor_trail: bool,
     /// Whether a trackpad may pull a pane a little past the top of its history and past the live screen (24 points at the most), which
     /// springs back within 250 ms of the fingers' lifting. It needs `smooth_scroll`, and a program's own screen is never pulled.
     pub overscroll: bool,
@@ -1269,6 +1272,7 @@ impl Default for TerminalConfig {
             cursor_shape: CursorShapeSetting::Auto,
             cursor_blink: CursorBlink::Off,
             cursor_fade: true,
+            cursor_trail: false,
             overscroll: false,
             remote_echo: true,
             padding: PADDING_USUAL,
@@ -4395,6 +4399,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether a cursor that blinks fades, in over a tenth of a second and out over a quarter, and does not switch. It does nothing while
 # cursor_blink is "off".
 # cursor_fade = true
+# Whether a cursor that jumped, to another row or more than three cells along its own, leaves a short trail of fading cells behind it for a moment
+# (160 ms). Off unless you turn it on; where the system is asked for less motion there is none.
+# cursor_trail = false
 # Whether a trackpad may pull a pane a little past the top of its history and past
 # the live screen (24 points at the most) and let it spring back. It needs the
 # smooth scrolling above, and a program's own screen is never pulled.
@@ -7901,6 +7908,9 @@ mod scrollbar_tests;
 // The key `app_links` and the kinds of link that are trusted (build186, l1).
 #[cfg(test)]
 mod app_links_tests;
+// The key `cursor_trail`: a cursor that jumped leaves a short trail (build186, l3).
+#[cfg(test)]
+mod cursor_trail_tests;
 
 // The keys of the look of a pane's ground and selection (build108): what an empty file says, what the file's words give, the mistakes and the template.
 #[cfg(test)]
