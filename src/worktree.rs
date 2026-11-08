@@ -380,7 +380,7 @@ fn carry_list(top: &Path, listed: &[String]) -> Vec<String> {
     let mut wanted: Vec<String> = Vec::new();
     for name in CARRIED.iter().map(|name| name.to_string()).chain(listed.iter().cloned()) {
         let Some(clean) = safe_relative(&name) else { continue };
-        let name = clean.to_string_lossy().into_owned();
+        let name = crate::os_fs::git_name(&clean);
         if !wanted.contains(&name) && fs::symlink_metadata(top.join(&clean)).is_ok() {
             wanted.push(name);
         }
@@ -406,7 +406,7 @@ fn cache_list(top: &Path, main: &Path, listed: &[String]) -> Vec<String> {
     let mut wanted: Vec<String> = Vec::new();
     for name in COW_CACHES.iter().map(|name| (*name).to_string()).chain(listed.iter().cloned()) {
         let Some(clean) = safe_relative(&name) else { continue };
-        let name = clean.to_string_lossy().into_owned();
+        let name = crate::os_fs::git_name(&clean);
         if wanted.contains(&name) {
             continue;
         }
@@ -610,7 +610,7 @@ fn git_dir_of(worktree: &Path) -> Option<PathBuf> {
     let text = fs::read_to_string(&git).ok()?;
     let target = Path::new(text.lines().next()?.trim().strip_prefix("gitdir:")?.trim());
     let found = if target.is_absolute() { target.to_path_buf() } else { worktree.join(target) };
-    found.canonicalize().ok().filter(|dir| dir.is_dir())
+    crate::os_fs::canonical(&found).ok().filter(|dir| dir.is_dir())
 }
 
 /// What is kept of a task in git's folder for it: that it is Cursio's, and what it was made from.
@@ -667,7 +667,7 @@ pub fn create(plan: &Plan) -> Result<Created, String> {
         return Err(format!("cannot make a worktree of the project: {}", said.complaint()));
     }
     // The path git made, however the system names it, and the mark.
-    let made = plan.path.canonicalize().unwrap_or_else(|_| plan.path.clone());
+    let made = crate::os_fs::canonical(&plan.path).unwrap_or_else(|_| plan.path.clone());
     let admin = git_dir_of(&made).ok_or("git made the worktree and did not say where it keeps it")?;
     let marker = Marker {
         name: plan.name.clone(),
@@ -771,7 +771,7 @@ pub fn carry_env(top: &Path, new: &Path, list: &[String]) -> Carried {
 /// Like [`carry_env`], using APFS Copy-on-Write when `cow` is true and falling back to a byte copy when unsupported.
 pub fn carry_env_with_cow(top: &Path, new: &Path, list: &[String], cow: bool) -> Carried {
     let mut done = Carried::default();
-    let (Ok(top), Ok(new)) = (top.canonicalize(), new.canonicalize()) else {
+    let (Ok(top), Ok(new)) = (crate::os_fs::canonical(top), crate::os_fs::canonical(new)) else {
         done.skipped.push((String::new(), "the folders are not there".to_string()));
         return done;
     };
@@ -799,7 +799,7 @@ fn ensure_parent_inside(new: &Path, relative: &Path) -> Result<(), String> {
             match fs::symlink_metadata(&at) {
                 Ok(meta) if meta.is_dir() => {}
                 Ok(meta) if meta.file_type().is_symlink() => {
-                    if !at.canonicalize().is_ok_and(|real| real.starts_with(new) && real.is_dir()) {
+                    if !crate::os_fs::canonical(&at).is_ok_and(|real| real.starts_with(new) && real.is_dir()) {
                         return Err("its place in the task is a link that leaves it".to_string());
                     }
                 }
@@ -808,7 +808,7 @@ fn ensure_parent_inside(new: &Path, relative: &Path) -> Result<(), String> {
             }
         }
         // A folder of the new worktree that is a link must not take the file out of it.
-        if !folder.canonicalize().is_ok_and(|folder| folder.starts_with(new)) {
+        if !crate::os_fs::canonical(folder).is_ok_and(|folder| folder.starts_with(new)) {
             return Err("its place in the task is a link that leaves it".to_string());
         }
     }
@@ -816,7 +816,7 @@ fn ensure_parent_inside(new: &Path, relative: &Path) -> Result<(), String> {
 }
 
 fn carry_one(top: &Path, new: &Path, relative: &Path, cow: bool) -> Result<(), String> {
-    let from = top.join(relative).canonicalize().map_err(|_| "it is not there".to_string())?;
+    let from = crate::os_fs::canonical(&top.join(relative)).map_err(|_| "it is not there".to_string())?;
     if !from.starts_with(top) {
         return Err("it is a link that leaves the project".to_string());
     }
@@ -882,10 +882,10 @@ pub fn clone_caches(project: &Project, new: &Path, cow: bool, stop: &Stop) -> Ve
     if !cow || project.caches.is_empty() {
         return Vec::new();
     }
-    let (Ok(top), Ok(new)) = (project.top.canonicalize(), new.canonicalize()) else {
+    let (Ok(top), Ok(new)) = (crate::os_fs::canonical(&project.top), crate::os_fs::canonical(new)) else {
         return Vec::new();
     };
-    let main = project.main.canonicalize().unwrap_or_else(|_| top.clone());
+    let main = crate::os_fs::canonical(&project.main).unwrap_or_else(|_| top.clone());
     let mut cloned = Vec::new();
     for name in &project.caches {
         if stop.asked() {
@@ -899,7 +899,7 @@ pub fn clone_caches(project: &Project, new: &Path, cow: bool, stop: &Stop) -> Ve
         } else {
             continue;
         };
-        let Ok(real) = source.canonicalize() else { continue };
+        let Ok(real) = crate::os_fs::canonical(&source) else { continue };
         if !real.starts_with(&top) && !real.starts_with(&main) {
             continue;
         }
@@ -1492,7 +1492,7 @@ pub fn state_of(entry: &Entry, main: &Entry) -> State {
 /// A path made whole when its end is not there any more: what is there of it is made so, and the rest follows.
 fn whole(path: &Path) -> PathBuf {
     let Some(there) = path.ancestors().find(|folder| folder.exists()) else { return path.to_path_buf() };
-    let mut found = there.canonicalize().unwrap_or_else(|_| there.to_path_buf());
+    let mut found = crate::os_fs::canonical(there).unwrap_or_else(|_| there.to_path_buf());
     if let Ok(rest) = path.strip_prefix(there) {
         found.push(rest);
     }
@@ -1537,7 +1537,7 @@ fn set_aside_copies(entry: &Entry) -> Vec<Aside> {
     if entry.manifest.is_empty() {
         return Vec::new();
     }
-    let Ok(root) = entry.path.canonicalize() else { return Vec::new() };
+    let Ok(root) = crate::os_fs::canonical(&entry.path) else { return Vec::new() };
     // A name with a `*` in it is a name, and not a pattern.
     let mut args = vec!["--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--"];
     args.extend(entry.manifest.keys().map(String::as_str));
@@ -1550,7 +1550,7 @@ fn set_aside_copies(entry: &Entry) -> Vec<Aside> {
         let (Some(given), Some(relative)) = (entry.manifest.get(name), safe_relative(name)) else { continue };
         let path = root.join(&relative);
         // A folder on the way that is a link could take the removal of the file out of the task.
-        if !path.parent().and_then(|folder| folder.canonicalize().ok()).is_some_and(|folder| folder.starts_with(&root)) {
+        if !path.parent().and_then(|folder| crate::os_fs::canonical(folder).ok()).is_some_and(|folder| folder.starts_with(&root)) {
             continue;
         }
         let Ok(meta) = fs::symlink_metadata(&path) else { continue };
@@ -2207,7 +2207,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("cursio-worktree-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        dir.canonicalize().unwrap()
+        crate::os_fs::canonical(&dir).unwrap()
     }
 
     /// A git of the test's own: none of the user's settings are read or touched.
@@ -2253,12 +2253,15 @@ mod tests {
             }
             panic!("init: {said}");
         }
+        // The files of a task are written by the git that Cursio runs, with the `core.autocrlf` that the machine has (Git for Windows sets it on): it is
+        // put off in the repository, so that the file that is checked out is the file that was committed.
+        git_ok(&top, &["config", "core.autocrlf", "false"]);
         git_ok(&top, &["add", "."]);
         git_ok(&top, &["commit", "-q", "-m", "first"]);
         // What a project keeps out of git, and needs to run.
         fs::write(top.join(".env"), "TOKEN=secret\n").unwrap();
-        fs::set_permissions(top.join(".env"), fs::Permissions::from_mode(0o600)).unwrap();
-        Some((dir, top.canonicalize().unwrap()))
+        crate::os_fs::set_mode(&top.join(".env"), 0o600).unwrap();
+        Some((dir, crate::os_fs::canonical(&top).unwrap()))
     }
 
     #[test]
@@ -2335,20 +2338,20 @@ mod tests {
         fs::create_dir_all(top.join("web")).unwrap();
         fs::create_dir_all(new.join("web")).unwrap();
         fs::write(top.join(".env"), "A=1\n").unwrap();
-        fs::set_permissions(top.join(".env"), fs::Permissions::from_mode(0o600)).unwrap();
+        crate::os_fs::set_mode(&top.join(".env"), 0o600).unwrap();
         fs::write(top.join("web/.env.local"), "B=2\n").unwrap();
-        fs::set_permissions(top.join("web/.env.local"), fs::Permissions::from_mode(0o640)).unwrap();
+        crate::os_fs::set_mode(&top.join("web/.env.local"), 0o640).unwrap();
         fs::write(top.join(".npmrc"), "x=1\n").unwrap();
         fs::write(new.join(".npmrc"), "mine=1\n").unwrap();
         fs::write(dir.join("outside.txt"), "not yours\n").unwrap();
-        std::os::unix::fs::symlink("../outside.txt", top.join("link-out")).unwrap();
-        std::os::unix::fs::symlink(".env", top.join("link-in")).unwrap();
+        crate::os_fs::symlink("../outside.txt", top.join("link-out")).unwrap();
+        crate::os_fs::symlink(".env", top.join("link-in")).unwrap();
         fs::write(top.join("big"), vec![b'x'; (MOST_COPIED + 1) as usize]).unwrap();
         fs::create_dir_all(top.join("folder")).unwrap();
         // A folder of the new worktree that leads out of it (a link that git checked out).
         let away = dir.join("away");
         fs::create_dir_all(&away).unwrap();
-        std::os::unix::fs::symlink(&away, new.join("leak")).unwrap();
+        crate::os_fs::symlink(&away, new.join("leak")).unwrap();
         fs::create_dir_all(top.join("leak")).unwrap();
         fs::write(top.join("leak/.env"), "C=3\n").unwrap();
 
@@ -2523,7 +2526,7 @@ mod tests {
         let old_name = dir.join(format!("cursio-setup-t-{}.log", std::process::id()));
         let precious = dir.join("precious.txt");
         fs::write(&precious, "keep").unwrap();
-        std::os::unix::fs::symlink(&precious, &old_name).unwrap();
+        crate::os_fs::symlink(&precious, &old_name).unwrap();
         let log = private_log_in(&dir, "t");
         assert_ne!(log, old_name, "the name is the one that was known before");
         let meta = fs::symlink_metadata(&log).unwrap();
@@ -2546,7 +2549,7 @@ mod tests {
         fs::create_dir_all(&new).unwrap();
         fs::create_dir_all(&outside).unwrap();
         // A link of the project's files that leaves the task, as git has checked it out in the new folder.
-        std::os::unix::fs::symlink(&outside, new.join("linked")).unwrap();
+        crate::os_fs::symlink(&outside, new.join("linked")).unwrap();
         let carried = carry_env(&top, &new, &["linked/sub/.env".to_string()]);
         assert!(carried.copied.is_empty(), "{carried:?}");
         assert!(carried.skipped.len() == 1 && carried.skipped[0].1.contains("link that leaves"), "{carried:?}");
@@ -2554,7 +2557,7 @@ mod tests {
         assert!(fs::read_dir(&outside).unwrap().next().is_none(), "something was made outside the task");
         // A link that stays in the task is followed, and a folder that is not there yet is made.
         fs::create_dir_all(new.join("real")).unwrap();
-        std::os::unix::fs::symlink(new.join("real"), new.join("inside")).unwrap();
+        crate::os_fs::symlink(new.join("real"), new.join("inside")).unwrap();
         let carried = carry_env(&top, &new, &["inside/deep/.env".to_string()]);
         assert_eq!(carried.copied, ["inside/deep/.env"], "{carried:?}");
         assert_eq!(fs::read_to_string(new.join("real/deep/.env")).unwrap(), "B=2\n");
@@ -2610,6 +2613,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_hook_that_leaves_something_running_does_not_hold_the_new_task_up() {
         let Some((dir, top)) = repository("held") else { return };
@@ -2844,12 +2848,14 @@ mod tests {
     }
 
     /// Whether anyone of the group is left: signal 0 asks and signals no one.
+    #[cfg(unix)]
     fn group_is_there(leader: i32) -> bool {
         // SAFETY: signal 0 to a group only asks whether it has a member.
         unsafe { libc::kill(-leader, 0) == 0 }
     }
 
     /// Waits up to `most` (stretched by the slack: a deadline, no pace) for the group to be gone.
+    #[cfg(unix)]
     fn group_goes_within(leader: i32, most: Duration) -> bool {
         let until = Instant::now() + crate::testkit::slack_for(most);
         while group_is_there(leader) {
@@ -2888,6 +2894,7 @@ mod tests {
         (leader_said_in(&said), heard)
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_setup_that_is_asked_to_stop_is_ended_with_what_it_started_and_the_call_comes_back_at_once() {
         // The call is to come back within STOP_GRACE of the request. A process that was not run for a while (held still, or starved) makes
@@ -2915,6 +2922,7 @@ mod tests {
         assert!(best < STOP_GRACE, "Cancel waited for the setup, and the better of two calls took {best:?}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_setup_that_ignores_the_hang_up_is_killed_after_a_moment_with_what_it_started() {
         // Killed after the grace and not waited for for the 30 s of what it started: the better of two calls, as above, for a process that
@@ -2978,6 +2986,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_stop_asked_while_the_setup_of_a_task_runs_ends_it_and_keeps_the_worktree_and_its_branch() {
         let Some((dir, top)) = repository("stopduring") else { return };
@@ -3316,7 +3325,7 @@ mod tests {
         let Some((dir, top)) = repository("include-out") else { return };
         // A link, even to a good list that stands elsewhere, is not followed.
         fs::write(dir.join("elsewhere"), ".env*\ncerts/\n").unwrap();
-        std::os::unix::fs::symlink(dir.join("elsewhere"), top.join(include::FILE)).unwrap();
+        crate::os_fs::symlink(dir.join("elsewhere"), top.join(include::FILE)).unwrap();
         fs::create_dir_all(top.join("certs")).unwrap();
         fs::write(top.join("certs/ca.pem"), "CA\n").unwrap();
         fs::write(top.join(".env.production"), "PROD=1\n").unwrap();
@@ -3346,7 +3355,7 @@ mod tests {
         let (dir, top) = repository(name)?;
         fs::create_dir_all(top.join(".claude")).unwrap();
         fs::write(top.join(".claude/settings.local.json"), "{\"permissions\": []}\n").unwrap();
-        fs::set_permissions(top.join(".claude/settings.local.json"), fs::Permissions::from_mode(0o640)).unwrap();
+        crate::os_fs::set_mode(&top.join(".claude/settings.local.json"), 0o640).unwrap();
         fs::write(top.join(".env.production"), "PROD=1\n").unwrap();
         fs::write(top.join(".gitignore"), ".env\n.env.local\nnode_modules/\n!.claude/settings.local.json\n!.env.production\n").unwrap();
         fs::write(top.join(include::FILE), ".claude/settings.local.json\n.env.production\n").unwrap();
@@ -3372,7 +3381,7 @@ mod tests {
         let dir = folder("digest");
         fs::write(dir.join("plain"), "{}\n").unwrap();
         assert_eq!(digest_of(&dir.join("plain")).as_deref(), Some(digest_of_bytes(b"{}\n").as_str()));
-        std::os::unix::fs::symlink(dir.join("plain"), dir.join("link")).unwrap();
+        crate::os_fs::symlink(dir.join("plain"), dir.join("link")).unwrap();
         assert_eq!(digest_of(&dir.join("link")), None, "a link is none of what was copied");
         assert_eq!(digest_of(&dir), None, "nor is a folder");
         assert_eq!(digest_of(&dir.join("gone")), None);
@@ -3467,7 +3476,7 @@ mod tests {
         let was = fs::metadata(made.path.join(".claude/settings.local.json")).unwrap().permissions().mode() & 0o7777;
         assert_eq!(was, 0o640, "the copy has the mode of the original");
         let aside = set_aside_copies(&task);
-        let root = made.path.canonicalize().unwrap();
+        let root = crate::os_fs::canonical(&made.path).unwrap();
         let taken: Vec<&Path> = aside.iter().map(|copy| copy.path.strip_prefix(&root).unwrap()).collect();
         assert_eq!(taken, [Path::new(".claude/settings.local.json")], "git counts this one and no other");
         assert!(!made.path.join(".claude/settings.local.json").exists());
@@ -3485,7 +3494,7 @@ mod tests {
         fs::create_dir_all(&outside).unwrap();
         fs::write(outside.join("settings.local.json"), "{\"permissions\": []}\n").unwrap();
         fs::remove_dir_all(made.path.join(".claude")).unwrap();
-        std::os::unix::fs::symlink(&outside, made.path.join(".claude")).unwrap();
+        crate::os_fs::symlink(&outside, made.path.join(".claude")).unwrap();
         assert!(set_aside_copies(&task).is_empty());
         assert!(outside.join("settings.local.json").exists());
         let _ = fs::remove_dir_all(&dir);

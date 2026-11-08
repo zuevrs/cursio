@@ -31,8 +31,10 @@ fn a_store_that_cannot_be_read_is_kept_beside_the_one_that_replaces_it() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_store_that_cannot_be_read_is_kept_for_the_person_alone_and_is_on_the_disk_before_the_new_one_takes_its_place() {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     let base = folder("kept-private");
     std::fs::write(base.join(STATE_FILE), "[1, 2]").unwrap();

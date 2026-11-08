@@ -359,7 +359,7 @@ fn make_room(path: &Path) -> Result<(), String> {
 
 /// The folder of the Worktree where a helper starts: the same place in it as the Folder is in the project.
 fn start_in(top: &Path, folder: &Path, new: &Path) -> (PathBuf, Option<String>) {
-    let folder = folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf());
+    let folder = crate::os_fs::canonical(folder).unwrap_or_else(|_| folder.to_path_buf());
     match folder.strip_prefix(top) {
         Ok(inside) if !inside.as_os_str().is_empty() => {
             let there = new.join(inside);

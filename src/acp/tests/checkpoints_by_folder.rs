@@ -6,7 +6,7 @@ use crate::config::Config;
 
 #[test]
 fn a_chat_keeps_the_files_as_the_project_of_its_folder_says_and_as_the_general_switch_says_elsewhere() {
-    let base = std::env::temp_dir().canonicalize().unwrap().join(format!("cursio-acp-keep-by-folder-{}", std::process::id()));
+    let base = crate::os_fs::canonical(&std::env::temp_dir()).unwrap().join(format!("cursio-acp-keep-by-folder-{}", std::process::id()));
     let (project, other) = (base.join("project"), base.join("other"));
     std::fs::create_dir_all(project.join("src")).unwrap();
     std::fs::create_dir_all(&other).unwrap();

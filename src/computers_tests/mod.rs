@@ -32,11 +32,13 @@ impl Stand {
 
     /// A program called `name` that runs `script` (the lines of an `sh` script), and the way to it. A name is used once in a folder: a
     /// second program of the same name replaces the first whole.
+    #[cfg(unix)]
     pub(crate) fn program(&self, name: &str, script: &str) -> String {
         stage::executable(&self.dir.join(name), format!("#!/bin/sh\n{script}\n")).to_string_lossy().into_owned()
     }
 
     /// An ssh that connects nowhere and does what `script` says: the words of its own, and the exit it ends with.
+    #[cfg(unix)]
     pub(crate) fn ssh(&self, name: &str, script: &str) -> String {
         self.program(name, script)
     }

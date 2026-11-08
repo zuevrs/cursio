@@ -176,10 +176,12 @@ fn two_helpers_in_one_worktree_are_one_and_the_persons_own_checkout_is_not_a_wor
 }
 
 /// A `git` that says what it was asked and ends as told: for the cases where git is old, late or not there.
+#[cfg(unix)]
 fn stand_in(place: &Place, body: &str) -> PathBuf {
     crate::testkit::stage::executable(&place.dir.join("bin-git"), format!("#!/bin/sh\n{body}\n"))
 }
 
+#[cfg(unix)]
 #[test]
 fn fewer_than_two_worktrees_run_no_git_at_all() {
     let Some(place) = Place::new("overlap-no-git") else { return };
@@ -195,6 +197,7 @@ fn fewer_than_two_worktrees_run_no_git_at_all() {
     assert!(!marker.exists(), "one Worktree and the person's checkout: git was not run");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_git_that_is_old_or_absent_says_nothing_and_never_a_wrong_thing() {
     let Some(place) = Place::new("overlap-old-git") else { return };

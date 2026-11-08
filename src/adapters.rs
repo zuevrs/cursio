@@ -881,7 +881,7 @@ pub fn proved(w: &Where, adapter: &Adapter, folder: &str) {
             remove_pointer(&w.home, adapter.name, "skip");
             // The day of the old folder is counted from now, not from the day it was installed (`tidy_at` goes by the folder's time).
             if let Some(old) = old.filter(|old| old != folder) {
-                let _ = fs::File::open(w.home.join(old)).and_then(|dir| dir.set_modified(SystemTime::now()));
+                let _ = crate::os_fs::set_modified(&w.home.join(old), SystemTime::now());
             }
         }
     }

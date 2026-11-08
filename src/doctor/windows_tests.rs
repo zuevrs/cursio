@@ -1,0 +1,231 @@
+//! What `cursio doctor` says on Windows (`windows.rs`), read from plain facts so that it is held on every system, and the one thing that asks Windows.
+
+use super::tests::facts;
+use super::windows::{agents_found, not_yet, places, Facts, Shell, NOT_YET};
+use super::{lines, render, Line, Mark};
+
+/// A Windows where everything works, as `gather` would find it.
+fn windows() -> Facts {
+    Facts {
+        exe: r"%LOCALAPPDATA%\Programs\Cursio\cursio.exe".into(),
+        on_path: Some(r"%LOCALAPPDATA%\Programs\Cursio\cursio.exe".into()),
+        data: (r"%LOCALAPPDATA%\cursio".into(), true),
+        shell: Shell { program: r"C:\Windows\System32\cmd.exe".into(), is_there: true },
+        console: Ok(()),
+        job: Ok(()),
+        agents: vec![
+            ("claude".into(), r"%USERPROFILE%\.local\bin\claude.exe".into()),
+            ("codex".into(), r"%APPDATA%\npm\codex.cmd".into()),
+        ],
+    }
+}
+
+/// The doctor's facts of a Windows machine: its places are named by their folders, and nothing of a Mac is in them.
+fn on_windows(windows: Facts) -> super::Facts {
+    let mut facts = facts();
+    facts.windows = Some(windows);
+    facts.config_path = r"%APPDATA%\cursio\config.toml".into();
+    facts.claude.1 = r"%USERPROFILE%\.claude\settings.json".into();
+    facts.codex.1 = r"%USERPROFILE%\.codex\hooks.json".into();
+    facts.window_log.path = r"%LOCALAPPDATA%\cursio\window.log".into();
+    facts.browser = None;
+    facts.screen = None;
+    facts
+}
+
+fn the<'a>(lines: &'a [Line], what: &str) -> &'a Line {
+    lines.iter().find(|line| line.what == what).unwrap_or_else(|| panic!("no line for {what}:\n{}", render(lines).0))
+}
+
+#[test]
+fn a_windows_that_works_says_where_cursio_writes_what_a_pane_starts_and_that_a_console_can_be_made() {
+    let facts = on_windows(windows());
+    let lines = lines(&facts);
+    let (text, fine) = render(&lines);
+    assert!(fine, "{text}");
+    let command = the(&lines, "cursio command");
+    assert_eq!(command.mark, Mark::Ok);
+    assert!(command.says.contains(r"%LOCALAPPDATA%\Programs\Cursio\cursio.exe is on your PATH"), "{}", command.says);
+    let data = the(&lines, "data folder");
+    assert!(data.mark == Mark::Ok && data.says.starts_with(r"%LOCALAPPDATA%\cursio: "), "{}", data.says);
+    let shell = the(&lines, "shell");
+    assert!(shell.mark == Mark::Ok && shell.says.starts_with(r"C:\Windows\System32\cmd.exe: what a pane starts"), "{}", shell.says);
+    let console = the(&lines, "pseudo-console");
+    assert!(console.mark == Mark::Ok && console.says.contains("ConPTY"), "{}", console.says);
+    assert_eq!(the(&lines, "pane programs").mark, Mark::Ok);
+    assert_eq!(places(&windows()).len(), 5, "what Windows says in the place of the command lines: one line for each thing");
+    // Nothing of a Mac is said: no folder to link into, no Applications folder, no `~`, and no browser, which Windows does not run yet.
+    for gone in ["sudo", "ln -sf", "/usr/local", "Applications", "~"] {
+        assert!(!text.contains(gone), "{gone} in\n{text}");
+    }
+    assert!(lines.iter().all(|line| line.what != "browser"), "{text}");
+    // The line about the marks of the shells is the one of what is not there yet, and names no shell that Windows does not run them for.
+    assert_eq!(lines.iter().filter(|line| line.what == "shell integration").count(), 1, "{text}");
+    assert!(the(&lines, "shell integration").says.starts_with("not on Windows yet"), "{text}");
+    assert!(!text.contains("on for zsh"), "{text}");
+    assert!(text.contains(r"%APPDATA%\cursio\config.toml") && text.contains(r"%USERPROFILE%\.claude\settings.json"), "{text}");
+}
+
+#[test]
+fn a_cursio_that_the_path_does_not_have_is_told_with_the_file_to_run_and_is_nothing_to_put_right() {
+    let mut windows = windows();
+    windows.on_path = None;
+    let lines = lines(&on_windows(windows));
+    let command = the(&lines, "cursio command");
+    assert_eq!(command.mark, Mark::Off);
+    assert!(command.says.contains(r"run %LOCALAPPDATA%\Programs\Cursio\cursio.exe, or add its folder to your PATH"), "{}", command.says);
+    assert!(render(&lines).1, "a window opened from the Start menu needs no command on the PATH");
+}
+
+#[test]
+fn a_shell_that_is_not_there_and_a_console_that_cannot_be_made_are_something_to_put_right_in_words() {
+    let mut windows = windows();
+    windows.shell = Shell { program: r"C:\Tools\fish.exe".into(), is_there: false };
+    windows.console = Err("the pseudo-console functions are not in this Windows".into());
+    let lines = lines(&on_windows(windows));
+    let shell = the(&lines, "shell");
+    assert_eq!(shell.mark, Mark::Fix);
+    assert!(shell.says.contains(r"C:\Tools\fish.exe is not there") && shell.says.contains("SHELL or COMSPEC"), "{}", shell.says);
+    let console = the(&lines, "pseudo-console");
+    assert_eq!(console.mark, Mark::Fix);
+    assert!(console.says.contains("the pseudo-console functions are not in this Windows") && console.says.contains("version 1809"), "{}", console.says);
+    assert!(!render(&lines).1, "a pane that cannot start is something to put right");
+}
+
+#[test]
+fn a_job_that_cannot_be_made_is_said_with_what_it_costs_and_stops_nothing() {
+    let mut windows = windows();
+    windows.job = Err("access is denied".into());
+    let lines = lines(&on_windows(windows));
+    let job = the(&lines, "pane programs");
+    assert_eq!(job.mark, Mark::Off);
+    assert!(job.says.contains("access is denied") && job.says.contains("ends its shell and not what the shell started"), "{}", job.says);
+    assert!(render(&lines).1);
+}
+
+#[test]
+fn a_folder_that_is_not_there_yet_is_off_and_not_wrong() {
+    let mut windows = windows();
+    windows.data.1 = false;
+    let lines = lines(&on_windows(windows));
+    let data = the(&lines, "data folder");
+    assert_eq!(data.mark, Mark::Off);
+    assert!(data.says.contains("not there yet"), "{}", data.says);
+}
+
+#[test]
+fn an_agent_is_told_with_the_file_that_was_found_for_it_on_windows_and_by_its_name_elsewhere() {
+    let found = ["claude".to_string(), "codex".to_string(), "gemini".to_string()];
+    assert_eq!(
+        agents_found(&found, &windows()),
+        r"claude (%USERPROFILE%\.local\bin\claude.exe), codex (%APPDATA%\npm\codex.cmd), gemini",
+        "an agent that was found and has no file told is told by its name"
+    );
+    let mut on_windows = on_windows(windows());
+    on_windows.found = vec!["claude".into(), "codex".into()];
+    let lines = lines(&on_windows);
+    assert_eq!(the(&lines, "coding agents").says, r"claude (%USERPROFILE%\.local\bin\claude.exe), codex (%APPDATA%\npm\codex.cmd)");
+    let mut elsewhere = facts();
+    elsewhere.found = vec!["claude".into(), "codex".into()];
+    assert_eq!(the(&super::lines(&elsewhere), "coding agents").says, "claude, codex");
+}
+
+#[test]
+fn what_does_not_work_on_windows_yet_is_a_line_each_and_nothing_to_put_right() {
+    let lines = not_yet();
+    assert_eq!(lines.len(), NOT_YET.len());
+    let mut names = std::collections::HashSet::new();
+    for line in &lines {
+        assert_eq!(line.mark, Mark::Off, "{}", line.what);
+        assert!(line.says.starts_with("not on Windows yet: "), "{}: {}", line.what, line.says);
+        assert!(line.fix.is_none() && names.insert(line.what.clone()), "one line each: {}", line.what);
+    }
+    let (text, fine) = render(&super::lines(&on_windows(windows())));
+    assert!(fine, "{text}");
+    for row in NOT_YET {
+        assert!(text.contains(row.what) && text.contains(row.says), "{} is not told:\n{text}", row.what);
+    }
+}
+
+#[test]
+fn a_mac_and_linux_say_what_they_always_said() {
+    let lines = lines(&facts());
+    let text = render(&lines).0;
+    for not_theirs in ["pseudo-console", "pane programs", "data folder", "not on Windows yet", "%APPDATA%"] {
+        assert!(!text.contains(not_theirs), "{not_theirs} in\n{text}");
+    }
+    assert!(text.contains("browser"), "{text}");
+    let theirs = facts();
+    assert!(lines.contains(&super::command_line(&theirs.command)), "the line about the command is the one that it always was:\n{text}");
+}
+
+#[test]
+fn the_verbs_that_are_refused_on_windows_are_the_ones_of_the_list_that_doctor_tells() {
+    let verbs: Vec<&str> = NOT_YET.iter().filter_map(|row| row.verb).collect();
+    assert_eq!(verbs, ["screen", "rail", "--voice", "app-server", "browser"]);
+    for row in NOT_YET.iter().filter(|row| row.verb.is_some()) {
+        assert!(row.what.starts_with("cursio "), "{}", row.what);
+    }
+}
+
+/// Every `.rs` file under `src` that is not a test's, as its name and what it holds.
+fn sources(dir: &std::path::Path, found: &mut Vec<(String, String)>) {
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        let path = entry.path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if path.is_dir() {
+            sources(&path, found);
+        } else if name.ends_with(".rs") && !name.contains("tests") && name != "os_pty.rs" {
+            found.push((name, std::fs::read_to_string(&path).unwrap()));
+        }
+    }
+}
+
+/// Each thing that fails in words on Windows (what `os_pty::not_yet` is given) with the line of `NOT_YET` that tells of it.
+const FAILS_IN_WORDS: &[(&str, &str)] = &[
+    ("starting the browser on pipes", "cursio browser"),
+    ("ending a program by its number", "ending by number"),
+    ("ending a group of programs", "ending a group"),
+    ("hanging up a group of programs", "hanging up a group"),
+    ("holding a group of programs to the one that started it", "holding a group"),
+    ("a picture sent by shared memory", "pictures in memory"),
+];
+
+#[test]
+fn every_thing_that_fails_in_words_on_windows_has_its_line_in_the_list() {
+    let mut files = Vec::new();
+    sources(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+    let mut said = Vec::new();
+    for (name, text) in &files {
+        for part in text.split("not_yet(\"").skip(1) {
+            let phrase = &part[..part.find('"').expect("a phrase that ends")];
+            let Some((_, what)) = FAILS_IN_WORDS.iter().find(|(said, _)| *said == phrase) else {
+                panic!("{name} fails in words with `{phrase}`, and `cursio doctor` does not tell of it: add it to NOT_YET and to FAILS_IN_WORDS");
+            };
+            assert!(NOT_YET.iter().any(|row| row.what == *what), "`{phrase}` is told by `{what}`, which NOT_YET does not have");
+            said.push(phrase.to_string());
+        }
+    }
+    for (phrase, _) in FAILS_IN_WORDS {
+        assert!(said.iter().any(|said| said == phrase), "`{phrase}` is listed, and nothing fails with it any more: take it out of both lists");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn asking_windows_makes_a_console_and_a_job_and_ends_them_at_once_and_finds_the_shell_and_the_agents_it_has() {
+    let asked = super::windows::gather(&["cmd".to_string(), "no-such-agent-here".to_string()]).expect("Windows has something to say");
+    assert_eq!(asked.console, Ok(()), "a pseudo-console can be made on the Windows that runs the tests");
+    assert_eq!(asked.job, Ok(()));
+    assert!(asked.shell.is_there, "{:?}", asked.shell);
+    assert_eq!(asked.agents.len(), 1, "{:?}", asked.agents);
+    assert!(asked.agents[0].1.to_lowercase().ends_with("cmd.exe"), "{:?}", asked.agents);
+    let (text, _) = render(&lines(&on_windows(asked)));
+    assert!(text.contains("pseudo-console") && text.contains("the system makes one (ConPTY)"), "{text}");
+}
+
+#[cfg(not(windows))]
+#[test]
+fn asking_a_mac_or_linux_has_nothing_of_windows_to_say() {
+    assert_eq!(super::windows::gather(&["claude".to_string()]), None);
+}

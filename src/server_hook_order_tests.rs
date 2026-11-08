@@ -14,7 +14,7 @@
 //! A report that does come after the Stop of its turn is taken as the agent going on, on purpose (`server_held_tests.rs`, `an_agent_that_goes_on_after_the_stop_...`).
 
 use super::*;
-use std::os::unix::net::UnixListener;
+use crate::os_socket::Listener as UnixListener;
 
 /// A pane's number is the key of stores that every test of the binary shares, so it is an unusual one.
 const PANE: u32 = 4320;

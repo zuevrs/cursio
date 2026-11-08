@@ -261,7 +261,7 @@ fn a_config_that_is_a_link_stays_a_link_and_the_file_it_points_to_has_the_key() 
     std::fs::create_dir_all(&real).unwrap();
     std::fs::write(real.join("config.toml"), FILE).unwrap();
     let link = dir.join("config.toml");
-    std::os::unix::fs::symlink(real.join("config.toml"), &link).unwrap();
+    crate::os_fs::symlink(real.join("config.toml"), &link).unwrap();
     mark_done(&link, "deploy", "at 2026-11-06 09:00").unwrap();
     assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link was replaced by a file");
     assert!(std::fs::read_to_string(real.join("config.toml")).unwrap().contains("done = \"at 2026-11-06 09:00\""));

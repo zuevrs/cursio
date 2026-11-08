@@ -3,7 +3,7 @@
 
 use super::kit::{folder, links_stay_links, synced_here};
 use super::*;
-use std::os::unix::fs::symlink;
+use crate::os_fs::symlink;
 
 fn mode_of(path: &Path) -> u32 {
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
@@ -113,6 +113,7 @@ fn a_path_that_is_not_a_link_stands_for_itself_there_or_not() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_that_is_missing_is_made_for_the_person_alone() {
     let dir = folder("folders");
@@ -128,6 +129,7 @@ fn a_folder_that_is_missing_is_made_for_the_person_alone() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn private_is_the_person_alone_from_the_first_byte_and_usual_is_what_a_plain_write_gives() {
     let dir = folder("modes");
@@ -203,5 +205,25 @@ fn a_reader_never_sees_half_of_a_file_that_two_writers_are_writing() {
         assert!(reader.join().unwrap() > 0);
     });
     assert_eq!(names_in(&dir), ["shared.json"], "no temporary file is left by the writers");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Writers that begin on a folder that is not there yet make it at the same moment, and each finds it made: Windows tells the one that is a
+/// moment late `access denied` while the other is still making the folder, and a save of a window that lost the race was an error.
+#[test]
+fn files_that_threads_write_into_one_folder_that_is_not_there_yet_are_each_written_and_none_is_refused() {
+    let dir = folder("folder-race");
+    for round in 0..40 {
+        let inside = dir.join(format!("round-{round}")).join("below").join("again");
+        std::thread::scope(|scope| {
+            for writer in 0..8 {
+                let inside = &inside;
+                scope.spawn(move || {
+                    write_quick(&inside.join(format!("file-{writer}")), b"whole\n", PRIVATE).expect("a write into a folder that others make at this moment");
+                });
+            }
+        });
+        assert_eq!(names_in(&inside).len(), 8, "round {round}: every writer made its file");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

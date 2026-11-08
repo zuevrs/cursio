@@ -49,7 +49,7 @@ impl Visible {
         let base = std::env::temp_dir().join(format!("cursio-visible-{name}-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("work")).unwrap();
-        let base = base.canonicalize().unwrap();
+        let base = crate::os_fs::canonical(&base).unwrap();
         let project = Visible { dir: base.join("work"), base };
         said(&project.dir, &["init", "-q"]);
         Some(project)

@@ -34,8 +34,10 @@ fn a_file_that_was_cut_half_way_or_is_of_another_shape_is_kept_beside_the_new_on
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn what_could_not_be_read_is_kept_for_the_person_alone_and_is_on_the_disk_before_the_record_takes_its_place() {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     let dir = folder("kept-private");
     let file = dir.join(FILE_NAME);

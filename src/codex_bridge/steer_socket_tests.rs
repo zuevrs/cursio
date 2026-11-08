@@ -23,6 +23,7 @@ fn temp_of(bytes: usize) -> PathBuf {
 
 /// What the process that was given a temporary folder finds: the name fits a socket address, it is in a folder of this user's alone, it is
 /// where the test said, and a relay can listen there and a sender would trust what it finds.
+#[cfg(unix)]
 fn child(wanted: &str) {
     let temp = std::env::temp_dir();
     let socket = steer_socket_for_child();
@@ -53,6 +54,7 @@ fn child(wanted: &str) {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_long_temporary_folder_leaves_the_steering_socket_a_name_that_fits_and_a_short_one_keeps_its_place() {
     if let Ok(wanted) = std::env::var(CHILD) {

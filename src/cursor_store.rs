@@ -193,7 +193,7 @@ fn chat_place(base: &Path, folder: &Path) -> (String, String) {
 /// The folder as the program that runs in it sees it. A folder that is not there is taken as it was given, with the working folder put in
 /// front of one that is not whole.
 fn real_path(folder: &Path) -> PathBuf {
-    fs::canonicalize(folder).unwrap_or_else(|_| match std::env::current_dir() {
+    crate::os_fs::canonical(folder).unwrap_or_else(|_| match std::env::current_dir() {
         Ok(here) if folder.is_relative() => here.join(folder),
         _ => folder.to_path_buf(),
     })
@@ -507,11 +507,25 @@ fn fill(from: &Path, temp: &Path, meta: &[u8], stamp: SystemTime) -> Result<(), 
 }
 
 /// Gives a file the time it should say and puts it on the disk. The file is opened to be read, so that a store that Cursor made read-only
-/// is copied all the same: the time of a file that is one's own is set through any way of holding it.
+/// is copied all the same: the time of a file that is one's own is set through any way of holding it. Windows sets it through the right to
+/// write the attributes, which a file that is read-only gives, and a handle that was opened to read cannot.
 fn set_time(file: &Path, time: SystemTime) -> std::io::Result<()> {
-    let file = fs::File::open(file)?;
-    file.set_modified(time)?;
-    file.sync_all()
+    #[cfg(unix)]
+    {
+        let file = fs::File::open(file)?;
+        file.set_modified(time)?;
+        file.sync_all()
+    }
+    #[cfg(windows)]
+    {
+        crate::os_fs::set_modified(file, time)?;
+        // Windows asks for the right to write a file before it puts it on the disk, which a store that Cursor made read-only does not give;
+        // a copy that cannot be put there by hand is whole all the same.
+        match fs::OpenOptions::new().write(true).open(file) {
+            Ok(handle) => handle.sync_all(),
+            Err(_) => Ok(()),
+        }
+    }
 }
 
 /// A folder that only the person can enter: a session is what was said to an agent. Made with its parents when `recursive`, and left as it is

@@ -29,7 +29,7 @@ fn a_layout_that_is_read_through_a_link_is_marked_as_being_restored_where_the_li
     let theirs = dir.join("dotfiles").join("state.json");
     std::fs::create_dir_all(theirs.parent().unwrap()).unwrap();
     std::fs::write(&theirs, serde_json::to_vec_pretty(&layout(5)).unwrap()).unwrap();
-    std::os::unix::fs::symlink(&theirs, &path).unwrap();
+    crate::os_fs::symlink(&theirs, &path).unwrap();
     let read = State::load_from(&path);
     assert_eq!(read.server_id, 5);
     assert!(std::fs::read_link(&path).is_ok_and(|to| to == theirs), "the link was replaced by a file");
@@ -48,7 +48,7 @@ fn a_layout_that_cannot_be_read_is_copied_beside_the_link_and_the_link_stays_whe
     let theirs = dir.join("dotfiles").join("state.json");
     std::fs::create_dir_all(theirs.parent().unwrap()).unwrap();
     std::fs::write(&theirs, "this is not a layout").unwrap();
-    std::os::unix::fs::symlink(&theirs, &path).unwrap();
+    crate::os_fs::symlink(&theirs, &path).unwrap();
     let read = State::load_from(&path);
     assert!(read.tabs.is_empty(), "nothing is made of a file that is not a layout");
     assert!(std::fs::read_link(&path).is_ok_and(|to| to == theirs), "the link was moved aside with the file");

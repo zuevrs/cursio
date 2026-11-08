@@ -1023,6 +1023,7 @@ Settings:
     }
 
     impl StandIn {
+        #[cfg(unix)]
         pub fn new(label: &str) -> Self {
             static NEXT: AtomicUsize = AtomicUsize::new(1);
             let n = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -1114,6 +1115,7 @@ esac
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn stand_in_omp_lists_sets_gets_resets_and_passes_thread_environment() {
         let stand_in = StandIn::new("ops");
@@ -1163,6 +1165,7 @@ esac
         assert_eq!(reset_cred.value, None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn stand_in_omp_that_hangs_is_stopped_at_the_deadline() {
         let stand_in = StandIn::new("timeout");

@@ -2,6 +2,7 @@
 //! one that says only the role, the file keeps its mode, and a link to it (a dotfiles repository) is written where it points.
 
 use crate::acp::omp_rpc::OmpModelConfig;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
@@ -9,6 +10,7 @@ fn folder(name: &str) -> PathBuf {
     crate::testkit::scratch::fresh(&format!("omp-config-{name}"))
 }
 
+#[cfg(unix)]
 fn mode_of(path: &Path) -> u32 {
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
@@ -45,28 +47,30 @@ fn a_config_that_is_not_there_is_made_and_the_rest_of_one_that_is_stays() {
     assert_eq!(names, ["config.yml", "config.yml.cursio-backup"], "nothing is left beside it but its copy");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_config_keeps_its_mode_when_a_role_is_written() {
     let dir = folder("mode");
     let path = dir.join("config.yml");
     std::fs::write(&path, "token: s3cret\nmodelRoles:\n  default: a/b\n").unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    crate::os_fs::set_mode(&path, 0o600).unwrap();
     OmpModelConfig::set_role_in_dir(&dir, "smol", "x/y").unwrap();
     assert_eq!(mode_of(&path), 0o600, "a config with a token in it was made readable by others");
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+    crate::os_fs::set_mode(&path, 0o640).unwrap();
     OmpModelConfig::set_role_in_dir(&dir, "slow", "x/z").unwrap();
     assert_eq!(mode_of(&path), 0o640);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_to_the_config_stays_a_link_and_the_file_it_points_at_is_written() {
     let dir = folder("link");
     let real = dir.join("dotfiles/omp.yml");
     std::fs::create_dir_all(real.parent().unwrap()).unwrap();
     std::fs::write(&real, "token: s3cret\nmodelRoles:\n  default: a/b\n").unwrap();
-    std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o640)).unwrap();
+    crate::os_fs::set_mode(&real, 0o640).unwrap();
     let link = dir.join("config.yml");
-    std::os::unix::fs::symlink(&real, &link).unwrap();
+    crate::os_fs::symlink(&real, &link).unwrap();
     OmpModelConfig::set_role_in_dir(&dir, "smol", "x/y").unwrap();
     assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link was replaced by a file");
     let text = std::fs::read_to_string(&real).unwrap();

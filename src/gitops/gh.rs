@@ -974,6 +974,7 @@ mod tests {
         assert_eq!(Error::NoGithubRemote.to_string(), "this folder has no GitHub remote");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_program_is_the_first_on_the_path_that_can_be_run() {
         let dir = std::env::temp_dir().join(format!("cursio-gitops-find-{}", std::process::id()));
@@ -998,6 +999,7 @@ mod tests {
     }
 
     /// A project with the stand-in `gh` of a test in front of it.
+    #[cfg(unix)]
     fn project(name: &str) -> Option<(Place, PathBuf)> {
         let place = Place::new(name)?;
         let repo = place.repo("r");
@@ -1005,6 +1007,7 @@ mod tests {
         Some((place, repo))
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_pull_request_of_the_branch_is_asked_of_gh_with_the_fields_the_card_needs() {
         let Some((place, repo)) = project("ghview") else { return };
@@ -1063,6 +1066,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_github_repositories_of_a_folder_are_those_of_its_remotes_once_each() {
         let Some((place, repo)) = project("ghrepos") else { return };
@@ -1087,6 +1091,7 @@ mod tests {
         assert_eq!(from_a_computer.state, "", "and a server that does not say it is still read");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_pull_request_is_made_with_the_title_and_body_given_and_its_address_comes_back() {
         let Some((place, repo)) = project("ghcreate") else { return };
@@ -1157,6 +1162,7 @@ mod tests {
         assert!(matches!(parse_item(r#"{"title":"no number"}"#, ItemKind::Issue), Err(Error::GhFailed { .. })));
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_issue_and_a_pull_request_are_asked_of_gh_as_arguments_and_what_goes_wrong_is_said_in_a_line() {
         let Some((place, repo)) = project("ghitem") else { return };

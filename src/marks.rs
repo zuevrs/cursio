@@ -539,6 +539,7 @@ mod tests {
 
     /// The CPU time this thread has spent on a core so far, ignoring time spent preempted on the scheduler run queue when
     /// the machine is busy with other work.
+    #[cfg(unix)]
     fn thread_cpu() -> std::time::Duration {
         let mut at = libc::timespec { tv_sec: 0, tv_nsec: 0 };
         // SAFETY: `at` is a stack `timespec` populated in place by `clock_gettime`.
@@ -546,6 +547,7 @@ mod tests {
         std::time::Duration::new(at.tv_sec as u64, at.tv_nsec as u32)
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_flood_of_starts_and_ends_costs_one_walk_of_the_history_and_not_one_each() {
         let mut shell = Shell::new(40, 20, 10_000);

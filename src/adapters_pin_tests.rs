@@ -45,6 +45,7 @@ struct Machine {
 }
 
 impl Machine {
+    #[cfg(unix)]
     fn new(name: &str) -> Machine {
         let root = Scratch::new(name);
         root.create();
@@ -96,6 +97,7 @@ fn what_npm_is_asked_to_install_is_the_package_at_the_pin_and_the_newest_where_a
     assert_eq!(unpinned.spec(), "@agentclientprotocol/codex-acp@latest");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_pinned_adapter_is_installed_at_its_pin_and_the_registry_is_never_asked_which_is_the_newest() {
     let machine = Machine::new("adapters_pin_install");
@@ -113,6 +115,7 @@ fn a_pinned_adapter_is_installed_at_its_pin_and_the_registry_is_never_asked_whic
     assert!(!machine.log().contains(NEWEST), "the newest version was never taken: {}", machine.log());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_computer_that_has_another_version_gets_the_pin_beside_it_and_takes_it_on_the_next_start() {
     // Both an older version (what the install of an earlier Cursio put there) and a newer one (what its daily look took).
@@ -144,6 +147,7 @@ fn a_computer_that_has_another_version_gets_the_pin_beside_it_and_takes_it_on_th
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_pinned_adapter_that_did_not_start_is_not_installed_again_and_a_newer_version_does_not_replace_it() {
     let machine = Machine::new("adapters_pin_skip");
@@ -160,6 +164,7 @@ fn a_pinned_adapter_that_did_not_start_is_not_installed_again_and_a_newer_versio
     assert!(!w.home.join(format!("codex-{pin}")).exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn the_listing_says_the_pin_of_each_adapter_in_its_table_and_in_its_data() {
     let machine = Machine::new("adapters_pin_listing");

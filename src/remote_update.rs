@@ -646,6 +646,7 @@ mod hostile_tests;
 mod tests {
     use super::*;
     use std::cell::RefCell;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
 
     fn files(builds: &[&str]) -> Vec<String> {
@@ -845,10 +846,12 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn write_executable(path: &Path, body: &str) {
         crate::testkit::stage::executable(path, body);
     }
 
+    #[cfg(unix)]
     fn program(name: &str, body: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("cursio-update-test-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -857,6 +860,7 @@ mod tests {
         path
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_update_asks_then_sends_then_switches_and_says_in_what_order() {
         let exe = program("order", "#!/bin/sh\necho bbb\n");
@@ -882,6 +886,7 @@ mod tests {
         std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn what_came_wrong_is_not_switched_to() {
         let exe = program("wrong", "#!/bin/sh\necho aaa\n");
@@ -905,6 +910,7 @@ mod tests {
     /// in when a build download fails for another reason", `fix213`). The far shell's own words for them are the ones that `remote::needs_of`
     /// reads as a refused login (`Permission denied`: `Needs a login`, `Add your key to ...`) wherever a sentence with them is shown, so the words
     /// are told in `io_words`' and the sentence says upload.
+    #[cfg(unix)]
     #[test]
     fn a_failed_upload_does_not_say_sign_in() {
         let exe = program("upload", "#!/bin/sh\necho bbb\n");
@@ -940,6 +946,7 @@ mod tests {
         std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_computer_of_another_kind_is_sent_nothing_and_told_which_build_it_needs() {
         let exe = program("kinds", "#!/bin/sh\necho bbb\n");
@@ -967,6 +974,7 @@ mod tests {
         std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_update_to_what_runs_already_changes_nothing_and_going_back_asks_for_one_switch() {
         let exe = program("nothing", "#!/bin/sh\necho bbb\n");
@@ -997,6 +1005,7 @@ mod tests {
     }
 
     impl Standin {
+        #[cfg(unix)]
         fn new(name: &str) -> Standin {
             let root = std::env::temp_dir().join(format!("cursio-update-home-{}-{name}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);
@@ -1037,6 +1046,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn five_updates_against_a_computer_leave_three_builds_a_current_one_and_one_to_go_back_to() {
         let standin = Standin::new("five");
@@ -1075,6 +1085,7 @@ mod tests {
         assert_eq!(standin.link("current").as_deref(), Some("cursio-b5"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_program_that_says_another_build_never_becomes_current_and_leaves_what_was_there_alone() {
         let standin = Standin::new("wrong");
@@ -1098,6 +1109,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_connection_that_breaks_while_the_file_is_sent_leaves_nothing_in_its_place() {
         let standin = Standin::new("short");
@@ -1127,6 +1139,7 @@ mod tests {
         std::fs::remove_dir_all(good.parent().unwrap()).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn computers_check_and_update_remote_and_atomic_install_script_stage_cursio_new_before_mv() {
         let script = atomic_install_script("\"$HOME/.cursio/bin\"", "9d8b40f12", 512);
@@ -1150,6 +1163,7 @@ mod tests {
         std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_computer_with_a_command_of_its_own_is_left_alone_and_one_without_is_updated_as_before() {
         let standin = Standin::new("by-command");

@@ -48,7 +48,7 @@ fn the_copy_of_the_first_change_is_whole_has_the_mode_of_the_file_and_is_on_the_
     let backup = folders.cursor.join("mcp.json.cursio-backup");
     let original = "{\n  \"theme\": \"dark\",\n  \"mcpServers\": {}\n}\n";
     std::fs::write(&file, original).unwrap();
-    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o640)).unwrap();
+    crate::os_fs::set_mode(&file, 0o640).unwrap();
 
     let (done, first) = put(&library, &folders, "docs");
     assert!(done.iter().all(|line| !line.bad), "{done:?}");
@@ -87,7 +87,7 @@ fn a_copy_that_cannot_be_made_stops_the_change_says_why_and_leaves_the_file_and_
     // Where the copy goes there is a link to a place under a file: nothing can be made there, and it is not a copy that is there.
     let in_the_way = folders.cursor.join("in-the-way");
     std::fs::write(&in_the_way, "x").unwrap();
-    std::os::unix::fs::symlink(in_the_way.join("sub").join("copy"), &backup).unwrap();
+    crate::os_fs::symlink(in_the_way.join("sub").join("copy"), &backup).unwrap();
 
     let (done, _) = put(&library, &folders, "docs");
     assert!(done.iter().all(|line| line.bad), "{done:?}");

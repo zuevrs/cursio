@@ -80,6 +80,7 @@ mod limits;
 pub mod manager;
 mod marks;
 mod os_pty;
+mod os_conpty;
 mod os_process;
 mod mcp;
 mod mcp_http;
@@ -756,10 +757,11 @@ fn main() {
 /// The verbs that do not run on Windows yet, each with its reason (the table is `verbs.tsv` of `build113`): `screen` and `rail` are about a Mac's own
 /// screen and panel, `--voice` is dictation (Apple's speech), `app-server` is the relay to the Unix socket of the shared Codex server, which a program
 /// cannot connect to there yet, and `browser` hands Chrome its debugging pipe as the descriptors 3 and 4, a Unix way that has no twin in the standard
-/// library. Every other verb is files, text or the socket of the server, and is run.
+/// library. Every other verb is files, text or the socket of the server, and is run. They are the verbs of `doctor::windows::NOT_YET`, so that what
+/// is refused here and what `cursio doctor` lists as not working yet are the same list.
 #[cfg(windows)]
 fn windows_not_yet(verb: &str) -> bool {
-    matches!(verb, "screen" | "rail" | "--voice" | "app-server" | "browser")
+    doctor::windows::NOT_YET.iter().any(|row| row.verb == Some(verb))
 }
 
 #[cfg(feature = "gui")]

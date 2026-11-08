@@ -33,6 +33,7 @@ fn an_import_leaves_the_look_and_the_record_of_the_undo_whole_and_no_piece_besid
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_look_that_a_size_limit_cuts_leaves_the_look_that_was_there_whole_and_says_so_in_words() {
     if let Some(dir) = kit::child_folder() {

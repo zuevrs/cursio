@@ -35,7 +35,7 @@ fn a_history_that_grew_past_what_it_needs_is_written_again_where_the_link_points
     let path = dir.join("history.jsonl");
     let theirs = dir.join("dotfiles").join("history.jsonl");
     std::fs::create_dir_all(theirs.parent().unwrap()).unwrap();
-    std::os::unix::fs::symlink(&theirs, &path).unwrap();
+    crate::os_fs::symlink(&theirs, &path).unwrap();
     // Changes of one run, one line each, until the file has passed `TIDY_BYTES` and is written whole: a line for the run.
     let mut run = run(1);
     run.note = Some("x".repeat(2_000));

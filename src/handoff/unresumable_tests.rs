@@ -7,6 +7,7 @@
 use super::*;
 use crate::acp::Detail;
 use crate::chat::Tool;
+#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 
@@ -130,6 +131,7 @@ fn a_session_file_that_has_nothing_in_it_is_a_brief_of_nothing_and_not_a_failure
     std::fs::remove_dir_all(dir).ok();
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_a_pipe_or_a_link_to_nowhere_in_the_place_of_a_session_file_is_no_session_and_is_not_waited_for() {
     let dir = scratch("not-a-file");

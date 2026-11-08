@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::server::Server;
-use std::os::unix::net::UnixStream;
+use crate::os_socket::Stream as UnixStream;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;

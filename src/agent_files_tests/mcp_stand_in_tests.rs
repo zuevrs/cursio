@@ -11,8 +11,10 @@ use super::states::*;
 use crate::mcp_setup::{self, Agent, Line};
 use crate::testkit::scratch::Scratch;
 use crate::testkit::slack_for;
+#[cfg(unix)]
 use crate::testkit::stage::executable;
 
+#[cfg(unix)]
 fn stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
     std::fs::create_dir_all(dir).unwrap();
     executable(&dir.join(name), format!("#!/bin/sh\n{body}\n"))
@@ -25,6 +27,7 @@ fn stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
 /// and was ended` of a program that would have ended in a millisecond (six of these tests did, in one gate). The first run is paid HERE, with a
 /// minute of its own (`stage::first_run`), so that what the call is given its five seconds for is the program's work. A stand-in that does not end
 /// at once (it waits, it asks again, it never ends) is not run here: it is `stand_in`.
+#[cfg(unix)]
 fn quick_stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
     let program = stand_in(dir, name, body);
     crate::testkit::stage::first_run(&program);
@@ -70,6 +73,7 @@ fn one_line(why: &str) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_exits_0_and_says_nothing_is_done_and_says_nothing() {
     let scratch = Scratch::new("agent-files-mcp-quiet");
@@ -78,6 +82,7 @@ fn a_program_that_exits_0_and_says_nothing_is_done_and_says_nothing() {
     assert_eq!(mcp_setup::run(&program, &words(&["mcp", "add"])), Ok(String::new()));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_fails_with_its_own_words_is_told_in_one_line_and_those_are_its_words() {
     let scratch = Scratch::new("agent-files-mcp-fails");
@@ -88,6 +93,7 @@ fn a_program_that_fails_with_its_own_words_is_told_in_one_line_and_those_are_its
     one_line(&said).unwrap_or_else(|fault| panic!("what is told is not ONE line ({fault}): {said:?}"));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_fails_and_says_nothing_is_told_by_its_exit_code() {
     let scratch = Scratch::new("agent-files-mcp-mute");
@@ -96,6 +102,7 @@ fn a_program_that_fails_and_says_nothing_is_told_by_its_exit_code() {
     assert_eq!(mcp_setup::run(&program, &[]), Err("it failed (7)".to_string()));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_prints_two_megabytes_is_told_in_a_short_line_and_does_not_fill_the_memory() {
     let scratch = Scratch::new("agent-files-mcp-big");
@@ -108,6 +115,7 @@ fn a_program_that_prints_two_megabytes_is_told_in_a_short_line_and_does_not_fill
     assert!(said.len() <= 2_000_000, "what a program that succeeds printed is kept at most as it was");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_never_ends_is_waited_for_a_bounded_time_and_ended_with_what_it_started() {
     let scratch = Scratch::new("agent-files-mcp-forever");
@@ -145,6 +153,7 @@ fn a_program_that_never_ends_is_waited_for_a_bounded_time_and_ended_with_what_it
 /// milliseconds on a quiet machine. It is a wait that ends the moment both are gone, so a machine that is quick does not pay it.
 const GONE_WITHIN: Duration = Duration::from_secs(10);
 
+#[cfg(unix)]
 fn gone_now(pid: i32) -> bool {
     // SAFETY: signal 0 only asks whether the process is there.
     unsafe { libc::kill(pid, 0) != 0 }
@@ -152,6 +161,7 @@ fn gone_now(pid: i32) -> bool {
 
 /// Whether the process is gone, looked for again until `within` is over: a process that was sent SIGKILL is there until the kernel has taken it
 /// down, and a zombie is there until whoever it belongs to has asked for it (`kill` with no signal is no error for either).
+#[cfg(unix)]
 fn gone_within(pid: i32, within: Duration) -> bool {
     let deadline = Instant::now() + slack_for(within);
     while !gone_now(pid) {
@@ -163,6 +173,7 @@ fn gone_within(pid: i32, within: Duration) -> bool {
     true
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_asks_a_question_on_its_input_gets_no_answer_and_comes_back_in_one_line() {
     let scratch = Scratch::new("agent-files-mcp-asks");
@@ -185,6 +196,7 @@ fn a_program_that_asks_a_question_on_its_input_gets_no_answer_and_comes_back_in_
     one_line(&why).unwrap_or_else(|fault| panic!("({fault}): {why:?}"));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_says_the_server_is_there_already_is_told_in_its_words() {
     let scratch = Scratch::new("agent-files-mcp-there");
@@ -208,6 +220,7 @@ fn a_program_that_is_not_a_program_is_told_in_words_without_an_os_error_number()
 
 /// What `cursio mcp install claude` says with the stand-in `body` for `claude` in the only PATH folder, in a home of the test's own that holds
 /// a `.claude.json` with a secret in it.
+#[cfg(unix)]
 fn lines_of(test: &str, body: &str, remove: bool) -> Vec<Line> {
     if let Some(folder) = child_folder() {
         let exe = PathBuf::from("/opt/cursio/cursio");
@@ -240,6 +253,7 @@ fn lines_of(test: &str, body: &str, remove: bool) -> Vec<Line> {
         .collect()
 }
 
+#[cfg(unix)]
 #[test]
 fn install_through_the_agents_own_program_says_one_line_and_never_the_persons_settings() {
     if child_folder().is_some() {

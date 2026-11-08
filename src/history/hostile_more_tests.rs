@@ -6,8 +6,11 @@
 use super::*;
 use crate::testkit::matrix::Matrix;
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt as _;
-use std::os::unix::fs::{PermissionsExt as _, symlink};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt as _;
+use crate::os_fs::symlink;
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -123,6 +126,7 @@ fn load_within(kind: Kind, path: PathBuf) -> Result<std::io::Result<Vec<String>>
     received.recv_timeout(crate::testkit::slack_for(Duration::from_secs(20))).map_err(|_| "it waits for the file for ever".to_string())
 }
 
+#[cfg(unix)]
 #[test]
 fn what_is_not_a_file_where_the_history_is_said_to_be_is_told_in_words_and_never_waited_for() {
     let mut matrix = Matrix::new("history places");

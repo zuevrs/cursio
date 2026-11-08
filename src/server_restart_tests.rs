@@ -139,6 +139,7 @@ fn the_greeting_says_restart_the_request_needs_that_word_and_a_pane_that_was_res
 
 /// A stand-in shell: it says where it is and then stays, and it ends at once when it is not run on a terminal (which is how `first_run` pays the
 /// system's first look at a new program before the test starts its clock).
+#[cfg(unix)]
 fn stand_in_shell(name: &str) -> String {
     let dir = scratch::fresh(&format!("restart-shell-{name}"));
     let path = stage::executable(&dir.join("standin"), "#!/bin/sh\n[ -t 0 ] || exit 0\necho \"standin shell in $(pwd)\"\nexec sleep 120\n");
@@ -167,6 +168,7 @@ fn screen_with(server: &Server, pane: u32, word: &str, times: usize) -> String {
     panic!("pane {pane} never showed {word:?} {times} times: {:?}", server.read(pane, 40, false));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_real_restart_starts_a_fresh_shell_in_the_folder_of_the_old_one_and_the_windows_hear_the_new_pane_before_the_old_one_is_gone() {
     // A start is judged by the caps of this computer first; that they are the usual ones is what this test counts on.
@@ -217,6 +219,7 @@ fn a_real_restart_starts_a_fresh_shell_in_the_folder_of_the_old_one_and_the_wind
     server.close_subtree(new);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_real_restart_of_a_pane_whose_folder_is_gone_starts_the_shell_all_the_same_and_the_old_lines_are_kept() {
     let server = Server::new_test_server();

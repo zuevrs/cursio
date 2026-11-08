@@ -5,6 +5,7 @@
 
 use super::size::*;
 use super::*;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
 /// A folder of its own for a test, empty.
@@ -13,14 +14,14 @@ fn folder(name: &str) -> PathBuf {
     let _ = make_removable(&dir);
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+    crate::os_fs::canonical(&dir).unwrap()
 }
 
 /// Gives a folder back what a test took from it, so that it can be removed after.
 fn make_removable(dir: &Path) -> std::io::Result<()> {
     for entry in walkdir(dir) {
         if fs::symlink_metadata(&entry).is_ok_and(|meta| meta.is_dir()) {
-            fs::set_permissions(&entry, fs::Permissions::from_mode(0o755))?;
+            crate::os_fs::set_mode(&entry, 0o755)?;
         }
     }
     Ok(())
@@ -145,8 +146,8 @@ fn a_link_is_counted_as_a_link_and_never_followed_out_of_the_folder() {
     put(&outside, "big.bin", 3_000_000);
     let dir = folder("link");
     put(&dir, "small.txt", 10);
-    std::os::unix::fs::symlink(&outside, dir.join("to-outside")).unwrap();
-    std::os::unix::fs::symlink(outside.join("big.bin"), dir.join("to-file")).unwrap();
+    crate::os_fs::symlink(&outside, dir.join("to-outside")).unwrap();
+    crate::os_fs::symlink(outside.join("big.bin"), dir.join("to-file")).unwrap();
     let sizes = measure(&dir, Limits::default());
     assert!(sizes.worktree.bytes < 1_000_000, "what a link points at is not counted: {sizes:?}");
     done(&dir);
@@ -157,8 +158,8 @@ fn a_link_is_counted_as_a_link_and_never_followed_out_of_the_folder() {
 fn a_link_that_goes_round_to_the_folder_itself_ends_the_walk() {
     let dir = folder("loop");
     put(&dir, "a/b.txt", 10);
-    std::os::unix::fs::symlink(&dir, dir.join("a").join("again")).unwrap();
-    std::os::unix::fs::symlink("..", dir.join("a").join("up")).unwrap();
+    crate::os_fs::symlink(&dir, dir.join("a").join("again")).unwrap();
+    crate::os_fs::symlink("..", dir.join("a").join("up")).unwrap();
     let sizes = measure(&dir, Limits::default());
     assert!(!sizes.worktree.at_least, "the links were not entered, so there was nothing to run out of: {sizes:?}");
     done(&dir);
@@ -175,6 +176,7 @@ fn a_file_with_two_names_is_counted_once() {
     done(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_that_cannot_be_read_is_passed_over_and_the_rest_is_counted() {
     let dir = folder("unreadable");
@@ -272,10 +274,10 @@ fn task(name: &str, ignore: &str) -> Option<(PathBuf, PathBuf, PathBuf)> {
     }
     git_ok(&top, &["add", "."]);
     git_ok(&top, &["commit", "-q", "-m", "first"]);
-    let top = top.canonicalize().unwrap();
+    let top = crate::os_fs::canonical(&top).unwrap();
     let project = look(&top).unwrap();
     let made = make(&plan(&project, "work", None, &Options::default()).unwrap(), false).unwrap();
-    Some((dir.canonicalize().unwrap(), top, made.path.canonicalize().unwrap()))
+    Some((crate::os_fs::canonical(&dir).unwrap(), top, crate::os_fs::canonical(&made.path).unwrap()))
 }
 
 const IGNORED: &str = "target/\n.next/\nnode_modules/\n.venv/\n";
@@ -369,7 +371,7 @@ fn a_link_that_is_the_folder_itself_is_never_followed() {
     let Some((dir, _top, path)) = task("link-folder", IGNORED) else { return };
     let shared = dir.join("shared-target");
     put(&shared, "debug/x", 1000);
-    std::os::unix::fs::symlink(&shared, path.join("target")).unwrap();
+    crate::os_fs::symlink(&shared, path.join("target")).unwrap();
     let cleared = clear_build(&path, None).unwrap();
     assert!(cleared.removed.is_empty(), "{cleared:?}");
     assert_eq!(cleared.kept.len(), 1);
@@ -385,14 +387,15 @@ fn a_link_inside_is_removed_as_a_link_and_what_it_points_at_stays() {
     let outside = dir.join("outside");
     put(&outside, "precious.txt", 1000);
     put(&path, "target/debug/x", 1000);
-    std::os::unix::fs::symlink(&outside, path.join("target/to-outside")).unwrap();
-    std::os::unix::fs::symlink(outside.join("precious.txt"), path.join("target/to-file")).unwrap();
+    crate::os_fs::symlink(&outside, path.join("target/to-outside")).unwrap();
+    crate::os_fs::symlink(outside.join("precious.txt"), path.join("target/to-file")).unwrap();
     let cleared = clear_build(&path, None).unwrap();
     assert_eq!(cleared.removed, ["target"], "{cleared:?}");
     assert_eq!(fs::read_to_string(outside.join("precious.txt")).unwrap().len(), 1000, "the folder the link pointed at is whole");
     done(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_read_only_folder_and_a_read_only_file_inside_do_not_stop_it() {
     let Some((dir, _top, path)) = task("read-only", IGNORED) else { return };

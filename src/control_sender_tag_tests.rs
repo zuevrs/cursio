@@ -65,7 +65,7 @@ fn the_hint_names_the_mark_that_tagged_puts_in_front_and_every_agent_with_a_hook
 /// What `prompt_agent_from` types into pane 2 (a program with its own screen, bracketed paste on) when `caller` sends "do the work": the
 /// bytes that the server's pane was given, as they came.
 fn typed_by(caller: Option<u32>) -> String {
-    use std::os::unix::net::UnixStream;
+    use crate::os_socket::Stream as UnixStream;
     let server = crate::server::Server::new_test_server();
     let _sender = server.add_test_pane(1, None, "claude", None);
     let written = server.add_test_pane(2, Some(1), "claude", None);

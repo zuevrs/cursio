@@ -14,6 +14,7 @@
 //! script that writes down each line it is given, never an agent. It opens a pseudo-terminal, so it belongs in `.par/pty-tests.txt`, which a Mac that
 //! cannot open one in a test skips.
 
+#[cfg(unix)]
 use super::slow_shell_tests::{slow_shell, with_shell};
 use super::*;
 use crate::testkit::{scratch, stage};
@@ -25,6 +26,7 @@ const SLOW_START: u64 = 2;
 /// run for seconds (the mini under its load) does not run it out. About 20 seconds when nothing is slow, and only a fault takes that long.
 const LOOKS: u32 = 400;
 
+#[cfg(unix)]
 #[test]
 fn keys_typed_before_the_agents_screen_reach_it_in_order() {
     let Some(shell) = slow_shell("early-keys", SLOW_START) else {

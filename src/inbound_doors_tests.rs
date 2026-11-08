@@ -52,7 +52,7 @@ pub(crate) fn code() -> Vec<(String, Vec<String>)> {
     files
         .into_iter()
         .filter_map(|path| {
-            let rel = path.strip_prefix(root).unwrap().to_string_lossy().into_owned();
+            let rel = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
             // (A `..._fixture.rs` is a module that only the tests build: `#[cfg(test)] mod codex_fixture;`. So is the kit of the writer of Cursio's own
             // files, `#[cfg(test)] pub(crate) mod kit;` of `atomic_file`: it starts THIS test binary again for a test that needs a limit of its own process,
             // and is never the program. It was added by `night_disk_full_and_readonly` before the table of programs existed on its base, so the

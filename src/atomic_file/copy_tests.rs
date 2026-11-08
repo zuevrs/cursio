@@ -5,7 +5,7 @@
 
 use super::kit::{folder, links_stay_links, synced_here};
 use super::*;
-use std::os::unix::fs::symlink;
+use crate::os_fs::symlink;
 
 fn mode_of(path: &Path) -> u32 {
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
@@ -21,6 +21,7 @@ fn text(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap()
 }
 
+#[cfg(unix)]
 #[test]
 fn the_copy_has_the_bytes_it_was_given_and_the_mode_of_the_file_whatever_the_mask_and_is_on_the_disk_when_it_is_told() {
     let dir = folder("copy-whole");
@@ -54,6 +55,7 @@ fn a_copy_that_is_there_from_an_earlier_change_is_replaced_by_the_whole_new_one(
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_at_the_file_gives_the_mode_of_what_it_points_at_and_a_link_at_the_copy_stays_a_link() {
     let dir = folder("copy-links");

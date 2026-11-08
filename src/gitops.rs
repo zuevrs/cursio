@@ -2351,12 +2351,14 @@ mod tests {
             }
             text.push_str(&format!(
                 "[core]\n\thooksPath = {}\n[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n[pull]\n\trebase = false\n[gc]\n\tauto = 0\n",
-                self.dir.join("hooks").display()
+                // A config file reads a backslash as the start of an escape, and git on Windows reads a path with slashes as well.
+                self.dir.join("hooks").display().to_string().replace('\\', "/")
             ));
             fs::write(self.dir.join("home/gitconfig"), text).unwrap();
         }
 
         /// A hook of the person's, for every project.
+        #[cfg(unix)]
         pub(super) fn hook(&self, name: &str, script: &str) {
             crate::testkit::stage::executable(&self.dir.join("hooks").join(name), format!("#!/bin/sh\n{script}\n"));
         }
@@ -2373,13 +2375,18 @@ mod tests {
         pub(super) fn raw(&self, dir: &Path, args: &[&str]) -> std::process::Output {
             let program = disk::git().unwrap();
             let ran = super::run(&program, dir, args, &[], None, Duration::from_secs(180)).unwrap();
+            #[cfg(unix)]
             let raw_status = match (ran.code, ran.signal) {
                 (Some(code), _) => (code & 0xff) << 8,
                 (None, Some(sig)) => sig & 0x7f,
                 (None, None) => 1 << 8,
             };
             std::process::Output {
+                #[cfg(unix)]
                 status: std::os::unix::process::ExitStatusExt::from_raw(raw_status),
+                // Windows has no wait status to take apart: the exit code is the status.
+                #[cfg(windows)]
+                status: std::os::windows::process::ExitStatusExt::from_raw(ran.code.map_or(1, |code| code as u32)),
                 stdout: ran.stdout,
                 stderr: ran.stderr,
             }
@@ -2407,6 +2414,7 @@ mod tests {
 
         /// A `gh` of the test's own in the place of the real one. It says what `gh_says` set, and keeps the arguments
         /// it was run with and what was written to it.
+        #[cfg(unix)]
         pub(super) fn fake_gh(&self) {
             let bin = self.dir.join("bin");
             fs::create_dir_all(&bin).unwrap();
@@ -2732,6 +2740,7 @@ mod tests {
 
     // ---- running a program -------------------------------------------------------
 
+    #[cfg(unix)]
     #[test]
     fn a_program_that_does_not_end_is_ended_with_everything_it_started() {
         let dir = std::env::temp_dir().join(format!("cursio-gitops-run-{}", std::process::id()));
@@ -2766,6 +2775,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_program_that_a_signal_ended_before_it_said_anything_says_which_signal_and_is_not_an_empty_error() {
         let dir = std::env::temp_dir();
@@ -3224,6 +3234,7 @@ mod tests {
         assert!(fs::read_to_string(repo.join("a.txt")).unwrap().contains("<<<<<<<"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_commit_runs_the_hooks_says_who_it_is_by_and_never_goes_round_what_stops_it() {
         let Some(place) = Place::new("commit") else { return };
@@ -3654,6 +3665,7 @@ mod tests {
         assert_eq!(checks_summary("no pull requests found", "build", None), None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_end_of_what_a_failed_run_said_is_read_from_the_run_that_the_link_names() {
         let Some(place) = Place::new("check-log-run") else { return };
@@ -3667,6 +3679,7 @@ mod tests {
         assert!(said.ends_with("line 300"), "{said}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_check_that_has_no_run_to_read_is_told_from_the_pull_request_and_what_goes_wrong_is_said() {
         let Some(place) = Place::new("check-log-pr") else { return };

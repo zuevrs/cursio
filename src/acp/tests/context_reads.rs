@@ -11,7 +11,9 @@
 use super::*;
 use crate::acp::engine::use_folder;
 use crate::testkit::scratch::Scratch;
-use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _, symlink};
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
+use crate::os_fs::symlink;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// The text of a paste, which is what a file of the folder holds.
@@ -21,6 +23,7 @@ const PASTED: &str = "line 1\nline 2\nline 3\n";
 const OFFERS: [(&str, &str, &str); 3] = [("allow_always", "Always Allow", "allow_always"), ("allow", "Allow", "allow_once"), ("reject", "Reject", "reject_once")];
 
 /// The folder of Cursio's own files for a message, made as `keep_file` makes it: the user's alone.
+#[cfg(unix)]
 fn folder() -> PathBuf {
     let dir = chat::context_dir();
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).unwrap();
@@ -34,6 +37,7 @@ fn unique(stem: &str, extension: &str) -> String {
 }
 
 /// A file of the folder, as a paste leaves one (`paste-HASH.txt`).
+#[cfg(unix)]
 fn kept_paste() -> PathBuf {
     let path = folder().join(unique("paste", "txt"));
     std::fs::write(&path, PASTED).unwrap();
@@ -116,6 +120,7 @@ fn asks(path: &str) -> Asked {
 
 // ---- what is let through
 
+#[cfg(unix)]
 #[test]
 fn a_read_of_the_text_that_was_pasted_is_allowed_once_at_once_and_the_row_says_so() {
     let file = kept_paste();
@@ -134,6 +139,7 @@ fn a_read_of_the_text_that_was_pasted_is_allowed_once_at_once_and_the_row_says_s
     assert!(asked.talk.plain().contains("Read the pasted text"), "the screen of the pane says it too: {:?}", asked.talk.plain());
 }
 
+#[cfg(unix)]
 #[test]
 fn the_same_folder_spelled_through_its_links_is_the_same_folder() {
     // A Mac's temporary folder is under `/var`, which is a link to `/private/var`: the agent may say either, and it is one folder.
@@ -144,6 +150,7 @@ fn the_same_folder_spelled_through_its_links_is_the_same_folder() {
     assert!(!asked.card());
 }
 
+#[cfg(unix)]
 #[test]
 fn the_other_files_that_the_window_keeps_for_a_message_are_read_without_a_card_and_are_not_called_the_pasted_text() {
     let path = folder().join(unique("diff", "diff"));
@@ -153,6 +160,7 @@ fn the_other_files_that_the_window_keeps_for_a_message_are_read_without_a_card_a
     assert_eq!(asked.title(), "Read what came with the message");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_read_with_a_line_range_of_the_one_file_is_still_one_file() {
     let file = kept_paste();
@@ -170,6 +178,7 @@ fn assert_a_card(asked: &Asked, why: &str) {
     assert_eq!(asked.answer(), None, "{why}: the agent has no answer yet");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_inside_the_folder_that_points_out_is_a_card() {
     let outside = std::env::temp_dir().join(unique("cursio-context-target", "txt"));
@@ -185,6 +194,7 @@ fn a_link_inside_the_folder_that_points_out_is_a_card() {
     let _ = std::fs::remove_file(&outside);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_path_with_dots_that_goes_up_and_comes_back_is_a_card() {
     let file = kept_paste();
@@ -195,6 +205,7 @@ fn a_path_with_dots_that_goes_up_and_comes_back_is_a_card() {
     assert_a_card(&asks(&format!("{}/../{name}", shown(&folder()))), "a `..` that leaves");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_of_a_sibling_folder_that_begins_like_ours_is_a_card() {
     let sibling = folder().with_file_name(format!("cursio-context-{}", unique("evil", "d")));
@@ -205,6 +216,7 @@ fn a_file_of_a_sibling_folder_that_begins_like_ours_is_a_card() {
     let _ = std::fs::remove_dir_all(&sibling);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_in_a_folder_inside_the_folder_and_the_folder_itself_and_a_file_that_is_not_there_are_cards() {
     let inside = folder().join(unique("sub", "d"));
@@ -218,6 +230,7 @@ fn a_file_in_a_folder_inside_the_folder_and_the_folder_itself_and_a_file_that_is
     let _ = std::fs::remove_dir_all(&inside);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_path_that_is_not_absolute_is_a_card() {
     let file = kept_paste();
@@ -226,6 +239,7 @@ fn a_path_that_is_not_absolute_is_a_card() {
     assert_a_card(&asks(&format!("cursio-context/{name}")), "a path from nowhere");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_write_to_the_file_is_a_card() {
     let file = kept_paste();
@@ -241,6 +255,7 @@ fn a_write_to_the_file_is_a_card() {
     assert_a_card(&asks_with(None, liar, &OFFERS), "a read that carries a change");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_run_that_names_the_file_is_a_card() {
     let file = kept_paste();
@@ -253,6 +268,7 @@ fn a_run_that_names_the_file_is_a_card() {
     assert_a_card(&asks_with(None, call, &OFFERS), "a search: it names the folder's files, one at a time, and finds in them");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_read_that_names_two_paths_is_a_card() {
     let file = kept_paste();
@@ -269,6 +285,7 @@ fn a_read_that_names_two_paths_is_a_card() {
     assert_a_card(&asks_with(None, call, &OFFERS), "two files of the folder are two paths too");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_read_that_names_no_path_or_comes_with_no_kind_is_a_card() {
     let file = kept_paste();
@@ -280,6 +297,7 @@ fn a_read_that_names_no_path_or_comes_with_no_kind_is_a_card() {
     assert_a_card(&asks_with(None, call, &OFFERS), "no kind");
 }
 
+#[cfg(unix)]
 #[test]
 fn an_agent_that_offers_no_allow_once_is_asked_about_not_answered_for() {
     let file = kept_paste();
@@ -291,6 +309,7 @@ fn an_agent_that_offers_no_allow_once_is_asked_about_not_answered_for() {
 // ---- the folder itself
 
 /// A folder of this test's own with a file in it, and what the folder is made: `mode` of it, as a person's folder is 0700.
+#[cfg(unix)]
 fn folder_with_a_paste(scratch: &Scratch, mode: u32) -> (PathBuf, PathBuf) {
     let folder = scratch.create().join("cursio-context");
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&folder).unwrap();
@@ -300,6 +319,7 @@ fn folder_with_a_paste(scratch: &Scratch, mode: u32) -> (PathBuf, PathBuf) {
     (folder, file)
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_that_is_the_users_alone_is_cursios_own_whichever_folder_the_window_names() {
     let scratch = Scratch::new("context-reads-own");
@@ -310,6 +330,7 @@ fn a_folder_that_is_the_users_alone_is_cursios_own_whichever_folder_the_window_n
     assert_eq!(asked.title(), "Read the pasted text");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_that_is_a_link_is_not_cursios_own_and_a_file_read_through_it_is_a_card() {
     let scratch = Scratch::new("context-reads-link");
@@ -323,6 +344,7 @@ fn a_folder_that_is_a_link_is_not_cursios_own_and_a_file_read_through_it_is_a_ca
     assert_a_card(&asks(&shown(&file)), "and so is the folder that it leads to, said as the link is");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_that_others_can_write_in_or_read_is_not_cursios_own() {
     for mode in [0o777, 0o770, 0o755, 0o750, 0o701] {
@@ -333,6 +355,7 @@ fn a_folder_that_others_can_write_in_or_read_is_not_cursios_own() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn the_folder_comes_back_for_the_next_test_when_a_test_that_named_another_is_over() {
     let scratch = Scratch::new("context-reads-back");

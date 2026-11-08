@@ -92,6 +92,7 @@ const COMMAND: Table = Table {
         ("src/mcp.rs", 1, "`run` starts this program, or the command of a tool server that the person's list names"),
         ("src/mcp_setup.rs", 1, "`run` runs an agent's program to add Cursio's tool server to it or take it off"),
         ("src/omp_config.rs", 1, "`run` runs the omp program that `resolve_program` found"),
+        ("src/os_exec.rs", 1, "`taskkill` ends a program, or a program and all it started, with the system's own `taskkill` by its whole path and with no console window"),
         ("src/outside.rs", 1, "`proc_by_ps` runs `ps` to say what a process is"),
         ("src/plugin_build.rs", 1, "`build_plugin_dir` runs the build line of a plugin's own manifest"),
         ("src/plugin_host.rs", 1, "`apply_effects` runs the program that a plugin asked the host to run"),

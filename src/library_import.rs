@@ -523,9 +523,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_fifo_in_a_skill_folder_is_skipped_and_an_oversized_file_is_refused() {
         use std::ffi::CString;
+        #[cfg(unix)]
         use std::os::unix::fs::OpenOptionsExt as _;
         let home = home("fifo-and-caps");
         let folders = Folders::under(&home);

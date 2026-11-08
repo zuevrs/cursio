@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::atomic_file::kit;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
 /// How many times the disk was waited for while `act` ran.
@@ -32,6 +33,7 @@ fn the_switch_of_the_active_profile_is_a_click_in_the_window_and_does_not_wait_f
     let _ = std::fs::remove_dir_all(&base);
 }
 
+#[cfg(unix)]
 #[test]
 fn what_is_written_off_the_windows_thread_waits_for_the_disk_once_each_time() {
     let base = kit::folder("accounts-background");

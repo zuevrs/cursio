@@ -39,6 +39,7 @@ fn the_scratch_folder_of_a_program_that_was_cut_off_is_taken_away_at_the_next_in
     let _ = std::fs::remove_dir_all(&base);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_size_limit_that_cuts_a_script_leaves_no_folder_of_scripts_and_no_scratch_folder() {
     if let Some(base) = kit::child_folder() {

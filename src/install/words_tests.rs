@@ -13,6 +13,7 @@ fn folder(name: &str) -> PathBuf {
 }
 
 /// The super-user writes where a folder says nobody may, so a test of a refused write cannot be shown by one.
+#[cfg(unix)]
 fn is_super_user() -> bool {
     // SAFETY: `geteuid` only reads the credentials of this process.
     unsafe { libc::geteuid() == 0 }
@@ -63,11 +64,13 @@ fn a_settings_file_that_cannot_be_read_says_why_in_plain_words() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_settings_file_that_cannot_be_written_says_why_and_that_it_was_left_as_it_was() {
     if is_super_user() {
         return;
     }
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
     let dir = folder("write");
     let path = dir.join("settings.json");

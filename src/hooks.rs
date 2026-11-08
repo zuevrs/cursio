@@ -1263,6 +1263,7 @@ mod tests {
     }
 
     /// A server that is only listening: it keeps what it is told, and says it is done with it.
+    #[cfg(unix)]
     fn listening(name: &str) -> Option<(PathBuf, std::sync::mpsc::Receiver<Request>)> {
         use std::io::Write as _;
         // `cursio-hook-NAME-PID-N` under the temporary folder, or a short folder in `/tmp` where the socket would not bind under it.
@@ -1322,6 +1323,7 @@ mod tests {
         panic!("none of {MOST_TRIES} calls to a server that was listening got through within its deadline")
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_agent_outside_a_pane_is_told_to_a_server_that_is_listening_with_who_and_where_it_is() {
         let Some((path, heard)) = listening("told") else { return };
@@ -1362,6 +1364,7 @@ mod tests {
     }
 
     /// A server that is listening, hears the word and never answers it: the connection is held open and silent until `release` is dropped.
+    #[cfg(unix)]
     fn stalled(name: &str) -> Option<(PathBuf, std::sync::mpsc::Sender<()>)> {
         let dir = crate::testkit::scratch::socket_folder(&format!("hook-{name}"), "cursio.sock");
         let path = dir.join("cursio.sock");
@@ -1388,6 +1391,7 @@ mod tests {
     /// The point of the hook's deadline, which the test above leaves to `tell_within` (b430): an agent outside Cursio is not held up by a server
     /// that hears the word and never answers. The call gives up and says so; it does not wait for ever. It runs on a thread of its own, so that a
     /// hook that did wait fails this test in its own words after thirty seconds and does not stand in it. No clock bounds how long the call took.
+    #[cfg(unix)]
     #[test]
     fn a_hook_that_tells_a_server_that_never_answers_gives_up_at_its_deadline_and_does_not_wait_for_ever() {
         let Some((path, release)) = stalled("silent") else { return };
@@ -1414,7 +1418,7 @@ mod tests {
         assert_eq!(socket_at(dir.clone()), None);
         // A socket that nobody listens at (a server that was killed) is found by the stat, and refused at once.
         let stale = dir.join("stale.sock");
-        match std::os::unix::net::UnixListener::bind(&stale) {
+        match crate::os_socket::Listener::bind(&stale) {
             Ok(listener) => {
                 drop(listener);
                 assert_eq!(socket_at(stale.clone()), Some(stale.clone()));

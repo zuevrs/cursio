@@ -7,6 +7,7 @@ use crate::config::{AgentConfig, Config};
 // and `control_roster_own_names_tests.rs` the verb's words. No agent runs: the verb's own output is made from stand-in files.
 
 /// What `cursio agent list --json` prints where the person's `[[agents]]` are `entries` and the programs in `staged` are on the folders that are looked in.
+#[cfg(unix)]
 fn verb_prints(tag: &str, entries: &[(&str, &str)], staged: &[&str]) -> String {
     let root = std::env::temp_dir().join(format!("cursio-mcp-roster-own-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -24,6 +25,7 @@ fn verb_prints(tag: &str, entries: &[(&str, &str)], staged: &[&str]) -> String {
 }
 
 /// What a Manager is given by the tool for `entries`: the names of the rows, in order.
+#[cfg(unix)]
 fn names_given(tag: &str, entries: &[(&str, &str)], staged: &[&str]) -> Vec<String> {
     let fake = Fake::saying(&verb_prints(tag, entries, staged));
     let answer = call_tool(&server_of(&fake), "agent_list", json!({}));
@@ -35,6 +37,7 @@ fn once(names: &[String], name: &str) -> usize {
     names.iter().filter(|listed| listed.as_str() == name).count()
 }
 
+#[cfg(unix)]
 #[test]
 fn the_tool_gives_a_manager_an_entry_that_runs_a_cards_program_under_its_own_name_once_and_never_the_cards_own_name_twice() {
     // R1: a card's program under a name of its own, with flags, and one that names a card's adapter.

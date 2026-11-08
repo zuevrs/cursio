@@ -9,6 +9,7 @@ use super::*;
 /// person goes, and when a key goes down in it, which is how the agent's `Enter` goes (and a key of the person's). The n-th chooser
 /// names the n-th of `nodes` (the last for every one after that; `None` is a chooser that names no input), in the `mode` given.
 /// Every call it is given is kept.
+#[cfg(unix)]
 fn page_with_a_chooser(calls: Calls, nodes: Vec<Option<i64>>, mode: &'static str) -> Arc<Cdp> {
     let opened = Arc::new(AtomicUsize::new(0));
     let (cdp, _thread) = crate::browser::tests::pretend_browser(move |asked| {
@@ -85,6 +86,7 @@ fn put(folder: &std::path::Path, name: &str) -> String {
 }
 
 /// A window that shows the page and has had its first picture.
+#[cfg(unix)]
 fn shown(calls: &Calls, nodes: Vec<Option<i64>>, mode: &'static str) -> (Arc<Host>, Window, std::thread::JoinHandle<()>) {
     let host = host_of(page_with_a_chooser(calls.clone(), nodes, mode));
     let (window, served) = open(&host, (640, 400));
@@ -92,6 +94,7 @@ fn shown(calls: &Calls, nodes: Vec<Option<i64>>, mode: &'static str) -> (Arc<Hos
     (host, window, served)
 }
 
+#[cfg(unix)]
 #[test]
 fn a_press_of_the_person_that_opens_a_file_chooser_gives_the_window_its_picker_and_the_page_the_files_that_it_brings_back() {
     let folder = scratch("person");
@@ -115,6 +118,7 @@ fn a_press_of_the_person_that_opens_a_file_chooser_gives_the_window_its_picker_a
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_picker_that_was_cancelled_gives_the_page_no_files_and_a_chooser_for_one_file_says_so() {
     let calls: Calls = Arc::default();
@@ -131,6 +135,7 @@ fn a_picker_that_was_cancelled_gives_the_page_no_files_and_a_chooser_for_one_fil
     served.join().expect("over");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_chooser_that_the_agent_opened_is_dismissed_and_never_shown_to_the_person() {
     let calls: Calls = Arc::default();
@@ -150,6 +155,7 @@ fn a_chooser_that_the_agent_opened_is_dismissed_and_never_shown_to_the_person() 
     served.join().expect("over");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_press_of_the_person_that_the_agent_acted_after_does_not_make_what_the_agent_opened_the_persons() {
     let calls: Calls = Arc::default();
@@ -166,6 +172,7 @@ fn a_press_of_the_person_that_the_agent_acted_after_does_not_make_what_the_agent
     served.join().expect("over");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_chooser_that_names_no_input_cannot_be_answered_and_is_dismissed_even_after_a_press() {
     let calls: Calls = Arc::default();
@@ -178,6 +185,7 @@ fn a_chooser_that_names_no_input_cannot_be_answered_and_is_dismissed_even_after_
     served.join().expect("over");
 }
 
+#[cfg(unix)]
 #[test]
 fn an_answer_that_nobody_asked_for_or_that_comes_twice_or_names_what_is_not_a_file_gives_the_page_nothing() {
     let folder = scratch("answers");
@@ -223,6 +231,7 @@ fn an_answer_that_nobody_asked_for_or_that_comes_twice_or_names_what_is_not_a_fi
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+#[cfg(unix)]
 #[test]
 fn two_choosers_that_wait_together_are_each_answered_for_its_own_input_in_any_order() {
     let folder = scratch("two");
@@ -244,6 +253,7 @@ fn two_choosers_that_wait_together_are_each_answered_for_its_own_input_in_any_or
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_key_of_the_person_that_opens_a_file_chooser_is_the_persons_too() {
     let calls: Calls = Arc::default();
@@ -265,6 +275,7 @@ fn a_key_of_the_person_that_opens_a_file_chooser_is_the_persons_too() {
     served.join().expect("over");
 }
 
+#[cfg(unix)]
 #[test]
 fn files_cannot_be_handed_to_a_page_by_a_command_of_the_agent() {
     let folder = scratch("agent");

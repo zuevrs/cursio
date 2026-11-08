@@ -16,10 +16,12 @@ const PI_WORDS: &str = "This pi may be too old to start. Replace it: npm uninsta
 const LONG: Duration = Duration::from_secs(30);
 
 /// A program called `name` in `dir` that says `line` for `--version` and fails for anything else.
+#[cfg(unix)]
 fn says(dir: &Path, name: &str, line: &str) -> PathBuf {
     stage::executable(&dir.join(name), format!("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo '{line}'; exit 0; fi\nexit 1\n"))
 }
 
+#[cfg(unix)]
 #[test]
 fn a_pi_whose_version_is_inside_the_window_has_the_words_of_its_card_and_one_outside_has_none() {
     let scratch = Scratch::new("known-bad-window");
@@ -52,6 +54,7 @@ fn a_pi_whose_version_is_inside_the_window_has_the_words_of_its_card_and_one_out
     assert_eq!(known_bad_with(VendorId::Claude.spec(), &dirs, LONG, None), None);
 }
 
+#[cfg(unix)]
 #[test]
 fn what_a_program_said_is_kept_for_the_file_it_was_and_asked_again_when_the_file_changes() {
     let scratch = Scratch::new("known-bad-kept");

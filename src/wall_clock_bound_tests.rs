@@ -621,7 +621,7 @@ fn a_test_holds_no_measured_time_under_250_ms_but_in_the_places_that_were_looked
     sources(&root.join("src"), &mut files);
     let mut found: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for file in &files {
-        let name = file.strip_prefix(root).unwrap_or(file).to_string_lossy().to_string();
+        let name = file.strip_prefix(root).unwrap_or(file).to_string_lossy().replace('\\', "/");
         let Ok(text) = std::fs::read_to_string(file) else { continue };
         let lines = short_lines(&text);
         if !lines.is_empty() {

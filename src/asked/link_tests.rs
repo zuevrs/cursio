@@ -27,7 +27,7 @@ fn an_answer_that_was_kept_through_a_link_is_read_back_from_where_the_link_point
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     let theirs = dir.join("dotfiles").join("answer.json");
     std::fs::create_dir_all(theirs.parent().unwrap()).unwrap();
-    std::os::unix::fs::symlink(&theirs, &file).unwrap();
+    crate::os_fs::symlink(&theirs, &file).unwrap();
     save(&dir, &kept(77)).unwrap();
     assert_eq!(load(&dir, None, "Cursor Agent", Path::new("/work/app")).map(|cache| cache.when), Some(77));
     assert_eq!(std::fs::read_link(&file).unwrap(), theirs);

@@ -21,12 +21,14 @@ fn left(parent: &Path, name: &str, ago: Duration) -> PathBuf {
     std::fs::create_dir_all(path.join("pack")).unwrap();
     std::fs::write(path.join("pack").join("object"), b"a loose object").unwrap();
     // What is inside came first; the folder's own time is the last thing set, or writing in it would move it.
-    std::fs::File::open(&path).unwrap().set_modified(SystemTime::now() - ago).unwrap();
+    crate::os_fs::set_modified(&path, SystemTime::now() - ago).unwrap();
     path
 }
 
 /// Sets the time of a link itself, which `File::set_modified` cannot: it follows the link.
+#[cfg(unix)]
 fn age_link(path: &Path, ago: Duration) {
+    #[cfg(unix)]
     use std::os::unix::ffi::OsStrExt;
     let name = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
     let secs = (SystemTime::now() - ago).duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
@@ -51,6 +53,7 @@ fn a_name_is_a_quarantine_only_when_the_whole_of_it_is_the_shape_that_make_gives
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn only_a_folder_of_the_shape_that_is_a_day_old_and_whose_process_is_gone_is_removed() {
     let dir = folder("shapes");
@@ -69,11 +72,11 @@ fn only_a_folder_of_the_shape_that_is_a_day_old_and_whose_process_is_gone_is_rem
     // A file of the shape is no folder.
     let file = dir.join("cursio-probe-4008-1-1");
     std::fs::write(&file, b"somebody's notes").unwrap();
-    std::fs::File::open(&file).unwrap().set_modified(SystemTime::now() - old).unwrap();
+    crate::os_fs::set_modified(&file, SystemTime::now() - old).unwrap();
     // A link of the shape is no folder either, old as it is by its own time, and what it leads to is not touched.
     let target = left(&dir, "keep-this", old);
     let link = dir.join("cursio-probe-4009-1-1");
-    std::os::unix::fs::symlink(&target, &link).unwrap();
+    crate::os_fs::symlink(&target, &link).unwrap();
     age_link(&link, old);
 
     assert_eq!(sweep(&dir, SystemTime::now(), &alive), 2);
@@ -117,6 +120,7 @@ fn the_system_says_which_process_is_alive() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_next_probe_clears_the_quarantine_that_a_killed_one_left_in_the_temporary_folder() {
     let dir = folder("wired");

@@ -4,6 +4,7 @@
 
 use super::*;
 use std::io::Read as _;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
 /// 2025-10-09 08:53:20 UTC.
@@ -17,6 +18,7 @@ fn folder(name: &str) -> PathBuf {
 }
 
 /// The super-user writes where a folder says nobody may, so a refused write cannot be shown by one.
+#[cfg(unix)]
 fn is_super_user() -> bool {
     // SAFETY: `geteuid` only reads the credentials of this process.
     unsafe { libc::geteuid() == 0 }
@@ -44,6 +46,7 @@ fn a_table_that_is_saved_reads_back_whole_and_leaves_nothing_beside_it() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_write_that_cannot_be_finished_leaves_the_old_file_whole() {
     if is_super_user() {
@@ -82,6 +85,7 @@ fn a_reader_that_has_the_file_open_while_it_is_written_over_reads_the_old_one_wh
 }
 
 /// The file is the person's alone from its first moment, as the other files of the data folder that are written whole are.
+#[cfg(unix)]
 #[test]
 fn the_file_is_private_to_the_person() {
     let dir = folder("mode");

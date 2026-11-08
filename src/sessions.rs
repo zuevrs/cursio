@@ -2123,6 +2123,7 @@ mod tests {
         assert!(!title.contains('\u{1b}') && title.chars().count() <= TITLE, "{title:?}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_pipe_that_is_named_like_a_session_file_is_none_and_is_not_waited_for() {
         let dir = std::env::temp_dir().join(format!("cursio-fifo-{}", std::process::id()));
@@ -2345,7 +2346,7 @@ mod tests {
         let now = SystemTime::now();
         let real = dir.join("real").join("app");
         std::fs::create_dir_all(&real).unwrap();
-        std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).unwrap();
+        crate::os_fs::symlink(dir.join("real"), dir.join("link")).unwrap();
         let homes = homes_in(&dir);
         // What the agents were told by the system is the path that has no link in it.
         let real = real.canonicalize().unwrap();
@@ -2486,7 +2487,7 @@ mod tests {
         let now = SystemTime::now();
         let real = dir.join("real").join("app");
         std::fs::create_dir_all(&real).unwrap();
-        std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).unwrap();
+        crate::os_fs::symlink(dir.join("real"), dir.join("link")).unwrap();
         let real = real.canonicalize().unwrap();
         let homes = homes_in(&dir);
         // The folder is named by the real path, and the session says the one with the link in it.
@@ -2642,7 +2643,7 @@ mod tests {
         let path = session_dir.join(file_name);
         std::fs::write(&path, real_fixture).unwrap();
         let file_time = now - Duration::from_secs(120);
-        File::open(&path).unwrap().set_modified(file_time).unwrap();
+        crate::os_fs::set_modified(&path, file_time).unwrap();
 
         let found = omp_sessions(Product::Pi, &roots, &homes.pi, now, false, Reach::ALL);
         assert_eq!(found.len(), 1, "{found:?}");
@@ -2670,7 +2671,7 @@ mod tests {
             "{real_fixture}{{\"type\":\"session_info\",\"id\":\"99aabbcc\",\"parentId\":\"7ccbb5a2\",\"timestamp\":\"2026-10-18T17:07:00.000Z\",\"name\":\"Named Pi Session\"}}\n"
         );
         std::fs::write(&path, named_fixture).unwrap();
-        File::open(&path).unwrap().set_modified(file_time).unwrap();
+        crate::os_fs::set_modified(&path, file_time).unwrap();
 
         let found_named = omp_sessions(Product::Pi, &roots, &homes.pi, now, false, Reach::ALL);
         assert_eq!(found_named.len(), 1);

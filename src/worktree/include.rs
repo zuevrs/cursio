@@ -699,7 +699,7 @@ mod tests {
         // A link, even to a good file, is not followed: it may lead out of the project, or to a pipe.
         fs::remove_file(dir.join(FILE)).unwrap();
         fs::write(dir.join("elsewhere"), ".env*\n").unwrap();
-        std::os::unix::fs::symlink("elsewhere", dir.join(FILE)).unwrap();
+        crate::os_fs::symlink("elsewhere", dir.join(FILE)).unwrap();
         assert!(read(&dir).unwrap_err().contains("not a plain file"));
         fs::remove_file(dir.join(FILE)).unwrap();
         fs::create_dir(dir.join(FILE)).unwrap();
@@ -722,7 +722,7 @@ mod tests {
         fs::create_dir_all(dir.join("certs/old")).unwrap();
         fs::write(dir.join("certs/b.pem"), "b").unwrap();
         fs::write(dir.join("certs/a.pem"), "a").unwrap();
-        std::os::unix::fs::symlink("old", dir.join("certs/link-to-folder")).unwrap();
+        crate::os_fs::symlink("old", dir.join("certs/link-to-folder")).unwrap();
         assert_eq!(inside(&dir, "certs"), ["a.pem", "b.pem", "link-to-folder", "old/"]);
         fs::create_dir_all(dir.join("vendor/lib/.git")).unwrap();
         fs::write(dir.join("vendor/lib/x.pem"), "x").unwrap();

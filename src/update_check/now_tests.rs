@@ -21,6 +21,7 @@ fn tag_head(tag: &str) -> String {
 }
 
 /// A `curl` that prints what `head.txt` holds and ends with `exit`.
+#[cfg(unix)]
 fn curl(dir: &Path, head: &str, exit: i32) -> PathBuf {
     std::fs::write(dir.join("head.txt"), head).unwrap();
     stage::executable(&dir.join("curl"), format!("#!/bin/sh\ncat '{}/head.txt'\nexit {exit}\n", dir.display()))
@@ -106,6 +107,7 @@ fn a_head_that_is_no_answer_says_what_github_did() {
     assert_eq!(head_words("not a head at all"), "GitHub did not answer");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_ask_that_says_why_reads_what_the_plain_ask_reads() {
     let dir = folder("why-ok");
@@ -114,6 +116,7 @@ fn the_ask_that_says_why_reads_what_the_plain_ask_reads() {
     assert_eq!(ask(program.as_os_str(), REPO), Answer::Newest("0.1.0-alpha.4".into()));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_curl_that_ends_in_an_error_gives_its_words() {
     let dir = folder("why-exit");
@@ -123,6 +126,7 @@ fn a_curl_that_ends_in_an_error_gives_its_words() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_page_that_is_not_there_says_so_and_a_repository_that_is_not_open_is_that_page() {
     let dir = folder("why-404");
@@ -138,6 +142,7 @@ fn a_program_that_is_not_there_says_it_was_not_found() {
     assert_eq!(why.as_deref(), Some("curl was not found"));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_flood_is_no_answer_and_says_so() {
     let dir = folder("why-flood");

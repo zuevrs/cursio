@@ -2,8 +2,10 @@
 
 use super::*;
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
+#[cfg(unix)]
 #[test]
 fn a_log_that_is_made_for_the_mcp_server_is_readable_by_its_person_alone() {
     let root = Scratch::new("ob-mcp-log");
@@ -16,6 +18,7 @@ fn a_log_that_is_made_for_the_mcp_server_is_readable_by_its_person_alone() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "> {\"method\":\"tools/call\"}\n", "and the line is in it");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_log_that_was_there_keeps_its_mode_and_its_lines_and_one_that_cannot_be_made_is_no_log() {
     let root = Scratch::new("ob-mcp-log-old");

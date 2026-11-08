@@ -33,8 +33,10 @@ fn a_file_that_is_written_private_stays_a_link_where_it_is_one() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn what_the_status_line_keeps_is_read_back_through_a_link_and_is_the_persons_alone() {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
     let dir = kit::folder("limits-links-read");
     let usage = dir.join("usage");

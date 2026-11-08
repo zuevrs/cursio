@@ -96,6 +96,9 @@ pub struct Facts {
     pub command: CommandFacts,
     /// The window's own log (`window_log`): where it is, and how much it holds.
     pub window_log: WindowLogFacts,
+    /// What only Windows has to say (the places that Cursio reads and writes, the shell of a pane, whether a pseudo-console can be made, what does not
+    /// work there yet). None on a Mac and on Linux, where the lines are the ones they always were.
+    pub windows: Option<windows::Facts>,
 }
 
 /// The window's own log: its place, with the home folder written as `~`, and its size where the file is there.
@@ -204,8 +207,14 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
             None,
         ));
     }
-    lines.push(command_line(&facts.command));
-    lines.extend(pane_command(&facts.command));
+    match &facts.windows {
+        // Windows has no `/usr/local/bin` to link into and no Applications folder: the lines say where things are there instead.
+        Some(windows) => lines.extend(windows::places(windows)),
+        None => {
+            lines.push(command_line(&facts.command));
+            lines.extend(pane_command(&facts.command));
+        }
+    }
     if facts.schedules.count > 0 {
         let schedules = &facts.schedules;
         let keeper = match facts.server {
@@ -233,7 +242,12 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
             None,
         )
     } else {
-        line(Mark::Ok, "coding agents", facts.found.join(", "), None)
+        // On Windows each one is told with the file that was found for it (`claude.exe`, `cursor-agent.cmd`), as a program has more than one name there.
+        let says = match &facts.windows {
+            Some(windows) => windows::agents_found(&facts.found, windows),
+            None => facts.found.join(", "),
+        };
+        line(Mark::Ok, "coding agents", says, None)
     });
     let mut hooked_agents: Vec<(&str, &str, String, &(Hooked, String))> = vec![
         ("Claude Code", "claude", "cursio hooks install claude".to_string(), &facts.claude),
@@ -319,20 +333,23 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
             None,
         ));
     }
-    lines.push(match &facts.browser {
-        Some(browser) => line(
-            Mark::Ok,
-            "browser",
-            format!("{browser}, for `cursio browser` (agents get a profile of its own: nothing of yours is in it)"),
-            None,
-        ),
-        None => line(
-            Mark::Off,
-            "browser",
-            "no Chromium-based browser found; only `cursio browser` needs one (CURSIO_BROWSER=/path says which)",
-            None,
-        ),
-    });
+    // On Windows `cursio browser` does not run yet, so no browser is looked for: that is one of the lines of what is not there yet.
+    if facts.windows.is_none() {
+        lines.push(match &facts.browser {
+            Some(browser) => line(
+                Mark::Ok,
+                "browser",
+                format!("{browser}, for `cursio browser` (agents get a profile of its own: nothing of yours is in it)"),
+                None,
+            ),
+            None => line(
+                Mark::Off,
+                "browser",
+                "no Chromium-based browser found; only `cursio browser` needs one (CURSIO_BROWSER=/path says which)",
+                None,
+            ),
+        });
+    }
     for (agent, standing) in &facts.tools {
         let here = facts.found.iter().any(|found| found == agent.word());
         let what = format!("{} tools", agent.word());
@@ -373,7 +390,11 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
             }
         }
     }
-    lines.push(shell_line(&facts.shell));
+    // On Windows no shell has the marks yet, whatever the setting says: the line of what is not there yet tells it, and this one would name three shells
+    // that Windows does not run them for.
+    if facts.windows.is_none() {
+        lines.push(shell_line(&facts.shell));
+    }
     if let Some((record, control)) = facts.screen {
         lines.push(match (record, control) {
             (true, true) => line(
@@ -398,6 +419,9 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
         });
     }
     lines.push(window_log_line(&facts.window_log));
+    if facts.windows.is_some() {
+        lines.extend(windows::not_yet());
+    }
     for machine in &facts.machines {
         let what = format!("machine {}", machine.name);
         lines.push(match &machine.reached {
@@ -556,15 +580,9 @@ pub fn render(lines: &[Line]) -> (String, bool) {
 
 // ---- finding out --------------------------------------------------------------------------
 
-/// A path with the home folder written as `~`.
+/// A path as a person reads it: the home folder written as `~` on a Mac or Linux, and a place on Windows named by its folder (`%APPDATA%`).
 fn tilde(path: &Path) -> String {
-    match crate::procinfo::home() {
-        Some(home) => match path.strip_prefix(&home) {
-            Ok(rest) => format!("~/{}", rest.display()),
-            Err(_) => path.display().to_string(),
-        },
-        None => path.display().to_string(),
-    }
+    crate::os_paths::shown(path)
 }
 
 /// How a machine answers: an ssh connection to it, and Cursio there saying it
@@ -633,6 +651,7 @@ pub fn gather(try_machines: bool) -> Facts {
         .filter(|(_, program, _)| found.iter().any(|found| found == program))
         .map(|(name, program, word)| (name, program, word, install::hooked(word)))
         .collect();
+    let windows = windows::gather(&found);
     Facts {
         server,
         config_path: tilde(&path),
@@ -683,6 +702,7 @@ pub fn gather(try_machines: bool) -> Facts {
                 panes,
             }
         },
+        windows,
     }
 }
 
@@ -757,6 +777,9 @@ pub fn command(args: &[String]) -> i32 {
 mod cards;
 #[cfg(test)]
 mod cards_tests;
+pub(crate) mod windows;
+#[cfg(test)]
+mod windows_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
@@ -765,7 +788,7 @@ mod own_log_tests;
 mod tests {
     use super::*;
 
-    fn facts() -> Facts {
+    pub(super) fn facts() -> Facts {
         Facts {
             server: Probe::Running(2),
             config_path: "~/.config/cursio/config.toml".into(),
@@ -783,6 +806,7 @@ mod tests {
             prompts: Vec::new(),
             shell: ShellFacts { on: true, name: "zsh".into() },
             window_log: WindowLogFacts { path: "~/.cursio/window.log".into(), bytes: Some(12_300) },
+            windows: None,
             command: CommandFacts {
                 state: command_link::State::Linked { at: "/Users/me/.local/bin/cursio".into() },
                 binary: Some("/Applications/Cursio.app/Contents/MacOS/cursio".into()),

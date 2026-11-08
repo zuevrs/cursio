@@ -229,7 +229,7 @@ mod tests {
         let dir = folder("run-files-link");
         let outside = folder("run-files-link-target");
         std::fs::write(outside.join("real.sh"), "echo one\n").unwrap();
-        std::os::unix::fs::symlink(outside.join("real.sh"), dir.join("run.sh")).unwrap();
+        crate::os_fs::symlink(outside.join("real.sh"), dir.join("run.sh")).unwrap();
         let run = words(&["sh", "run.sh"]);
         let first = digest(&run, &dir).expect("a link to a file is a file");
         std::fs::write(outside.join("real.sh"), "echo two\n").unwrap();

@@ -1897,6 +1897,7 @@ mod tests {
     type Calls = Arc<Mutex<Vec<Value>>>;
 
     /// A browser with one tab that paints a frame when a screencast is started and another each time one is acknowledged.
+    #[cfg(unix)]
     fn pretend_page(calls: Calls) -> Arc<Cdp> {
         let frames = Arc::new(Mutex::new(HashMap::<String, i64>::new()));
         let (cdp, _thread) = crate::browser::tests::pretend_browser(move |asked| {
@@ -1996,6 +1997,7 @@ mod tests {
         panic!("{what}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_window_that_looks_is_sent_frames_one_after_the_other_as_it_says_it_has_them_and_nothing_runs_after_it_goes() {
         let calls: Calls = Arc::default();
@@ -2033,6 +2035,7 @@ mod tests {
         assert_eq!(host.watching.load(Ordering::SeqCst), 0);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_mouse_the_keys_and_an_address_of_the_person_reach_the_page_as_they_were_told() {
         let calls: Calls = Arc::default();
@@ -2103,6 +2106,7 @@ mod tests {
         served.join().expect("over");
     }
 
+    #[cfg(unix)]
     #[test]
     fn what_the_agent_does_while_a_window_looks_is_told_to_it_with_the_ring_where_it_clicked() {
         let calls: Calls = Arc::default();
@@ -2133,6 +2137,7 @@ mod tests {
         served.join().expect("over");
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_tabs_and_where_the_page_is_are_told_and_a_selection_can_be_asked_for() {
         let calls: Calls = Arc::default();
@@ -2165,6 +2170,7 @@ mod tests {
         served.join().expect("over");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_view_is_over_when_the_stream_is_closed_even_by_a_window_that_said_nothing() {
         let calls: Calls = Arc::default();
@@ -2205,6 +2211,7 @@ mod tests {
         assert!(gate.ack(now + FRAME_GAP).is_none(), "nothing from the old session remains held in the reset gate");
     }
 
+    #[cfg(unix)]
     #[test]
     fn input_and_navigation_sent_right_after_a_tab_switch_reach_the_new_tab() {
         let calls: Calls = Arc::default();
@@ -2358,6 +2365,7 @@ mod tests {
         assert_eq!(kept.last().map(String::as_str), Some("Error #25"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn inspect_at_and_console_errors_flow_over_the_view_stream() {
         let calls: Calls = Arc::default();
@@ -2447,6 +2455,7 @@ mod tests {
         served.join().expect("over");
     }
 
+    #[cfg(unix)]
     #[test]
     fn dialogs_file_choosers_downloads_cursor_hover_and_noopener_tabs_are_handled_live() {
         let calls: Calls = Arc::default();

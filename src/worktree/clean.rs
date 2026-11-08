@@ -159,8 +159,8 @@ fn after_the_merge(project: &Path, branch: &str, sha: &str) -> Option<usize> {
 
 /// Whether a pane of the window is in `folder` or in a folder of it (both read through the links of the disk, as `/var` is `/private/var`).
 fn open_in(folder: &Path, open: &[PathBuf]) -> bool {
-    let folder = folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf());
-    open.iter().any(|at| at.canonicalize().unwrap_or_else(|_| at.clone()).starts_with(&folder))
+    let folder = crate::os_fs::canonical(folder).unwrap_or_else(|_| folder.to_path_buf());
+    open.iter().any(|at| crate::os_fs::canonical(at).unwrap_or_else(|_| at.clone()).starts_with(&folder))
 }
 
 /// The Tasks of `project` that GitHub merged (`merged`) and whose days are over are looked at, and the safe ones are cleaned away; what stays is

@@ -129,6 +129,7 @@ fn executable_the_adapter_sees(line: &[&str], own: &dyn Fn(&str) -> bool) -> Str
 /// is started with that program, so that a Thread and the agent's own screen run the same one (his order A549 (3)); in every other case it is as it was.
 /// The lookup is the real one (`agents::search_dirs`): the test starts itself again with a PATH of its own that holds a stand-in `claude`, and `CURSIO_PATH_ONLY`
 /// so that no `claude` that the Mac under it has is on the way. The stand-in is never run.
+#[cfg(unix)]
 #[test]
 fn a_claude_adapter_is_started_with_the_persons_own_claude_where_one_is_found_and_they_set_none() {
     if let Some(folder) = std::env::var_os(OWN_CHILD).map(PathBuf::from) {
@@ -172,6 +173,7 @@ fn a_claude_adapter_is_started_with_the_persons_own_claude_where_one_is_found_an
 
 /// The decision alone (`cli::own_program_env`), with no program started: for the lines that name the adapter of Claude Code, and for the own line of every other
 /// card, so that a card that is added or reworded cannot take the person's `claude` in by a word of its line.
+#[cfg(unix)]
 #[test]
 fn only_a_claude_code_adapter_is_told_the_program_and_only_where_the_person_set_none_and_one_is_found() {
     let folder = crate::testkit::scratch::fresh("adapter-own-claude-decision");

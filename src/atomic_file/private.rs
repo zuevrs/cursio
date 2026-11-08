@@ -32,7 +32,16 @@ pub fn private_folder(dir: &Path) -> Result<()> {
 /// folder 0700, the whole store is open to the other accounts of a Linux machine until the server runs). A folder that is there is left as it
 /// is: unlike `private_folder` it does not look at it, for it is a folder of Cursio's own that an older build may have made 0755.
 pub fn make_private_folders(dir: &Path) -> Result<()> {
-    DirBuilder::new().recursive(true).mode(0o700).create(dir)
+    #[cfg(unix)]
+    {
+        DirBuilder::new().recursive(true).mode(0o700).create(dir)
+    }
+    // A file in the way is told by Windows as `it is there already`, which is the matter the other way round (a Unix says that part of
+    // the path is not a folder): `folder_cause` looks at the path and says which it is.
+    #[cfg(windows)]
+    {
+        DirBuilder::new().recursive(true).mode(0o700).create(dir).map_err(|error| super::folder_cause(dir, error))
+    }
 }
 
 /// A folder made new, for this person alone, under `base`, named `STEM-PID-COUNT`: the next count where a name is taken, by anyone and by
@@ -68,12 +77,16 @@ pub fn append_private(path: &Path) -> Result<File> {
 mod tests {
     use super::*;
     use crate::testkit::scratch::Scratch;
-    use std::os::unix::fs::{symlink, PermissionsExt as _};
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt as _;
+    use crate::os_fs::symlink;
 
+    #[cfg(unix)]
     fn mode_of(path: &Path) -> u32 {
         std::fs::symlink_metadata(path).unwrap().permissions().mode() & 0o7777
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_folder_that_is_not_there_is_made_for_the_person_alone_with_the_folders_above_it() {
         let root = Scratch::new("ob-private-made");
@@ -85,13 +98,14 @@ mod tests {
         private_folder(&deep).expect("the folder of the person's own is used again");
     }
 
+    #[cfg(unix)]
     #[test]
     fn folders_that_are_made_for_cursios_own_files_are_0700_and_one_that_was_there_is_left_as_it_is() {
         let root = Scratch::new("ob-private-folders");
         root.create();
         let old = root.join("old");
         std::fs::create_dir(&old).unwrap();
-        std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::os_fs::set_mode(&old, 0o755).unwrap();
         let deep = old.join("a").join("b");
         make_private_folders(&deep).unwrap();
         assert_eq!(mode_of(&deep), 0o700);
@@ -100,6 +114,7 @@ mod tests {
         make_private_folders(&deep).expect("again");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_folder_that_someone_else_could_have_made_is_not_one_to_write_in() {
         let root = Scratch::new("ob-private-refused");
@@ -123,6 +138,7 @@ mod tests {
         assert!(private_folder(&file).is_err());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_fresh_folder_is_new_empty_and_the_persons_alone_and_is_never_a_name_that_was_taken() {
         let root = Scratch::new("ob-private-fresh");
@@ -133,7 +149,7 @@ mod tests {
         // The names that this count would give next: a link to a folder of the person's, a folder that is open to all, a file.
         symlink(&victim, root.join(format!("x-{pid}-0"))).unwrap();
         std::fs::create_dir(root.join(format!("x-{pid}-1"))).unwrap();
-        std::fs::set_permissions(root.join(format!("x-{pid}-1")), std::fs::Permissions::from_mode(0o777)).unwrap();
+        crate::os_fs::set_mode(&root.join(format!("x-{pid}-1")), 0o777).unwrap();
         std::fs::write(root.join(format!("x-{pid}-2")), b"x").unwrap();
         let made = AtomicU32::new(0);
         let fresh = fresh_folder_counting(&root, "x", &made).unwrap();
@@ -159,6 +175,7 @@ mod tests {
         assert_eq!(std::fs::read_dir(&root).unwrap().count(), before, "nothing was made");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_log_is_made_for_the_person_alone_keeps_the_mode_it_has_and_follows_a_link() {
         use std::io::Write as _;
@@ -167,7 +184,7 @@ mod tests {
         let log = root.join("a.log");
         writeln!(append_private(&log).unwrap(), "one").unwrap();
         assert_eq!(mode_of(&log), 0o600);
-        std::fs::set_permissions(&log, std::fs::Permissions::from_mode(0o640)).unwrap();
+        crate::os_fs::set_mode(&log, 0o640).unwrap();
         writeln!(append_private(&log).unwrap(), "two").unwrap();
         assert_eq!(mode_of(&log), 0o640, "a person who changed the mode of a log has it as he changed it");
         assert_eq!(std::fs::read_to_string(&log).unwrap(), "one\ntwo\n");

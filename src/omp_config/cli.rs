@@ -358,6 +358,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn cli_end_to_end_json_and_human_with_stand_in() {
         let stand_in = StandIn::new("cli");

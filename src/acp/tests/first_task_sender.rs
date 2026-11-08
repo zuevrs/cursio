@@ -7,7 +7,7 @@
 use super::*;
 use crate::control::{agent_start_prompt_from, tagged, untagged};
 use crate::server::{Line, Server};
-use std::os::unix::net::UnixStream;
+use crate::os_socket::Stream as UnixStream;
 use std::sync::mpsc::Receiver;
 
 /// The two answers that bring an agent that was just started up.

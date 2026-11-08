@@ -781,6 +781,7 @@ mod tests {
     }
 
     impl Standin {
+        #[cfg(unix)]
         fn new(name: &str, body: &str) -> Standin {
             let dir = std::env::temp_dir().join(format!("cursio-forward-test-{}-{name}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
@@ -814,6 +815,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn alive(pid: i32) -> bool {
         // SAFETY: signal 0 only asks whether the process is there.
         pid > 0 && unsafe { libc::kill(pid, 0) } == 0
@@ -873,6 +875,7 @@ mod tests {
         assert_eq!(link(3000), "http://localhost:3000");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_forward_is_listening_when_its_port_is_held_and_ends_with_the_computer() {
         let standin = Standin::new("listen", "exec sleep 600");
@@ -905,6 +908,7 @@ mod tests {
         drop(held);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_port_that_is_taken_fails_once_and_is_made_when_it_is_asked_for_again() {
         let standin = Standin::new("taken", "echo 'bind [127.0.0.1]:1: Address already in use' >&2; exit 255");
@@ -929,6 +933,7 @@ mod tests {
         stop_machine(name);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_forward_that_meets_a_blip_of_a_port_in_use_is_started_once_more_and_listens() {
         // ssh is told the port is in use although nothing has it: its bind came just as this program looked at the port by
@@ -975,6 +980,7 @@ mod tests {
         stop_machine(name);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_forward_whose_ssh_ends_by_itself_is_made_again_after_a_pause_that_grows() {
         let standin = Standin::new("lost", "echo 'Connection reset by peer' >&2; exit 255");
@@ -991,6 +997,7 @@ mod tests {
         assert_eq!((pause(1, UNIT), pause(2, UNIT), pause(3, UNIT), pause(6, UNIT), pause(40, UNIT)), (UNIT, UNIT * 2, UNIT * 4, UNIT * 30, UNIT * 30));
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_forwards_that_are_on_are_the_ones_that_run_and_a_change_is_taken_up() {
         let standin = Standin::new("sync", "exec sleep 600");
@@ -1021,6 +1028,7 @@ mod tests {
         until("none to run", || describe(name).is_empty());
     }
 
+    #[cfg(unix)]
     #[test]
     fn remote_port_maps_to_a_local_browser_url_and_starts_an_ssh_forward_on_demand() {
         let standin = Standin::new("auto-browser", "exec sleep 600");
@@ -1068,6 +1076,7 @@ mod tests {
         until("none to run", || describe(name).is_empty());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_forward_whose_ssh_is_briefly_busy_at_the_start_waits_it_out_and_runs() {
         let standin = Standin::new("busy", "exec sleep 600");

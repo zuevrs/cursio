@@ -590,7 +590,7 @@ impl Repo {
     }
 
     fn open_shadow(root: &Path, shadows: &Path, limits: &Limits) -> Result<Repo> {
-        let top = root.canonicalize().map_err(|_| Error::NotARepo(format!("{} is not a folder", root.display())))?;
+        let top = crate::os_fs::canonical(root).map_err(|_| Error::NotARepo(format!("{} is not a folder", root.display())))?;
         if !top.is_dir() {
             return Err(Error::NotARepo(format!("{} is not a folder", root.display())));
         }
@@ -744,6 +744,19 @@ fn agents_own(repo: &Repo) -> Vec<PathBuf> {
     crate::vendors::own_files::places_inside(&repo.top)
 }
 
+/// A path under the top as the bytes that git is told it by in a pathspec: what a Unix writes, byte for byte, and `/` between the folders
+/// where Windows writes `\`, which git does not take for the same place.
+fn git_spelling(place: &Path) -> Vec<u8> {
+    #[cfg(unix)]
+    {
+        place.as_os_str().as_bytes().to_vec()
+    }
+    #[cfg(windows)]
+    {
+        crate::os_fs::git_name(place).into_bytes()
+    }
+}
+
 fn survey(repo: &Repo) -> Result<Survey> {
     let listed = repo.git().ask(&["ls-files", "-z", "--cached", "--others", "--exclude-standard"])?;
     let mut paths: Vec<&[u8]> = listed.split(|byte| *byte == 0).filter(|path| !path.is_empty()).collect();
@@ -828,7 +841,7 @@ fn write_tree(repo: &Repo) -> Result<Tree> {
         }
         for place in &own {
             specs.extend_from_slice(b":(exclude,literal)");
-            specs.extend_from_slice(place.as_os_str().as_bytes());
+            specs.extend_from_slice(&git_spelling(place));
             specs.push(0);
         }
         git.say(&["add", "-A", "--ignore-errors", "--pathspec-from-file=-", "--pathspec-file-nul"], Some(specs))?
@@ -1305,6 +1318,10 @@ fn safe_path(path: &str) -> Option<PathBuf> {
     if path.is_empty() || path.contains('\0') {
         return None;
     }
+    #[cfg(windows)]
+    if !names_that_windows_reads_as_they_are(path) {
+        return None;
+    }
     let mut clean = PathBuf::new();
     for part in Path::new(path).components() {
         match part {
@@ -1312,7 +1329,24 @@ fn safe_path(path: &str) -> Option<PathBuf> {
             _ => return None,
         }
     }
-    (clean.to_str() == Some(path)).then_some(clean)
+    #[cfg(unix)]
+    {
+        (clean.to_str() == Some(path)).then_some(clean)
+    }
+    // A tree tells its folders with `/` and the path that is built of them has the separator of the system: it is the same path where
+    // it says the same names.
+    #[cfg(windows)]
+    {
+        (crate::os_fs::git_name(&clean) == path).then_some(clean)
+    }
+}
+
+/// Whether every name in a path of a tree (`/` between them) is one that Windows takes to be what it says. It reads a backslash as a
+/// separator and a colon as the start of a stream (`a:b` is a stream of the file `a`), drops the dots and the spaces at the end of a name
+/// (`.git.` is `.git`), and names the folder `.git` also `GIT~1`: a tree from a Unix may have any of them, and none is written.
+#[cfg(windows)]
+fn names_that_windows_reads_as_they_are(path: &str) -> bool {
+    !path.contains(['\\', ':']) && path.split('/').all(|name| !name.ends_with(['.', ' ']) && !name.eq_ignore_ascii_case("git~1"))
 }
 
 /// Whether every folder on the way to `rel` is a folder and not a link, making the ones that are not there when

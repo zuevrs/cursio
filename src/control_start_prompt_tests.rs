@@ -13,7 +13,7 @@ fn start_with_prompt(
     shown: &str,
     prompt: &'static str,
 ) -> (std::sync::Arc<crate::server::Server>, std::sync::mpsc::Receiver<Vec<u8>>, std::thread::JoinHandle<Done>) {
-    use std::os::unix::net::UnixStream;
+    use crate::os_socket::Stream as UnixStream;
     let server = crate::server::Server::new_test_server();
     let _manager = server.add_test_pane(1, None, "cursio", Some("claude"));
     let written = server.add_test_pane(2, Some(1), process, thread.then_some("agent"));
@@ -138,7 +138,7 @@ type ThreadPane = (std::sync::Arc<crate::server::Server>, Written, Written, Line
 /// A pane (number 2, under the Manager) that is run as `process`, with `shown` on its screen and, when `at_work`, a state that it has
 /// told. The server counts it a Thread (`Pane::chat`) whatever its name: the wait of `agent prompt` is told by the name alone.
 fn thread_pane(process: &str, shown: &str, at_work: bool) -> ThreadPane {
-    use std::os::unix::net::UnixStream;
+    use crate::os_socket::Stream as UnixStream;
     let server = crate::server::Server::new_test_server();
     let manager = server.add_test_pane(1, None, "cursio", Some("claude"));
     let written = server.add_test_pane(2, Some(1), process, Some("agent"));

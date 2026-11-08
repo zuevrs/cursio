@@ -5,6 +5,7 @@ use super::*;
 use crate::testkit::scratch::Scratch;
 use crate::testkit::stage;
 
+#[cfg(unix)]
 #[test]
 fn a_bare_name_is_the_way_to_the_first_place_that_has_it() {
     let scratch = Scratch::new("way-to-found");
@@ -26,6 +27,7 @@ fn a_bare_name_that_no_place_has_is_no_program() {
     assert_eq!(way_to("", &[folder]), None, "an empty name is not one");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_that_is_not_named_from_the_root_is_no_place() {
     let scratch = Scratch::new("way-to-relative");

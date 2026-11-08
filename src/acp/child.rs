@@ -247,7 +247,9 @@ pub(super) struct ManagedChild {
 
 #[cfg(test)]
 impl ManagedChild {
+    #[cfg(unix)]
     pub(super) fn spawn(cmd: &mut std::process::Command) -> std::io::Result<Self> {
+        #[cfg(unix)]
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
         let child = cmd.spawn()?;
@@ -257,6 +259,7 @@ impl ManagedChild {
 
     /// Sends `SIGTERM` to the entire process group (`-group`), waits up to `grace` for all members of the group to exit,
     /// escalates to `SIGKILL` on `-group` if any member remains alive, and reaps the leader process.
+    #[cfg(unix)]
     pub(super) fn kill_and_wait(&mut self, grace: Duration) -> Option<std::process::ExitStatus> {
         if self.group > 0 {
             // Always signal `-group`, even if the leader has already exited, so backgrounded descendants receive SIGTERM.
@@ -288,6 +291,7 @@ impl ManagedChild {
     }
 }
 
+#[cfg(unix)]
 #[cfg(test)]
 impl Drop for ManagedChild {
     fn drop(&mut self) {
@@ -469,6 +473,7 @@ mod tests {
         assert!(!is_mcp("mcp is a word", None));
     }
 
+    #[cfg(unix)]
     #[test]
     fn managed_child_kills_process_group_even_after_leader_exits() {
         use std::io::BufRead;

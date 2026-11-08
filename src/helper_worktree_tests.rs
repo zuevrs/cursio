@@ -254,7 +254,7 @@ fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("cursio-helper-worktree-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+    crate::os_fs::canonical(&dir).unwrap()
 }
 
 /// A git of the test's own: no setting of the person's is read or touched.
@@ -282,7 +282,7 @@ fn repository(name: &str) -> (PathBuf, PathBuf) {
     git(&dir, &["init", "-q", "--template=", "app"]);
     git(&top, &["add", "."]);
     git(&top, &["commit", "-q", "-m", "first"]);
-    (dir, top.canonicalize().unwrap())
+    (dir, crate::os_fs::canonical(&top).unwrap())
 }
 
 #[test]
@@ -316,7 +316,7 @@ fn a_detached_head_is_ready_with_no_branch_and_a_repository_with_nothing_committ
     let empty = dir.join("empty");
     fs::create_dir_all(&empty).unwrap();
     git(&dir, &["init", "-q", "--template=", "empty"]);
-    let looked = look_repo(&empty.canonicalize().unwrap());
+    let looked = look_repo(&crate::os_fs::canonical(&empty).unwrap());
     assert_eq!(looked.repo, Repo::NoCommit);
     assert!(looked.project.is_some(), "it is a project, with nothing committed");
 
@@ -358,7 +358,7 @@ fn a_folder_that_is_a_worktree_of_another_checkout_is_ready_and_its_project_is_t
     let linked = dir.join("app-worktrees").join("task-one");
     fs::create_dir_all(linked.parent().unwrap()).unwrap();
     git(&top, &["worktree", "add", "-q", "-b", "cursio/task-one", linked.to_str().unwrap()]);
-    let linked = linked.canonicalize().unwrap();
+    let linked = crate::os_fs::canonical(&linked).unwrap();
     let looked = look_repo(&linked);
     assert_eq!(looked.repo, Repo::Ready(Ready { branch: Some("cursio/task-one".into()), changed: Some(0) }));
     let project = looked.project.expect("a project");
@@ -396,7 +396,7 @@ fn a_name_that_a_branch_or_a_folder_has_already_is_not_taken_again() {
     assert!(is_taken(&project, None, "review-2") && !is_taken(&project, None, "review-3"));
     assert_eq!(name_in(&project, None, &called), "review-3");
     // A file or a link of the name is in the way as much as a folder is (a link that points nowhere too).
-    std::os::unix::fs::symlink("/nonexistent-target", places.join("review-3")).unwrap();
+    crate::os_fs::symlink("/nonexistent-target", places.join("review-3")).unwrap();
     assert_eq!(name_in(&project, None, &called), "review-4");
     // The config's own folder for the Worktrees is where the folder is looked for.
     let elsewhere = dir.join("elsewhere");

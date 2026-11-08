@@ -5,6 +5,7 @@
 use super::*;
 
 /// A browser with one page at `url` that shows a picture, as `pretend_page` does, and no more of it.
+#[cfg(unix)]
 fn page_at(url: String) -> Arc<Cdp> {
     let (cdp, _thread) = crate::browser::tests::pretend_browser(move |asked| {
         let id = asked["id"].clone();
@@ -24,6 +25,7 @@ fn page_at(url: String) -> Arc<Cdp> {
     cdp
 }
 
+#[cfg(unix)]
 #[test]
 fn a_page_with_an_address_of_megabytes_has_it_cut_and_its_view_goes_on_showing_it() {
     let address = format!("https://example.com/{}", "a".repeat(300_000));
@@ -49,6 +51,7 @@ fn a_page_with_an_address_of_megabytes_has_it_cut_and_its_view_goes_on_showing_i
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn an_address_of_a_page_that_fits_goes_to_the_window_whole() {
     let address = format!("https://example.com/search?q={}", "\u{43f}\u{440}\u{438}\u{432}\u{435}\u{442}".repeat(100));

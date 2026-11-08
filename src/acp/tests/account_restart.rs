@@ -438,6 +438,7 @@ fn the_turn_that_waits_for_the_restart_waits_in_the_queue_in_its_place_and_can_b
 /// A program that stands in for Claude's adapter: it answers `initialize`, opens a session of its own for each `session/new` (named by its own
 /// process number, so that a process that is new has sessions that are new), and says to each prompt the account folder that its environment has.
 /// Words that hold `ratelimit` are answered with the error a rate limit gives. It is shell and nothing else, so that no program is started for a line.
+#[cfg(unix)]
 fn stand_in(folder: &Path, name: &str) -> PathBuf {
     let text = r#"#!/bin/sh
 n=0
@@ -596,6 +597,7 @@ impl Live {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Live {
     fn drop(&mut self) {
         // SAFETY: signals the group of the stand-in, which this test started and owns.
@@ -606,11 +608,13 @@ impl Drop for Live {
 }
 
 /// Whether the process with this number is still there.
+#[cfg(unix)]
 fn is_there(pid: i32) -> bool {
     // SAFETY: signal 0 only asks whether the process is there.
     unsafe { libc::kill(pid, 0) == 0 }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_runs_is_begun_again_on_the_account_in_use_and_its_environment_names_the_new_folder() {
     let profiles = Profiles::new("acct-live");
@@ -654,6 +658,7 @@ fn a_program_that_runs_is_begun_again_on_the_account_in_use_and_its_environment_
     assert!(at("user: first") < at(&words) && at(&words) < at("user: second"), "in its place: {rows:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_rotation_that_a_failed_turn_made_is_read_by_the_next_turn_of_a_program_that_runs() {
     let profiles = Profiles::new("acct-live-rotation");
@@ -670,6 +675,7 @@ fn a_rotation_that_a_failed_turn_made_is_read_by_the_next_turn_of_a_program_that
     assert_eq!(live.restarts.len(), 1);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_cannot_be_run_again_is_an_error_row_and_the_turn_does_not_go_to_the_old_one() {
     let profiles = Profiles::new("acct-live-gone");

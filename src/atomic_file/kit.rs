@@ -43,7 +43,9 @@ pub struct Ended {
 /// Runs the test with the whole path `test` again, alone, as a child process of this test binary that has `folder` for its folder
 /// (`child_folder`). A size limit (`RLIMIT_FSIZE`) and a signal belong to the whole process, so the cases that need one run in a
 /// process of their own and no other test meets it. `test` is the path that the test run prints, `atomic_file::disk_failure_tests::x`.
+#[cfg(unix)]
 pub fn run_child(test: &str, folder: &Path) -> Ended {
+    #[cfg(unix)]
     use std::os::unix::process::ExitStatusExt as _;
     let exe = std::env::current_exe().expect("the test binary");
     let out = std::process::Command::new(exe)
@@ -60,6 +62,7 @@ pub fn run_child(test: &str, folder: &Path) -> Ended {
 }
 
 /// `run_child` for a test that must pass in the child: told with what the child printed when it does not, and when it ran nothing.
+#[cfg(unix)]
 pub fn run_child_to_pass(test: &str, folder: &Path) {
     let ended = run_child(test, folder);
     assert!(ended.success, "the child failed:\n{}\n{}", ended.stdout, ended.stderr);
@@ -68,6 +71,7 @@ pub fn run_child_to_pass(test: &str, folder: &Path) {
 
 /// Makes a write that is more than `limit` bytes fail with the system's own error (`EFBIG`), as a full disk fails it, and not with the
 /// signal that ends the process (`SIGXFSZ` is let go of). For the whole process: only in a child (`run_child`).
+#[cfg(unix)]
 pub fn limit_files_to(limit: u64) {
     // SAFETY: `signal` and `setrlimit` are given plain values; the child that calls this ends with its test.
     unsafe {
@@ -86,6 +90,7 @@ pub fn folder(name: &str) -> PathBuf {
 }
 
 /// Whether this process is root, which no file mode stops: a test that needs a mode to refuse a write has nothing to show then.
+#[cfg(unix)]
 pub fn is_root() -> bool {
     // SAFETY: geteuid takes nothing and cannot fail.
     unsafe { libc::geteuid() == 0 }
@@ -113,7 +118,7 @@ fn leftovers(folder: &Path) -> Vec<String> {
 ///
 /// And no temporary file is left in either folder.
 pub fn links_stay_links(path: &Path, old: &[u8], mut save: impl FnMut()) {
-    use std::os::unix::fs::symlink;
+    use crate::os_fs::symlink;
     let dir = path.parent().expect("a writer's file is in a folder");
     std::fs::create_dir_all(dir).unwrap();
     let theirs = dir.join("dotfiles");

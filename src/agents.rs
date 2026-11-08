@@ -1465,6 +1465,7 @@ mod tests {
         assert_eq!(shown, ["Codex", "Mine"]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn programs_are_found_by_their_files() {
         let dir = std::env::temp_dir().join(format!("cursio-agents-{}", std::process::id()));

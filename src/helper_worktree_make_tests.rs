@@ -12,7 +12,7 @@ fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("cursio-helper-make-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+    crate::os_fs::canonical(&dir).unwrap()
 }
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -42,7 +42,7 @@ fn repository(name: &str) -> (PathBuf, PathBuf) {
     git(&top, &["add", "."]);
     git(&top, &["commit", "-q", "-m", "first"]);
     fs::write(top.join(".env"), "TOKEN=secret\n").unwrap();
-    (dir, top.canonicalize().unwrap())
+    (dir, crate::os_fs::canonical(&top).unwrap())
 }
 
 fn plain() -> Config {
@@ -67,7 +67,7 @@ fn a_helper_s_worktree_is_a_task_s_beside_the_project_on_a_branch_of_its_own_wit
     let made = make(&project, &ready, &top, &called, &plain()).unwrap();
     assert_eq!(made.name, "fix-login");
     assert_eq!(made.branch, "cursio/fix-login");
-    assert_eq!(made.path, dir.join("app-worktrees").join("fix-login").canonicalize().unwrap());
+    assert_eq!(made.path, crate::os_fs::canonical(&dir.join("app-worktrees").join("fix-login")).unwrap());
     assert_eq!(made.cwd, made.path, "started at the top where the Folder was the top");
     assert!(made.path.join("README").is_file() && made.path.join(".git").exists());
     assert_eq!(fs::read_to_string(made.path.join(".env")).unwrap(), "TOKEN=secret\n", "what the project needs to run is carried over");
@@ -108,7 +108,7 @@ fn the_worktree_goes_where_the_config_says_and_the_setup_the_project_has_is_not_
     let places = dir.join("places");
     let config = Config { worktree_dir: Some(places.to_string_lossy().into_owned()), ..plain() };
     let made = make(&project, &ready, &top, &Called { name: Some("two"), ..Called::default() }, &config).unwrap();
-    assert_eq!(made.path, places.join("app").join("two").canonicalize().unwrap());
+    assert_eq!(made.path, crate::os_fs::canonical(&places.join("app").join("two")).unwrap());
     assert!(!made.path.join("ran-setup").exists(), "the repository's own command is run by a person's yes, never by a helper's start");
     assert!(made.notes.iter().any(|note| note.contains("setup command was not run")), "{:?}", made.notes);
     // A setting that is no whole path is the config's fault and makes nothing.

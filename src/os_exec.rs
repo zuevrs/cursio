@@ -327,7 +327,7 @@ mod tests {
     fn read_all(reader: &mut Unblocked, size: usize) -> (Vec<u8>, usize, Option<std::io::ErrorKind>) {
         use std::io::Read as _;
         let (mut got, mut would_block) = (Vec::new(), 0);
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
         let mut bytes = vec![0u8; size];
         while Instant::now() < until {
             match reader.read(&mut bytes) {
@@ -362,7 +362,7 @@ mod tests {
         let begun = Instant::now();
         let error = reader.read(&mut [0u8; 8]).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock);
-        assert!(begun.elapsed() < Duration::from_millis(300), "it did not wait for the source");
+        assert!(begun.elapsed() < crate::testkit::slack_below(Duration::from_millis(300), Duration::from_millis(400)), "it did not wait for the source");
     }
 
     #[test]
@@ -506,7 +506,7 @@ mod tests {
         command.args(["-NoProfile", "-Command", "Start-Sleep -Seconds 60"]).stdin(std::process::Stdio::null());
         let mut child = own_group(&mut command).spawn().expect("a shell to start");
         kill_group(child.id() as i32);
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let until = std::time::Instant::now() + crate::testkit::slack_for(std::time::Duration::from_secs(20));
         while child.try_wait().unwrap().is_none() {
             assert!(std::time::Instant::now() < until, "it was not ended");
             std::thread::sleep(std::time::Duration::from_millis(50));

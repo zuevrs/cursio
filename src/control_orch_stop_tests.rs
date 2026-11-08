@@ -1,6 +1,6 @@
 #[test]
 fn interrupt_kind_and_agent_stop_cancel_thread_tsp_and_terminal_and_refuse_own_pane() {
-    use std::os::unix::net::UnixStream;
+    use crate::os_socket::Stream as UnixStream;
 
     // 1. Shared `interrupt_kind` rule and byte encodings for TSP, Thread, and Terminal.
     assert_eq!(interrupt_kind(true, true), InterruptKind::Tsp);
@@ -69,7 +69,7 @@ fn interrupt_kind_and_agent_stop_cancel_thread_tsp_and_terminal_and_refuse_own_p
 
 #[test]
 fn agent_prompt_with_interrupt_stops_first_then_prompts_and_waits_for_the_new_turn() {
-    use std::os::unix::net::UnixStream;
+    use crate::os_socket::Stream as UnixStream;
 
     let server = crate::server::Server::new_test_server();
     let _manager_rx = server.add_test_pane(1, None, "cursio", Some("claude"));

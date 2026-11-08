@@ -222,7 +222,9 @@ fn output_of(told: &[chat::Event]) -> Vec<Detail> {
         .unwrap_or_else(|| panic!("a tool that ended in {told:?}"))
 }
 
+#[cfg(unix)]
 fn is_the_pixel_kept_privately(path: &std::path::Path) {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
     assert_eq!(std::fs::read(path).expect("the file"), crate::term_images::decode_base64(PIXEL.as_bytes()).unwrap());
     assert_eq!(std::fs::metadata(path).unwrap().permissions().mode() & 0o777, 0o600, "{path:?}");
@@ -230,6 +232,7 @@ fn is_the_pixel_kept_privately(path: &std::path::Path) {
     assert_eq!(path.extension().and_then(|extension| extension.to_str()), Some("png"));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_picture_that_the_agent_says_is_kept_in_a_file_of_the_users_alone_and_said_as_a_link_to_it() {
     let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
@@ -251,6 +254,7 @@ fn a_picture_that_the_agent_says_is_kept_in_a_file_of_the_users_alone_and_said_a
     assert!(said_in(&talk.heard()).starts_with("![image](file:///"));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_picture_that_a_tool_gives_back_is_a_link_to_a_file_in_what_the_tool_shows() {
     let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
@@ -356,7 +360,7 @@ fn extract_pictures_refuses_https_svg_oversize_parent_escape_and_symlink_outside
     std::fs::write(&huge_path, &huge).unwrap();
 
     let symlink_path = cwd.join("linked.png");
-    std::os::unix::fs::symlink(&outside_png, &symlink_path).unwrap();
+    crate::os_fs::symlink(&outside_png, &symlink_path).unwrap();
 
     for token in [
         "![web](https://example.com/pic.png)".to_string(),

@@ -46,8 +46,10 @@ fn a_run_is_kept_in_memory_and_in_a_file_that_reads_back_the_same() {
     let _ = std::fs::remove_dir_all(folder);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_that_is_only_for_its_owner() {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
     let (folder, file) = scratch();
     let log = Log::open(file.clone(), NOW);

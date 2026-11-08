@@ -6,6 +6,7 @@
 //! row). The programs are `sh -c` scripts and `printf`, never an agent.
 
 use super::*;
+#[cfg(unix)]
 use std::os::unix::process::CommandExt as _;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -55,6 +56,7 @@ impl StandIn {
     }
 }
 
+#[cfg(unix)]
 impl Panes for StandIn {
     fn launch(&mut self, launch: Launch) -> Result<u32, String> {
         let typed = launch.input.ok_or("nothing was typed")?;
@@ -131,6 +133,7 @@ fn marks() -> Marks {
 }
 
 /// Runs `words` as `cursio run -- WORDS` would, against `stand`, and says what it came to.
+#[cfg(unix)]
 fn ran_in(stand: &mut StandIn, words: &[&str], timeout: Option<Duration>) -> Ran {
     let words: Vec<String> = words.iter().map(|word| word.to_string()).collect();
     let marks = marks();
@@ -139,6 +142,7 @@ fn ran_in(stand: &mut StandIn, words: &[&str], timeout: Option<Duration>) -> Ran
     finish(stand, pane, &marks, timeout).expect("the run ends")
 }
 
+#[cfg(unix)]
 fn ran(words: &[&str]) -> Ran {
     ran_in(&mut StandIn::default(), words, Some(Duration::from_secs(30)))
 }
@@ -249,30 +253,35 @@ fn two_runs_do_not_share_their_marks() {
 
 // ---- a run against the stand-in -----------------------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[test]
 fn a_command_that_ends_with_0_gives_what_it_wrote() {
     let ran = ran(&["sh", "-c", "echo hello; echo there"]);
     assert_eq!(ran, Ran { exit: 0, output: "hello\nthere\n".into(), truncated: false, timed_out: false });
 }
 
+#[cfg(unix)]
 #[test]
 fn a_command_that_ends_with_7_gives_7_and_what_it_wrote() {
     let ran = ran(&["sh", "-c", "echo failing; echo and more >&2; exit 7"]);
     assert_eq!(ran, Ran { exit: 7, output: "failing\nand more\n".into(), truncated: false, timed_out: false });
 }
 
+#[cfg(unix)]
 #[test]
 fn a_command_that_wrote_nothing_gives_nothing() {
     assert_eq!(ran(&["true"]), Ran { exit: 0, output: String::new(), truncated: false, timed_out: false });
     assert_eq!(ran(&["false"]).exit, 1);
 }
 
+#[cfg(unix)]
 #[test]
 fn what_a_command_wrote_without_a_newline_is_given_as_it_is() {
     assert_eq!(ran(&["printf", "abc"]).output, "abc");
     assert_eq!(ran(&["printf", "abc\\n"]).output, "abc\n");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_command_that_wrote_200_kb_gives_the_last_64_and_says_it_cut() {
     // 20,000 rows of 10 bytes: 200,000 bytes. The stand-in keeps all of it, as a pane that keeps 100,000 rows would.
@@ -287,6 +296,7 @@ fn a_command_that_wrote_200_kb_gives_the_last_64_and_says_it_cut() {
     assert!(numbers.windows(2).all(|pair| pair[1] == pair[0] + 1));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_command_that_never_ends_is_cut_by_the_time_given_and_its_pane_is_closed() {
     let mut stand = StandIn::default();
@@ -301,6 +311,7 @@ fn a_command_that_never_ends_is_cut_by_the_time_given_and_its_pane_is_closed() {
     assert!(pane.child.try_wait().expect("the program can be asked").is_some(), "and the program in it is gone");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_word_with_a_space_and_a_quote_reaches_the_command_as_it_was_given() {
     let hostile = "it's a \"test\" with $HOME, `date`, $(date), a; semicolon && more | pipes > files and a \\ backslash";
@@ -311,6 +322,7 @@ fn a_word_with_a_space_and_a_quote_reaches_the_command_as_it_was_given() {
     assert_eq!(ran(&["printf", "[%s][%s]", "", "-n"]).output, "[][-n]");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_command_may_end_the_line_it_runs_with_exit() {
     // `exit 3` in the line ends the line, and the script goes on to say that it did.
@@ -319,6 +331,7 @@ fn a_command_may_end_the_line_it_runs_with_exit() {
     assert!(!ran.timed_out);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_line_that_does_not_parse_says_so_and_does_not_end_with_0() {
     let ran = ran(&["echo 'unclosed"]);
@@ -327,6 +340,7 @@ fn a_line_that_does_not_parse_says_so_and_does_not_end_with_0() {
     assert!(!ran.output.is_empty(), "the shell's own words are what the command wrote");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_end_of_what_a_program_wrote_that_comes_a_moment_after_it_ended_is_waited_for() {
     let mut stand = StandIn { lag: Duration::from_millis(400), ..StandIn::default() };
@@ -334,6 +348,7 @@ fn the_end_of_what_a_program_wrote_that_comes_a_moment_after_it_ended_is_waited_
     assert_eq!(ran, Ran { exit: 4, output: "late\n".into(), truncated: false, timed_out: false });
 }
 
+#[cfg(unix)]
 #[test]
 fn a_long_line_comes_back_as_the_rows_the_pane_showed() {
     // A pane shows a line of 250 letters as three rows, and a read gives the rows: the verb's words say that what comes back is what the
@@ -343,6 +358,7 @@ fn a_long_line_comes_back_as_the_rows_the_pane_showed() {
     assert_eq!(rows, vec![COLUMNS, COLUMNS, 30]);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_pane_that_is_gone_is_an_error_and_not_a_run() {
     let mut stand = StandIn::default();

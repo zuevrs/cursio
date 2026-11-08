@@ -44,7 +44,7 @@ fn project_with_submodule(base: &Path) -> PathBuf {
     git(&app, &["commit", "-q", "-m", "the app"], false);
     git(&app, &["submodule", "add", "-q", &lib.display().to_string(), "vendor/lib"], true);
     git(&app, &["commit", "-q", "-m", "add the submodule"], false);
-    app.canonicalize().unwrap()
+    crate::os_fs::canonical(&app).unwrap()
 }
 
 /// Lets the code under test use the `file` transport until it is dropped.
@@ -75,8 +75,9 @@ fn a_new_task_has_the_files_of_the_submodules_of_its_project_and_none_of_it_is_a
     let app = project_with_submodule(base.create());
     let _local = LocalTransport::allow();
     let made = made_in(&app, "fix").expect("the task is made");
+    // A machine whose git has `core.autocrlf` writes the file with the line end that the person's own files have: it is the file that is looked at.
     assert_eq!(
-        fs::read_to_string(made.path.join("vendor/lib/lib.txt")).ok().as_deref(),
+        fs::read_to_string(made.path.join("vendor/lib/lib.txt")).ok().map(|text| text.replace("\r\n", "\n")).as_deref(),
         Some("the library\n"),
         "the folder of the submodule is not empty: `git worktree add` leaves it so, and the task has to fill it"
     );

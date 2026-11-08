@@ -29,6 +29,7 @@ fn answer_name(url: &str) -> String {
 
 /// A `curl` that writes down its arguments (a line for each, then `--end`) in `calls`, and says the content of `answers/ADDRESS` for the
 /// address it is asked (the last of its arguments), or ends in 22, the way `curl --fail` does for a page that is not there.
+#[cfg(unix)]
 fn curl(dir: &Path) -> PathBuf {
     let here = dir.display();
     stage::executable(
@@ -57,6 +58,7 @@ fn first_call(dir: &Path) -> Vec<String> {
 }
 
 /// An agent in `bin` that prints `line` for `--version` and writes down every start in `agent-runs` (what it was asked, a line for each).
+#[cfg(unix)]
 fn agent(dir: &Path, name: &str, line: &str) {
     let here = dir.display();
     stage::executable(
@@ -141,6 +143,7 @@ fn the_manifest_of_an_npm_package_names_its_version_and_anything_else_names_none
     assert_eq!(read_npm(big.as_bytes()).as_deref(), Some("2.0.0"));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_page_feed_is_one_request_that_fails_on_an_error_is_https_only_and_follows_nothing() {
     let dir = folder("text");
@@ -158,6 +161,7 @@ fn a_page_feed_is_one_request_that_fails_on_an_error_is_https_only_and_follows_n
     assert!(!words.iter().any(|word| word.contains(env!("CARGO_PKG_VERSION"))), "no version of this app is in the request");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_github_feed_is_the_head_of_the_latest_release_that_the_apps_own_check_asks_for() {
     let dir = folder("github");
@@ -177,6 +181,7 @@ fn a_github_feed_is_the_head_of_the_latest_release_that_the_apps_own_check_asks_
     assert_eq!(ask_feed(program.as_os_str(), Feed::GithubTag("other/thing")), None);
 }
 
+#[cfg(unix)]
 #[test]
 fn an_npm_feed_asks_the_latest_of_the_package_at_the_registry_and_reads_its_version() {
     let dir = folder("npm");
@@ -187,6 +192,7 @@ fn an_npm_feed_asks_the_latest_of_the_package_at_the_registry_and_reads_its_vers
     assert_eq!(ask_feed(program.as_os_str(), Feed::Npm("opencode-ai")), None, "a package that the registry does not have says nothing");
 }
 
+#[cfg(unix)]
 #[test]
 fn an_agent_with_no_feed_is_never_asked_and_a_place_that_answers_wrongly_says_nothing() {
     let dir = folder("wrong");
@@ -206,6 +212,7 @@ fn an_agent_with_no_feed_is_never_asked_and_a_place_that_answers_wrongly_says_no
     assert_eq!(ask_feed(broken.as_os_str(), Feed::Text(url)), None, "an error is not an answer, whatever it printed");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_says_no_version_is_not_asked_about_and_one_that_does_has_its_feed_asked_once() {
     let dir = folder("look");
@@ -227,6 +234,7 @@ fn a_program_that_says_no_version_is_not_asked_about_and_one_that_does_has_its_f
     assert!(started.lines().all(|line| line.ends_with(" --version")), "{started}");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_agents_that_are_looked_at_are_the_installed_ones_that_have_a_feed_in_the_order_of_the_agents_page() {
     let dir = folder("candidates");
@@ -327,6 +335,7 @@ fn the_agents_have_a_day_of_their_own_and_the_rule_of_the_apps_ask() {
     assert!(super::due(&agents_answered, NOW) && !due(&agents_answered, NOW));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_whole_look_runs_each_installed_agent_once_a_day_and_never_starts_a_real_one() {
     let dir = folder("whole");
@@ -357,6 +366,7 @@ fn a_whole_look_runs_each_installed_agent_once_a_day_and_never_starts_a_real_one
     assert!(!all.contains("grok"), "an agent with no feed is not even asked for its version");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_failed_look_is_made_again_at_the_next_start_twice_in_a_day_at_the_most() {
     let dir = folder("failing");
@@ -376,6 +386,7 @@ fn a_failed_look_is_made_again_at_the_next_start_twice_in_a_day_at_the_most() {
     assert_eq!((next.agents, next.agents_failed.len(), next.agents_answered), (vec![found("claude", "2.1.2", "2.1.9")], 0, NOW + DAY + 500));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_look_that_pauses_between_agents_makes_the_pause_and_one_that_is_not_due_makes_none() {
     let dir = folder("pause");

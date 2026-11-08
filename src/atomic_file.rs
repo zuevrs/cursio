@@ -76,7 +76,14 @@ pub fn resolved(path: &Path) -> Result<PathBuf> {
             Err(_) => return Ok(at),
         }
     }
-    Err(Error::from_raw_os_error(libc::ELOOP))
+    Err(if cfg!(unix) { Error::from_raw_os_error(libc::ELOOP) } else { Error::other("too many levels of symbolic links") })
+}
+
+/// A failure that the code finds for itself in a path, told by the number that a Unix gives it (`EISDIR`, `ENOTDIR`, `ENOENT`). Windows reads
+/// the same number as a failure of its own (21 is `the device is not ready`, 20 is `the device cannot be found`), so there the error says
+/// its kind instead, which `io_words` has the words for on every system.
+fn found(unix_code: i32, kind: ErrorKind) -> Error {
+    if cfg!(unix) { Error::from_raw_os_error(unix_code) } else { Error::from(kind) }
 }
 
 /// Writes `bytes` as the whole of the file at `path`, or leaves the file as it was: the new file is made beside the one that `path`
@@ -110,7 +117,7 @@ pub fn keep_copy(file: &Path, copy: &Path, bytes: &[u8]) -> Result<()> {
 fn put(path: &Path, mode: Mode, to_disk: bool, fill: impl FnOnce(&mut File) -> Result<()>) -> Result<()> {
     let target = resolved(path)?;
     if target.is_dir() {
-        return Err(Error::from_raw_os_error(libc::EISDIR));
+        return Err(found(libc::EISDIR, ErrorKind::IsADirectory));
     }
     let folder = target.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
     make_folder(folder)?;
@@ -125,7 +132,28 @@ fn put(path: &Path, mode: Mode, to_disk: bool, fill: impl FnOnce(&mut File) -> R
 
 /// The folder of a file, made for the person alone with the folders above it where they are not there (see `folder_cause`).
 fn make_folder(folder: &Path) -> Result<()> {
-    DirBuilder::new().recursive(true).mode(0o700).create(folder).map_err(|error| folder_cause(folder, error))
+    let create = || DirBuilder::new().recursive(true).mode(0o700).create(folder);
+    #[cfg(unix)]
+    let made = create();
+    // Two writers that make the same folder at the same moment: Windows tells the one that is a moment late `access denied` while the
+    // other is still making it, and the folder is there a moment after, which is all that either asked for.
+    #[cfg(windows)]
+    let made = {
+        let mut made = create();
+        for _ in 0..40 {
+            if !matches!(&made, Err(error) if error.kind() == ErrorKind::PermissionDenied) {
+                break;
+            }
+            if folder.is_dir() {
+                made = Ok(());
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            made = create();
+        }
+        made
+    };
+    made.map_err(|error| folder_cause(folder, error))
 }
 
 /// What a folder that could not be made is told as. A path that is there and is not a folder is told as that: the system's own words
@@ -138,7 +166,7 @@ pub(crate) fn folder_cause(folder: &Path, error: Error) -> Error {
     }
     // The first part of the path that is there at all (`mkdir` said so) is a file, or a link to nothing.
     let stuck = folder.ancestors().find(|at| std::fs::symlink_metadata(at).is_ok()).unwrap_or(folder);
-    Error::from_raw_os_error(if std::fs::metadata(stuck).is_err() { libc::ENOENT } else { libc::ENOTDIR })
+    if std::fs::metadata(stuck).is_err() { found(libc::ENOENT, ErrorKind::NotFound) } else { found(libc::ENOTDIR, ErrorKind::NotADirectory) }
 }
 
 /// The rename that puts the new file where the old one is. A test makes it fail with the error of a system call (`kit::RENAME_FAILS`:
@@ -148,7 +176,7 @@ fn take_place(staging: &Path, target: &Path) -> Result<()> {
     if let Some(code) = kit::RENAME_FAILS.with(Cell::take) {
         return Err(Error::from_raw_os_error(code));
     }
-    std::fs::rename(staging, target)
+    crate::os_fs::rename_over(staging, target)
 }
 
 /// The longest name that a file has on the disks that Cursio meets (APFS and ext4 both give 255 bytes).

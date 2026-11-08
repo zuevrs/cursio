@@ -18,7 +18,7 @@ impl Project {
         let base = std::env::temp_dir().join(format!("cursio-checkpoint-{name}-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("work")).unwrap();
-        let base = base.canonicalize().unwrap();
+        let base = crate::os_fs::canonical(&base).unwrap();
         let project = Project { dir: base.join("work"), base };
         project.run(&["init", "-q"]);
         // What the code under test asks git is not given `-c core.autocrlf=false` as the fixture's own commands are: a test
@@ -36,7 +36,7 @@ impl Project {
         let base = std::env::temp_dir().join(format!("cursio-checkpoint-folder-{name}-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("work")).unwrap();
-        let base = base.canonicalize().unwrap();
+        let base = crate::os_fs::canonical(&base).unwrap();
         Some(Project { dir: base.join("work"), base })
     }
 
@@ -95,6 +95,7 @@ impl Project {
         std::fs::symlink_metadata(self.path(rel)).is_ok()
     }
 
+    #[cfg(unix)]
     fn set_exec(&self, rel: &str, on: bool) {
         std::fs::set_permissions(self.path(rel), std::fs::Permissions::from_mode(if on { 0o755 } else { 0o644 })).unwrap();
     }
@@ -159,9 +160,10 @@ fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("cursio-checkpoint-scratch-{name}-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+    crate::os_fs::canonical(&dir).unwrap()
 }
 
+#[cfg(unix)]
 #[test]
 fn a_hook_that_leaves_something_running_does_not_hold_git_up() {
     let Some(project) = Project::new("held") else { return };
@@ -185,6 +187,7 @@ fn a_hook_that_leaves_something_running_does_not_hold_git_up() {
 
 // ---- making one -------------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[test]
 fn a_checkpoint_holds_the_files_git_would_add_and_changes_nothing_of_the_persons() {
     let Some(p) = Project::new("holds") else { return };
@@ -401,6 +404,7 @@ fn two_scopes_count_their_own_turns() {
 // ---- undo -------------------------------------------------------------------------------------------------------
 
 /// A project and one turn of an agent in it: the files before, the files after.
+#[cfg(unix)]
 fn a_turn_of_an_agent(name: &str) -> Option<(Project, Checkpoint, Checkpoint)> {
     let p = Project::new(name)?;
     p.write("keep.txt", "keep\n");
@@ -423,6 +427,7 @@ fn a_turn_of_an_agent(name: &str) -> Option<(Project, Checkpoint, Checkpoint)> {
     Some((p, start, end))
 }
 
+#[cfg(unix)]
 #[test]
 fn undo_puts_back_what_the_agent_changed_and_takes_away_what_it_made() {
     let Some((p, start, end)) = a_turn_of_an_agent("undo") else { return };
@@ -447,6 +452,7 @@ fn undo_puts_back_what_the_agent_changed_and_takes_away_what_it_made() {
     assert!(plan.restored.is_empty() && plan.deleted.is_empty(), "it is already back");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_plan_says_what_undo_would_do_and_does_none_of_it() {
     let Some((p, start, end)) = a_turn_of_an_agent("plan") else { return };
@@ -496,6 +502,7 @@ fn undo_leaves_what_the_person_changed_since_and_force_overwrites_it_per_path() 
     assert_eq!(p.show(&format!("{}:new.txt", last.before.unwrap().commit)), b"made by the agent, and kept by the person\n");
 }
 
+#[cfg(unix)]
 #[test]
 fn undo_of_an_undo_brings_the_turn_back_and_still_guards_what_was_done_since() {
     let Some((p, start, end)) = a_turn_of_an_agent("redo") else { return };
@@ -517,6 +524,7 @@ fn undo_of_an_undo_brings_the_turn_back_and_still_guards_what_was_done_since() {
     assert!(redo.restored.contains(&"made/deep/new.txt".to_string()));
 }
 
+#[cfg(unix)]
 #[test]
 fn undo_of_a_turn_that_is_back_says_so_and_makes_no_checkpoint() {
     let Some((p, start, end)) = a_turn_of_an_agent("twice") else { return };
@@ -530,6 +538,7 @@ fn undo_of_a_turn_that_is_back_says_so_and_makes_no_checkpoint() {
     assert_eq!(list(&p.dir, "s").unwrap().len(), made);
 }
 
+#[cfg(unix)]
 #[test]
 fn undo_handles_a_rename_a_link_a_file_that_became_a_link_and_the_executable_bit() {
     let Some(p) = Project::new("kinds") else { return };
@@ -544,8 +553,8 @@ fn undo_handles_a_rename_a_link_a_file_that_became_a_link_and_the_executable_bit
     std::fs::rename(p.path("old.txt"), p.path("new.txt")).unwrap();
     p.write("new.txt", &body.replace("line 7", "line seven"));
     p.remove("x.txt");
-    std::os::unix::fs::symlink("a.txt", p.path("x.txt")).unwrap();
-    std::os::unix::fs::symlink("a.txt", p.path("lnk")).unwrap();
+    crate::os_fs::symlink("a.txt", p.path("x.txt")).unwrap();
+    crate::os_fs::symlink("a.txt", p.path("lnk")).unwrap();
     p.set_exec("tool.sh", false);
     let end = on_turn_end("s", &p.dir).unwrap().unwrap();
 
@@ -673,6 +682,7 @@ fn a_file_that_has_a_filter_is_still_left_to_git_and_is_not_converted() {
     assert_eq!(p.read("plain.md"), "plain before\n");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_project_with_no_attributes_gets_its_files_back_as_they_were_with_the_modes_it_had() {
     let Some(p) = Project::new("no-attributes") else { return };
@@ -695,6 +705,7 @@ fn a_project_with_no_attributes_gets_its_files_back_as_they_were_with_the_modes_
     assert_eq!(tree_now(&p.dir).unwrap(), start.tree);
 }
 
+#[cfg(unix)]
 #[test]
 fn undo_keeps_the_permissions_of_a_file_it_replaces_and_gives_a_file_it_makes_what_git_recorded() {
     let Some(p) = Project::new("modes") else { return };
@@ -799,6 +810,7 @@ fn a_project_that_is_not_the_home_has_a_dot_claude_folder_of_its_own_that_is_kep
     assert_eq!(p.changes(&start, &end), ["A .claude/commands/review.md", "A .claude/settings.json"], "a `.claude` in the project is the person's own");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_that_cannot_be_read_is_noted_and_the_rest_is_kept() {
     let Some(p) = Project::new("unreadable") else { return };
@@ -829,9 +841,22 @@ fn a_path_that_could_leave_the_project_or_touch_git_is_never_written() {
     }
 }
 
+/// A tree from a Unix may have names that Windows reads as others, and none of them is written: a backslash is a separator, a colon begins
+/// a stream, the dots and spaces at the end of a name are dropped (`.git.` is `.git`), and `GIT~1` is the short name of `.git`. The folders
+/// of a path that is written are the ones that the tree names.
+#[cfg(windows)]
+#[test]
+fn a_name_that_windows_would_read_as_another_is_never_written() {
+    for bad in ["a\\b", "C:x", "a:b", "a/b:stream", ".git.", ".git ", "a/.git./x", "GIT~1/config", "git~1", "x/GIT~1/y", "a."] {
+        assert_eq!(safe_path(bad), None, "{bad:?}");
+    }
+    assert_eq!(safe_path("a/b.c"), Some(PathBuf::from("a").join("b.c")));
+    assert_eq!(safe_path("src/a b/c.rs").unwrap().components().count(), 3, "a path of three names is three folders and files");
+}
+
 #[test]
 fn a_link_on_the_way_is_not_followed_and_a_link_in_the_place_is_replaced_not_written_through() {
-    use std::os::unix::fs::symlink;
+    use crate::os_fs::symlink;
     let base = scratch("links");
     let (top, outside) = (base.join("top"), base.join("outside"));
     std::fs::create_dir_all(&top).unwrap();

@@ -3,7 +3,9 @@
 //! `uninstall` for it (a verb that is not there is not made up here), so the asks are the ones of an append: what the person had is the first
 //! part of the file as it was, to the byte; a second `install` adds nothing; a link stays a link; and a file that cannot be read is left alone.
 
-use std::os::unix::fs::{PermissionsExt as _, symlink};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt as _;
+use crate::os_fs::symlink;
 use std::path::{Path, PathBuf};
 
 use super::states::*;
@@ -92,6 +94,7 @@ struct Placed {
     before: Option<Vec<u8>>,
 }
 
+#[cfg(unix)]
 fn place(state: Rc, home: &Path) -> Placed {
     let rc = home.join(".zshrc");
     let mut real = rc.clone();
@@ -148,6 +151,7 @@ fn install(home: &Path) -> Told {
     (lines, done.err())
 }
 
+#[cfg(unix)]
 fn exercise(state: Rc) -> Broken {
     let scratch = Scratch::new("agent-files-rc");
     let home = scratch.create().to_path_buf();
@@ -211,6 +215,7 @@ fn exercise(state: Rc) -> Broken {
     broken
 }
 
+#[cfg(unix)]
 #[test]
 fn zsh_rc_file_against_every_state() {
     let mut matrix = Matrix::new("completions rc");
@@ -290,6 +295,7 @@ fn the_script() -> Vec<u8> {
     std::fs::read(plan_in(&home).file).unwrap()
 }
 
+#[cfg(unix)]
 fn exercise_script(state: Script, reference: &[u8]) -> Broken {
     let scratch = Scratch::new("agent-files-script");
     let home = scratch.create().to_path_buf();
@@ -390,6 +396,7 @@ fn exercise_script(state: Script, reference: &[u8]) -> Broken {
     broken
 }
 
+#[cfg(unix)]
 #[test]
 fn zsh_completion_script_against_every_state() {
     let reference = the_script();

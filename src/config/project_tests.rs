@@ -157,7 +157,7 @@ fn a_folder_is_the_same_folder_through_a_link_a_slash_a_dot_dot_and_the_other_ca
     let real = base.join("Real");
     std::fs::create_dir_all(real.join("src")).unwrap();
     let link = base.join("link");
-    std::os::unix::fs::symlink(&real, &link).unwrap();
+    crate::os_fs::symlink(&real, &link).unwrap();
     let table = |key: &str| parsed(&format!("[projects.\"{key}\"]\ncheckpoints = false\n"));
     let holds = |config: &Config, dir: &Path| !config.for_folder(dir).checkpoints_in_chats();
     // The key is the link, the pane is in the folder it points at, and the other way round.
@@ -386,7 +386,7 @@ fn a_change_for_a_project_is_written_to_the_file_whole_and_through_the_link_that
     std::fs::create_dir_all(target.parent().unwrap()).unwrap();
     std::fs::write(&target, "# mine\ntheme = \"dark\"\n").unwrap();
     let file = dir.join("config.toml");
-    std::os::unix::fs::symlink(&target, &file).unwrap();
+    crate::os_fs::symlink(&target, &file).unwrap();
     config_edit::save_in(&file, &Pick::Checkpoints(false).changes_for("/Users/me/code/scratch")).unwrap();
     assert!(std::fs::read_link(&file).is_ok_and(|to| to == target), "the file that is a link stays a link");
     let written = std::fs::read_to_string(&target).unwrap();

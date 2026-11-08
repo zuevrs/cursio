@@ -8,10 +8,11 @@ fn folder(name: &str) -> PathBuf {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     // The way a task's own folder is named: by what the system calls it, so that a link on the way is not mistaken for a way out.
-    dir.canonicalize().unwrap()
+    crate::os_fs::canonical(&dir).unwrap()
 }
 
 /// The super-user opens what a mode says nobody may, so a test of a refused open cannot be shown by one.
+#[cfg(unix)]
 fn is_super_user() -> bool {
     // SAFETY: `geteuid` only reads the credentials of this process.
     unsafe { libc::geteuid() == 0 }
@@ -52,6 +53,7 @@ fn a_project_file_that_cannot_be_opened_says_why_in_plain_words() {
     let _ = fs::remove_dir_all(&top);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_that_cannot_be_carried_to_a_task_says_why_in_plain_words() {
     if is_super_user() {

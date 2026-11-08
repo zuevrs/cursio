@@ -11,6 +11,7 @@ fn the_build_that_another_cursio_says_it_is_cut_where_a_whole_cluster_ends() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn what_a_program_says_there_that_is_not_the_one_meant_is_quoted_up_to_where_a_whole_cluster_ends() {
     let fake = here_called("ssh-here-hostile");

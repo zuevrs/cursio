@@ -24,7 +24,9 @@
 
 use std::fs::{File, OpenOptions, Permissions};
 use std::io::{self, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+#[cfg(unix)]
 use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -51,12 +53,14 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 
 /// Writes `text` to `path` as a program that can be run the moment this returns, and returns `path`. Panics when it cannot, as
 /// a test's own setup does.
+#[cfg(unix)]
 pub fn executable(path: &Path, text: impl AsRef<[u8]>) -> PathBuf {
     with_mode(path, text, PROGRAM)
 }
 
 /// The same with a mode of the test's own: a file that is looked at but is not to be run (`0o644`), or one that only its owner
 /// may run (`0o700`).
+#[cfg(unix)]
 pub fn with_mode(path: &Path, text: impl AsRef<[u8]>, mode: u32) -> PathBuf {
     match stage(path, text.as_ref(), mode, REFUSES_A_FILE_THAT_IS_BEING_WRITTEN, |_| {}) {
         Ok(()) => path.to_path_buf(),
@@ -92,6 +96,7 @@ pub fn first_run_with(program: &Path, setup: impl FnOnce(&mut Command)) {
 
 /// The work of `with_mode`. `wait` says whether to wait for a copy of the open file that something else holds; `while_open` is
 /// called with the file when it is written and not yet closed (a test makes a holder there).
+#[cfg(unix)]
 fn stage(path: &Path, text: &[u8], mode: u32, wait: bool, while_open: impl FnOnce(&File)) -> io::Result<()> {
     let folder = match path.parent() {
         Some(folder) if !folder.as_os_str().is_empty() => folder,
@@ -112,6 +117,7 @@ fn stage(path: &Path, text: &[u8], mode: u32, wait: bool, while_open: impl FnOnc
 
 /// Makes the file at `staged`, writes it, gives it its mode, syncs it and closes it. It is private to its maker (`0o600`) until
 /// the mode is set, and locked for as long as any descriptor of it is open.
+#[cfg(unix)]
 fn write_and_close(staged: &Path, text: &[u8], mode: u32, while_open: impl FnOnce(&File)) -> io::Result<()> {
     let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(staged)?;
     // SAFETY: `flock` is given a descriptor that is open, which `file` keeps so. A place that does not know locks says so and
@@ -127,6 +133,7 @@ fn write_and_close(staged: &Path, text: &[u8], mode: u32, while_open: impl FnOnc
 /// Whether no descriptor of a writer of the file is open any more anywhere: the lock that `write_and_close` took is kept by
 /// the open file description of the writer and goes when the last descriptor of it is closed, a copy in a child that has not
 /// yet run `exec` included. None when its place knows no locks: then there is nothing to wait for.
+#[cfg(unix)]
 fn unheld(probe: &File) -> Option<bool> {
     // SAFETY: as in `write_and_close`.
     if unsafe { libc::flock(probe.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) } == 0 {
@@ -142,6 +149,7 @@ fn unheld(probe: &File) -> Option<bool> {
 /// Waits until `unheld`, for `LET_GO_WITHIN` at most. Says whether the file was found free. A child's lock goes a few microseconds
 /// before its descriptor does (the kernel drops the lock first, then the write count that `exec` reads), so after a wait that was
 /// needed there is a short settle.
+#[cfg(unix)]
 fn wait_until_unheld(path: &Path) -> bool {
     let Ok(probe) = File::open(path) else { return true };
     let deadline = Instant::now() + crate::testkit::slack_for(LET_GO_WITHIN);
@@ -168,6 +176,7 @@ fn wait_until_unheld(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::process::CommandExt as _;
     use std::sync::atomic::AtomicBool;
     use std::sync::{Arc, Barrier};
@@ -186,6 +195,7 @@ mod tests {
         names
     }
 
+    #[cfg(unix)]
     fn mode_of(path: &Path) -> u32 {
         std::fs::metadata(path).unwrap().permissions().mode() & 0o777
     }
@@ -196,6 +206,7 @@ mod tests {
         command
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_program_that_can_be_seen_is_whole_and_runnable_and_the_only_name_in_the_folder() {
         let dir = folder("whole");
@@ -227,6 +238,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_name_is_untouched_until_the_whole_file_is_in_place_and_only_a_hidden_name_is_there_before() {
         // The reader above can only be sure to see what is whole by luck of timing; here the file is held open on purpose.
@@ -244,6 +256,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_staging_that_fails_leaves_nothing_under_any_name() {
         let dir = folder("failed");
@@ -257,6 +270,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_mode_that_is_asked_for_is_the_mode_the_file_has_whatever_the_umask() {
         let dir = folder("modes");
@@ -267,6 +281,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn stagers_of_one_name_do_not_meet_and_what_is_there_is_one_whole_text() {
         let dir = folder("same");
@@ -290,6 +305,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_helper_comes_back_only_after_a_copy_of_the_open_file_that_something_else_holds_is_closed() {
         let dir = folder("copy");
@@ -325,6 +341,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_child_that_was_forked_with_the_open_file_keeps_it_held_after_the_helper_has_closed_it() {
         // The premise of the wait, tried on whatever runs the tests.
@@ -357,6 +374,7 @@ mod tests {
 
     /// The most threads, up to `want`, that the limit of open files lets stage and run at once (four descriptors each and 512 for
     /// the rest of the binary), after the limit is raised as far as it may go: a shell may open 256 files at most.
+    #[cfg(unix)]
     #[allow(clippy::unnecessary_cast)] // `rlim_t` is `u64` on the platforms that are built, and a narrower integer on some that are not: the casts stay for those
     fn threads_that_fit(want: usize) -> usize {
         let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
@@ -373,6 +391,7 @@ mod tests {
         want.min((limit.rlim_cur as usize).saturating_sub(512) / 4).max(1)
     }
 
+    #[cfg(unix)]
     #[test]
     fn two_hundred_threads_that_stage_and_run_a_program_at_once_see_no_spawn_error() {
         // On macOS the first run of each program is held back by the system for about 0.2 s, one program at a time over the
@@ -412,6 +431,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_first_run_runs_the_program_once_with_nothing_to_read_and_returns_when_it_has_ended() {
         let dir = folder("first");

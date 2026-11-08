@@ -805,9 +805,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
+    #[cfg(unix)]
     #[test]
     fn prompt_file_must_be_a_regular_file_within_the_limit() {
         use std::ffi::CString;
+        #[cfg(unix)]
         use std::os::unix::fs::OpenOptionsExt as _;
         let (home, folders, library) = fixture("file-cap");
         let big = home.join("big.md");

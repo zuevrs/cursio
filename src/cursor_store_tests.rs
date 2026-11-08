@@ -25,7 +25,7 @@ fn place(name: &str) -> Place {
     let root = fresh(name);
     let folder = root.join("project");
     fs::create_dir_all(&folder).unwrap();
-    Place { base: root.join(".cursor"), folder: fs::canonicalize(&folder).unwrap() }
+    Place { base: root.join(".cursor"), folder: crate::os_fs::canonical(&folder).unwrap() }
 }
 
 fn ago(seconds: u64) -> SystemTime {
@@ -33,7 +33,7 @@ fn ago(seconds: u64) -> SystemTime {
 }
 
 fn stamp(path: &Path, time: SystemTime) {
-    fs::File::open(path).unwrap().set_modified(time).unwrap();
+    crate::os_fs::set_modified(path, time).unwrap();
 }
 
 /// The three files of a store, each saying `tag` so that a test can tell whose they are, last written at `written`.
@@ -143,7 +143,7 @@ fn a_folders_chats_are_filed_under_the_md5_of_its_real_path_and_a_link_to_it_is_
     let expected = md5_hex(real.as_bytes());
     assert_eq!(chat_hash(&place.base, &place.folder), expected);
     let link = place.folder.parent().unwrap().join("by-link");
-    std::os::unix::fs::symlink(&place.folder, &link).unwrap();
+    crate::os_fs::symlink(&place.folder, &link).unwrap();
     assert_eq!(chat_hash(&place.base, &link), expected, "the screen runs where getcwd says, which is the real folder");
 }
 
@@ -152,7 +152,7 @@ fn a_folder_with_spaces_and_accents_is_bridged_under_its_real_path() {
     let root = fresh("hash-unicode");
     let folder = root.join("мой проект \u{65e5}\u{672c} (2) 'q'");
     fs::create_dir_all(&folder).unwrap();
-    let folder = fs::canonicalize(&folder).unwrap();
+    let folder = crate::os_fs::canonical(&folder).unwrap();
     let base = root.join(".cursor");
     write_thread(&base, &folder, Some("Тред"), "thread", ago(100));
     assert_eq!(to_screen(&base, &folder, ID), Outcome::Copied);
@@ -328,14 +328,16 @@ fn a_folder_reached_through_a_link_is_bridged_under_the_real_one() {
     let place = place("link");
     write_thread(&place.base, &place.folder, Some("T"), "thread", ago(100));
     let link = place.folder.parent().unwrap().join("by-link");
-    std::os::unix::fs::symlink(&place.folder, &link).unwrap();
+    crate::os_fs::symlink(&place.folder, &link).unwrap();
     assert_eq!(to_screen(&place.base, &link, ID), Outcome::Copied);
     assert_eq!(to_screen(&place.base, &place.folder, ID), Outcome::AlreadyThere, "the real folder is where it went");
     assert_eq!(names(&place.base.join("chats")), [md5_hex(place.folder.to_str().unwrap().as_bytes())]);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_target_that_cannot_be_written_to_is_refused_in_plain_words_and_left_as_it_was() {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     let place = place("read-only");
     write_thread(&place.base, &place.folder, Some("T"), "thread", ago(100));
@@ -405,7 +407,7 @@ fn a_target_that_is_a_link_is_left_alone_and_said_so() {
     let elsewhere = place.base.parent().unwrap().join("elsewhere");
     fs::create_dir_all(&elsewhere).unwrap();
     fs::create_dir_all(chat.parent().unwrap()).unwrap();
-    std::os::unix::fs::symlink(&elsewhere, &chat).unwrap();
+    crate::os_fs::symlink(&elsewhere, &chat).unwrap();
     let words = refusal(to_screen(&place.base, &place.folder, ID));
     assert!(words.contains("link"), "{words}");
     assert!(fs::symlink_metadata(&chat).unwrap().file_type().is_symlink());
@@ -454,8 +456,10 @@ fn a_thread_and_a_screen_that_keep_their_files_in_two_bases_are_bridged_between_
     assert_eq!(read(&thread_dir(&account, ID), "store.db"), "SQLite format 3 screen");
 }
 
+#[cfg(unix)]
 #[test]
 fn what_a_copy_makes_is_the_persons_alone_to_read_and_a_store_that_was_read_only_is_copied_all_the_same() {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     let place = place("private");
     let thread = write_thread(&place.base, &place.folder, Some("T"), "thread", ago(100));

@@ -3,6 +3,7 @@
 //! refused before anything is made, and the person is told what to do first. Every file is in a folder of the test's own.
 
 use super::*;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
 const DARK: &str = "{\"theme\": \"dark\"}\n";
@@ -15,11 +16,13 @@ fn folder(name: &str) -> PathBuf {
     dir
 }
 
+#[cfg(unix)]
 fn make(path: &Path, text: &str, mode: u32) {
     std::fs::write(path, text).unwrap();
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
 }
 
+#[cfg(unix)]
 fn mode(path: &Path) -> u32 {
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
@@ -30,6 +33,7 @@ fn entries(dir: &Path) -> Vec<String> {
     names
 }
 
+#[cfg(unix)]
 #[test]
 fn a_read_only_settings_file_is_refused_and_nothing_is_made() {
     for (name, keep) in [("each", Backup::Each), ("first", Backup::First)] {
@@ -45,13 +49,14 @@ fn a_read_only_settings_file_is_refused_and_nothing_is_made() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn the_same_file_made_writable_is_changed_as_before_with_its_copy_kept() {
     let dir = folder("writable");
     let path = dir.join("settings.json");
     make(&path, DARK, 0o444);
     assert!(rewrite(&path, |_| Ok(Some(LIGHT.to_string()))).is_err());
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    crate::os_fs::set_mode(&path, 0o644).unwrap();
     let wrote = rewrite(&path, |before| {
         assert_eq!(before, Some(DARK));
         Ok(Some(LIGHT.to_string()))
@@ -64,6 +69,7 @@ fn the_same_file_made_writable_is_changed_as_before_with_its_copy_kept() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_read_only_file_that_has_nothing_to_change_is_not_refused() {
     let dir = folder("nothing");
@@ -74,6 +80,7 @@ fn a_read_only_file_that_has_nothing_to_change_is_not_refused() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn hooks_install_into_a_read_only_settings_file_says_so_and_changes_nothing() {
     let dir = folder("hooks");

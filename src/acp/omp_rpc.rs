@@ -6584,6 +6584,7 @@ modelPresets:
         assert_eq!(deferred_val["message"], "edited second turn");
     }
 
+    #[cfg(unix)]
     #[test]
     fn cursio_mcp_servers_become_set_host_tools_and_execute_host_tool_calls() {
         let dir = std::env::temp_dir().join(format!(

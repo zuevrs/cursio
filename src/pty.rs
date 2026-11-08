@@ -33,12 +33,20 @@ pub struct Spawned {
     pub master: File,
 }
 
-/// The shell that was started, and the master end of its pseudo-console: on Windows that is `os_pty::WinPtyHandle`, which no start makes yet.
+/// The shell that was started, and the master end of its pseudo-console: on Windows the shell is `os_pty::Process` and the console is
+/// `os_pty::WinPtyHandle`, both made by `os_conpty::spawn`.
 #[cfg(windows)]
 pub struct Spawned {
-    pub child: Child,
+    pub child: Process,
     pub master: WinPtyHandle,
 }
+
+/// What waits for the shell of a pane to end (`server::wait_pane`): the `Child` of a Unix, and on Windows `os_pty::Process`, which has the
+/// calls that are made of one (`id`, `wait`, `try_wait`, `kill`).
+#[cfg(unix)]
+pub type Process = Child;
+#[cfg(windows)]
+pub type Process = crate::os_pty::Process;
 
 /// The master end of a pane's terminal, by the name that a place that holds one gives it: the `File` of a Unix, and on Windows `os_pty::WinPtyHandle`,
 /// which is what `Spawned::master` is there. The code that reads a pane, types into it and hangs it up names this and not the type.
@@ -87,7 +95,7 @@ fn user_shell() -> String {
 
 /// The user's shell on Windows: `$SHELL` where something set it (Git Bash and MSYS do), else the command processor `%COMSPEC%`, else `cmd.exe`.
 #[cfg(windows)]
-fn user_shell() -> String {
+pub(crate) fn user_shell() -> String {
     for name in ["SHELL", "COMSPEC"] {
         if let Some(shell) = std::env::var_os(name).filter(|shell| !shell.is_empty()) {
             return shell.to_string_lossy().into_owned();
@@ -360,7 +368,49 @@ pub fn spawn_shell(
     })
 }
 
-/// A shell on a pseudo-console needs the ConPTY that M4 of the Windows port brings (`os_pty`): until then the start says so and starts nothing.
+/// What a program in a pane is started with on Windows, as the list of names and values that `CreateProcessW` takes: what this program has, less
+/// what is about whatever started it (`belongs_to_the_starter`), then what a pane is told, as the Unix start does it on a `Command`. A name is read
+/// without regard to case there, so a name that is set again replaces the old one whatever its case, and the names of the starter are matched
+/// in upper case. `SHELL` is not made up (the Unix start sets it to the shell): programs on Windows that find it take it for a Unix shell, and
+/// `extra` still sets it where the caller means it. It is not in the Unix build, but the tests of every system pin it.
+#[cfg(any(windows, test))]
+fn pane_environment(
+    inherited: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+    extra: &[(&str, String)],
+    plan: &crate::shellint::Plan,
+) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    use std::ffi::OsString;
+    fn forget(variables: &mut Vec<(OsString, OsString)>, name: &str) {
+        variables.retain(|(have, _)| !have.to_string_lossy().eq_ignore_ascii_case(name));
+    }
+    fn put(variables: &mut Vec<(OsString, OsString)>, name: &str, value: &str) {
+        forget(variables, name);
+        variables.push((OsString::from(name), OsString::from(value)));
+    }
+    let mut variables: Vec<(OsString, OsString)> = inherited
+        .into_iter()
+        .filter(|(name, _)| !name.to_str().is_some_and(|name| belongs_to_the_starter(&name.to_ascii_uppercase())))
+        .collect();
+    put(&mut variables, "TERM", "xterm-256color");
+    put(&mut variables, "COLORTERM", "truecolor");
+    put(&mut variables, "TERM_PROGRAM", "Cursio");
+    put(&mut variables, "TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"));
+    for (name, value) in extra {
+        put(&mut variables, name, value);
+    }
+    // What makes the shell say its marks goes last, as on Unix: the person's own variables of the same names were handed on by `plan`.
+    for (name, value) in &plan.env {
+        put(&mut variables, name, value);
+    }
+    // These steer this program, not the ones it starts.
+    for name in ["CURSIO_SCRIPT", "CURSIO_TOPMOST", "CURSIO_POS", "CURSIO_SIZE", "CURSIO_THEME", "CURSIO_OPENED"] {
+        forget(&mut variables, name);
+    }
+    variables
+}
+
+/// A shell on a pseudo-console (`os_conpty`): the program is started with the environment of a pane (`pane_environment`), in `cwd` if that is a
+/// folder, on a console of the size of the pane. The words of a start that failed are the Unix ones.
 #[cfg(windows)]
 pub fn spawn_shell(
     shell: &str,
@@ -370,8 +420,15 @@ pub fn spawn_shell(
     history_at_once: bool,
     plan: &crate::shellint::Plan,
 ) -> io::Result<Spawned> {
-    let _ = (shell, cwd, size, extra, history_at_once, plan);
-    Err(crate::os_pty::not_yet("starting a shell on a pseudo-console"))
+    let mut arguments = Vec::new();
+    if shell_file_name(shell) == "zsh" && history_at_once {
+        arguments.extend(["-o".to_string(), "inc_append_history".to_string()]);
+    }
+    arguments.extend(plan.args.iter().cloned());
+    let environment = pane_environment(std::env::vars_os(), extra, plan);
+    let (child, master) = crate::os_conpty::spawn(shell, &arguments, cwd.filter(|dir| dir.is_dir()), &environment, size.cols, size.rows)
+        .map_err(|error| io::Error::new(error.kind(), format!("cannot start {shell}: {}", crate::io_words::why(&error))))?;
+    Ok(Spawned { child, master })
 }
 
 /// Lets a program that is about to start receive signals again. A child
@@ -400,11 +457,11 @@ pub fn set_size(master: &File, size: Size) {
     }
 }
 
-/// A pseudo-console is resized by `ResizePseudoConsole` on its handle, which arrives with the real one (M4): there is no pane on Windows to
-/// resize yet, and the call has no way to say so.
+/// A pseudo-console is resized by `ResizePseudoConsole` on its handle, which tells the program on it. A console that is gone (the program has
+/// ended) refuses, as the `ioctl` of a closed terminal does, and the call has no way to say so.
 #[cfg(windows)]
 pub fn set_size(master: &WinPtyHandle, size: Size) {
-    let _ = (master, size);
+    let _ = master.resize(size.cols, size.rows);
 }
 
 /// Sends a hang-up to the session, as closing a terminal window does: to the
@@ -424,11 +481,12 @@ pub fn hang_up(master: &File, shell_pid: u32) {
     }
 }
 
-/// On Windows a pane is hung up by closing its pseudo-console, which tells the programs on it that their window is gone; there is none yet
-/// (M4), and the call has no way to say so.
+/// On Windows a pane is hung up by closing its pseudo-console, which tells the programs on it that their window is gone. The call returns at
+/// once whatever they do with it (`WinPtyHandle::close`), and the number of the shell is not needed: the console knows its programs.
 #[cfg(windows)]
 pub fn hang_up(master: &WinPtyHandle, shell_pid: u32) {
-    let _ = (master, shell_pid);
+    let _ = shell_pid;
+    master.close();
 }
 
 /// The last resort.
@@ -445,11 +503,12 @@ pub fn kill(master: &File, shell_pid: u32) {
     }
 }
 
-/// On Windows the last resort ends the shell and everything below it (a job object, M4); there is no pane to end yet, and the call has no way
-/// to say so.
+/// On Windows the last resort ends the shell of the pane (`WinPtyHandle::kill`), and the call has no way to say that it could not: a shell that
+/// has gone already is what was wanted.
 #[cfg(windows)]
 pub fn kill(master: &WinPtyHandle, shell_pid: u32) {
-    let _ = (master, shell_pid);
+    let _ = shell_pid;
+    master.kill();
 }
 
 /// Reads whatever is there, giving up after `timeout_ms` if there is nothing.
@@ -478,11 +537,11 @@ pub fn wait_for_prompt(master: &File, limit: std::time::Duration) {
     }
 }
 
-/// A pseudo-console has no echo flag to read: whether the shell on it is ready is told by the first bytes it prints, which M4 reads. There is
-/// no pane yet, so the wait ends at once.
+/// A pseudo-console has no echo flag to read: whether the shell on it is ready is told by what it prints. The wait ends when the shell has begun
+/// to print and has been quiet for a moment (it has drawn its prompt), or at `limit`, or when its screen has ended.
 #[cfg(windows)]
 pub fn wait_for_prompt(master: &WinPtyHandle, limit: std::time::Duration) {
-    let _ = (master, limit);
+    master.wait_for_output(limit);
 }
 
 /// Whether the program in the foreground of the pty waits for a password: it has switched the echo off and still reads a line, which is what
@@ -543,11 +602,10 @@ pub fn read_timeout(file: &File, buffer: &mut [u8], timeout_ms: i32) -> io::Resu
     }
 }
 
-/// A read of a pseudo-console that gives up after a time needs the pipes of the real one (M4): until then it fails with the words, and never waits.
+/// A read of a pseudo-console that gives up after `timeout_ms`: `Ok(None)` if nothing came, as on Unix, and `Ok(Some(0))` when the screen has ended.
 #[cfg(windows)]
 pub fn read_timeout(file: &WinPtyHandle, buffer: &mut [u8], timeout_ms: i32) -> io::Result<Option<usize>> {
-    let _ = (file, buffer, timeout_ms);
-    Err(crate::os_pty::not_yet("reading from a pseudo-console with a time limit"))
+    Ok(file.read_timeout(buffer, timeout_ms))
 }
 
 /// The exit code of a finished child: its own, or 128 plus the signal.
@@ -571,10 +629,12 @@ pub fn exit_code(status: std::process::ExitStatus) -> i32 {
 mod tests {
     use super::*;
     use std::io::Read as _;
+    #[cfg(unix)]
     use std::os::unix::process::ExitStatusExt as _;
 
     /// A program that is started from a thread that blocks the signal asked
     /// to end, and asks itself to end: how it fares, and what it said.
+    #[cfg(unix)]
     fn ask_to_end(unblock: bool) -> (Option<i32>, String) {
         std::thread::spawn(move || {
             // SAFETY: a mask for this thread only.
@@ -641,6 +701,63 @@ mod tests {
         forget_the_starter(&mut command, names.map(std::ffi::OsString::from));
         let forgotten: Vec<String> = command.get_envs().filter(|(_, value)| value.is_none()).map(|(name, _)| name.to_string_lossy().into_owned()).collect();
         assert!(forgotten.is_empty(), "a pane is told to forget {forgotten:?}");
+    }
+
+    /// Every value that a name has in an environment, whatever the case of the name (a program on Windows reads them so).
+    fn values_of(environment: &[(std::ffi::OsString, std::ffi::OsString)], name: &str) -> Vec<String> {
+        environment
+            .iter()
+            .filter(|(have, _)| have.to_string_lossy().eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    fn inherited(pairs: &[(&str, &str)]) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+        pairs.iter().map(|(name, value)| (std::ffi::OsString::from(*name), std::ffi::OsString::from(*value))).collect()
+    }
+
+    #[test]
+    fn a_pane_on_windows_is_told_what_it_is_and_forgets_what_the_starter_said_whatever_the_case_of_the_name() {
+        let plan = crate::shellint::Plan { env: vec![("PROMPT_COMMAND".into(), "mark".into())], ..Default::default() };
+        let environment = pane_environment(
+            inherited(&[
+                ("Path", "C:\\tools"),
+                ("term", "dumb"),
+                ("No_Color", "1"),
+                ("VSCODE_PID", "7"),
+                ("CURSIO_SCRIPT", "go"),
+                ("CURSIO_HOME", "C:\\cp\\home"),
+                ("COMSPEC", "C:\\Windows\\System32\\cmd.exe"),
+            ]),
+            &[("CURSIO_PANE", "5".to_string())],
+            &plan,
+        );
+        assert_eq!(values_of(&environment, "TERM"), ["xterm-256color"], "a name of another case is put again, not added to");
+        assert_eq!(values_of(&environment, "COLORTERM"), ["truecolor"]);
+        assert_eq!(values_of(&environment, "TERM_PROGRAM"), ["Cursio"]);
+        assert_eq!(values_of(&environment, "TERM_PROGRAM_VERSION"), [env!("CARGO_PKG_VERSION")]);
+        assert_eq!(values_of(&environment, "CURSIO_PANE"), ["5"]);
+        assert_eq!(values_of(&environment, "PROMPT_COMMAND"), ["mark"]);
+        assert_eq!(values_of(&environment, "PATH"), ["C:\\tools"], "what a person has is handed on");
+        assert_eq!(values_of(&environment, "CURSIO_HOME"), ["C:\\cp\\home"]);
+        assert_eq!(values_of(&environment, "COMSPEC"), ["C:\\Windows\\System32\\cmd.exe"]);
+        for gone in ["NO_COLOR", "VSCODE_PID", "CURSIO_SCRIPT"] {
+            assert!(values_of(&environment, gone).is_empty(), "{gone} reaches the pane");
+        }
+        assert!(values_of(&environment, "SHELL").is_empty(), "a Unix shell is not made up for a pane on Windows");
+    }
+
+    #[test]
+    fn what_the_plan_of_a_shell_says_comes_last_and_what_the_caller_says_replaces_what_the_starter_had() {
+        let plan = crate::shellint::Plan { env: vec![("ZDOTDIR".into(), "plan".into())], ..Default::default() };
+        let environment = pane_environment(
+            inherited(&[("zdotdir", "person"), ("EDITOR", "vim")]),
+            &[("ZDOTDIR", "caller".to_string()), ("EDITOR", "ed".to_string()), ("SHELL", "C:\\git\\bash.exe".to_string())],
+            &plan,
+        );
+        assert_eq!(values_of(&environment, "ZDOTDIR"), ["plan"]);
+        assert_eq!(values_of(&environment, "EDITOR"), ["ed"]);
+        assert_eq!(values_of(&environment, "SHELL"), ["C:\\git\\bash.exe"], "a caller that means SHELL is heard");
     }
 
     #[test]
@@ -747,6 +864,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_program_started_after_unblocking_signals_can_be_asked_to_end() {
         let (signal, said) = ask_to_end(true);
@@ -754,6 +872,7 @@ mod tests {
         assert_eq!(said.trim(), "");
     }
 
+    #[cfg(unix)]
     #[test]
     fn it_is_a_password_prompt_only_when_the_echo_is_off_and_the_input_is_still_read_by_the_line() {
         // (echo, line mode) -> a password prompt: a cooked terminal is not, a raw one is not, only the line with no echo is.

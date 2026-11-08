@@ -62,8 +62,14 @@ pub fn data_dir() -> PathBuf {
     }
     #[cfg(windows)]
     {
-        windows_folder(std::env::var_os("LOCALAPPDATA"), &home_dir(), "AppData/Local").join("cursio")
+        windows_data_dir(std::env::var_os("LOCALAPPDATA"), &home_dir())
     }
+}
+
+/// `data_dir` on Windows with the environment given: `cursio` in `%LOCALAPPDATA%`, or where Windows itself puts that folder.
+#[cfg(any(windows, test))]
+fn windows_data_dir(local_app_data: Option<OsString>, home: &Path) -> PathBuf {
+    windows_folder(local_app_data, home, "AppData/Local").join("cursio")
 }
 
 /// `data_dir` with the environment given: whether this is a Mac, `XDG_STATE_HOME` and the home.
@@ -81,6 +87,56 @@ pub(crate) fn data_dir_in(mac: bool, xdg_state_home: Option<OsString>, home: &Pa
 #[cfg(any(windows, test))]
 fn windows_folder(named: Option<OsString>, home: &Path, below: &str) -> PathBuf {
     named.filter(|folder| !folder.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join(below))
+}
+
+/// A place written as a person reads it, in the words of the system they are on: on a Mac or Linux the home is `~` (`~/.claude/settings.json`);
+/// on Windows a place is named by the folder it is in, as the system names its own (`%APPDATA%\cursio\config.toml`, `%LOCALAPPDATA%\cursio`,
+/// `%USERPROFILE%\.claude\settings.json`), and never by a `~` that no program of Windows reads. A place that is in none of them is told as it is.
+pub fn shown(path: &Path) -> String {
+    #[cfg(unix)]
+    {
+        match crate::procinfo::home() {
+            Some(home) => match path.strip_prefix(&home) {
+                Ok(rest) => format!("~/{}", rest.display()),
+                Err(_) => path.display().to_string(),
+            },
+            None => path.display().to_string(),
+        }
+    }
+    #[cfg(windows)]
+    {
+        let home = crate::procinfo::home().unwrap_or_else(home_dir);
+        let local = windows_folder(std::env::var_os("LOCALAPPDATA"), &home, "AppData/Local");
+        let roaming = config_dir();
+        // The one folder that a person may have chosen for all that Cursio keeps (`CURSIO_HOME`) is named by the variable that says so.
+        let chosen = std::env::var_os("CURSIO_HOME").map(PathBuf::from).unwrap_or_default();
+        shown_on_windows(
+            path,
+            &[("%LOCALAPPDATA%", &local), ("%APPDATA%", &roaming), ("%USERPROFILE%", &home), ("%CURSIO_HOME%", &chosen)],
+        )
+    }
+}
+
+/// `shown` for Windows, with the folders given as name and place: the one that holds the path most closely names it (`%LOCALAPPDATA%` is
+/// inside `%USERPROFILE%`, and is the one that is said), and what is below it follows with the backslashes of the system.
+#[cfg(any(windows, test))]
+fn shown_on_windows(path: &Path, folders: &[(&str, &Path)]) -> String {
+    let nearest = folders
+        .iter()
+        .filter(|(_, folder)| !folder.as_os_str().is_empty())
+        .filter_map(|(name, folder)| Some((folder.components().count(), *name, path.strip_prefix(folder).ok()?)))
+        .max_by_key(|(depth, _, _)| *depth);
+    match nearest {
+        Some((_, name, rest)) => {
+            let mut text = name.to_string();
+            for part in rest.components() {
+                text.push('\\');
+                text.push_str(&part.as_os_str().to_string_lossy());
+            }
+            text
+        }
+        None => path.display().to_string(),
+    }
 }
 
 /// The folder where the server keeps its socket, its log and what says that it runs. It is where `data_dir` is on every system today
@@ -140,6 +196,9 @@ pub fn login_shell_path() -> Option<PathBuf> {
         None
     }
 }
+
+#[cfg(test)]
+mod folders_tests;
 
 #[cfg(test)]
 mod tests {
@@ -247,7 +306,59 @@ mod tests {
     fn on_windows_the_places_are_the_ones_of_the_account_and_there_is_no_login_shell() {
         assert_eq!(null_device(), "NUL");
         assert_eq!(login_shell_path(), None);
-        assert!(data_dir().ends_with("cursio"));
         assert!(home_dir().is_absolute());
+        assert!(config_dir().is_absolute());
+        assert_eq!(runtime_dir(), crate::config::data_dir(), "the server's key file lives where its other files do");
+        assert_eq!(home_var(), std::env::var_os("USERPROFILE"));
+    }
+
+    #[test]
+    fn the_data_folder_on_windows_is_cursio_in_the_local_folder_that_does_not_roam_for_every_environment() {
+        let home = Path::new("C:/Users/someone");
+        assert_eq!(windows_data_dir(os("D:/Local"), home), PathBuf::from("D:/Local/cursio"));
+        assert_eq!(windows_data_dir(None, home), PathBuf::from("C:/Users/someone/AppData/Local/cursio"));
+        assert_eq!(windows_data_dir(os(""), home), PathBuf::from("C:/Users/someone/AppData/Local/cursio"), "an empty name names nothing");
+    }
+
+    #[test]
+    fn a_place_on_windows_is_written_by_the_folder_it_is_in_and_never_by_a_tilde() {
+        let (local, roaming, home) = (Path::new("C:/Users/me/AppData/Local"), Path::new("C:/Users/me/AppData/Roaming"), Path::new("C:/Users/me"));
+        let folders = [("%LOCALAPPDATA%", local), ("%APPDATA%", roaming), ("%USERPROFILE%", home)];
+        for (place, written) in [
+            ("C:/Users/me/AppData/Roaming/cursio/config.toml", r"%APPDATA%\cursio\config.toml"),
+            ("C:/Users/me/AppData/Local/cursio/server.json", r"%LOCALAPPDATA%\cursio\server.json"),
+            ("C:/Users/me/AppData/Local/cursio", r"%LOCALAPPDATA%\cursio"),
+            ("C:/Users/me/.claude/settings.json", r"%USERPROFILE%\.claude\settings.json"),
+            ("C:/Users/me/AppData/LocalLow/x", r"%USERPROFILE%\AppData\LocalLow\x"),
+            ("C:/Users/me", "%USERPROFILE%"),
+            ("C:/Users/me/AppData/Roaming", "%APPDATA%"),
+            ("C:/Users/you/.claude/settings.json", "C:/Users/you/.claude/settings.json"),
+            ("D:/work/x", "D:/work/x"),
+        ] {
+            let said = shown_on_windows(Path::new(place), &folders);
+            assert_eq!(said, written, "{place}");
+            assert!(!said.contains('~'), "{said}");
+        }
+        // An account whose roaming folder is somewhere else is still named by it.
+        let moved = [("%APPDATA%", Path::new("D:/Roaming")), ("%USERPROFILE%", home)];
+        assert_eq!(shown_on_windows(Path::new("D:/Roaming/cursio/config.toml"), &moved), r"%APPDATA%\cursio\config.toml");
+        // A folder that is not known is no folder: nothing is taken for it.
+        let none = [("%APPDATA%", Path::new(""))];
+        assert_eq!(shown_on_windows(Path::new("C:/Users/me/x"), &none), "C:/Users/me/x");
+        // The folder that a person chose for all of it is the nearest, wherever it is, and is named by its variable.
+        let chosen = [("%LOCALAPPDATA%", local), ("%USERPROFILE%", home), ("%CURSIO_HOME%", Path::new("C:/Users/me/AppData/Local/elsewhere"))];
+        assert_eq!(shown_on_windows(Path::new("C:/Users/me/AppData/Local/elsewhere/window.log"), &chosen), r"%CURSIO_HOME%\window.log");
+        assert_eq!(shown_on_windows(Path::new("C:/Users/me/AppData/Local/cursio/window.log"), &chosen), r"%LOCALAPPDATA%\cursio\window.log");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn what_cursio_reads_and_writes_is_told_on_windows_by_the_variables_of_the_system() {
+        // The folders as this process has them, whatever they are: a place in one of them is named by it.
+        assert_eq!(shown(&config_dir().join("cursio").join("config.toml")), r"%APPDATA%\cursio\config.toml");
+        let home = crate::procinfo::home().unwrap_or_else(home_dir);
+        assert_eq!(shown(&home.join(".claude").join("settings.json")), r"%USERPROFILE%\.claude\settings.json");
+        let local = windows_data_dir(std::env::var_os("LOCALAPPDATA"), &home);
+        assert_eq!(shown(&local.join("server.json")), r"%LOCALAPPDATA%\cursio\server.json");
     }
 }

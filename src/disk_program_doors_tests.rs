@@ -3,6 +3,7 @@
 use super::git_in;
 use crate::testkit::scratch::Scratch;
 
+#[cfg(unix)]
 #[test]
 fn a_git_in_a_folder_that_is_not_named_from_the_root_is_not_the_git_that_runs() {
     let scratch = Scratch::new("disk-git-relative");
@@ -24,4 +25,18 @@ fn a_git_in_a_folder_that_is_not_named_from_the_root_is_not_the_git_that_runs() 
     if let Some(git) = &found {
         assert!(git.is_absolute(), "{found:?}");
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_git_on_windows_is_the_file_with_an_ending_that_the_system_runs_and_a_file_with_none_is_no_program() {
+    let scratch = Scratch::new("disk-git-windows");
+    let folder = scratch.create().to_path_buf();
+    // A file that has no ending is no program there, whatever it is called.
+    std::fs::write(folder.join("git"), "not a program").unwrap();
+    let found = git_in(&folder.display().to_string(), "");
+    assert_ne!(found, Some(folder.join("git")), "{found:?}");
+    // With the ending that the system runs it is the first place, the folder being named from the root.
+    std::fs::write(folder.join("git.exe"), "a stand-in").unwrap();
+    assert_eq!(git_in(&folder.display().to_string(), ""), Some(folder.join("git.exe")));
 }

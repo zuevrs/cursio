@@ -3,6 +3,7 @@
 
 use super::tree::{TreeRef, TreeSnapshot, load_snapshot, save_snapshot};
 use super::{log_path, note};
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
 fn snapshot(window_id: u32, title: &str) -> TreeSnapshot {
@@ -16,6 +17,7 @@ fn snapshot(window_id: u32, title: &str) -> TreeSnapshot {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn the_tree_of_a_window_is_kept_for_the_person_alone_and_is_read_back_whole() {
     let made = snapshot(987_654, "A title that the person does not share");
@@ -27,6 +29,7 @@ fn the_tree_of_a_window_is_kept_for_the_person_alone_and_is_read_back_whole() {
     assert_eq!(load_snapshot(Some(987_654)), Some(made), "and what was kept is read back whole, the older window's too");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_log_of_what_an_agent_did_on_the_screen_is_kept_for_the_person_alone() {
     note("press [3] in a window of Notes");

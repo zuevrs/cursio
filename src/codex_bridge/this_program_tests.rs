@@ -3,9 +3,10 @@
 //! (`cursio-<build>`), so the two were never equal there. The links of these tests are made in a folder of their own.
 
 use super::*;
-use std::os::unix::fs::symlink;
+use crate::os_fs::symlink;
 
 /// A folder of the test's own, made canonical, with a program staged in it (whole, by a rename: it can be run the moment it is there).
+#[cfg(unix)]
 fn folder_with_a_program(name: &str) -> (PathBuf, PathBuf) {
     let dir = std::env::temp_dir().join(format!("cursio-this-program-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -19,6 +20,7 @@ fn text(path: &Path) -> &str {
     path.to_str().expect("a path of text")
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_is_this_one_when_the_link_that_was_run_and_the_file_it_points_to_are_the_same_file() {
     let (dir, file) = folder_with_a_program("links");
@@ -36,6 +38,7 @@ fn a_program_is_this_one_when_the_link_that_was_run_and_the_file_it_points_to_ar
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_is_another_file_or_is_not_there_is_not_this_one_and_nothing_is_claimed() {
     let (dir, file) = folder_with_a_program("others");

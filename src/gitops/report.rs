@@ -904,6 +904,7 @@ mod tests {
 
     /// A project, and a stand-in `gh` that says what was set for the two words it is run with (`pr view`, `pr checks`, `run view`),
     /// for `api` whatever follows it, and for anything else what `gh_says` set.
+    #[cfg(unix)]
     fn project(name: &str) -> Option<(Place, PathBuf)> {
         let place = Place::new(name)?;
         let repo = place.repo("r");
@@ -948,6 +949,7 @@ mod tests {
         )
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_failed_checks_are_read_one_by_one_and_what_cannot_be_read_is_said_in_its_place() {
         let Some((place, repo)) = project("ci-report") else { return };
@@ -984,6 +986,7 @@ mod tests {
         assert!(report.failed[2].unread.as_deref().is_some_and(|why| why.contains("lists no check called e2e")), "{:?}", report.failed[2].unread);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_logs_of_a_report_share_what_fits_and_a_report_of_checks_that_passed_is_empty() {
         let Some((place, repo)) = project("ci-report-bounds") else { return };
@@ -1012,6 +1015,7 @@ mod tests {
         assert_eq!(failed_ci_report(&repo), Err(Error::GhMissing));
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_words_of_reviewers_are_asked_of_gh_for_the_pull_request_and_for_the_code_and_what_goes_wrong_is_told() {
         let Some((place, repo)) = project("pr-comments") else { return };

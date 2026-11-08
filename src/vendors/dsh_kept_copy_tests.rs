@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::atomic_file::kit;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
 fn names_in(dir: &Path) -> Vec<String> {
@@ -13,16 +14,18 @@ fn names_in(dir: &Path) -> Vec<String> {
     names
 }
 
+#[cfg(unix)]
 fn mode_of(path: &Path) -> u32 {
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
 
+#[cfg(unix)]
 #[test]
 fn the_file_that_goes_is_kept_whole_with_its_mode_and_is_on_the_disk_before_it_is_removed() {
     let dir = kit::folder("dsh-kept");
     let patch = dir.join(plugins::dsh::PATCH_FILE);
     std::fs::write(&patch, plugins::dsh::block()).unwrap();
-    std::fs::set_permissions(&patch, std::fs::Permissions::from_mode(0o640)).unwrap();
+    crate::os_fs::set_mode(&patch, 0o640).unwrap();
 
     let before = kit::synced_here();
     let (lines, problem) = dsh_command_in(&dir, "uninstall", false);

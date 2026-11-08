@@ -132,12 +132,16 @@ mod tests {
     #[test]
     fn the_cpu_time_of_a_thread_goes_up_while_it_works() {
         let before = thread_cpu_ms();
-        let until = std::time::Instant::now() + std::time::Duration::from_millis(100);
+        // The thread works until its own clock has moved (Windows moves it every 15 milliseconds or so); the deadline only ends a hang.
+        let until = std::time::Instant::now() + crate::testkit::slack_for(std::time::Duration::from_secs(10));
         let mut sum = 0_u64;
-        while std::time::Instant::now() < until {
+        loop {
             sum = sum.wrapping_add(std::hint::black_box(1));
+            if thread_cpu_ms() > before || std::time::Instant::now() >= until {
+                break;
+            }
         }
         assert!(sum > 0);
-        assert!(thread_cpu_ms() > before, "a thread that worked for 100 ms used some CPU");
+        assert!(thread_cpu_ms() > before, "a thread that worked used some CPU");
     }
 }

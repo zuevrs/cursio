@@ -18,6 +18,7 @@ fn config_with(profiles: Vec<ProfileConfig>) -> Config {
 }
 
 /// A folder with stand-ins for `programs`, and the path to it as a list of one.
+#[cfg(unix)]
 fn bin_with(tag: &str, programs: &[&str]) -> Vec<PathBuf> {
     let dir = std::env::temp_dir().join(format!("cursio-profiles-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -34,6 +35,7 @@ fn tidy(dirs: &[PathBuf]) {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_profile_comes_to_the_line_of_a_thread_with_its_model_effort_and_mode_before_the_agents_own_words() {
     let dirs = bin_with("line", &["claude", "npx"]);
@@ -68,6 +70,7 @@ fn a_profile_comes_to_the_line_of_a_thread_with_its_model_effort_and_mode_before
     tidy(&dirs);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_profile_that_cannot_be_started_from_says_why_in_words_and_no_line_is_made() {
     let dirs = bin_with("why", &["claude", "npx"]);
@@ -88,6 +91,7 @@ fn a_profile_that_cannot_be_started_from_says_why_in_words_and_no_line_is_made()
     tidy(&dirs);
 }
 
+#[cfg(unix)]
 #[test]
 fn an_agent_that_opens_in_a_terminal_takes_a_model_and_nothing_else_and_a_profile_that_asks_for_more_is_refused() {
     // Claude Code here without `npx`: nothing speaks to it as a Thread, so it opens in its own screen.

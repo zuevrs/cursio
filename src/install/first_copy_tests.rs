@@ -5,8 +5,10 @@
 
 use super::*;
 use crate::atomic_file::kit;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
+#[cfg(unix)]
 fn mode_of(path: &Path) -> u32 {
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
@@ -21,12 +23,13 @@ fn say(text: &str) -> impl FnOnce(Option<&str>) -> Result<Option<String>, String
     move |_| Ok(Some(text.to_string()))
 }
 
+#[cfg(unix)]
 #[test]
 fn the_copy_of_the_first_change_is_whole_has_the_mode_of_the_file_and_is_on_the_disk_before_the_file_is_replaced() {
     let dir = kit::folder("first-copy");
     let file = dir.join("settings.json");
     std::fs::write(&file, "{\"theme\": \"dark\"}\n").unwrap();
-    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o640)).unwrap();
+    crate::os_fs::set_mode(&file, 0o640).unwrap();
     let before = kit::synced_here();
     let wrote = rewrite_keeping_first(&file, say("{\"theme\": \"light\"}\n")).unwrap();
     let Wrote::Changed { backup: Some(backup) } = wrote else { panic!("{wrote:?}") };

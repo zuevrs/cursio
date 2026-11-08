@@ -9,6 +9,7 @@
 use super::*;
 use crate::atomic_file::kit;
 use std::collections::BTreeMap;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
@@ -35,6 +36,7 @@ fn read_layout(path: &Path) -> State {
     serde_json::from_slice(&std::fs::read(path).unwrap()).expect("the file is a whole layout")
 }
 
+#[cfg(unix)]
 fn is_root() -> bool {
     // SAFETY: geteuid takes nothing and cannot fail.
     unsafe { libc::geteuid() == 0 }
@@ -58,11 +60,12 @@ impl std::ops::Deref for Folder {
 
 impl Drop for Folder {
     fn drop(&mut self) {
-        let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
+        let _ = crate::os_fs::set_mode(&self.0, 0o755);
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_that_refuses_a_thousand_saves_leaves_the_layout_whole_and_the_save_after_it_opens_is_written() {
     if is_root() {
@@ -144,6 +147,7 @@ fn a_piece_that_a_crash_left_is_taken_away_by_the_first_save_of_the_next_run_and
     assert_eq!(read_layout(&path).server_id, 2);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_size_limit_cuts_a_save_and_leaves_the_layout_whole_with_no_piece_and_a_small_one_after_it_is_saved() {
     if let Some(dir) = kit::child_folder() {

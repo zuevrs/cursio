@@ -2,6 +2,7 @@ use super::*;
 use crate::testkit::mutate::thread_cpu_time;
 use serde_json::json;
 use std::io::Write as _;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 use std::time::Duration;
 
@@ -581,6 +582,7 @@ fn sources_in(dir: &Path, count: usize) -> Vec<Source> {
         .collect()
 }
 
+#[cfg(unix)]
 #[test]
 fn the_file_is_for_the_person_alone_and_the_folder_too() {
     let dir = folder("modes");

@@ -15,7 +15,7 @@ fn project(name: &str) -> Option<PathBuf> {
     let dir = std::env::temp_dir().join(format!("cursio-scope-words-{name}-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = crate::os_fs::canonical(&dir).unwrap();
     for args in [&["init", "-q"][..], &["config", "core.autocrlf", "false"][..]] {
         let mut command = Command::new(&git);
         command.args(args).current_dir(&dir);

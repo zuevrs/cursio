@@ -5,6 +5,7 @@
 //! so by what it got.
 
 use std::net::{TcpListener, TcpStream};
+#[cfg(unix)]
 use std::os::fd::AsRawFd;
 use std::time::Duration;
 
@@ -12,6 +13,7 @@ use super::kit::read_answer_within;
 
 /// A connection that the other end has reset: a server took it in and let go of it with its linger set to nothing, which sends a reset in
 /// place of an end of file. It returns when the reset is on this side (the socket reports an event), so the test never races it.
+#[cfg(unix)]
 fn reset_by_the_other_end() -> TcpStream {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port of this computer");
     let client = TcpStream::connect(listener.local_addr().expect("its address")).expect("this computer connects to itself");
@@ -30,6 +32,7 @@ fn reset_by_the_other_end() -> TcpStream {
     client
 }
 
+#[cfg(unix)]
 #[test]
 fn an_answer_is_read_from_a_connection_that_the_other_end_reset_and_it_is_nothing_and_no_panic() {
     let mut client = reset_by_the_other_end();

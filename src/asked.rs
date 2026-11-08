@@ -844,6 +844,7 @@ pub fn resume_command(chat: &str, id: &str) -> Option<String> {
 
 /// A program that stands in for the Cursio that does the asking, for the tests here and in `far`: it is given what
 /// `command_for` gives, and says `script`.
+#[cfg(unix)]
 #[cfg(test)]
 pub fn stand_in_cursio(name: &str, script: &str) -> PathBuf {
     let dir = crate::testkit::scratch::fresh(&format!("asked-place-{name}"));
@@ -1496,6 +1497,7 @@ mod tests {
         Place { candidates: agents::candidates(&Config::default()), found: found(programs), exe }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_computer_asked_about_an_agent_knows_it_by_name_and_runs_nothing_for_what_is_not_there() {
         let folder = std::env::temp_dir().canonicalize().unwrap();
@@ -1537,6 +1539,7 @@ mod tests {
         let _ = std::fs::remove_file(&ran);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_computer_tells_the_sessions_the_agent_listed_and_why_when_there_are_none_or_it_is_not_a_list() {
         let folder = std::env::temp_dir().canonicalize().unwrap();
@@ -1559,6 +1562,7 @@ mod tests {
         assert_eq!(fetched.ask(&root, "Fetched", true).expect("by a click").len(), 2);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_session_that_the_agent_said_in_a_folder_through_a_link_is_told_in_the_folder_that_was_asked_about() {
         let real = std::env::temp_dir().canonicalize().unwrap().join(format!("cursio-asked-real-{}", std::process::id()));
@@ -1566,7 +1570,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&real);
         let _ = std::fs::remove_file(&link);
         std::fs::create_dir_all(real.join("src")).unwrap();
-        std::os::unix::fs::symlink(&real, &link).unwrap();
+        crate::os_fs::symlink(&real, &link).unwrap();
         let said = stand_in_cursio("linked", &TWO.replace("@ROOT@", &real.to_string_lossy()));
         let told = place(&["cursor-agent"], said).ask(&link.to_string_lossy(), "Cursor Agent", false).expect("two sessions");
         let cwds: Vec<&str> = told.iter().map(|one| one.cwd.as_str()).collect();
@@ -1639,7 +1643,7 @@ mod tests {
     }
 
     fn set_time(path: &Path, secs: u64) {
-        std::fs::File::open(path).unwrap().set_modified(UNIX_EPOCH + Duration::from_secs(secs)).unwrap();
+        crate::os_fs::set_modified(path, UNIX_EPOCH + Duration::from_secs(secs)).unwrap();
     }
 
     /// A folder of what dsh keeps, as a test makes one: `sessions/<project>/` with the sessions it is given, as

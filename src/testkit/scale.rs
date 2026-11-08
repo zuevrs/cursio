@@ -777,6 +777,7 @@ mod tests {
     /// Reads the yardstick many times, a moment apart, and says what to write in `YARDSTICK_OF_THE_MINI` (the `median` on a quiet quick core, rounded up); then the yardstick of files the same way
     /// (the line `YARDFILES`, for `FILE_YARDSTICK_OF_THE_MINI`: fix139 i5); then the two parts of the first on their own (the walk and the fresh
     /// pages) and other sizes of each, which is what chose `YARD_STEPS` and `YARD_FRESH` (fix134 t2).
+    #[cfg(unix)]
     #[test]
     #[ignore = "reads the machine; run with --nocapture, beside the load that the gate runs the mini in, to write YARDSTICK_OF_THE_MINI (fix134 t2)"]
     fn the_yardstick_of_this_machine() {

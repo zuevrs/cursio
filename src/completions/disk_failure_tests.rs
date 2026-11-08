@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::atomic_file::kit;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
 fn names_in(dir: &Path) -> Vec<String> {
@@ -20,6 +21,7 @@ fn install(plan: &Plan) -> (Result<(), String>, String) {
     (done, String::from_utf8_lossy(&out).into_owned())
 }
 
+#[cfg(unix)]
 #[test]
 fn a_script_that_a_size_limit_cuts_leaves_the_one_that_was_there_and_says_so_in_words() {
     if let Some(dir) = kit::child_folder() {
@@ -44,11 +46,12 @@ fn a_script_that_a_size_limit_cuts_leaves_the_one_that_was_there_and_says_so_in_
 fn open_rc(dir: &Path, old: &str) -> (PathBuf, std::fs::File) {
     let rc = dir.join(".zshrc");
     std::fs::write(&rc, old).unwrap();
-    std::fs::set_permissions(&rc, std::fs::Permissions::from_mode(0o640)).unwrap();
+    crate::os_fs::set_mode(&rc, 0o640).unwrap();
     let file = std::fs::OpenOptions::new().append(true).create(true).open(&rc).unwrap();
     (rc, file)
 }
 
+#[cfg(unix)]
 #[test]
 fn an_rc_file_that_the_disk_cuts_half_way_through_the_added_lines_is_cut_back_to_what_it_was() {
     // A size limit does not stop a write to a file that is open for appending on this system (the check is made at the offset that the
@@ -93,6 +96,7 @@ fn an_rc_file_that_is_a_folder_is_told_in_words_after_the_script_is_put_in_place
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_that_refuses_the_script_is_told_in_words_and_nothing_is_changed() {
     // Root is stopped by no mode.
@@ -125,7 +129,7 @@ fn a_folder_for_the_script_that_is_a_file_or_a_link_to_nowhere_is_told_as_that()
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "a file where the script's folder goes");
 
     let link = dir.join("link");
-    std::os::unix::fs::symlink(dir.join("gone").join("completions"), &link).unwrap();
+    crate::os_fs::symlink(dir.join("gone").join("completions"), &link).unwrap();
     let plan = Plan { file: link.join("_cursio"), rc: None };
     assert_eq!(install(&plan).0, Err(format!("cannot make {}: it is not there", link.display())));
     assert!(!dir.join("gone").exists(), "nothing is made where the link points");

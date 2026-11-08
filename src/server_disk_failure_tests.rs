@@ -7,6 +7,7 @@ use super::light_tests::{feed, pane_of};
 use super::*;
 use crate::atomic_file::kit;
 
+#[cfg(unix)]
 #[test]
 fn a_scrollback_that_could_not_be_written_waits_for_the_next_thing_the_program_prints_and_the_pane_goes_on() {
     if kit::is_root() {

@@ -217,7 +217,7 @@ fn a_link_that_points_nowhere_is_not_replaced_by_a_file() {
     let dir = folder("dangling");
     let link = dir.join("settings.json");
     let target = dir.join("dotfiles/settings.json");
-    std::os::unix::fs::symlink(&target, &link).unwrap();
+    crate::os_fs::symlink(&target, &link).unwrap();
     let error = rewrite(&link, |text| with_key(text, "cursio")).unwrap_err();
     assert!(error.contains("settings.json") && error.contains("link"), "{error}");
     assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link is still a link");

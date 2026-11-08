@@ -128,6 +128,7 @@ fn the_probe_is_json_with_a_state_and_no_flag_that_is_off() {
 // ---- a git that is a script ----------------------------------------------------------------
 
 /// A `git` of the test's own, a script.
+#[cfg(unix)]
 fn stand_in(place: &Place, name: &str, script: &str) -> PathBuf {
     crate::testkit::stage::executable(&place.dir.join(name), format!("#!/bin/sh\n{script}\n"))
 }
@@ -141,6 +142,7 @@ fn warm(program: &Path, forget: &[&Path]) {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_git_older_than_2_38_is_asked_its_version_and_nothing_else() {
     let Some(place) = Place::new("probe_old") else { return };
@@ -161,6 +163,7 @@ fn a_git_older_than_2_38_is_asked_its_version_and_nothing_else() {
     assert_eq!(probe_with(&program, &place.dir, "main", Duration::from_secs(30)).unwrap(), Probe::Unknown { base: "main".into() });
 }
 
+#[cfg(unix)]
 #[test]
 fn a_git_that_does_not_answer_in_time_is_unknown_and_its_quarantine_is_gone() {
     let Some(place) = Place::new("probe_slow") else { return };
@@ -189,6 +192,7 @@ fn a_git_that_does_not_answer_in_time_is_unknown_and_its_quarantine_is_gone() {
     assert!(!Path::new(folder).exists(), "the quarantine is removed also when the call was ended");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_merge_that_git_cannot_make_is_unknown_and_not_a_guess() {
     let Some(place) = Place::new("probe_cannot") else { return };
@@ -390,6 +394,7 @@ fn exactly_the_cap_is_not_many() {
     assert_eq!(found.line(), "20 conflicts with main");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_probe_writes_no_object_into_the_repository_and_leaves_no_folder_of_its_own() {
     let Some(place) = Place::new("probe_quarantine") else { return };
@@ -417,6 +422,7 @@ fn the_probe_writes_no_object_into_the_repository_and_leaves_no_folder_of_its_ow
     assert_ne!(objects(&place), before, "a merge with no quarantine leaves its objects behind");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_probe_that_cannot_say_who_changed_a_file_still_says_what_clashes() {
     let Some(place) = Place::new("probe_nolog") else { return };

@@ -2826,6 +2826,7 @@ mod tests {
     }
 
     /// A browser that is not one: it answers what it is asked on a pair of pipes.
+    #[cfg(unix)]
     pub(super) fn pretend_browser(
         answer: impl Fn(&Value) -> Vec<Value> + Send + 'static,
     ) -> (Arc<Cdp>, std::thread::JoinHandle<()>) {
@@ -2868,6 +2869,7 @@ mod tests {
         (cdp, thread)
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_call_is_answered_with_what_the_browser_says_or_what_it_refuses() {
         let (cdp, _thread) = pretend_browser(|asked| {
@@ -2894,6 +2896,7 @@ mod tests {
         assert_eq!(refused, Err("no such method".to_string()));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_browser_that_does_not_answer_is_given_up_on() {
         let (cdp, thread) = pretend_browser(|_| Vec::new());
@@ -2905,6 +2908,7 @@ mod tests {
         thread.join().expect("the pretend browser ended with the pipe");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_browser_that_ends_in_the_middle_of_a_call_is_known_to_have() {
         // `null` is the pretend browser going away.
@@ -3251,8 +3255,10 @@ mod tests {
         assert!(socket_for("a b").ends_with("browser/a_b/host.sock"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn shot_resolves_relative_paths_against_caller_cwd_and_checks_default_folder_owner_and_mode() {
+        #[cfg(unix)]
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
         assert_eq!(
@@ -3411,6 +3417,7 @@ mod tests {
 
     // ---- the control lease
 
+    #[cfg(unix)]
     fn lease_test_host() -> Arc<Host> {
         let (cdp, _thread) = pretend_browser(|asked| {
             let id = asked["id"].clone();
@@ -3484,6 +3491,7 @@ mod tests {
         })
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_control_lease_is_the_agents_by_default_blocks_acting_verbs_renews_on_input_expires_at_thirty_minutes_and_ends_with_the_view_that_took_it() {
         let host = lease_test_host();
@@ -3592,6 +3600,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_refused_click_surfaces_in_the_mcp_tool_output_and_records_waited_in_the_strip() {
         struct HostRunner(Arc<Host>);

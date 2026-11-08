@@ -76,7 +76,7 @@ mod tests {
         let real = base.join("real");
         std::fs::create_dir_all(&real).expect("a folder");
         let link = base.join("link");
-        std::os::unix::fs::symlink(&real, &link).expect("a link to it");
+        crate::os_fs::symlink(&real, &link).expect("a link to it");
         (real, link)
     }
 

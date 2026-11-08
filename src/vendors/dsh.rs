@@ -1171,7 +1171,7 @@ mod tests {
         let real = dir.join("dotfiles/dsh.yml");
         std::fs::create_dir_all(real.parent().unwrap()).unwrap();
         std::fs::write(&real, plugins::dsh::block()).unwrap();
-        std::os::unix::fs::symlink(&real, &patch).unwrap();
+        crate::os_fs::symlink(&real, &patch).unwrap();
         let (_, problem) = dsh_command_in(&dir, "uninstall", false);
         assert!(problem.is_none(), "{problem:?}");
         assert!(std::fs::symlink_metadata(&patch).unwrap().file_type().is_symlink());

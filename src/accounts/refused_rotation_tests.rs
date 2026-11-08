@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::atomic_file::kit;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
 /// What puts a folder that nobody may write in right again, so that the test's folder can be taken away even when an assertion fails.
@@ -12,11 +13,12 @@ struct Shut(PathBuf);
 
 impl Drop for Shut {
     fn drop(&mut self) {
-        let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
+        let _ = crate::os_fs::set_mode(&self.0, 0o755);
     }
 }
 
 /// The super-user writes where a folder says nobody may, so a refused write cannot be shown by one.
+#[cfg(unix)]
 fn is_super_user() -> bool {
     // SAFETY: `geteuid` only reads the credentials of this process.
     unsafe { libc::geteuid() == 0 }
@@ -49,6 +51,7 @@ fn a_rotation_whose_store_cannot_be_written_switched_nothing_and_gives_back_why(
     let _ = std::fs::remove_dir_all(&base);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_note_of_a_rate_limit_does_not_say_that_a_profile_was_switched_to_when_the_store_could_not_be_written() {
     if is_super_user() {

@@ -80,12 +80,11 @@ pub fn is_alive(pid: Pid) -> bool {
     pid > 0 && signal_to(pid, 0).is_ok()
 }
 
-/// Whether a program is there needs `OpenProcess` and `GetExitCodeProcess` (M4); until then it cannot tell, and says no, as the Unix call does
-/// for a process that it may not signal: a caller that waits for a program to go does not wait for ever.
+/// Whether a program is there: what `seen` says, where a program that cannot be asked after is not there, as the Unix call says no for a process
+/// that it may not signal. A caller that waits for a program to go does not wait for ever.
 #[cfg(windows)]
 pub fn is_alive(pid: Pid) -> bool {
-    let _ = pid;
-    false
+    seen(pid) == Some(true)
 }
 
 /// Whether the process `pid` is there, if the system can be asked: `Some(true)` for a process that is, as another user's is too (signal 0 that is
@@ -97,11 +96,58 @@ pub fn seen(pid: Pid) -> Option<bool> {
     Some(pid > 0 && signal_to(pid, 0).map_or_else(|error| error.raw_os_error() == Some(libc::EPERM), |()| true))
 }
 
-/// Asking after a program by its number needs `OpenProcess` (M4), which also answers for one of another user; until then it cannot tell.
+/// Asking after a program by its number: the system is asked to open it for the least that can be asked of it (see `windows_process`), and then whether it
+/// still runs. A number that is no process (zero or less, or one that no program has) is not there; a program that is there and that the person is
+/// not let to open (one that the system protects) is, as the program of another user is on a Unix; any other answer of the system is no answer.
 #[cfg(windows)]
 pub fn seen(pid: Pid) -> Option<bool> {
-    let _ = pid;
-    None
+    if pid <= 0 {
+        return Some(false);
+    }
+    windows_process::seen(pid as u32)
+}
+
+/// What the system is asked to know whether a program runs, by the number it has.
+#[cfg(windows)]
+mod windows_process {
+    use std::ffi::c_void;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn OpenProcess(access: u32, inherit_handle: i32, pid: u32) -> *mut c_void;
+        fn GetExitCodeProcess(process: *mut c_void, code: *mut u32) -> i32;
+        fn CloseHandle(object: *mut c_void) -> i32;
+    }
+
+    /// `PROCESS_QUERY_LIMITED_INFORMATION`: the right to ask whether a program runs and how it ended, which the system gives for a program of another
+    /// user too, and which the fuller right to query it does not.
+    const QUERY_LIMITED: u32 = 0x0000_1000;
+    /// What `GetExitCodeProcess` says of a program that has not ended.
+    const STILL_ACTIVE: u32 = 259;
+    /// `ERROR_ACCESS_DENIED`: the program is there and is not opened.
+    const ACCESS_DENIED: i32 = 5;
+    /// `ERROR_INVALID_PARAMETER`: what `OpenProcess` says of a number that no program has.
+    const INVALID_PARAMETER: i32 = 87;
+
+    /// Whether the program with this number runs, or none when the system gave no answer. A program that ended is still there for as long as someone
+    /// holds it open, and says that it has ended.
+    pub fn seen(pid: u32) -> Option<bool> {
+        // SAFETY: a plain call that is given numbers and no memory of this program's.
+        let handle = unsafe { OpenProcess(QUERY_LIMITED, 0, pid) };
+        if handle.is_null() {
+            return match std::io::Error::last_os_error().raw_os_error() {
+                Some(INVALID_PARAMETER) => Some(false),
+                Some(ACCESS_DENIED) => Some(true),
+                _ => None,
+            };
+        }
+        let mut code = 0_u32;
+        // SAFETY: `handle` is open and `code` can be written; the handle is closed once, here, and is not used again.
+        let asked = unsafe { GetExitCodeProcess(handle, &mut code) } != 0;
+        // SAFETY: as above.
+        unsafe { CloseHandle(handle) };
+        asked.then_some(code == STILL_ACTIVE)
+    }
 }
 
 /// `seen`, for a caller to whom a program that cannot be asked after is not there.
@@ -529,9 +575,26 @@ mod windows_tests {
             assert_eq!(error.kind(), io::ErrorKind::Unsupported, "{error}");
             assert!(error.to_string().ends_with("is not available on Windows yet"), "{error}");
         }
-        assert!(!is_alive(4242) && !is_group_alive(4242) && !exists(4242));
-        assert_eq!(seen(4242), None, "it cannot be asked, which is not the same as no");
+        assert!(!is_group_alive(4242));
         assert_eq!(parent_id(), 0, "no process has the number 0");
+    }
+
+    #[test]
+    fn a_program_is_there_by_its_number_while_it_runs_and_a_number_that_no_program_has_is_not() {
+        let own = std::process::id() as Pid;
+        assert_eq!((seen(own), is_alive(own), exists(own)), (Some(true), true, true), "this program runs");
+        for number in [0, -1, 0x7fff_fff0] {
+            assert_eq!((seen(number), is_alive(number), exists(number)), (Some(false), false, false), "{number}");
+        }
+        let mut command = Command::new("cmd");
+        command.args(["/C", "ping -n 60 127.0.0.1 > NUL"]);
+        let mut child = command.spawn().expect("cmd starts");
+        let pid = child.id() as Pid;
+        assert_eq!((seen(pid), is_alive(pid)), (Some(true), true), "a program that was started and has not ended runs");
+        terminate_child(&mut child).expect("a child can be ended");
+        child.wait().unwrap();
+        // The child is still held open here, so the system still has it and says that it ended: the same answer as for a number it does not have.
+        assert_eq!((seen(pid), is_alive(pid), exists(pid)), (Some(false), false, false), "a program that ended is not there");
     }
 
     #[test]

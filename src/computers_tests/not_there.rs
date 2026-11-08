@@ -7,6 +7,7 @@ use super::*;
 use crate::remote::NOT_THERE;
 
 /// What `cursio doctor --machine devbox` writes and how it ends, with a far shell that ended with `code` and printed `said`.
+#[cfg(unix)]
 fn told(stand: &Stand, name: &str, code: i32, said: &str, machine: MachineConfig) -> (Option<i32>, String) {
     // What the far shell said is a file that is read out as it is (a line, none, or a line without an end; with quotes in it).
     let words = stand.file(&format!("{name}.said"), said);
@@ -14,6 +15,7 @@ fn told(stand: &Stand, name: &str, code: i32, said: &str, machine: MachineConfig
     run_on(&ssh, machine, "doctor", &[])
 }
 
+#[cfg(unix)]
 #[test]
 fn a_far_shell_that_did_not_find_cursio_is_told_with_the_computer_and_the_way_to_mend() {
     let stand = Stand::new("not-there-found");
@@ -29,6 +31,7 @@ fn a_far_shell_that_did_not_find_cursio_is_told_with_the_computer_and_the_way_to
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_far_shell_that_found_no_such_file_is_told_the_same_and_the_command_is_named_when_there_is_one() {
     let stand = Stand::new("not-there-file");
@@ -44,6 +47,7 @@ fn a_far_shell_that_found_no_such_file_is_told_the_same_and_the_command_is_named
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_far_shell_that_could_not_execute_it_is_told_the_same_whatever_its_code() {
     let stand = Stand::new("not-there-exec");
@@ -57,6 +61,7 @@ fn a_far_shell_that_could_not_execute_it_is_told_the_same_whatever_its_code() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_far_shell_that_ends_with_126_or_127_and_says_nothing_at_all_is_told_that_it_said_nothing() {
     let stand = Stand::new("not-there-silent");
@@ -71,6 +76,7 @@ fn a_far_shell_that_ends_with_126_or_127_and_says_nothing_at_all_is_told_that_it
     assert!(err.contains("ended with exit 127 and said nothing\n"), "{err}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_far_command_that_ends_with_126_for_its_own_reason_is_not_told_as_a_missing_cursio() {
     let stand = Stand::new("not-there-own");

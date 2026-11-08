@@ -20,6 +20,7 @@ const OMP_WORDS: &str = "This version of omp is known not to work with Cursio.";
 
 /// A `curl` in `dir` that writes down its arguments (a line for each, then `--end`) in `calls` and prints what `body.txt` holds, then ends with
 /// `exit`. The body is a file so that a test can change the answer between two runs, and the exit code is a file too (`exit.txt`).
+#[cfg(unix)]
 fn curl(dir: &Path, body: &str, exit: i32) -> PathBuf {
     std::fs::write(dir.join("body.txt"), body).unwrap();
     std::fs::write(dir.join("exit.txt"), exit.to_string()).unwrap();
@@ -54,6 +55,7 @@ fn omp() -> VendorId {
     VendorId::Omp
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_with_rows_is_kept_and_its_rows_say_the_versions_they_name_in_the_words_of_the_card_or_their_own() {
     let (_scratch, dir, data) = folders("file");
@@ -77,6 +79,7 @@ fn a_file_with_rows_is_kept_and_its_rows_say_the_versions_they_name_in_the_words
     assert_eq!(words_in(&rows, VendorId::Claude, "14.9.1"), None, "an agent the file does not name has no row");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_request_is_a_plain_one_for_the_file_at_the_head_of_the_repository_and_names_no_login_and_no_version() {
     let (_scratch, dir, data) = folders("request");
@@ -115,6 +118,7 @@ fn no_file_is_the_cards_rows_alone_and_a_copy_that_is_not_there_is_no_rows() {
     assert!(rows_for(VendorId::Pi.spec()).is_empty(), "under a test the file is read from what the test gave, and it gave none");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_404_reads_as_no_file_lets_go_of_the_copy_that_was_kept_and_counts_for_its_hour() {
     let (_scratch, dir, data) = folders("gone");
@@ -137,6 +141,7 @@ fn a_404_reads_as_no_file_lets_go_of_the_copy_that_was_kept_and_counts_for_its_h
     assert_eq!(runs(&dir), before + 1);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_body_that_is_no_file_of_this_shape_is_read_as_no_file_and_lets_go_of_the_copy() {
     let (_scratch, dir, data) = folders("garbage");
@@ -168,6 +173,7 @@ fn a_body_that_is_no_file_of_this_shape_is_read_as_no_file_and_lets_go_of_the_co
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn an_ask_that_got_no_answer_leaves_the_copy_for_the_start_with_no_network_and_counts_for_its_hour() {
     let (_scratch, dir, data) = folders("offline");
@@ -245,6 +251,7 @@ fn a_window_covers_from_its_start_to_just_below_its_end_and_no_text_that_is_not_
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn an_hour_lies_between_two_asks_counted_from_the_last_try_and_a_clock_put_back_asks_again() {
     let (_scratch, dir, data) = folders("hour");
@@ -265,6 +272,7 @@ fn an_hour_lies_between_two_asks_counted_from_the_last_try_and_a_clock_put_back_
     assert_eq!(runs(&dir), 2);
 }
 
+#[cfg(unix)]
 #[test]
 fn what_the_file_says_is_text_and_is_never_run() {
     let (_scratch, dir, data) = folders("data");
@@ -281,6 +289,7 @@ fn what_the_file_says_is_text_and_is_never_run() {
     assert_eq!(runs(&dir), 1);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_row_of_the_file_is_said_for_an_agent_whose_card_has_none_and_a_card_row_still_says_its_own() {
     let (_scratch, dir, _data) = folders("catalogue");
@@ -315,6 +324,7 @@ fn a_row_of_the_file_is_said_for_an_agent_whose_card_has_none_and_a_card_row_sti
     rows_in_tests(Vec::new());
 }
 
+#[cfg(unix)]
 #[test]
 fn the_sentences_that_a_run_keeps_are_the_same_text_once_and_bounded() {
     let (_scratch, dir, data) = folders("sentences");

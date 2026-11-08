@@ -2178,8 +2178,9 @@ mod tests {
         );
         std::fs::write(&staged, script).unwrap();
         {
+            #[cfg(unix)]
             use std::os::unix::fs::PermissionsExt as _;
-            std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::os_fs::set_mode(&staged, 0o755).unwrap();
         }
         std::fs::rename(&staged, &program).unwrap();
         // What the program has written, once at least `count` lines of it are there.

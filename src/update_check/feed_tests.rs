@@ -112,6 +112,7 @@ fn the_question_is_one_request_for_one_page_with_the_checks_own_words() {
 }
 
 /// A `curl` of the test's own that writes down how it was asked and writes `body` (what a feed is), or ends in this code.
+#[cfg(unix)]
 fn curl(dir: &Path, body: &str, exit: i32) -> PathBuf {
     std::fs::write(dir.join("body"), body).unwrap();
     let here = dir.display();
@@ -124,6 +125,7 @@ fn world(name: &str) -> PathBuf {
     dir
 }
 
+#[cfg(unix)]
 #[test]
 fn the_program_is_asked_once_and_what_it_writes_is_read() {
     let dir = world("ask");
@@ -136,6 +138,7 @@ fn the_program_is_asked_once_and_what_it_writes_is_read() {
     assert!(!calls.contains(env!("CARGO_PKG_VERSION")), "no version of ours is in it");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_ends_in_an_error_or_is_not_there_or_writes_a_flood_says_why() {
     let dir = world("trouble");
@@ -154,6 +157,7 @@ fn a_program_that_ends_in_an_error_or_is_not_there_or_writes_a_flood_says_why() 
     assert_eq!(answer, Answer::Newest("0.1.0-alpha.4".to_string()), "the head and the first entries are all that is read");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_look_asks_the_channel_the_config_names() {
     let dir = world("channel");

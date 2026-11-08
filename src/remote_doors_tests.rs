@@ -150,6 +150,7 @@ fn every_word_that_is_sent_to_the_other_computer_is_one_word_there_whatever_is_i
     assert!(!pwned.exists(), "a word that was quoted ran something");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_program_that_is_started_is_given_exactly_the_list_with_the_host_after_the_fence() {
     let scratch = Scratch::new("remote-doors-ssh");

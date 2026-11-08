@@ -511,6 +511,7 @@ pub fn common(offers: &[String]) -> Option<String> {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
 
     /// A folder of its own for a test, and a stand-in for ssh that runs what it is told to run here, in a home inside it.
@@ -520,6 +521,7 @@ mod tests {
     }
 
     impl World {
+        #[cfg(unix)]
         fn new(name: &str) -> World {
             let root = std::env::temp_dir().join(format!("cursio-transfer-test-{}-{name}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);
@@ -628,6 +630,7 @@ mod tests {
         assert_eq!(folder_to_list("", None), None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_file_is_sent_under_a_name_of_its_own_and_renamed_and_the_folder_gets_it_under_its_own_name() {
         let world = World::new("send");
@@ -646,6 +649,7 @@ mod tests {
         assert_eq!(std::fs::read(world.there("inbox/renamed.txt")).unwrap(), b"hello there");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_file_that_is_there_is_not_written_over_without_a_yes_and_a_folder_is_not_made() {
         let world = World::new("careful");
@@ -674,6 +678,7 @@ mod tests {
         assert!(prepare_send(&over, "me@devbox", &world.here("a.txt"), "").is_err());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_file_is_fetched_into_a_name_of_its_own_and_renamed_and_what_is_there_is_asked_about() {
         let world = World::new("fetch");
@@ -699,6 +704,7 @@ mod tests {
         assert!(!world.root.join("nowhere").exists());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_file_over_two_hundred_megabytes_asks_and_a_smaller_one_does_not() {
         let world = World::new("big");
@@ -721,6 +727,7 @@ mod tests {
         assert_eq!(megabytes(250 << 20), "250 MB");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_cancel_leaves_nothing_behind_either_way() {
         let world = World::new("cancel");
@@ -753,6 +760,7 @@ mod tests {
         assert!(Failure::Cancelled.words().contains("Nothing was left"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_part_of_a_file_that_is_sent_has_a_name_nobody_can_guess_and_the_file_that_lands_is_private() {
         let world = World::new("private");
@@ -773,6 +781,7 @@ mod tests {
         assert_eq!(world.left(), ["here:key.txt", "there:inbox/key.txt", "there:inbox/victim"], "no part of it is left");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_file_that_changed_size_on_the_way_is_not_put_in_place() {
         let world = World::new("short");
@@ -794,6 +803,7 @@ mod tests {
         assert_eq!(world.left(), ["here:s.txt", "there:inbox/grow.txt"]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn what_came_is_not_put_over_a_file_that_is_not_the_one_the_yes_was_for() {
         let world = World::new("changed");
@@ -832,13 +842,14 @@ mod tests {
         let plan = prepare_fetch(&over, "me@devbox", "~/inbox/a.txt", &here).unwrap();
         std::fs::remove_file(world.here("a.txt")).unwrap();
         std::fs::write(world.root.join("scratch.txt"), b"scratch").unwrap();
-        std::os::unix::fs::symlink(world.root.join("scratch.txt"), world.here("a.txt")).unwrap();
+        crate::os_fs::symlink(world.root.join("scratch.txt"), world.here("a.txt")).unwrap();
         let outcome = fetch(&over, "me@devbox", &plan, &NOT, &mut |_| {});
         assert!(said(&outcome), "{outcome:?}");
         assert!(std::fs::symlink_metadata(world.here("a.txt")).unwrap().file_type().is_symlink());
         assert_eq!(std::fs::read(world.root.join("scratch.txt")).unwrap(), b"scratch");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_file_that_is_fetched_is_private_while_it_comes_and_after() {
         let world = World::new("private-fetch");
@@ -882,6 +893,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn what_is_typed_is_one_word_of_the_script_there_whatever_is_in_it() {
         let world = World::new("quote");
@@ -901,6 +913,7 @@ mod tests {
         assert!(script.contains("trap 'rm -f \"$tmp\"' EXIT"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn files_dropped_on_a_tab_are_sent_into_its_folder_and_a_drop_is_not_a_yes() {
         let world = World::new("dropped");

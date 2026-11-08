@@ -8,7 +8,9 @@ use super::*;
 use crate::testkit::matrix::Matrix;
 use serde_json::Value;
 use crate::testkit::scratch::Scratch;
-use std::os::unix::fs::{PermissionsExt as _, symlink};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt as _;
+use crate::os_fs::symlink;
 
 const AGENT: &str = "Cursor Agent";
 
@@ -196,6 +198,7 @@ fn what_an_agent_said_it_has_is_read_with_every_kind_of_value_in_every_place() {
     matrix.end();
 }
 
+#[cfg(unix)]
 #[test]
 fn what_an_agent_said_it_has_is_none_where_the_place_of_the_file_is_not_a_file() {
     let mut matrix = Matrix::new("asked places");

@@ -912,8 +912,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(out);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_report_is_private_to_the_person_who_made_it() {
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt as _;
         let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
         let out = temp("private");

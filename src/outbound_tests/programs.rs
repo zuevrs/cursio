@@ -205,7 +205,7 @@ pub(super) fn sources() -> Vec<(String, String)> {
     walk(&base, &mut files);
     let mut found = Vec::new();
     for path in files {
-        let rel = path.strip_prefix(&base).unwrap().to_string_lossy().into_owned();
+        let rel = path.strip_prefix(&base).unwrap().to_string_lossy().replace('\\', "/");
         let name = rel.rsplit('/').next().unwrap_or(&rel);
         let is_test = rel.starts_with("testkit/")
             || rel.starts_with("outbound_tests")

@@ -392,7 +392,7 @@ mod tests {
         let folder = scratch.create().to_path_buf();
         let target = folder.join("kept-elsewhere.log");
         let path = folder.join(FILE);
-        std::os::unix::fs::symlink(&target, &path).unwrap();
+        crate::os_fs::symlink(&target, &path).unwrap();
         for n in 0..5_000 {
             add(&path, &line_of(NOW + n, &format!("line {n:05} {}", "x".repeat(80)))).unwrap();
         }
@@ -414,8 +414,10 @@ mod tests {
         assert!(add(&folder.join("a-file").join(FILE), "a line\n").is_err());
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_file_is_made_for_the_person_alone() {
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt as _;
         let scratch = Scratch::new("window-log-mode");
         let path = log_in(&scratch);

@@ -6,6 +6,7 @@
 
 use super::claim::{Claim, claim, claim_within};
 use super::*;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
 use std::sync::Barrier;
@@ -79,6 +80,7 @@ fn servers_that_come_to_one_socket_together_leave_one_that_owns_it_and_the_rest_
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_server_that_answers_is_never_put_out_by_one_that_comes_after_it() {
     let dir = folder("answers");

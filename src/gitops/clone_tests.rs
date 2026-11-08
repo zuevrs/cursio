@@ -28,6 +28,7 @@ fn clone_of(source: &Source, dest: &Path) -> (Result<Cloned, Error>, Vec<String>
 }
 
 /// A `gh` that is a script of the test's own: it ends with `script` after saying what it is told to say.
+#[cfg(unix)]
 fn gh_script(place: &Place, script: &str) {
     let path = crate::testkit::stage::executable(&place.dir.join("bin-gh"), format!("#!/bin/sh\n{script}\n"));
     use_gh_in_tests(Some(path));
@@ -208,6 +209,7 @@ fn owner_and_repo_goes_through_gh_where_it_is_signed_in_and_an_address_goes_as_i
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn gh_is_signed_in_where_it_says_so_and_not_where_it_says_no_or_is_not_there() {
     let Some(place) = Place::new("clone-gh-signed") else { return };
@@ -239,6 +241,7 @@ fn a_repository_on_this_computer_is_cloned_with_its_files_into_a_folder_that_is_
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_clone_that_a_program_makes_says_each_change_of_its_progress_once_whatever_ends_its_lines() {
     let Some(place) = Place::new("clone-progress") else { return };
@@ -288,6 +291,7 @@ fn a_clone_that_fails_takes_away_what_it_made_and_nothing_that_was_there() {
     assert!(words.contains("there is no repository owner/repo") && words.contains("gh auth login"), "{words}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_clone_that_a_program_fails_is_told_as_gh_tells_it_and_leaves_nothing() {
     let Some(place) = Place::new("clone-gh-fails") else { return };
@@ -357,6 +361,7 @@ fn an_address_that_is_an_option_is_not_given_to_git_and_nothing_is_made() {
     assert!(!place.dir.join("outside").exists() && !place.dir.parent().unwrap().join("outside").exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_clone_that_is_stopped_ends_with_the_program_and_takes_away_what_it_made() {
     let Some(place) = Place::new("clone-stop") else { return };
@@ -382,6 +387,7 @@ fn a_clone_that_is_stopped_ends_with_the_program_and_takes_away_what_it_made() {
     assert_eq!(why(&Error::Cancelled, "o/r"), "it was stopped");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_clone_that_says_nothing_for_too_long_is_ended_and_leaves_nothing() {
     let Some(place) = Place::new("clone-quiet") else { return };
@@ -411,7 +417,8 @@ fn what_git_says_of_the_disk_and_of_the_network_is_told_in_the_words_of_the_rest
 fn the_command_line_clones_a_folder_on_this_computer_and_says_where_it_went() {
     let Some(place) = Place::new("clone-cli") else { return };
     let (remote, url) = remote_of(&place);
-    let dest = place.dir.join("from-cli/repo");
+    // Made of its folders one by one: a `/` in the name is not what Windows writes between folders, and what the command says is the path as the system spells it.
+    let dest = place.dir.join("from-cli").join("repo");
     let (code, out, err) = super::cli::answer(&["clone".to_string(), "--json".to_string(), url.clone(), dest.display().to_string()]);
     assert_eq!((code, err.as_str()), (0, ""), "{out}");
     let said: serde_json::Value = serde_json::from_str(&out).unwrap();
@@ -420,7 +427,7 @@ fn the_command_line_clones_a_folder_on_this_computer_and_says_where_it_went() {
     assert_eq!(said["clone"]["branch"], "main");
     assert!(dest.join("README.md").is_file());
     // For a person: one line.
-    let again = place.dir.join("from-cli/again");
+    let again = place.dir.join("from-cli").join("again");
     let (code, out, _) = super::cli::answer(&["clone".to_string(), remote.display().to_string(), again.display().to_string()]);
     assert_eq!(code, 0);
     assert_eq!(out, format!("cloned remote into {} (on main)\n", again.display()));

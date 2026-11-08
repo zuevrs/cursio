@@ -66,7 +66,7 @@ fn one_folder_under_two_names_on_disk_is_one_folder() {
     let (real, alias) = (base.join("real"), base.join("alias"));
     std::fs::create_dir_all(&real).unwrap();
     let _ = std::fs::remove_file(&alias);
-    std::os::unix::fs::symlink(&real, &alias).unwrap();
+    crate::os_fs::symlink(&real, &alias).unwrap();
     let panes = [
         helper(4, Some("builder"), "claude", real.to_str().unwrap()),
         helper(5, None, "claude", alias.to_str().unwrap()),
@@ -141,7 +141,7 @@ fn a_name_the_list_gives_too_long_is_cut_at_a_whole_character_never_in_a_family(
 
 #[test]
 fn the_call_through_the_server_names_the_helper_that_is_there_and_says_nothing_for_the_first_or_another_caller() {
-    use std::os::unix::net::UnixStream;
+    use crate::os_socket::Stream as UnixStream;
     let server = crate::server::Server::new_test_server();
     let _manager = server.add_test_pane(1, None, "claude", None);
     let _first = server.add_test_pane(2, Some(1), "claude", None);

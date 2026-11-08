@@ -8,7 +8,7 @@
 use super::{Stand, computer};
 use crate::remote::{TALKING_LOGIN, connect_with};
 use std::io::{Read, Write};
-use std::os::unix::net::UnixStream;
+use crate::os_socket::Stream as UnixStream;
 use std::time::{Duration, Instant};
 
 /// A wait that only a bound can end first: far more than any of them takes, so that a test of the bound cannot be ended by the clock.
@@ -30,6 +30,7 @@ fn talks_then_waits(lines: usize) -> String {
 }
 
 /// The connection that `script` as ssh gives (`wait` is how long it is waited for).
+#[cfg(unix)]
 fn connect(name: &str, script: &str, wait: Duration) -> std::io::Result<UnixStream> {
     let stand = Stand::new(name);
     let ssh = stand.ssh("ssh", script);
@@ -45,6 +46,7 @@ fn talks_through(mut socket: UnixStream) {
     assert_eq!(&back, b"ping");
 }
 
+#[cfg(unix)]
 #[test]
 fn three_lines_of_talk_before_the_greeting_and_the_connection_opens() {
     let socket = connect(
@@ -56,12 +58,14 @@ fn three_lines_of_talk_before_the_greeting_and_the_connection_opens() {
     talks_through(socket);
 }
 
+#[cfg(unix)]
 #[test]
 fn sixty_four_lines_of_talk_are_skipped() {
     let socket = connect("login-64", &talks_then_greets(64, 1), LONG).expect("64 lines are the most that are skipped");
     talks_through(socket);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_sixty_fifth_line_of_talk_ends_it_at_once_and_says_why() {
     let started = Instant::now();
@@ -72,6 +76,7 @@ fn the_sixty_fifth_line_of_talk_ends_it_at_once_and_says_why() {
     assert!(started.elapsed() < crate::testkit::slack_below(ENDED_BY_THE_BOUND, LONG), "it was waited for {:?}", started.elapsed());
 }
 
+#[cfg(unix)]
 #[test]
 fn thirty_long_lines_of_talk_are_below_the_bound_of_bytes() {
     // 30 lines of 1,701 bytes are 51,030 bytes: under 64 KiB, and under the 64 lines.
@@ -79,6 +84,7 @@ fn thirty_long_lines_of_talk_are_below_the_bound_of_bytes() {
     talks_through(socket);
 }
 
+#[cfg(unix)]
 #[test]
 fn forty_long_lines_of_talk_are_over_the_bound_of_bytes_and_end_it_at_once() {
     // 40 lines of 1,701 bytes are 68,040 bytes: over 64 KiB, and under the 64 lines, so it is the bytes that end it.
@@ -88,6 +94,7 @@ fn forty_long_lines_of_talk_are_over_the_bound_of_bytes_and_end_it_at_once() {
     assert!(started.elapsed() < crate::testkit::slack_below(ENDED_BY_THE_BOUND, LONG), "it was waited for {:?}", started.elapsed());
 }
 
+#[cfg(unix)]
 #[test]
 fn one_line_that_does_not_end_is_given_up_on_at_once_and_said_to_be_talk() {
     let started = Instant::now();
@@ -96,6 +103,7 @@ fn one_line_that_does_not_end_is_given_up_on_at_once_and_said_to_be_talk() {
     assert!(started.elapsed() < crate::testkit::slack_below(ENDED_BY_THE_BOUND, LONG), "it was waited for {:?}", started.elapsed());
 }
 
+#[cfg(unix)]
 #[test]
 fn talk_that_never_ends_in_a_greeting_is_said_as_a_login_that_talks_once_when_the_time_is_out() {
     // The clock ends this one, so it must be long enough for the stand-in to have started and printed: the first run of a script that was
@@ -108,6 +116,7 @@ fn talk_that_never_ends_in_a_greeting_is_said_as_a_login_that_talks_once_when_th
     assert!(started.elapsed() < ENDED_BY_THE_BOUND, "it was waited for {:?}", started.elapsed());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_computer_that_says_nothing_is_not_called_a_login_that_talks() {
     // Silent and waited for: it did not answer. Silent and gone: it closed the connection. Neither is talk.
@@ -118,6 +127,7 @@ fn a_computer_that_says_nothing_is_not_called_a_login_that_talks() {
     assert!(!error.contains("prints text"), "{error}");
 }
 
+#[cfg(unix)]
 #[test]
 fn what_ssh_says_on_its_error_output_is_said_before_the_talk_is() {
     let error = connect(
@@ -131,6 +141,7 @@ fn what_ssh_says_on_its_error_output_is_said_before_the_talk_is() {
     assert!(!error.contains("prints text"), "the failure's own words come first: {error}");
 }
 
+#[cfg(unix)]
 #[test]
 fn ssh_telling_that_it_added_a_key_is_not_the_words_of_a_failure() {
     // The note is on the error output on every first connection, and says nothing of why a connection ended.
@@ -145,6 +156,7 @@ fn ssh_telling_that_it_added_a_key_is_not_the_words_of_a_failure() {
     assert_eq!(error, TALKING_LOGIN);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_command_that_works_panes_says_it_with_the_computers_name_once() {
     let stand = Stand::new("login-panes");

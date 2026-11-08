@@ -213,7 +213,7 @@ fn a_task_is_not_made_where_a_link_or_a_folder_already_stands() {
     let options = crate::worktree::Options { dir: Some(tasks_dir.clone()), cow: Some(false), ..Default::default() };
     let planned = crate::worktree::plan(&project, "linked", None, &options).expect("a plan");
     std::fs::create_dir_all(planned.path.parent().unwrap()).unwrap();
-    std::os::unix::fs::symlink(&elsewhere_dir, &planned.path).unwrap();
+    crate::os_fs::symlink(&elsewhere_dir, &planned.path).unwrap();
     let again = crate::worktree::plan(&project, "linked", None, &options);
     assert!(again.as_ref().is_err_and(|why| why.contains("there already")), "a link at the place is refused: {again:?}");
     assert!(elsewhere_dir.join("mine.txt").exists() && !elsewhere_dir.join(".git").exists(), "the folder the link points at was not touched");
@@ -245,9 +245,9 @@ fn archiving_takes_away_only_a_task_that_cursio_made_in_this_repository_and_thro
     std::fs::write(plain_dir.join("precious.txt"), "precious\n").unwrap();
     let links = Scratch::new("t5-archive-links");
     let links_dir = links.create().to_path_buf();
-    std::os::unix::fs::symlink(&root, links_dir.join("to-project")).unwrap();
-    std::os::unix::fs::symlink(&plain_dir, links_dir.join("to-plain")).unwrap();
-    std::os::unix::fs::symlink(&theirs, links_dir.join("to-theirs")).unwrap();
+    crate::os_fs::symlink(&root, links_dir.join("to-project")).unwrap();
+    crate::os_fs::symlink(&plain_dir, links_dir.join("to-plain")).unwrap();
+    crate::os_fs::symlink(&theirs, links_dir.join("to-theirs")).unwrap();
 
     use crate::worktree::{Mode, archive};
     for (what, path) in [
@@ -271,8 +271,8 @@ fn archiving_takes_away_only_a_task_that_cursio_made_in_this_repository_and_thro
     assert!(by_hand.join("a.txt").exists(), "a worktree made by hand is whole");
 
     // A link inside the task that leads out of it: the removal takes the link away, and never what it points at.
-    std::os::unix::fs::symlink(&plain_dir, mine.join("escape")).unwrap();
-    std::os::unix::fs::symlink(plain_dir.join("precious.txt"), mine.join("escape-file")).unwrap();
+    crate::os_fs::symlink(&plain_dir, mine.join("escape")).unwrap();
+    crate::os_fs::symlink(plain_dir.join("precious.txt"), mine.join("escape-file")).unwrap();
     let done = archive(&root, &mine, Mode::Force).expect("its own task is archived");
     assert!(done.removed && !mine.exists(), "the task is gone: {done:?}");
     assert!(plain_dir.join("precious.txt").exists(), "what a link of the task pointed at is whole");

@@ -13,10 +13,12 @@ fn place_of(exe: PathBuf) -> Place {
 }
 
 /// A program called `cursio` that leaves a file behind it, in `folder`.
+#[cfg(unix)]
 fn planted_cursio(folder: &Path) -> PathBuf {
     stage::executable(&folder.join("cursio"), format!("#!/bin/sh\necho started > '{}'\n", folder.join("started").display()))
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_is_only_a_name_is_not_started_to_ask_what_the_path_names() {
     let scratch = Scratch::new("asked-bare");
@@ -41,6 +43,7 @@ fn a_program_with_no_way_at_all_is_not_started_either() {
     assert!(told.is_err(), "an empty way is no program");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_program_that_has_a_way_from_the_root_is_the_one_that_asks() {
     let scratch = Scratch::new("asked-whole");
