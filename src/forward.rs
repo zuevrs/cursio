@@ -968,6 +968,7 @@ mod tests {
         drop(held);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_login_that_is_refused_is_failed_with_what_to_do_and_not_asked_again_and_again() {
         let standin = Standin::new("login", "echo 'me@devbox: Permission denied (publickey).' >&2; exit 255");
