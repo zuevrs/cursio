@@ -4,7 +4,8 @@
 //! bar's own buttons begin at the right, and the card has no head of its own. The top of the window is ONE row (44 points, or 38 in the compact look, `design::top_row`)
 //! and the Thread begins right under it: 36 points more room (32 in the compact look, which also lowers the bar). The head is the very one `render_pane` draws
 //! everywhere else (one implementation, every probe name kept). A pane that is not in the top row (the lower one of two stacked), a list that is put away
-//! (`one_row.rs` has its own way), the tabs along the top, a window under 480 points and the browser's window keep the head inside the card as it always was.
+//! (`one_row.rs` has its own way), a list at the right edge (`tabs_side`: the bar is the row it always was there), the tabs along the top, a window under 480 points
+//! and the browser's window keep the head inside the card as it always was.
 
 use super::*;
 use crate::design;
@@ -47,10 +48,11 @@ pub(super) fn group_room(draws: &bar::BarDraws, update: f32) -> f32 {
 }
 
 impl Workspace {
-    /// Whether the heads of the panes at the top stand in the bar's row: the list of the tabs is at the left (the layout has it: not put away, not hiding, not a window
-    /// under 480 points) and the browser's window, which has all the room of the panes and a head of its own, is not open.
+    /// Whether the heads of the panes at the top stand in the bar's row: the list of the tabs is at the LEFT (the layout has it there: not put away, not hiding, not a window
+    /// under 480 points, and `tabs_side` is `left`) and the browser's window, which has all the room of the panes and a head of its own, is not open. With the list at the
+    /// right the heads stay in their cards and the bar is the row it always was there (the owner's to change by a word: the rule where design22 and `tabs_side` meet).
     pub(super) fn heads_in_the_bar(&self, window_width: f32) -> bool {
-        self.side_width(window_width) > 0.0 && !self.browser.window_open
+        self.list_edges(window_width).left > 0.0 && !self.browser.window_open
     }
 
     /// Written once in each frame, after the panes are laid out: which heads stand in the bar's row. `top` is where the cards begin, the row's height.
