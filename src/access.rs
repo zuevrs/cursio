@@ -92,8 +92,9 @@ pub fn reduce_transparency() -> bool {
     TRANSPARENCY.load(Ordering::Relaxed)
 }
 
-/// Tells a test that Reduce transparency is on or off, as `start` would have found it; a test that does puts it back to off.
-#[cfg(test)]
+/// Tells a test that Reduce transparency is on or off, as `start` would have found it; a test that does puts it back to off. (Only the tests of the Glass cards ask,
+/// and those are not made where there is no Glass: see `settings_ui/window_tests/style_cards.rs`.)
+#[cfg(all(test, unix))]
 pub fn pretend_reduce_transparency(on: bool) {
     TRANSPARENCY.store(on, Ordering::Relaxed);
 }
