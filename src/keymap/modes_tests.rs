@@ -188,7 +188,7 @@ fn a_mode_hears_its_keys_in_the_panes_and_passes_the_rest() {
     assert_eq!(heard(panes, "x", Place::Free), "pass", "a key the mode has not is nobody's: it goes on");
     assert_eq!(heard(panes, "cmd-h", Place::Free), "pass", "the same letter with Command is another chord");
     assert_eq!(heard(panes, "escape", Place::Free), "leave");
-    assert_eq!(heard(panes, "shift", Place::Free), "pass", "a modifier alone is no key");
+    assert!(Chord::parse("shift").is_none(), "a modifier alone is no chord, so there is never one for a mode to hear");
 }
 
 #[test]
