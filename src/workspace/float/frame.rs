@@ -175,7 +175,7 @@ impl Workspace {
 
     /// Where the person types, in the pane of the split that has the keyboard: the cell of a terminal's cursor, the foot of a Thread. None when
     /// a float has the keyboard (it is where they type) or the box is not known yet.
-    fn typing_box(&self, tab: &Tab, cx: &gpui_kit::App) -> Option<Rect> {
+    pub(super) fn typing_box(&self, tab: &Tab, cx: &gpui_kit::App) -> Option<Rect> {
         if self.float.get(tab.id, tab.focused).is_some() {
             return None;
         }
@@ -202,7 +202,7 @@ impl Workspace {
     }
 
     /// The window is drawn again when the see-through of a float is due to end: once for a wait that is already waited for.
-    fn float_repaint(&self, in_ms: u64, cx: &mut Context<Self>) {
+    pub(super) fn float_repaint(&self, in_ms: u64, cx: &mut Context<Self>) {
         let now = widgets::now();
         if self.float.repaint.get().is_some_and(|due| due > now) {
             return;
