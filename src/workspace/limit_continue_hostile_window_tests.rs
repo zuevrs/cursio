@@ -53,7 +53,7 @@ fn what_the_agent_told_long_ago_does_not_lift_a_limit(cx: &mut TestAppContext) {
 fn an_agent_that_is_full_itself_is_not_offered(cx: &mut TestAppContext) {
     let _store = no_accounts("limit-continue-full");
     // Codex is the one that told its plan is full, and the one that is here besides Claude Code: nothing is ready.
-    let scene = at_its_limit(cx, "limit-continue-full", "Claude Code", &[("Claude Code", "sh"), ("Codex", "sh"), ("Gemini CLI", NOT_HERE)], false, true);
+    let scene = at_its_limit(cx, "limit-continue-full", "Claude Code", &[("Claude Code", crate::testkit::PROGRAM_HERE), ("Codex", crate::testkit::PROGRAM_HERE), ("Gemini CLI", NOT_HERE)], false, true);
     let _full = limits::told_in_test("Codex", plan_at(100.0));
     let seen = controls(cx, &scene);
     assert!(!seen.contains("chat-limit-continue:"), "an agent whose plan is used up is no way on:\n{seen}");
@@ -64,7 +64,7 @@ fn an_agent_that_is_full_itself_is_not_offered(cx: &mut TestAppContext) {
 fn the_agent_that_the_thread_is_with_is_never_offered_under_another_name(cx: &mut TestAppContext) {
     let _store = no_accounts("limit-continue-same");
     // `Claude Agent` is the same program as `Claude Code` (an agent says one where the catalogue says the other): it is not a way on.
-    let scene = at_its_limit(cx, "limit-continue-same", "Claude Code", &[("Claude Code", "sh"), ("Claude Agent", "sh")], false, true);
+    let scene = at_its_limit(cx, "limit-continue-same", "Claude Code", &[("Claude Code", crate::testkit::PROGRAM_HERE), ("Claude Agent", crate::testkit::PROGRAM_HERE)], false, true);
     let seen = controls(cx, &scene);
     assert!(!seen.contains("chat-limit-continue:"), "the agent that stopped is not offered:\n{seen}");
     assert!(seen.contains("chat-retry:"), "{seen}");
@@ -74,7 +74,7 @@ fn the_agent_that_the_thread_is_with_is_never_offered_under_another_name(cx: &mu
 #[gpui_kit::test]
 fn an_agent_that_is_signed_out_is_not_offered_and_the_next_one_is(cx: &mut TestAppContext) {
     let _store = no_accounts("limit-continue-signed-out");
-    let scene = at_its_limit(cx, "limit-continue-signed-out", "Claude Code", &[("Claude Code", "sh"), ("Codex Signed Out", "sh")], false, true);
+    let scene = at_its_limit(cx, "limit-continue-signed-out", "Claude Code", &[("Claude Code", crate::testkit::PROGRAM_HERE), ("Codex Signed Out", crate::testkit::PROGRAM_HERE)], false, true);
     // What a check of that agent learned: it wants signing in. Its name is its own, so no other test shares what is remembered of it.
     cx.update(|cx| {
         let merged = catalogue::merged(&scene.ws.read(cx).config);
@@ -85,7 +85,7 @@ fn an_agent_that_is_signed_out_is_not_offered_and_the_next_one_is(cx: &mut TestA
     assert!(!seen.contains("chat-limit-continue:"), "an agent that is signed out is not offered:\n{seen}");
     assert!(seen.contains("chat-retry:"), "{seen}");
     // Another agent that is here and is not said to be signed out is.
-    cx.update(|cx| scene.ws.update(cx, |ws, _| ws.config.own_acp.push(own("Gemini CLI", "sh"))));
+    cx.update(|cx| scene.ws.update(cx, |ws, _| ws.config.own_acp.push(own("Gemini CLI", crate::testkit::PROGRAM_HERE))));
     let seen = controls(cx, &scene);
     assert!(seen.contains("chat-limit-continue:"), "the next agent that is ready is offered:\n{seen}");
     let said = errors(cx, &scene);
@@ -95,7 +95,7 @@ fn an_agent_that_is_signed_out_is_not_offered_and_the_next_one_is(cx: &mut TestA
 #[gpui_kit::test]
 fn the_agent_used_last_is_offered_before_the_one_that_is_first_in_the_cards(cx: &mut TestAppContext) {
     let _store = no_accounts("limit-continue-order");
-    let scene = at_its_limit(cx, "limit-continue-order", "Claude Code", &[("Claude Code", "sh"), ("Codex", "sh"), ("Gemini CLI", "sh")], false, true);
+    let scene = at_its_limit(cx, "limit-continue-order", "Claude Code", &[("Claude Code", crate::testkit::PROGRAM_HERE), ("Codex", crate::testkit::PROGRAM_HERE), ("Gemini CLI", crate::testkit::PROGRAM_HERE)], false, true);
     let seen = controls(cx, &scene);
     assert!(seen.contains("chat-limit-continue:"), "{seen}");
     let said = errors(cx, &scene);

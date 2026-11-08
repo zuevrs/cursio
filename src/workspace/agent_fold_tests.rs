@@ -177,7 +177,7 @@ fn the_list_and_what_stands_in_it_fit_the_list_at_three_widths_of_the_window(cx:
     // no agent, so the name that stood here before, of 57, was never a row): it ends in an ellipsis and does not make the row, or the list, wider.
     cx.update(|cx| {
         ws.update(cx, |ws, _| {
-            ws.config.own_acp.push(crate::config::AcpAgentConfig { name: "An agent whose name is much too long for".to_string(), command: "sh".to_string(), ..Default::default() });
+            ws.config.own_acp.push(crate::config::AcpAgentConfig { name: "An agent whose name is much too long for".to_string(), command: crate::testkit::PROGRAM_HERE.to_string(), ..Default::default() });
         })
     });
     says_something(cx, &ws);

@@ -42,7 +42,7 @@ fn defaults() -> Vec<Setting> {
 fn after_a_turn(cx: &mut TestAppContext, name: &str, title: &str, forkable: bool) -> Scene {
     let home = TestHome::new(name);
     let project = home.project();
-    let entries: Vec<AcpAgentConfig> = [("Claude Code", "sh"), ("Codex", "sh")].iter().map(|(agent, command)| own(agent, command)).collect();
+    let entries: Vec<AcpAgentConfig> = [("Claude Code", crate::testkit::PROGRAM_HERE), ("Codex", crate::testkit::PROGRAM_HERE)].iter().map(|(agent, command)| own(agent, command)).collect();
     let folder = project.clone();
     let (guard, handle, ws) = window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);

@@ -24,7 +24,7 @@ fn the_list_of_agents_has_only_the_agents_that_are_here_and_is_no_taller_than_th
             ws.config.builtin_agents = Some(true);
             ws.config.own_acp = vec![crate::config::AcpAgentConfig {
                 name: "Alpha".to_string(),
-                command: "sh".to_string(),
+                command: crate::testkit::PROGRAM_HERE.to_string(),
                 ..Default::default()
             }];
         })

@@ -46,7 +46,7 @@ fn open(cx: &mut TestAppContext) -> Scene {
         let mut ws = quiet_workspace(window, cx);
         // The only agent there is is `sh` under a made-up name, and it is the default: nothing is started (the session is closed).
         ws.config.builtin_agents = Some(false);
-        ws.config.own_acp = vec![AcpAgentConfig { name: "Stand In".into(), command: "sh".into(), ..Default::default() }];
+        ws.config.own_acp = vec![AcpAgentConfig { name: "Stand In".into(), command: crate::testkit::PROGRAM_HERE.into(), ..Default::default() }];
         ws.config.default_chat_agent = Some("Stand In".into());
         tab_of(&mut ws, &[1], "only", window, cx);
         ws.active = 0;

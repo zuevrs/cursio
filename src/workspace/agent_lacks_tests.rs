@@ -19,7 +19,7 @@ const THREAD: PaneId = 87;
 fn named_as_the_cards_do(ws: &mut Workspace) {
     ws.config.builtin_agents = Some(false);
     ws.config.default_chat_agent = Some("Claude Code".to_string());
-    let own = |name: &str| AcpAgentConfig { name: name.to_string(), command: "sh".to_string(), ..Default::default() };
+    let own = |name: &str| AcpAgentConfig { name: name.to_string(), command: crate::testkit::PROGRAM_HERE.to_string(), ..Default::default() };
     ws.config.own_acp = vec![own("Claude Code"), own("Cursor Agent"), own("pi"), own("Alpha")];
 }
 
@@ -94,10 +94,10 @@ fn every_row_is_one_line_whatever_its_agent_lacks_and_the_tip_of_the_row_says_wh
     let tip = |name: &str| list.rows.iter().find(|row| row.name == name).unwrap_or_else(|| panic!("{name} is a row")).tip_lines();
     assert_eq!(
         tip("pi"),
-        ["sh", "Ask on the side is not offered for pi", "Send now stops pi's turn and sends the message as a new one", "pi does not tell how much of its plan is left"]
+        [crate::testkit::PROGRAM_HERE, "Ask on the side is not offered for pi", "Send now stops pi's turn and sends the message as a new one", "pi does not tell how much of its plan is left"]
     );
-    assert_eq!(tip("Claude Code"), ["sh"]);
-    assert_eq!(tip("Alpha"), ["sh"], "an agent that no card knows says nothing of what it lacks");
+    assert_eq!(tip("Claude Code"), [crate::testkit::PROGRAM_HERE]);
+    assert_eq!(tip("Alpha"), [crate::testkit::PROGRAM_HERE], "an agent that no card knows says nothing of what it lacks");
 }
 
 #[gpui_kit::test]

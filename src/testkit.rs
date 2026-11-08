@@ -19,3 +19,8 @@ pub mod slack;
 pub mod home;
 
 pub use slack::{slack, slack_below, slack_for};
+
+/// A program that every machine has, for the agent of a test that is only asked whether its program is here and never runs it: `sh` on a Unix, and `cmd` on
+/// Windows, which has no `sh` of its own.
+#[cfg(feature = "gui")]
+pub const PROGRAM_HERE: &str = if cfg!(windows) { "cmd" } else { "sh" };

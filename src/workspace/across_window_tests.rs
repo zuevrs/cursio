@@ -19,7 +19,7 @@ use gpui_kit::TestAppContext;
 pub(super) const PANE: PaneId = 94;
 
 /// The agents of the scene: the one the Thread is with, and two that are here.
-const AGENTS: [(&str, &str); 3] = [("Claude Code", "sh"), ("Codex", "sh"), ("omp", "sh")];
+const AGENTS: [(&str, &str); 3] = [("Claude Code", crate::testkit::PROGRAM_HERE), ("Codex", crate::testkit::PROGRAM_HERE), ("omp", crate::testkit::PROGRAM_HERE)];
 
 /// A window with one tab whose pane is a Thread of Claude Code in the project folder of a made home. The person asked, the agent answered, the turn ended as
 /// `ended` says, and the agent named the session `title` (an OSC 2, which is what the agent's naming of its session becomes in the pane).
