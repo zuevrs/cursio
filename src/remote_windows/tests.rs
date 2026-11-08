@@ -178,7 +178,7 @@ fn an_argument_is_one_word_of_the_command_line_of_a_windows_program_whatever_is_
     .map(String::from)
     .to_vec();
     for arg in &args {
-        assert_eq!(argv(&win_arg(arg)), [arg.clone()], "{arg:?} came out as {}", win_arg(arg));
+        assert_eq!(argv(&win_arg(arg)), std::slice::from_ref(arg), "{arg:?} came out as {}", win_arg(arg));
     }
     let line = args.iter().map(|arg| win_arg(arg)).collect::<Vec<_>>().join(" ");
     assert_eq!(argv(&line), args, "{line}");
