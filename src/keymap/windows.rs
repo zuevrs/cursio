@@ -144,6 +144,9 @@ pub static ENTRIES: &[Entry] = &[
     keys("find-next", &[at(WORKSPACE, &["ctrl-shift-g"])]),
     keys("find-previous", &[at(WORKSPACE, &["alt-shift-g"])]),
     keys("command-history", &[at(WORKSPACE, &["ctrl-shift-r"])]),
+    // A place for a key and no key, as the Mac's row has it (`build186`, l2): a chord that Cursio took by itself could be one that a program in a pane
+    // wants, so a person gives it one on the Keyboard page or in the file.
+    keys("insert-recent-path", &[at(WORKSPACE, &[])]),
     keys("toggle-files", &[at(WORKSPACE, &["ctrl-shift-b"])]),
     keys("find-file", &[at(WORKSPACE, &["alt-shift-b"])]),
     keys("go-to-project", &[at(WORKSPACE, &["ctrl-shift-o"])]),
