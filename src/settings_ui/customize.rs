@@ -24,6 +24,9 @@ use std::time::Instant;
 mod empty;
 #[cfg(test)]
 mod sheet_tests;
+// A rule is read in the window by the `Open file` of its row (build195, h1).
+#[cfg(test)]
+mod read_tests;
 #[cfg(test)]
 pub(crate) use tests::Stand;
 
