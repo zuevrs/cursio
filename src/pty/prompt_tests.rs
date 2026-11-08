@@ -61,12 +61,12 @@ impl Pane {
     /// `exit`, and the shell ends with it (a shell that does not is ended by the drop, which kills it).
     fn finish(mut self) {
         self.type_in("exit\r");
-        let started = Instant::now();
+        let deadline = Instant::now() + patience();
         loop {
             if self.spawned.child.try_wait().expect("the shell can be asked").is_some() {
                 return;
             }
-            assert!(started.elapsed() < patience(), "the shell did not end after `exit`; the screen has:\n{}", self.screen.text());
+            assert!(Instant::now() < deadline, "the shell did not end after `exit`; the screen has:\n{}", self.screen.text());
             let mut buffer = [0u8; 8192];
             if let Some(count) = self.spawned.master.read_timeout(&mut buffer, 50).filter(|count| *count > 0) {
                 self.screen.feed(&buffer[..count]);

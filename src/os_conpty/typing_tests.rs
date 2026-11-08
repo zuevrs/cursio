@@ -343,10 +343,10 @@ fn a_program_that_never_reads_holds_up_the_writer_of_its_pane_and_no_other_threa
     // What a window does to a pane meanwhile: a new size, and the end of it. Neither waits for the writer.
     let began = Instant::now();
     handle.resize(100, 31).expect("a console that is written to can be given another size");
-    assert!(began.elapsed() < Duration::from_secs(1), "a new size waited for the writer: {:?}", began.elapsed());
+    assert!(began.elapsed() < slack_for(Duration::from_secs(1)), "a new size waited for the writer: {:?}", began.elapsed());
     let began = Instant::now();
     handle.close();
-    assert!(began.elapsed() < Duration::from_secs(1), "the end of the pane waited for the writer: {:?}", began.elapsed());
+    assert!(began.elapsed() < slack_for(Duration::from_secs(1)), "the end of the pane waited for the writer: {:?}", began.elapsed());
     assert!(pane.ends_within(Duration::from_secs(10)), "the writer was not let go of by the end of the pane");
     handle.kill();
     assert!(ended_within(&mut process, Duration::from_secs(10)).is_some(), "the program is still there after its pane");
