@@ -25,7 +25,7 @@ struct Folders {
 
 impl Folders {
     fn new(name: &str) -> Folders {
-        let root = std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir());
+        let root = crate::os_fs::canonical(&std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
         let base = root.join(format!("cursio-project-settings-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let (careful, other) = (base.join("careful"), base.join("other"));
@@ -36,7 +36,9 @@ impl Folders {
 
     /// The file that says `general`, and for the careful project the keys in `own` (and for no other folder).
     fn config(&self, general: &str, own: &str) -> Config {
-        let text = format!("{general}\n\n[projects.\"{}\"]\n{own}\n", self.careful.display());
+        // The folder is a key of the TOML file, where the `\` of a Windows path would start an escape: there it is told with `/`, which the system takes as well.
+        let careful = if cfg!(windows) { self.careful.display().to_string().replace('\\', "/") } else { self.careful.display().to_string() };
+        let text = format!("{general}\n\n[projects.\"{careful}\"]\n{own}\n");
         Config::parse(&text).unwrap_or_else(|problem| panic!("{problem}: {text}"))
     }
 }
@@ -163,9 +165,10 @@ fn new_thread_from(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: 
 #[gpui_kit::test]
 fn a_new_thread_starts_with_the_agent_the_project_names_in_its_folder_and_with_the_general_one_elsewhere(cx: &mut TestAppContext) {
     let at = Folders::new("agent");
-    // Two agents of the person's own, both only found (`sh` is on every machine); the general default is the first, the project's the second.
-    let general = "default_chat_agent = \"Mine\"\n\n[[acp_agent]]\nname = \"Mine\"\ncommand = \"sh\"\n\n[[acp_agent]]\nname = \"Other\"\ncommand = \"sh\"\n";
-    let (_guard, handle, workspace) = scene(cx, at.config(general, "default_chat_agent = \"Other\""));
+    // Two agents of the person's own, both only found (a program that is on every machine); the general default is the first, the project's the second.
+    let program = crate::testkit::PROGRAM_HERE;
+    let general = format!("default_chat_agent = \"Mine\"\n\n[[acp_agent]]\nname = \"Mine\"\ncommand = \"{program}\"\n\n[[acp_agent]]\nname = \"Other\"\ncommand = \"{program}\"\n");
+    let (_guard, handle, workspace) = scene(cx, at.config(&general, "default_chat_agent = \"Other\""));
     let in_project = new_thread_from(cx, handle, &workspace, &at.careful.join("src"));
     assert!(in_project.contains("--name \"Other\""), "the project's agent: {in_project}");
     let elsewhere = new_thread_from(cx, handle, &workspace, &at.other);
