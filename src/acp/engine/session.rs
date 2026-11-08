@@ -238,6 +238,8 @@ impl Engine {
         self.fork_method = fork_method_of(can);
         self.can_fork = self.fork_method.is_some();
         self.steering = steering_said(&result);
+        // Whether the adapter has the door for a level that the person's own settings force (`level_door.rs`).
+        self.learn_level_door(result.get("agentInfo"));
         // How it takes tool servers, which with its card says how Cursio's tools are given (`door`).
         let card = self.vendor();
         self.doorway.learn(can, card);
@@ -456,6 +458,27 @@ impl Engine {
         params
     }
 
+    /// The request with the level that the person's own settings force on the agent, told through the door that its adapter has for it (`level_door.rs`, build196 e1): the settings of the
+    /// flag layer in `_meta`, which outrank the person's file, carry the Thread's own pick of the level, else the level that the file forces. Only an adapter that said it has the door is
+    /// told, only for an agent whose settings force a level, and only for a folder that is on this computer, so the request of everything else is as it was. What was told is kept as
+    /// the level that the program runs at (`Level::now`): a pick of the effort goes through the door where it is some.
+    pub(super) fn with_forced_level(&mut self, mut params: Value) -> Value {
+        self.level.now = None;
+        let (Some(door), Some(card)) = (self.level.door, self.vendor()) else {
+            return params;
+        };
+        if !self.opts.cwd.is_dir() {
+            return params;
+        }
+        let Some(forced) = crate::vendors::forced_effort::forced_effort_in(card, &self.opts.cwd.to_string_lossy()) else {
+            return params;
+        };
+        let level = self.level.pick.clone().unwrap_or(forced.level);
+        params["_meta"] = door.meta(self.level.key, &level);
+        self.level.now = Some(level);
+        params
+    }
+
     pub(super) fn new_session(&mut self, out: &mut Vec<Out>) {
         let id = self.next_id();
         let cwd = self.opts.cwd.to_string_lossy().into_owned();
@@ -471,7 +494,8 @@ impl Engine {
                         out.push(Out::Screen(format!("{}\r\n", self.look.dim(&words))));
                         self.fork_fallback_note = Some(words);
                         self.enter(Phase::Session(id));
-                        out.push(Out::Agent(request(id, "session/new", self.with_extra_dirs(json!({"cwd": cwd, "mcpServers": servers})))));
+                        let params = self.with_forced_level(self.with_extra_dirs(json!({"cwd": cwd, "mcpServers": servers})));
+                        out.push(Out::Agent(request(id, "session/new", params)));
                         return;
                     }
                     return self.fatal(format!("{} cannot fork a session", self.who), out);
@@ -482,13 +506,14 @@ impl Engine {
                 } else {
                     json!({"sessionId": source, "cwd": cwd, "mcpServers": servers})
                 };
-                let params = self.with_extra_dirs(params);
+                let params = self.with_forced_level(self.with_extra_dirs(params));
                 self.enter(Phase::Session(id));
                 out.push(Out::Agent(request(id, method, params)));
                 return;
             }
             self.enter(Phase::Session(id));
-            out.push(Out::Agent(request(id, "session/new", self.with_extra_dirs(json!({"cwd": cwd, "mcpServers": servers})))));
+            let params = self.with_forced_level(self.with_extra_dirs(json!({"cwd": cwd, "mcpServers": servers})));
+            out.push(Out::Agent(request(id, "session/new", params)));
             return;
         };
         // Going back to a session: the agent tells what was said in it (`session/load`) where it can, and where it
@@ -509,7 +534,8 @@ impl Engine {
             self.window(out, chat::Event::Preview { rows: Vec::new() });
         }
         self.enter(Phase::Session(id));
-        out.push(Out::Agent(request(id, method, self.with_extra_dirs(json!({"sessionId": earlier, "cwd": cwd, "mcpServers": servers})))));
+        let params = self.with_forced_level(self.with_extra_dirs(json!({"sessionId": earlier, "cwd": cwd, "mcpServers": servers})));
+        out.push(Out::Agent(request(id, method, params)));
     }
 
     /// The agent made a session of the one it was asked to fork. What was said in it is shown by going back to it (`session/load`) where

@@ -25,6 +25,62 @@ pub struct ForcedEffort {
     pub folder_files: &'static [&'static str],
     /// What the agent's settings are called where the words say where a level is set: `Claude` (`Set in your Claude settings`).
     pub settings_name: &'static str,
+    /// The door that the agent's adapter has for a level that is told when a session is opened, where it has one: a Thread's pick then outranks the level that is forced.
+    pub door: Option<LevelDoor>,
+}
+
+/// The door that an adapter has for the level of a session (`build196_claude_pick_beats_forced`). The requests that open a session or go back to one (`session/new`, `load`, `resume`,
+/// `fork`) carry the agent's own settings in their `_meta`, and the settings of that layer outrank the person's file and every other way to say a level; an adapter that reads them starts
+/// its program again, with the history kept, when a session that is asked for again has other ones (`.par/ref/claude_effort/`). The card says which adapter, from which version of it, and
+/// where in `_meta` the settings stand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LevelDoor {
+    /// A word of the adapter's own name, as `initialize` says it in `agentInfo.name` (`claude-agent-acp`).
+    pub adapter: &'static str,
+    /// The first version of the adapter that reads the settings of `_meta` (`0.99.0`). An older one is sent none.
+    pub since: &'static str,
+    /// The keys, from `_meta` down, to the object that holds the environment that the agent's program is started with (`claudeCode`, `options`, `settings`, `env`).
+    pub env_at: &'static [&'static str],
+    /// The choice of the adapter's levels that is no level of the person's (`default`), and the word that the key takes for no level at all (`unset`): a pick of that choice is told as it.
+    pub own_choice: &'static str,
+    pub no_level: &'static str,
+}
+
+impl LevelDoor {
+    /// Whether the adapter that said `name` and `version` of itself in `initialize` has the door. A version that does not read as numbers shuts it: where in doubt nothing is told.
+    pub fn opens_for(&self, name: &str, version: &str) -> bool {
+        name.contains(self.adapter) && matches!((version_of(version), version_of(self.since)), (Some(have), Some(first)) if have >= first)
+    }
+
+    /// The `_meta` that tells `level` (in the words of `key`) through the door.
+    pub fn meta(&self, key: &str, level: &str) -> serde_json::Value {
+        let mut inner = serde_json::Value::Object(serde_json::Map::from_iter([(key.to_string(), serde_json::Value::String(level.to_string()))]));
+        for step in self.env_at.iter().rev() {
+            inner = serde_json::Value::Object(serde_json::Map::from_iter([((*step).to_string(), inner)]));
+        }
+        inner
+    }
+
+    /// The word that the key is told for the choice `value` of the adapter's levels: the agent's own choice is no level.
+    pub fn word_for<'a>(&'a self, value: &'a str) -> &'a str {
+        if value.eq_ignore_ascii_case(self.own_choice) { self.no_level } else { value }
+    }
+
+    /// The choice of the adapter's levels that a word of the key stands for: no level is the agent's own choice.
+    pub fn choice_for<'a>(&'a self, word: &'a str) -> &'a str {
+        if word.eq_ignore_ascii_case(self.no_level) { self.own_choice } else { word }
+    }
+}
+
+/// A version as three numbers (`0.99.0`; a part that has more than its digits, as `1-beta`, is read up to them, and a missing one is 0), or none where a part has no digits.
+fn version_of(text: &str) -> Option<[u64; 3]> {
+    let mut parts = text.trim().trim_start_matches('v').split('.');
+    let mut version = [0u64; 3];
+    for slot in &mut version {
+        let digits: String = parts.next().unwrap_or("0").chars().take_while(char::is_ascii_digit).collect();
+        *slot = digits.parse().ok()?;
+    }
+    Some(version)
 }
 
 /// Where the level was found.
@@ -93,7 +149,11 @@ impl ForcedEffort {
 
 /// The level that the settings of the agent `who` force on a Thread that works in `cwd`: none where the agent has no card that knows such a setting, or where none is set.
 pub fn forced_effort_of(who: &str, cwd: &str) -> Option<Forced> {
-    let spec = super::acp_vendor(&[], who, false)?;
+    forced_effort_in(super::acp_vendor(&[], who, false)?, cwd)
+}
+
+/// `forced_effort_of` for a card that the caller has found already (an engine knows its own, by its name or by the program it runs).
+pub fn forced_effort_in(spec: &super::VendorSpec, cwd: &str) -> Option<Forced> {
     let card = spec.forced_effort.as_ref()?;
     let folder = (!cwd.trim().is_empty()).then(|| Path::new(cwd));
     card.read_lately(spec.config_env_vars.first().copied(), spec.default_home_rel, folder)
