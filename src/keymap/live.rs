@@ -127,6 +127,11 @@ pub fn keys_or(id: &str, mac: &'static str) -> Option<&'static str> {
     if windows_keys() { hint(id) } else { Some(mac) }
 }
 
+/// `keys_or` for the keys of a tooltip, which `widgets::tip` takes as an owned text.
+pub fn tip_keys(id: &str, mac: &'static str) -> Option<String> {
+    keys_or(id, mac).map(str::to_string)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,6 +165,7 @@ mod tests {
     fn a_place_that_wrote_its_keys_by_hand_keeps_them_off_a_pc_and_says_the_command_s_there() {
         // The test's window binds the Mac's keys (`windows_keys`), so the hand-written words stand; the PC's side is `hint`.
         assert_eq!(keys_or("command-palette", "⌘P"), Some("⌘P"));
+        assert_eq!(tip_keys("command-palette", "⌘P").as_deref(), Some("⌘P"));
         assert_eq!(hint_as(true, "command-palette").as_deref(), Some("Ctrl+Shift+P"));
         assert_eq!(hint_as(true, "toggle-files").as_deref(), Some("Ctrl+Shift+B"));
     }

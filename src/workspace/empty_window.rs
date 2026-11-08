@@ -29,6 +29,18 @@ pub(super) fn ripple_pace() -> Animation {
 const RISE: Duration = Duration::from_millis(400);
 const RISE_FROM: f32 = 12.0;
 
+/// The keys that the two buttons of the empty window say, the first button's and then the other kind's: the key of New Tab, which the first one runs, and the key
+/// of the command of the other kind (New Terminal where a new tab is a Thread, New Thread where `new_tab` says `terminal`). `keys` says the key of a command
+/// as the system does (`keymap::live::keys_or`: the Mac's words as they were, and on a PC what the window binds there, or none for a command that has no key
+/// there), and it is a parameter so that one test says which command each button asks for.
+pub(super) fn empty_keys(
+    thread_first: bool,
+    keys: impl Fn(&'static str, &'static str) -> Option<&'static str>,
+) -> (Option<&'static str>, Option<&'static str>) {
+    let other = if thread_first { keys("new-terminal", "\u{2325}\u{2318}T") } else { keys("new-thread", "\u{2325}\u{2318}N") };
+    (keys("new-tab", "\u{2318}T"), other)
+}
+
 /// How far a ripple has gone (0 at the ring, 1 where it is gone) and how strong it still is, `at` this moment of the cycle (0 to 1) for the
 /// ripple that starts `late` of a cycle after the first. It fades as it goes, and by the end there is nothing left of it to see.
 pub(super) fn ripple(at: f32, late: f32) -> (f32, f32) {
@@ -161,10 +173,11 @@ impl Workspace {
         // What the key of New Tab opens comes first, filled; the other kind stands beside it, quiet, with its own key. The first keeps the
         // name that the one button had (`empty-new-tab`), so that a script that clicks it still does; the other is named by its kind.
         let thread_first = self.config.new_tab() == crate::config::NewTabOpens::Thread;
+        let (first_keys, other_keys) = empty_keys(thread_first, crate::keymap::live::keys_or);
         let (first, second) = if thread_first {
-            (("New Thread", "\u{2318}T"), ("New Terminal", "\u{2325}\u{2318}T", "empty-new-terminal", Command::NewTerminal))
+            (("New Thread", first_keys), ("New Terminal", other_keys, "empty-new-terminal", Command::NewTerminal))
         } else {
-            (("New Terminal", "\u{2318}T"), ("New Thread", "\u{2325}\u{2318}N", "empty-new-thread", Command::NewChat))
+            (("New Terminal", first_keys), ("New Thread", other_keys, "empty-new-thread", Command::NewChat))
         };
         let mark = div()
             .relative()
@@ -176,18 +189,18 @@ impl Workspace {
             .child(ripples)
             .child(div().absolute().top_0().left_0().size_full().rounded_full().border_1().border_color(theme.text_faint))
             .child(glyph(if thread_first { assets::CHAT } else { assets::TERMINAL }, controls::ICON_LARGE, theme.text_dim));
-        let hint = |keys: &'static str| div().ml(px(6.0)).opacity(0.7).child(keys);
+        let hint = |keys: Option<&'static str>| keys.map(|keys| div().ml(px(6.0)).opacity(0.7).child(keys));
         let first_button = probe::named(
             widgets::button("empty-new-tab", first.0, widgets::Kind::Primary, theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.run_command(Command::NewTab, window, cx)))
-                .child(hint(first.1)),
+                .children(hint(first.1)),
             || "empty-new-tab".into(),
         );
         let (second_label, second_keys, second_name, second_command) = second;
         let second_button = probe::named(
             widgets::button(second_name, second_label, widgets::Kind::Secondary, theme)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.run_command(second_command, window, cx)))
-                .child(hint(second_keys)),
+                .children(hint(second_keys)),
             || second_name.into(),
         );
         // The third thing, quieter than the two: a word with nothing round it until it is pointed at, for a person who begins with an address.

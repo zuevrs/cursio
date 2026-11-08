@@ -3,7 +3,7 @@
 //! way (a window with nothing in front used to be a frame that was asked for only a moment before the app ended) do not panic.
 
 use super::door_tests::{quiet_workspace, tab_of};
-use super::empty_window::{ripple_pace, RIPPLE, RIPPLE_REACH};
+use super::empty_window::{empty_keys, ripple_pace, RIPPLE, RIPPLE_REACH};
 use super::popover_kit::{click, drawn, window};
 use super::*;
 use gpui_kit::test::TestWindowExt as _;
@@ -177,4 +177,18 @@ fn the_ripples_are_one_cycle_that_repeats_asked_for_by_a_timer_at_the_pace_of_th
     assert_eq!(pace.max_fps, Some(crate::widgets::Motion::PULSE_FPS), "a timer asks, not the display");
     // A frame of 24 a second moves the ring by less than half a point where it goes 28 in 3 seconds: the pace cannot be seen as steps.
     assert!(RIPPLE_REACH / RIPPLE.as_secs_f32() / crate::widgets::Motion::PULSE_FPS < 0.5);
+}
+
+#[test]
+fn each_button_of_the_window_with_no_tab_asks_for_the_key_of_its_own_command_and_says_none_where_a_pc_has_none() {
+    // A Mac's words, as they were: where the system is not a PC the key is the one given with the ask (`keymap::live::keys_or`).
+    let mac = |_: &'static str, mac: &'static str| Some(mac);
+    assert_eq!(empty_keys(true, mac), (Some("\u{2318}T"), Some("\u{2325}\u{2318}T")), "a new tab is a Thread: Command and T, and New Terminal beside it has Option and Command and T");
+    assert_eq!(empty_keys(false, mac), (Some("\u{2318}T"), Some("\u{2325}\u{2318}N")), "`new_tab = \"terminal\"`: Command and T opens the terminal, and New Thread beside it has Option and Command and N");
+    // On a PC each button says the key of the command it runs, found by the command's name in the key map: the first button's is New Tab's, the other's is the other kind's.
+    let by_name = |id: &'static str, _: &'static str| Some(id);
+    assert_eq!(empty_keys(true, by_name), (Some("new-tab"), Some("new-terminal")));
+    assert_eq!(empty_keys(false, by_name), (Some("new-tab"), Some("new-thread")));
+    // A command that has no key there shows no hint, not a Mac's.
+    assert_eq!(empty_keys(true, |_, _| None), (None, None));
 }

@@ -11,6 +11,7 @@
 //! a tab that comes back takes the row again, with none of this bar's names left.
 
 use super::*;
+use crate::keymap::live::{keys_or, tip_keys};
 
 /// The sentence that the window says first, in Tern's words: what happened, before what to do.
 pub(super) const EVERY_TAB_CLOSED: &str = "Every tab closed.";
@@ -31,7 +32,7 @@ impl Workspace {
         let sessions = (!hidden.has("sessions")).then(|| {
             probe::named(
                 controls::bar_button("sessions", assets::HISTORY, theme)
-                    .when(tips, |button| button.tooltip(widgets::tip("Sessions", None, Some("\u{21e7}\u{2318}S".to_string()), theme)))
+                    .when(tips, |button| button.tooltip(widgets::tip("Sessions", None, tip_keys("go-to-session", "\u{21e7}\u{2318}S"), theme)))
                     // The panel of the sessions is not drawn in this window: the same sessions are the rows of the one search.
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.run_command(Command::GoToSession, window, cx))),
                 || "sessions".to_string(),
@@ -40,7 +41,7 @@ impl Workspace {
         let plus = (!hidden.has("new-tab")).then(|| {
             probe::named(
                 controls::bar_button("new-tab", assets::PLUS, theme)
-                    .when(tips, |button| button.tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), Some("\u{2318}T".to_string()), theme)))
+                    .when(tips, |button| button.tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), tip_keys("new-tab", "\u{2318}T"), theme)))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.run_command(Command::NewTab, window, cx)))
                     // The way back for a tab that was closed, with the mouse: the list of them, to pick one from (it says so in a line that does nothing when there is none).
                     .on_mouse_down(
@@ -56,7 +57,7 @@ impl Workspace {
         let search = (!hidden.has("palette")).then(|| {
             probe::named(
                 controls::bar_button("palette", assets::SEARCH, theme)
-                    .when(tips, |button| button.tooltip(widgets::tip("Search", None, Some("\u{2318}P".to_string()), theme)))
+                    .when(tips, |button| button.tooltip(widgets::tip("Search", None, tip_keys("command-palette", "\u{2318}P"), theme)))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_palette(window, cx))),
                 || "palette".to_string(),
             )
@@ -103,7 +104,7 @@ impl Workspace {
             probe::named(
                 widgets::button("empty-reopen", REOPEN, widgets::Kind::Quiet, self.theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.run_command(Command::ReopenClosedTab, window, cx)))
-                    .child(div().ml(px(6.0)).opacity(0.7).child("\u{21e7}\u{2318}T")),
+                    .children(keys_or("reopen-closed-tab", "\u{21e7}\u{2318}T").map(|keys| div().ml(px(6.0)).opacity(0.7).child(keys))),
                 || "empty-reopen".into(),
             )
             .into_any_element(),
