@@ -7,9 +7,11 @@
 //! another line asks again, and the same line under two entries asks once. `Not now` is not kept, so the next press asks again.
 //!
 //! What runs, runs where the entry says. `background` is out of sight, off the window's thread, and its end is told only when it went wrong, in ONE quiet
-//! line at the foot with the first line the program said on its error output. `pane` and `new-terminal` type the line into the shell of a NEW pane or
-//! tab (so the person sees it run and keeps what it leaves); a pane that was there is never typed into. A window of another Computer runs nothing: the key
-//! is of this Mac's programs and says so.
+//! line at the foot with the first line the program said on its error output. `pane` is a NEW pane beside the one that had the keyboard that runs the
+//! program itself, as its own process (it closes when the program ends, as a pane does, and one that fails at once leaves its words on the screen:
+//! `pane_exited`), so a program with a screen of its own can be used there; `new-terminal` is a NEW tab whose shell is typed the line, so that what it
+//! prints stays to be read. Nothing is ever typed into a pane that was there. A window of another Computer runs nothing: the key is of this Mac's
+//! programs and says so.
 
 use super::*;
 use crate::design::{self, Tone, card as anatomy};
@@ -134,10 +136,16 @@ impl Workspace {
                 })
                 .detach();
             }
-            // The line is typed into the shell of a pane or a tab that this press makes (with the Return that runs it), never into one that was
-            // there. A window with no tab has no pane to go beside, so the program gets a tab, as the dialog of moving in does (`start_keys_agent`).
-            Place::Pane if !self.tabs.is_empty() => self.split_into(Axis::Columns, folder, Some(format!("{}\r", script.line)), window, cx),
-            Place::Pane | Place::NewTerminal => self.open_tab(folder, Some(format!("{}\r", script.line)), window, cx),
+            // A pane that this press makes runs the program as its own process, and nothing is typed. A window with no tab has no pane to go beside, so
+            // the program gets a tab, as the dialog of moving in does (`start_keys_agent`). A program that cannot run is told, and no pane is opened for it.
+            Place::Pane => match found_program(script, folder.as_deref()) {
+                Ok(program) if self.tabs.is_empty() => self.open_tab_with_program(folder, None, Some(program), window, cx),
+                Ok(program) => self.split_into_program(Axis::Columns, folder, None, Some(program), window, cx),
+                Err(outcome) => self.key_script_ended(&script.name, &outcome, cx),
+            },
+            // The line is typed into the shell of a tab that this press makes (with the Return that runs it), so that what it prints stays to be read;
+            // never into a pane that was there.
+            Place::NewTerminal => self.open_tab(folder, Some(format!("{}\r", script.line)), window, cx),
         }
     }
 
@@ -220,6 +228,23 @@ impl Workspace {
                 .child(controls::mount(probe::named(card, || "key-run-ask".to_string()), "key-run-ask"))
                 .into_any_element(),
         )
+    }
+}
+
+/// The words of a script's line with its program as the path where it was found (looked for where an agent is: `agents::search_dirs`), which is what a
+/// pane is asked to run, so that the server starts exactly that and a pane is never a dead one; or the outcome that tells why it cannot run.
+fn found_program(script: &Script, folder: Option<&Path>) -> Result<Vec<String>, Outcome> {
+    let mut words = script.argv.clone();
+    let Some(program) = words.first().cloned() else {
+        return Err(Outcome::NotStarted("the line has no program in it".to_string()));
+    };
+    match crate::terminal_command::resolve(&program, folder, &crate::agents::search_dirs()) {
+        Ok(path) => {
+            words[0] = path.to_string_lossy().into_owned();
+            Ok(words)
+        }
+        Err(crate::terminal_command::Why::NotAProgram(_)) => Err(Outcome::NotStarted(format!("{program} is not a program that can run"))),
+        Err(_) => Err(Outcome::NotStarted(format!("{program} is not there"))),
     }
 }
 

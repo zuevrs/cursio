@@ -5,8 +5,8 @@
 //! keys = ["cmd-shift-u"]          # one key, or a list of them: each is one chord that holds Command, Control or Option (or is a function key),
 //!                                 # and not a sequence, a key after the prefix or a double tap
 //! run = "~/bin/thing --flag"      # the command line, split into words as it stands: no shell (a pipe is `sh -c '...'`)
-//! in = "background"               # not said: background. Or `pane` (a new pane beside the one in front) or `new-terminal` (a new tab):
-//!                                 # there the line is typed into the new shell, so that its output is seen
+//! in = "background"               # not said: background. Or `pane` (a new pane beside the one in front, which runs the program itself) or
+//!                                 # `new-terminal` (a new tab, whose shell is typed the line, so that its output stays to be read)
 //! cwd = "~/work"                  # not said: the folder of the pane in front
 //! name = "Thing"                  # not said: the program's name
 //! ```
@@ -33,9 +33,9 @@ pub enum Place {
     /// Out of sight, with its output read (a little of it) and a failure told in one line. What an entry that says nothing has.
     #[default]
     Background,
-    /// In a new pane beside the one in front: the line is typed into the new shell.
+    /// In a new pane beside the one in front, which runs the program itself as its own process: nothing is typed, and the pane closes when the program ends.
     Pane,
-    /// In a new Terminal tab: the line is typed into its shell.
+    /// In a new Terminal tab: the line is typed into its shell, so what it prints stays to be read.
     NewTerminal,
 }
 

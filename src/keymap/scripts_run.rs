@@ -8,7 +8,7 @@
 //! A program that leaves a child behind that keeps the pipe open is not waited for past `GRACE`: its status is what is told.
 
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -59,8 +59,15 @@ impl Outcome {
     }
 }
 
-/// Runs the job and waits for it to end. Never blocks on what the program says, and says nothing of its own.
+/// Runs the job and waits for it to end. Never blocks on what the program says, and says nothing of its own. A program that is a bare name is looked for
+/// where an agent is (`agents::search_dirs`): the PATH of an app opened from the Dock is bare, and tools install to other places.
 pub fn run(job: &Job) -> Outcome {
+    run_in(job, &crate::agents::search_dirs())
+}
+
+/// `run`, looking for a program that is a bare name, or a path that does not begin at the root (from the job's folder), in `dirs`; a path from the root
+/// is started as it stands, and what is wrong with it is what the system says.
+pub fn run_in(job: &Job, dirs: &[PathBuf]) -> Outcome {
     let Some((program, args)) = job.argv.split_first() else {
         return Outcome::NotStarted("the line has no program in it".to_string());
     };
@@ -68,7 +75,15 @@ pub fn run(job: &Job) -> Outcome {
     if let Some(folder) = job.folder.as_ref().filter(|folder| !folder.is_dir()) {
         return Outcome::NotStarted(format!("its folder {} is not there", folder.display()));
     }
-    let mut command = Command::new(program);
+    let found = if Path::new(program).is_absolute() {
+        PathBuf::from(program)
+    } else {
+        match crate::terminal_command::resolve(program, job.folder.as_deref(), dirs) {
+            Ok(path) => path,
+            Err(_) => return Outcome::NotStarted(format!("{program} is not there")),
+        }
+    };
+    let mut command = Command::new(&found);
     command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     if let Some(folder) = &job.folder {
         command.current_dir(folder);
