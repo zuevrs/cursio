@@ -94,6 +94,8 @@ mod style_cards;
 mod schedule_agents;
 // The row `Scheme editor` of the Appearance page: the two buttons that open the sheet that edits a colour scheme (`build185_rex_theme_editor`).
 mod scheme_editor_row;
+// The settings that only a Mac can keep, and the one line that stands in place of their control on Windows (build177, t6).
+mod mac_only;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -255,12 +257,13 @@ fn fallback_names(font: &config::FontConfig) -> Vec<String> {
     font.fallback.clone().unwrap_or_else(|| crate::termfont::DEFAULT_FALLBACKS.iter().map(|name| name.to_string()).collect())
 }
 
-/// SF Mono, where the list has it, goes to the front: it is the family of the system's own Terminal. A list is only made of what
-/// the Mac has, so this offers nothing that it lacks.
-fn sf_mono_first(names: &mut Vec<String>) {
-    if let Some(at) = names.iter().position(|name| name.eq_ignore_ascii_case(config::SF_MONO)) {
-        let sf_mono = names.remove(at);
-        names.insert(0, sf_mono);
+/// The family of the system's own Terminal, where the list has it, goes to the front: SF Mono on a Mac, Cascadia Mono on Windows (the first of this
+/// machine's list in `os_fonts`). A list is only made of what the machine has, so this offers nothing that it lacks.
+fn own_mono_first(names: &mut Vec<String>) {
+    let Some(own) = crate::os_fonts::fonts().mono.first() else { return };
+    if let Some(at) = names.iter().position(|name| name.eq_ignore_ascii_case(own)) {
+        let own = names.remove(at);
+        names.insert(0, own);
     }
 }
 
@@ -268,25 +271,16 @@ fn sf_mono_first(names: &mut Vec<String>) {
 /// installed (a few that programmers use), at most four, and the one that is
 /// set whatever it is, so that what is in use can be seen and kept.
 fn fonts_to_choose(set: &str, installed: &[String]) -> Vec<(SharedString, String)> {
-    // SF Mono is first: it is the family of the system's own Terminal, and, as every one of these, it is only offered where the Mac has it.
-    const KNOWN: [&str; 10] = [
-        "SF Mono",
-        "Menlo",
-        "Monaco",
-        "JetBrains Mono",
-        "Fira Code",
-        "Hack",
-        "Source Code Pro",
-        "IBM Plex Mono",
-        "Geist Mono",
-        "Courier New",
-    ];
+    // The families of this machine's own list are first (SF Mono and Menlo on a Mac, Cascadia Mono and Consolas on Windows): the first of them is the family
+    // of the system's own Terminal. Then the ones that programmers use. As every one of these, each is only offered where the machine has it.
+    const REST: [&str; 8] = ["Monaco", "JetBrains Mono", "Fira Code", "Hack", "Source Code Pro", "IBM Plex Mono", "Geist Mono", "Courier New"];
+    let known: Vec<&str> = crate::os_fonts::fonts().mono.iter().copied().chain(REST).collect();
     let has = |name: &str| installed.iter().any(|font| font.eq_ignore_ascii_case(name));
     let mut chosen: Vec<String> = Vec::new();
     if !set.trim().is_empty() {
         chosen.push(set.trim().to_string());
     }
-    for name in KNOWN {
+    for &name in &known {
         if chosen.len() >= 4 {
             break;
         }
@@ -294,7 +288,7 @@ fn fonts_to_choose(set: &str, installed: &[String]) -> Vec<(SharedString, String
             chosen.push(name.to_string());
         }
     }
-    chosen.sort_by_key(|name| KNOWN.iter().position(|known| known.eq_ignore_ascii_case(name)).unwrap_or(usize::MAX));
+    chosen.sort_by_key(|name| known.iter().position(|one| one.eq_ignore_ascii_case(name)).unwrap_or(usize::MAX));
     chosen.into_iter().map(|name| (SharedString::from(name.clone()), name)).collect()
 }
 
@@ -695,6 +689,12 @@ pub(crate) fn set_last_page_idx(idx: usize) {
     LAST_PAGE.store(idx, std::sync::atomic::Ordering::Relaxed);
     #[cfg(test)]
     LAST_PAGE.with(|slot| slot.set(idx));
+}
+
+/// Settings open on About the next time they open: the palette's `About Cursio`, which stands in for the Mac's About panel in a window with no
+/// menu bar (`build177`, t4). Settings that are open already stay on the page they are on.
+pub(crate) fn open_on_about() {
+    set_last_page_idx(Page::ALL.iter().position(|page| *page == Page::About).unwrap_or(0));
 }
 
 #[cfg(all(test, feature = "offscreen"))]
@@ -2660,6 +2660,29 @@ impl SettingsView {
         }
     }
 
+    /// The row of a setting that only a Mac can keep (`mac_only`): as it always was where the system is a Mac or Linux, and on Windows the same
+    /// row (its title, the words under it, what the search is matched against) with one quiet line where the control stood. The control is made
+    /// only where it is shown, so that a control that is not there leaves nothing of the Tab key behind it.
+    fn row_mac_only<C: IntoElement + 'static>(
+        &self,
+        which: mac_only::MacOnly,
+        detail: Option<(SharedString, Hsla)>,
+        words: &'static str,
+        control: impl FnOnce() -> C,
+    ) -> Item {
+        match which.line(mac_only::windows_here()) {
+            Some(line) => self.row_told(which.title(), detail, words, self.quiet_line(which, line)),
+            None => self.row_told(which.title(), detail, words, control()),
+        }
+    }
+
+    /// What stands where the control of a setting that only a Mac keeps would: one line in the ink of the notes under a row, named for a script
+    /// that looks at the window by the setting it is the line of.
+    fn quiet_line(&self, which: mac_only::MacOnly, line: &'static str) -> AnyElement {
+        let words = div().flex_none().text_size(px(12.0)).text_color(self.theme.text_dim).child(line);
+        named(words, move || format!("not-on-windows-{}", which.word())).into_any_element()
+    }
+
     /// The wash that says which row a search went to: the tone of what is pressed on the page, which fades away where motion is
     /// wanted and stays while the row is lit where it is not. `bleed` is how far it goes beyond what it is behind, and `radius`
     /// how round its corners are.
@@ -3449,11 +3472,11 @@ impl SettingsView {
                 "hotkey global summon window",
                 self.shortcut(Shortcut::Window, cx),
             ),
-            self.row_told(
-                shortcut_name(Shortcut::QuickEntry),
+            self.row_mac_only(
+                mac_only::MacOnly::QuickEntryKey,
                 self.shortcut_detail(Shortcut::QuickEntry, "A field over every window: words, a file or a picture to an agent"),
                 "hotkey global quick entry bar prompt field send agent",
-                self.shortcut(Shortcut::QuickEntry, cx),
+                || self.shortcut(Shortcut::QuickEntry, cx),
             ),
             self.row(
                 "Click on the menu bar icon",
@@ -3571,23 +3594,11 @@ impl SettingsView {
         let view = self.shown();
         let told = &view.notifications;
         let notifications = self.switch("notifications", told.enabled, Pick::Notifications, cx);
-        // The number on the Dock icon is its own switch, the master of the Badge column of the grid (the asks that wait stand ticked there as they
-        // always counted): it does not depend on the banners.
-        let dock = self.switch("dock-badge", self.config.dock_badge(), Pick::DockBadge, cx);
         // What that number counts: the asks, or the asks and each tab whose agent ended unseen (`build105`, t3). The choice is the default of the
         // grid's Error and Done Badge cells, so it is lit only while the grid says what it says; while the two cells differ, or the file says one
         // against it, no segment is lit and the line under the title says where the rest is told (`fix163`, `config::grid::counts_row`).
         let counts_now = self.config.dock_counts_row();
-        let counts = self.segments(
-            "dock-badge-counts",
-            &[
-                (notify_grid::DOCK_WAITING, Some(config::DockCounts::Waiting)),
-                (notify_grid::DOCK_WAITING_AND_DONE, Some(config::DockCounts::WaitingAndDone)),
-            ],
-            counts_now,
-            dock_counts_pick,
-            cx,
-        );
+        let dim = |words: &'static str| (!words.is_empty()).then(|| (SharedString::from(words), self.theme.text_dim));
         let mut items = vec![
             self.differing(
                 &view,
@@ -3595,17 +3606,30 @@ impl SettingsView {
                 self.row("Banners", "All banners at once, while you are elsewhere", "notifications alerts banner", notifications),
                 cx,
             ),
-            self.row(
-                "Dock badge",
-                "The number on the Dock icon, for the states ticked under Badge",
+            // The number on the Dock icon is its own switch, the master of the Badge column of the grid (the asks that wait stand ticked there as
+            // they always counted): it does not depend on the banners. Both rows are a Mac's alone (`mac_only`).
+            self.row_mac_only(
+                mac_only::MacOnly::DockBadge,
+                dim("The number on the Dock icon, for the states ticked under Badge"),
                 "badge dock icon count number red asks waiting not in front",
-                dock,
+                || self.switch("dock-badge", self.config.dock_badge(), Pick::DockBadge, cx),
             ),
-            self.row(
-                "Dock badge counts",
-                notify_grid::dock_counts_detail(counts_now),
+            self.row_mac_only(
+                mac_only::MacOnly::DockBadgeCounts,
+                dim(notify_grid::dock_counts_detail(counts_now)),
                 "badge dock icon count number counts waiting done finished failed unseen tabs waiting_and_done",
-                counts,
+                || {
+                    self.segments(
+                        "dock-badge-counts",
+                        &[
+                            (notify_grid::DOCK_WAITING, Some(config::DockCounts::Waiting)),
+                            (notify_grid::DOCK_WAITING_AND_DONE, Some(config::DockCounts::WaitingAndDone)),
+                        ],
+                        counts_now,
+                        dock_counts_pick,
+                        cx,
+                    )
+                },
             ),
         ];
         // The grid of states and ways stands under the two switches that are the masters of its banner and badge columns.

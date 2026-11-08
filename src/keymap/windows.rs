@@ -1,0 +1,245 @@
+//! The keys of the window on Windows: for each command of the table (`table.rs`) the chords it has there, or the reason that it has none.
+//!
+//! The table's chords are a Mac's, with Command as the main modifier. GPUI reads `cmd` on Windows as the Windows key, which the system keeps for itself, so
+//! no chord with `cmd` in it can be pressed there; and Control with a letter is what a shell or an editor in a pane is given (`ctrl-c` interrupts,
+//! `ctrl-r` searches the history, `ctrl-t` swaps two letters). This file is the table's twin for Windows, and it follows these rules:
+//!
+//! 1. The commands take Control with Shift, as Windows Terminal's do: Command-T is `ctrl-shift-t`. A command takes Control and a letter alone nowhere,
+//!    so a program in a pane keeps all of them. (`ctrl-c` is a copy only while something is selected and `ctrl-v` is a paste where no program reads the
+//!    keys itself; that is decided where the key is read, not here.)
+//! 2. Where the Mac has a second command on the same letter, with Shift or with Option, it takes Alt with Shift on that letter where it is free: Command-D
+//!    splits to the right with `ctrl-shift-d`, Shift-Command-D splits down with `alt-shift-d`. Where it is not (Reopen Closed Tab has `alt-shift-t`), it
+//!    takes a letter beside its pair's: New Terminal is `alt-shift-n`, beside New Thread's `ctrl-shift-n`.
+//! 3. Arrows: Alt with an arrow moves the keyboard to the pane on that side, Alt and Shift resize it (both Windows Terminal's), and Control, Alt and Shift
+//!    move the pane. An arrow is no character, so a keyboard with an AltGr key cannot type one of these by mistake.
+//! 4. Control and Alt together with a letter or a digit is never used: on a keyboard with an AltGr key it is the same press, and it types a character.
+//! 5. A tab: `ctrl-tab` and `ctrl-shift-tab` as before, `ctrl-pagedown` and `ctrl-pageup` as a browser has them, and `ctrl-1` to `ctrl-9`, which no
+//!    program in a pane can be sent. The size of the text is Windows Terminal's too: `ctrl-=`, `ctrl--`, `ctrl-0`; the interface's are the same with Alt
+//!    and Shift in place of Control.
+//! 6. A key that has no Command in it (`shift-f10`, `f6`) is the same on both.
+//!
+//! A command that has no sane key here says so, with the reason, and the audit (`windows_audit.txt`, read by `windows_tests`) lists every command of the
+//! table with one or the other. A command that the table gains has to be decided here before that test passes again.
+
+use super::bindings as table_bindings;
+use super::table::{Bind, PEEK_CONTEXT, Row};
+use crate::config::KeysConfig;
+use gpui_kit::KeyBinding;
+
+/// What Windows does with one command of the table.
+pub enum Plan {
+    /// The chords it has there, in the same contexts as the Mac's and in the Mac's order, so that the hint a row names is the same place in both.
+    Keys(&'static [Bind]),
+    /// It has no key on Windows, and the sentence says why. A person can still give it one in the file. Only the audit reads the sentence.
+    #[allow(dead_code)]
+    NoKey(&'static str),
+}
+
+/// A command of the table and what Windows does with it.
+pub struct Entry {
+    pub id: &'static str,
+    pub plan: Plan,
+}
+
+const ANY: &str = "";
+const WORKSPACE: &str = "Workspace";
+const TERMINAL: &str = "Terminal";
+
+const fn at(context: &'static str, chords: &'static [&'static str]) -> Bind {
+    Bind { context, chords }
+}
+
+const fn keys(id: &'static str, binds: &'static [Bind]) -> Entry {
+    Entry { id, plan: Plan::Keys(binds) }
+}
+
+const fn no_key(id: &'static str, why: &'static str) -> Entry {
+    Entry { id, plan: Plan::NoKey(why) }
+}
+
+/// The commands, in the order of the table.
+pub static ENTRIES: &[Entry] = &[
+    keys("quit", &[at(ANY, &["ctrl-shift-q"])]),
+    keys("quit-and-end-sessions", &[at(ANY, &["alt-shift-q"])]),
+    no_key("hide", "Windows has no Hide for an app; Minimize is the nearest thing, and it has a key"),
+    no_key("hide-others", "Windows has nothing that hides the windows of the other apps"),
+    // Control-C and Control-V are the terminal's own and are decided where the key is read; these two always copy and always paste.
+    keys("copy", &[at(TERMINAL, &["ctrl-shift-c"])]),
+    keys("paste", &[at(TERMINAL, &["ctrl-shift-v"])]),
+    keys("select-all", &[at(TERMINAL, &["ctrl-shift-a"])]),
+    keys("clear-screen", &[at(TERMINAL, &["ctrl-shift-k"])]),
+    // Between the prompts, and the output of a command: no arrow with Control and Shift (they are the parked panes' and the park's), so these take
+    // Control and the arrow, and Control and Alt with the arrow, which a shell does not read.
+    keys("previous-prompt", &[at(TERMINAL, &["ctrl-up"])]),
+    keys("next-prompt", &[at(TERMINAL, &["ctrl-down"])]),
+    keys("select-last-output", &[at(TERMINAL, &["ctrl-alt-up"])]),
+    keys("copy-last-output", &[at(TERMINAL, &["ctrl-shift-u"])]),
+    keys("select-block-output", &[at(TERMINAL, &["ctrl-alt-down"])]),
+    no_key("emoji-and-symbols", "Windows opens its own emoji panel with the Windows key and a full stop, which the system keeps for itself"),
+    // Tabs and panes.
+    keys("new-tab", &[at(WORKSPACE, &["ctrl-shift-t"])]),
+    keys("new-thread", &[at(WORKSPACE, &["ctrl-shift-n"])]),
+    keys("new-terminal", &[at(WORKSPACE, &["alt-shift-n"])]),
+    keys(
+        "close-pane",
+        &[
+            at(WORKSPACE, &["ctrl-shift-w"]),
+            at("Settings", &["ctrl-shift-w"]),
+            at("Welcome", &["ctrl-shift-w"]),
+            at("Import", &["ctrl-shift-w"]),
+            at("QuickEntry", &["ctrl-shift-w"]),
+        ],
+    ),
+    keys("close-tab", &[at(WORKSPACE, &["alt-shift-w"])]),
+    keys("reopen-closed-tab", &[at(WORKSPACE, &["alt-shift-t"])]),
+    keys("pin-tab", &[at(WORKSPACE, &["alt-shift-p"])]),
+    keys("split-right", &[at(WORKSPACE, &["ctrl-shift-d"])]),
+    keys("split-down", &[at(WORKSPACE, &["alt-shift-d"])]),
+    keys("next-tab", &[at(WORKSPACE, &["ctrl-tab", "ctrl-pagedown"])]),
+    keys("previous-tab", &[at(WORKSPACE, &["ctrl-shift-tab", "ctrl-pageup"])]),
+    keys("show-all-tabs", &[at(WORKSPACE, &["ctrl-shift-\\"])]),
+    keys("next-pane", &[at(WORKSPACE, &["ctrl-shift-]"])]),
+    keys("previous-pane", &[at(WORKSPACE, &["ctrl-shift-["])]),
+    keys("focus-pane-left", &[at(WORKSPACE, &["alt-left"])]),
+    keys("focus-pane-right", &[at(WORKSPACE, &["alt-right"])]),
+    keys("focus-pane-up", &[at(WORKSPACE, &["alt-up"])]),
+    keys("focus-pane-down", &[at(WORKSPACE, &["alt-down"])]),
+    keys("equalize-panes", &[at(WORKSPACE, &["ctrl-shift-e"])]),
+    keys("rename-tab", &[at(WORKSPACE, &["alt-shift-r"])]),
+    // Control, Shift and an arrow, and Control, Shift and a comma or a full stop, have no Command in them: they are the table's own.
+    keys("park-pane", &[at(WORKSPACE, &["ctrl-shift-down"])]),
+    keys("parked-panes", &[at(WORKSPACE, &["ctrl-shift-up"])]),
+    keys("move-tab-left", &[at(WORKSPACE, &["ctrl-shift-,"])]),
+    keys("move-tab-right", &[at(WORKSPACE, &["ctrl-shift-."])]),
+    // Along the list at the side a tab moves up and down by the keys that a browser moves its tab by.
+    keys("move-tab-up", &[at(WORKSPACE, &["ctrl-shift-pageup"])]),
+    keys("move-tab-down", &[at(WORKSPACE, &["ctrl-shift-pagedown"])]),
+    keys("resize-pane-left", &[at(WORKSPACE, &["alt-shift-left"])]),
+    keys("resize-pane-right", &[at(WORKSPACE, &["alt-shift-right"])]),
+    keys("resize-pane-up", &[at(WORKSPACE, &["alt-shift-up"])]),
+    keys("resize-pane-down", &[at(WORKSPACE, &["alt-shift-down"])]),
+    keys("move-pane-left", &[at(WORKSPACE, &["ctrl-alt-shift-left"])]),
+    keys("move-pane-right", &[at(WORKSPACE, &["ctrl-alt-shift-right"])]),
+    keys("move-pane-up", &[at(WORKSPACE, &["ctrl-alt-shift-up"])]),
+    keys("move-pane-down", &[at(WORKSPACE, &["ctrl-alt-shift-down"])]),
+    keys("zoom-pane", &[at(WORKSPACE, &["ctrl-shift-enter"])]),
+    keys("next-attention", &[at(WORKSPACE, &["ctrl-shift-j"])]),
+    keys("next-computer", &[at(WORKSPACE, &["alt-shift-]"])]),
+    keys("previous-computer", &[at(WORKSPACE, &["alt-shift-["])]),
+    // Looks. The second chord of the two that make the text bigger is the one that the palette and the menus show, as it is on the Mac.
+    keys("bigger-text", &[at(WORKSPACE, &["ctrl-=", "ctrl-+"])]),
+    keys("smaller-text", &[at(WORKSPACE, &["ctrl--"])]),
+    keys("actual-text-size", &[at(WORKSPACE, &["ctrl-0"])]),
+    keys("bigger-interface", &[at(WORKSPACE, &["alt-shift-=", "alt-shift-+"])]),
+    keys("smaller-interface", &[at(WORKSPACE, &["alt-shift--"])]),
+    keys("reset-interface", &[at(WORKSPACE, &["alt-shift-0"])]),
+    keys("toggle-appearance", &[at(WORKSPACE, &["alt-shift-l"])]),
+    keys("minimize", &[at(ANY, &["ctrl-shift-m"])]),
+    // The Mac's second key for the palette, Command-P, would be Control-P here, which a shell uses to go back in its history: it is left out.
+    keys("command-palette", &[at(WORKSPACE, &["ctrl-shift-p"]), at("Chat", &["ctrl-shift-k"]), at("Palette", &["ctrl-shift-k"])]),
+    keys("quote-selection", &[at(crate::chat_ui::BAR_CONTEXT, &["ctrl-shift-l"])]),
+    keys("add-to-prompt", &[at(PEEK_CONTEXT, &["ctrl-shift-l"])]),
+    keys("open-settings", &[at(WORKSPACE, &["ctrl-,"]), at("Settings", &["ctrl-,"])]),
+    keys("find", &[at(WORKSPACE, &["ctrl-shift-f"])]),
+    keys("find-next", &[at(WORKSPACE, &["ctrl-shift-g"])]),
+    keys("find-previous", &[at(WORKSPACE, &["alt-shift-g"])]),
+    keys("command-history", &[at(WORKSPACE, &["ctrl-shift-r"])]),
+    keys("toggle-files", &[at(WORKSPACE, &["ctrl-shift-b"])]),
+    keys("find-file", &[at(WORKSPACE, &["alt-shift-b"])]),
+    keys("go-to-project", &[at(WORKSPACE, &["ctrl-shift-o"])]),
+    keys("go-to-tab", &[at(WORKSPACE, &["alt-shift-o"])]),
+    keys("go-to-session", &[at(WORKSPACE, &["ctrl-shift-s"])]),
+    keys("ask-agent", &[at(WORKSPACE, &["alt-shift-a"])]),
+    // The three panels keep their letters, S, F and C, with Alt and Shift.
+    keys("focus-sessions", &[at(WORKSPACE, &["alt-shift-s"])]),
+    keys("focus-files", &[at(WORKSPACE, &["alt-shift-f"])]),
+    keys("focus-changes", &[at(WORKSPACE, &["alt-shift-c"])]),
+    // The menu key and Shift-F10 are Windows' own keys for it.
+    keys("context-menu", &[at(WORKSPACE, &["shift-f10", "menu"])]),
+    keys("pop-out-pane", &[at(WORKSPACE, &["alt-shift-x"])]),
+    keys("switch-form", &[at(WORKSPACE, &["ctrl-shift-x"])]),
+    keys("ask-on-the-side", &[at(WORKSPACE, &["ctrl-;"])]),
+    keys("next-unviewed-file", &[at(WORKSPACE, &["alt-shift-v"])]),
+    keys("tab-1", &[at(WORKSPACE, &["ctrl-1"])]),
+    keys("tab-2", &[at(WORKSPACE, &["ctrl-2"])]),
+    keys("tab-3", &[at(WORKSPACE, &["ctrl-3"])]),
+    keys("tab-4", &[at(WORKSPACE, &["ctrl-4"])]),
+    keys("tab-5", &[at(WORKSPACE, &["ctrl-5"])]),
+    keys("tab-6", &[at(WORKSPACE, &["ctrl-6"])]),
+    keys("tab-7", &[at(WORKSPACE, &["ctrl-7"])]),
+    keys("tab-8", &[at(WORKSPACE, &["ctrl-8"])]),
+    keys("tab-9", &[at(WORKSPACE, &["ctrl-9"])]),
+    // Back and Forward cannot take Alt and the arrow (the pane on that side has it) and a browser's Alt and Left would be that: Control and Alt with the arrow.
+    keys("go-back", &[at(WORKSPACE, &["ctrl-alt-left"])]),
+    keys("go-forward", &[at(WORKSPACE, &["ctrl-alt-right"])]),
+    // F6 is the same key on both, and a program in a terminal owns it there (`F6_STAYS_IN`).
+    keys("focus-next-area", &[at(WORKSPACE, &["f6"]), at(TERMINAL, &["alt-f6"])]),
+    keys("focus-previous-area", &[at(WORKSPACE, &["shift-f6"]), at(TERMINAL, &["alt-shift-f6"])]),
+];
+
+/// What Windows does with the command that has this id.
+pub fn plan_of(id: &str) -> Option<&'static Plan> {
+    ENTRIES.iter().find(|entry| entry.id == id).map(|entry| &entry.plan)
+}
+
+/// The chords a command has on Windows in one context, before a person says otherwise: none for a command with no key there, or with no key in that context.
+pub fn defaults(row: &Row, context: &str) -> Vec<String> {
+    match plan_of(row.id) {
+        Some(Plan::Keys(binds)) => binds.iter().filter(|bind| bind.context == context).flat_map(|bind| bind.chords.iter().map(|chord| chord.to_string())).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The chords that work in one context of a row on Windows: the file's when it has them (as on the Mac), else this file's.
+pub fn chords_in(row: &Row, context: &str, keys: &KeysConfig) -> Vec<String> {
+    if table_bindings::given(row, keys).is_some() { table_bindings::chords_in(row, context, keys) } else { defaults(row, context) }
+}
+
+/// What the window binds: the table's own on a Mac and on Linux, and on Windows the same steps over the chords of this file (`bindings::assemble`), so that
+/// a step that `bindings` gains is taken here without a second copy of it. Both ways are compiled on every system.
+pub fn bindings(keys: &KeysConfig) -> Vec<KeyBinding> {
+    if windows_keys() { table_bindings::assemble(keys, chords_in) } else { table_bindings::bindings(keys) }
+}
+
+/// Whether the window binds the Windows keys: on Windows, and not in the window's own tests. Those press the Mac's keys (`cmd-t`) and pin what the table says
+/// of them, which is true on every system; what this file says is pinned by `windows_tests`, which ask `assemble` for the Windows keys on every system too.
+fn windows_keys() -> bool {
+    cfg!(windows) && !cfg!(test)
+}
+
+/// A Control chord that a pane takes for itself on Windows, where no command of the window is Control with a letter alone (rule 1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Control {
+    /// Control-C: the copy that Windows has, and the interrupt that every shell has.
+    C,
+    /// Control-V: the paste that Windows has, and the key that a program which reads its keys itself is typed.
+    V,
+}
+
+/// What a press of Control-C or Control-V comes to in a pane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaneDo {
+    /// What is selected goes to the clipboard.
+    Copy,
+    /// What is on the clipboard goes in as a paste.
+    Paste,
+    /// The key is typed to the program as it is: the byte 3 for C, the byte 22 for V.
+    Send,
+}
+
+/// What Control-C and Control-V do in a pane, from the two things that tell: whether anything is selected, and whether a program has the screen to itself
+/// (the alt screen: an editor, a pager, a monitor, which read the keys as they come and have a use of their own for each).
+///
+/// - Control-C copies what is selected, and only then. With nothing selected it is the interrupt (the byte 3) that a shell and all that runs under it
+///   wait for, on the program's own screen as on the shell's. A selection was made on purpose, so it wins over the program's screen as well.
+/// - Control-V pastes, except where a program has the screen to itself: there it is typed to the program (the byte 22), which may have a use for it
+///   (an editor's block mode), and what is selected does not change that.
+///
+/// Control-Shift-C and Control-Shift-V are not asked here. They are commands of the table (`copy`, `paste`) and work in every state.
+pub fn press(control: Control, selection: bool, alt_screen: bool) -> PaneDo {
+    match control {
+        Control::C if selection => PaneDo::Copy,
+        Control::V if !alt_screen => PaneDo::Paste,
+        Control::C | Control::V => PaneDo::Send,
+    }
+}

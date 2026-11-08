@@ -325,6 +325,21 @@ impl Workspace {
             Command::MarkAllViewed => self.viewed_mark_all(cx),
             Command::ClearViewed => self.viewed_clear(cx),
             Command::ContinueFromSummary => self.carry_on_here(window, cx),
+            // The lines of the Mac's menu bar that a window with none has no other door to (`build177`, t4): each does what its line does.
+            Command::About => {
+                crate::settings_ui::open_on_about();
+                cx.emit(WorkspaceEvent::Settings);
+            }
+            Command::Minimize => window.minimize_window(),
+            Command::ZoomWindow => window.zoom_window(),
+            // The shell steps through the computers, as it does for the two lines of the menu.
+            Command::NextComputer => window.dispatch_action(Box::new(NextMachine), cx),
+            Command::PreviousComputer => window.dispatch_action(Box::new(PreviousMachine), cx),
+            Command::OpenConfigFile => {
+                if let Err(error) = crate::config::open_settings() {
+                    cx.emit(WorkspaceEvent::Tell(format!("Could not open the settings file: {error}.")));
+                }
+            }
         }
     }
 

@@ -568,4 +568,21 @@ mod tests {
             }
         });
     }
+
+    /// The height of a cell is the other number that a pane lays itself out by (`element.rs`, with the width of `font_cells`): the font's size and
+    /// the line it has always had, in points, snapped to whole device pixels, so it is the same on every screen to within half a device pixel.
+    /// Windows has screens at 100, 125, 150 and 200 percent where a Mac has 1 and 2.
+    #[test]
+    fn the_height_of_a_cell_is_points_at_every_scale_of_windows_and_moves_by_no_more_than_half_a_device_pixel() {
+        const SCALES: [f32; 4] = [1.0, 1.25, 1.5, 2.0];
+        for size in [10.0f32, 12.0, 13.0, 14.0, 16.0, 24.0] {
+            let heights = SCALES.map(|scale| cell_height(size, 1.0, scale));
+            for (height, scale) in heights.iter().zip(SCALES) {
+                assert!((height - size * BASE_LINE).abs() <= 0.5 / scale + 1e-4, "a font of {size} is a cell {height} high at {scale}");
+                assert!((height * scale - (height * scale).round()).abs() < 1e-3, "a cell {height} high is not whole device pixels at {scale}");
+            }
+            let (least, most) = heights.iter().fold((f32::MAX, f32::MIN), |(least, most), height| (least.min(*height), most.max(*height)));
+            assert!(most - least <= 1.0 + 1e-4, "a font of {size} is a cell {least} high on one screen and {most} on another");
+        }
+    }
 }

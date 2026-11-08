@@ -459,6 +459,25 @@ pub enum Command {
     /// stands at the left, `Put the tab list on the left` while it stands at the right (`title_while_on`, the same way as the other switches). Listed
     /// while the tabs are vertical. It has no key of its own, and it is the same write as the choice `Tab list side` of Settings, Appearance.
     TabsSide,
+    /// The line `About Cursio` of the Mac's menu bar, for a window that has none: Settings opens on its About page, where the version and the build
+    /// are (the Mac's own About panel is the system's, and Windows has no such panel). Listed only where there is no menu bar (`listed_when`;
+    /// `build177`, t4). It has no key of its own.
+    About,
+    /// The line `Minimize` of the Mac's Window menu: the window goes to the taskbar. Listed only where there is no menu bar. Its key is the menu's
+    /// line's and the Keyboard page's, and it has none of its own here.
+    Minimize,
+    /// The line `Zoom` of the Mac's Window menu: the window fills the screen (on Windows `zoom_window` maximizes, and the caption button or a double
+    /// press on the bar brings it back). It is `Zoom window` here, as `Zoom pane` and `Zoom in the interface` are rows of their own. Listed only where
+    /// there is no menu bar. It has no key of its own.
+    ZoomWindow,
+    /// The line `Next Computer` of the Mac's Window menu: the window goes on to the next computer of the list, as the menu's line asks the shell. Listed
+    /// only where there is no menu bar. It has no key of its own here.
+    NextComputer,
+    /// The line `Previous Computer` of the Mac's Window menu: the other way round. Listed only where there is no menu bar. It has no key of its own here.
+    PreviousComputer,
+    /// The line `Open Config File` of the Mac's Help menu: the settings file, as text, in the editor of the machine (`config::open_settings`). Listed only
+    /// where there is no menu bar. It has no key of its own.
+    OpenConfigFile,
 }
 
 impl Command {
@@ -643,6 +662,12 @@ impl Command {
         Command::MinimizeFloatingPane,
         Command::MinimizeAllFloatingPanes,
         Command::TabsSide,
+        Command::About,
+        Command::Minimize,
+        Command::ZoomWindow,
+        Command::NextComputer,
+        Command::PreviousComputer,
+        Command::OpenConfigFile,
     ];
 
     pub fn title(self) -> &'static str {
@@ -827,6 +852,12 @@ impl Command {
             Command::MinimizeFloatingPane => "Minimize floating pane",
             Command::MinimizeAllFloatingPanes => "Minimize all floating panes",
             Command::TabsSide => "Put the tab list on the right",
+            Command::About => "About Cursio",
+            Command::Minimize => "Minimize",
+            Command::ZoomWindow => "Zoom window",
+            Command::NextComputer => "Next computer",
+            Command::PreviousComputer => "Previous computer",
+            Command::OpenConfigFile => "Open config file",
         }
     }
 
@@ -1053,6 +1084,12 @@ impl Command {
             | Command::MinimizeFloatingPane
             | Command::MinimizeAllFloatingPanes
             | Command::TabsSide
+            | Command::About
+            | Command::Minimize
+            | Command::ZoomWindow
+            | Command::NextComputer
+            | Command::PreviousComputer
+            | Command::OpenConfigFile
             | Command::RestartShell => return None,
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
             Command::PopOutPane | Command::ReturnPaneToSplit => "pop-out-pane",
@@ -1065,6 +1102,21 @@ impl Command {
             Command::InsertRecentPath => "insert-recent-path",
             Command::ToggleDensity => return None,
         })
+    }
+
+    /// Whether the command is only a row for a line of the Mac's menu bar that the window has no other door to: a window with no menu bar needs the row,
+    /// and a Mac has the line (`app::set_menus`; `build177`, t4).
+    pub fn stands_in_for_the_menu(self) -> bool {
+        matches!(
+            self,
+            Command::About | Command::Minimize | Command::ZoomWindow | Command::NextComputer | Command::PreviousComputer | Command::OpenConfigFile
+        )
+    }
+
+    /// Whether the palette lists it, where the window is a Windows one (`windows`) or is not. The rows that stand in for the menu are listed on Windows
+    /// and not elsewhere, so that a Mac's palette is the list it was.
+    pub fn listed_when(self, windows: bool) -> bool {
+        windows || !self.stands_in_for_the_menu()
     }
 
     /// Running it shows a list to choose from, and not the thing itself: its row ends in a chevron.
@@ -1293,6 +1345,12 @@ impl Command {
             Command::MinimizeFloatingPane => "minimize floating pane float picture in picture pip put away hide shrink chip strip dock taskbar tuck out of the way small",
             Command::MinimizeAllFloatingPanes => "minimize all floating panes floats picture in picture pip put away hide every chips strip dock taskbar tuck out of the way clear the screen",
             Command::TabsSide => "put move tab tabs list sidebar side column vertical right left other side of the window mirror flip swap switch edge position place where",
+            Command::About => "about cursio version build licence license credits info which version what version app",
+            Command::Minimize => "minimize minimise window taskbar away shrink",
+            Command::ZoomWindow => "zoom window maximize maximise restore fullscreen full screen bigger size",
+            Command::NextComputer => "next computer machine remote switch other host ssh",
+            Command::PreviousComputer => "previous computer machine remote switch other host ssh back",
+            Command::OpenConfigFile => "open config file settings toml edit text editor configuration",
         }
     }
 }
@@ -5592,3 +5650,6 @@ mod recent_paths_command_tests;
 // The command that puts the list of the vertical tabs at the other edge (`tabs_side`, build187): its two titles, its words, and that it has no key.
 #[cfg(test)]
 mod tabs_side_tests;
+// The rows that stand in for the Mac's menu bar on Windows (`build177_win_keys_fonts_and_look`, t4).
+#[cfg(test)]
+mod menu_rows_tests;

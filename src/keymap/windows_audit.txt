@@ -1,0 +1,96 @@
+# command | the Mac's chords | the Windows chords, or why it has none (`windows.rs`, read by `windows_tests`)
+quit | any: cmd-q | any: ctrl-shift-q
+quit-and-end-sessions | any: alt-cmd-q | any: alt-shift-q
+hide | any: cmd-h | no key: Windows has no Hide for an app; Minimize is the nearest thing, and it has a key
+hide-others | any: alt-cmd-h | no key: Windows has nothing that hides the windows of the other apps
+copy | Terminal: cmd-c | Terminal: ctrl-shift-c
+paste | Terminal: cmd-v | Terminal: ctrl-shift-v
+select-all | Terminal: cmd-a | Terminal: ctrl-shift-a
+clear-screen | Terminal: cmd-k | Terminal: ctrl-shift-k
+previous-prompt | Terminal: cmd-up | Terminal: ctrl-up
+next-prompt | Terminal: cmd-down | Terminal: ctrl-down
+select-last-output | Terminal: cmd-shift-up | Terminal: ctrl-alt-up
+copy-last-output | Terminal: cmd-shift-c | Terminal: ctrl-shift-u
+select-block-output | Terminal: cmd-shift-down | Terminal: ctrl-alt-down
+emoji-and-symbols | Terminal: ctrl-cmd-space | no key: Windows opens its own emoji panel with the Windows key and a full stop, which the system keeps for itself
+new-tab | Workspace: cmd-t | Workspace: ctrl-shift-t
+new-thread | Workspace: alt-cmd-n | Workspace: ctrl-shift-n
+new-terminal | Workspace: alt-cmd-t | Workspace: alt-shift-n
+close-pane | Workspace: cmd-w; Settings: cmd-w; Welcome: cmd-w; Import: cmd-w; QuickEntry: cmd-w | Workspace: ctrl-shift-w; Settings: ctrl-shift-w; Welcome: ctrl-shift-w; Import: ctrl-shift-w; QuickEntry: ctrl-shift-w
+close-tab | Workspace: cmd-shift-w | Workspace: alt-shift-w
+reopen-closed-tab | Workspace: cmd-shift-t | Workspace: alt-shift-t
+pin-tab | Workspace: alt-cmd-p | Workspace: alt-shift-p
+split-right | Workspace: cmd-d | Workspace: ctrl-shift-d
+split-down | Workspace: cmd-shift-d | Workspace: alt-shift-d
+next-tab | Workspace: cmd-shift-] ctrl-tab | Workspace: ctrl-tab ctrl-pagedown
+previous-tab | Workspace: cmd-shift-[ ctrl-shift-tab | Workspace: ctrl-shift-tab ctrl-pageup
+show-all-tabs | Workspace: cmd-shift-\ | Workspace: ctrl-shift-\
+next-pane | Workspace: cmd-] | Workspace: ctrl-shift-]
+previous-pane | Workspace: cmd-[ | Workspace: ctrl-shift-[
+focus-pane-left | Workspace: alt-cmd-left | Workspace: alt-left
+focus-pane-right | Workspace: alt-cmd-right | Workspace: alt-right
+focus-pane-up | Workspace: alt-cmd-up | Workspace: alt-up
+focus-pane-down | Workspace: alt-cmd-down | Workspace: alt-down
+equalize-panes | Workspace: ctrl-cmd-= | Workspace: ctrl-shift-e
+rename-tab | Workspace: cmd-shift-r | Workspace: alt-shift-r
+park-pane | Workspace: ctrl-shift-down | Workspace: ctrl-shift-down
+parked-panes | Workspace: ctrl-shift-up | Workspace: ctrl-shift-up
+move-tab-left | Workspace: ctrl-shift-, | Workspace: ctrl-shift-,
+move-tab-right | Workspace: ctrl-shift-. | Workspace: ctrl-shift-.
+move-tab-up | Workspace: ctrl-alt-up | Workspace: ctrl-shift-pageup
+move-tab-down | Workspace: ctrl-alt-down | Workspace: ctrl-shift-pagedown
+resize-pane-left | Workspace: ctrl-cmd-left | Workspace: alt-shift-left
+resize-pane-right | Workspace: ctrl-cmd-right | Workspace: alt-shift-right
+resize-pane-up | Workspace: ctrl-cmd-up | Workspace: alt-shift-up
+resize-pane-down | Workspace: ctrl-cmd-down | Workspace: alt-shift-down
+move-pane-left | Workspace: alt-cmd-shift-left | Workspace: ctrl-alt-shift-left
+move-pane-right | Workspace: alt-cmd-shift-right | Workspace: ctrl-alt-shift-right
+move-pane-up | Workspace: alt-cmd-shift-up | Workspace: ctrl-alt-shift-up
+move-pane-down | Workspace: alt-cmd-shift-down | Workspace: ctrl-alt-shift-down
+zoom-pane | Workspace: cmd-shift-enter | Workspace: ctrl-shift-enter
+next-attention | Workspace: cmd-j | Workspace: ctrl-shift-j
+next-computer | Workspace: ctrl-cmd-] | Workspace: alt-shift-]
+previous-computer | Workspace: ctrl-cmd-[ | Workspace: alt-shift-[
+bigger-text | Workspace: cmd-= cmd-+ | Workspace: ctrl-= ctrl-+
+smaller-text | Workspace: cmd-- | Workspace: ctrl--
+actual-text-size | Workspace: cmd-0 | Workspace: ctrl-0
+bigger-interface | Workspace: alt-cmd-= alt-cmd-+ | Workspace: alt-shift-= alt-shift-+
+smaller-interface | Workspace: alt-cmd-- | Workspace: alt-shift--
+reset-interface | Workspace: alt-cmd-0 | Workspace: alt-shift-0
+toggle-appearance | Workspace: cmd-shift-l | Workspace: alt-shift-l
+minimize | any: cmd-m | any: ctrl-shift-m
+command-palette | Workspace: cmd-shift-p cmd-p; Chat: cmd-k; Palette: cmd-k | Workspace: ctrl-shift-p; Chat: ctrl-shift-k; Palette: ctrl-shift-k
+quote-selection | SelectionBar: cmd-l | SelectionBar: ctrl-shift-l
+add-to-prompt | Peek: cmd-l | Peek: ctrl-shift-l
+open-settings | Workspace: cmd-,; Settings: cmd-, | Workspace: ctrl-,; Settings: ctrl-,
+find | Workspace: cmd-f | Workspace: ctrl-shift-f
+find-next | Workspace: cmd-g | Workspace: ctrl-shift-g
+find-previous | Workspace: cmd-shift-g | Workspace: alt-shift-g
+command-history | Workspace: cmd-r | Workspace: ctrl-shift-r
+toggle-files | Workspace: cmd-b | Workspace: ctrl-shift-b
+find-file | Workspace: cmd-shift-b | Workspace: alt-shift-b
+go-to-project | Workspace: cmd-o | Workspace: ctrl-shift-o
+go-to-tab | Workspace: cmd-shift-o | Workspace: alt-shift-o
+go-to-session | Workspace: cmd-shift-s | Workspace: ctrl-shift-s
+ask-agent | Workspace: cmd-shift-a | Workspace: alt-shift-a
+focus-sessions | Workspace: alt-cmd-s | Workspace: alt-shift-s
+focus-files | Workspace: alt-cmd-f | Workspace: alt-shift-f
+focus-changes | Workspace: alt-cmd-c | Workspace: alt-shift-c
+context-menu | Workspace: shift-f10 menu | Workspace: shift-f10 menu
+pop-out-pane | Workspace: ctrl-cmd-p | Workspace: alt-shift-x
+switch-form | Workspace: ctrl-cmd-t | Workspace: ctrl-shift-x
+ask-on-the-side | Workspace: cmd-; | Workspace: ctrl-;
+next-unviewed-file | Workspace: alt-cmd-v | Workspace: alt-shift-v
+tab-1 | Workspace: cmd-1 | Workspace: ctrl-1
+tab-2 | Workspace: cmd-2 | Workspace: ctrl-2
+tab-3 | Workspace: cmd-3 | Workspace: ctrl-3
+tab-4 | Workspace: cmd-4 | Workspace: ctrl-4
+tab-5 | Workspace: cmd-5 | Workspace: ctrl-5
+tab-6 | Workspace: cmd-6 | Workspace: ctrl-6
+tab-7 | Workspace: cmd-7 | Workspace: ctrl-7
+tab-8 | Workspace: cmd-8 | Workspace: ctrl-8
+tab-9 | Workspace: cmd-9 | Workspace: ctrl-9
+go-back | Workspace: alt-cmd-[ | Workspace: ctrl-alt-left
+go-forward | Workspace: alt-cmd-] | Workspace: ctrl-alt-right
+focus-next-area | Workspace: f6; Terminal: alt-f6 | Workspace: f6; Terminal: alt-f6
+focus-previous-area | Workspace: shift-f6; Terminal: alt-shift-f6 | Workspace: shift-f6; Terminal: alt-shift-f6

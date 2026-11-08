@@ -1,0 +1,190 @@
+//! The keys of the window on Windows (`windows.rs`): that every command of the table has its Windows key or says why it has none, that the keys are ones
+//! that Windows can give a program and a hand can press, and that no two commands that can have the keyboard together share one. `windows_audit.txt` is
+//! the list, one line for each command of the table, and the first test is the one that reads it. These run on every system: the table is data.
+
+use super::bindings::{assemble, bindings};
+use super::chord::Chord;
+use super::edit::overlap;
+use super::table::{Bind, ROWS, Row};
+use super::windows::{ENTRIES, Plan, chords_in, plan_of};
+use crate::config::KeysConfig;
+use gpui_kit::KeyBinding;
+use std::collections::HashSet;
+
+/// The places of a command as one cell of the audit: each context with the chords it has there (`any` where it works wherever the keyboard is).
+fn places(binds: &[Bind]) -> String {
+    binds
+        .iter()
+        .map(|bind| format!("{}: {}", if bind.context.is_empty() { "any" } else { bind.context }, bind.chords.join(" ")))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// What `windows_audit.txt` says: one line for each command of the table, in its order, with the Mac's chords and then the Windows chords or the reason
+/// that there are none.
+pub(super) fn audit() -> String {
+    let mut out = String::from("# command | the Mac's chords | the Windows chords, or why it has none (`windows.rs`, read by `windows_tests`)\n");
+    for row in ROWS {
+        let windows = match plan_of(row.id) {
+            Some(Plan::Keys(binds)) => places(binds),
+            Some(Plan::NoKey(why)) => format!("no key: {why}"),
+            None => "NOT DECIDED".to_string(),
+        };
+        out.push_str(&format!("{} | {} | {windows}\n", row.id, places(row.binds)));
+    }
+    out
+}
+
+/// The chords of every command that has any on Windows: the command's id, the context, the chord as the table writes it.
+fn every_chord() -> Vec<(&'static str, &'static str, &'static str)> {
+    let mut all = Vec::new();
+    for entry in ENTRIES {
+        if let Plan::Keys(binds) = &entry.plan {
+            for bind in *binds {
+                for chord in bind.chords {
+                    all.push((entry.id, bind.context, *chord));
+                }
+            }
+        }
+    }
+    all
+}
+
+/// The bindings as `chord TAB action TAB context` lines.
+fn lines(all: &[KeyBinding]) -> Vec<String> {
+    all.iter()
+        .map(|binding| {
+            let chord = binding.keystrokes().iter().map(|stroke| stroke.inner().unparse()).collect::<Vec<_>>().join(" ");
+            let context = binding.predicate().map(|predicate| predicate.to_string()).unwrap_or_default();
+            format!("{chord}\t{}\t{context}", binding.action().name())
+        })
+        .collect()
+}
+
+fn given(rows: &[(&str, &[&str])]) -> KeysConfig {
+    KeysConfig { rows: rows.iter().map(|(id, chords)| (id.to_string(), chords.iter().map(|chord| chord.to_string()).collect())).collect(), ..KeysConfig::default() }
+}
+
+#[test]
+fn every_command_of_the_table_has_its_windows_key_or_its_reason_and_the_audit_lists_them() {
+    let undecided: Vec<&str> = ROWS.iter().map(|row| row.id).filter(|id| plan_of(id).is_none()).collect();
+    assert!(undecided.is_empty(), "these commands of the table have neither a Windows key nor a reason in windows.rs: {undecided:?}");
+    let known: HashSet<&str> = ROWS.iter().map(|row| row.id).collect();
+    let mut seen = HashSet::new();
+    for entry in ENTRIES {
+        assert!(known.contains(entry.id), "{} is not a command of the table", entry.id);
+        assert!(seen.insert(entry.id), "{} is decided twice", entry.id);
+        if let Plan::NoKey(why) = &entry.plan {
+            assert!(why.split_whitespace().count() >= 4 && !why.ends_with('.'), "{}: a reason is a sentence of words, with no full stop: {why:?}", entry.id);
+        }
+    }
+    // The file may have been written with the line ends of the system that checked it out.
+    let written = include_str!("windows_audit.txt").replace("\r\n", "\n");
+    assert_eq!(audit(), written, "windows_audit.txt is the list of the commands with their Windows keys: when a key changed on purpose, the file changes with it");
+}
+
+#[test]
+fn the_keys_are_ones_that_windows_can_give_a_program_and_that_a_hand_can_press() {
+    // What the system takes before a program is asked.
+    const SYSTEM: [&str; 7] = ["alt-f4", "alt-tab", "alt-shift-tab", "alt-space", "alt-escape", "ctrl-escape", "ctrl-shift-escape"];
+    for (id, context, text) in every_chord() {
+        let chord = Chord::parse(text).unwrap_or_else(|| panic!("{id}: {text} is not a chord"));
+        assert_eq!(chord.unparse(), text, "{id}: windows.rs writes {text} as GPUI does not");
+        assert!(!chord.mods.cmd, "{id}: {text} has the Windows key in it, which the system keeps for itself");
+        assert!(!SYSTEM.contains(&text), "{id}: {text} is a key that the system takes");
+        // Control with Alt and a character is what a keyboard with an AltGr key sends for the character on that key.
+        assert!(!(chord.mods.ctrl && chord.mods.alt && chord.is_char_key()), "{id}: {text} is AltGr and a character on some keyboards");
+        // A letter with Control alone, or with Alt alone, is what a shell or an editor in a pane is given: the commands carry Shift as well.
+        let letter = chord.key.len() == 1 && chord.key.chars().all(|c| c.is_ascii_lowercase());
+        assert!(!(letter && (chord.mods.ctrl || chord.mods.alt) && !chord.mods.shift), "{id} in {context:?}: {text} is a key that a program in a pane uses");
+    }
+}
+
+#[test]
+fn no_two_commands_share_a_chord_where_both_can_have_the_keyboard() {
+    let all = every_chord();
+    for (at, (first, first_context, first_chord)) in all.iter().enumerate() {
+        for (second, second_context, second_chord) in &all[at + 1..] {
+            if first != second && first_chord == second_chord {
+                assert!(
+                    !overlap(first_context, second_context),
+                    "{first_chord} is both {first} (in {first_context:?}) and {second} (in {second_context:?}), and one press would reach both places"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn windows_has_a_key_in_each_context_where_the_mac_has_one_and_none_where_it_has_said_why() {
+    for row in ROWS {
+        match plan_of(row.id).expect("every command is decided") {
+            Plan::Keys(binds) => {
+                let theirs: Vec<&str> = binds.iter().map(|bind| bind.context).collect();
+                let mine: Vec<&str> = row.contexts().collect();
+                assert_eq!(theirs, mine, "{}: Windows has its keys in the Mac's contexts, in the Mac's order", row.id);
+                assert!(binds.iter().all(|bind| !bind.chords.is_empty()), "{} has a context with no chord", row.id);
+                assert!(row.hint < binds[0].chords.len(), "{}: the hint is the chord that is not there", row.id);
+            }
+            Plan::NoKey(_) => assert!(row.default_chords().iter().all(|chord| chord.contains("cmd")), "{}: has no key, though its Mac key has no Command in it", row.id),
+        }
+    }
+    let default = KeysConfig::default();
+    let on_windows = assemble(&default, chords_in);
+    let on_mac = bindings(&default);
+    let kept = |binding: &&KeyBinding| ROWS.iter().filter(|row| matches!(plan_of(row.id), Some(Plan::NoKey(_)))).all(|row| binding.action().name() != name_of(row));
+    let pairs = |all: &[KeyBinding]| -> Vec<(String, String)> {
+        let mut pairs: Vec<(String, String)> = all
+            .iter()
+            .filter(|binding| kept(binding))
+            .map(|binding| (binding.action().name().to_string(), binding.predicate().map(|predicate| predicate.to_string()).unwrap_or_default()))
+            .collect();
+        pairs.sort();
+        pairs.dedup();
+        pairs
+    };
+    assert_eq!(pairs(&on_windows), pairs(&on_mac), "Windows binds the same commands in the same contexts as the Mac does, the ones with no key apart");
+    let written = lines(&on_windows);
+    assert!(written.contains(&"ctrl-shift-t\tcursio::NewTab\tWorkspace".to_string()), "{written:#?}");
+    assert!(!written.iter().any(|line| line.split('\t').next().is_some_and(|chord| chord.split('-').any(|word| word == "cmd"))), "no chord of the keymap has the Windows key");
+}
+
+/// The name that GPUI gives the action of a command: what `(row.make)()` is.
+fn name_of(row: &Row) -> &'static str {
+    (row.make)().name()
+}
+
+#[test]
+fn a_chord_that_the_file_gives_is_bound_as_on_the_mac_and_the_commands_it_leaves_have_their_windows_keys() {
+    let own = lines(&assemble(&given(&[("split-right", &["ctrl-alt-j"])]), chords_in));
+    assert!(own.contains(&"ctrl-alt-j\tcursio::SplitRight\tWorkspace".to_string()), "the file's chord works");
+    assert!(!own.iter().any(|line| line.contains("cursio::SplitRight") && !line.starts_with("ctrl-alt-j")), "and it is the only one for the command");
+    assert!(own.contains(&"alt-shift-d\tcursio::SplitDown\tWorkspace".to_string()), "the commands that the file does not name keep their Windows keys");
+    // With the palette open the new chord does nothing, as the old one did.
+    assert!(own.contains(&"ctrl-alt-j\tzed::NoAction\tPalette".to_string()));
+}
+
+/// Control-C and Control-V in a pane, for each state of the two things that tell (something selected or not, a program on the alt screen or not).
+/// The view asks `press` and does what it says, so this table is the whole of the decision.
+#[test]
+fn control_c_copies_only_what_is_selected_and_control_v_pastes_unless_a_program_has_the_screen() {
+    use super::windows::{Control, PaneDo::{Copy, Paste, Send}, press};
+    // The key, whether something is selected, whether a program has the screen to itself, and what comes of the press.
+    let table = [
+        (Control::C, false, false, Send),
+        (Control::C, false, true, Send),
+        (Control::C, true, false, Copy),
+        (Control::C, true, true, Copy),
+        (Control::V, false, false, Paste),
+        (Control::V, true, false, Paste),
+        (Control::V, false, true, Send),
+        (Control::V, true, true, Send),
+    ];
+    for (control, selection, alt_screen, want) in table {
+        assert_eq!(press(control, selection, alt_screen), want, "{control:?}, selection {selection}, alt screen {alt_screen}");
+    }
+    // The two chords that always copy and always paste are commands of the table, in the pane's context, and not a decision of the key's.
+    let chords = every_chord();
+    assert!(chords.contains(&("copy", "Terminal", "ctrl-shift-c")) && chords.contains(&("paste", "Terminal", "ctrl-shift-v")));
+    assert!(!chords.iter().any(|(_, _, chord)| matches!(*chord, "ctrl-c" | "ctrl-v")), "a command must not take the two keys that the pane decides");
+}

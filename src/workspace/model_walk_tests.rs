@@ -132,6 +132,7 @@ const ONLY_DRAWN: &str = "draws the sheet of the design's parts over the window:
 const A_DIALOG: &str = "asks the system for a folder with a dialog of its own (what is chosen is the OpenFolder event of the walk)";
 const A_MENU: &str = "opens the menu of Customize View over the window, as the right press on the bar does: a menu is no part of the model";
 const THE_OVERVIEW: &str = "opens the overview in its Board form: the steps of Show All Tabs open the overview already, and the Board needs the Managers' own state";
+const THE_MENU_BAR: &str = "stands in for a line of the Mac's menu bar and is listed on Windows only: it moves the real window, asks the shell or starts an editor, and nothing of the model moves";
 const NEEDS_A_TURN: &str = "needs a Thread with a finished turn or a selection; a stand-in pane has neither, so the command only says so";
 const BY_THE_SHAPE: &str = "is Split Right or Split Down, as the drawn shape of the pane asks, and the walk's model has no sizes to ask it (the two it chooses between are drawn)";
 
@@ -237,6 +238,8 @@ fn part_of(command: Command) -> Part {
         Browser => Part::Out(A_WEB_VIEW),
         DesignGallery => Part::Out(ONLY_DRAWN),
         CustomizeView => Part::Out(A_MENU),
+        // The rows that stand in for the Mac's menu bar on Windows (`build177`, t4).
+        About | Minimize | ZoomWindow | NextComputer | PreviousComputer | OpenConfigFile => Part::Out(THE_MENU_BAR),
         OpenBoard => Part::Out(THE_OVERVIEW),
         OpenFolder => Part::Out(A_DIALOG),
         // Needs a conversation with something in it.

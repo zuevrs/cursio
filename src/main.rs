@@ -67,6 +67,8 @@ mod os_paths;
 mod os_fs;
 mod os_shell;
 mod os_exec;
+mod os_fonts;
+mod os_identity;
 mod kept_pictures;
 mod log_tidy;
 #[cfg(test)]
@@ -339,6 +341,9 @@ mod small_jobs;
 mod model_line;
 #[cfg(feature = "gui")]
 mod shell;
+// The caption row of a Windows window: its buttons and the place that moves it, where a Mac has its traffic lights (`build177_win_keys_fonts_and_look`, t5).
+#[cfg(feature = "gui")]
+mod caption;
 #[cfg(feature = "gui")]
 mod sidebar;
 #[cfg(feature = "gui")]
@@ -977,6 +982,9 @@ fn list_panes() {
 
 #[cfg(feature = "gui")]
 fn run_app() {
+    // Windows: the taskbar is told what the program is before the first window is made, so that the pinned icon and the window are one.
+    #[cfg(windows)]
+    os_identity::set();
     app::run();
 }
 

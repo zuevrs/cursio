@@ -4187,7 +4187,8 @@ impl Render for Shell {
                 cx.defer(move |cx| workspace.update(cx, |workspace, cx| workspace.set_update_covered(covered, cx)));
             }
         }
-        div()
+        let theme = self.local().read(cx).theme;
+        let content = div()
             .size_full()
             .relative()
             .on_action(|_: &Minimize, window, _| window.minimize_window())
@@ -4228,6 +4229,8 @@ impl Render for Shell {
             .children(self.settings.clone())
             .children(self.welcome.clone())
             .children(self.import.clone())
-            .children(self.theme_editor.as_ref().map(|open| open.view.clone()))
+            .children(self.theme_editor.as_ref().map(|open| open.view.clone()));
+        // A Windows window has no buttons of the system's in its bar: its caption row goes over all of this (a Mac's content is what it was).
+        crate::caption::wrap(content, theme, window)
     }
 }

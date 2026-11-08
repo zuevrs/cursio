@@ -869,20 +869,16 @@ pub const LINE_HEIGHTS: (f32, f32) = (0.9, 1.6);
 /// The most families `font.fallback` may name.
 pub const MOST_FALLBACKS: usize = 16;
 
-/// The family of the system's own Terminal, which a Mac that has it is best drawn in.
-pub const SF_MONO: &str = "SF Mono";
-/// The family that every Mac has: what the panes were always drawn in, and what they are where there is no SF Mono.
-pub const MENLO: &str = "Menlo";
-
 /// The family the panes are drawn in. The one that the file names stays as it is (Menlo, Monaco, Courier New or any other: it is a
-/// choice, also when it is the old default); when it names none, it is SF Mono where `installed` (the families this Mac has, as its
-/// text system lists them) has it, and Menlo where it has not. A name that this Mac lacks is not asked about here: what a pane does
+/// choice, also when it is the old default); when it names none, it is the first family of this machine's list (`os_fonts`) that `installed` (the
+/// families it has, as its text system lists them) has: SF Mono on a Mac, Cascadia Mono on Windows. Where it has none of them it is the last of
+/// the list, which every machine of the kind has: Menlo, Consolas. A name that this machine lacks is not asked about here: what a pane does
 /// with a family that is missing is `termfont`'s.
 pub fn pane_family(named: Option<&str>, installed: &[String]) -> String {
     if let Some(family) = named.map(str::trim).filter(|family| !family.is_empty()) {
         return family.to_string();
     }
-    installed.iter().find(|font| font.eq_ignore_ascii_case(SF_MONO)).cloned().unwrap_or_else(|| MENLO.to_string())
+    crate::os_fonts::pick(crate::os_fonts::fonts().mono, installed)
 }
 
 /// Whether the file names `tab_facts`, whatever it lists (`[]` is a choice too): only then does the list of tabs say a line of facts under a name.
@@ -929,7 +925,7 @@ pub struct FontConfig {
 impl Default for FontConfig {
     fn default() -> Self {
         FontConfig {
-            family: MENLO.to_string(),
+            family: crate::os_fonts::default_mono().to_string(),
             family_named: false,
             size: 13.0,
             fallback: None,
@@ -5110,7 +5106,14 @@ fn ensure_config_file_at(path: &std::path::Path) -> std::io::Result<bool> {
 /// Opens the config file in the user's text editor.
 pub fn open_settings() -> std::io::Result<()> {
     let path = ensure_config_file()?;
-    let opener = if cfg!(target_os = "macos") { std::path::PathBuf::from("/usr/bin/open") } else { crate::agents::on_path("xdg-open") };
+    let opener = if cfg!(target_os = "macos") {
+        std::path::PathBuf::from("/usr/bin/open")
+    } else if cfg!(windows) {
+        // Windows has no `xdg-open`: the file is shown as text in the editor that every Windows has.
+        crate::os_exec::text_editor()
+    } else {
+        crate::agents::on_path("xdg-open")
+    };
     let mut command = std::process::Command::new(opener);
     if cfg!(target_os = "macos") {
         // The editor that text files open in, not whatever claims `.toml`.

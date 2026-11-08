@@ -33,6 +33,11 @@ pub fn chords_in(row: &Row, context: &str, keys: &KeysConfig) -> Vec<String> {
 
 /// Every binding of the table, in the order they go into the keymap.
 pub fn bindings(keys: &KeysConfig) -> Vec<KeyBinding> {
+    assemble(keys, chords_in)
+}
+
+/// The same steps over another way to say which chords a row has in a context: Windows has its own (`windows.rs`).
+pub fn assemble(keys: &KeysConfig, chords_in: impl Fn(&Row, &str, &KeysConfig) -> Vec<String>) -> Vec<KeyBinding> {
     let mut all = Vec::new();
     for row in ROWS {
         for place in row.binds {
