@@ -580,7 +580,7 @@ impl Workspace {
         if !model::each_of(row).is_empty() {
             return row_height(false, false);
         }
-        let room = super::tab_facts::room_for(self.sidebar.width.map_or(model::WIDTH, model::clamp_width));
+        let room = super::tab_facts::room_for(self.list_chosen().map_or(model::WIDTH, model::clamp_width));
         let with_facts = !crate::facts::line(&row.facts, self.config.list_facts(), room).is_empty();
         // A Thread's row that says its model under the title is as tall as the eye's row, and only with `list_rows = "with_model"` (`side_model_line`
         // answers none at once for the default choice, so that no pane is read for it).
@@ -654,7 +654,7 @@ impl Workspace {
     /// instead (`docks`), and says so when it is asked for (`say_if_no_room`).
     pub(super) fn side_width(&self, window_width: f32) -> f32 {
         // A list that a swipe put away has no width: the strip has the tabs, as it has in a window too narrow for the list, and the width that was
-        // dragged is still in `sidebar.width` for when it comes back.
+        // dragged is still in `sidebar.width` (or `width_right`) for when it comes back.
         if self.sidebar.away {
             return 0.0;
         }
@@ -662,7 +662,7 @@ impl Workspace {
         if self.list_hides(window_width) {
             return 0.0;
         }
-        model::width(window_width, self.vertical(), self.sidebar.width)
+        model::width(window_width, self.vertical(), self.list_chosen())
     }
 
     /// The places of the tabs as the sidebar lists them, top to bottom, while it is what the window shows of its tabs; none
@@ -757,8 +757,11 @@ impl Workspace {
             return root.children(layer);
         };
         let whole = div().absolute().top_0().left_0().w(px(viewport.0)).h(px(viewport.1)).children(layer);
+        // The panes slide into the room a list at the LEFT leaves or takes: their left edge is what it moves. A list at the right moves nothing of theirs
+        // (their left edge stays), so there is no slide: the list comes and goes with its own fade (`render_sidebar`).
+        let right = self.list_at_right();
         root.child(widgets::eased(true, whole, ("sidebar-slides", sway.serial), widgets::MOTION, move |whole, done| {
-            whole.left(px(sway_offset(sway.from, sway.to, done)))
+            whole.left(px(if right { 0.0 } else { sway_offset(sway.from, sway.to, done) }))
         }))
     }
 
@@ -778,8 +781,9 @@ impl Workspace {
             || self.drag.is_some()
     }
 
-    /// The edge of the sidebar is being taken along: it is as wide as the pointer is from the left of the window.
-    pub(super) fn drag_sidebar(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+    /// The edge of the sidebar is being taken along: it is as wide as the pointer is from the edge of the window that the list stands at (the left, or the
+    /// right with `tabs_side`; `window_width` is the window's, in design points).
+    pub(super) fn drag_sidebar(&mut self, event: &MouseMoveEvent, window_width: f32, cx: &mut Context<Self>) {
         if !self.sidebar.resizing {
             return;
         }
@@ -789,7 +793,9 @@ impl Workspace {
             cx.notify();
             return;
         }
-        self.sidebar.width = Some(model::clamp_width(crate::scale::design(f32::from(event.position.x))));
+        let side = self.tabs_side();
+        let from_edge = model::from_edge(side, window_width, crate::scale::design(f32::from(event.position.x)));
+        self.sidebar.choose(side, model::clamp_width(from_edge));
         cx.notify();
     }
 
@@ -1007,7 +1013,7 @@ impl Workspace {
         let facts_pieces = if renaming || !model::each_of(row).is_empty() {
             Vec::new()
         } else {
-            let room = super::tab_facts::room_for(self.sidebar.width.map_or(model::WIDTH, model::clamp_width));
+            let room = super::tab_facts::room_for(self.list_chosen().map_or(model::WIDTH, model::clamp_width));
             crate::facts::line(&row.facts, self.config.list_facts(), room)
                 .into_iter()
                 .map(|piece| match piece.tone {
@@ -1543,10 +1549,14 @@ impl Workspace {
     pub(super) fn render_sidebar(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let bar = self.side_column(width, false, window, cx);
         match self.sidebar.sway.filter(|_| widgets::moves()) {
-            Some(sway) => widgets::eased(true, bar, ("sidebar-fades", sway.serial), widgets::MOTION, move |bar, done| {
-                let (clear, shift) = sidebar_look(sway.to > 0.0, done);
-                bar.opacity(clear).left(px(shift))
-            }),
+            Some(sway) => {
+                let right = self.list_at_right();
+                widgets::eased(true, bar, ("sidebar-fades", sway.serial), widgets::MOTION, move |bar, done| {
+                    let (clear, shift) = sidebar_look(sway.to > 0.0, done);
+                    // The shift is how far outside its own edge the contents are: to the left of the left edge, to the right of the right one.
+                    if right { bar.opacity(clear).right(px(shift)) } else { bar.opacity(clear).left(px(shift)) }
+                })
+            }
             None => bar.into_any_element(),
         }
     }
@@ -1865,11 +1875,15 @@ impl Workspace {
         // end, the eye. A column too narrow for the four drops the Sessions button (`head_has_sessions`), which the bar, the menus and the palette have too.
         // The calm set hides the last two (build149): the first two are never in it, so the head of a person who never opened Customize View has two buttons.
         // The drawer of a hidden list has no hide button: its buttons stand where the bar's own stand (the drawer covers the bar there).
-        let head_left = left_room(window.is_fullscreen(), crate::scale::factor());
+        // A list at the right (`tabs_side`, build187) is the same head seen in a mirror: the lights stay with the bar at the left, so there is no room kept for
+        // them here, the buttons are at the right end with the one that puts the list away at the window's edge, and the eye is at the left end. Sessions is not
+        // in it (its panel opens at the left, and its button stays in the bar), and its drawer has no door button: the bar's own, at the left, is not covered.
+        let at_right = self.list_at_right();
+        let head_left = if at_right { HEAD_RIGHT } else { left_room(window.is_fullscreen(), crate::scale::factor()) };
         let hide_button = (!in_drawer).then(|| self.hide_toggle(cx));
-        let sessions_button = (in_drawer || head_has_sessions(width, head_left)).then(|| self.sessions_toggle(cx));
+        let sessions_button = (!at_right && (in_drawer || head_has_sessions(width, head_left))).then(|| self.sessions_toggle(cx));
         let door_button = if in_drawer {
-            Some(self.list_toggle(cx).into_any_element())
+            (!at_right).then(|| self.list_toggle(cx).into_any_element())
         } else {
             (!bar_hidden.has("tabs-layout")).then(|| self.layout_toggle(cx).into_any_element())
         };
@@ -1881,6 +1895,7 @@ impl Workspace {
             .pl(px(head_left))
             .pr(px(HEAD_RIGHT))
             .flex()
+            .when(at_right, |this| this.flex_row_reverse())
             .items_center()
             .justify_between()
             // The window has no title bar of its own to drag it by: the empty part of this row does the job.
@@ -1889,7 +1904,16 @@ impl Workspace {
             // (the way back to the tabs along the top, in the place where the strip has the way here) and the eye at the right, so that the bar over
             // the panes has none of them. In the drawer of a hidden list the second button is the one that puts the drawer away: it stands where the
             // bar's own button for the drawer is (the drawer covers the bar there), so a press in that place never flips the layout by mistake.
-            .child(div().flex().items_center().gap(px(crate::design::rhythm::BETWEEN_THINGS)).children(hide_button).children(sessions_button).children(door_button))
+            .child(
+                div()
+                    .flex()
+                    .when(at_right, |this| this.flex_row_reverse())
+                    .items_center()
+                    .gap(px(crate::design::rhythm::BETWEEN_THINGS))
+                    .children(hide_button)
+                    .children(sessions_button)
+                    .children(door_button),
+            )
             .children(eye);
         let foot = div().flex_none().h(px(FOOT)).px(px(14.0)).flex().items_center().child(probe::named(
             controls::bar_button("new-tab", assets::PLUS, theme)
@@ -1959,7 +1983,9 @@ impl Workspace {
                 .absolute()
                 .top_0()
                 .bottom_0()
-                .right_0()
+                // The edge that is taken is the one beside the panes: the column's right edge at the left, its left edge at the right.
+                .when(at_right, |this| this.left_0())
+                .when(!at_right, |this| this.right_0())
                 .w(px(EDGE))
                 .flex()
                 .justify_center()
@@ -1985,13 +2011,15 @@ impl Workspace {
             div()
                 .absolute()
                 .top_0()
-                .left_0()
+                .when(at_right, |this| this.right_0())
+                .when(!at_right, |this| this.left_0())
                 .w(px(width))
                 .h_full()
                 .flex()
                 .flex_col()
                 // On the Glass the sidebar is a panel of its own (the quietest of the window): the sidebar's tone with the alpha the glass gives it,
-                // and a hairline down its right side, light on a dark look and dark on a light one (`design::panel_edge`). Classic has neither.
+                // and a hairline down its side towards the panes (the right at the left, the left at the right), light on a dark look and dark on a light
+                // one (`design::panel_edge`). Classic has neither.
                 .when(theme.glass, |this| this.bg(theme.glass_fills.side))
                 .child(top)
                 .child(scrolling)
@@ -2002,7 +2030,8 @@ impl Workspace {
                             .absolute()
                             .top_0()
                             .bottom_0()
-                            .right_0()
+                            .when(at_right, |this| this.left_0())
+                            .when(!at_right, |this| this.right_0())
                             .w(px(design::EDGE_WIDTH))
                             .bg(design::panel_edge(&theme, gpui_kit::Hsla { a: 1.0, ..theme.glass_fills.side })),
                     )
@@ -2352,10 +2381,13 @@ impl Workspace {
             TabDo::Mark => {
                 let pane = self.tabs[ix].focused;
                 // Beside the list in the sidebar; where the menu itself was asked for in the strip.
+                let window_width = f32::from(crate::scale::viewport(window).width);
                 let at = match asked_at {
                     Some(x) if !self.vertical() => crate::scale::design(x),
+                    // Beside a list at the right (`tabs_side`) it stands to the LEFT of the list: the menu's left is 24 short of `at`, and 8 points clear of it.
+                    _ if self.list_at_right() => window_width - self.list_width(window_width) - rail_menus::MARK_MENU_WIDTH + 16.0,
                     // The drawer of a hidden list is the list there (`list_width`: the column's width, or the drawer's).
-                    _ => self.list_width(f32::from(crate::scale::viewport(window).width)) + 24.0,
+                    _ => self.list_width(window_width) + 24.0,
                 };
                 self.open_mark_menu(pane, at, window, cx);
             }
@@ -2433,8 +2465,10 @@ impl Workspace {
         }
         let rows = self.sidebar_rows(cx);
         let mut out = format!(
-            "sidebar: {:.0} wide{}, {} unread\n",
-            self.sidebar.width.unwrap_or(model::WIDTH),
+            "sidebar: {:.0} wide{}{}, {} unread\n",
+            self.list_chosen().unwrap_or(model::WIDTH),
+            // Said only for the right, so that a list at the left reads as it always did.
+            if self.tabs_side() == TabsSide::Right { " at the right" } else { "" },
             if self.sidebar.activity { ", activity" } else { "" },
             model::unread(&rows)
         );

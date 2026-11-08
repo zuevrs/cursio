@@ -300,9 +300,13 @@ fn body_of<'a>(source: &'a str, head: &str) -> &'a str {
 fn the_panel_sign_is_the_hide_button_and_the_sessions_button_wears_the_clock() {
     let sessions = body_of(include_str!("bar.rs"), "pub(super) fn sessions_toggle");
     assert!(sessions.contains("assets::HISTORY") && !sessions.contains("assets::PANEL_LEFT"), "{sessions}");
+    // A list at the right (`tabs_side`, build187) wears the panel at ITS edge: the two buttons ask `panel_sign`, which holds both signs, the left edge's panel for a list at the
+    // left (the one a window draws for its sidebar, as it always was) and the right edge's for a list at the right.
+    let sign = body_of(include_str!("sidebar_hide.rs"), "pub(super) fn panel_sign");
+    assert!(sign.contains("assets::PANEL_LEFT") && sign.contains("assets::PANEL_RIGHT"), "{sign}");
     for head in ["pub(super) fn hide_toggle", "pub(super) fn show_toggle"] {
         let body = body_of(include_str!("sidebar_hide.rs"), head);
-        assert!(body.contains("assets::PANEL_LEFT"), "{head}: {body}");
+        assert!(body.contains("self.panel_sign()"), "{head}: {body}");
         // One rule for the putting away and the bringing back (`sidebar_swipe.rs`): the buttons only ask it.
         for own in ["Command::", "Pick::", "config", "TabsLayout"] {
             assert!(!body.contains(own), "{head} has a rule of its own ({own}): {body}");

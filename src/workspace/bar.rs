@@ -306,11 +306,15 @@ impl Workspace {
         )
     }
 
-    /// The bar over the panes, from `left` (where the sidebar ends: nothing without one) to the right edge of the window.
-    pub(super) fn render_bar(&self, left: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The bar over the panes, from `edges.left` (where a sidebar at the left ends: nothing without one) to `edges.right` short of the right edge of the
+    /// window (where a sidebar at the right begins: `tabs_side`). The traffic lights are at its left end whenever no list stands there.
+    pub(super) fn render_bar(&self, edges: crate::sidebar::Edges, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
         STRIP_CHIPS_BUILT.with(|count| count.set(0));
         let theme = self.theme;
+        let left = edges.left;
+        // Whether a list is on the screen beside the bar, at either edge.
+        let listed = edges.list() > 0.0;
         // What the person hid of the bar's buttons (`chrome_buttons`): the bar asks it for each button and decides nothing of its own.
         let bar_hidden = self.config.bar_buttons();
         // With the tabs in the sidebar the strip is not drawn. A sidebar that is on screen has the button of the sessions in
@@ -325,13 +329,14 @@ impl Workspace {
         // the left: the tabs are not in the strip, the bar names the tab in front, and its first button brings the list back (`show_toggle`, where the
         // head's hide button was). A window under 480 points has the strip, put away or not.
         let put_away = self.list_put_away(window_width);
-        let vertical = self.vertical() && (left > 0.0 || hides || put_away);
+        let vertical = self.vertical() && (listed || hides || put_away);
         let draw_strip = strip_is_drawn(vertical, self.gallery);
-        let top = crate::sidebar::top(vertical, left > 0.0, self.front_is_listed(cx));
+        // A list at the right has no Sessions button in its head (the panel opens at the left): it stays in the bar, after the lights (`top_on`).
+        let top = crate::sidebar::top_on(self.tabs_side(), vertical, listed, self.front_is_listed(cx));
         // With the list at the left the heads of the panes at the top stand in this row (`head_row.rs`): the bar draws its buttons at the right end of it, and the tab in front is
-        // named by the head of its pane.
+        // named by the head of its pane. A list at the right is not that (`heads_in_the_bar`): its heads stay in their cards and the bar names the tab as it always did.
         let merged = self.heads_are_in_the_bar();
-        let front = (top.front_in_bar && !merged).then(|| self.render_front_tab(left == 0.0, cx));
+        let front = (top.front_in_bar && !merged).then(|| self.render_front_tab(!listed, cx));
 
         let sessions_toggle = self.sessions_toggle(cx);
         // The strip has the layout button, after the sessions' toggle, in a window that the list could be drawn in.
@@ -867,7 +872,7 @@ impl Workspace {
         // no project made it the word `Projects`, which names nothing. The doors to the projects stay: the search and ⌘O, the View menu's `Go to a Project…`,
         // and a line of the one menu (a button that is not drawn has its line there, as one that the person hid).
         let bar_hidden_now = if self.bar_project().is_none() { bar_hidden.with("projects-chip", true) } else { bar_hidden.clone() };
-        let draws = bar_draws(window_width - left - taken, &bar_hidden_now, alerts.total() > 0, !self.dock_drawn(files_panel::Side::Left, window));
+        let draws = bar_draws(window_width - edges.list() - taken, &bar_hidden_now, alerts.total() > 0, !self.dock_drawn(files_panel::Side::Left, window));
         // The last head of the row stops short of where the buttons begin: the place the last frame measured, or until there is one what their slots say (`head_row.rs`).
         if merged {
             self.note_group_left(window_width, &draws, update_notice::mark_room(self.update_mark_count(), window_width));
@@ -881,8 +886,8 @@ impl Workspace {
                 let hid_here = bar_hidden.has(id)
                     && match *id {
                         "sessions" => !top.sessions_in_sidebar,
-                        "tabs-layout" => (draw_strip && layout_button_drawn(window_width)) || left > 0.0,
-                        "side-eye" => left > 0.0 || hides,
+                        "tabs-layout" => (draw_strip && layout_button_drawn(window_width)) || listed,
+                        "side-eye" => listed || hides,
                         "new-tab" => draw_strip,
                         _ => false,
                     };
@@ -894,7 +899,7 @@ impl Workspace {
             .absolute()
             .top_0()
             .left(px(left))
-            .right_0()
+            .right(px(edges.right))
             .h(px(bar_height))
             .pl(px(pad_left))
             .pr(px(INSET))

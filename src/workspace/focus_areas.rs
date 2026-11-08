@@ -147,7 +147,10 @@ impl Workspace {
         let mut shown = Vec::new();
         // The row of the tab in front is what the keyboard is given to: a tab that the eye leaves out of the list has none.
         // A list that hides is an area too: F6 brings its drawer (`go_to_area`).
-        if (self.side_width(width) > 0.0 || self.list_hides(width)) && self.front_is_listed(cx) {
+        // The list stands first from the left where it stands at the left, and last where it stands at the right (`tabs_side`): the areas are in the
+        // order they are on the screen, which is the order F6 goes along.
+        let rail = (self.side_width(width) > 0.0 || self.list_hides(width)) && self.front_is_listed(cx);
+        if rail && !self.list_at_right() {
             shown.push(Area::Rail);
         }
         // A panel that says only `Open a folder` has nothing that the keyboard can stand on: the stop of the sessions' list and the tree and the
@@ -162,6 +165,9 @@ impl Workspace {
         // (`changes_list_is_drawn`), so they are an area with no folder too.
         if files_width > 0.0 && self.files.card.view != card::View::Plugin && (folder || self.files.card.view == card::View::Changes) {
             shown.push(Area::Files);
+        }
+        if rail && self.list_at_right() {
+            shown.push(Area::Rail);
         }
         shown
     }
@@ -278,19 +284,21 @@ impl Workspace {
         let ring = self.areas.ring?;
         let viewport = crate::scale::viewport(window);
         let (width, height) = (f32::from(viewport.width), f32::from(viewport.height));
-        let left = self.side_width(width);
+        let edges = self.list_edges(width);
         let (sessions_width, files_width) = self.files.drawn.get();
         // The cards begin under the bar, or at the window's top edge in a window in one row (`one_row.rs`).
         let top = self.cards_top(width);
-        let tall = (height - top - INSET).max(0.0);
+        let cards = super::tabs_side::room((width, height), edges, top, (sessions_width, files_width));
+        // The list's first row is the bar's, as tall as the bar in the look now (`bar_row`, design22).
         let column = (height - bar_row() - sidebar::FOOT).max(0.0);
+        let list = self.list_width(width);
         let rect = match ring.area {
-            // The column of the tabs, or the drawer of a hidden list while it is up.
-            Area::Rail => Rect::new(0.0, bar_row(), self.list_width(width), column),
-            Area::Sessions if sessions_width > 0.0 => Rect::new(left + INSET, top, sessions_width, tall),
-            Area::Sessions => return None,
+            // The column of the tabs, or the drawer of a hidden list while it is up: at the edge the list stands at (`tabs_side`).
+            Area::Rail if self.list_at_right() => Rect::new(width - list, bar_row(), list, column),
+            Area::Rail => Rect::new(0.0, bar_row(), list, column),
+            Area::Sessions => cards.sessions?,
             Area::Panes => panes.iter().find(|(id, _)| *id == focused).map(|(_, rect)| *rect)?,
-            Area::Files => Rect::new(width - INSET - files_width, top, files_width, tall),
+            Area::Files => cards.files?,
         };
         if rect.w <= 0.0 || rect.h <= 0.0 {
             return None;

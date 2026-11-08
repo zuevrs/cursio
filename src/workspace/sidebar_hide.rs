@@ -134,13 +134,13 @@ impl Workspace {
     /// Whether the list is hidden in a window this wide: the setting is on and the list would have room (a window under 480 points has the
     /// strip, whatever the setting says).
     pub(super) fn list_hides(&self, window_width: f32) -> bool {
-        self.tabs_hide_on() && model::width(window_width, true, self.sidebar.width) > 0.0
+        self.tabs_hide_on() && self.list_room(window_width) > 0.0
     }
 
     /// How wide the list is on the screen, in the layout or as the drawer: nothing while it is hidden and the drawer is not up.
     pub(super) fn list_width(&self, window_width: f32) -> f32 {
         if self.list_hides(window_width) {
-            if self.sidebar.hiding.drawer.is_up() { model::width(window_width, true, self.sidebar.width) } else { 0.0 }
+            if self.sidebar.hiding.drawer.is_up() { self.list_room(window_width) } else { 0.0 }
         } else {
             self.side_width(window_width)
         }
@@ -178,7 +178,7 @@ impl Workspace {
     fn hide_moment(&self, cx: &gpui_kit::App) -> Moment {
         let hiding = &self.sidebar.hiding;
         Moment {
-            width: model::width(hiding.view.width, true, self.sidebar.width),
+            width: self.list_room(hiding.view.width),
             top: bar_row(),
             free: hiding.free && hiding.view.active,
             pressed: hiding.pressed,
@@ -237,7 +237,9 @@ impl Workspace {
             self.sidebar.hiding.forget();
             return;
         }
-        let place = at.map(|at| (crate::scale::design(f32::from(at.x)), crate::scale::design(f32::from(at.y))));
+        // The rule is written for a list at the left: a list at the right is fed the pointer as a mirror shows it (`sidebar::from_edge`).
+        let side = self.tabs_side();
+        let place = at.map(|at| (model::from_edge(side, view.width, crate::scale::design(f32::from(at.x))), crate::scale::design(f32::from(at.y))));
         // The edge is the window's own margin (`INSET`), which no pane covers; a program that has the mouse is asked all the same, for a
         // layout in which a pane would reach it.
         let free = match at {
@@ -257,9 +259,10 @@ impl Workspace {
         if !self.tabs_hide_on() {
             return;
         }
+        let side = self.tabs_side();
         let hiding = &mut self.sidebar.hiding;
         hiding.view = view;
-        hiding.drawer.point(Some((crate::scale::design(f32::from(at.x)), crate::scale::design(f32::from(at.y)))));
+        hiding.drawer.point(Some((model::from_edge(side, view.width, crate::scale::design(f32::from(at.x))), crate::scale::design(f32::from(at.y)))));
         let moment = self.hide_moment(cx);
         let was = self.sidebar.hiding.drawer.is_up();
         self.sidebar.hiding.drawer.press(&moment);
@@ -410,6 +413,7 @@ impl Workspace {
     /// occludes, so that what is under it does not hover or take a click.
     pub(super) fn render_drawer(&self, width: f32, out: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
+        let at_right = self.list_at_right();
         let column = self.side_column(width, true, window, cx);
         // The drawer has an id of its own: the buttons of its first row (Sessions, the tab list) are the bar's buttons again, under the
         // same names, and GPUI keeps what a press has begun under the path of ids a button stands at. Without a stateful parent the two paths
@@ -419,14 +423,25 @@ impl Workspace {
                 .id("tabs-drawer")
                 .absolute()
                 .top_0()
-                .left(px(-width * (1.0 - out)))
+                // It comes out of the edge the list stands at (`tabs_side`): the left edge, or the right one.
+                .when(!at_right, |this| this.left(px(-width * (1.0 - out))))
+                .when(at_right, |this| this.right(px(-width * (1.0 - out))))
                 .w(px(width))
                 .h_full()
                 .bg(Hsla { a: 1.0, ..design::fill(&theme, Tone::Ground) })
                 .shadow(design::shadow(&theme, Tone::Floating))
                 .occlude()
                 .child(column)
-                .child(div().absolute().top_0().right_0().w(px(1.0)).h_full().bg(design::edge(&theme, Tone::Ground))),
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .when(!at_right, |this| this.right_0())
+                        .when(at_right, |this| this.left_0())
+                        .w(px(1.0))
+                        .h_full()
+                        .bg(design::edge(&theme, Tone::Ground)),
+                ),
             || "tabs-drawer".to_string(),
         )
         .into_any_element()
@@ -435,7 +450,7 @@ impl Workspace {
     /// What a scripted run reads of the drawer (`describe`): whether it is up and what brought it, or that the window has no room for a list.
     pub(super) fn describe_hiding(&self) -> String {
         let hiding = &self.sidebar.hiding;
-        if model::width(hiding.view.width, true, self.sidebar.width) <= 0.0 {
+        if self.list_room(hiding.view.width) <= 0.0 {
             return "hides: no room for a list".to_string();
         }
         match hiding.drawer.cause() {
@@ -474,7 +489,8 @@ impl Workspace {
             probe::named(
                 div()
                     .absolute()
-                    .left(px(2.0))
+                    .when(!self.list_at_right(), |this| this.left(px(2.0)))
+                    .when(self.list_at_right(), |this| this.right(px(2.0)))
                     .top(px(bar_row() + 12.0))
                     .w(px(4.0))
                     .h(px(28.0))
@@ -500,12 +516,18 @@ impl Workspace {
         )
     }
 
+    /// The sign of the buttons that put the list away and bring it back: the panel at the edge the list stands at, the one a window draws for its sidebar
+    /// (`tabs_side`: the left edge's, or the right edge's).
+    pub(super) fn panel_sign(&self) -> &'static str {
+        if self.list_at_right() { assets::PANEL_RIGHT } else { assets::PANEL_LEFT }
+    }
+
     /// The first button of the list's head: it puts the whole list away (`put_the_list_away`, `sidebar_swipe.rs`). Its sign is the panel at the left edge,
     /// the one a window draws for its sidebar; the Sessions button after it wears the clock and the layout button the list or the window's top band, so no
     /// two buttons of the head are alike (`build130_tab_list_one_list`).
     pub(super) fn hide_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         probe::named(
-            controls::bar_button("side-hide", assets::PANEL_LEFT, self.theme)
+            controls::bar_button("side-hide", self.panel_sign(), self.theme)
                 .tooltip(widgets::tip("Hide the tab list", None, None, self.theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.put_the_list_away(cx))),
             || "side-hide".to_string(),
@@ -515,7 +537,7 @@ impl Workspace {
     /// The same button in the bar while the list is away, first, in the place where the head's was: it brings the list back, as wide as it was.
     pub(super) fn show_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         probe::named(
-            controls::bar_button("side-show", assets::PANEL_LEFT, self.theme)
+            controls::bar_button("side-show", self.panel_sign(), self.theme)
                 .tooltip(widgets::tip("Show the tab list", None, None, self.theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.bring_back_the_list(cx);

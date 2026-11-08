@@ -264,6 +264,10 @@ impl Workspace {
             // The list leaves the layout, or comes back to it: what the old way had (a list put away by a swipe, a drawer, a menu) is let go.
             self.tabs_hide_changed(new.tabs_hide, cx);
         }
+        if new.tabs_side != old.tabs_side {
+            // The list goes to the other edge: the drawer, the swipe and the menu of the old edge are let go, and the width that the new edge kept is the list's.
+            self.tabs_side_changed(new.tabs_side, cx);
+        }
         if new.agent_icons != old.agent_icons {
             // The marks are drawn again, as the shell has set (it does so before it tells the windows).
             cx.notify();

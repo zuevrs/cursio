@@ -48,12 +48,9 @@ impl Workspace {
     pub(super) fn panes_area(&self, window: &Window) -> Rect {
         let viewport = crate::scale::viewport(window);
         let (width, height) = (f32::from(viewport.width), f32::from(viewport.height));
-        let left = self.side_width(width);
-        let (sessions, files) = self.docks(width - left);
-        let beside_left = if sessions > 0.0 { sessions + GAP } else { 0.0 };
-        let beside_right = if files > 0.0 { files + GAP } else { 0.0 };
-        let top = self.cards_top(width);
-        Rect::new(left + INSET + beside_left, top, (width - left - 2.0 * INSET - beside_left - beside_right).max(0.0), (height - top - INSET).max(0.0))
+        let edges = self.list_edges(width);
+        let (sessions, files) = self.docks(width - edges.list());
+        super::tabs_side::room((width, height), edges, self.cards_top(width), (sessions, files)).panes
     }
 
     /// What a pane is called by the name it was started with (`cursio agent start --name`) when it stands in a tab that other panes share:
