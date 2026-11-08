@@ -1438,6 +1438,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_agent_with_no_session_list_is_an_empty_answer_not_a_failure() {
         let dir = std::env::temp_dir().join(format!("cursio-asked-nolist-{}-{}", std::process::id(), unix_now()));
