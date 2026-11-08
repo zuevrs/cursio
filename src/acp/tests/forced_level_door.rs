@@ -103,3 +103,156 @@ fn a_forced_level_is_told_in_the_meta_of_every_request_that_opens_a_session_and_
     let talk = begun(claude, &free.cwd, adapter("0.99.0"), claude_can(), chatty());
     assert!(request_of(&talk, "session/new")["params"].get("_meta").is_none(), "no level is forced: {:?}", talk.sent);
 }
+
+// ---- a pick of the effort (e2) ---------------------------------------------------------------------------------------------------------------
+
+/// What the adapter says of the session it made: the model, and the effort at the adapter's own `default`, whatever the environment it runs in says.
+fn options_at(effort: &str) -> Value {
+    json!({"configOptions": [
+        {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "sonnet",
+         "options": [{"value": "sonnet", "name": "Sonnet"}, {"value": "opus", "name": "Opus"}]},
+        {"id": "effort", "name": "Effort", "category": "thought_level", "type": "select", "currentValue": effort,
+         "options": [{"value": "default", "name": "Default"}, {"value": "low", "name": "Low"}, {"value": "medium", "name": "Medium"},
+                     {"value": "high", "name": "High"}, {"value": "xhigh", "name": "Xhigh"}, {"value": "max", "name": "Max"}]},
+    ]})
+}
+
+/// A Thread of Claude Code that the person's file forces to `max`, up and at rest. `can` is what its adapter says it can do.
+fn at_rest(person: &Person, can: Value) -> Talk {
+    let mut talk = begun("/opt/fake/claude", &person.cwd, adapter("0.99.0"), can, chatty());
+    let mut result = options_at("default");
+    result["sessionId"] = json!("s1");
+    talk.hears(json!({"jsonrpc": "2.0", "id": last_id(&talk), "result": result}));
+    talk
+}
+
+fn pick(talk: &mut Talk, value: &str) {
+    talk.says(chat::Input::Set { id: "effort".into(), value: value.into() });
+}
+
+fn say(talk: &mut Talk, text: &str) {
+    talk.says(chat::Input::Say { text: text.into(), files: Vec::new() });
+}
+
+/// The agent answers the request that was sent last, as it answers a session that it made again.
+fn answers(talk: &mut Talk) {
+    let id = last_id(talk);
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": options_at("default")}));
+}
+
+/// The turn that is at work ends well.
+fn ends_turn(talk: &mut Talk) {
+    let id = talk.sent.iter().rev().find(|line| line["method"] == "session/prompt").and_then(|line| line["id"].as_u64()).expect("a prompt was sent");
+    talk.update(said("done"));
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}}));
+}
+
+/// The effort that the chip holds, by the last settings that the window was told.
+fn held(talk: &Talk) -> String {
+    settings_told(&talk.chat).iter().find(|setting| setting.id == "effort").map(|setting| setting.current.clone()).expect("an effort among the settings")
+}
+
+/// The levels that the requests of `method` told, in the order they went (`-` for one that told none).
+fn levels_told(talk: &Talk, method: &str) -> Vec<String> {
+    let level = |line: &Value| line["params"]["_meta"]["claudeCode"]["options"]["settings"]["env"][KEY].as_str().unwrap_or("-").to_string();
+    talk.sent.iter().filter(|line| line["method"] == method).map(level).collect()
+}
+
+#[test]
+fn a_pick_of_the_effort_is_told_to_the_session_through_the_door_between_two_turns_and_falls_back_when_it_is_refused() {
+    let person = Person::at("pick-door", Some("max"));
+    let mut talk = at_rest(&person, claude_can());
+    // The chip holds the level that was told at the start: the adapter's own option says `default`, whatever the environment that it runs in says.
+    assert_eq!(held(&talk), "max", "{:?}", talk.chat);
+    let asked = talk.sent.len();
+
+    // A pick at rest is ONE request, `session/resume` of the session that the Thread has, with the level in the settings of the flag layer: no `session/set_config_option`.
+    pick(&mut talk, "low");
+    assert_eq!(talk.sent_methods()[asked..], ["session/resume"], "{:?}", talk.sent);
+    let resume = talk.sent.last().unwrap().clone();
+    assert_eq!((resume["params"]["sessionId"].as_str(), &resume["params"]["_meta"]), (Some("s1"), &meta("low")), "{resume}");
+    assert_eq!(held(&talk), "low", "the chip shows the pick at once");
+    answers(&mut talk);
+    assert_eq!(held(&talk), "low", "what the adapter says of its option is not the level that it runs at");
+
+    // The agent's own choice is no level: a pick of `Default` is told as `unset`.
+    pick(&mut talk, "default");
+    assert_eq!(levels_told(&talk, "session/resume"), ["low", "unset"]);
+    answers(&mut talk);
+    assert_eq!(held(&talk), "default");
+
+    // A pick during a turn waits for the turn's end: the chip shows it, nothing is asked, and the turn goes on. Two picks are two requests, in the order they were made, the second
+    // behind the answer to the first.
+    say(&mut talk, "hello");
+    let in_turn = talk.sent.len();
+    pick(&mut talk, "medium");
+    pick(&mut talk, "high");
+    assert_eq!(talk.sent.len(), in_turn, "no request while the turn runs: {:?}", talk.sent_methods());
+    assert_eq!(held(&talk), "high");
+    ends_turn(&mut talk);
+    assert_eq!(levels_told(&talk, "session/resume"), ["low", "unset", "medium"], "the first goes when the turn is over");
+    assert_eq!(held(&talk), "high", "the chip does not go back to the pick that is on its way while another waits");
+    // What is said while a pick is on its way waits for its answer.
+    say(&mut talk, "again");
+    assert_eq!(prompts_sent(&talk), ["hello"], "the message waits: {:?}", talk.sent_methods());
+    answers(&mut talk);
+    assert_eq!(levels_told(&talk, "session/resume"), ["low", "unset", "medium", "high"], "the second goes behind the answer to the first");
+    assert_eq!(prompts_sent(&talk), ["hello"], "and the message waits for that one too");
+    answers(&mut talk);
+    assert_eq!(prompts_sent(&talk), ["hello", "again"], "the message goes when no pick is on its way");
+    ends_turn(&mut talk);
+
+    // A pick that the agent refuses falls back to what the chip held, with the line that says why, and the level that the program runs at is the one it had.
+    pick(&mut talk, "xhigh");
+    let refused = last_id(&talk);
+    talk.hears(json!({"jsonrpc": "2.0", "id": refused, "error": {"code": -32603, "message": "the program did not start again"}}));
+    assert_eq!(held(&talk), "high");
+    assert!(
+        talk.chat.iter().any(|event| matches!(event, chat::Event::Note { text, bad: true } if text.contains("effort did not change to xhigh"))),
+        "{:?}",
+        talk.chat
+    );
+    pick(&mut talk, "low");
+    assert_eq!(levels_told(&talk, "session/resume").last().map(String::as_str), Some("low"), "the next pick is asked as any other");
+    assert_eq!(talk.sent_methods().iter().filter(|method| *method == "session/set_config_option").count(), 0, "no pick went the way that the file beats");
+}
+
+#[test]
+fn an_agent_that_can_only_load_a_session_is_told_by_session_load_and_what_it_tells_again_is_not_told_again() {
+    let person = Person::at("pick-load", Some("max"));
+    let mut talk = at_rest(&person, json!({"loadSession": true, "sessionCapabilities": {}}));
+    pick(&mut talk, "low");
+    let load = talk.sent.last().unwrap().clone();
+    assert_eq!((load["method"].as_str(), load["params"]["sessionId"].as_str(), &load["params"]["_meta"]), (Some("session/load"), Some("s1"), &meta("low")), "{load}");
+    // The agent tells the whole session again before it answers: none of it is a row of the Thread a second time.
+    in_session(&mut talk, "s1", user_said("u1", "an old question"));
+    in_session(&mut talk, "s1", said("an old answer"));
+    answers(&mut talk);
+    let rows = format!("{:?}", talk.chat);
+    assert!(!rows.contains("an old question") && !rows.contains("an old answer"), "{rows}");
+    assert_eq!(held(&talk), "low");
+}
+
+#[test]
+fn a_pick_is_the_threads_own_level_at_every_later_start_of_the_program_and_beats_the_file_there() {
+    let person = Person::at("pick-start", Some("max"));
+    let mut talk = Talk::new(Options { command: vec!["/opt/fake/claude".into(), "--acp".into()], cwd: person.cwd.clone(), ..chatty() });
+    let hello = |talk: &mut Talk, id: u64| {
+        talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": 1, "agentInfo": adapter("0.99.0"), "agentCapabilities": claude_can(), "authMethods": []}}));
+    };
+    talk.ev(Ev::Start);
+    hello(&mut talk, 1);
+    let mut result = options_at("default");
+    result["sessionId"] = json!("s1");
+    talk.hears(json!({"jsonrpc": "2.0", "id": last_id(&talk), "result": result}));
+    pick(&mut talk, "low");
+    answers(&mut talk);
+    // The agent is let go of and brought back: its program is begun again with the request that goes back to the session, and it is told the pick and not the file's level.
+    talk.says(chat::Input::Sleep);
+    assert_eq!(talk.sleeps, 1);
+    say(&mut talk, "back");
+    let id = last_id(&talk);
+    hello(&mut talk, id);
+    let load = talk.sent.last().unwrap().clone();
+    assert_eq!((load["method"].as_str(), &load["params"]["_meta"]), (Some("session/load"), &meta("low")), "{load}");
+}

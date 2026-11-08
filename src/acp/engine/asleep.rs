@@ -41,6 +41,7 @@ impl Engine {
             || !self.held_wakes.is_empty()
             || self.opts.prompt.is_some()
             || !self.changes.is_empty()
+            || self.level_busy()
             || !self.pending_steers.is_empty()
             || self.cancelling.is_some()
             || self.keep_waits()
@@ -134,7 +135,8 @@ impl Engine {
     /// what describes the session as it is now (its settings, its commands, its usage, its title) is not, for the window has no other
     /// way to learn it.
     pub(super) fn swallows(&self, update: &Value) -> bool {
-        self.waking
+        // A session that is told again for a pick of the level (`level_door.rs`) tells all of it again as well.
+        (self.waking || self.level_reloads())
             && !matches!(
                 text(update, "sessionUpdate"),
                 Some("config_option_update" | "current_mode_update" | "available_commands_update" | "usage_update" | "session_info_update")
