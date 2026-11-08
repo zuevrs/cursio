@@ -80,9 +80,21 @@ fn a_row_of_the_sidebar_says_its_title_and_its_place_on_one_top(cx: &mut TestApp
 
 #[gpui_kit::test]
 fn the_tab_in_front_that_the_bar_names_says_its_name_and_its_folder_on_one_top(cx: &mut TestAppContext) {
-    // With the eye on the list has no row for a shell, and the bar names the tab in front instead (`sidebar::top`).
-    let _opened = twin_tabs(cx, true, true, (1100.0, 700.0));
+    // With the eye on the list has no row for a shell, and the bar names the tab in front instead (`sidebar::top`). The NEW FACT of design22_one_row_chrome: while the list
+    // is on the screen the head of the pane stands in the bar's row (`head_row.rs`) and says the name there, so the bar names no tab; where the bar names the tab is when the
+    // list is put away (a swipe: `sidebar.away`), and that is where the name and its folder are read on one top now.
+    let (_guard, handle, view) = twin_tabs(cx, true, true, (1100.0, 700.0));
     assert!(probe::drawn_of("side-tab-0").is_none(), "the list has no row for a shell with the eye on:\n{}", probe::all());
+    assert!(probe::drawn_of("side-front-name-0").is_none(), "the head in the bar's row says the name, the bar does not:\n{}", probe::all());
+    view.update(cx, |ws, cx| {
+        ws.sidebar.away = true;
+        cx.notify();
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
     on_one_line("side-front-name-0", "side-front-rest-0");
 }
 
