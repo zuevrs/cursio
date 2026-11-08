@@ -183,7 +183,7 @@ impl Backlog {
     pub(super) fn taken(&self, ev: &Ev) {
         let cost = weight(ev);
         if cost > 0 {
-            let _ = self.queued.fetch_update(Ordering::AcqRel, Ordering::Acquire, |now| Some(now.saturating_sub(cost)));
+            let _ = self.queued.try_update(Ordering::AcqRel, Ordering::Acquire, |now| Some(now.saturating_sub(cost)));
         }
     }
 

@@ -110,7 +110,7 @@ impl ChatView {
             note_times(&mut took, &log.items);
         }
         self.waiting = waiting_at_end(log);
-        self.read_mark = Some(log.items.len()).filter(|_| log.ready || !log.items.is_empty());
+        self.read_mark = (log.ready || !log.items.is_empty()).then_some(log.items.len());
         self.told = log.told;
         self.swaps = log.swaps;
         self.who = log.who.clone();

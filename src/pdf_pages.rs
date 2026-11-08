@@ -188,7 +188,7 @@ impl Bitmap {
         out.extend_from_slice(&[0; 16]);
         let pad = row - width * 3;
         for line in self.bgrx.chunks_exact(width * 4) {
-            for pixel in line.chunks_exact(4) {
+            for pixel in line.as_chunks::<4>().0 {
                 out.extend_from_slice(&pixel[..3]);
             }
             out.resize(out.len() + pad, 0);

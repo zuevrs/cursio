@@ -1959,7 +1959,7 @@ impl Workspace {
             let lanes = trays::lanes_of(&laid.by_col);
             let rows = trays::lanes_of(&laid.by_state);
             let trays: Vec<String> = if overview.mode != ViewMode::Board && !listed {
-                Column::ALL.iter().enumerate().map(|(slot, column)| format!("{} {:?}", column.label(), &laid.by_col[slot])).collect()
+                Column::ALL.iter().enumerate().map(|(slot, column)| format!("{} {:?}", column.label(), laid.by_col[slot])).collect()
             } else {
                 let by = if listed { &rows } else { &lanes };
                 by.iter().enumerate().map(|(slot, members)| format!("{} {:?}", trays::lane_column(slot).label(), members)).collect()

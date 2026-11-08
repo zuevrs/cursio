@@ -274,6 +274,8 @@ impl Roll {
 }
 
 /// The height of a line of text, as a multiple of its size (the one that GPUI sets when nothing says another).
+// `f32::consts::GOLDEN_RATIO` is not stable (clippy of 1.99 asks for it), so the number stays a literal.
+#[allow(clippy::approx_constant)]
 const LINE: f32 = 1.618_034;
 
 /// A line that rolls to what it is asked to say (see `Roll`), set as a quiet line of `size` and `colour`; where motion is not wanted it is

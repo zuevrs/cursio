@@ -185,10 +185,9 @@ fn parse_generation_filename(name: &str) -> Option<(u32, u8)> {
         (v, 3u8)
     } else if let Some(v) = rest.strip_suffix(".jsonl.zst") {
         (v, 2u8)
-    } else if let Some(v) = rest.strip_suffix(".jsonl") {
-        (v, 1u8)
     } else {
-        return None;
+        let v = rest.strip_suffix(".jsonl")?;
+        (v, 1u8)
     };
     if version_part.is_empty() {
         return Some((0, ext_rank));

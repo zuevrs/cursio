@@ -782,12 +782,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<PaneId> {
         let ix = self.tabs.iter().position(|tab| self.float.holds(tab, id))?;
-        let (mark, project, dims, chat_command) = match self.panes.get(&id) {
-            Some(pane) => {
-                let terminal = pane.terminal.read(cx);
-                (pane.mark, pane.project.clone(), terminal.dimensions(), terminal.chat_command().map(str::to_string))
-            }
-            None => return None,
+        let (mark, project, dims, chat_command) = {
+            let pane = self.panes.get(&id)?;
+            let terminal = pane.terminal.read(cx);
+            (pane.mark, pane.project.clone(), terminal.dimensions(), terminal.chat_command().map(str::to_string))
         };
         let old_parent = self.session.parent_pane(id);
         let children: Vec<PaneId> = self

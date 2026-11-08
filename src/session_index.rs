@@ -692,7 +692,7 @@ fn excerpt(text: &str, words: &Words) -> (String, Vec<usize>) {
     } else if ellipsis_after {
         let torn = behind[right.len()..].chars().next().is_some_and(char::is_alphanumeric) && right.chars().next_back().is_some_and(char::is_alphanumeric);
         if torn {
-            right = &right[..right.rfind(|letter: char| !letter.is_alphanumeric()).map_or(0, |at| at)];
+            right = &right[..right.rfind(|letter: char| !letter.is_alphanumeric()).unwrap_or(0)];
         }
     }
     let mut line = String::new();

@@ -2532,7 +2532,7 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
             // The answers to the question that only sees that the server is there (see `watch`) are not news.
             Outgoing::Reply(Reply::Panes(panes)) => {
                 lock(&shared.feel.trip).answered(Instant::now());
-                let wanted = shared.lists_wanted.fetch_update(Ordering::AcqRel, Ordering::Acquire, |left| left.checked_sub(1));
+                let wanted = shared.lists_wanted.try_update(Ordering::AcqRel, Ordering::Acquire, |left| left.checked_sub(1));
                 for info in panes.into_iter().filter(|_| wanted.is_ok()) {
                     if let Some(parent) = info.parent.filter(|&p| p != info.id) {
                         lock(&shared.parent_panes).insert(info.id, parent);
