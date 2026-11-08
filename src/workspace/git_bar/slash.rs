@@ -192,7 +192,9 @@ mod tests {
     }
 
     fn said_of(paths: &[&str]) -> Said {
-        Said::new(Path::new("/work"), &paths.iter().map(|path| format!("/work/{path}")).collect::<Vec<_>>())
+        // On Windows a path with no drive is no whole path, so the folder of the fixtures has the drive of `C:` there.
+        let work = if cfg!(windows) { "C:/work" } else { "/work" };
+        Said::new(Path::new(work), &paths.iter().map(|path| format!("{work}/{path}")).collect::<Vec<_>>())
     }
 
     /// A door that answers what each step is given, and keeps the steps that it was asked.
