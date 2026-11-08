@@ -249,9 +249,9 @@ pub enum TerminalViewEvent {
     /// A paste was asked for and the clipboard holds a picture and no words (b858): a terminal takes words only, so nothing was typed. The window
     /// knows what runs in the pane and decides (`Workspace::paste_picture_into_agent`: Ctrl+V where an agent runs, which reads the picture itself).
     PictureOnly,
-    /// `Always open this kind` was chosen on the card of a link to another program (`links::apps::trust` has taken the scheme in): the window writes the
-    /// layout file, which keeps the list.
-    LinkTrusted(String),
+    /// `Always open this kind` was chosen on the card of a link to another program (`links::apps::trust` has taken the scheme in, and `links::apps::trusted`
+    /// lists it): the window writes the layout file, which keeps the list. It carries no scheme because the list is the one place that says which.
+    LinkTrusted,
 }
 
 impl EventEmitter<TerminalViewEvent> for TerminalView {}

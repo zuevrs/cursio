@@ -100,7 +100,7 @@ pub fn door(setting: AppLinks, trusted: &[String], uri: &str) -> Door {
     match setting {
         AppLinks::Never => Door::Refuse,
         AppLinks::Always => Door::Open,
-        AppLinks::Ask if trusted.iter().any(|kept| *kept == scheme) => Door::Open,
+        AppLinks::Ask if trusted.contains(&scheme) => Door::Open,
         AppLinks::Ask => Door::Ask,
     }
 }
@@ -133,7 +133,7 @@ pub fn trusted() -> Vec<String> {
 #[cfg(test)]
 pub fn is_trusted(scheme: &str) -> bool {
     let scheme = scheme.to_ascii_lowercase();
-    TRUSTED.with(|list| list.borrow().iter().any(|kept| *kept == scheme))
+    TRUSTED.with(|list| list.borrow().contains(&scheme))
 }
 
 /// Whether this scheme may be kept as trusted: one of a program, that is not never opened.

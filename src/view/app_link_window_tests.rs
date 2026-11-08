@@ -42,7 +42,7 @@ impl Pane {
         cx.update(|cx| {
             cx.subscribe(&view, move |_, event: &TerminalViewEvent, _| {
                 let said = match event {
-                    TerminalViewEvent::LinkTrusted(scheme) => Some(format!("trusted {scheme}")),
+                    TerminalViewEvent::LinkTrusted => Some("trusted".to_string()),
                     TerminalViewEvent::OpenFile { path, .. } => Some(format!("open file {}", path.display())),
                     TerminalViewEvent::Typed => Some("typed".to_string()),
                     _ => None,
@@ -220,7 +220,7 @@ fn always_open_this_kind_opens_the_link_keeps_the_kind_and_tells_the_window_and_
     assert_eq!(cx.opened_url().as_deref(), Some(VSCODE), "it was opened as well");
     assert_eq!(pane.asked(cx), None);
     assert_eq!(apps::trusted(), ["vscode"], "the kind is kept, in lower case, once");
-    assert_eq!(pane.seen(), ["trusted vscode"], "and the window is told, to keep it in state.json");
+    assert_eq!(pane.seen(), ["trusted"], "and the window is told, to keep it in state.json");
 
     // The same kind opens with no sheet, another kind still asks.
     pane.show(cx, &marked("vscode://file/Users/me/other.rs:9"));
@@ -230,7 +230,7 @@ fn always_open_this_kind_opens_the_link_keeps_the_kind_and_tells_the_window_and_
     pane.show(cx, &marked("slack://channel?team=T1"));
     pane.click_link(cx);
     assert_eq!(pane.asked(cx).map(|(scheme, _)| scheme).as_deref(), Some("slack"), "trusting one kind trusts no other");
-    assert_eq!(pane.seen(), ["trusted vscode"], "nothing more was told");
+    assert_eq!(pane.seen(), ["trusted"], "nothing more was told");
 
     // Taken off the list, the kind asks again.
     assert!(apps::forget("vscode"));

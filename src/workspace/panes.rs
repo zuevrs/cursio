@@ -780,7 +780,7 @@ impl Workspace {
                     // A paste with a picture and no words: the window knows what runs here (b858).
                     TerminalViewEvent::PictureOnly => this.paste_picture_into_agent(id, cx),
                     // `Always open this kind` on a pane's card: the layout file keeps the list (`links::apps`).
-                    TerminalViewEvent::LinkTrusted(_) => this.touch(cx),
+                    TerminalViewEvent::LinkTrusted => this.touch(cx),
                 }
             }),
         ];
