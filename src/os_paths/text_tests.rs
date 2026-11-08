@@ -84,7 +84,7 @@ fn the_last_part_of_a_windows_place_is_found_with_either_separator() {
 #[cfg(unix)]
 fn a_backslash_is_a_letter_of_a_name_on_a_unix() {
     assert_eq!(last_part(r"/a/b\c.rs"), r"b\c.rs");
-    assert_eq!(name_of(r"/a/b\c/"), "c");
+    assert_eq!(name_of(r"/a/b\c/"), r"b\c");
 }
 
 // ---- a place that is said from the home folder -----------------------------------------------------------------------------
