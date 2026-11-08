@@ -1713,8 +1713,9 @@ mod tests {
         assert_eq!(sent("pi", "fix it"), ("pi 'fix it'\r".to_string(), true));
         assert_eq!(sent("opencode", "rename it"), ("opencode --prompt 'rename it'\r".to_string(), true));
         assert_eq!(sent("gemini", "explain"), ("gemini -i explain\r".to_string(), true));
-        // The words are one line: a line break is a blank, and a quote is quoted.
-        assert_eq!(sent("claude", "fix\n  the parser's tests"), ("claude 'fix the parser'\\''s tests'\r".to_string(), true));
+        // The words are one line: a line break is a blank, and a quote is quoted, in the way of the shell of the system (`'\''` for `sh`, `''` for PowerShell).
+        let quoted = if cfg!(windows) { "claude 'fix the parser''s tests'\r" } else { "claude 'fix the parser'\\''s tests'\r" };
+        assert_eq!(sent("claude", "fix\n  the parser's tests"), (quoted.to_string(), true));
         // An agent that is not known to take them, nothing to say, a dash in front and a control character are started as they are.
         assert_eq!(sent("aider", "fix it"), ("aider\r".to_string(), false));
         assert_eq!(sent("claude", "  \n "), ("claude\r".to_string(), false));
