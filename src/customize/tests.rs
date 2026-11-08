@@ -2,6 +2,7 @@
 //! agent's card says, nothing of the real home, no real agent.
 
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
@@ -124,6 +125,7 @@ fn a_skill_in_the_folder_that_several_agents_share_wears_all_their_marks_once() 
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn what_the_library_gave_is_one_thing_with_its_link_and_the_builtin_skill_is_cursios() {
     let dir = folder("library");
@@ -172,6 +174,7 @@ fn a_file_is_read_at_its_head_only() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_that_cannot_be_read_is_a_row_that_says_so() {
     let dir = folder("unreadable");
