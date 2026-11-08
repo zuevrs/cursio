@@ -9,7 +9,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 /// How many bytes of the error output are kept: the first line is all that is told, and a long one is cut.
@@ -83,7 +83,7 @@ pub fn run_in(job: &Job, dirs: &[PathBuf]) -> Outcome {
             Err(_) => return Outcome::NotStarted(format!("{program} is not there")),
         }
     };
-    let mut command = Command::new(&found);
+    let mut command = crate::os_exec::command(&found);
     command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     if let Some(folder) = &job.folder {
         command.current_dir(folder);
