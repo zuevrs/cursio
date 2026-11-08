@@ -342,7 +342,7 @@ impl SettingsView {
         let mut items = vec![
             self.row_tall(
                 "Theme",
-                "Auto follows your Mac",
+                page_words::auto_follows(),
                 "dark light colours appearance auto system mode follows when Cursio opens",
                 self.theme_presets(cx),
             ),

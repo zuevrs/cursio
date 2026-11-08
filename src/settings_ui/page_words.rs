@@ -70,3 +70,45 @@ pub(super) const LIMIT_GO_ON_WORDS: &str = "limit reset rate usage quota hour we
 pub(super) const KEEP_AWAKE: &str = "Keep the Mac awake";
 pub(super) const KEEP_AWAKE_ABOUT: &str = "Stops the Mac\u{2019}s idle sleep while any agent is working. Closing the lid still sleeps it.";
 pub(super) const KEEP_AWAKE_WORDS: &str = "sleep sleeps idle caffeinate amphetamine lid closed battery power stay on prevent";
+
+/// What the row of the theme says under its title: what Auto is. The look follows the light or the dark of the system the window runs on, and the person knows that system
+/// by its name, so the line says Windows' where it is Windows and a Mac's where it is a Mac (`mac_only::windows_here`). The row and the search's copy of it read it from here.
+pub(super) fn auto_follows() -> &'static str {
+    auto_follows_as(super::mac_only::windows_here())
+}
+
+/// `auto_follows` for a system that is Windows (`windows`) or is not: the system is a parameter so that one test says both.
+pub(super) fn auto_follows_as(windows: bool) -> &'static str {
+    if windows { "Auto follows Windows" } else { "Auto follows your Mac" }
+}
+
+/// What each of the two rows under Auto says under its title: when its look is worn, `light` for the one worn while the system is light, the other for dark.
+pub(super) fn worn_while(light: bool) -> &'static str {
+    worn_while_as(super::mac_only::windows_here(), light)
+}
+
+/// `worn_while` for a system that is Windows (`windows`) or is not.
+pub(super) fn worn_while_as(windows: bool, light: bool) -> &'static str {
+    match (windows, light) {
+        (false, true) => "Worn while your Mac is light",
+        (false, false) => "Worn while your Mac is dark",
+        (true, true) => "Worn while Windows is light",
+        (true, false) => "Worn while Windows is dark",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_words_of_the_theme_name_the_system_the_window_runs_on() {
+        // Before this, the rows said `your Mac` on Windows, where the window follows Windows' light or dark.
+        assert_eq!(auto_follows_as(false), "Auto follows your Mac");
+        assert_eq!(auto_follows_as(true), "Auto follows Windows");
+        assert_eq!(worn_while_as(false, true), "Worn while your Mac is light");
+        assert_eq!(worn_while_as(false, false), "Worn while your Mac is dark");
+        assert_eq!(worn_while_as(true, true), "Worn while Windows is light");
+        assert_eq!(worn_while_as(true, false), "Worn while Windows is dark");
+    }
+}

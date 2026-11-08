@@ -3716,7 +3716,7 @@ impl SettingsView {
         match page {
             Page::Appearance => {
                 let mut rows = vec![
-                ("Theme", "Auto follows your Mac".to_string(), "dark light colours appearance auto system mode follows when Cursio opens", None),
+                ("Theme", page_words::auto_follows().to_string(), "dark light colours appearance auto system mode follows when Cursio opens", None),
                 (
                     "Color scheme",
                     String::new(),
