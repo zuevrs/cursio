@@ -69,6 +69,7 @@ fn on_windows_the_glass_the_quick_entry_key_and_the_dock_badge_have_the_one_line
     each_page_draws(cx, true);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn on_a_mac_the_same_four_have_their_controls_and_not_the_line(cx: &mut TestAppContext) {
     each_page_draws(cx, false);

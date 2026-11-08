@@ -378,6 +378,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_profile_that_cannot_be_looked_at_or_taken_away_says_why_in_plain_words() {
         let dir = scratch("why");
