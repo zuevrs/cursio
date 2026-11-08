@@ -70,7 +70,7 @@ pub fn is_shell(name: &str) -> bool {
     matches!(
         name,
         "zsh" | "bash" | "fish" | "sh" | "dash" | "ksh" | "tcsh" | "csh" | "nu" | "xonsh" | "elvish" | "login"
-    )
+    ) || (cfg!(windows) && ["cmd", "powershell", "pwsh"].iter().any(|shell| name.eq_ignore_ascii_case(shell)))
 }
 
 /// What the user would call a program: the command as it was typed, rather
@@ -401,12 +401,14 @@ pub fn foreground_group(master_fd: i32) -> Option<i32> {
     (group > 0).then_some(group)
 }
 
-/// A Windows console has no foreground group: the program in front is found by walking the process tree under the pane's shell (M4). Until then
-/// it cannot be told, which is `None`.
+/// A Windows console has no foreground group: the program in front is the deepest one under the pane's program (`front_of`), which is that program
+/// itself while it has none, and what the caller hands in for a descriptor is its number (a pane has no descriptor there, `server::terminal_fd`).
+/// `None` for a number that no program has.
 #[cfg(windows)]
-pub fn foreground_group(master_fd: i32) -> Option<i32> {
-    let _ = master_fd;
-    None
+pub fn foreground_group(shell: i32) -> Option<i32> {
+    let rows = windows_list::processes();
+    let front = front_of(u32::try_from(shell).ok()?, &rows, windows_list::started)?;
+    i32::try_from(front.pid).ok()
 }
 
 /// The folder that the process `pid` works in, as the system tells it: none for a process that is gone or is not ours, and for a number that no process
@@ -485,12 +487,160 @@ pub fn foreground(master_fd: i32, last: &mut Looked) -> Option<(String, Option<P
     }
 }
 
-/// What runs in front of a Windows pane is found by walking the process tree under its shell (M4); until then it cannot be told, which is `None`,
-/// and the pane goes on being named by its shell.
+/// What runs in front of a Windows pane: the deepest program under the pane's own (`front_of`), by the name of its file with no `.exe`
+/// (`program_name`), which a tab and the rail say. The folder is not told (the process block of another program is read in M4: a shell says its
+/// own, `marks`). `shell` is the number of the pane's program, in the place of the descriptor of a Unix; `None` for a number that no program has.
 #[cfg(windows)]
-pub fn foreground(master_fd: i32, last: &mut Looked) -> Option<(String, Option<PathBuf>)> {
-    let _ = (master_fd, last);
-    None
+pub fn foreground(shell: i32, last: &mut Looked) -> Option<(String, Option<PathBuf>)> {
+    let rows = windows_list::processes();
+    let front = front_of(u32::try_from(shell).ok()?, &rows, windows_list::started)?;
+    let name = last.name_of(Pid::try_from(front.pid).ok()?, &front.exe, Instant::now(), || program_name(&front.exe));
+    Some((name, None))
+}
+
+/// One program of the list that Windows gives of the programs that run: its number, the number of the program that started it, and the name of
+/// its file.
+#[cfg(any(windows, test))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Row {
+    pid: u32,
+    parent: u32,
+    exe: String,
+}
+
+/// A console host, which a program that a pane runs may have beside it and which nobody runs: it is no program in front.
+#[cfg(any(windows, test))]
+fn is_console_host(exe: &str) -> bool {
+    exe.eq_ignore_ascii_case("conhost.exe") || exe.eq_ignore_ascii_case("OpenConsole.exe")
+}
+
+/// The program in front of a pane whose own program is `root`: the deepest of what runs under it (`TREE_DEEP` generations at most, a console host
+/// not counted), `root` itself where nothing does, and of two that are as deep the one that began first (`started` says when, in the system's own
+/// count; one that cannot be told is the last). A console has no foreground to ask for: a program that runs under a pane and is not at its end
+/// (what a tool of an agent started for a moment) is told of while it runs. `None` where `root` is not in the list.
+#[cfg(any(windows, test))]
+fn front_of(root: u32, rows: &[Row], started: impl Fn(u32) -> Option<u64>) -> Option<&Row> {
+    let mut deepest = vec![rows.iter().find(|row| row.pid == root)?];
+    let mut seen = vec![root];
+    for _ in 0..TREE_DEEP {
+        let mut next: Vec<&Row> = Vec::new();
+        for above in &deepest {
+            for row in rows.iter().filter(|row| row.parent == above.pid && !is_console_host(&row.exe)) {
+                if seen.len() < TREE_MOST && !seen.contains(&row.pid) {
+                    seen.push(row.pid);
+                    next.push(row);
+                }
+            }
+        }
+        if next.is_empty() {
+            break;
+        }
+        deepest = next;
+    }
+    if deepest.len() == 1 {
+        return deepest.pop();
+    }
+    deepest.into_iter().min_by_key(|row| (started(row.pid).unwrap_or(u64::MAX), row.pid))
+}
+
+/// What a tab and the rail call a program of Windows: the name of its file, with no folder in front (a path says it with either slash) and no
+/// ending that makes it a program (`ping.exe` is `ping`; `.com`, `.cmd` and `.bat` go the same way), the letters as the file has them, except that a
+/// name that is all capitals (the system lists its own programs so, `PING.EXE`) is told as a person types it, in small ones.
+#[cfg(any(windows, test))]
+fn program_name(exe: &str) -> String {
+    let file = exe.rsplit(['\\', '/']).next().unwrap_or(exe);
+    let name = [".exe", ".com", ".cmd", ".bat"]
+        .iter()
+        .find_map(|ending| {
+            let at = file.len().checked_sub(ending.len()).filter(|at| *at > 0)?;
+            file.get(at..).filter(|tail| tail.eq_ignore_ascii_case(ending)).map(|_| &file[..at])
+        })
+        .unwrap_or(file);
+    if name.chars().any(char::is_uppercase) && !name.chars().any(char::is_lowercase) { name.to_lowercase() } else { name.to_string() }
+}
+
+/// What Windows is asked of the programs, by what `kernel32` declares: a snapshot of the list of them (`CreateToolhelp32Snapshot`), and when one began.
+#[cfg(windows)]
+mod windows_list {
+    use super::Row;
+    use std::ffi::c_void;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+
+    /// `TH32CS_SNAPPROCESS`: the snapshot is of the programs.
+    const SNAPSHOT_OF_PROGRAMS: u32 = 0x2;
+    /// `PROCESS_QUERY_LIMITED_INFORMATION`: the right to ask when a program began, which a program of another user gives too.
+    const QUERY_LIMITED: u32 = 0x0000_1000;
+
+    /// `PROCESSENTRY32W`.
+    #[repr(C)]
+    struct Entry {
+        size: u32,
+        usage: u32,
+        id: u32,
+        heap: usize,
+        module: u32,
+        threads: u32,
+        parent: u32,
+        priority: i32,
+        flags: u32,
+        exe: [u16; 260],
+    }
+
+    /// `FILETIME`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct Time {
+        low: u32,
+        high: u32,
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn CreateToolhelp32Snapshot(flags: u32, process: u32) -> *mut c_void;
+        fn Process32FirstW(snapshot: *mut c_void, entry: *mut Entry) -> i32;
+        fn Process32NextW(snapshot: *mut c_void, entry: *mut Entry) -> i32;
+        fn OpenProcess(access: u32, inherit: i32, id: u32) -> *mut c_void;
+        fn GetProcessTimes(process: *mut c_void, created: *mut Time, ended: *mut Time, kernel: *mut Time, user: *mut Time) -> i32;
+    }
+
+    /// Every program that runs, as the system lists them now: none where the list cannot be had.
+    pub fn processes() -> Vec<Row> {
+        // SAFETY: a flag and a zero, which asks for the list of every program.
+        let snapshot = unsafe { CreateToolhelp32Snapshot(SNAPSHOT_OF_PROGRAMS, 0) };
+        if snapshot.is_null() || snapshot as isize == -1 {
+            return Vec::new();
+        }
+        // SAFETY: the handle was just made and nothing else owns it, so it is closed when this goes.
+        let snapshot = unsafe { OwnedHandle::from_raw_handle(snapshot) };
+        // SAFETY: all-zero is a valid `Entry`.
+        let mut entry: Entry = unsafe { std::mem::zeroed() };
+        entry.size = std::mem::size_of::<Entry>() as u32;
+        let mut rows = Vec::new();
+        // SAFETY: the snapshot is open for the call and `entry` has the size that it says.
+        let mut more = unsafe { Process32FirstW(snapshot.as_raw_handle(), &mut entry) } != 0;
+        while more {
+            let length = entry.exe.iter().position(|&unit| unit == 0).unwrap_or(entry.exe.len());
+            rows.push(Row { pid: entry.id, parent: entry.parent, exe: String::from_utf16_lossy(&entry.exe[..length]) });
+            // SAFETY: as above.
+            more = unsafe { Process32NextW(snapshot.as_raw_handle(), &mut entry) } != 0;
+        }
+        rows
+    }
+
+    /// When the program `pid` began, as the system counts it (ticks of 100 ns): none for one that is gone or that this one may not ask.
+    pub fn started(pid: u32) -> Option<u64> {
+        // SAFETY: a number and the least right that can be asked for.
+        let handle = unsafe { OpenProcess(QUERY_LIMITED, 0, pid) };
+        if handle.is_null() {
+            return None;
+        }
+        // SAFETY: the handle was just opened and nothing else owns it.
+        let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
+        let (mut created, mut ended, mut kernel, mut user) = (Time::default(), Time::default(), Time::default(), Time::default());
+        // SAFETY: the handle is open for the call and the four times are values of ours.
+        let told = unsafe { GetProcessTimes(handle.as_raw_handle(), &mut created, &mut ended, &mut kernel, &mut user) };
+        (told != 0).then(|| (u64::from(created.high) << 32) | u64::from(created.low))
+    }
 }
 
 // ---- what runs under a program, for the list of what an agent left running (`running`) -------------------------------------
@@ -793,12 +943,12 @@ pub fn listening_ports(root: Pid) -> Vec<u16> {
     crate::facts::tidy_ports(ports)
 }
 
-/// What a process started is found on Windows by a snapshot of the process list (`CreateToolhelp32Snapshot`, M4); until then nobody is found under
-/// a process, and a pane has no ports to show.
+/// What a process started is found on Windows by a snapshot of the process list (`windows_list`); a pane has no ports to show until the table of the
+/// connections is read (M4).
 #[cfg(windows)]
 fn children_of(pid: Pid) -> Vec<Pid> {
-    let _ = pid;
-    Vec::new()
+    let Ok(parent) = u32::try_from(pid) else { return Vec::new() };
+    windows_list::processes().iter().filter(|row| row.parent == parent && row.pid != parent).filter_map(|row| Pid::try_from(row.pid).ok()).collect()
 }
 
 /// The ports that a Windows pane's programs listen on are read from the table of TCP connections (`GetExtendedTcpTable`, M4); until then there are none.
@@ -1137,11 +1287,15 @@ mod tests {
         }
         let _ = shell.kill();
         let _ = shell.wait();
-        assert!(found || !started, "a program under the shell listens on {free} and is not found");
+        // A Windows build reads no ports until M4 (`listening_ports` says none there), but since t5 of `build178` it finds the programs that a shell
+        // started: one that listens is among them and is not found, so a Windows build owes the second half of this no more than it did.
+        assert!(found || !started || cfg!(windows), "a program under the shell listens on {free} and is not found");
     }
 
-    /// What a Windows build says of every pane and program until M4 is what each system says of a descriptor that is no terminal and a number that is no
-    /// process: nothing. The server then leaves a pane as it was, so a tab goes on being named by its shell.
+    /// What a Windows build says of what it cannot read until M4 (the arguments, the memory, the ports) is what each system says of a descriptor that is no
+    /// terminal and a number that is no process: nothing. The server then leaves a pane as it was, so a tab goes on being named by its shell. The program in
+    /// front of a pane is read since t5 of `build178` (the number of the pane's program stands where a Unix has a descriptor), and what that number is not
+    /// the number of is still nothing, as is a descriptor.
     #[test]
     fn what_cannot_be_looked_at_is_told_of_as_nothing_so_a_tab_keeps_the_name_of_its_shell() {
         let nobody: Pid = 0x7fff_fff0;
@@ -1152,5 +1306,75 @@ mod tests {
         assert!(child_tree(nobody).is_empty() && child_tree(0).is_empty());
         assert_eq!(process_rss_bytes(nobody), None);
         assert!(listening_ports(nobody).is_empty());
+    }
+
+    fn row(pid: u32, parent: u32, exe: &str) -> Row {
+        Row { pid, parent, exe: exe.to_string() }
+    }
+
+    #[test]
+    fn the_program_in_front_of_a_pane_of_windows_is_the_deepest_under_its_own_and_of_two_the_one_that_began_first() {
+        let rows = [
+            row(10, 1, "cmd.exe"),
+            row(11, 10, "conhost.exe"),
+            row(12, 10, "cmd.exe"),
+            row(13, 12, "node.exe"),
+            row(14, 13, "git.exe"),
+            row(15, 13, "rg.exe"),
+            row(20, 2, "explorer.exe"),
+        ];
+        let pid = |row: Option<&Row>| row.map(|row| row.pid);
+        let first_is_15 = |id: u32| Some(if id == 15 { 100 } else { 200 });
+        let first_is_14 = |id: u32| Some(if id == 14 { 100 } else { 200 });
+        let nobody_known = |_: u32| None;
+        assert_eq!(pid(front_of(10, &rows, first_is_15)), Some(15), "git and rg are as deep, and rg began first");
+        assert_eq!(pid(front_of(10, &rows, first_is_14)), Some(14));
+        assert_eq!(pid(front_of(10, &rows, nobody_known)), Some(14), "a start that cannot be told is the last, and of two of those the lower number");
+        assert_eq!(pid(front_of(10, &rows, |id| if id == 15 { None } else { Some(5) })), Some(14));
+        assert_eq!(pid(front_of(12, &rows, first_is_15)), Some(15), "from the program that a launcher started, the same");
+        assert_eq!(pid(front_of(20, &rows, first_is_15)), Some(20), "a program with nothing under it is in front of its own pane");
+        assert_eq!(pid(front_of(11, &rows, first_is_15)), Some(11), "and a console host that is asked about is that, and nothing under it");
+        assert_eq!(pid(front_of(99, &rows, first_is_15)), None, "a program that is not in the list has no pane");
+        // A console host beside a program is no program in front, and a program that is its own parent, or one of a ring, does not go on for ever.
+        assert_eq!(pid(front_of(10, &[row(10, 1, "cmd.exe"), row(11, 10, "OpenConsole.exe")], first_is_15)), Some(10));
+        assert_eq!(pid(front_of(30, &[row(30, 30, "a.exe"), row(31, 30, "b.exe"), row(30, 31, "a.exe")], first_is_15)), Some(31));
+        // As deep as is looked: the fourth generation under the program, and no more.
+        let chain: Vec<Row> = (0..10).map(|at| row(100 + at, if at == 0 { 1 } else { 99 + at }, "x.exe")).collect();
+        assert_eq!(pid(front_of(100, &chain, first_is_15)), Some(104));
+    }
+
+    #[test]
+    fn a_program_of_windows_is_called_by_the_name_of_its_file_without_the_ending_that_makes_it_a_program() {
+        for (file, name) in [
+            ("ping.exe", "ping"),
+            ("PING.EXE", "ping"),
+            ("NOTEPAD.EXE", "notepad"),
+            ("Code.exe", "Code"),
+            ("WindowsTerminal.exe", "WindowsTerminal"),
+            ("7Z.EXE", "7z"),
+            ("7z.exe", "7z"),
+            (r"C:\Windows\System32\cmd.exe", "cmd"),
+            ("C:/tools/agent.cmd", "agent"),
+            ("npm.cmd", "npm"),
+            ("build.bat", "build"),
+            ("edit.com", "edit"),
+            ("node", "node"),
+            (".exe", ".exe"),
+            ("a.exe.txt", "a.exe.txt"),
+            ("python3.12.exe", "python3.12"),
+            ("\u{411}\u{43b}\u{43e}\u{43a}\u{43d}\u{43e}\u{442}.exe", "\u{411}\u{43b}\u{43e}\u{43a}\u{43d}\u{43e}\u{442}"),
+            ("\u{411}\u{41b}\u{41e}\u{41a}\u{41d}\u{41e}\u{422}.EXE", "\u{431}\u{43b}\u{43e}\u{43a}\u{43d}\u{43e}\u{442}"),
+            ("", ""),
+        ] {
+            assert_eq!(program_name(file), name, "{file}");
+        }
+    }
+
+    #[test]
+    fn the_shells_of_windows_are_shells_there_and_names_like_any_other_elsewhere() {
+        for name in ["cmd", "powershell", "pwsh", "CMD", "PowerShell"] {
+            assert_eq!(is_shell(name), cfg!(windows), "{name}");
+        }
+        assert!(is_shell("bash") && is_shell("-zsh") && !is_shell("ping") && !is_shell("cmder") && !is_shell(""));
     }
 }

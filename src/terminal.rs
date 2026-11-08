@@ -1829,6 +1829,9 @@ impl Terminal {
                 }
                 crate::cede::Step::Flip => {}
             }
+            #[cfg(windows)]
+            crate::os_pty::resize_grid(&mut term, cols as usize, rows as usize);
+            #[cfg(not(windows))]
             term.resize(GridSize {
                 cols: cols as usize,
                 rows: rows as usize,
@@ -1841,6 +1844,9 @@ impl Terminal {
             self.cede.reset(self.sink.restores());
             let mut term = self.term.lock();
             if term.columns() != cols as usize || term.screen_lines() != rows as usize {
+                #[cfg(windows)]
+                crate::os_pty::resize_grid(&mut term, cols as usize, rows as usize);
+                #[cfg(not(windows))]
                 term.resize(GridSize {
                     cols: cols as usize,
                     rows: rows as usize,

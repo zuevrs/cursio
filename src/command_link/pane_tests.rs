@@ -340,6 +340,38 @@ fn the_folder_goes_in_front_of_the_path_once_and_a_path_that_cannot_be_put_in_fr
     assert_eq!(in_front(bin, Some(OsStr::from_bytes(b"/usr/bin:/\xff\xfe"))), None, "a PATH that is not text is not rewritten");
 }
 
+/// Windows paths are text here and not `Path`s, so that a Mac or a Linux holds the rule too: there a `\` is no separator to a `Path`.
+#[test]
+fn a_pane_on_windows_has_the_folder_of_cursio_exe_first_on_its_path_once_and_no_link_is_made() {
+    let exe = r"C:\Users\me\AppData\Local\Programs\Cursio\cursio.exe";
+    let folder = r"C:\Users\me\AppData\Local\Programs\Cursio";
+    let path = r"C:\Windows\system32;C:\Windows;C:\Program Files\Git\cmd";
+    assert_eq!(exe_folder_in_front(exe, path), Some(format!("{folder};{path}")), "the PATH of Windows is cut at the semicolon");
+    assert_eq!(exe_folder_in_front(r"C:\Program Files\Cursio Beta\cursio.EXE", "C:\\a").as_deref(), Some(r"C:\Program Files\Cursio Beta;C:\a"), "a name with a space and a name in capitals");
+    // In front already: Windows does not tell `C:\X` from `c:\x\` or from `"C:\X"` (a PATH may quote an entry).
+    for first in [folder.to_string(), folder.to_lowercase() + r"\", format!("\"{folder}\""), folder.replace('\\', "/")] {
+        assert_eq!(exe_folder_in_front(exe, &format!("{first};{path}")), None, "{first}");
+    }
+    assert!(exe_folder_in_front(exe, &format!("{path};{folder}")).is_some(), "behind is not in front");
+    // Something that is not the program, or a folder that no PATH can hold, or a PATH that is not there, puts nothing on it.
+    for not_it in [
+        r"C:\w\target\release\deps\cursio-0123456789abcdef.exe",
+        r"C:\Windows\System32\cmd.exe",
+        r"C:\Tools\cursio.cmd",
+        r"cursio.exe",
+        r"relative\cursio.exe",
+        r"C:\a;b\cursio.exe",
+        r#"C:\a"b\cursio.exe"#,
+        "",
+    ] {
+        assert_eq!(exe_folder_in_front(not_it, path), None, "{not_it}");
+    }
+    assert_eq!(exe_folder_in_front(exe, ""), None, "a shell with no PATH finds its own");
+    // What `std::env::current_exe` can say of a program that was started by its long name.
+    assert_eq!(exe_folder_in_front(r"\\?\C:\Apps\Cursio\cursio.exe", "C:\\a").as_deref(), Some(r"C:\Apps\Cursio;C:\a"));
+    assert_eq!(exe_folder_in_front(r"\\server\share\Cursio\cursio.exe", "C:\\a").as_deref(), Some(r"\\server\share\Cursio;C:\a"));
+}
+
 /// What the shell `shell`, started as a login shell that runs `line`, says: the PATH it has, and where it finds `cursio`.
 fn asked_of(shell: &str, path: &str, line: &str) -> (Vec<PathBuf>, Option<String>) {
     let output = std::process::Command::new(shell)

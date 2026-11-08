@@ -75,6 +75,81 @@ fn choose_shell(pwsh: Option<PathBuf>, powershell: Option<PathBuf>, cmd: PathBuf
     pwsh.or(powershell).unwrap_or(cmd)
 }
 
+/// The shell of a pane on Windows: the one a person has set in `SHELL` (Git Bash and MSYS set it; one that says nothing is none), else `found`,
+/// which is asked only then: the first of PowerShell 7, Windows PowerShell and `cmd` that is there (`default_shell`).
+#[cfg(any(windows, test))]
+pub fn pane_shell(configured: Option<std::ffi::OsString>, found: impl FnOnce() -> PathBuf) -> PathBuf {
+    match configured.filter(|shell| !shell.is_empty()) {
+        Some(shell) => PathBuf::from(shell),
+        None => found(),
+    }
+}
+
+/// What a shell of a pane is started with so that its prompts say where they begin and where they end, and which folder the shell is in: the
+/// marks of Cursio (`OSC 133 ; A` and `B`, with `C` and `D` where the shell can say them, each with `cursio` in it, and `OSC 9 ; 9 ; folder`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PromptMarks {
+    /// What the shell is given to start with.
+    pub args: Vec<String>,
+    /// What its environment has besides the person's.
+    pub env: Vec<(String, String)>,
+}
+
+/// The marks for a shell of Windows, which has no startup file of ours to read (nothing is written to a profile, a file or the registry, and the
+/// person's own `prompt` and `PROMPT` stay in use, inside ours). Windows PowerShell and PowerShell 7 are given a script to run after their profile
+/// (`-NoExit -Command`), `cmd` a `PROMPT`, which is its only hook: it can say no start or end of a command. `prompt` is the `PROMPT` the person has,
+/// if one is set. None for any other shell, which says its own marks or none.
+pub fn prompt_marks(shell: &str, prompt: Option<&str>) -> Option<PromptMarks> {
+    match program_name(shell).as_str() {
+        "pwsh" | "powershell" => Some(PromptMarks {
+            args: ["-NoLogo", "-NoExit", "-Command", POWERSHELL_MARKS].map(String::from).to_vec(),
+            env: Vec::new(),
+        }),
+        "cmd" => Some(PromptMarks { args: Vec::new(), env: vec![("PROMPT".to_string(), cmd_prompt(prompt))] }),
+        _ => None,
+    }
+}
+
+/// What PowerShell runs after its profile has, so that the `prompt` it ends up with (the person's, where the profile made one) says the marks: the
+/// start of a prompt (`OSC 133 ; A`), the folder (`OSC 9 ; 9`), the end of the prompt (`B`), and, before the next prompt, how the last command
+/// ended (`D`, which is 0 or 1: PowerShell says whether a command failed and not always how). `PSConsoleHostReadLine`, which PSReadLine gives, says
+/// that a command begins (`C`) when a line that is not empty was read. It is one line of statements with no quote, no `%`, no `\` and no new line, so
+/// that no command line or shell reads it in a way of its own, and it does nothing in a session that is not allowed to call methods (a constrained
+/// one). Nothing in it is written to a file.
+const POWERSHELL_MARKS: &str = concat!(
+    "if ($ExecutionContext.SessionState.LanguageMode -eq 'FullLanguage') { ",
+    "$global:__cursio_prompt = $function:prompt; ",
+    "$global:__cursio_ran = $false; ",
+    "function global:prompt { ",
+    "$ok = $global:?; ",
+    "$e = [string][char]27; $b = [string][char]7; ",
+    "$text = & $global:__cursio_prompt; ",
+    "$head = ''; ",
+    "if ($global:__cursio_ran) { $head = $e + ']133;D;' + [int](-not $ok) + ';cursio' + $b; $global:__cursio_ran = $false }; ",
+    "$where = $ExecutionContext.SessionState.Path.CurrentLocation; ",
+    "$folder = ''; ",
+    "if ($where.Provider.Name -eq 'FileSystem') { $folder = $e + ']9;9;' + $where.ProviderPath + $b }; ",
+    "$head + $e + ']133;A;cursio' + $b + $folder + $text + $e + ']133;B;cursio' + $b ",
+    "}; ",
+    "if (Get-Module PSReadLine) { ",
+    "$global:__cursio_read = $function:PSConsoleHostReadLine; ",
+    "function global:PSConsoleHostReadLine { ",
+    "$line = & $global:__cursio_read; ",
+    "if ($line -and $line.Trim()) { $global:__cursio_ran = $true; [Console]::Out.Write([string][char]27 + ']133;C;cursio' + [string][char]7) }; ",
+    "$line ",
+    "} } }"
+);
+
+/// The `PROMPT` of `cmd` with the marks round the person's own (`$P$G`, the one `cmd` shows, where they have none): `$E` is the escape, and `$E\` ends
+/// a command (a `cmd` can say no BEL). One that has the marks already is what a pane in a pane inherits from the pane above, and is kept as it is.
+fn cmd_prompt(person: Option<&str>) -> String {
+    let theirs = person.filter(|prompt| !prompt.is_empty()).unwrap_or("$P$G");
+    if theirs.to_ascii_lowercase().contains("$e]133;a;cursio") {
+        return theirs.to_string();
+    }
+    format!("$E]133;A;cursio$E\\$E]9;9;$P$E\\{theirs}$E]133;B;cursio$E\\")
+}
+
 /// The shell that runs a line that a file or a person wrote when nothing asks for the person's own (a status line command of an agent
 /// that was there before Cursio's): `/bin/sh` on a Unix, as it was written out in place; on Windows what `default_shell` says.
 pub fn plain_shell() -> PathBuf {
@@ -221,6 +296,57 @@ mod tests {
         assert_eq!(choose_shell(None, Some(powershell.clone()), cmd.clone()), powershell);
         assert_eq!(choose_shell(None, None, cmd.clone()), cmd);
         assert_eq!(choose_shell(Some(pwsh.clone()), None, cmd), pwsh);
+    }
+
+    #[test]
+    fn a_pane_starts_the_shell_a_person_set_and_else_the_first_of_the_three_that_is_there() {
+        let pwsh = || PathBuf::from(r"C:\Program Files\PowerShell\7\pwsh.exe");
+        let bash = r"C:\Program Files\Git\usr\bin\bash.exe";
+        let asked = std::cell::Cell::new(0);
+        let found = || {
+            asked.set(asked.get() + 1);
+            pwsh()
+        };
+        assert_eq!(pane_shell(Some(bash.into()), found), PathBuf::from(bash), "what a person set wins over what is found");
+        assert_eq!(asked.get(), 0, "nothing is looked for where the person has said");
+        assert_eq!(pane_shell(None, found), pwsh(), "a person who has said nothing gets the first that is there");
+        assert_eq!(pane_shell(Some("".into()), found), pwsh(), "a variable that says nothing says nothing");
+        assert_eq!(asked.get(), 2);
+    }
+
+    #[test]
+    fn a_powershell_is_handed_a_script_that_marks_its_prompts_and_a_cmd_a_prompt_that_does_and_no_other_shell_is_touched() {
+        for shell in [r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "pwsh", r"C:\Program Files\PowerShell\7\PWSH.EXE"] {
+            let marks = prompt_marks(shell, Some("$P$G")).unwrap_or_else(|| panic!("{shell} is given marks"));
+            assert_eq!(marks.args[..3], ["-NoLogo", "-NoExit", "-Command"], "{shell}: the profile still runs, and the shell stays");
+            assert_eq!(marks.args.len(), 4, "{shell}: the script is one argument");
+            assert!(marks.env.is_empty(), "{shell}");
+            let script = &marks.args[3];
+            // What a command line, a shell or a file would read in a way of its own is not in it, and no file is named: nothing is written anywhere.
+            assert!(!script.contains(['"', '%', '\\', '\n', '`', '\r']), "{shell}: {script}");
+            assert!(!script.to_ascii_lowercase().contains("$profile"), "{shell}: {script}");
+            for mark in ["133;A;cursio", "133;B;cursio", "133;C;cursio", "133;D;", "]9;9;"] {
+                assert!(script.contains(mark), "{shell}: the script says {mark}");
+            }
+            assert!(script.contains("FullLanguage"), "{shell}: a session that is not allowed to call methods is left as it is");
+        }
+        // `cmd` has the person's prompt inside ours, and the one it shows when none is set (`$P$G`) where none is.
+        let wrapped = |prompt: &str| format!("$E]133;A;cursio$E\\$E]9;9;$P$E\\{prompt}$E]133;B;cursio$E\\");
+        for shell in [r"C:\Windows\System32\cmd.exe", "cmd", "CMD.EXE"] {
+            let marks = prompt_marks(shell, None).unwrap_or_else(|| panic!("{shell} is given marks"));
+            assert!(marks.args.is_empty(), "{shell}: cmd is started as it always was");
+            assert_eq!(marks.env, vec![("PROMPT".to_string(), wrapped("$P$G"))], "{shell}");
+        }
+        assert_eq!(prompt_marks("cmd", Some("")).unwrap().env[0].1, wrapped("$P$G"), "a PROMPT that says nothing says nothing");
+        assert_eq!(prompt_marks("cmd", Some("[$T] $P$G")).unwrap().env[0].1, wrapped("[$T] $P$G"), "the person's is kept whole, inside");
+        // A pane that is started in a pane has the prompt of the one above, with its marks in it already: they are not said twice.
+        let above = wrapped("$P$G");
+        assert_eq!(prompt_marks("cmd", Some(&above)).unwrap().env[0].1, above);
+        assert_eq!(prompt_marks("cmd", Some(&above.to_ascii_lowercase())).unwrap().env[0].1, above.to_ascii_lowercase());
+        // Any other shell says its own marks (Git Bash, zsh) or none (nu).
+        for shell in ["/bin/zsh", r"C:\Program Files\Git\usr\bin\bash.exe", "fish", "nu", "/bin/sh", ""] {
+            assert_eq!(prompt_marks(shell, None), None, "{shell:?}");
+        }
     }
 
     #[test]

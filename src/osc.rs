@@ -195,7 +195,7 @@ pub enum Tap {
     CommandStart,
     /// `OSC 133 ; D ; status`: the command is done, with the status the shell said when it said one.
     CommandEnd { exit: Option<i32> },
-    /// `OSC 7`: the shell is in this folder.
+    /// `OSC 7`, or `OSC 9 ; 9` as a shell of Windows says it: the shell is in this folder.
     Cwd(String),
     /// `OSC 7770`: an event on the Tern Surface Protocol (`task_start`, `tool_start`, `ask`, etc.).
     Tsp(crate::tsp::Event),
@@ -332,6 +332,7 @@ impl Taps {
                             self.command.extend_from_slice(&rest[..span]);
                             if self.command.len() >= 5
                                 && !self.command.starts_with(b"7;")
+                                && !self.command.starts_with(b"9;9;")
                                 && !self.command.starts_with(b"133;")
                                 && !self.command.starts_with(b"7770;")
                                 && !self.command.starts_with(b"7771;")
@@ -424,6 +425,13 @@ impl Taps {
         if let Some(uri) = command.strip_prefix(b"7;") {
             if let Some(path) = file_path(uri) {
                 found.push((end, Tap::Cwd(path)));
+            }
+            return;
+        }
+        // The same said the way a shell of Windows says it (`cmd` in its `PROMPT`, PowerShell in its `prompt`): `9;9;` and the folder.
+        if let Some(folder) = command.strip_prefix(b"9;9;") {
+            if let Some(folder) = crate::marks::windows_folder(folder) {
+                found.push((end, Tap::Cwd(folder)));
             }
             return;
         }
@@ -597,6 +605,8 @@ fn file_path_for(uri: &[u8], this: &str) -> Option<String> {
         }
     }
     let decoded = String::from_utf8(out).ok()?;
+    // On Windows the drive is the first part of the path of an address (`/C:/Users/me`), and the folder is the one that has the drive in front.
+    let decoded = if cfg!(windows) { crate::marks::drive_folder(&decoded).unwrap_or(decoded) } else { decoded };
     (!decoded.is_empty() && !decoded.chars().any(char::is_control)).then_some(decoded)
 }
 
@@ -1636,6 +1646,43 @@ mod tests {
         bytes.extend(std::iter::repeat_n(b'b', 1500));
         bytes.extend(b"\x07");
         assert_eq!(taps(&bytes).len(), 1);
+    }
+
+    #[test]
+    fn the_folder_that_a_windows_shell_says_with_osc_9_9_is_found_whole_with_or_without_quotes_and_nothing_else_is() {
+        // What a `PROMPT` of cmd and a `prompt` function of PowerShell write, and Windows Terminal reads: the folder, in quotes where it has blanks.
+        assert_eq!(taps(b"\x1b]9;9;C:\\Users\\me\x07"), vec![Tap::Cwd(r"C:\Users\me".into())]);
+        assert_eq!(taps(b"\x1b]9;9;\"C:\\My Folder\\\"\x1b\\"), vec![Tap::Cwd(r"C:\My Folder\".into())]);
+        assert_eq!(taps(b"\x1b]9;9;D:/work/\xd0\xbf\x07"), vec![Tap::Cwd("D:\\work\\\u{43f}".into())]);
+        assert_eq!(taps(b"\x1b]9;9;\\\\server\\share\\x\x07"), vec![Tap::Cwd(r"\\server\share\x".into())]);
+        // Said in pieces cut anywhere, it is found as when it is whole.
+        let mut ears = Taps::default();
+        let mut found = Vec::new();
+        for byte in b"out\x1b]9;9;C:\\a b\x07" {
+            found.extend(ears.hear(&[*byte]).into_iter().map(|(_, tap)| tap));
+        }
+        assert_eq!(found, vec![Tap::Cwd(r"C:\a b".into())]);
+        // A folder that is not whole is another place at every prompt, and what only begins like it, a notification or a progress, is not a folder.
+        for not in [&b"Users\\me"[..], b"", b"\"\"", b"C:", b"/c/Users/me", b"C:\\a\x01b"] {
+            let mut bytes = b"\x1b]9;9;".to_vec();
+            bytes.extend(not);
+            bytes.push(7);
+            assert!(taps(&bytes).is_empty(), "{:?}", String::from_utf8_lossy(not));
+        }
+        assert!(taps(b"\x1b]9;9 apples\x07\x1b]9;4;1;50\x07\x1b]9;8;C:\\x\x07\x1b]99;9;C:\\x\x07").is_empty());
+        // It is no notification either: what a program says that the window shows is not made of it.
+        assert_eq!(scan(b"\x1b]9;9;C:\\Users\\me\x07"), vec![]);
+    }
+
+    #[test]
+    fn a_file_address_with_a_drive_is_the_folder_with_that_drive_on_windows_and_the_path_it_says_on_a_mac() {
+        let (drive, rest) = if cfg!(windows) { (r"C:\Users\me\my proj", r"D:\") } else { ("/C:/Users/me/my proj", "/D:") };
+        assert_eq!(file_path_for(b"file:///C:/Users/me/my%20proj", "mini").as_deref(), Some(drive));
+        assert_eq!(file_path_for(b"file://localhost/D:", "mini").as_deref(), Some(rest));
+        assert_eq!(taps(b"\x1b]7;file:///C:/Users/me/my%20proj\x07"), vec![Tap::Cwd(drive.into())]);
+        // A path that is no drive is as the address says it, and one with a control character is none, on either.
+        assert_eq!(file_path_for(b"file:///tmp/x", "mini").as_deref(), Some("/tmp/x"));
+        assert_eq!(file_path_for(b"file:///C:/a%0ab", "mini"), None);
     }
 
     #[test]

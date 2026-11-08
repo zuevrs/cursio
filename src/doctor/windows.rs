@@ -60,7 +60,7 @@ pub(crate) const NOT_YET: &[NotYet] = &[
     NotYet {
         what: "shell integration",
         verb: None,
-        says: "not on Windows yet: no shell is given the marks that command blocks (Cmd-Up and Cmd-Down) need, so a pane has none unless its shell marks its own prompts",
+        says: "not on Windows yet: a shell other than PowerShell and cmd is given none of the marks that command blocks (Cmd-Up and Cmd-Down) need, so its pane has none unless the shell marks its own prompts (PowerShell and cmd are started with a prompt that marks where it begins and ends and which folder it is in; cmd cannot say where a command starts or ends)",
     },
     NotYet {
         what: "ending by number",
@@ -104,7 +104,7 @@ pub(super) fn places(facts: &Facts) -> Vec<Line> {
             Mark::Off,
             "cursio command",
             format!(
-                "no `cursio` is on your PATH, so a terminal outside Cursio finds nothing to type; Cursio makes no link on Windows yet: run {}, or add its folder to your PATH",
+                "no `cursio` is on your PATH, so a terminal outside Cursio finds nothing to type (a pane of Cursio has its folder first on its PATH, and finds it); Cursio makes no link on Windows yet: run {}, or add its folder to your PATH",
                 facts.exe
             ),
             None,
@@ -120,14 +120,17 @@ pub(super) fn places(facts: &Facts) -> Vec<Line> {
         line(
             Mark::Ok,
             "shell",
-            format!("{}: what a pane starts (SHELL where something sets it, as Git Bash does, else COMSPEC)", facts.shell.program),
+            format!(
+                "{}: what a pane starts (SHELL where something sets it, as Git Bash does, else the first of pwsh, Windows PowerShell and cmd that is there)",
+                facts.shell.program
+            ),
             None,
         )
     } else {
         line(
             Mark::Fix,
             "shell",
-            format!("{} is not there, so a pane cannot start; set SHELL or COMSPEC to a shell that is", facts.shell.program),
+            format!("{} is not there, so a pane cannot start; set SHELL to a shell that is, or clear it", facts.shell.program),
             None,
         )
     });

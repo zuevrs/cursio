@@ -14,30 +14,30 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 /// Generous on purpose: a console host that starts under a laptop's anti-virus is slow, and a test that gives up early says nothing.
-fn patience() -> Duration {
+pub(super) fn patience() -> Duration {
     slack_for(Duration::from_secs(30))
 }
 
-fn cmd_exe() -> String {
+pub(super) fn cmd_exe() -> String {
     let root = std::env::var_os("SystemRoot").or_else(|| std::env::var_os("windir")).unwrap_or_else(|| "C:\\Windows".into());
     Path::new(&root).join("System32").join("cmd.exe").to_string_lossy().into_owned()
 }
 
-fn environment() -> Vec<(OsString, OsString)> {
+pub(super) fn environment() -> Vec<(OsString, OsString)> {
     std::env::vars_os().collect()
 }
 
-fn start_with(environment: &[(OsString, OsString)], arguments: &[&str], cwd: Option<&Path>, cols: u16, rows: u16) -> (Process, WinPtyHandle) {
+pub(super) fn start_with(environment: &[(OsString, OsString)], arguments: &[&str], cwd: Option<&Path>, cols: u16, rows: u16) -> (Process, WinPtyHandle) {
     let arguments: Vec<String> = arguments.iter().map(|word| word.to_string()).collect();
     spawn(&cmd_exe(), &arguments, cwd, environment, cols, rows).expect("a console and a program on it")
 }
 
-fn start(arguments: &[&str]) -> (Process, WinPtyHandle) {
+pub(super) fn start(arguments: &[&str]) -> (Process, WinPtyHandle) {
     start_with(&environment(), arguments, None, 80, 24)
 }
 
 /// What a screen printed, without the sequences that draw it: the text, as a person would see it.
-fn plain(bytes: &[u8]) -> String {
+pub(super) fn plain(bytes: &[u8]) -> String {
     let text = String::from_utf8_lossy(bytes);
     let mut seen = String::new();
     let mut letters = text.chars();
@@ -72,7 +72,7 @@ fn plain(bytes: &[u8]) -> String {
 }
 
 /// Everything that the screen gives until it ends, read on a thread of its own, so that a screen that never ends fails the test and does not hold it.
-fn read_to_the_end(handle: &WinPtyHandle) -> Option<Vec<u8>> {
+pub(super) fn read_to_the_end(handle: &WinPtyHandle) -> Option<Vec<u8>> {
     let mut reader = handle.try_clone().unwrap();
     let (send, receive) = mpsc::channel();
     std::thread::spawn(move || {
@@ -90,7 +90,7 @@ fn read_to_the_end(handle: &WinPtyHandle) -> Option<Vec<u8>> {
 }
 
 /// Reads until what has come (as text) satisfies `done`: the text if it does, and the text that came instead if the screen ended or the patience ran out.
-fn read_until(handle: &WinPtyHandle, mut done: impl FnMut(&str) -> bool) -> Result<String, String> {
+pub(super) fn read_until(handle: &WinPtyHandle, mut done: impl FnMut(&str) -> bool) -> Result<String, String> {
     let deadline = Instant::now() + patience();
     let mut all = Vec::new();
     let mut buffer = [0u8; 4096];
@@ -111,7 +111,7 @@ fn read_until(handle: &WinPtyHandle, mut done: impl FnMut(&str) -> bool) -> Resu
 }
 
 /// Takes what is on the screen now and drops it: what a shell drew before the test said anything.
-fn forget_what_is_there(handle: &WinPtyHandle) {
+pub(super) fn forget_what_is_there(handle: &WinPtyHandle) {
     let mut buffer = [0u8; 4096];
     while let Some(count) = handle.read_timeout(&mut buffer, 300) {
         if count == 0 {
@@ -120,12 +120,12 @@ fn forget_what_is_there(handle: &WinPtyHandle) {
     }
 }
 
-fn numbers(text: &str) -> Vec<u32> {
+pub(super) fn numbers(text: &str) -> Vec<u32> {
     text.split(|letter: char| !letter.is_ascii_digit()).filter_map(|digits| digits.parse().ok()).collect()
 }
 
 /// The exit status of the program if it is over within `limit` (the time that a quiet machine needs; `slack_for` makes it longer on a busy one).
-fn ended_within(process: &mut Process, limit: Duration) -> Option<std::process::ExitStatus> {
+pub(super) fn ended_within(process: &mut Process, limit: Duration) -> Option<std::process::ExitStatus> {
     let limit = slack_for(limit);
     let started = Instant::now();
     loop {
@@ -139,7 +139,7 @@ fn ended_within(process: &mut Process, limit: Duration) -> Option<std::process::
     }
 }
 
-fn send(handle: &WinPtyHandle, text: &str) {
+pub(super) fn send(handle: &WinPtyHandle, text: &str) {
     let mut handle = handle;
     handle.write_all(text.as_bytes()).expect("the keys go in");
 }
@@ -335,7 +335,7 @@ fn a_handle_with_no_console_behind_it_reads_nothing_takes_every_key_and_says_so_
 }
 
 /// A program of the system's own, by its whole path: what a test starts must not depend on what the laptop has in its `PATH`.
-fn system_program(name: &str) -> String {
+pub(super) fn system_program(name: &str) -> String {
     let root = std::env::var_os("SystemRoot").or_else(|| std::env::var_os("windir")).unwrap_or_else(|| "C:\\Windows".into());
     Path::new(&root).join("System32").join(name).to_string_lossy().into_owned()
 }
@@ -366,7 +366,7 @@ unsafe extern "system" {
 
 /// The programs that a program has started (their numbers and names), out of a snapshot of every program there is: what a tree of programs is
 /// looked at by, without asking the job that is being tested.
-fn children_of(parent: u32) -> Vec<(u32, String)> {
+pub(super) fn children_of(parent: u32) -> Vec<(u32, String)> {
     const SNAPSHOT_OF_PROGRAMS: u32 = 2;
     // SAFETY: no arguments but the flag.
     let snapshot = unsafe { CreateToolhelp32Snapshot(SNAPSHOT_OF_PROGRAMS, 0) };
@@ -393,7 +393,7 @@ fn children_of(parent: u32) -> Vec<(u32, String)> {
 }
 
 /// The number of the program that `parent` started and that has this name, once it has had time to start it.
-fn wait_for_a_child(parent: u32, name: &str) -> Option<u32> {
+pub(super) fn wait_for_a_child(parent: u32, name: &str) -> Option<u32> {
     let deadline = Instant::now() + slack_for(Duration::from_secs(20));
     loop {
         if let Some((id, _)) = children_of(parent).into_iter().find(|(_, have)| have.eq_ignore_ascii_case(name)) {
@@ -407,7 +407,7 @@ fn wait_for_a_child(parent: u32, name: &str) -> Option<u32> {
 }
 
 /// Whether a program is still running: it can be opened and has not ended (one that has ended can still be opened while someone holds it).
-fn is_running(id: u32) -> bool {
+pub(super) fn is_running(id: u32) -> bool {
     const SYNCHRONIZE: u32 = 0x0010_0000;
     const QUERY_LIMITED_INFORMATION: u32 = 0x0000_1000;
     const WAIT_TIMEOUT: u32 = 0x0000_0102;
@@ -423,7 +423,7 @@ fn is_running(id: u32) -> bool {
 }
 
 /// Whether the program is gone within `limit` (the time that a quiet machine needs; `slack_for` makes it longer on a busy one).
-fn gone_within(id: u32, limit: Duration) -> bool {
+pub(super) fn gone_within(id: u32, limit: Duration) -> bool {
     let limit = slack_for(limit);
     let started = Instant::now();
     loop {

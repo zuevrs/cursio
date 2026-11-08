@@ -134,14 +134,15 @@ pub fn who_of_command(command: &str) -> Option<String> {
 }
 
 /// Whether the program that a command starts a Thread of is not on this computer: the first word after the `--` is a path that is
-/// not a program, or a name that none of the folders a program is looked for in has.
+/// not a program, or a name that none of the folders a program is looked for in has. A path is one on Windows with a backslash or a drive in it
+/// too, and one that names the file with no ending (`C:\tools\agent`) is the program that one of the endings of a program makes it (`agent.exe`,
+/// `agent.cmd`); a path in double quotes may have spaces in it (`"C:\Program Files\nodejs\agent.cmd" --flag`).
 pub fn program_missing(command: &str) -> bool {
-    let Some(program) = crate::agents::acp_command_of(command).and_then(crate::agents::binary_of) else {
+    let Some(program) = crate::agents::acp_command_of(command).and_then(crate::os_exec::program_of) else {
         return false;
     };
-    let program = program.trim_matches(['"', '\'']);
-    if program.contains('/') {
-        return !crate::os_fs::is_executable(std::path::Path::new(program));
+    if crate::os_exec::has_separator(program) {
+        return crate::os_exec::way_is_no_program(program);
     }
     !crate::agents::installed(&[program], &crate::agents::search_dirs()).contains(program)
 }

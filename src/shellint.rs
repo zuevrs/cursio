@@ -6,7 +6,8 @@
 //! after what is in them (a newer Cursio writes beside the old one, and a shell that is already up goes on reading the one
 //! it began with), and what a shell is started with is worked out by `plan`: nothing but environment variables and, for
 //! bash, one argument. A shell that is not zsh, bash or fish, or a person who has switched it off
-//! (`terminal.shell_integration`), gets the shell as it always was.
+//! (`terminal.shell_integration`), gets the shell as it always was. On Windows PowerShell and `cmd` are given their marks by what they are started
+//! with (`os_shell::prompt_marks`), which writes no file.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -197,6 +198,14 @@ pub fn prepare_with(shell: &str, enabled: bool, path: Option<String>) -> Plan {
             None => Plan::default(),
         }
     };
+    // A shell of Windows says its marks from what it is started with and no file of ours (`os_shell::prompt_marks`), where integration is on.
+    if cfg!(windows)
+        && enabled
+        && let Some(marks) = crate::os_shell::prompt_marks(shell, std::env::var("PROMPT").ok().as_deref())
+    {
+        plan.args.extend(marks.args);
+        plan.env.extend(marks.env);
+    }
     if let Some(path) = path {
         plan.env.retain(|(name, _)| name != "PATH");
         plan.env.push(("PATH".to_string(), path));
