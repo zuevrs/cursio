@@ -7,7 +7,7 @@
 //! Nothing here touches the list that the window holds: the caller reads the folder again (`theme::custom::reload`) after `write`.
 
 use super::edit::{Draft, Tokens, Well, clean_name, hex};
-use super::{Appearance, Scheme, builtin, by_hand};
+use super::{Appearance, Scheme, by_hand};
 use crate::atomic_file::{self, Mode};
 use crate::{import, io_words};
 use std::path::{Path, PathBuf};
@@ -140,7 +140,7 @@ pub fn write(dir: &Path, plan: &Plan) -> Result<PathBuf, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::OwnList;
+    use super::super::{OwnList, builtin};
     use super::*;
     use crate::theme::schemes;
 

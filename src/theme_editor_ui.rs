@@ -178,14 +178,31 @@ impl ThemeEditorView {
         }
     }
 
-    /// A person typing a name, as a test does it: what the field held is selected and replaced.
+    /// Types into a field of the sheet, as a script does (the harness step `themeeditor`): `name`, or the word of a well (`background`, `text`, `accent`,
+    /// `cursor`, `selection`). What the field held is selected and replaced, as a person's typing does it. Whether there is such a field.
+    pub fn type_field(&mut self, which: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let field = match which {
+            "name" => self.name.clone(),
+            other => match Well::ALL.iter().position(|well| well.word() == other) {
+                Some(at) => self.hex[at].clone(),
+                None => return false,
+            },
+        };
+        field.update(cx, |field, cx| {
+            if text.is_empty() {
+                field.clear(window, cx);
+            } else {
+                field.select_all(window, cx);
+                field.type_text(text, window, cx);
+            }
+        });
+        true
+    }
+
+    /// A person typing a name, as a test does it.
     #[cfg(test)]
     pub(crate) fn type_name(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let field = self.name.clone();
-        field.update(cx, |field, cx| {
-            field.select_all(window, cx);
-            field.type_text(text, window, cx);
-        });
+        assert!(self.type_field("name", text, window, cx));
     }
 
     /// A press of Save, as a test does it.
@@ -197,12 +214,7 @@ impl ThemeEditorView {
     /// A person typing a colour into the field of a well, as a test does it: what the field held is selected and replaced.
     #[cfg(test)]
     pub(crate) fn type_in(&mut self, well: Well, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let at = Well::ALL.iter().position(|each| *each == well).expect("a well of the sheet");
-        let field = self.hex[at].clone();
-        field.update(cx, |field, cx| {
-            field.select_all(window, cx);
-            field.type_text(text, window, cx);
-        });
+        assert!(self.type_field(well.word(), text, window, cx), "a well of the sheet");
     }
 
     /// A press of Revert, as a test does it.
