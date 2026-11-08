@@ -219,6 +219,7 @@ impl Workspace {
             Command::SendFile => self.computer_do(crate::settings_ui::Computing::Send, cx),
             Command::FetchFile => self.computer_do(crate::settings_ui::Computing::Fetch, cx),
             Command::InsertPrompt => self.open_prompts(window, cx),
+            Command::InsertRecentPath => self.open_recent_paths(window, cx),
             Command::SaveSelectionAsPrompt => self.save_selection_as_prompt(window, cx),
             Command::Browser => self.toggle_browser_window(window, cx),
             Command::RunSchedule => self.open_schedules(window, cx),
@@ -511,6 +512,10 @@ impl Workspace {
 
     pub(super) fn on_ask_on_the_side(&mut self, _: &AskOnTheSide, window: &mut Window, cx: &mut Context<Self>) {
         self.run_command(Command::AskOnTheSide, window, cx);
+    }
+
+    pub(super) fn on_insert_recent_path(&mut self, _: &InsertRecentPath, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::InsertRecentPath, window, cx);
     }
 
     pub(super) fn on_open_history(&mut self, _: &OpenHistory, window: &mut Window, cx: &mut Context<Self>) {

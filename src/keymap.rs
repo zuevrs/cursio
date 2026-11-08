@@ -61,3 +61,6 @@ mod scripts_tests;
 mod scripts_run_tests;
 #[cfg(test)]
 mod waits_tests;
+// The key of `Insert recent path...` (`build186`, l2): a row with a place for a key and no chord.
+#[cfg(test)]
+mod insert_path_key_tests;

@@ -452,6 +452,9 @@ pub enum Command {
     /// Every floating pane of the tab in front is put away into the strip (`MinimizeFloatingPane`, for all of them). Listed while one is drawn. It has no
     /// key of its own.
     MinimizeAllFloatingPanes,
+    /// The folders and files that the last commands of this Mac's panes were about, as a list: the one that is picked is typed into the pane that has the
+    /// keyboard, whole and quoted for its shell (`build186`, l2). It has a row in the table of keys and NO key until a person gives it one.
+    InsertRecentPath,
 }
 
 impl Command {
@@ -539,6 +542,7 @@ impl Command {
         Command::SendFile,
         Command::FetchFile,
         Command::InsertPrompt,
+        Command::InsertRecentPath,
         Command::SaveSelectionAsPrompt,
         Command::Browser,
         Command::RunSchedule,
@@ -719,6 +723,7 @@ impl Command {
             Command::SendFile => "Send a file there...",
             Command::FetchFile => "Fetch a file from there...",
             Command::InsertPrompt => "Insert prompt...",
+            Command::InsertRecentPath => "Insert recent path...",
             Command::SaveSelectionAsPrompt => "Save selection as prompt...",
             Command::Browser => "Show the browser",
             Command::RunSchedule => "Run an automation...",
@@ -1049,6 +1054,7 @@ impl Command {
             Command::ZoomInterfaceOut => "smaller-interface",
             Command::ZoomInterfaceReset => "reset-interface",
             Command::AskOnTheSide => "ask-on-the-side",
+            Command::InsertRecentPath => "insert-recent-path",
             Command::ToggleDensity => return None,
         })
     }
@@ -1066,6 +1072,7 @@ impl Command {
                 | Command::Projects
                 | Command::ReopenClosedTabs
                 | Command::InsertPrompt
+                | Command::InsertRecentPath
                 | Command::RunSchedule
                 | Command::NewChatWith
                 | Command::OpenFileAtRevision
@@ -1169,6 +1176,7 @@ impl Command {
             Command::SendFile => "upload send copy transfer file remote computer machine scp drop put push",
             Command::FetchFile => "download fetch get copy transfer file remote computer machine scp pull",
             Command::InsertPrompt => "library prompt snippet template saved text paste type composer thread chat terminal variable fill reuse",
+            Command::InsertRecentPath => "recent path folder directory lately quote",
             Command::SaveSelectionAsPrompt => "library prompt snippet template save keep selected selection copy remember name store reuse",
             Command::Browser => "browser web page chrome chromium screencast live agent drives driving panel right website url address tab click type see",
             Command::RunSchedule => "automation automations schedule schedules scheduled runaschedule job timer cron every daily now start trigger run by hand",
@@ -1390,6 +1398,9 @@ pub enum Choice {
     /// A key mode of the config file, turned on from the palette: the line `Key mode: NAME` (`keymap::modes`; k4 of `build184`). The name is the
     /// file's spelling of it.
     KeyMode(String),
+    /// A folder or a file that the last commands of the panes were about (`Insert recent path...`, `recent_paths.rs`): the whole path, which Return types into the
+    /// pane that has the keyboard. Never found by the one search and never kept among what was picked lately (`key` is none).
+    RecentPath(PathBuf),
 }
 
 impl Choice {
@@ -1421,6 +1432,7 @@ impl Choice {
             | Choice::Closed(_)
             | Choice::Prompt(_)
             | Choice::Schedule(_)
+            | Choice::RecentPath(_)
             | Choice::Revision { .. } => return None,
         })
     }
@@ -2050,6 +2062,29 @@ impl Entry {
         }
     }
 
+    /// A folder or a file of the list of `Insert recent path...`: a folder is its name with a slash, a file its name, and the second line is the folder that
+    /// holds it (`~` for the home folder), so that two folders of one name are told apart. The whole path is what Return types and what Shift and Return copy,
+    /// and it is in the words too, so that a part of the way finds the row. The root has no name of its own and is called by the slash.
+    pub fn recent_path(path: &Path, holder: &str, is_folder: bool) -> Entry {
+        let whole = path.display().to_string();
+        let title = match path.file_name().map(|name| name.to_string_lossy().to_string()) {
+            Some(name) if is_folder => format!("{name}/"),
+            Some(name) => name,
+            None => whole.clone(),
+        };
+        Entry {
+            choice: Choice::RecentPath(path.to_path_buf()),
+            title,
+            detail: Some(holder.to_string()),
+            keywords: format!("{whole} recent path folder directory file lately"),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: Some(whole),
+            logo: Some(if is_folder { assets::FOLDER } else { assets::FILE }),
+        }
+    }
+
     /// A revision that a file can be shown at: what it is called, and what it is.
     pub fn revision(path: &Path, revision: &crate::gitops::Revision) -> Entry {
         Entry {
@@ -2312,6 +2347,12 @@ impl Palette {
     /// A palette of the agents that can be chatted with, the ones that are ready first, to start a chat with one.
     pub fn chat_agents(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::build(entries, "New Thread with...", None, Some(nothing), theme, window, cx)
+    }
+
+    /// A palette of the folders and files that the last commands were about, newest first, to pick one to type into the pane. `nothing` is what is said when
+    /// there are none, and why.
+    pub fn recent_paths(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(entries, "Insert a recent path", None, Some(nothing), theme, window, cx)
     }
 
     /// The rows of these agents say something more when the pointer rests on them: how much of its plan an agent has left.
@@ -3187,6 +3228,7 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Prompt(_) => "prompt",
         Choice::Schedule(_) => "schedule",
         Choice::Revision { .. } => "revision",
+        Choice::RecentPath(_) => "recent-path",
         // `ctl palette-family-parent`: they are not counted among the commands, whose places stay as they were.
         Choice::Family { started: false, .. } => return "palette-family-parent".to_string(),
         Choice::Family { started: true, .. } => return "palette-family-started".to_string(),
@@ -3436,6 +3478,8 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::More { .. } => assets::CHEVRON_RIGHT,
         Choice::Prefix(_) => assets::SEARCH,
         Choice::Prompt(_) => assets::PROMPT,
+        // A row says whether it is a folder or a file by its own logo (`Entry::recent_path`); this is what a row that has none would get.
+        Choice::RecentPath(_) => assets::FILE,
     }
 }
 
@@ -3961,7 +4005,7 @@ impl Palette {
             Choice::Project(_) => vec![(ENTER, "go there"), (WITH_COMMAND, "new tab")],
             Choice::More { .. } => vec![(ENTER, "show all")],
             Choice::Prefix(_) => vec![(ENTER, "use it")],
-            Choice::Prompt(_) => vec![(ENTER, "insert")],
+            Choice::Prompt(_) | Choice::RecentPath(_) => vec![(ENTER, "insert")],
             _ => vec![(ENTER, "run")],
         };
         if row.entry.copy.is_some() {
@@ -4749,7 +4793,8 @@ mod tests {
         // Twelve since r142: build104 t2 added `Change keybinding...` (it shows a list of the commands to pick from) on a main that
         // already had the line above, and each of the two took the count one up, so the merge is the first place where both stand.
         // Thirteen since build119, t1: `Change interface style...` shows the two styles, Glass and Classic, to pick from.
-        assert_eq!(lists.len(), 13);
+        // Fourteen since build186, l2: `Insert recent path...` shows the folders and files of the last commands, to pick one to type.
+        assert_eq!(lists.len(), 14);
         for command in [
             Command::GoToTab,
             Command::GoToSession,
@@ -4764,6 +4809,7 @@ mod tests {
             Command::OpenFileAtRevision,
             Command::ChangeKeybinding,
             Command::ChangeInterfaceStyle,
+            Command::InsertRecentPath,
         ] {
             assert!(lists.contains(&command), "{command:?}");
         }
@@ -5531,3 +5577,6 @@ mod switch_key_tests;
 // The small words of the palette from Rex (`build134_rex_small_words`): the line of a command that has a price, and the verb of one that flips a setting.
 #[cfg(test)]
 mod small_words_tests;
+// `Insert recent path...` (`build186`, l2): the command's words, its row in the table of keys with no key, and the rows of its list.
+#[cfg(test)]
+mod recent_paths_command_tests;
