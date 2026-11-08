@@ -6,6 +6,10 @@
 //! one in the `.sha256`; a file that is short, too big, damaged or from the wrong place is removed and says so in a sentence (`Failure::words`), and the
 //! next day asks again. Cursio never opens, mounts, installs or replaces anything: the end of the line is a file that a button shows in Finder.
 //!
+//! On Windows the release's file is the zip that `release/windows/package.ps1` makes (`cursio-VERSION-windows-x64.zip`, and its `.sha256` in the same line as the
+//! dmg's): it is picked by NAME (`System`, `asset_name`), and nothing fetches it yet. A PC only tells that a newer one is out, and the notice's button opens the page
+//! of the release (`workspace/update_notice.rs`, `MAY_DOWNLOAD` in `workspace/update_download.rs`): the sum is made by `shasum`, which a PC has none of.
+//!
 //! How curl is told (`HEAD_WORDS` and `get_words`, pinned by a literal test): `curl` is the only client, `-q` first so that the person's `.curlrc` is not
 //! read, https only, NO `-L`. GitHub answers a request for a release file with a redirect to its asset host (`release-assets.githubusercontent.com` or
 //! `objects.githubusercontent.com`); curl cannot be told to follow a redirect only to some hosts, so Cursio reads the head of the first answer, follows it
@@ -151,7 +155,7 @@ impl Failure {
     pub fn words(&self) -> String {
         match self {
             Failure::Refused => "This version cannot be downloaded".to_string(),
-            Failure::Gone => "No download for this Mac".to_string(),
+            Failure::Gone => format!("No download for this {}", System::this().unwrap_or(System::Mac).computer()),
             Failure::Foreign => "The download came from another place".to_string(),
             Failure::BadSum => "The checksum could not be read".to_string(),
             Failure::Sum => "Bad checksum, so the file was removed".to_string(),
@@ -178,6 +182,58 @@ pub fn dmg_name(version: &str) -> String {
     format!("Cursio-{version}-arm64.dmg")
 }
 
+/// The name of the zip that a release of this version carries for Windows (`release/windows/package.ps1`: `cursio-$Version-windows-x64.zip`, which a person puts on the
+/// release by hand: no workflow makes it).
+pub fn zip_name(version: &str) -> String {
+    format!("cursio-{version}-windows-x64.zip")
+}
+
+/// A system that a release carries a file for. The release has one file for each, and which is this program's is told by NAME, here and nowhere else: the names are the
+/// ones that `release.yml` and `package.ps1` write, and a test holds each to the script that makes it. The installer of Windows (`cursio-VERSION-windows-x64-setup.exe`,
+/// `release/windows/cursio.iss`) is the file of a PC when a release has it: it goes in front of the zip in `file_name`, and nothing else changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum System {
+    /// A Mac with Apple silicon: the dmg.
+    Mac,
+    /// Windows on x64: the zip.
+    Windows,
+}
+
+impl System {
+    /// The system that runs this program, when a release has a file for it: none on a Linux, which is never asked.
+    pub fn this() -> Option<System> {
+        if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            Some(System::Mac)
+        } else if cfg!(all(windows, target_arch = "x86_64")) {
+            Some(System::Windows)
+        } else {
+            None
+        }
+    }
+
+    /// The name of the file that a release of `version` carries for this system.
+    pub fn file_name(self, version: &str) -> String {
+        match self {
+            System::Mac => dmg_name(version),
+            System::Windows => zip_name(version),
+        }
+    }
+
+    /// What a person calls the computer, in the sentence that says there is no file for it.
+    pub fn computer(self) -> &'static str {
+        match self {
+            System::Mac => "Mac",
+            System::Windows => "PC",
+        }
+    }
+}
+
+/// The name of the file that a release of `version` carries for the system that runs this program. Where none is known (a Linux build is never asked) it is the
+/// dmg, as it always was.
+pub fn asset_name(version: &str) -> String {
+    System::this().unwrap_or(System::Mac).file_name(version)
+}
+
 /// The address of a file of a release: the page that GitHub redirects to its asset host.
 pub fn file_url(repo: &str, tag: &str, file: &str) -> String {
     format!("https://github.com/{repo}/releases/download/{tag}/{file}")
@@ -191,7 +247,7 @@ pub fn updates_dir(root: &Path) -> PathBuf {
 /// Where the dmg of this version stands when it is whole, and nowhere else: the file is there. (Its sum was checked when it was made whole.)
 pub fn whole_file(root: &Path, version: &str) -> Option<PathBuf> {
     let tag = tag_for(version)?;
-    let path = updates_dir(root).join(tag).join(dmg_name(version));
+    let path = updates_dir(root).join(tag).join(asset_name(version));
     std::fs::metadata(&path).is_ok_and(|meta| meta.is_file() && meta.len() > 0).then_some(path)
 }
 
@@ -391,7 +447,7 @@ fn sum_in(path: &Path, name: &str) -> Option<String> {
 /// only when the file is not there whole already, and not at all when another window is fetching it. Nothing is opened, mounted or installed.
 pub fn fetch(tools: &Tools, repo: &str, version: &str, root: &Path) -> Outcome {
     let Some(tag) = tag_for(version) else { return Outcome::Failed(Failure::Refused) };
-    let name = dmg_name(version);
+    let name = asset_name(version);
     let updates = updates_dir(root);
     let lock = match take(&updates) {
         Ok(Some(lock)) => lock,

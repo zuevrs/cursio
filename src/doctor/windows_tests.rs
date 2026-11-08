@@ -17,6 +17,7 @@ fn windows() -> Facts {
             ("claude".into(), r"%USERPROFILE%\.local\bin\claude.exe".into()),
             ("codex".into(), r"%APPDATA%\npm\codex.cmd".into()),
         ],
+        git: Some(r"%ProgramFiles%\Git\cmd\git.exe".into()),
     }
 }
 
@@ -53,7 +54,8 @@ fn a_windows_that_works_says_where_cursio_writes_what_a_pane_starts_and_that_a_c
     let console = the(&lines, "pseudo-console");
     assert!(console.mark == Mark::Ok && console.says.contains("ConPTY"), "{}", console.says);
     assert_eq!(the(&lines, "pane programs").mark, Mark::Ok);
-    assert_eq!(places(&windows()).len(), 5, "what Windows says in the place of the command lines: one line for each thing");
+    // Six since t5 of build183: git is the sixth, which Worktrees and Changes cannot do without.
+    assert_eq!(places(&windows()).len(), 6, "what Windows says in the place of the command lines: one line for each thing");
     // Nothing of a Mac is said: no folder to link into, no Applications folder, no `~`, and no browser, which Windows does not run yet.
     for gone in ["sudo", "ln -sf", "/usr/local", "Applications", "~"] {
         assert!(!text.contains(gone), "{gone} in\n{text}");
@@ -107,6 +109,21 @@ fn a_job_that_cannot_be_made_is_said_with_what_it_costs_and_stops_nothing() {
     assert_eq!(job.mark, Mark::Off);
     assert!(job.says.contains("access is denied") && job.says.contains("ends its shell and not what the shell started"), "{}", job.says);
     assert!(render(&lines).1);
+}
+
+#[test]
+fn a_pc_without_git_is_told_where_to_get_it_in_the_words_the_program_says_at_start_and_it_is_something_to_put_right() {
+    let ok = lines(&on_windows(windows()));
+    let there = the(&ok, "git");
+    assert!(there.mark == Mark::Ok && there.says.starts_with(r"%ProgramFiles%\Git\cmd\git.exe: "), "{}", there.says);
+    let mut without = windows();
+    without.git = None;
+    let missing = lines(&on_windows(without));
+    let git = the(&missing, "git");
+    assert_eq!(git.mark, Mark::Fix);
+    assert_eq!(git.says, crate::win_git::missing_words(), "the doctor and the start say the same words");
+    assert!(git.says.contains("https://git-scm.com/download/win") && git.says.contains("Worktrees and Changes"), "{}", git.says);
+    assert!(!render(&missing).1, "Worktrees and Changes cannot work without it");
 }
 
 #[test]

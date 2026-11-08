@@ -127,6 +127,8 @@ const HOSTS: &[(&str, &str)] = &[
     ("cursor.com", "an install line (as above) and a homepage of the catalogue (`firstrun.rs`, `catalogue.rs`)"),
     ("opencode.ai", "an install line (as above) and a homepage of the catalogue"),
     ("aider.chat", "a homepage of the catalogue of agents (`catalogue.rs`): shown, opened by a click"),
+    // Windows (build183, t5): where Git for Windows is got. The address is in the words that say git is missing, and nothing is sent to it.
+    ("git-scm.com", "the page of Git for Windows (`win_git.rs`, `worktree.rs`): its address is SHOWN in the words that say Git is missing, never fetched or opened by Cursio"),
     ("ampcode.com", "a homepage of the catalogue"),
     ("app.factory.ai", "an install line of the catalogue (shown, copied or typed, never run)"),
     ("block.github.io", "a homepage of the catalogue"),

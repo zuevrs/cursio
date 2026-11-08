@@ -1,0 +1,206 @@
+; Cursio for Windows: the installer of one person (Inno Setup 6.3 or newer, https://jrsoftware.org/isinfo.php).
+;
+; It puts what release\windows\package.ps1 made (its stage folder, the tree that the zip holds) in %LOCALAPPDATA%\Programs\Cursio, which is
+; the place that src\win_install.rs keeps the builds in: cursio.cmd and the pointer `current` beside one folder for each build,
+; <version>\cursio.exe. It asks for no administrator, adds an entry to the Start menu and (if the person leaves it ticked) the folder to the
+; PATH of the person, and has an uninstaller that takes both away.
+;
+; Make it, after package.ps1 (nothing in the repository runs this; ISCC.exe is not on every computer):
+;
+;   ISCC.exe /DVersion=0.1.0-alpha.2 /DSource=C:\cp\out\0.1.0-alpha.2\stage /DOutput=C:\cp\out\0.1.0-alpha.2 release\windows\cursio.iss
+;
+; and it writes <Output>\cursio-<version>-windows-x64-setup.exe, which is not signed (SmartScreen asks about it as it does about the zip).
+; The names here are the ones of src\win_install.rs (a test of the repository holds them to it): UNDER_LOCAL, EXE, CURRENT, PREVIOUS, LAUNCHER.
+
+#if VER < EncodeVer(6, 3, 0)
+  #error This installer needs Inno Setup 6.3 or newer
+#endif
+#ifndef Version
+  #error Give the version with /DVersion=0.1.0-alpha.2
+#endif
+#ifndef Source
+  #error Give the stage folder that package.ps1 made with /DSource=FOLDER
+#endif
+#ifndef Output
+  #define Output SourcePath
+#endif
+
+[Setup]
+; One id for every version, so that a later setup is an update of this one and Windows lists one Cursio.
+AppId={{52C0A613-508A-4074-BB6B-63C805466A00}
+AppName=Cursio
+AppVersion={#Version}
+AppVerName=Cursio {#Version}
+AppPublisher=Cursio
+DefaultDirName={localappdata}\Programs\Cursio
+UsePreviousAppDir=no
+DisableDirPage=yes
+DefaultGroupName=Cursio
+DisableProgramGroupPage=yes
+; One person's program: nothing is written outside the profile of the person who runs it.
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+; Windows 10 version 1809: the first with the pseudo-console that a pane needs.
+MinVersion=10.0.17763
+Compression=lzma2
+SolidCompression=yes
+OutputDir={#Output}
+OutputBaseFilename=cursio-{#Version}-windows-x64-setup
+WizardStyle=modern
+UninstallDisplayName=Cursio
+UninstallDisplayIcon={app}\{#Version}\cursio.exe
+ChangesEnvironment=yes
+; Each build has a folder of its own, so no file of a program that runs is written over: nothing has to be closed.
+CloseApplications=no
+RestartApplications=no
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "path"; Description: "Put Cursio on my PATH, so that typing cursio works in any terminal"; GroupDescription: "Terminal:"
+
+[Files]
+; The build: its program and its licences, in the folder that is named like it.
+Source: "{#Source}\{#Version}\*"; DestDir: "{app}\{#Version}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Source}\Read me first.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Source}\cursio.cmd"; DestDir: "{app}"; Flags: ignoreversion
+; The pointer is the last file: until it is written the build that was current still is, so a setup that stops half way leaves what ran.
+Source: "{#Source}\current"; DestDir: "{app}"; Flags: ignoreversion
+
+[Icons]
+Name: "{autoprograms}\Cursio"; Filename: "{app}\cursio.cmd"; WorkingDir: "{%USERPROFILE}"; IconFilename: "{app}\{#Version}\cursio.exe"; Flags: runminimized
+
+[Run]
+Filename: "{app}\cursio.cmd"; Description: "Start Cursio"; WorkingDir: "{%USERPROFILE}"; Flags: nowait postinstall skipifsilent runminimized
+
+[Code]
+// A folder without the backslash that ends it, so that two ways of writing one folder are the same.
+function Plain(Folder: String): String;
+begin
+  Result := Folder;
+  if (Length(Result) > 3) and (Result[Length(Result)] = '\') then
+    Delete(Result, Length(Result), 1);
+end;
+
+// What was current before this setup is what going back goes to: `previous`, written as win_install writes it (the build and a line end).
+procedure KeepPrevious;
+var
+  Lines: TArrayOfString;
+  Old: String;
+begin
+  if not LoadStringsFromFile(ExpandConstant('{app}\current'), Lines) then
+    exit;
+  if GetArrayLength(Lines) = 0 then
+    exit;
+  Old := Trim(Lines[0]);
+  if (Old = '') or (Old = '{#Version}') then
+    exit;
+  SaveStringToFile(ExpandConstant('{app}\previous'), Old + #13#10, False);
+end;
+
+// The folder goes at the end of the PATH of the person, once, and what was there is kept as it was written (a name with %VARIABLES% stays one).
+procedure AddToUserPath(Folder: String);
+var
+  Old, Rest, Part: String;
+  Cut: Integer;
+begin
+  Old := '';
+  RegQueryStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Old);
+  Rest := Old;
+  while Rest <> '' do
+  begin
+    Cut := Pos(';', Rest);
+    if Cut = 0 then
+    begin
+      Part := Rest;
+      Rest := '';
+    end
+    else
+    begin
+      Part := Copy(Rest, 1, Cut - 1);
+      Rest := Copy(Rest, Cut + 1, Length(Rest));
+    end;
+    if CompareText(Plain(Part), Plain(Folder)) = 0 then
+      exit;
+  end;
+  if Old = '' then
+    Old := Folder
+  else if Old[Length(Old)] = ';' then
+    Old := Old + Folder
+  else
+    Old := Old + ';' + Folder;
+  RegWriteExpandStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Old);
+end;
+
+// The same folder out of the PATH, and nothing else of it.
+procedure RemoveFromUserPath(Folder: String);
+var
+  Old, Rest, Part, Kept: String;
+  Cut: Integer;
+begin
+  if not RegQueryStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Old) then
+    exit;
+  Kept := '';
+  Rest := Old;
+  while Rest <> '' do
+  begin
+    Cut := Pos(';', Rest);
+    if Cut = 0 then
+    begin
+      Part := Rest;
+      Rest := '';
+    end
+    else
+    begin
+      Part := Copy(Rest, 1, Cut - 1);
+      Rest := Copy(Rest, Cut + 1, Length(Rest));
+    end;
+    if (Part <> '') and (CompareText(Plain(Part), Plain(Folder)) <> 0) then
+    begin
+      if Kept <> '' then
+        Kept := Kept + ';';
+      Kept := Kept + Part;
+    end;
+  end;
+  if Kept <> Old then
+    RegWriteExpandStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Kept);
+end;
+
+// Git for Windows is a hard need (Worktrees and Changes run git): it is on the PATH, or it left its folder in the registry.
+function GitIsHere: Boolean;
+var
+  Where: String;
+begin
+  Result := FileSearch('git.exe', GetEnv('PATH')) <> '';
+  if not Result then
+    Result := RegQueryStringValue(HKEY_LOCAL_MACHINE, 'SOFTWARE\GitForWindows', 'InstallPath', Where)
+      or RegQueryStringValue(HKEY_CURRENT_USER, 'SOFTWARE\GitForWindows', 'InstallPath', Where);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssInstall then
+    KeepPrevious;
+  if CurStep = ssPostInstall then
+  begin
+    if WizardIsTaskSelected('path') then
+      AddToUserPath(ExpandConstant('{app}'));
+    if not GitIsHere then
+      SuppressibleMsgBox('Cursio needs Git for Windows for its Worktrees and its Changes, and it is not installed on this PC.' + #13#10 + #13#10 +
+        'Get it at https://git-scm.com/download/win and install it with its default choices.', mbInformation, MB_OK, IDOK);
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then
+  begin
+    RemoveFromUserPath(ExpandConstant('{app}'));
+    // The builds that Cursio put there itself when it updated, the pointers and the stamps are not among what Setup installed: they go with the
+    // folder, but only a folder that is named Cursio (a setup that was told another folder with /DIR must not take that one away).
+    if CompareText(ExtractFileName(Plain(ExpandConstant('{app}'))), 'Cursio') = 0 then
+      DelTree(ExpandConstant('{app}'), True, True, True);
+  end;
+end;

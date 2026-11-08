@@ -1,0 +1,21 @@
+Cursio for Windows (x64)
+
+This build is not signed yet, so Windows may stop it the first time:
+
+  1. Windows shows "Windows protected your PC" (SmartScreen).
+  2. Click "More info".
+  3. Click "Run anyway".
+
+It asks once for each build. A file that you unpacked from a zip that you downloaded is asked about, so right-click the zip
+before you unpack it, choose Properties, and tick "Unblock" if you want to be asked less.
+
+To start it, double-click cursio.cmd, or type cursio in a terminal once the folder of cursio.cmd is on your PATH.
+The program itself is in the folder that is named like the version: that folder holds cursio.exe.
+
+Cursio needs Git for Windows for its Worktrees and its Changes. Get it at https://git-scm.com/download/win and install it with
+its default choices. It does not need anything else installed (no Visual C++ redistributable, no WebView2).
+
+Its logs are in %LOCALAPPDATA%\cursio\logs. The licences are in the folder of the version: LICENSE-APACHE and LICENSE-MIT, NOTICES.md,
+and THIRD-PARTY-LICENSES.txt for the software of other people.
+
+Check the zip that you downloaded against its .sha256 file:  (Get-FileHash .\cursio-VERSION-windows-x64.zip).Hash

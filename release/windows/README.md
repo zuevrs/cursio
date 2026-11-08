@@ -12,6 +12,10 @@ people who write code are in [../../docs/WINDOWS.md](../../docs/WINDOWS.md).
 | `test_check_ratchet.sh` | 62 cases that try the three scripts above on made-up text and a stand-in `cargo`; run by hand, `bash release/windows/test_check_ratchet.sh` |
 | `GATE.md` | The lines that put the check into `par gate` and the round, and what each repository variable of the Windows CI does |
 | `setup_pc.ps1` | Makes the small Windows 11 PC ready; [../../docs/WINDOWS_PC.md](../../docs/WINDOWS_PC.md) says how |
+| `package.ps1` | Makes the unsigned zip of Cursio for Windows: `cursio-VERSION-windows-x64.zip` and its `.sha256` (see "The Windows image" below) |
+| `cursio.cmd` | The launcher in the zip: it runs the build that the file `current` names. `win_install::launcher_text` writes the same text, and a test holds the two together |
+| `Read me first.txt` | The short text in the zip: the SmartScreen steps, how to start, what Cursio needs |
+| `cursio.iss` | The Inno Setup script of the installer (one person, no administrator), made from the tree that `package.ps1` leaves in `stage\` |
 
 The workflow is `.github/workflows/windows.yml`. The tables of places that build and are still wrong are in `src/win_rules/tests.rs` (its module is `src/win_rules.rs`).
 
@@ -79,3 +83,83 @@ The CI job installs the target with rustup. A worker whose machine refuses `rust
 - A dependency that has no Windows version or needs a Windows host to build. Apart from the two above, this base had none.
 - `cargo deny`: the licences and sources of the Windows targets are checked by `cargo deny`, whose `deny.toml` now lists both
   Windows targets. Advisories need the network and are the Dependencies job's.
+
+## The Windows image
+
+`package.ps1`, `cursio.cmd`, `Read me first.txt` and `cursio.iss` make what a person downloads to run Cursio on a PC. Nothing in them is signed, and no workflow runs them: one PC does, on the orchestrator's word.
+
+### What `package.ps1` makes
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File release\windows\package.ps1 [-OutDir C:\cp\out] [-ReleaseRepo OWNER/NAME] [-Python PATH]
+```
+
+It wants a tree with no change that was not committed (`-AllowDirty` stamps the build `COMMIT+7 digits` instead), Rust, git and, for `THIRD-PARTY-LICENSES.txt`, a python (`-Python`; `-NoThirdParty` makes a zip that is no release). It builds with `cargo build --locked --release` under the one set of flags of a release (the C runtime linked in, cargo's folder written as `/cargo`), stamps the build with the commit in `CURSIO_BUILD` (the program says it back with `cursio --build`, and the script refuses one that says another), reads the program's imports with `dumpbin` when it is there and stops at a library of the C runtime, and writes under `OutDir\VERSION\`:
+
+| File | What it is |
+| --- | --- |
+| `cursio-VERSION-windows-x64.zip` | `cursio.cmd`, `current`, `Read me first.txt` and the folder `VERSION\` with `cursio.exe`, `LICENSE-APACHE`, `LICENSE-MIT`, `NOTICES.md` and `THIRD-PARTY-LICENSES.txt`: the layout that `src/win_install.rs` keeps in `%LOCALAPPDATA%\Programs\Cursio` |
+| `cursio-VERSION-windows-x64.zip.sha256` | `HEX  NAME`, the line that `sha256sum -c` reads and that `read_sum` of the updater takes |
+| `stage\` | The tree that was zipped, which `cursio.iss` makes the installer from |
+
+Without `-ReleaseRepo` (or `CURSIO_RELEASE_REPO` in the environment) the program never asks GitHub for a newer build, as with `bundle.sh`.
+
+### `pcrun package REV`
+
+`pcrun package REV` is the orchestrator's verb; it lives with the orchestrator's tools and not in this repository. It works like this:
+
+1. It makes a worktree of REV under `C:\cp\w\` on the PC, so that the tree is clean and the build is stamped with REV.
+2. It holds a job (the PC runs one heavy job at a time) that runs `package.ps1` in that worktree, with the release repository given.
+3. It pulls the zip and its `.sha256` from `C:\cp\out\VERSION\` to `.par/runs/winimage/`.
+4. The orchestrator uploads the two files to the DRAFT release by hand (for example `gh release upload TAG FILE... --repo OWNER/NAME`), after looking at the checksum, and publishes the release once the Mac files are on it too.
+
+Nothing in `.github/workflows` makes or uploads a Windows file. `release.yml` is the Mac release and has no Windows step, and the `windows` job of `windows.yml` stays dormant until `CI_WINDOWS_RUNS_ON` names a machine, and then only builds and checks. `src/win_image_tests/workflows.rs` holds both.
+
+### The installer
+
+`cursio.iss` is the script of an Inno Setup installer for one person. It installs into `%LOCALAPPDATA%\Programs\Cursio`, asks for no administrator, adds an entry to the Start menu and (if it is left ticked) the folder to the person's PATH, keeps what was current as `previous`, and has an uninstaller that takes both away. It is made from the stage folder, with Inno Setup 6.3 or newer:
+
+```
+ISCC.exe /DVersion=0.1.0-alpha.2 /DSource=C:\cp\out\0.1.0-alpha.2\stage /DOutput=C:\cp\out\0.1.0-alpha.2 release\windows\cursio.iss
+```
+
+That writes `cursio-VERSION-windows-x64-setup.exe`, unsigned. It has not been built: the computer it was written on has no `ISCC.exe`. Tests hold its names to `src/win_install.rs` and to `package.ps1` (`src/win_image_tests/installer.rs`), and nothing more can be said of it until it is compiled and run.
+## What a clean PC needs
+
+What Cursio asks of a Windows that has nothing else on it, and how each fact is known (checked on the laptop where it could be).
+
+### Windows
+
+Windows 10 version 1809 (build 17763) or later, 64-bit: a pane runs its shell on a pseudo-console (ConPTY), which that version brought. `cursio doctor` says so on a Windows that lacks it, and `cursio.iss` has `MinVersion=10.0.17763`. No administrator is needed to install or to run.
+
+### Git for Windows (a hard need)
+
+Worktrees and Changes ask git for everything they show, and nothing of them works without it. Cursio looks for `git.exe` when it starts: on the PATH first, then in the folders of the setup of Git for Windows that stay off the PATH when it was set up for "Git Bash only" (`%ProgramFiles%\Git\cmd`, `%ProgramFiles(x86)%\Git\cmd`, `%LOCALAPPDATA%\Programs\Git\cmd`). Where there is none it says, in the console that opens with it and in `window.log`:
+
+```
+Git for Windows was not found, and Worktrees and Changes need it: get it at https://git-scm.com/download/win, then start Cursio again
+```
+
+`cursio doctor` has the same words on its `git` line, as something to put right, and the sentence of a failed worktree gives the place too. The address is written out and not made a link, since a console has none to press. `src/win_git.rs` and its tests hold this. That a person sees the words in the console of a PC without Git is for a person at a PC to look at.
+
+### The C runtime: nothing to install
+
+`.cargo/config.toml` links it into the program (`[target.x86_64-pc-windows-msvc]`, `rustflags = ["-C", "target-feature=+crt-static"]`), so a PC without the Visual C++ Redistributable starts it. Measured with `dumpbin /dependents` of the MSVC toolchain on the laptop:
+
+| What was built | The libraries it imports |
+| --- | --- |
+| a hello world, without the flag | `api-ms-win-core-synch-l1-2-0.dll`, `KERNEL32.dll`, `ntdll.dll`, `VCRUNTIME140.dll`, `api-ms-win-crt-string-l1-1-0.dll`, `api-ms-win-crt-runtime-l1-1-0.dll`, `api-ms-win-crt-math-l1-1-0.dll`, `api-ms-win-crt-stdio-l1-1-0.dll`, `api-ms-win-crt-locale-l1-1-0.dll`, `api-ms-win-crt-heap-l1-1-0.dll` |
+| a hello world, with the flag from the config file alone | `api-ms-win-core-synch-l1-2-0.dll`, `KERNEL32.dll`, `ntdll.dll` |
+| `cursio.exe`, made by `package.ps1` | 29 libraries of Windows itself (`KERNEL32.dll`, `user32.dll`, `d3d11.dll`, `dxgi.dll`, `dwrite.dll`, `icuuc.dll` and the rest) and none of the C runtime |
+
+`package.ps1` makes the same check of every zip and stops at a library of the runtime. A `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS` in the environment replaces the list of the config file whole, so the script sets its own, with this flag in it.
+
+### WebView2: not needed, not read
+
+No pane of Cursio uses WebView2 now, so nothing is to be installed for it and nothing reads the registry for it: no source file names its key, the program's file has neither the word `WebView2` nor the key's name (looked for as ASCII and as UTF-16), and its imports have no `WebView2Loader.dll`. The Browser pane is not on Windows yet (`cursio browser` is in the list of `cursio doctor`). For the day a pane uses it, Microsoft documents the key by which a runtime is known to be there: the value `pv` (a string, the version) of
+
+```
+HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}
+```
+
+on a 64-bit Windows (`HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\EdgeUpdate\Clients\{...}` on a 32-bit one), and the same under `HKEY_CURRENT_USER\Software\Microsoft\EdgeUpdate\Clients\{...}` for a runtime that was set up for one person. No key, or a `pv` that is empty or `0.0.0.0`, means there is none (Microsoft Learn, "Distribute your app and the WebView2 Runtime", "Detect if a WebView2 Runtime is already installed"). `reg query` on the laptop found the machine-wide key with a `pv` of `157.0.4341.42` and no key for one person, so the name is the one the page gives.

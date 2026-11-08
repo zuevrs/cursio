@@ -320,8 +320,15 @@ fn nothing_in_the_product_runs_applescript() {
 /// a file that starts git and says nothing of it would hold a poll on a password.
 #[test]
 fn every_place_that_finds_git_keeps_it_from_asking_a_person() {
+    // Two places only ask WHERE git is, for words on the screen (`win_git.rs`: where to get it when it is missing; `doctor/windows.rs`: a row
+    // of `cursio doctor`), and start nothing: they are held to that here, so that a file that starts a program has to join the list below.
+    const ONLY_LOOK: [&str; 2] = ["win_git.rs", "doctor/windows.rs"];
     let mut finders = Vec::new();
     for (rel, text) in sources() {
+        if ONLY_LOOK.contains(&rel.as_str()) {
+            assert!(!text.contains("Command::new("), "{rel} starts a program now: it only looks for git, and one that starts git keeps a prompt away");
+            continue;
+        }
         let finds = text.lines().any(|line| {
             let code = line.trim_start();
             !code.starts_with("//")

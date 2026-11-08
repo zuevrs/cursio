@@ -571,7 +571,7 @@ fn panes() -> String {
 /// The logs that Cursio keeps in its own folder, each as its end: a name and a text.
 fn logs() -> Vec<(String, String)> {
     let mut found: Vec<PathBuf> = vec![config::log_path()];
-    if let Ok(entries) = std::fs::read_dir(config::data_dir()) {
+    if let Ok(entries) = std::fs::read_dir(config::logs_dir()) {
         let mut others: Vec<PathBuf> = entries
             .filter_map(|entry| entry.ok().map(|entry| entry.path()))
             .filter(|path| path.extension().is_some_and(|extension| extension == "log") && *path != config::log_path())
@@ -888,6 +888,18 @@ mod tests {
         assert_eq!(tail_of(&log, 100).unwrap(), "a\nb");
         assert_eq!(tail_of(&dir.join("none.log"), 100), None);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_logs_of_a_report_are_read_from_the_folder_of_the_logs_which_on_windows_is_logs_below_the_data_folder() {
+        // The data folder of a test process is its own, and the file is named so that no other test reads or writes it.
+        let folder = config::logs_dir();
+        std::fs::create_dir_all(&folder).unwrap();
+        let mine = folder.join("report-logs-test.log");
+        std::fs::write(&mine, "a line of a log\n").unwrap();
+        let found = logs();
+        let _ = std::fs::remove_file(&mine);
+        assert!(found.iter().any(|(name, text)| name == "logs/report-logs-test.log" && text == "a line of a log\n"), "{found:?}");
     }
 
     fn parts() -> Parts {

@@ -1,4 +1,4 @@
-//! The window's own log, `window.log` in Cursio's data folder (`build137`, t5, b841).
+//! The window's own log, `window.log` in Cursio's data folder (`build137`, t5, b841), in its `logs` folder on Windows (`config::logs_dir`).
 //!
 //! A window that went black, or ended with no word, left nothing to read: the session server keeps the panes, the logs of `logging.rs` go to
 //! standard error and only with `CURSIO_LOG`, and the window's own end was told to nobody. So the window writes one line for each thing that
@@ -36,7 +36,7 @@ const TOKEN_LETTERS: usize = 20;
 
 /// Where the window's log is.
 pub fn path() -> PathBuf {
-    crate::config::data_dir().join(FILE)
+    crate::config::logs_dir().join(FILE)
 }
 
 // ---- what is written ----------------------------------------------------------------------------------------------------------------
@@ -140,6 +140,10 @@ fn keep_newer_half(path: &Path) -> std::io::Result<()> {
 /// Adds a whole line to the file at `path`: the older half goes first where the line would take it past `MOST`. The file is made for the person
 /// alone where it is not there, and a link is followed.
 pub(crate) fn add(path: &Path, line: &str) -> std::io::Result<()> {
+    // On Windows the log is in a folder of its own (config::logs_dir) that the first line makes; elsewhere the folder is the data folder, as it was.
+    if cfg!(windows) && let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
     let have = std::fs::metadata(path).map_or(0, |meta| meta.len());
     if have.saturating_add(line.len() as u64) > MOST as u64 {
         keep_newer_half(path)?;
@@ -246,7 +250,10 @@ pub fn start() {
     note(&start_words(env!("CARGO_PKG_VERSION"), crate::BUILD, system_version().as_deref()));
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        note(&panic_words(info));
+        let words = panic_words(info);
+        note(&words);
+        // Windows: one file for the crash, beside the log (`crash_file`).
+        crate::crash_file::keep(&words);
         before(info);
     }));
 }

@@ -6638,6 +6638,8 @@ fn start_daemon() -> std::io::Result<()> {
     use std::process::{Command, Stdio};
     let dir = config::data_dir();
     make_data_dir(&dir)?;
+    // The logs are in a folder of their own on Windows (the data folder itself elsewhere, which is made).
+    std::fs::create_dir_all(config::logs_dir())?;
     // The log only ever grows: it is cut to its end when it has grown past a bound, before this run adds to it (no log yet is no matter).
     let _ = crate::log_tidy::tidy(&config::log_path(), crate::log_tidy::MOST, crate::log_tidy::KEEP);
     let log = std::fs::OpenOptions::new()

@@ -40,9 +40,11 @@ fn what_cursio_keeps_between_runs_is_in_the_data_folder_and_the_server_is_found_
 }
 
 #[test]
-fn the_log_of_the_server_is_server_log_in_the_data_folder() {
+fn the_log_of_the_server_is_server_log_in_the_logs_folder_that_is_the_data_folder_but_on_windows() {
     let log = crate::config::log_path();
-    assert_eq!(log, crate::config::data_dir().join("server.log"));
+    // Windows keeps the logs in `logs` below the data folder (t7 of build183); a Mac and Linux keep them in the data folder, as they always did.
+    let logs = if cfg!(windows) { crate::config::data_dir().join("logs") } else { crate::config::data_dir() };
+    assert_eq!(log, logs.join("server.log"));
     assert!(log.is_absolute(), "{log:?}");
 }
 

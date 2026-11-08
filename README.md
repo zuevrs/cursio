@@ -54,6 +54,29 @@ This is an alpha (`0.1.0-alpha.3`) and it is not signed with an Apple developer 
 
 The coding agents are not in the app. Install the ones you use, such as Claude Code or Codex; Cursio finds them on your Mac.
 
+## On Windows
+
+There is a first build for 64-bit Windows 10 (version 1809 or newer) and Windows 11. It is unsigned and it is a rough first look: what does not work yet is listed below. A release has a Windows build only when `cursio-<version>-windows-x64.zip` is on its page (the Windows files are put there by hand, after the Mac ones).
+
+1. Take the zip from the [Releases page](https://github.com/cursio-dev/cursio/releases) and check it against its `.sha256` file: in PowerShell, `(Get-FileHash .\cursio-<version>-windows-x64.zip).Hash` is the number that the file holds. Unpack it.
+2. Start `cursio.cmd`. The first time, Windows stops it with "Windows protected your PC" (SmartScreen), because the build is not signed: click **More info**, then **Run anyway**. It asks once for each build.
+3. Install [Git for Windows](https://git-scm.com/download/win) if you have not: Worktrees and Changes need it, and Cursio says so, with this address, when it starts without it. Nothing else has to be installed (no Visual C++ redistributable, no WebView2). The coding agents are not in the app, as on a Mac.
+
+Cursio keeps its logs in `%LOCALAPPDATA%\cursio\logs`: `window.log` (when the window started, ended or panicked) and `server.log`, and for a crash one file, `crash-<date>-<time>-<number>.txt`, with the version and the first words of the panic and never a path of yours. Nothing is sent anywhere. `cursio doctor` says where they are and what is missing; [release/windows/README.md](release/windows/README.md) says how the zip is made, what a clean PC needs and what was measured.
+
+What does not work on Windows yet:
+
+- The window has not been looked at by a person on a PC: the caption buttons, dragging, the Windows keys (Ctrl-C and Ctrl-V in a pane), the font of a pane, the taskbar and the picture at 125, 150 and 200 percent are written and tested without a screen, not seen.
+- `cursio screen`, `cursio rail`, `cursio --voice`, the shared Codex server (`app-server`) and the Browser pane (`cursio browser`) are not there. A shell other than PowerShell and cmd gets no command blocks, a program that Cursio did not start cannot be ended by its number, and a picture sent through shared memory is refused.
+- Of the agents only Claude Code runs natively. Codex and OpenCode need WSL and have no install line; Gemini, Grok and dsh are not set up. How an agent's hooks, its plugin files and its launch line are written for Windows, a session's name, and the agents that speak ACP through `npx.cmd` are not done.
+- No `cursio` is put on your PATH: run `cursio.cmd`, or add its folder to your PATH. The installer for one person, `release/windows/cursio.iss`, is written and has not been built.
+- Updates: Cursio tells you that a newer build is out and opens its release page; it downloads nothing on Windows.
+- Open in Editor, Reveal and Open do nothing yet.
+- Some words still say "this Mac" where a PC is meant (the Changes view, the Computers page, Tailscale's).
+- Where Cursio makes a symbolic link, Windows allows it only with Developer Mode on; the tests of those places were not run there.
+- PowerShell and cmd mark their prompts, but cmd cannot say where a command starts or ends; a line can be lost at the top of a pane that is resized while it prints.
+- Nothing on GitHub checks Windows (the Windows job waits for a machine), and the whole test suite has never run to the end on Windows: some tests need Unix and fail there.
+
 ## It keeps running
 
 What you start lives in a session server, so the programs keep running when the window is closed, and opening it again brings them back. Other Computers show in the same window over plain `ssh`.
@@ -67,7 +90,7 @@ What you start lives in a session server, so the programs keep running when the 
 - Not an editor or an IDE. Cursio reads files; Open in Editor hands one to Cursor, Zed or VS Code.
 - Not a hosted service. There is no account and no Cursio server, and Cursio sends no analytics and no crash reports. Once a day, when it starts (and when you press Check for Updates), it asks which versions of Cursio and of the agents you have installed are the newest, with no version number of yours and no account in the request; that look installs nothing. When a newer Cursio is out, Cursio also downloads that release's disk image from GitHub in the background, checks it against the release's checksum and keeps it in its own folder for you to open: it never installs or replaces itself. Settings, About, Look for updates turns the look off, and Download updates turns off the download alone. For Claude Code, Codex and pi, Cursio also puts a small adapter from npm on your Mac once, at the version Cursio names, and never looks for a newer one. [docs/INSTALL.md, section 6](docs/INSTALL.md#6-what-leaves-your-mac) lists everything that leaves your Mac, the programs you already have included (the agents, `npm`, `gh`, `git`, `ssh`, `curl`).
 - Not the agents. Cursio does not install them (an agent's Update types the agent's own update line into a new tab and waits for you to press Return, unless you switch on the setting that presses it for you, and then says whether the agent's version changed), and each agent talks to its own provider as it always did.
-- Not for other systems. The window is for macOS; the part without a window, the session server, also runs on Linux.
+- Not for other systems. The window is for macOS, with a first, unsigned build for Windows (On Windows, above); the part without a window, the session server, also runs on Linux.
 
 ## Build it
 

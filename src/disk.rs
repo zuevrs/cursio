@@ -625,7 +625,8 @@ const PATIENCE: Duration = Duration::from_secs(8);
 /// not run then.
 pub fn git() -> Option<PathBuf> {
     let home = crate::os_paths::home_var().and_then(|home| home.into_string().ok()).unwrap_or_default();
-    git_in(&std::env::var("PATH").unwrap_or_default(), &home)
+    // On Windows, Git for Windows set up for "Git Bash only" is off the PATH: it is found in the folders of its setup (`win_git`).
+    git_in(&std::env::var("PATH").unwrap_or_default(), &home).or_else(crate::win_git::standard_git)
 }
 
 /// `git` for a PATH and a home that are given, so that a test does not depend on the environment of its process. Only a folder named
