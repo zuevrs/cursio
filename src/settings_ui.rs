@@ -1549,6 +1549,7 @@ impl SettingsView {
             + &self.describe_grid()
             + &self.describe_interface_style()
             + &self.describe_tabs_hide()
+            + &self.describe_tabs_side()
             + &self.describe_model_rows()
             + &self.describe_links()
     }
@@ -3727,15 +3728,22 @@ impl SettingsView {
                 ("New tab opens", new_tab_row::other_key(self.config.new_tab()).to_string(), new_tab_row::NEW_TAB_WORDS, None),
                 (
                     "Sidebar swipe",
-                    terminal_page::sidebar_swipe_words(self.config.tabs == crate::config::TabsLayout::Vertical).to_string(),
+                    terminal_page::sidebar_swipe_words_on(self.config.tabs == crate::config::TabsLayout::Vertical, self.config.tabs_side).to_string(),
                     terminal_page::SIDEBAR_SWIPE_WORDS,
                     None,
                 ),
-                // The row `Hide the tab list` stands right after the gesture, then `Model under Threads`, then the three rows of `Startup` and the tall `Window style`
-                // row after them (the page's order, `terminal_page.rs`).
+                // The row `Tab list side` stands after the gesture and before `Hide the tab list` (the page's order, `terminal_page.rs`).
+                (
+                    "Tab list side",
+                    terminal_page::tabs_side_words(self.config.tabs == crate::config::TabsLayout::Vertical).to_string(),
+                    terminal_page::TABS_SIDE_WORDS,
+                    None,
+                ),
+                // The row `Hide the tab list` stands right after `Tab list side`, then `Model under Threads`, then the three rows of `Startup` and the tall
+                // `Window style` row after them (the page's order, `terminal_page.rs`).
                 (
                     "Hide the tab list",
-                    terminal_page::tabs_hide_words(self.config.tabs == crate::config::TabsLayout::Vertical).to_string(),
+                    terminal_page::tabs_hide_words_on(self.config.tabs == crate::config::TabsLayout::Vertical, self.config.tabs_side).to_string(),
                     terminal_page::TABS_HIDE_WORDS,
                     None,
                 ),

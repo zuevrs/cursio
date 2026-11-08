@@ -519,6 +519,9 @@ pub enum Pick {
     /// the switch writes when it is turned off; the switch turned on writes a week (`config::CLEAN_DAYS_ON`), and the number beside it one day more
     /// or less.
     CleanMergedAfter(u32),
+    /// Which side of the window the list of the vertical tabs stands on (`tabs_side`, build187): both words are written, `left` too, as `tabs_hide`
+    /// writes `never`, so that a press and a command that go back and forth change one key in place.
+    TabsSide(config::TabsSide),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -877,6 +880,7 @@ impl Pick {
             Pick::FileIcons(config::FileIcons::Calm) => vec![Change::Unset { table: "", key: "file_icons" }],
             Pick::FileIcons(icons) => one("", "file_icons", Setting::Text(icons.word().to_string())),
             Pick::CleanMergedAfter(days) => one("", "worktree_clean_days", Setting::Int(i64::from((*days).min(config::MOST_CLEAN_DAYS)))),
+            Pick::TabsSide(side) => one("", "tabs_side", Setting::Text(side.word().to_string())),
         }
     }
 

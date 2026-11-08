@@ -1868,6 +1868,36 @@ impl TabsHide {
     }
 }
 
+/// Which side of the window the list of the vertical tabs stands on, as `tabs_side` says it (build187, b673): `left` is what the window has always
+/// done, `right` mirrors the list, its drawer, its swipe and its resize edge to the right edge of the window, and the traffic lights stay at the
+/// left with the bar. It is read with `tabs = "vertical"` and ignored with the tabs along the top, and it never changes `tabs`: a person who
+/// turns it back finds the list where it was. (The name is not `Side`: that is the panels' own, Files and Changes at the right.)
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum TabsSide {
+    #[default]
+    Left,
+    Right,
+}
+
+impl TabsSide {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            TabsSide::Left => "left",
+            TabsSide::Right => "right",
+        }
+    }
+
+    /// The other side, which the palette's one command goes to.
+    pub fn other(self) -> Self {
+        match self {
+            TabsSide::Left => TabsSide::Right,
+            TabsSide::Right => TabsSide::Left,
+        }
+    }
+}
+
 /// How the list of what goes on (the eye at the top of the vertical tabs) is put in order, as `eye_group` says it (build129, t4, b677):
 /// `session` is the list as it always was (the tabs in the order of their sessions, under their projects), `needs_you` puts what needs the
 /// person first (what asks, what failed, what finished unseen, what works, the rest: the one order of agents, `activity::rank`), the
@@ -3382,6 +3412,9 @@ pub struct Config {
     /// `never` or `auto`: whether the list of the vertical tabs hides until the pointer is at the left edge of the window (`workspace/sidebar_hide.rs`).
     /// `never` until the file says otherwise; it does nothing with the tabs along the top.
     pub tabs_hide: TabsHide,
+    /// `left` or `right`: which side of the window the list of the vertical tabs stands on (`workspace/tabs_side.rs`, `sidebar::edges`). `left` until the
+    /// file says otherwise; it is read with `tabs = "vertical"` and does nothing with the tabs along the top. Each side keeps the width it was given.
+    pub tabs_side: TabsSide,
     /// `session` or `needs_you`: how the list of what goes on (the eye of the vertical tabs) is put in order (`workspace/sidebar.rs`,
     /// `sidebar::by_need`). `session` until the file says otherwise; the list with the eye off is not changed by it.
     pub eye_group: EyeGroup,
@@ -3585,6 +3618,7 @@ impl Default for Config {
             tab_bounce: false,
             interface_style: InterfaceStyle::Classic,
             tabs_hide: TabsHide::Never,
+            tabs_side: TabsSide::Left,
             eye_group: EyeGroup::Session,
             list_rows: ListRows::Title,
             bar_buttons_hidden: None,
@@ -4185,6 +4219,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # A key, the tab button and the swipe above still bring it and put it away. It does nothing with the tabs along
 # the top, and it does not change `tabs`.
 # tabs_hide = "never"
+
+# "left" or "right": which side of the window the list of the vertical tabs stands on. "right" puts the list, its drawer, its swipe and its
+# resize edge at the right edge; the traffic lights stay at the left with the bar, and the Files and Changes panel stands beside the list, not
+# under it. Each side keeps the width you gave it. It does nothing with the tabs along the top. The palette's "Put the tab list on the right"
+# and "Put the tab list on the left" and Settings, Appearance, "Tab list side" write this.
+# tabs_side = "left"
 
 # "session" or "needs_you": how the list of what goes on (the eye at the top of the vertical tabs) is put in order. "session" is the
 # list as it always was: the tabs in the order of their sessions, under their projects. "needs_you" puts what needs you first: what
@@ -5458,6 +5498,10 @@ pub struct State {
     /// How wide the sidebar of vertical tabs was made, once it was taken by its edge.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sidebar_width: Option<f32>,
+    /// The same for the list when it stands at the RIGHT of the window (`tabs_side = "right"`, build187): each side keeps the width it was
+    /// given, so a list put back at the left finds the width it had there. `sidebar_width` stays the left one, so an older file is read as it was.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sidebar_width_right: Option<f32>,
     /// Whether the sidebar listed only what the agents are doing (the eye at its top).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub sidebar_activity: bool,
@@ -7222,6 +7266,7 @@ mod tests {
             folded: vec!["/Users/me/code/other".into()],
             screen_first: true,
             sidebar_width: Some(300.0),
+            sidebar_width_right: Some(270.0),
             sidebar_activity: true,
             sessions: true,
             sessions_width: Some(280.0),
@@ -7987,3 +8032,7 @@ pub mod key_runs;
 
 #[cfg(test)]
 mod key_runs_tests;
+
+// `tabs_side` (build187, b673): the edge the list of the vertical tabs stands at, and the width each edge keeps.
+#[cfg(test)]
+mod tabs_side_tests;

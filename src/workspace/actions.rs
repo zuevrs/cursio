@@ -185,6 +185,8 @@ impl Workspace {
             // One word of the file each, the same the row of Settings writes (`tabs_hide`); `tabs` is not what they change.
             Command::HideTabListUntilNeeded => cx.emit(WorkspaceEvent::Setting(Pick::TabsHide(crate::config::TabsHide::Auto))),
             Command::AlwaysShowTabList => cx.emit(WorkspaceEvent::Setting(Pick::TabsHide(crate::config::TabsHide::Never))),
+            // The other side than the one it stands on: the same word of the file that the choice `Tab list side` of Settings writes (`tabs_side`, build187).
+            Command::TabsSide => cx.emit(WorkspaceEvent::Setting(Pick::TabsSide(self.config.tabs_side.other()))),
             // The whole list put away or brought back is the window's own memory, as a swipe's (`sidebar_swipe.rs`): nothing is written.
             Command::HideTabList => self.put_the_list_away(cx),
             Command::ShowTabList => {

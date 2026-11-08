@@ -382,3 +382,5 @@ mod terminal_calm;
 mod keyboard_extras;
 // The row `Scheme editor` of Appearance: two buttons that ask the window for the sheet that edits a colour scheme (build185).
 mod scheme_editor_row;
+// The choice `Tab list side`: Left or Right, in the group of the list (`tabs_side`, build187, b673).
+mod tabs_side_row;

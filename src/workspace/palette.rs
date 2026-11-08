@@ -362,6 +362,8 @@ impl Workspace {
             Command::ToggleListModel if self.config.list_rows.shows_model() => while_on(command, entry).showing(Show::On),
             Command::ToggleFileIcons if self.config.file_icons == crate::config::FileIcons::Colour => while_on(command, entry).showing(Show::On),
             Command::ToggleActivity if self.sidebar.activity => while_on(command, entry).showing(Show::On),
+            // The title says the side a press goes to; there is no `On` for a choice of two places.
+            Command::TabsSide if self.config.tabs_side == TabsSide::Right => while_on(command, entry),
             // Opening the pull request is updating it once the branch has one, and the row says which.
             Command::AskPullRequest => match self.git_ask_title(command) {
                 Some(title) => Entry { title, ..entry },
@@ -507,6 +509,8 @@ impl Workspace {
                     Command::ShowTabList => self.vertical() && self.sidebar.away,
                     // The eye of the list, for the person whose list has none (the calm set hides it, `build149`): where the tabs are vertical, away or not.
                     Command::ToggleActivity => self.vertical(),
+                    // The side of the list is said where the list is: with the tabs along the top the key stays in the file and nothing is offered.
+                    Command::TabsSide => self.vertical(),
                     // The lens that folds a long output has no door in the palette while its switch is off (`terminal.lens_long`).
                     Command::FoldLongOutput => self.config.terminal.lens_long,
                     // The lenses of a program are listed where the pane in front has a block of one: a command line that starts with it.

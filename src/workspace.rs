@@ -712,7 +712,7 @@ use crate::agents::{self, Agent, Form};
 use crate::ask;
 use crate::assets;
 use crate::chat_ui::{ChatEvent, ChatView};
-use crate::config::{Config, State, SummonStyle, TabState, ThemeChoice, WindowState};
+use crate::config::{Config, State, SummonStyle, TabState, TabsSide, ThemeChoice, WindowState};
 use crate::config_edit::{self, Change, Pick};
 use crate::controls;
 use crate::far::{self, Far, Question};
