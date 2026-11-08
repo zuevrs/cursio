@@ -110,6 +110,7 @@ mod remote_update;
 mod remote_windows;
 #[cfg(test)]
 mod win_install;
+mod win_git;
 mod transfer;
 mod running;
 mod runs;
@@ -154,6 +155,7 @@ mod vendors;
 mod waiting;
 mod welcome;
 mod window_log;
+mod crash_file;
 mod wire;
 mod worktree;
 mod zone;
@@ -1053,6 +1055,9 @@ mod gitignore_tests;
 
 #[cfg(test)]
 mod tree_tests;
+
+#[cfg(test)]
+mod win_image_tests;
 
 #[cfg(test)]
 mod tests {

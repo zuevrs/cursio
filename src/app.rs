@@ -52,6 +52,8 @@ pub fn run() {
     // test and leaves nothing behind.
     if std::env::var_os("CURSIO_SCRIPT").is_none() {
         crate::window_log::start();
+        // Windows: git is looked for now, and a PC without it is told where to get it, in the console and in the log (`win_git`).
+        crate::win_git::look_at_start();
     }
     // The looks that came from other terminals (`cursio import`) and those a person wrote by hand are read before anything is dressed in one.
     for problem in theme::custom::reload(&crate::import::schemes_dir()) {

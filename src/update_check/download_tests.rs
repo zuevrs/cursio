@@ -225,7 +225,7 @@ fn each_failure_is_one_sentence_with_no_full_stop_and_the_checksum_one_says_it_w
     // MENDED to the new fact (b904): the sentences that Cursio words itself were up to 75 letters, and the row of the About page has room for about
     // 40, so a failed download made the row two lines (`the_sentences_that_cursio_words_itself_fit_one_line_of_the_about_page`).
     assert_eq!(Failure::Sum.words(), "Bad checksum, so the file was removed");
-    assert_eq!(Failure::Gone.words(), "No download for this Mac");
+    assert_eq!(Failure::Gone.words(), format!("No download for this {}", if cfg!(windows) { "PC" } else { "Mac" }));
     assert_eq!(Failure::Net("the connection was lost".into()).words(), "The download did not finish: the connection was lost");
     assert_eq!(Failure::Disk("the disk is full".into()).words(), "The download could not be saved: the disk is full");
     for failure in [
@@ -259,9 +259,11 @@ fn a_version_is_due_when_it_is_newer_not_whole_and_not_tried_badly_today() {
     assert_eq!(download::due(&whole, "0.1.0-alpha.3", &root, NOW).as_deref(), Some(VERSION), "the record says it is whole and the file is gone: it is due again");
     let dir = updates_dir(&root).join(TAG);
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join(NAME), BODY).unwrap();
+    // The file of this system: the dmg of a Mac, the zip of a PC.
+    let file = download::asset_name(VERSION);
+    std::fs::write(dir.join(&file), BODY).unwrap();
     assert_eq!(download::due(&whole, "0.1.0-alpha.3", &root, NOW), None);
-    assert_eq!(whole_file(&root, VERSION), Some(dir.join(NAME)));
+    assert_eq!(whole_file(&root, VERSION), Some(dir.join(file)));
     // A try that ended badly: not again before the next day, for that tag only.
     let failed = |tag: &str, at: u64| Record { download_failed: tag.into(), download_failed_at: at, ..record.clone() };
     assert_eq!(download::due(&failed(TAG, NOW - 100), "0.1.0-alpha.3", &crate::testkit::scratch::fresh("update-download-due2"), NOW), None, "tried badly a moment ago");

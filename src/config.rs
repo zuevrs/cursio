@@ -186,8 +186,20 @@ pub fn state_path_for(machine: Option<&str>) -> PathBuf {
     }
 }
 
+/// Where the logs and the crash files are: `logs` in the data folder on Windows (`%LOCALAPPDATA%\cursio\logs`, so that a person who is asked for
+/// a log opens one folder), and the data folder itself where they have always been (a Mac keeps `window.log` and `server.log` beside
+/// `state.json`).
+pub fn logs_dir() -> PathBuf {
+    logs_dir_in(&data_dir(), cfg!(windows))
+}
+
+/// `logs_dir` for a data folder, and for Windows or not, that are given.
+pub(crate) fn logs_dir_in(data: &std::path::Path, windows: bool) -> PathBuf {
+    if windows { data.join("logs") } else { data.to_path_buf() }
+}
+
 pub fn log_path() -> PathBuf {
-    data_dir().join("server.log")
+    logs_dir().join("server.log")
 }
 
 pub fn config_path() -> PathBuf {

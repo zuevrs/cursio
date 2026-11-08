@@ -28,7 +28,12 @@ fn a_git_that_said_nothing_is_told_so_and_one_that_said_something_is_not() {
 
 #[test]
 fn a_computer_with_no_git_is_told_what_to_do() {
-    assert_eq!(NO_GIT, "git is not installed: install it, then try again");
+    if cfg!(windows) {
+        // A PC is told where to get Git for Windows, in words (`win_git`); a Mac and Linux are told as they always were.
+        assert_eq!(NO_GIT, format!("git is not installed: get Git for Windows at {}, then try again", crate::win_git::GET_IT));
+    } else {
+        assert_eq!(NO_GIT, "git is not installed: install it, then try again");
+    }
 }
 
 #[test]

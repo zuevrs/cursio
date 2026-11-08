@@ -164,8 +164,13 @@ fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> crate::gitops::Drain {
     crate::gitops::drain(pipe, MOST_SAID as usize)
 }
 
-/// What a person is told when there is no git to run: the one thing to do about it.
-const NO_GIT: &str = "git is not installed: install it, then try again";
+/// What a person is told when there is no git to run: the one thing to do about it. On Windows the sentence has the place to get it, written out
+/// (`win_git::GET_IT`, which a test holds it to).
+const NO_GIT: &str = if cfg!(windows) {
+    "git is not installed: get Git for Windows at https://git-scm.com/download/win, then try again"
+} else {
+    "git is not installed: install it, then try again"
+};
 
 /// Runs git in a folder with these arguments: no shell, no password asked, no program that the folder's own git config names (a
 /// `core.fsmonitor` that came with a copy of a repository runs on the first `status`; every other place that asks git turns it off), no

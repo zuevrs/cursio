@@ -1,5 +1,5 @@
 //! What `cursio doctor` says on Windows and nowhere else: which `cursio` the PATH has, the folder that Cursio writes to, the shell that a pane
-//! starts, whether the system can make a pseudo-console for a pane and a job to hold its programs, which agents were found and by which file, and
+//! starts, whether the system can make a pseudo-console for a pane and a job to hold its programs, which agents were found and by which file, whether git is there, and
 //! what does not work there yet, a line for each. The lines are made from plain facts, so that a test on any system reads them as a person on
 //! Windows would; only `gather` asks Windows, and a thing that cannot be asked is a line in words and never a panic.
 
@@ -22,6 +22,8 @@ pub struct Facts {
     pub job: Result<(), String>,
     /// The file that was found for each coding agent that was found, as a person reads a place.
     pub agents: Vec<(String, String)>,
+    /// The git that Worktrees and Changes ask (on the PATH, or in a folder of the setup of Git for Windows), as a person reads a place, if one was found.
+    pub git: Option<String>,
 }
 
 /// The shell of a pane, as it is handed to the system.
@@ -152,6 +154,11 @@ pub(super) fn places(facts: &Facts) -> Vec<Line> {
             None,
         ),
     });
+    // Worktrees and Changes ask git: a PC without it is told where to get it, in the words that the program says at start (`win_git`).
+    lines.push(match &facts.git {
+        Some(at) => line(Mark::Ok, "git", format!("{at}: what Worktrees and Changes ask"), None),
+        None => line(Mark::Fix, "git", crate::win_git::missing_words(), None),
+    });
     lines
 }
 
@@ -195,6 +202,7 @@ pub(super) fn gather(found: &[String]) -> Option<Facts> {
         console: crate::os_conpty::probe(),
         job: crate::os_conpty::probe_job(),
         agents: found.iter().filter_map(|name| crate::os_exec::find_in(name, &dirs).map(|file| (name.clone(), shown(&file)))).collect(),
+        git: crate::disk::git().map(|at| shown(&at)),
     })
 }
 
