@@ -16,7 +16,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 /// The window `width` points wide and 700 high, drawn.
-fn sized(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32) {
+pub(super) fn sized(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32) {
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(700.0)));
         window.bounds_changed(cx);
@@ -42,7 +42,7 @@ fn saying(state: AgentState) -> PaneStatus {
 }
 
 /// The names that the float layer has drawn now (`float-2`, `float-chip-2`, `float-strip` ...).
-fn names(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
+pub(super) fn names(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
     drawn(cx, handle, "float-")
 }
 

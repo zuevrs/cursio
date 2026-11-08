@@ -682,6 +682,9 @@ mod stack_count_tests;
 // A float that is put away stands as a chip in the strip along the foot of its tab and is a pane of the tab still (b681).
 #[cfg(all(test, feature = "offscreen"))]
 mod float_minimize_tests;
+// The strip of chips is drawn from one place, in one row, clear of the floats and the pile, with a `+N` chip for what has no room (b681).
+#[cfg(all(test, feature = "offscreen"))]
+mod float_strip_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1409,8 +1412,9 @@ enum PaneDo {
     Close,
     /// The pane's shell ended and a fresh one started in the same folder, place and name (`restart`); a program in front of the shell asks first.
     Restart,
-    /// A float that was put away comes back out of the strip, to the box it had (`float/minimize.rs`): the first line of the menu of its chip.
-    Restore,
+    /// A float that was put away comes back out of the strip, to the box it had (`float/minimize.rs`): the first line of the menu of its chip, and
+    /// each line of the menu of the `+N` chip, which is opened for the first pane it lists and names the one a line brings back.
+    Show(PaneId),
 }
 
 /// An agent that something can be put on the line of: where it is, and how it looks.

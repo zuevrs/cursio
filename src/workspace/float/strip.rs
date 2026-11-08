@@ -1,13 +1,16 @@
-//! The strip of chips along the foot of a tab (`b681`, after Rex's floating taskbar): one small chip for each float that is put away, standing in a
+//! The strip of chips along the foot of a tab (`b681`, after Rex's floating taskbar): one small chip for each float that is put away, standing in ONE
 //! quiet row at the bottom edge of the panes. A chip says what the pane is called and how it stands (the dot of its tile, the head's own: a pane that
 //! asks for the person asks from the strip too); a press on it brings the float back to the box it had, and a right press opens its small menu
-//! (`Workspace::open_chip_menu`).
+//! (`Workspace::open_chip_menu`). When the room along the foot is short the row never grows a second line: what does not fit is one `+N` chip, whose
+//! press lists the panes that are hidden (`Workspace::open_more_chips_menu`).
 //!
-//! What is arithmetic is at the top and pinned by its own tests; what the window draws is `render_float_strip`, called from `render_floats` and from
-//! nowhere else, so that there is one place where the strip is drawn and one place where it is not.
+//! What is arithmetic is at the top and pinned by its own tests (`plan`: where the chips stand, which of them are a `+N`); what the window draws is
+//! `render_float_strip`, called from `render_floats` and from nowhere else, so that there is one place where the strip is drawn and one place where
+//! it is not: with nothing put away it draws nothing at all. A chip that comes into the strip moves in over 0.15 s where motion is wanted
+//! (`widgets::moves`), and the chips over the line that the person types on turn see-through, as a float does (`SEE_THROUGH`).
 
 use super::frame::{FloatLook, float_fill};
-use super::model::INSET;
+use super::model::{self, INSET, NARROW, SEE_THROUGH_MS, float_rect};
 use super::*;
 use crate::design::{self, Tone};
 
@@ -16,10 +19,15 @@ pub(in crate::workspace) const CHIP_H: f32 = 26.0;
 /// How wide a chip is, and the least it is made when the room is short.
 pub(in crate::workspace) const CHIP_W: f32 = 148.0;
 pub(in crate::workspace) const CHIP_MIN_W: f32 = 96.0;
-/// The air between two chips.
+/// The air between two chips, and between a chip and a float that stands beside it.
 pub(in crate::workspace) const CHIP_GAP: f32 = 6.0;
+/// How wide the `+N` chip is: a sign and a digit or two.
+pub(in crate::workspace) const MORE_W: f32 = 40.0;
 /// The tile in a chip: the head's, a little smaller, so that the dot at its corner is the head's dot.
 const CHIP_TILE: f32 = 18.0;
+/// How long a chip takes to come into the strip, and how far under its place it sets out.
+const ARRIVE: Duration = Duration::from_millis(150);
+const ARRIVE_RISE: f32 = 8.0;
 
 /// What one chip says: the pane it stands for, and how that pane shows itself (`FloatLook`, the head's own).
 pub(in crate::workspace) struct Chip {
@@ -27,21 +35,118 @@ pub(in crate::workspace) struct Chip {
     pub look: FloatLook,
 }
 
-/// The row along the foot of `area` that the chips stand in: as wide as the room between the insets that the floats keep, and standing where the foot
-/// of a float in a bottom corner stands.
+/// Where the strip stands: the row along the foot that holds it, the chips that are drawn in it and the `+N` chip for the rest. The boxes are in the
+/// row's own coordinates, so the row is as wide as what stands in it and a press beside it reaches the panes.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::workspace) struct Plan {
+    pub row: Rect,
+    /// One box for each chip that is drawn, in the order of the chips; the chips after them are the ones that `more` stands for.
+    pub chips: Vec<Rect>,
+    /// How many chips have no room, and where the chip that says so stands.
+    pub more: Option<(usize, Rect)>,
+}
+
+/// The band along the foot of `area` that the chips may stand in: as wide as the room between the insets that the floats keep, and standing where the
+/// foot of a float in a bottom corner stands.
 pub(in crate::workspace) fn row_in(area: Rect) -> Rect {
     Rect::new(area.x + INSET, area.bottom() - INSET - CHIP_H, (area.w - 2.0 * INSET).max(0.0), CHIP_H)
 }
 
-/// The boxes of `count` chips along `row`, from its left, in the row's own coordinates: each as wide as `CHIP_W` and no less than the room that is
-/// left when they share it, so that three chips are three chips in a window that is narrow.
-pub(in crate::workspace) fn boxes(row: Rect, count: usize) -> Vec<Rect> {
-    if count == 0 {
-        return Vec::new();
+/// What of `band` is free, from left to right as `(left, right)`: the stretches that no box of `avoid` crosses, with a gap of air kept from each box.
+fn free_stretches(band: Rect, avoid: &[Rect]) -> Vec<(f32, f32)> {
+    let mut blocked: Vec<(f32, f32)> = avoid
+        .iter()
+        .filter(|rect| rect.w > 0.0 && rect.y < band.bottom() && rect.bottom() > band.y)
+        .map(|rect| (rect.x - CHIP_GAP, rect.right() + CHIP_GAP))
+        .collect();
+    blocked.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut free = Vec::new();
+    let mut at = band.x;
+    for (from, to) in blocked {
+        if from > at {
+            free.push((at, from.min(band.right())));
+        }
+        at = at.max(to);
     }
+    if at < band.right() {
+        free.push((at, band.right()));
+    }
+    free.retain(|(left, right)| right > left);
+    free
+}
+
+/// Where the strip of `count` chips stands in the panes' `area`, standing clear of `avoid` (the floats that are drawn, the pile of parked panes). All
+/// of the chips stand in ONE row, from the left of the widest free stretch of the foot (the leftmost of equals), each as wide as `CHIP_W` and no less
+/// than the room that is left when they share it. When even the least width of them all does not fit, as many as fit stand in it and the last place is
+/// a `+N` chip for the others. None where there is nothing to put (no chip) or no room even for the `+N` chip.
+pub(in crate::workspace) fn plan(area: Rect, count: usize, avoid: &[Rect]) -> Option<Plan> {
+    if count == 0 {
+        return None;
+    }
+    let band = row_in(area);
+    let (left, right) = free_stretches(band, avoid)
+        .into_iter()
+        .max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0)).then(b.0.total_cmp(&a.0)))?;
+    let room = right - left;
     let gaps = CHIP_GAP * (count - 1) as f32;
-    let width = ((row.w - gaps) / count as f32).clamp(CHIP_MIN_W.min(CHIP_W), CHIP_W);
-    (0..count).map(|at| Rect::new((width + CHIP_GAP) * at as f32, 0.0, width, CHIP_H)).collect()
+    if count as f32 * CHIP_MIN_W + gaps <= room {
+        let width = ((room - gaps) / count as f32).clamp(CHIP_MIN_W, CHIP_W);
+        let chips = (0..count).map(|at| Rect::new((width + CHIP_GAP) * at as f32, 0.0, width, CHIP_H)).collect();
+        return Some(Plan { row: Rect::new(left, band.y, count as f32 * width + gaps, CHIP_H), chips, more: None });
+    }
+    // Not all of them: `fit` chips, a gap and the `+N` chip, as many as the room holds at their least width.
+    let fit = (0..count).rev().find(|fit| *fit as f32 * (CHIP_MIN_W + CHIP_GAP) + MORE_W <= room)?;
+    let width = if fit == 0 { 0.0 } else { ((room - MORE_W - CHIP_GAP * fit as f32) / fit as f32).clamp(CHIP_MIN_W, CHIP_W) };
+    let chips = (0..fit).map(|at| Rect::new((width + CHIP_GAP) * at as f32, 0.0, width, CHIP_H)).collect();
+    let more = Rect::new((width + CHIP_GAP) * fit as f32, 0.0, MORE_W, CHIP_H);
+    Some(Plan { row: Rect::new(left, band.y, more.right(), CHIP_H), chips, more: Some((count - fit, more)) })
+}
+
+/// How clear the chip at `rect` is: see-through while the person types and the chip covers where they type, and clear again `SEE_THROUGH_MS` after the
+/// last key (the same rule as a float's, `model::clearness`).
+fn clearness_of(rect: Rect, typing: Option<Rect>, since_ms: Option<u64>) -> f32 {
+    model::clearness(typing.is_some_and(|typing| model::covers(rect, typing)), since_ms)
+}
+
+/// A chip that came into the strip lately: its pane, when, and the number of the run (an animation is keyed by it).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Arrival {
+    pane: PaneId,
+    began: Instant,
+    number: u64,
+}
+
+/// What the move of a chip keeps between two frames. It lives in the window's keyed state, so that the workspace has no field for it.
+#[derive(Default)]
+struct Memory {
+    /// The tab in front on the last frame, and the panes that had a chip on it.
+    seen: Option<(u64, Vec<PaneId>)>,
+    runs: Vec<Arrival>,
+    count: u64,
+}
+
+impl Memory {
+    /// Looks at a frame: a chip that was not in the strip of this tab on the frame before begins a run; a run is dropped after `ARRIVE` and when
+    /// another tab comes to the front. The first frame, and a tab that was not in front, have nothing to come from: what is there stands still.
+    fn look(&mut self, tab: u64, chips: &[PaneId], now: Instant) {
+        self.runs.retain(|run| now.saturating_duration_since(run.began) < ARRIVE);
+        match self.seen.take() {
+            Some((was_tab, was)) if was_tab == tab => {
+                for pane in chips.iter().filter(|pane| !was.contains(pane)) {
+                    self.count += 1;
+                    self.runs.retain(|run| run.pane != *pane);
+                    self.runs.push(Arrival { pane: *pane, began: now, number: self.count });
+                }
+            }
+            _ => self.runs.clear(),
+        }
+        self.seen = Some((tab, chips.to_vec()));
+    }
+
+    /// The runs that are on at `now`.
+    fn running(&self, now: Instant) -> Vec<Arrival> {
+        self.runs.iter().copied().filter(|run| now.saturating_duration_since(run.began) < ARRIVE).collect()
+    }
 }
 
 impl Workspace {
@@ -50,23 +155,65 @@ impl Workspace {
         self.float.minimized(tab.id).map(|float| Chip { pane: float.pane, look: self.float_look(float.pane, cx) }).collect()
     }
 
-    /// The strip of `tab` over its panes: one chip for each float that is put away, and nothing at all where none is. It stands over the frames of the
-    /// floats that are drawn, so that a chip is never under one.
-    pub(in crate::workspace) fn render_float_strip(&self, tab: &Tab, area: Rect, _window: &mut Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
-        let chips = self.chips(tab, cx);
-        if chips.is_empty() {
+    /// What the strip stands clear of: the boxes of the floats that are drawn (a tab too narrow for floats docks them, and has no frame to avoid)
+    /// and the pile of parked panes, which is drawn over the foot of the panes in the middle.
+    fn strip_avoids(&self, tab: &Tab, area: Rect) -> Vec<Rect> {
+        let mut avoid: Vec<Rect> = Vec::new();
+        if area.w >= NARROW {
+            avoid.extend(self.float.drawn(tab.id).map(|float| float_rect(area, float.corner, float.size)));
+        }
+        if !self.parked_panes.is_empty() && self.park.hand.is_none() {
+            avoid.push(super::super::park::plan::pile_in(area));
+        }
+        avoid
+    }
+
+    /// The chips that came into the strip a moment ago, and the frame looked at (`Memory::look`). None where motion is not wanted (`widgets::moves`).
+    fn chip_arrivals(&self, tab: u64, chips: &[PaneId], window: &mut Window, cx: &mut Context<Self>) -> Vec<Arrival> {
+        if !widgets::moves() {
             return Vec::new();
         }
-        let row = row_in(area);
-        let mut strip = div().absolute().left(px(row.x)).top(px(row.y)).w(px(row.w)).h(px(row.h));
-        for (chip, rect) in chips.into_iter().zip(boxes(row, self.float.minimized(tab.id).count())) {
-            strip = strip.child(self.render_chip(chip, rect, cx));
+        let memory = window.use_keyed_state("float-strip-memory", cx, |_, _| Memory::default());
+        let now = widgets::now();
+        memory.update(cx, |memory, _| memory.look(tab, chips, now));
+        memory.read(cx).running(now)
+    }
+
+    /// The strip of `tab` over its panes: one chip for each float that is put away, in one row, and nothing at all where none is. It stands over the
+    /// frames of the floats, but clear of them, so that a chip is never under one.
+    pub(in crate::workspace) fn render_float_strip(&self, tab: &Tab, area: Rect, window: &mut Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        let chips = self.chips(tab, cx);
+        let panes: Vec<PaneId> = chips.iter().map(|chip| chip.pane).collect();
+        // Looked at on every frame, also when there is no chip, so that the first chip that comes is seen to come.
+        let arrivals = self.chip_arrivals(tab.id, &panes, window, cx);
+        let Some(plan) = plan(area, chips.len(), &self.strip_avoids(tab, area)) else { return Vec::new() };
+        let now = widgets::now();
+        let since = self.float.typed.get().map(|at| now.saturating_duration_since(at).as_millis() as u64);
+        let typing = self.typing_box(tab, cx);
+        let clear_at = |rect: Rect| clearness_of(Rect::new(plan.row.x + rect.x, plan.row.y + rect.y, rect.w, rect.h), typing, since);
+        let hidden: Vec<PaneId> = panes[plan.chips.len()..].to_vec();
+        let mut see_through = false;
+        let mut strip = div().absolute().left(px(plan.row.x)).top(px(plan.row.y)).w(px(plan.row.w)).h(px(plan.row.h));
+        for (chip, rect) in chips.into_iter().zip(plan.chips.iter().copied()) {
+            let clear = clear_at(rect);
+            see_through |= clear < 1.0;
+            let arrival = arrivals.iter().copied().find(|arrival| arrival.pane == chip.pane);
+            strip = strip.child(self.render_chip(chip, rect, clear, arrival, cx));
+        }
+        if let Some((count, rect)) = plan.more {
+            let clear = clear_at(rect);
+            see_through |= clear < 1.0;
+            strip = strip.child(self.render_more(count, hidden, rect, clear, cx));
+        }
+        if see_through {
+            self.float_repaint(SEE_THROUGH_MS.saturating_sub(since.unwrap_or(0)), cx);
         }
         vec![probe::named(strip, || "float-strip".to_string()).into_any_element()]
     }
 
-    /// One chip at `rect` of the strip: the pane's tile with its dot, and its name. It lies over the panes and takes the press itself.
-    fn render_chip(&self, chip: Chip, rect: Rect, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// One chip at `rect` of the strip: the pane's tile with its dot, and its name. It lies over the panes and takes the press itself. `clear` is how
+    /// clear it is, and `arrival` its move when it has just come.
+    fn render_chip(&self, chip: Chip, rect: Rect, clear: f32, arrival: Option<Arrival>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let id = chip.pane;
         let FloatLook { name, tint, face, status } = chip.look;
@@ -77,6 +224,8 @@ impl Workspace {
         let hover = Hsla { a: 1.0, ..crate::theme::over(theme.pill_hover, fill) };
         let tip = widgets::tip_with(name.clone(), "Show pane".to_string(), theme);
         let label = SharedString::from(name);
+        // While a pane is carried no chip blocks the pointer: the zones of the panes under it take the drop, as under the frame of a float.
+        let carried = self.carrying.is_some();
         let chip = div()
             .id(("float-chip", id))
             .absolute()
@@ -96,7 +245,8 @@ impl Workspace {
             .shadow(design::shadow(&theme, Tone::Raised))
             .cursor_pointer()
             .hover(move |style| style.bg(hover))
-            .occlude()
+            .when(!carried, |chip| chip.occlude())
+            .when(clear < 1.0, |chip| chip.opacity(clear))
             .tooltip(tip)
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
@@ -121,42 +271,232 @@ impl Workspace {
                     .text_color(theme.text_dim)
                     .child(label),
             );
-        probe::named(chip, move || format!("float-chip-{id}")).into_any_element()
+        let chip = probe::named(chip, move || format!("float-chip-{id}"));
+        match arrival {
+            // The chip comes up from a little below its place and clears as it comes.
+            Some(run) => chip
+                .with_animation(("float-chip-arrive", (run.number << 16) | u64::from(id)), Animation::new(ARRIVE), move |chip, done| {
+                    let way = widgets::settle(done);
+                    chip.top(px(rect.y + (1.0 - way) * ARRIVE_RISE)).opacity(clear * way)
+                })
+                .into_any_element(),
+            None => chip.into_any_element(),
+        }
+    }
+
+    /// The `+N` chip at `rect`: `count` floats that are put away have no room in the row, and a press lists them (`hidden`, in the order of the chips).
+    fn render_more(&self, count: usize, hidden: Vec<PaneId>, rect: Rect, clear: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let fill = float_fill(&theme);
+        let hover = Hsla { a: 1.0, ..crate::theme::over(theme.pill_hover, fill) };
+        let title = if count == 1 { "1 more floating pane".to_string() } else { format!("{count} more floating panes") };
+        let carried = self.carrying.is_some();
+        let more = div()
+            .id("float-strip-more")
+            .absolute()
+            .left(px(rect.x))
+            .top(px(rect.y))
+            .w(px(rect.w))
+            .h(px(rect.h))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(design::R_SMALL))
+            .bg(fill)
+            .border_1()
+            .border_color(theme.card_border)
+            .shadow(design::shadow(&theme, Tone::Raised))
+            .cursor_pointer()
+            .hover(move |style| style.bg(hover))
+            .when(!carried, |more| more.occlude())
+            .when(clear < 1.0, |more| more.opacity(clear))
+            .tooltip(widgets::tip_with(title, "Show one".to_string(), theme))
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                this.open_more_chips_menu(hidden.clone(), event.position(), window, cx);
+            }))
+            .text_size(px(12.0))
+            .text_color(theme.text_dim)
+            .child(SharedString::from(format!("+{count}")));
+        probe::named(more, || "float-strip-more".to_string()).into_any_element()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::model::Corner;
 
     fn area() -> Rect {
         Rect::new(0.0, 40.0, 1000.0, 700.0)
+    }
+
+    fn bottom_right() -> Rect {
+        float_rect(area(), Corner::BottomRight, None)
+    }
+
+    fn bottom_left() -> Rect {
+        float_rect(area(), Corner::BottomLeft, None)
+    }
+
+    /// The boxes of a plan in the area's own coordinates.
+    fn placed(plan: &Plan) -> Vec<Rect> {
+        plan.chips.iter().chain(plan.more.iter().map(|(_, rect)| rect)).map(|rect| Rect::new(plan.row.x + rect.x, plan.row.y + rect.y, rect.w, rect.h)).collect()
+    }
+
+    fn crosses(a: Rect, b: Rect) -> bool {
+        a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
+    }
+
+    #[test]
+    fn nothing_put_away_is_no_strip() {
+        assert_eq!(plan(area(), 0, &[]), None);
     }
 
     #[test]
     fn the_row_stands_where_the_foot_of_a_float_in_a_bottom_corner_stands() {
         let row = row_in(area());
         assert_eq!((row.x, row.w, row.h), (INSET, 1000.0 - 2.0 * INSET, CHIP_H));
-        let float = super::super::model::float_rect(area(), super::super::model::Corner::BottomLeft, None);
-        assert_eq!(row.bottom(), float.bottom(), "the chips and a float of the bottom corner share one line at the foot");
+        assert_eq!(row.bottom(), bottom_left().bottom(), "the chips and a float of the bottom corner share one line at the foot");
     }
 
     #[test]
-    fn chips_stand_one_after_the_other_from_the_left_at_their_own_width() {
-        let boxes = boxes(row_in(area()), 3);
-        assert_eq!(boxes.len(), 3);
-        assert_eq!((boxes[0].x, boxes[0].w, boxes[0].h), (0.0, CHIP_W, CHIP_H));
-        assert_eq!(boxes[1].x, CHIP_W + CHIP_GAP);
-        assert_eq!(boxes[2].x, 2.0 * (CHIP_W + CHIP_GAP));
-        assert!(boxes.windows(2).all(|pair| pair[0].right() + CHIP_GAP <= pair[1].x + 0.01), "a gap of air between two chips");
+    fn chips_stand_one_after_the_other_from_the_left_at_their_own_width_in_a_row_that_holds_just_them() {
+        let plan = plan(area(), 3, &[]).expect("a strip");
+        assert_eq!(plan.more, None);
+        assert_eq!(plan.chips.len(), 3);
+        assert_eq!((plan.chips[0].x, plan.chips[0].w, plan.chips[0].h), (0.0, CHIP_W, CHIP_H));
+        assert_eq!(plan.chips[1].x, CHIP_W + CHIP_GAP);
+        assert_eq!(plan.chips[2].x, 2.0 * (CHIP_W + CHIP_GAP));
+        assert!(plan.chips.windows(2).all(|pair| pair[0].right() + CHIP_GAP <= pair[1].x + 0.01), "a gap of air between two chips");
+        assert_eq!((plan.row.x, plan.row.y), (INSET, row_in(area()).y), "from the left of the foot");
+        assert_eq!(plan.row.w, plan.chips[2].right(), "the row is as wide as the chips: a press beside it reaches the panes");
     }
 
     #[test]
     fn a_narrow_row_shares_its_room_and_no_chip_is_less_than_the_least() {
-        let row = Rect::new(0.0, 0.0, 330.0, CHIP_H);
-        let boxes = boxes(row, 3);
-        assert!(boxes.iter().all(|chip| chip.w < CHIP_W && chip.w >= CHIP_MIN_W), "{boxes:?}");
-        assert!(boxes[2].right() <= row.w + 0.01, "three chips fit in {} points: {boxes:?}", row.w);
-        assert!(super::boxes(row, 0).is_empty());
+        // 3 chips at the least width and their gaps are 300 points: a row of 330 shares what is left, and each chip is still wider than the least.
+        let area = Rect::new(0.0, 0.0, 330.0 + 2.0 * INSET, 400.0);
+        let plan = plan(area, 3, &[]).expect("a strip");
+        assert_eq!(plan.more, None, "all three fit");
+        assert!(plan.chips.iter().all(|chip| chip.w < CHIP_W && chip.w >= CHIP_MIN_W), "{:?}", plan.chips);
+        assert!(plan.row.right() <= area.right() - INSET + 0.01, "three chips fit in the row: {plan:?}");
+    }
+
+    #[test]
+    fn the_strip_stands_clear_of_the_floats_that_are_drawn() {
+        // A float in the bottom right: the chips take the stretch of the foot at its left.
+        let plan = plan(area(), 3, &[bottom_right()]).expect("a strip");
+        assert_eq!(plan.more, None);
+        for rect in placed(&plan) {
+            assert!(!crosses(rect, bottom_right()), "{rect:?} stands under the float {:?}", bottom_right());
+            assert!(bottom_right().x - (rect.x + rect.w) >= CHIP_GAP - 0.01, "air between the last chip and the float");
+        }
+        // A float in the bottom left: they begin after it.
+        let plan = plan_of(3, &[bottom_left()]);
+        assert!(plan.row.x >= bottom_left().right() + CHIP_GAP - 0.01, "{plan:?}");
+        // A float in a top corner is not on the foot: nothing to keep clear of.
+        let top = float_rect(area(), Corner::TopRight, None);
+        assert_eq!(super::plan(area(), 3, &[top]), super::plan(area(), 3, &[]));
+    }
+
+    fn plan_of(count: usize, avoid: &[Rect]) -> Plan {
+        plan(area(), count, avoid).expect("a strip")
+    }
+
+    #[test]
+    fn two_floats_on_the_foot_leave_the_stretch_between_them_and_what_does_not_fit_is_a_more_chip() {
+        let between = plan_of(2, &[bottom_left(), bottom_right()]);
+        assert_eq!((between.chips.len(), between.more), (2, None), "two chips fit in the middle");
+        assert!(placed(&between).iter().all(|rect| !crosses(*rect, bottom_left()) && !crosses(*rect, bottom_right())));
+        // The stretch is 1000 - 24 - 2 * 380 - 2 * 6 = 204 wide: three chips at the least width need 300, and one chip with the `+2` chip is what it holds.
+        let three = plan_of(3, &[bottom_left(), bottom_right()]);
+        assert_eq!(three.chips.len(), 1, "{three:?}");
+        assert_eq!(three.more.map(|(count, _)| count), Some(2));
+        assert!(placed(&three).iter().all(|rect| !crosses(*rect, bottom_left()) && !crosses(*rect, bottom_right())));
+    }
+
+    #[test]
+    fn what_does_not_fit_is_one_more_chip_in_the_same_row_and_never_a_second_row() {
+        let narrow = Rect::new(0.0, 0.0, 280.0, 600.0);
+        let plan = plan(narrow, 3, &[]).expect("a strip");
+        let (count, more) = plan.more.expect("three chips do not fit in 256 points");
+        assert_eq!(count, 3 - plan.chips.len(), "the `+N` is exactly the chips that were left out");
+        assert_eq!(more.w, MORE_W);
+        assert!(plan.chips.iter().all(|chip| chip.y == more.y && chip.y == 0.0 && chip.h == CHIP_H && chip.w >= CHIP_MIN_W), "one row: {plan:?}");
+        assert!(more.x >= plan.chips.last().map_or(0.0, |chip| chip.right() + CHIP_GAP) - 0.01, "the `+N` chip stands after the last chip");
+        assert!(plan.row.right() <= narrow.right() - INSET + 0.01 && plan.row.x >= INSET, "inside the insets: {plan:?}");
+        // The narrower the room, the fewer chips stand: the number that does is the most the room holds, and the rest is the `+N`.
+        let mut fit = Vec::new();
+        for width in [150.0, 200.0, 280.0, 360.0] {
+            let plan = super::plan(Rect::new(0.0, 0.0, width, 600.0), 3, &[]).expect("a strip");
+            fit.push((plan.chips.len(), plan.more.map(|(count, _)| count)));
+        }
+        assert_eq!(fit, vec![(0, Some(3)), (1, Some(2)), (2, Some(1)), (3, None)]);
+    }
+
+    #[test]
+    fn a_row_with_room_for_nothing_is_no_strip() {
+        assert_eq!(plan(Rect::new(0.0, 0.0, 60.0, 600.0), 2, &[]), None, "36 points hold not even the `+N` chip");
+        assert_eq!(plan(area(), 1, &[Rect::new(0.0, 0.0, 1000.0, 740.0)]), None, "a float over the whole foot leaves none");
+    }
+
+    #[test]
+    fn the_pile_of_parked_panes_is_kept_clear_of_and_the_wider_side_is_taken() {
+        let pile = super::super::super::park::plan::pile_in(area());
+        let plan = plan_of(3, &[pile]);
+        assert!(placed(&plan).iter().all(|rect| !crosses(*rect, pile)), "{plan:?} under {pile:?}");
+        // The two sides are as wide as each other: the left one is taken.
+        assert_eq!(plan.row.x, INSET);
+        // A float in the bottom left makes the right side the wider: they stand there.
+        let plan = plan_of(3, &[pile, bottom_left()]);
+        assert!(plan.row.x >= pile.right(), "{plan:?}");
+    }
+
+    #[test]
+    fn a_chip_over_the_line_that_is_typed_on_is_see_through_for_a_while() {
+        let chip = Rect::new(12.0, 700.0, 148.0, CHIP_H);
+        let typing = Rect::new(20.0, 706.0, 8.0, 16.0);
+        assert_eq!(clearness_of(chip, Some(typing), Some(100)), model::SEE_THROUGH);
+        assert_eq!(clearness_of(chip, Some(typing), Some(SEE_THROUGH_MS)), 1.0, "clear again after the last key");
+        assert_eq!(clearness_of(chip, Some(Rect::new(500.0, 300.0, 8.0, 16.0)), Some(100)), 1.0, "a line that it does not cover");
+        assert_eq!(clearness_of(chip, None, Some(100)), 1.0, "a float has the keyboard: nothing is typed under the chips");
+        assert_eq!(clearness_of(chip, Some(typing), None), 1.0, "nothing was typed yet");
+    }
+
+    #[test]
+    fn a_chip_that_comes_has_a_run_of_its_own_and_what_was_there_stands_still() {
+        let mut memory = Memory::default();
+        let start = Instant::now();
+        let after = |millis: u64| start + Duration::from_millis(millis);
+        memory.look(1, &[], start);
+        assert!(memory.running(start).is_empty(), "the first frame has nothing to come from");
+        memory.look(1, &[5], after(10));
+        assert_eq!(memory.running(after(10)).iter().map(|run| run.pane).collect::<Vec<_>>(), vec![5], "a chip that was not there comes");
+        let number = memory.running(after(10))[0].number;
+        // Looking again keeps the run and its number, so that the animation is not begun again.
+        memory.look(1, &[5], after(60));
+        assert_eq!(memory.running(after(60))[0].number, number);
+        // A second chip comes while the first is on its way: each has its own run.
+        memory.look(1, &[5, 6], after(80));
+        assert_eq!(memory.running(after(80)).len(), 2);
+        // The run ends after its time, and a chip that was there stays still.
+        let end = ARRIVE.as_millis() as u64;
+        memory.look(1, &[5, 6], after(10 + end + 5));
+        assert_eq!(memory.running(after(10 + end + 5)).iter().map(|run| run.pane).collect::<Vec<_>>(), vec![6]);
+        memory.look(1, &[5, 6], after(80 + end + 5));
+        assert!(memory.running(after(80 + end + 5)).is_empty());
+    }
+
+    #[test]
+    fn another_tab_in_front_has_no_chips_that_come_and_the_chips_of_the_tab_before_are_dropped() {
+        let mut memory = Memory::default();
+        let start = Instant::now();
+        memory.look(1, &[], start);
+        memory.look(1, &[5], start + Duration::from_millis(5));
+        memory.look(2, &[7], start + Duration::from_millis(10));
+        assert!(memory.running(start + Duration::from_millis(10)).is_empty(), "the tab that comes to the front stands as it is");
+        memory.look(1, &[5], start + Duration::from_millis(20));
+        assert!(memory.running(start + Duration::from_millis(20)).is_empty(), "and so does the one that comes back");
     }
 }
