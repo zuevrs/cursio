@@ -30,14 +30,21 @@ use crate::theme::Theme;
 use gpui_kit::{AnyElement, InteractiveElement, IntoElement, MouseButton, ParentElement as _, Styled as _, Window, WindowControlArea, div};
 use rules::{BUTTON_WIDTH, Button, COVER_HEIGHT};
 
+/// Whether the window is drawn as a Windows one: in the program on Windows. The tests of the window itself are the Mac's on every system (the gate reads a Mac's numbers, and a
+/// Windows or a Linux machine that runs them reads the same ones: `keymap::windows::windows_keys` is the same rule for the keys), so a window that a test draws is a Mac's one
+/// there too. What is Windows' is read through the `_as` forms below, `rules::room`, `one_row_allowed` and `left_room_for`, which take the choice as an argument.
+pub(crate) fn windows_window() -> bool {
+    cfg!(windows) && !cfg!(test)
+}
+
 /// The window's content, with the three buttons over it where the window is a Windows one: the content takes the whole window, and the buttons are drawn over everything
 /// the window draws (`covered` says that a sheet is over the window, and then a strip along the top that moves the window stays over the sheet too). Anywhere else the
 /// content is what it was.
 pub(crate) fn wrap(content: impl IntoElement, theme: Theme, covered: bool, window: &Window) -> AnyElement {
-    wrap_as(cfg!(windows), content, theme, covered, window)
+    wrap_as(windows_window(), content, theme, covered, window)
 }
 
-/// `wrap` for a window that is a Windows one (`windows`) or is not: the one choice that `cfg!(windows)` makes, as an argument, so that a window test draws either, whatever
+/// `wrap` for a window that is a Windows one (`windows`) or is not: the one choice that `windows_window` makes, as an argument, so that a window test draws either, whatever
 /// it is built for.
 pub(crate) fn wrap_as(windows: bool, content: impl IntoElement, theme: Theme, covered: bool, window: &Window) -> AnyElement {
     if !windows {
@@ -57,14 +64,14 @@ pub(crate) fn wrap_as(windows: bool, content: impl IntoElement, theme: Theme, co
 /// How much of the right end of the top row the three buttons take in this window, in design points: nothing where the window is not a Windows one or is in full screen.
 /// The bar, the head of a list at the right and the bar of a window with no tab keep this much clear.
 pub(crate) fn room(window: &Window) -> f32 {
-    rules::room(cfg!(windows), window.is_fullscreen())
+    rules::room(windows_window(), window.is_fullscreen())
 }
 
 /// A place that takes the window by a press: the free part of the bar, of a list's head, of a pane's head. On a Windows window it says what it is (the caption) and the system
 /// moves the window and maximizes it on a double press; anywhere else a press asks the system for the move. It must not be under a button or another control that is pressed:
 /// the platform gives the press to the first place that was drawn.
 pub(crate) fn drags_the_window<E: InteractiveElement>(element: E) -> E {
-    drags_the_window_as(cfg!(windows), element)
+    drags_the_window_as(windows_window(), element)
 }
 
 /// `drags_the_window` for a window that is a Windows one (`windows`) or is not.
@@ -79,7 +86,7 @@ fn drags_the_window_as<E: InteractiveElement>(windows: bool, element: E) -> E {
 /// The place that takes the window by a press under the controls of a row, on a Mac and a Linux: the whole row, drawn first, with the controls over it. A Windows window has
 /// none: the platform gives the press to the first place that was drawn, and a place under a control would take the control's presses (`drag_between` is the Windows way).
 pub(crate) fn drag_under_row() -> Option<gpui_kit::Div> {
-    drag_under_row_as(cfg!(windows))
+    drag_under_row_as(windows_window())
 }
 
 fn drag_under_row_as(windows: bool) -> Option<gpui_kit::Div> {
@@ -89,7 +96,7 @@ fn drag_under_row_as(windows: bool) -> Option<gpui_kit::Div> {
 /// The place that takes the window by a press between the controls of a row, as a child of its own that takes the room the controls leave: on a Windows window only (a
 /// Mac's and a Linux's is the one under the row, `drag_under_row`).
 pub(crate) fn drag_between() -> Option<gpui_kit::Div> {
-    drag_between_as(cfg!(windows))
+    drag_between_as(windows_window())
 }
 
 fn drag_between_as(windows: bool) -> Option<gpui_kit::Div> {

@@ -829,7 +829,7 @@ const TRAFFIC_LIGHT_ROOM: f32 = 78.0;
 /// the real pixel reserve (`left_room * scale`) is never less than `TRAFFIC_LIGHT_ROOM` (`78 pt`).
 /// A Windows window keeps no room for them at all (`left_room_for`).
 pub(crate) fn left_room(fullscreen: bool, scale: f32) -> f32 {
-    left_room_for(cfg!(windows), fullscreen, scale)
+    left_room_for(crate::caption::windows_window(), fullscreen, scale)
 }
 
 /// `left_room` for a window that is a Windows one (`windows`) or is not, so that a test reads either whatever it is built for. A Windows window has no traffic lights: its
