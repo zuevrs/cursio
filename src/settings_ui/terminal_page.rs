@@ -383,6 +383,9 @@ impl SettingsView {
             self.row_chips("Interface style", "", INTERFACE_STYLE_WORDS, interface_style),
             // Two buttons, one for each list of Customize View; each puts the settings away and opens its list over the window.
             self.row("Buttons", BUTTONS_ABOUT, BUTTONS_WORDS, buttons),
+            // The editor of a colour scheme opens over the window the same way, the settings put away to let the window be its preview
+            // (`build185_rex_theme_editor`): it stands beside `Buttons`, after every row that a script clicks without scrolling.
+            self.scheme_editor_item(cx),
             // An action more than a setting: a group of its own, last.
             Item::Break,
             self.row(
@@ -395,8 +398,6 @@ impl SettingsView {
                     || "import-terminal".to_string(),
                 ),
             ),
-            // The editor of a colour scheme is an action too, and stands after the import so that no row a script clicks without scrolling has moved.
-            self.scheme_editor_item(cx),
         ];
         if !pair.is_empty() {
             let at = items.iter().position(|item| matches!(item, Item::Heading("Icons"))).unwrap_or(items.len());

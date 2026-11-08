@@ -1,4 +1,4 @@
-//! The sheet that edits a colour scheme (build185, e1). It opens from Settings, Appearance (`Edit this scheme...` and `New scheme...`), and it is a
+//! The sheet that edits a colour scheme (build185, e1). It opens from Settings, Appearance (`Edit...` and `New scheme...`), and it is a
 //! card at the right of the window with a name and five colours: each colour is a swatch and a field for its `#rrggbb`, and there is no wheel and no
 //! palette of swatches to choose from. There is no preview of its own: the window is the preview. Every colour that is whole is put on the window
 //! as it is typed (the shell does it, `shell/theme_editor.rs`), the sheet itself is drawn in them, and a card that stood in a corner would hide what
