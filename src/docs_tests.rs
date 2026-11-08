@@ -106,6 +106,26 @@ fn the_pictures_the_documents_show_are_there_and_small() {
     }
 }
 
+/// The text of the section that begins with the line `## HEADING`: from the line after it to the line before the next `## ` (or to the end).
+fn section<'a>(text: &'a str, heading: &str) -> &'a str {
+    let marker = format!("\n## {heading}\n");
+    let from = text.find(&marker).unwrap_or_else(|| panic!("no section `## {heading}`")) + marker.len();
+    let rest = &text[from..];
+    &rest[..rest.find("\n## ").unwrap_or(rest.len())]
+}
+
+/// The guide's section `A Thread` is where a person reads what a Thread can do, and it said neither what `Ask on the side` is (a question asked
+/// in a fork of the Thread's session, which adds nothing to the Thread) nor that a Thread goes on with another agent in its own pane under a quiet
+/// `Continued with ...` divider. Both are in the app, in the changelog and in rows of the reference, and the landing page may say only what the
+/// guide says (`fix278`, b1029).
+#[test]
+fn the_thread_section_of_the_guide_says_what_ask_on_the_side_is_and_that_a_thread_goes_on_with_another_agent() {
+    let (_, guide) = documents().into_iter().find(|(path, _)| path.ends_with("docs/GUIDE.md")).expect("docs/GUIDE.md is one of the documents");
+    let thread = section(&guide, "A Thread");
+    let missing: Vec<&str> = ["Ask on the side", "Continued with"].into_iter().filter(|words| !thread.contains(*words)).collect();
+    assert!(missing.is_empty(), "the section `A Thread` of docs/GUIDE.md lacks the words {missing:?}");
+}
+
 #[test]
 fn the_links_between_the_documents_lead_to_files() {
     for (path, text) in documents() {
