@@ -277,6 +277,12 @@ pub fn row_of(id: &str) -> Option<&'static Row> {
 }
 
 impl Row {
+    /// What the Keyboard page calls the command: its words, said the way the system says them (`os_words`: the command that ends the application is Quit on a
+    /// Mac and Exit on Windows).
+    pub fn title(&self) -> &'static str {
+        crate::os_words::title_of(self.id, self.words)
+    }
+
     /// The contexts the command has chords in.
     pub fn contexts(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.binds.iter().map(|bind| bind.context)
