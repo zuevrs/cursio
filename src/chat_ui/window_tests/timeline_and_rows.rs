@@ -1339,6 +1339,8 @@ fn undo_all_on_an_ended_turn_restores_the_project_from_its_checkpoint_with_no_co
     };
 
     run(&["init", "-q", "-b", "main"]);
+    // An undo puts the files back as the git of the machine writes them, with its `core.autocrlf` (Git for Windows sets it on): the test reads its own bytes.
+    run(&["config", "core.autocrlf", "false"]);
     let tracked = dir.join("src/app.rs");
     let staged = dir.join("src/staged.rs");
     std::fs::write(&tracked, "pub fn answer() -> u32 {\n    41\n}\n").unwrap();
