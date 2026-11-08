@@ -90,6 +90,7 @@ fn c5_plugins_has_the_extension_of_the_tenth_card() {
     });
 }
 
+#[cfg_attr(windows, ignore = "the line that is run is a powershell.exe line on Windows, where the test looks for the words of a shell line")]
 #[test]
 fn c6_the_words_hooks_use_for_an_agent_are_read_from_its_card() {
     with_tenth(|| {

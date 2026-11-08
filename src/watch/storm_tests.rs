@@ -29,6 +29,7 @@ pub(super) fn count_sorted(news: bool) {
 }
 
 /// The CPU that this process has used, user and system, on all its threads.
+#[cfg(unix)]
 fn process_cpu() -> Duration {
     // SAFETY: `usage` is zeroed and `getrusage` fills it in place.
     unsafe {
@@ -84,6 +85,7 @@ struct Storm {
 }
 
 /// The listening to `root` while `writer` makes `rate` files a second in `folder` (relative to the root) for `secs`; with no `folder`, only listening.
+#[cfg(unix)]
 fn storm(root: &Path, folder: Option<&str>, rate: u32, secs: f64) -> Storm {
     let (watch, mut woken) = start(root).expect("a project is listened to");
     // The listening has begun; what its own start made is let go of before the count begins.
@@ -121,6 +123,7 @@ fn storm(root: &Path, folder: Option<&str>, rate: u32, secs: f64) -> Storm {
     result
 }
 
+#[cfg(unix)]
 #[test]
 #[ignore = "a measurement, alone on a quiet mini: cargo test --locked --release --features offscreen watch::storm_tests::the_listening_under_a_storm -- --ignored --nocapture --test-threads 1"]
 fn the_listening_under_a_storm() {

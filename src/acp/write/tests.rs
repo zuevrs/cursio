@@ -324,6 +324,7 @@ read -r rest
     assert_eq!(told["result"], json!({"outcome": {"outcome": "selected", "optionId": "no"}}));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_does_not_answer_is_given_up_on_in_the_time_there_is_and_is_ended() {
     let scratch = Scratch::new("write-slow");
@@ -339,6 +340,7 @@ fn a_program_that_does_not_answer_is_given_up_on_in_the_time_there_is_and_is_end
     assert_gone(&pid_file);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_question_that_is_cancelled_in_the_middle_ends_at_once_and_ends_the_program() {
     let scratch = Scratch::new("write-cancel");
@@ -394,6 +396,7 @@ fn a_program_that_ends_at_once_or_cannot_be_run_is_told_in_words() {
 }
 
 /// The program whose id is in the file is not there, within a few seconds (its group was ended, and a signal takes a moment).
+#[cfg(unix)]
 fn assert_gone(pid_file: &Path) {
     let pid: i32 = std::fs::read_to_string(pid_file).unwrap().trim().parse().expect("a process id");
     let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));

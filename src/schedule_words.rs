@@ -261,6 +261,7 @@ mod tests {
         assert_eq!(when_words("sometimes"), "sometimes", "what is no schedule is given back as it was typed");
     }
 
+    #[cfg(unix)]
     #[test]
     fn what_a_schedule_starts_is_told_with_where() {
         let read = |body: &str| {

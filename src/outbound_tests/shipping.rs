@@ -201,6 +201,7 @@ fn the_name_of_a_task_is_one_plain_folder_whatever_it_is_given() {
 
 /// A task is never put where something already stands, a link included: a link at the task's place (left by anyone) is "there already", and the
 /// folder it points at is not made into a worktree.
+#[cfg(unix)]
 #[test]
 fn a_task_is_not_made_where_a_link_or_a_folder_already_stands() {
     let Some((_scratch, root)) = repo("t5-task-place", &[]) else { return };
@@ -221,6 +222,7 @@ fn a_task_is_not_made_where_a_link_or_a_folder_already_stands() {
 
 /// Archiving takes away ONLY the folder of a task that Cursio made in THIS repository, and through git (`git worktree remove`): the project itself,
 /// a plain folder, a link to either, a task of another repository and a worktree that a person made by hand are all refused and stay as they were.
+#[cfg(unix)]
 #[test]
 fn archiving_takes_away_only_a_task_that_cursio_made_in_this_repository_and_through_git() {
     let Some((_scratch, root)) = repo("t5-archive", &[]) else { return };

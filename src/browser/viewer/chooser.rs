@@ -242,6 +242,7 @@ mod tests {
         at.to_string_lossy().into_owned()
     }
 
+    #[cfg(unix)]
     #[test]
     fn files_that_are_there_pass_whatever_their_names_and_come_once_each() {
         let folder = folder("pass");
@@ -255,6 +256,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
     }
 
+    #[cfg_attr(windows, ignore = "a root written as a slash is not told as a folder on Windows (it has no drive), so the words differ")]
     #[test]
     fn what_is_not_a_file_that_is_there_is_told_in_words_and_nothing_is_given() {
         let folder = folder("refuse");
@@ -274,6 +276,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_long_name_is_cut_in_its_middle_and_a_name_with_a_line_break_is_one_line() {
         let long = format!("/tmp/{}.pdf", "very-long-name-".repeat(8));

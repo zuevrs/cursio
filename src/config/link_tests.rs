@@ -9,6 +9,7 @@ fn layout(server_id: u64) -> State {
     State { server_id, ..State::default() }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_at_the_layout_file_stays_a_link_and_the_file_it_points_at_has_the_layout() {
     let dir = kit::folder("state-links");
@@ -22,6 +23,7 @@ fn a_link_at_the_layout_file_stays_a_link_and_the_file_it_points_at_has_the_layo
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_layout_that_is_read_through_a_link_is_marked_as_being_restored_where_the_link_points() {
     let dir = kit::folder("state-links-load");
@@ -41,6 +43,7 @@ fn a_layout_that_is_read_through_a_link_is_marked_as_being_restored_where_the_li
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_layout_that_cannot_be_read_is_copied_beside_the_link_and_the_link_stays_where_it_is() {
     let dir = kit::folder("state-links-bad");

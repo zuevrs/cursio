@@ -46,6 +46,7 @@ fn shown_after_typing(shell: &str, home: &Path, line: &str) -> String {
     String::from_utf8_lossy(&said).into_owned()
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_typed_into_the_shell_of_a_pane_sees_what_the_persons_zshrc_zprofile_and_zshenv_export() {
     let Some(zsh) = ["/bin/zsh", "/usr/bin/zsh", "/opt/homebrew/bin/zsh", "/usr/local/bin/zsh"].iter().find(|path| Path::new(path).exists()) else {

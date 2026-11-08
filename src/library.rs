@@ -2181,6 +2181,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn native_skills_commands_and_rules_are_discovered_read_only_across_all_agent_folders() {
         let dir = folder("native-discover");

@@ -53,6 +53,7 @@ fn pairs_told(cx: &mut TestAppContext, scene: &Scene, root: &Path) -> Vec<(Strin
     record_of(cx, scene, root).tries.conflicts
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_conflict_is_told_to_an_agent_in_its_own_screen_once_for_each_head_and_base_and_a_fourth_is_never_told(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("conflict_each"), project("conflict_each"));
@@ -108,6 +109,7 @@ fn a_conflict_is_told_to_an_agent_in_its_own_screen_once_for_each_head_and_base_
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_conflict_and_a_red_check_in_one_look_are_two_sends_in_two_looks_and_never_both_at_once(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("conflict_red"), project("conflict_red"));
@@ -142,6 +144,7 @@ fn a_conflict_and_a_red_check_in_one_look_are_two_sends_in_two_looks_and_never_b
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_conflict_is_not_told_over_a_question_or_to_a_person_who_types_and_is_told_when_nothing_is_in_the_way(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("conflict_door"), project("conflict_door"));
@@ -175,6 +178,7 @@ fn a_conflict_is_not_told_over_a_question_or_to_a_person_who_types_and_is_told_w
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_shell_that_took_the_pane_at_the_door_is_not_told_of_a_conflict_and_the_loop_says_the_agent_left(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("conflict_shell"), project("conflict_shell"));
@@ -199,6 +203,7 @@ fn a_shell_that_took_the_pane_at_the_door_is_not_told_of_a_conflict_and_the_loop
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_thread_is_asked_by_the_same_door_and_a_thread_that_refuses_stops_the_loop_without_a_try(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("conflict_thread"), project("conflict_thread"));
@@ -217,6 +222,7 @@ fn a_thread_is_asked_by_the_same_door_and_a_thread_that_refuses_stops_the_loop_w
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn with_the_first_switch_off_a_conflict_is_nobodys_to_tell_and_merge_alone_only_holds(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("conflict_off"), project("conflict_off"));

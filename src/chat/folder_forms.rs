@@ -193,6 +193,7 @@ mod tests {
         assert_eq!(forms.under("/tmp/proj/sub/a.rs"), "sub/a.rs");
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_real_text_of_a_folder_that_is_there_comes_from_the_disk_once_and_is_what_an_agent_says() {
         let base = Scratch::new("folder-forms");
@@ -207,6 +208,7 @@ mod tests {
         assert_eq!(forms.under(&format!("{}x/src/lib.rs", real.display())), format!("{}x/src/lib.rs", real.display()), "a neighbour is not under it");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_link_that_points_nowhere_and_a_folder_that_is_not_there_are_no_trouble_to_the_disk() {
         let base = Scratch::new("folder-forms-gone");

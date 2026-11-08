@@ -929,6 +929,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[cfg_attr(windows, ignore = "a path written with a leading slash and no drive is read on Windows as a path on the current drive, so the words carry a drive the test does not expect")]
     #[test]
     fn the_file_is_the_one_that_was_named_else_the_one_that_was_declared_else_the_usual() {
         let dir = folder("locate");

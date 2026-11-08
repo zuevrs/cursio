@@ -245,6 +245,7 @@ fn a_config_that_is_not_toml_is_not_written_over_and_the_dialog_says_why(cx: &mu
     assert!(!told.contains("keys-added:"), "{told}");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_config_that_is_a_link_is_written_through_and_stays_a_link(cx: &mut TestAppContext) {
     let _guard = lock_window();

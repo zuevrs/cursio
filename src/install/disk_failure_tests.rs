@@ -114,6 +114,7 @@ fn a_settings_file_of_forty_megabytes_is_changed_whole_in_a_bounded_time_and_nev
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_that_is_a_file_or_a_link_to_nowhere_is_told_as_that_and_nothing_is_made() {
     let dir = kit::folder("install-folders");

@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 const NO_SERVER: &str = "no session server is running (open Cursio, or start a pane with `cursio spawn`)";
 
+#[cfg(unix)]
 #[test]
 fn where_nothing_answers_the_words_say_what_to_do() {
     assert_eq!(server_words(&Error::from_raw_os_error(libc::ENOENT)), NO_SERVER);
@@ -29,6 +30,7 @@ fn no_word_about_the_server_carries_the_number_of_the_system() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_server_that_took_too_long_is_told_so_and_a_refusal_is_not_given_the_name_of_the_server_twice() {
     // What a socket says when its read had a time to take and did not take it.

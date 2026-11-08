@@ -7,9 +7,15 @@ people who write code are in [../../docs/WINDOWS.md](../../docs/WINDOWS.md).
 | File | What it is |
 | --- | --- |
 | `check.sh` | Runs `cargo check` for `x86_64-pc-windows-msvc` from a Mac or Linux machine in one of four shapes and prints ONE line, `SHAPE ERRORS FILES` |
-| `ratchet.sh` | Compares the numbers of `check.sh` with `.github/windows-errors.txt`: fails when one grows, says `lower the file to N` when one shrinks |
+| `ratchet.sh` | Compares the numbers of `check.sh` with `.github/windows-errors.txt`: fails when one grows, says `lower the file to N` when one shrinks. The third number is the tests ignored on Windows (counted in `src`), and the test code itself is held at 0 errors |
+| `mark_unix_tests.py` | Puts `#[cfg(unix)]` on the tests and helpers that need a Unix, or `#[cfg_attr(windows, ignore = "WHY")]` on the ones a run named with a reason; one attribute line, never a changed body; dry run unless `--do`; stdlib only |
+| `test_mark_unix_tests.py` | 21 cases of the tool above on made-up Rust text: `python release/windows/test_mark_unix_tests.py` |
+| `scripts.md` | The e2e scripts on the PC: what in a script is POSIX shell or the Mac's and why, and the list of the fifteen that were to be read (empty until the scripts are on the PC) |
+| `scan_scripts.py` | Reads shell scripts and says for each what a Windows PC will not do as it is (text only, nothing is run; stdlib only): `python release/windows/scan_scripts.py a.sh b.sh` |
+| `test_scan_scripts.py` | 12 cases of the tool above on made-up scripts: `python release/windows/test_scan_scripts.py` |
+| `rr.sh` | Runs scripts of the e2e suite on the PC from Git Bash, each in a throwaway home with stand-in agents and none of the person's variables, and copies the pictures and texts back (written, not run; see "The loop with the PC") |
 | `rc-stub.sh` | A stand-in resource compiler, so that the window shapes can be checked on a Mac (see below) |
-| `test_check_ratchet.sh` | 62 cases that try the three scripts above on made-up text and a stand-in `cargo`; run by hand, `bash release/windows/test_check_ratchet.sh` |
+| `test_check_ratchet.sh` | 69 cases that try the three scripts above on made-up text and a stand-in `cargo`; run by hand, `bash release/windows/test_check_ratchet.sh` |
 | `GATE.md` | The lines that put the check into `par gate` and the round, and what each repository variable of the Windows CI does |
 | `setup_pc.ps1` | Makes the small Windows 11 PC ready; [../../docs/WINDOWS_PC.md](../../docs/WINDOWS_PC.md) says how |
 | `package.ps1` | Makes the unsigned zip of Cursio for Windows: `cursio-VERSION-windows-x64.zip` and its `.sha256` (see "The Windows image" below) |
@@ -25,7 +31,7 @@ The workflow is `.github/workflows/windows.yml`. The tables of places that build
 | --- | --- | --- | --- |
 | `headless` | `--no-default-features` | The session server that runs on a computer with no window | yes |
 | `window` | none | The app: the window and everything under it | yes |
-| `tests` | `--no-default-features --tests` | The test code, which is built for Windows too | yes |
+| `tests` | `--no-default-features --tests` | The test code, which is built for Windows too: held at 0 errors since fix181 (the third number of the file counts ignored tests, not errors) | yes |
 | `offscreen` | `--features offscreen` | The app with the scripted harness and PNG output | no: by hand |
 
 On the base these were measured (commit `1166987c2`, which is the base `2a0eb0cfa` and the new files of this folder, nothing of the
@@ -163,3 +169,52 @@ HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-F
 ```
 
 on a 64-bit Windows (`HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\EdgeUpdate\Clients\{...}` on a 32-bit one), and the same under `HKEY_CURRENT_USER\Software\Microsoft\EdgeUpdate\Clients\{...}` for a runtime that was set up for one person. No key, or a `pv` that is empty or `0.0.0.0`, means there is none (Microsoft Learn, "Distribute your app and the WebView2 Runtime", "Detect if a WebView2 Runtime is already installed"). `reg query` on the laptop found the machine-wide key with a `pv` of `157.0.4341.42` and no key for one person, so the name is the one the page gives.
+
+## The loop with the PC
+
+**Written, not run.** It is put together from what is on the PC (`C:\cp\tools`, `C:\cp\cursio.git`), from [../../docs/scripts.md](../../docs/scripts.md)
+and from `rr.sh`. Nothing of it was run by the one who wrote it (fix181), but `bash -n` on `rr.sh` and one dry run of it (`rr.sh -n`, which starts nothing), so the
+first person to run it for real mends this text. The suite itself (`.par/e2e`) is not on the PC; [scripts.md](scripts.md) says what is needed to choose from it.
+
+The window, the e2e suite and the golden check run on the Mac mini. The PC says what only Windows can: does the app start, do the keys and the
+shell panes work, what is drawn. One round, from the Mac, for the branch `par/NAME`:
+
+1. **Bundle.** In the worktree of the branch: `git bundle create /tmp/cursio-pc.bundle BASE..par/NAME`, where BASE is a commit the PC has already,
+   then `git bundle verify /tmp/cursio-pc.bundle`.
+2. **Send** it over ssh: `scp /tmp/cursio-pc.bundle USER@PC:C:/cp/in/` (the folder is made once: `ssh USER@PC "mkdir C:\cp\in"`). Git on the PC
+   fetches and pushes nothing over a network (`GIT_ALLOW_PROTOCOL=file`), so a file is the way in. (`C:\cp\tools\gup.cmd` and `grp.cmd` are
+   `git upload-pack` and `git receive-pack` of `C:\cp\cursio.git`: the way `pcrun` takes a branch to the PC and back.)
+3. **Take it in** on the PC: `ssh USER@PC "git -C C:\cp\cursio.git fetch C:\cp\in\cursio-pc.bundle par/NAME:par/NAME"`, then a worktree of it:
+   `ssh USER@PC "git -C C:\cp\cursio.git worktree add C:\cp\w\NAME par/NAME"`.
+4. **Build** the offscreen shape (the scripts run on it) in a target folder of its own, with the compiler's environment of `C:\cp\msvc` that
+   `C:\cp\tools\wincheck.py` uses (`pcsup.msvc_env`), as a job: a file `C:\cp\jobs\X.cmd` that `C:\cp\tools\job.cmd X` runs, its output going to
+   `C:\cp\logs\X.log` and its exit code to `C:\cp\logs\X.exit`. Start it, go away, read the two files. The body of the job, in one line:
+
+   ```bat
+   python -B -c "import os, subprocess, sys; sys.path.insert(0, r'C:\cp\tools'); import pcsup; e = dict(os.environ, CARGO_NET_OFFLINE='true', CARGO_TARGET_DIR=r'C:\cp\t\NAME-offscreen'); pcsup.msvc_env(e); sys.exit(subprocess.run(['cargo', 'build', '--locked', '--release', '--features', 'offscreen'], cwd=r'C:\cp\w\NAME', env=e).returncode)"
+   ```
+
+   A cold build of the app takes about a quarter of an hour on this PC; the next ones, less.
+5. **Run** the scripts of the list ([scripts.md](scripts.md)) with the runner, in Git Bash, from the worktree: `RR_ROOT=C:/cp/rr bash release/windows/rr.sh
+   -b C:/cp/t/NAME-offscreen/release/cursio.exe -o C:/cp/out/NAME path/to/a.sh path/to/b.sh`. Put `RR_ROOT` under `C:/cp` (it is where the
+   throwaway homes go; without it they go to Git Bash's `/tmp`). `rr.sh -n ...` says what it would do and starts nothing. Each script gets a home
+   of its own made for it, a PATH with stand-in agents first and no real agent, and none of the person's variables: the head of `rr.sh` says how.
+6. **Pull back**: `scp -r USER@PC:C:/cp/out/NAME ./pc-out/`. `summary.tsv` has the exit code, the seconds, the number of pictures and texts and the
+   processes left for each script; the pictures and texts are where the script left them, under the script's name.
+7. **Look.** The texts are compared with what the Mac's run says of the same script; a person looks at the pictures (a script that checks a colour
+   reads the PNG itself, one that checks behaviour reads `describe`; the rest is for the eye).
+
+### What a script has to leave alone to run on the PC
+
+From reading `docs/scripts.md` and `src/os_shell.rs`, not from the scripts themselves ([scripts.md](scripts.md) is where those are listed):
+
+- **A path in a file of steps.** `dump /tmp/s.txt` and `render /tmp/s.png` name a place for the app, and the app is a Windows program: Git Bash's
+  `/tmp` is not its `/tmp`. MSYS turns a path into a Windows one in an argument or a variable, never in the text of a file. A script writes
+  `dump $S/s.txt`, where `$S` is the folder that `rr.sh` makes for it (given as `C:/...`, which Git Bash and the app both read).
+- **What a script types into a pane.** `type ls -la` goes to the shell of the pane, which on Windows is PowerShell 7, Windows PowerShell or `cmd`
+  (the first the PATH has: `os_shell::default_shell`), never `sh`, and `SHELL=/bin/sh` is not read there. A command that all of them read
+  (`echo hello`) works; `printf`, `cat`, `grep` and the like do not, unless the script puts programs of those names on the PATH.
+- **Stand-in agents.** A stand-in is a file named after the agent in the one folder that is on the PATH. On Windows the app finds `NAME.cmd`
+  through PATHEXT, not a file with no extension: `rr.sh` makes both.
+- **A signal, a mode, a link, a socket by its path, a process tool** (`kill -9`, `chmod`, `ln -s`, `pgrep`, `lsof`) are a Unix's. A script that needs
+  one cannot run here as it is; `scan_scripts.py` finds the lines.

@@ -254,6 +254,7 @@ fn the_key_is_written_into_the_entry_by_the_writer_of_the_config_and_nothing_els
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_config_that_is_a_link_stays_a_link_and_the_file_it_points_to_has_the_key() {
     let dir = folder("link");

@@ -61,11 +61,18 @@ fn folder_of(home: &Path, agent: Agent) -> PathBuf {
 }
 
 /// What a test leaves behind is taken away, a folder that was made unwritable included.
+#[cfg(unix)]
 fn finish(home: &Path) {
     use std::os::unix::fs::PermissionsExt as _;
     for entry in std::fs::read_dir(home).into_iter().flatten().flatten() {
         let _ = std::fs::set_permissions(entry.path(), std::fs::Permissions::from_mode(0o755));
     }
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/// On Windows no folder is made unwritable by a mode (the tests that do it are `cfg(unix)`): what a test leaves behind is taken away.
+#[cfg(windows)]
+fn finish(home: &Path) {
     let _ = std::fs::remove_dir_all(home);
 }
 
@@ -394,6 +401,7 @@ fn agents_that_are_watched_and_not_taught_are_named_in_one_honest_line_and_omp_i
     assert!(!said.contains("omp is watched and not taught") && !said.contains("nothing is written for it"), "{said}");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_line_for_omp_is_the_plans_and_the_plan_is_what_continue_writes_its_skill_and_nothing_to_watch_it(cx: &mut TestAppContext) {
     // Claude Code stands beside it: the agent that is watched by what is written for it, to show what is in its folder that is not in omp's.
@@ -462,6 +470,7 @@ fn the_switch_is_on_to_begin_with_and_a_press_on_it_or_on_its_words_turns_it_off
     assert!(describe(cx, &view).contains("  switch: on"), "{}", describe(cx, &view));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn continue_gives_each_agent_that_is_ready_what_the_set_up_switch_gives_it_and_says_so_once(cx: &mut TestAppContext) {
     let rows = vec![ready(Agent::Claude), ready(Agent::Codex), away(Agent::Cursor)];
@@ -515,6 +524,7 @@ fn files_under(home: &Path, _places: &Places) -> BTreeMap<String, String> {
     files
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn what_exactly_says_of_each_agent_what_continue_wrote_for_it(cx: &mut TestAppContext) {
     use crate::welcome::plan::Watching;
@@ -556,6 +566,7 @@ fn what_exactly_says_of_each_agent_what_continue_wrote_for_it(cx: &mut TestAppCo
     finish(&home);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn with_the_switch_off_continue_closes_with_nothing_written_and_nothing_said(cx: &mut TestAppContext) {
     let (home, places) = home_of("switch-off");
@@ -569,6 +580,7 @@ fn with_the_switch_off_continue_closes_with_nothing_written_and_nothing_said(cx:
     finish(&home);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn an_agent_that_is_not_ready_is_never_written_to_and_the_ones_that_are_ready_are(cx: &mut TestAppContext) {
     let rows = vec![signed_out(Agent::Claude), ready(Agent::Codex), away(Agent::Cursor)];
@@ -582,6 +594,7 @@ fn an_agent_that_is_not_ready_is_never_written_to_and_the_ones_that_are_ready_ar
     finish(&home);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn an_agent_that_takes_no_note_is_set_up_without_the_note_being_asked_for(cx: &mut TestAppContext) {
     // omp and pi are taught, and take no note at the start of a session: nothing is asked of the setting.
@@ -596,6 +609,7 @@ fn an_agent_that_takes_no_note_is_set_up_without_the_note_being_asked_for(cx: &m
 
 // ---- Esc, the cross and Enter ----------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn escape_and_the_cross_close_with_nothing_set_up_and_enter_is_continue(cx: &mut TestAppContext) {
     let (home, places) = home_of("close");
@@ -618,6 +632,7 @@ fn escape_and_the_cross_close_with_nothing_set_up_and_enter_is_continue(cx: &mut
 // ---- when something cannot be written ----------------------------------------------------------------------------------------
 
 /// A home where Claude Code's folder cannot be written to and Codex's can.
+#[cfg(unix)]
 fn home_where_claude_cannot_be_written(name: &str) -> (PathBuf, Places) {
     use std::os::unix::fs::PermissionsExt as _;
     let (home, places) = home_of(name);
@@ -632,6 +647,7 @@ fn can_write_where_it_should_not(home: &Path) -> bool {
     std::fs::write(home.join(".claude/probe"), "x").map(|_| true).unwrap_or(false)
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_folder_that_cannot_be_written_keeps_the_welcome_open_says_which_agent_and_why_and_the_next_continue_goes_on(cx: &mut TestAppContext) {
     let (home, places) = home_where_claude_cannot_be_written("failed");
@@ -667,6 +683,7 @@ fn a_folder_that_cannot_be_written_keeps_the_welcome_open_says_which_agent_and_w
     finish(&home);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_double_click_on_a_continue_that_failed_does_not_go_on_in_the_same_gesture(cx: &mut TestAppContext) {
     let (home, places) = home_where_claude_cannot_be_written("double");
@@ -689,6 +706,7 @@ fn a_double_click_on_a_continue_that_failed_does_not_go_on_in_the_same_gesture(c
     finish(&home);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn escape_after_a_failure_goes_on_and_says_what_was_set_up_and_what_was_not(cx: &mut TestAppContext) {
     let (home, places) = home_where_claude_cannot_be_written("escape-after");
@@ -712,6 +730,7 @@ fn escape_after_a_failure_goes_on_and_says_what_was_set_up_and_what_was_not(cx: 
     finish(&home);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn turning_the_switch_off_after_a_failure_lets_the_failure_go_and_continue_closes_with_nothing_more(cx: &mut TestAppContext) {
     let (home, places) = home_where_claude_cannot_be_written("off-after");
@@ -734,6 +753,7 @@ fn turning_the_switch_off_after_a_failure_lets_the_failure_go_and_continue_close
     finish(&home);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_setting_that_cannot_be_saved_is_said_and_the_next_continue_goes_on_without_it(cx: &mut TestAppContext) {
     let (home, places) = home_of("unsaved");
@@ -767,6 +787,7 @@ fn none_found() -> Vec<Row> {
     Agent::all().iter().copied().map(away).collect()
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn with_no_agent_found_the_marks_are_grey_one_line_says_so_there_is_no_switch_and_show_how_to_install_runs_nothing(cx: &mut TestAppContext) {
     let (home, places) = home_of("none");

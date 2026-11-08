@@ -10,6 +10,7 @@ fn record(dir: &Path, session: &str) {
     record_in(dir, Product::Cursor, session, Path::new("/work"), None, usage, 0, &mut None, SystemTime::now());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_at_the_thread_usage_file_stays_a_link_and_the_file_it_points_at_has_the_record() {
     let dir = kit::folder("usage-links");
@@ -22,6 +23,7 @@ fn a_link_at_the_thread_usage_file_stays_a_link_and_the_file_it_points_at_has_th
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn what_was_recorded_through_a_link_is_read_back_and_the_next_record_adds_to_it() {
     let dir = kit::folder("usage-links-read");

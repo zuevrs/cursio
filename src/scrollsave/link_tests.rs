@@ -5,6 +5,7 @@
 use super::*;
 use crate::atomic_file::kit;
 
+#[cfg(unix)]
 #[test]
 fn a_link_at_a_file_of_the_servers_state_stays_a_link_and_the_file_it_points_at_has_the_bytes() {
     let dir = kit::folder("scroll-links");
@@ -15,6 +16,7 @@ fn a_link_at_a_file_of_the_servers_state_stays_a_link_and_the_file_it_points_at_
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_list_of_panes_and_a_pane_s_scrollback_are_written_through_a_link_and_read_back() {
     let dir = kit::folder("scroll-links-read");

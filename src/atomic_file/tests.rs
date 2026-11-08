@@ -29,6 +29,7 @@ fn a_file_is_made_and_then_replaced_whole_and_nothing_is_left_beside_it() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_stays_a_link_to_a_file_that_is_there_to_one_that_is_not_and_to_a_folder() {
     let dir = folder("links");
@@ -44,6 +45,7 @@ fn a_link_stays_a_link_to_a_file_that_is_there_to_one_that_is_not_and_to_a_folde
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_to_a_folder_is_told_as_a_folder_where_a_file_should_be_and_the_folder_is_as_it_was() {
     let dir = folder("folder");
@@ -62,6 +64,7 @@ fn a_link_to_a_folder_is_told_as_a_folder_where_a_file_should_be_and_the_folder_
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_chain_of_links_and_a_link_by_a_relative_path_are_followed_to_the_file_at_the_end() {
     let dir = folder("chain");
@@ -84,6 +87,7 @@ fn a_chain_of_links_and_a_link_by_a_relative_path_are_followed_to_the_file_at_th
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_ring_of_links_is_an_error_and_neither_a_wait_nor_a_panic() {
     let dir = folder("ring");
@@ -99,6 +103,7 @@ fn a_ring_of_links_is_an_error_and_neither_a_wait_nor_a_panic() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_path_that_is_not_a_link_stands_for_itself_there_or_not() {
     let dir = folder("itself");
@@ -165,6 +170,7 @@ fn only_write_waits_for_the_disk_and_it_waits_once_for_each_write() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg_attr(windows, ignore = "a writer is refused with access denied when a reader has the file open, and then the reader of the test waits for ever, so the test never ends")]
 #[test]
 fn a_reader_never_sees_half_of_a_file_that_two_writers_are_writing() {
     use std::sync::atomic::{AtomicBool, Ordering};

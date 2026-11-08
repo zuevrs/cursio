@@ -540,6 +540,7 @@ action = "CreateNewWindow"
         assert_eq!(imported.skipped.len(), 2);
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_import_is_read_only_from_under_the_home_folder() {
         let home = super::super::tests::folder("alacritty-home");

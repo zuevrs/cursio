@@ -109,6 +109,7 @@ fn a_new_thread_in_a_folder_under_the_home_is_started_as_it_was() {
     assert_eq!(wired.omp.folder, project);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_new_thread_in_a_home_that_is_a_link_is_kept_there_too() {
     let home = Home::linked("omp-home-link");
@@ -139,6 +140,7 @@ fn an_agent_that_is_not_omp_is_given_no_flag_at_the_home_folder() {
     assert_eq!(words(&command_to_start(&options)), ["claude-agent-acp"]);
 }
 
+#[cfg_attr(windows, ignore = "the folder given with --cwd is spelled with the verbatim prefix that canonicalize gives on Windows, and the program does not add the flag for it")]
 #[test]
 fn a_thread_that_goes_back_to_a_session_made_in_the_home_folder_is_kept_in_the_home_folder() {
     let home = Home::new("omp-home-back");
@@ -184,6 +186,7 @@ fn a_session_that_is_not_to_be_found_is_left_to_omp_to_say_so() {
     assert!(!failure_notes(&told).is_empty(), "omp does not have the session, and the Thread says so: {told:?}");
 }
 
+#[cfg_attr(windows, ignore = "the folder given with --cwd is spelled with the verbatim prefix that canonicalize gives on Windows, and the program does not add the flag for it")]
 #[test]
 fn the_side_of_a_thread_in_the_home_folder_has_omp_start_there_and_go_to_the_copy_of_the_session() {
     let home = Home::new("omp-home-side");

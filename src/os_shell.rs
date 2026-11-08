@@ -408,6 +408,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_line_is_one_argument_after_the_words_of_its_shell() {
         let shell = Path::new("/bin/sh");

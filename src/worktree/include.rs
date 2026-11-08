@@ -690,6 +690,7 @@ mod tests {
         assert_eq!(listing_of("a\0b\0c\0", 2), (vec!["a".to_string(), "b".to_string()], true));
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_file_is_read_only_as_a_plain_file_of_the_size_of_a_list() {
         let dir = scratch("read");
@@ -716,6 +717,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_folder_is_looked_into_by_name_in_order_a_link_is_no_folder_and_another_repository_is_not_looked_into() {
         let dir = scratch("inside");

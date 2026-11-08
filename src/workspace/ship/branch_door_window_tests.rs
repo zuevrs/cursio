@@ -3,6 +3,7 @@
 
 use super::*;
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_line_under_the_branch_view_has_a_door_to_the_sheet_beside_the_robots_and_a_press_opens_the_sheet(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("line-cleanup"), project("line-cleanup", false));

@@ -119,6 +119,7 @@ fn a_folder_that_refuses_the_script_is_told_in_words_and_nothing_is_changed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_for_the_script_that_is_a_file_or_a_link_to_nowhere_is_told_as_that() {
     let dir = kit::folder("completions-folder-words");

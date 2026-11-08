@@ -5,6 +5,7 @@
 use super::super::Which;
 use super::*;
 use crate::atomic_file::kit;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
 fn on() -> Record {
@@ -13,6 +14,7 @@ fn on() -> Record {
     record
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_that_refuses_the_write_is_told_in_the_words_of_the_disk_and_the_file_stays_whole() {
     if kit::is_root() {

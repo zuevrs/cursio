@@ -131,6 +131,7 @@ fn capped(seat: &Seat, request: Request) -> Option<String> {
     error_of(&answered).filter(|message| message.starts_with("refused: a helper does not get more power"))
 }
 
+#[cfg(unix)]
 #[test]
 fn a_safe_manager_is_refused_a_full_helper_at_each_door() {
     let seat = seat(Some(SAFE));

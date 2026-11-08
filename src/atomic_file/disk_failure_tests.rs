@@ -185,6 +185,7 @@ fn a_file_where_a_folder_is_wanted_is_told_as_one_and_nothing_is_made_or_changed
     assert_eq!(names_in(&dir), ["afile"]);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_that_is_a_link_to_nowhere_is_told_as_not_there_and_nothing_is_made_where_it_points() {
     // The state folder kept as a link into a repository of dotfiles that is not mounted now: the folder is not there, and the
@@ -203,6 +204,7 @@ fn a_folder_that_is_a_link_to_nowhere_is_told_as_not_there_and_nothing_is_made_w
     assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link is a link");
 }
 
+#[cfg_attr(windows, ignore = "a name of 1024 bytes is refused by Windows with error 123, told in the words of the system's language, not as a name that is too long")]
 #[test]
 fn a_name_of_255_bytes_is_written_and_one_of_1024_is_told_in_words_and_nothing_is_made() {
     let dir = Place::new("long-names");
@@ -271,6 +273,7 @@ fn a_parent_folder_that_goes_while_the_bytes_are_written_is_an_error_and_no_piec
     assert_eq!(synced_here() - before, 2, "the cut write waited once, for the bytes it had, and the next one once");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_failure_in_the_middle_of_the_bytes_leaves_the_old_file_whole_takes_the_piece_away_and_is_told_in_words() {
     let dir = Place::new("cut-in-the-middle");
@@ -295,6 +298,7 @@ fn a_failure_in_the_middle_of_the_bytes_leaves_the_old_file_whole_takes_the_piec
     assert_eq!(names_in(&dir), ["state.json"]);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_rename_that_the_system_refuses_across_two_volumes_leaves_the_old_file_whole_and_is_told_once_in_words() {
     let dir = Place::new("exdev");
@@ -538,6 +542,7 @@ impl Drop for Volume {
 ///
 /// The image is made with `hdiutil create -size 8m -fs APFS` and detached by the guard (`Volume::drop`, with `-force`) when the test ends,
 /// also when it fails.
+#[cfg(unix)]
 #[test]
 #[ignore = "mounts a disk image: only on the Mac mini, never on the Mac with the EndpointSecurity panics (see the doc comment)"]
 fn a_real_volume_that_is_full_or_read_only_or_the_other_side_of_a_link_leaves_the_old_file_whole() {

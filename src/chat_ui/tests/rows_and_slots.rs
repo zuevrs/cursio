@@ -245,6 +245,7 @@ use crate::testkit::mutate::thread_cpu_time;
         assert_eq!(offer_icon(&Offer::Settings("omp")), assets::SETTINGS);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_pasted_picture_is_kept_as_a_file_that_goes_along_like_a_dropped_one() {
         // The folder is made by the code under test, as it makes the real one; the guard takes it away, also when an assert fails.
@@ -298,6 +299,7 @@ use crate::testkit::mutate::thread_cpu_time;
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_folder_for_pictures_that_others_can_write_in_is_no_place_to_keep_one() {
         use std::os::unix::fs::PermissionsExt as _;

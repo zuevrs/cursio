@@ -130,6 +130,7 @@ fn cursio_approving_everything_keeps_a_manager_full_whatever_mode_it_is_in() {
     assert_eq!(read(&thread("all"), None), Some((Level::Full, None)));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_manager_that_cannot_be_read_has_no_reading_and_no_mode_makes_it_one() {
     for line in ["zsh", "sh -c ls", "vim notes.txt", "/Users/me/cursio acp -- some-other-agent", ""] {

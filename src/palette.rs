@@ -5639,7 +5639,8 @@ mod rex_commands_tests;
 mod tabs_hide_tests;
 #[cfg(test)]
 mod tab_mark_tests;
-#[cfg(test)]
+// These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape (as `chat_ui::window_tests`).
+#[cfg(all(test, feature = "offscreen"))]
 mod switch_key_tests;
 // The small words of the palette from Rex (`build134_rex_small_words`): the line of a command that has a price, and the verb of one that flips a setting.
 #[cfg(test)]

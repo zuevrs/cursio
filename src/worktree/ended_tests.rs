@@ -17,6 +17,7 @@ fn nothing_to_wait_for_is_over_at_once() {
     assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(30)), "the wait did not wait: {:?}", started.elapsed());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_runs_on_is_waited_for_until_the_time_is_over_and_not_longer() {
     let mut child = sleeping();
@@ -29,6 +30,7 @@ fn a_program_that_runs_on_is_waited_for_until_the_time_is_over_and_not_longer() 
     let _ = child.wait();
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_ends_while_it_is_waited_for_ends_the_wait() {
     let mut child = sleeping();

@@ -9,6 +9,7 @@ fn ages(names: &BTreeMap<String, [f32; 4]>) -> Vec<&String> {
     names.keys().filter(|name| name.starts_with("branch-age-")).collect()
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_popover_is_a_card_with_twelve_points_round_the_block_an_age_at_the_right_of_every_commit_and_the_tag_on_the_fork_row(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("card-popover"), project("card-popover", true));
@@ -50,6 +51,7 @@ fn the_popover_is_a_card_with_twelve_points_round_the_block_an_age_at_the_right_
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_panel_draws_the_same_block_without_a_card_without_ages_and_without_the_tag(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("card-panel"), project("card-panel", true));

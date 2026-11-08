@@ -7,6 +7,7 @@ use super::popover_kit::window;
 use super::*;
 use crate::palette::Command;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
 /// An executable of the test's own, in a folder that has a space in its name.
@@ -15,6 +16,7 @@ struct Standin {
 }
 
 impl Standin {
+    #[cfg(unix)]
     fn new(name: &str) -> Standin {
         let root = std::env::temp_dir().join(format!("cursio-terminal-program-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -56,6 +58,7 @@ fn notice(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Option<Stri
     workspace.read_with(cx, |ws, _| ws.notice_text_for_test())
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_new_terminal_runs_the_program_of_the_setting_with_its_words_and_a_tilde_is_the_home_folder(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = window(cx, quiet_workspace);
@@ -101,6 +104,7 @@ fn a_text_that_cannot_run_is_the_login_shell_and_one_line_never_a_dead_pane(cx: 
     }
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_path_with_spaces_and_a_text_with_writing_of_every_kind_reach_the_pane_whole(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = window(cx, quiet_workspace);
@@ -111,6 +115,7 @@ fn a_path_with_spaces_and_a_text_with_writing_of_every_kind_reach_the_pane_whole
     assert_eq!(front(cx, &workspace), Some(Some(vec![standin.program(), words.to_string()])));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn only_the_doors_of_a_new_terminal_ask_a_split_and_a_plain_tab_are_the_login_shell_as_they_were(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = window(cx, quiet_workspace);
@@ -132,6 +137,7 @@ fn only_the_doors_of_a_new_terminal_ask_a_split_and_a_plain_tab_are_the_login_sh
     assert_eq!(front(cx, &workspace), Some(None), "a plain tab");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_plus_menu_and_new_tab_where_a_new_tab_is_a_terminal_come_to_the_same_door(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = window(cx, quiet_workspace);
@@ -144,6 +150,7 @@ fn the_plus_menu_and_new_tab_where_a_new_tab_is_a_terminal_come_to_the_same_door
     assert_eq!(front(cx, &workspace), Some(Some(vec![standin.program()])), "New Tab, which is a Terminal where `new_tab` says so");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_first_tab_of_a_window_that_opens_on_a_terminal_runs_the_program_too(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = window(cx, quiet_workspace);
@@ -159,6 +166,7 @@ fn the_first_tab_of_a_window_that_opens_on_a_terminal_runs_the_program_too(cx: &
 /// fix217 (b878): a Thread's agent is started the way the person's own shell starts a program. Its start line is typed into the LOGIN SHELL of its
 /// pane (`wire::Spawn::input`), a shell that has read the person's startup files and so has their proxy, whether Cursio was opened from the Finder or a
 /// terminal; it is never the program of `terminal_command`, which is given no startup file to read.
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_thread_is_a_line_for_the_login_shell_and_never_the_program_of_the_setting(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = window(cx, quiet_workspace);

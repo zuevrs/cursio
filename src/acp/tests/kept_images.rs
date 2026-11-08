@@ -26,6 +26,7 @@ fn the_file_of_the_picture_that_the_agent_said() -> std::path::PathBuf {
     crate::osc::file_path(uri.as_bytes()).unwrap_or_else(|| panic!("a file in {uri:?}")).into()
 }
 
+#[cfg_attr(windows, ignore = "the address of a file is made from its Windows path as file:// and the percent-coded path, not as file:///C:/..., and the test expects the other")]
 #[test]
 fn a_picture_that_the_agent_says_is_kept_in_the_folder_of_cursios_data_and_not_among_the_temporary_files() {
     let path = the_file_of_the_picture_that_the_agent_said();

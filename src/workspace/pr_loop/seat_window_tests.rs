@@ -40,6 +40,7 @@ fn mode(current: &str) -> Event {
 }
 
 /// The words under the switches when fixing is turned on for a red pull request of the folder of `PANE`, after `before` has set the pane up.
+#[cfg(unix)]
 fn line_after(cx: &mut TestAppContext, name: &str, test: u64, before: impl FnOnce(&mut TestAppContext, &Scene)) -> String {
     let (_gh, repo) = (StandIn::new(name), project(name));
     let scene = scene(cx, &repo, true);
@@ -49,6 +50,7 @@ fn line_after(cx: &mut TestAppContext, name: &str, test: u64, before: impl FnOnc
     line
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_thread_is_read_by_how_it_stands_idle_busy_asking_over_and_by_the_words_in_its_field(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("seat_thread"), project("seat_thread"));
@@ -84,6 +86,7 @@ fn a_thread_is_read_by_how_it_stands_idle_busy_asking_over_and_by_the_words_in_i
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_words_under_the_switches_follow_the_thread_at_work_over_and_with_words_in_its_field(cx: &mut TestAppContext) {
     // At work: the loop waits and nothing is stopped.
@@ -104,6 +107,7 @@ fn the_words_under_the_switches_follow_the_thread_at_work_over_and_with_words_in
     assert_eq!(typing, "Looking after it: waiting, you are typing in the Thread");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_branch_whose_folder_has_no_pane_has_no_agent_and_a_thread_of_another_folder_is_never_asked(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("seat_none"), project("seat_none"));
@@ -154,6 +158,7 @@ fn look_again(cx: &mut TestAppContext, scene: &Scene, root: &Path) {
     cx.run_until_parked();
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_thread_of_the_branch_wins_over_a_terminal_agent_that_has_the_lower_number_and_the_focus(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("seat_thread_first"), project("seat_thread_first"));
@@ -167,6 +172,7 @@ fn a_thread_of_the_branch_wins_over_a_terminal_agent_that_has_the_lower_number_a
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn of_two_terminal_agents_of_the_branch_the_lowest_pane_is_asked_and_it_stays_while_it_fits(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("seat_two_agents"), project("seat_two_agents"));
@@ -197,6 +203,7 @@ fn of_two_terminal_agents_of_the_branch_the_lowest_pane_is_asked_and_it_stays_wh
 /// b882: the loop asked ANY agent in a Terminal pane of the branch's folder once the Task's own agent was gone, so a second agent that somebody started
 /// in the same folder (Codex beside the Task's Claude Code) was told the Task's checks. The loop keeps which agent it was turned on for (`Record::agent`)
 /// and asks only a pane that holds that agent.
+#[cfg(unix)]
 #[gpui_kit::test]
 fn another_agent_in_the_same_folder_is_not_the_agent_of_the_task_when_the_tasks_own_has_left(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("seat_other_agent"), project("seat_other_agent"));
@@ -223,6 +230,7 @@ fn another_agent_in_the_same_folder_is_not_the_agent_of_the_task_when_the_tasks_
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_focused_terminal_agent_is_asked_when_none_was_given_as_a_focused_thread_is(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("seat_focused"), project("seat_focused"));
@@ -233,6 +241,7 @@ fn the_focused_terminal_agent_is_asked_when_none_was_given_as_a_focused_thread_i
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_shell_in_the_branchs_folder_is_never_the_agent_whatever_it_said_before_and_an_agent_in_another_branch_is_not_the_branchs(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("seat_shell"), project("seat_shell"));
@@ -257,6 +266,7 @@ fn a_shell_in_the_branchs_folder_is_never_the_agent_whatever_it_said_before_and_
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn an_agent_found_by_the_words_it_was_started_with_is_one_and_a_program_that_is_no_agent_is_not(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("seat_words"), project("seat_words"));
@@ -270,6 +280,7 @@ fn an_agent_found_by_the_words_it_was_started_with_is_one_and_a_program_that_is_
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn an_agent_that_exits_and_leaves_the_shell_is_no_longer_asked_and_nothing_is_typed_into_the_shell(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("seat_exits"), project("seat_exits"));

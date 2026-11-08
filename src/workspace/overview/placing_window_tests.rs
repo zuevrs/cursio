@@ -53,6 +53,7 @@ struct StandIn {
 }
 
 impl StandIn {
+    #[cfg(unix)]
     fn new(base: &Path) -> StandIn {
         let dir = base.join("gh");
         fs::create_dir_all(dir.join("bin")).unwrap();
@@ -137,6 +138,7 @@ struct Scene {
 
 /// A window with a tab for each of `names`, each a repository on a branch of that name with an agent in it that did no work (so its card is
 /// Done by itself), and the Board not open.
+#[cfg(unix)]
 fn open_scene(cx: &mut TestAppContext, names: &[&str]) -> Scene {
     let tmp = std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir());
     let folders = Scratch::new_in(&tmp, "board-follows-pr");
@@ -232,6 +234,7 @@ fn root_of(cx: &mut TestAppContext, scene: &Scene, ix: usize) -> PathBuf {
 
 // ---- the tests ------------------------------------------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_board_reads_no_pull_request_until_it_is_open_and_then_at_the_pace_of_the_watcher(cx: &mut TestAppContext) {
     let scene = open_scene(cx, &["fix-parser", "docs-tidy", "spike"]);
@@ -263,6 +266,7 @@ fn the_board_reads_no_pull_request_until_it_is_open_and_then_at_the_pace_of_the_
     assert_eq!(alerts(cx, &scene), Alerts { asking: 1, review: 0 });
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_card_goes_where_its_pull_request_puts_it_at_the_first_answer_that_says_so_and_not_before(cx: &mut TestAppContext) {
     let scene = open_scene(cx, &["fix-parser", "docs-tidy", "spike"]);

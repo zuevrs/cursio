@@ -4,6 +4,7 @@
 use super::*;
 use crate::atomic_file::kit;
 
+#[cfg(unix)]
 #[test]
 fn a_link_at_a_file_of_the_library_stays_a_link_whether_the_file_is_private_or_not() {
     let dir = kit::folder("library-links");

@@ -22,6 +22,7 @@ fn here_as_text() -> String {
     std::env::current_dir().expect("the folder the test runs in").to_string_lossy().into_owned()
 }
 
+#[cfg_attr(windows, ignore = "the folder is told with backslashes where the test builds its text with a slash")]
 #[test]
 fn a_folder_that_is_a_path_from_here_is_sent_whole_by_spawn_and_agent_start() {
     let here = here_as_text();
@@ -35,6 +36,7 @@ fn a_folder_that_is_a_path_from_here_is_sent_whole_by_spawn_and_agent_start() {
     assert_eq!(agent_start_launch(&agent, "claude", None, None).cwd, Some(format!("{here}/sub/dir")));
 }
 
+#[cfg_attr(windows, ignore = "the folder is told with backslashes where the test builds its text with a slash")]
 #[test]
 fn tab_new_takes_its_folder_from_the_same_place() {
     let here = here_as_text();
@@ -42,6 +44,7 @@ fn tab_new_takes_its_folder_from_the_same_place() {
     assert_eq!(folder_given(&tab, None), Some(format!("{here}/sub/dir")));
 }
 
+#[cfg_attr(windows, ignore = "the folder is told with backslashes where the test builds its text with a slash")]
 #[test]
 fn a_whole_folder_a_home_and_an_empty_word_are_what_they_were() {
     let here = here_as_text();

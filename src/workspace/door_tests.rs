@@ -67,6 +67,7 @@ pub(super) fn tab_of(ws: &mut Workspace, ids: &[PaneId], name: &str, window: &mu
 /// pane's shell in the real process table unless a list is pinned for it. Where that number is a real process (here this test's own, with a
 /// program of its own under it) a pane that `tab_of` made would have real programs, and its card would show whatever the machine runs at
 /// that number: `tab_of` pins an empty list for each pane it makes.
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_stand_in_pane_has_no_programs_where_its_made_up_shell_is_a_real_process(cx: &mut TestAppContext) {
     struct Ends(std::process::Child);

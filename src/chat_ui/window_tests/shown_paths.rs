@@ -31,6 +31,7 @@ struct Folder {
     real: String,
 }
 
+#[cfg(unix)]
 fn folder_by_a_link() -> Folder {
     let base = Scratch::new("shown-paths");
     let path = base.create().to_path_buf();
@@ -46,6 +47,7 @@ fn hello(cwd: &str) -> Event {
     Event::Hello { who: "Claude".into(), cwd: cwd.into(), ready: true, session: Some("s1".into()) }
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_path_under_the_threads_folder_is_said_from_the_folder_in_either_text_that_names_it(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();

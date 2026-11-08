@@ -34,6 +34,7 @@ fn says(dir: &std::path::Path, version: &str) {
 
 /// A window with that one row, given by hand, a file of the test's own for what the notice keeps, and a Claude Code stand-in in a place of the
 /// test's own that the notice reads the version from. `press` is the switch that has Update press Return.
+#[cfg(unix)]
 fn open_with(cx: &mut TestAppContext, name: &str, press: bool) -> Scene {
     let dir = std::env::temp_dir().join(format!("cursio-agent-update-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -58,6 +59,7 @@ fn open_with(cx: &mut TestAppContext, name: &str, press: bool) -> Scene {
     (guard, handle, workspace, dir)
 }
 
+#[cfg(unix)]
 pub(super) fn open(cx: &mut TestAppContext, name: &str) -> Scene {
     open_with(cx, name, false)
 }
@@ -125,6 +127,7 @@ pub(super) fn settled(cx: &mut TestAppContext, scene: &Scene) -> Stage {
     panic!("the version was not read in three seconds");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn update_types_the_line_into_a_new_tab_follows_it_and_the_row_says_updating_only_while_a_program_of_it_runs(cx: &mut TestAppContext) {
     let scene = open(cx, "runs");
@@ -152,6 +155,7 @@ fn update_types_the_line_into_a_new_tab_follows_it_and_the_row_says_updating_onl
     assert_eq!(row(cx, &scene), ("Still on 2.1.2: it did not take".to_string(), true), "it did not take: the row says so and may be pressed again");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_line_that_took_says_now_on_the_new_version_and_keeps_it_in_the_record_and_the_row_goes_when_it_is_the_newest(cx: &mut TestAppContext) {
     let scene = open(cx, "took");
@@ -180,6 +184,7 @@ fn a_line_that_took_says_now_on_the_new_version_and_keeps_it_in_the_record_and_t
     assert_eq!(scene.2.read_with(cx, |ws, _| ws.update_mark_count()), 0, "nothing is newer any more");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_line_that_took_part_of_the_way_leaves_the_row_with_the_version_it_is_on_and_its_button_back_once_it_was_seen(cx: &mut TestAppContext) {
     let scene = open(cx, "partly");
@@ -196,6 +201,7 @@ fn a_line_that_took_part_of_the_way_leaves_the_row_with_the_version_it_is_on_and
     assert_eq!(scene.2.read_with(cx, |ws, _| ws.update_mark_count()), 1);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_line_that_fails_at_once_is_over_by_the_shells_own_word_before_any_program_was_seen_and_the_version_is_still_read(cx: &mut TestAppContext) {
     let scene = open(cx, "fails");
@@ -208,6 +214,7 @@ fn a_line_that_fails_at_once_is_over_by_the_shells_own_word_before_any_program_w
     assert_eq!(settled(cx, &scene), Stage::Over(Ending::DidNotTake { still: "2.1.2".into() }));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_version_that_cannot_be_read_is_told_with_the_reason_and_runs_nothing_else(cx: &mut TestAppContext) {
     // Each window is let go of before the next one opens: the windows of the tests share one lock, which a window that is still held would never give.
@@ -246,6 +253,7 @@ fn a_version_that_cannot_be_read_is_told_with_the_reason_and_runs_nothing_else(c
     }
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_closed_tab_ends_the_follow_with_the_tab_was_closed_whether_the_line_ran_or_not(cx: &mut TestAppContext) {
     for runs in [false, true] {
@@ -268,6 +276,7 @@ fn a_closed_tab_ends_the_follow_with_the_tab_was_closed_whether_the_line_ran_or_
     }
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn ten_minutes_after_a_program_was_seen_the_row_says_the_update_did_not_end(cx: &mut TestAppContext) {
     let scene = open(cx, "bound");
@@ -285,6 +294,7 @@ fn ten_minutes_after_a_program_was_seen_the_row_says_the_update_did_not_end(cx: 
     assert_eq!(stage_of(cx, &scene), Stage::Over(Ending::NotEnded));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_ten_minutes_of_the_line_begin_when_it_is_seen_running_and_a_return_that_nobody_pressed_says_that_the_line_was_not_run(cx: &mut TestAppContext) {
     // Each window is let go of before the next one opens: the windows of the tests share one lock, which a window that is still held would never give.
@@ -312,6 +322,7 @@ fn the_ten_minutes_of_the_line_begin_when_it_is_seen_running_and_a_return_that_n
     }
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_second_press_follows_the_new_tab_and_the_tab_before_it_is_only_a_tab(cx: &mut TestAppContext) {
     let scene = open(cx, "twice");
@@ -328,6 +339,7 @@ fn a_second_press_follows_the_new_tab_and_the_tab_before_it_is_only_a_tab(cx: &m
     assert_eq!(stage_of(cx, &scene), Stage::Running);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_window_follows_no_tab_it_did_not_open_for_an_update(cx: &mut TestAppContext) {
     let scene = open(cx, "others");
@@ -343,6 +355,7 @@ fn the_window_follows_no_tab_it_did_not_open_for_an_update(cx: &mut TestAppConte
     assert_eq!(stage_of(cx, &scene), Stage::Running);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_row_of_an_update_that_ended_is_said_once_in_the_list_and_the_next_opening_has_the_row_as_it_was(cx: &mut TestAppContext) {
     let scene = open(cx, "once");
@@ -364,6 +377,7 @@ fn runs_ended_without_a_change(cx: &mut TestAppContext, scene: &Scene, terminal:
     assert_eq!(settled(cx, scene), Stage::Over(Ending::DidNotTake { still: "2.1.2".into() }));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_agents_page_asks_for_the_same_update_by_the_cards_key_and_an_agent_with_no_line_opens_no_tab(cx: &mut TestAppContext) {
     let scene = open(cx, "by-key");
@@ -390,6 +404,7 @@ fn typed_in_the_new_tab(cx: &mut TestAppContext, scene: &Scene) -> String {
     terminal.read_with(cx, |terminal, _| terminal.initial_command().map(str::to_string)).expect("the tab has its line")
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn with_the_switch_off_return_is_never_pressed_and_with_it_on_it_is_pressed_in_the_tab_that_was_just_opened_and_selected(cx: &mut TestAppContext) {
     // Each window is let go of before the next one opens: the windows of the tests share one lock, which a window that is still held would never give.
@@ -409,6 +424,7 @@ fn with_the_switch_off_return_is_never_pressed_and_with_it_on_it_is_pressed_in_t
     }
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_switch_presses_return_only_where_the_tab_is_seen_and_for_a_line_of_plain_words(cx: &mut TestAppContext) {
     let scene = open_with(cx, "guards", true);
@@ -430,6 +446,7 @@ fn the_switch_presses_return_only_where_the_tab_is_seen_and_for_a_line_of_plain_
     assert_eq!(typed(cx, "claude update", true), "claude update");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_card_says_what_the_button_does_in_the_words_of_the_switch(cx: &mut TestAppContext) {
     for (press, said) in [
@@ -442,6 +459,7 @@ fn the_card_says_what_the_button_does_in_the_words_of_the_switch(cx: &mut TestAp
     }
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_window_of_a_computer_has_no_row_of_an_agent_so_no_update_is_followed_there(cx: &mut TestAppContext) {
     let scene = open(cx, "computer");
@@ -464,6 +482,7 @@ fn row_height(cx: &mut TestAppContext, scene: &Scene) -> f32 {
     all.get("update-list-row-claude").unwrap_or_else(|| panic!("the list has the row of Claude Code: {:?}", all.keys().collect::<Vec<_>>()))[3]
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_words_of_a_followed_update_wrap_where_two_versions_are_cut_so_the_reason_after_the_colon_is_read(cx: &mut TestAppContext) {
     let scene = open(cx, "wrap");

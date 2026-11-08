@@ -361,6 +361,7 @@ mod tests {
         assert_eq!(names(&rows(&alike, now, Some(Path::new(HOME)), |_| true, |_| None, real)), ["twin", "twin2"]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_folder_reached_through_a_link_on_the_disk_is_one_row_and_a_folder_that_is_gone_is_its_own_spelling() {
         let base = std::env::temp_dir().canonicalize().unwrap().join(format!("cursio-welcome-link-{}", std::process::id()));

@@ -3954,6 +3954,7 @@ mod tests {
         comes_to(name, arguments, &Options::default()).unwrap().argv
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_pane_tool_is_the_command_that_it_stands_for() {
         let table: Vec<(&str, Value, Vec<&str>)> = vec![
@@ -4787,6 +4788,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn commands_are_run_and_what_they_say_is_kept() {
         let spawner = Spawner::of(Path::new("/bin/sh"));
@@ -4814,6 +4816,7 @@ mod tests {
         assert_eq!(said.out.len(), MOST_OUTPUT);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_command_that_takes_too_long_is_stopped_and_one_that_is_taken_back_is_too() {
         let spawner = Spawner::of(Path::new("/bin/sh"));
@@ -4838,6 +4841,7 @@ mod tests {
         assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(12), Duration::from_secs(30)), "{:?}", started.elapsed());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_program_left_running_by_a_command_does_not_hold_it_up() {
         // The browser is started this way: by the command that needs it, and left to run.
@@ -4860,6 +4864,7 @@ mod tests {
         assert!(took < bound, "the better of two calls took {took:?}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_timed_out_or_cancelled_helper_ends_what_it_started() {
         let dir = std::env::temp_dir().join(format!("cursio-mcp-group-{}", std::process::id()));

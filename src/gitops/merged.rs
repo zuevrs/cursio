@@ -125,6 +125,7 @@ mod tests {
         assert_eq!(merged_of(&list, "cursio/agai"), None, "the whole name, never a part of it");
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_question_to_gh_is_one_list_of_the_newest_merged_and_a_gh_that_says_no_is_told_in_its_own_words() {
         let Some(place) = Place::new("merged_pulls") else { return };

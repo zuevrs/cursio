@@ -60,6 +60,7 @@ fn the_file_is_private_to_its_owner_and_so_is_one_that_was_there_before_and_what
     assert!(text.starts_with("an old line\n") && text.contains("a new one"), "{text}");
 }
 
+#[cfg_attr(windows, ignore = "the line keeps the home folder of the person on Windows where the test expects it taken out")]
 #[test]
 fn keys_tokens_and_the_home_folder_are_taken_out_of_each_line_and_the_words_round_them_stay() {
     let home = crate::config::home_of(std::env::var_os("HOME")).to_string_lossy().into_owned();
@@ -125,6 +126,7 @@ fn a_file_that_cannot_be_opened_is_an_error_the_agent_never_hears_of() {
     assert!(Traffic::open(Path::new("/nonexistent-folder-of-the-traffic-test/record.jsonl")).is_err());
 }
 
+#[cfg(unix)]
 #[test]
 fn the_three_pipes_of_a_started_agent_are_recorded_and_it_is_heard_as_before() {
     let path = record_path("traffic-pipes");

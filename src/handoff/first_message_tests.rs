@@ -58,6 +58,7 @@ fn nothing_is_written_for_an_agent_with_no_first_message_or_in_a_folder_that_can
     assert_eq!(typed_or_from_file("claude", typed.clone(), "the words", "new task", &blocked, 1, "zsh"), typed, "a line that may arrive changed is better than no agent");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_shell_that_reads_that_line_gets_the_text_whole_and_the_file_is_gone() {
     let home = Scratch::new("first_message_shell");

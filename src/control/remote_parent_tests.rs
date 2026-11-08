@@ -26,6 +26,7 @@ fn a_start_sends_the_pane_it_runs_in_to_this_computer_and_none_to_another() {
     assert_eq!(remote_safe_parent(None, None), None);
 }
 
+#[cfg_attr(windows, ignore = "a path written with a leading slash and no drive is read on Windows as a path on the current drive, so the words carry a drive the test does not expect")]
 #[test]
 fn spawn_sends_no_parent_to_another_computer_and_keeps_it_for_this_one() {
     let args = Args::read(&words(&["--name", "w", "--cwd", "/work", "--run", "ls", "--idem", "k"]), &[], &["--name", "--cwd", "--run", "--idem"]).unwrap();
@@ -41,6 +42,7 @@ fn spawn_sends_no_parent_to_another_computer_and_keeps_it_for_this_one() {
     assert_eq!(spawn_launch(&args, None, Some(&devbox())), sent(None, "k"), "a person at a terminal has no pane to put before the key");
 }
 
+#[cfg_attr(windows, ignore = "a path written with a leading slash and no drive is read on Windows as a path on the current drive, so the words carry a drive the test does not expect")]
 #[test]
 fn agent_start_sends_no_parent_to_another_computer_and_keeps_it_for_this_one() {
     let options = ["--name", "--cwd", "--prompt", "--timeout", "--idem", "--model"];
@@ -60,6 +62,7 @@ fn agent_start_sends_no_parent_to_another_computer_and_keeps_it_for_this_one() {
     assert_eq!(agent_start_launch(&bare, "claude", Some(7), Some(&devbox())).idem, None);
 }
 
+#[cfg(unix)]
 #[test]
 fn tab_new_sends_no_parent_to_another_computer_for_any_of_its_panes() {
     let groups = || vec![words(&["htop"]), words(&["sh -c 'echo a'"]), Vec::new()];

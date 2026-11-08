@@ -1150,6 +1150,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn dsh_with_no_patch_file_is_given_one_and_it_goes_again_when_nothing_else_is_in_it() {
         let dir = folder("dsh-fresh");

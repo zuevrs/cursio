@@ -13,6 +13,7 @@ fn node_line() -> Vec<String> {
     vec!["/adapters/node".to_string(), "/adapters/codex-acp/bin.js".to_string()]
 }
 
+#[cfg_attr(windows, ignore = "the words name the path with a backslash where the test expects a slash")]
 #[test]
 fn the_adapter_started_from_its_folder_gets_the_cache_and_the_line_that_was_given_does_not() {
     let home = Path::new("/cursio-home/adapters");

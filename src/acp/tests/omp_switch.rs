@@ -26,6 +26,7 @@ fn in_session(id: &str) -> OmpRpcBridge {
 
 const OLD: &str = "/h/.omp/agent/sessions/--w--/old.jsonl";
 
+#[cfg(unix)]
 #[test]
 fn another_session_is_asked_for_by_its_file_and_then_its_messages_and_its_state() {
     let mut bridge = in_session("old-id");
@@ -37,6 +38,7 @@ fn another_session_is_asked_for_by_its_file_and_then_its_messages_and_its_state(
     assert_eq!(switch["sessionPath"], OLD);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_that_omp_will_not_open_is_answered_with_its_words_and_leaves_the_session_as_it_was() {
     let mut bridge = in_session("old-id");
@@ -68,6 +70,7 @@ fn a_file_that_omp_will_not_open_is_answered_with_its_words_and_leaves_the_sessi
     assert!(!again.iter().any(|kind| kind == "switch_session"), "{again:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_switch_that_omp_cancels_is_a_failure_too() {
     let mut bridge = in_session("old-id");
@@ -78,6 +81,7 @@ fn a_switch_that_omp_cancels_is_a_failure_too() {
     assert!(!again.iter().any(|kind| kind == "switch_session"), "the session id went back: {again:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_switch_that_works_tells_the_messages_of_the_session_and_answers_the_load_with_its_id() {
     let mut bridge = in_session("old-id");

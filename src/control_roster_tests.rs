@@ -69,6 +69,7 @@ fn agent_roster_formats_in_words_and_json() {
     assert_eq!(arr[2]["opens"], json!("Terminal"));
 }
 
+#[cfg(unix)]
 #[test]
 fn with_agent_model_handles_thread_and_terminal_helpers_and_refuses_unsupported_terminal_agents() {
     let thread_cmd = crate::agents::StartLine::Thread(

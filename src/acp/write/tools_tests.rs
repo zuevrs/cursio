@@ -62,6 +62,7 @@ fn only_the_card_of_claude_code_has_the_method_and_the_default_of_every_other_is
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn the_card_of_the_agent_is_found_from_the_program_that_runs_it_as_the_question_finds_it() {
     let words = |line: &[&str]| line.iter().map(|word| word.to_string()).collect::<Vec<_>>();

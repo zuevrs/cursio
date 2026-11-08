@@ -224,6 +224,7 @@ mod tests {
         assert_ne!(digest(&words(&["sh", "a.sh"]), &dir), digest(&words(&["sh", "b.sh"]), &dir));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_link_is_followed_to_the_file_that_would_run() {
         let dir = folder("run-files-link");
@@ -236,6 +237,7 @@ mod tests {
         assert_ne!(digest(&run, &dir), Some(first), "what the link leads to is what runs, so what it leads to is what is pinned");
     }
 
+    #[cfg_attr(windows, ignore = "a file written again with its old time of writing put back is taken for the same file on Windows")]
     #[test]
     fn a_file_that_was_left_alone_is_read_once_and_one_that_was_written_again_is_read_again_with_its_old_times_put_back() {
         let dir = folder("run-files-kept");

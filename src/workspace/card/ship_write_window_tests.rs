@@ -229,6 +229,7 @@ fn there_is_no_button_where_it_would_only_fail(cx: &mut TestAppContext) {
     assert!(names(cx, handle).contains(&"ship-write".to_string()));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn an_agent_whose_line_needs_a_shell_to_be_run_is_not_asked(cx: &mut TestAppContext) {
     if crate::disk::git().is_none() {

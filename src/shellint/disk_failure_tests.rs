@@ -12,6 +12,7 @@ fn names_in(dir: &Path) -> Vec<String> {
     names
 }
 
+#[cfg_attr(windows, ignore = "the test takes process number 1 for a live process, as it is on Unix; there is none on Windows, so its piece is taken away")]
 #[test]
 fn the_scratch_folder_of_a_program_that_was_cut_off_is_taken_away_at_the_next_install_and_no_other() {
     let base = kit::folder("shellint-crash");

@@ -137,6 +137,7 @@ fn helpers_that_choose_one_name_at_once_each_get_a_worktree_of_their_own() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_helper_whose_worktree_cannot_be_made_is_refused_with_the_reason_and_nothing_is_left() {
     let (dir, top) = repository("nomake");

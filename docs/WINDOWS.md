@@ -21,19 +21,22 @@ There are three shapes, and three numbers, in the order of `.github/windows-erro
 | --- | --- | --- |
 | `headless` | `--no-default-features` | The program with no window: the session server and every `cursio` verb. This is what runs on other computers, so it is the first to make clean. |
 | `window` | the default features | The program with its window. It adds the window's own code and its toolkit on Windows. Two stand-ins that only a check needs are in `release/windows/rc-stub.sh`; `check.sh offscreen` is the same shape for the scripted window and is run by hand. |
-| `tests` | `--no-default-features --tests` | The test code of the headless shape: what `cargo test --no-default-features` would have to compile on Windows. |
+| `tests` | `--no-default-features --tests` | The test code of the headless shape: what `cargo test --no-default-features` has to compile on Windows. It compiles with no error there, and that is held at 0. The third number is not its errors: it is the tests that are ignored on Windows, below. |
 
-A number counts lines of the form `file:line:col: error`. One wrong import can make many of them, and mending one cause can take many away, so the number tells you the direction and not the work that is left.
+The first two numbers count lines of the form `file:line:col: error`. One wrong import can make many of them, and mending one cause can take many away, so the number tells you the direction and not the work that is left.
+
+The third number counts the tests that Windows ignores, each with its reason in words: the lines of `src` that say `ignore = "WHY"` (`rg -c 'ignore = "' src`, summed). A test that needs a Unix is not counted, it is `#[cfg(unix)]`. A test that fails on Windows for a cause that is the program's own or the test's (a path, a separator, a rename, a folder read as a file) is mended; where it cannot be mended now it gets `#[cfg_attr(windows, ignore = "WHY")]` with the cause told in a few words, and that is what the number counts. `src/win_rules/tests.rs` pins that the count is not above the number and that every reason is words.
 
 ## The numbers only go down
 
 `.github/windows-errors.txt` is one line, the most each shape may have today. `release/windows/ratchet.sh` reads what `check.sh` wrote and compares:
 
-- a number that grew is a red job: mend the new error, never raise the file;
+- a number that grew is a red job: mend the new error (or the new ignored test), never raise the file;
 - a number that fell is told with `lower the file to N`: lower it in the same commit, so the gain is held;
-- a check that failed with no counted error (a build script, a dependency) is a failure of its own and is never read as 0.
+- a check that failed with no counted error (a build script, a dependency) is a failure of its own and is never read as 0;
+- an error in the test code is a red job whatever the third number says: it is held at 0.
 
-The file ends at `0 0 0`, and from then on any error for Windows is a red job. CI runs this on every push (`.github/workflows/windows.yml`). `release/windows/GATE.md` says how the merge gate and the round are to run it, and which repository variables change what the CI job does.
+The file ends at `0 0 0`, and from then on any error for Windows is a red job and no test is ignored there. CI runs this on every push (`.github/workflows/windows.yml`). `release/windows/GATE.md` says how the merge gate and the round are to run it, and which repository variables change what the CI job does.
 
 ## The rules for new code
 
@@ -44,7 +47,7 @@ The file ends at `0 0 0`, and from then on any error for Windows is a red job. C
 5. **Programs are found by `PATH` and `PATHEXT`.** `PATH` is split at `;` on Windows, and a program is the name with each suffix of `PATHEXT` tried (`.exe`, `.cmd`), not a file with an execute bit. `npx` is `npx.cmd` there.
 6. **A child has no console window.** The window of Cursio has no console of its own, so a child that it starts opens a visible one unless it is started with the flag `CREATE_NO_WINDOW`. Start children through the one function that does it (`os_exec` has it); a bare `Command::new(` in new code is a fault.
 7. **A socket goes through `os_socket`**, whose `Listener` and `Stream` are a Unix socket on Unix and the Windows twin on Windows. Not `UnixListener` or `UnixStream` in the code that both systems run.
-8. **A test that needs a Unix gets `#[cfg(unix)]`**: a pty, a shell script, a mode bit, a socket path, a signal. That is what the third number counts.
+8. **A test that needs a Unix gets `#[cfg(unix)]`**: a pty, a shell script, a mode bit, a socket path, a signal, a file name that Windows forbids. A test that is wrong on Windows for another cause is mended, or gets `#[cfg_attr(windows, ignore = "WHY")]` with the cause in words; the third number counts those and only goes down.
 9. **The shell is not `$SHELL`.** Windows has none: it is `pwsh`, then `powershell`, then `cmd`. And a quoting helper for `sh` is not right for PowerShell: `'a b'` is, but `'\''` is not. What is typed into a pane is spelt by `os_shell::typed_form()` (a name quoted, a folder entered, two commands joined), and `&&` is not a word of Windows PowerShell 5.1.
 10. **`current_exe()` is not the program to hand to others.** On Windows the file of the window has no console, and a hook or a verb that prints needs one, so the program that agents and hooks call cannot be taken to be the window's own file.
 

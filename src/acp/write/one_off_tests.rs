@@ -155,6 +155,7 @@ fn a_program_that_can_delete_a_session_is_asked_to_after_it_has_answered() {
     assert_eq!(told["params"], json!({"sessionId": "s1"}));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_never_answers_the_delete_does_not_hold_the_answer_back_for_the_time_there_is() {
     let scratch = Scratch::new("write-delete-silent");

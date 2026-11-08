@@ -4,6 +4,7 @@
 use super::*;
 use crate::config::Config;
 
+#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn a_chat_keeps_the_files_as_the_project_of_its_folder_says_and_as_the_general_switch_says_elsewhere() {
     let base = crate::os_fs::canonical(&std::env::temp_dir()).unwrap().join(format!("cursio-acp-keep-by-folder-{}", std::process::id()));

@@ -4,7 +4,9 @@
 //! the program is never in front. The quiet is given as the test wants it: the look is told how quiet is quiet enough, as the watch tells it
 //! `follow::QUIET`, and a tab that printed is one that is not quiet that long.
 
-use super::agent_update_window_tests::{Scene, in_front, open, press, settled, stage_of, the_tab};
+#[cfg(unix)]
+use super::agent_update_window_tests::open;
+use super::agent_update_window_tests::{Scene, in_front, press, settled, stage_of, the_tab};
 use super::*;
 use crate::update_check::follow::{Ending, Stage};
 use gpui_kit::TestAppContext;
@@ -23,6 +25,7 @@ fn prints(cx: &mut TestAppContext, terminal: &Entity<Terminal>, screen: &str) {
 const QUIET_ENOUGH: Duration = Duration::ZERO;
 const NOT_QUIET: Duration = Duration::from_secs(3_600);
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_line_that_ran_and_ended_unseen_in_a_shell_with_no_marks_is_over_when_the_tab_is_quiet_with_its_prompt_back(cx: &mut TestAppContext) {
     let scene = open(cx, "quiet-ran");
@@ -43,6 +46,7 @@ fn a_line_that_ran_and_ended_unseen_in_a_shell_with_no_marks_is_over_when_the_ta
     assert_eq!(settled(cx, &scene), Stage::Over(Ending::DidNotTake { still: "2.1.2".into() }));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_tab_that_is_not_quiet_yet_is_not_read_and_a_program_in_front_is_never_ended_by_its_quiet(cx: &mut TestAppContext) {
     let scene = open(cx, "quiet-not");

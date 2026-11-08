@@ -164,6 +164,7 @@ fn every_marker_is_read_back_as_it_was_written_and_nothing_else_is_a_marker() {
     }
 }
 
+#[cfg_attr(windows, ignore = "the command line joins the folders with a backslash where the test expects a slash")]
 #[test]
 fn a_copy_outside_applications_is_told_apart_by_where_it_stands_and_only_an_ordinary_folder_is_offered_a_line() {
     for (program, kind) in [

@@ -4864,6 +4864,7 @@ pattern = "*.linear"
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn live_gate_and_sh_standin_init_command_event_scrubbed_env_and_stuck_timeout() {
         let tmp = std::env::temp_dir().join(format!("cursio-plugin-live-{}", std::process::id()));
@@ -5187,6 +5188,7 @@ run = ["echo"]
         assert!(err.contains("17 cli commands"), "got: {err}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn engine_tool_and_cli_dispatch_truncation_timeout_and_clash() {
         let t0 = Instant::now();

@@ -100,6 +100,7 @@ mod tests {
         assert_eq!(OMP.kept_in(&[], home, Some(home)), Vec::<String>::new(), "an empty line stays empty");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_home_that_is_a_link_is_the_same_folder_as_the_folder_it_leads_to() {
         let (real, link) = folder_and_link("home-link");

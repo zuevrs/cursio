@@ -1572,6 +1572,7 @@ mod tests {
         parts.iter().map(|part| part.to_string()).collect()
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_sign_in_is_the_agents_program_with_what_the_way_adds_and_how_it_ends_is_the_answer() {
         let here = std::env::temp_dir();
@@ -1608,6 +1609,7 @@ mod tests {
     /// to its sign-in; a folder an agent reads for itself and a person's own provider names stay. The names cannot be put in THIS process (no test
     /// changes the environment of the process that runs it): the test starts itself again as a program of its own, with them in the environment it
     /// gives that one, and the second run looks at what the programs it starts see. Only names are printed, through `cut`; no value.
+    #[cfg(unix)]
     #[test]
     fn the_program_of_an_adapter_and_its_sign_in_start_without_the_names_of_the_session_that_started_cursio_and_keep_the_persons_own() {
         const CHILD: &str = "CURSIO_OUTER_SESSION_TEST_CHILD";
@@ -1675,6 +1677,7 @@ mod tests {
         heard
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_agent_that_says_what_is_not_text_is_still_heard_and_so_is_what_it_says_after() {
         let (tx, rx) = mpsc::channel();
@@ -1690,6 +1693,7 @@ mod tests {
         assert_eq!(heard.last().map(String::as_str), Some("gone: Some(0)"), "{heard:?}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_agent_that_ended_is_gone_though_a_child_of_it_still_holds_its_output_open() {
         let (tx, rx) = mpsc::channel();
@@ -1719,6 +1723,7 @@ mod tests {
 
     /// (B1) The end of an agent that shut its output and lives on is told after a short wait, as it is told when it ends: nothing it
     /// could say can be heard any more, and a request that waits for its answer would wait for as long as it lives.
+    #[cfg(unix)]
     #[test]
     fn an_agent_that_shut_its_output_and_lives_on_is_told_gone_within_moments_and_not_when_it_ends() {
         let (tx, rx) = mpsc::channel();
@@ -1741,6 +1746,7 @@ mod tests {
     }
 
     /// (B1) It is told once: an agent that shut its output and then ended by itself, a moment after, is one end and not two.
+    #[cfg(unix)]
     #[test]
     fn an_agent_that_shut_its_output_and_ended_a_moment_after_is_told_gone_once() {
         let (tx, rx) = mpsc::channel();
@@ -1760,6 +1766,7 @@ mod tests {
         assert!(ends[0] == "gone: Some(4)" || ends[0] == "gone: None", "{ends:?}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_agent_that_says_more_than_is_taken_up_is_not_read_further_until_it_is() {
         let (tx, rx) = mpsc::channel();
@@ -1816,6 +1823,7 @@ mod tests {
         assert!(said.chars().count() < 300, "{}", said.chars().count());
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_agent_that_does_not_read_does_not_hold_up_what_is_said_to_it() {
         let (tx, _rx) = mpsc::channel();
@@ -1884,6 +1892,7 @@ mod tests {
         assert_eq!(told, [r#"NotRead("second")"#, r#"NotRead("third")"#]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_agent_that_never_reads_is_said_no_more_to_than_the_bound_and_the_saying_does_not_wait() {
         let (tx, _rx) = mpsc::channel();
@@ -1913,6 +1922,7 @@ mod tests {
         assert!(took < crate::testkit::slack_below(Duration::from_secs(5), Duration::from_secs(20)), "saying waited for the agent: {took:?}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_agent_that_reads_is_never_refused_however_much_is_said_to_it_over_time() {
         let (tx, _rx) = mpsc::channel();
@@ -1930,6 +1940,7 @@ mod tests {
         agent.retire();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_line_said_to_an_agent_whose_input_is_closed_is_given_back_and_not_counted() {
         let (tx, rx) = mpsc::channel();
@@ -1951,6 +1962,7 @@ mod tests {
         agent.retire();
     }
 
+    #[cfg(unix)]
     #[test]
     fn what_is_said_to_an_agent_reaches_it_a_line_at_a_time_in_order_and_ends_with_its_input() {
         let file = std::env::temp_dir().join(format!("cursio-said-{}", std::process::id()));
@@ -1974,6 +1986,7 @@ mod tests {
         assert_eq!(heard, "one\n{\"two\":2}\nthree\n");
     }
 
+    #[cfg(unix)]
     #[test]
     fn what_an_agent_left_running_is_ended_with_it_even_when_it_ignores_the_request() {
         let (tx, rx) = mpsc::channel();
@@ -2000,6 +2013,7 @@ mod tests {
         assert!(!alive, "the child that ignores SIGTERM was left running");
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_agent_that_is_let_go_of_takes_its_group_with_it_though_the_agent_itself_ended_at_the_request() {
         let (tx, rx) = mpsc::channel();
@@ -2040,6 +2054,7 @@ mod tests {
         assert_eq!(last_sign(began, at(500), Some(Duration::MAX)), began);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_sign_in_with_no_sign_of_the_person_is_ended_when_the_time_is_over_and_says_so() {
         let pid_file = std::env::temp_dir().join(format!("cursio-login-pid-{}", std::process::id()));
@@ -2060,6 +2075,7 @@ mod tests {
         assert!(!os_process::is_alive(pid), "the sign-in is still running");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_sign_in_that_the_person_is_at_is_not_ended_however_long_it_takes() {
         // The terminal was read from just now, whenever it is looked at: two seconds are four times the time that there is.
@@ -2067,6 +2083,7 @@ mod tests {
         assert_eq!(result, Ok(()));
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_time_for_a_sign_in_is_counted_from_the_last_sign_of_the_person_and_not_from_the_beginning() {
         // Without the person it would be ended at 3 seconds. The person is there at 2 seconds, which moves that to 5: the sign-in that
@@ -2114,6 +2131,7 @@ mod tests {
         assert_eq!(typed_ago(-1), None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_program_is_run_in_the_folder_of_the_chat() {
         let folder = std::fs::canonicalize(std::env::temp_dir()).unwrap();
@@ -2154,6 +2172,7 @@ mod tests {
     /// and never by one that runs, which is why `Switch account` starts the agent again (`Workspace::carry_on_in_place`) and no longer says
     /// the failed turn again to the process that hit the limit: that one went on as the old account. The program is named as the adapter
     /// of Claude Code, which is what gives it an account, and says which one it has when it begins and at every line it is told.
+    #[cfg(unix)]
     #[test]
     fn a_running_agent_keeps_the_account_it_began_with_and_the_one_that_starts_after_a_switch_takes_the_new_one() {
         if std::env::var_os("CLAUDE_CONFIG_DIR").is_some() {

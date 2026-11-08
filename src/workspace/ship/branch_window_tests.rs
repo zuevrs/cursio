@@ -53,6 +53,7 @@ struct StandIn {
 }
 
 impl StandIn {
+    #[cfg(unix)]
     fn new(name: &str) -> StandIn {
         let dir = temp().join(format!("cursio-branch-gh-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -362,6 +363,7 @@ fn tell(cx: &mut TestAppContext, scene: &Scene, pr: Option<Pr>, graph: Graph, pr
 
 // ---- the chip ---------------------------------------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_chip_over_the_field_says_where_the_branch_stands_and_a_folder_is_asked_once_for_two_threads_in_it(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("chip"), project("chip", false));
@@ -381,6 +383,7 @@ fn the_chip_over_the_field_says_where_the_branch_stands_and_a_folder_is_asked_on
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_branch_with_no_pull_request_offers_one_in_the_chip(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("offer"), project("offer", false));
@@ -408,6 +411,7 @@ fn there_is_no_chip_where_there_is_no_gh(cx: &mut TestAppContext) {
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn there_is_no_chip_and_nothing_is_asked_in_a_folder_that_is_no_repository(cx: &mut TestAppContext) {
     let (gh, plain) = (StandIn::new("plain"), temp().join(format!("cursio-branch-plain-{}", std::process::id())));
@@ -428,6 +432,7 @@ fn there_is_no_chip_and_nothing_is_asked_in_a_folder_that_is_no_repository(cx: &
 
 // ---- where the Branch view opens --------------------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_chip_opens_the_branch_view_in_the_panel_where_the_panel_has_room_and_the_panel_asks_github_in_its_place(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("panel"), project("panel", false));
@@ -466,6 +471,7 @@ fn the_chip_opens_the_branch_view_in_the_panel_where_the_panel_has_room_and_the_
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn at_360_points_the_chip_opens_a_popover_with_the_same_block_over_itself_and_the_panel_stays_shut(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("popover"), project("popover", false));
@@ -505,6 +511,7 @@ fn at_360_points_the_chip_opens_a_popover_with_the_same_block_over_itself_and_th
 
 // ---- the one button of each state ------------------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn create_pull_request_in_the_panel_opens_the_sheet_that_makes_one_and_makes_none_itself(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("create"), project("create", false));
@@ -521,6 +528,7 @@ fn create_pull_request_in_the_panel_opens_the_sheet_that_makes_one_and_makes_non
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn resolve_conflicts_fills_the_line_of_the_agent_with_the_folder_and_never_sends_it(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("resolve"), project("resolve", true));
@@ -550,6 +558,7 @@ fn resolve_conflicts_fills_the_line_of_the_agent_with_the_folder_and_never_sends
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn merge_opens_the_sheet_of_the_board_that_asks_once_more_and_merges_nothing_itself(cx: &mut TestAppContext) {
     let (gh, (base, folder)) = (StandIn::new("merge"), task("merge"));
@@ -568,6 +577,7 @@ fn merge_opens_the_sheet_of_the_board_that_asks_once_more_and_merges_nothing_its
     let _ = fs::remove_dir_all(&base);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn each_state_of_the_pull_request_has_the_one_button_that_it_has_and_merge_is_never_there_while_anything_holds_it_back(cx: &mut TestAppContext) {
     let (gh, (base, folder)) = (StandIn::new("states"), task("states"));

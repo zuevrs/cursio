@@ -632,6 +632,86 @@ fn the_numbers_file_is_refused_when_it_is_not_three_whole_numbers_on_one_line() 
     }
 }
 
+/// What a test that is ignored says of itself: the lines of `src` that have the word, ` = ` and a quote, with the reason between the quotes.
+/// The needle is made of pieces so that this file does not count itself. `release/windows/ratchet.sh` counts the same lines with `grep -c`,
+/// and `rg -c` over `src` adds up to the same number.
+const IGNORE: &str = concat!("ignore", " = ", "\"");
+
+/// The lines of `text` that ignore a test, each with its number and its reason. A line is counted once, however many it says.
+fn ignores_in(text: &str) -> Vec<(usize, String)> {
+    text.lines()
+        .enumerate()
+        .filter_map(|(at, line)| {
+            let (_, rest) = line.split_once(IGNORE)?;
+            Some((at + 1, rest.split('"').next().unwrap_or_default().to_string()))
+        })
+        .collect()
+}
+
+/// Every ignored test of the files under `root/src`: the file, the line and the reason.
+fn ignores_of(root: &Path) -> Vec<(String, usize, String)> {
+    let mut paths = Vec::new();
+    rust_files(&root.join("src"), &mut paths);
+    let mut found = Vec::new();
+    for path in paths {
+        let Ok(text) = fs::read_to_string(&path) else { continue };
+        let name = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+        found.extend(ignores_in(&text).into_iter().map(|(line, reason)| (name.clone(), line, reason)));
+    }
+    found
+}
+
+/// The third number of `.github/windows-errors.txt` is not errors: the test code builds for Windows with none. It is how many tests are
+/// ignored there, each with its reason in words, and it only goes down: a test that fails on Windows is mended, or an attribute that
+/// ignores it on Windows says why it cannot run there, and the number is raised in the same commit that a person reads.
+#[test]
+fn the_tests_that_are_ignored_are_no_more_than_the_third_number_of_the_file_and_a_lower_count_says_so() {
+    let file = root().join(".github/windows-errors.txt");
+    let text = fs::read_to_string(&file).unwrap_or_else(|why| panic!("{} cannot be read: {why}", file.display()));
+    let allowed = numbers(&text).unwrap_or_else(|why| panic!(".github/windows-errors.txt: {why}"))[2];
+    let ignored = ignores_of(root()).len() as u64;
+    assert!(
+        ignored <= allowed,
+        "{ignored} tests are ignored and .github/windows-errors.txt allows {allowed} (its third number): it GREW by {}; mend the test, never raise the file to make a check pass",
+        ignored.saturating_sub(allowed)
+    );
+    if ignored < allowed {
+        say(&format!("lower the third number of .github/windows-errors.txt from {allowed} to {ignored}"));
+    }
+}
+
+#[test]
+fn every_test_that_is_ignored_says_in_words_why() {
+    let bad: Vec<String> = ignores_of(root())
+        .into_iter()
+        .filter(|(_, _, why)| why.split_whitespace().count() < 2)
+        .map(|(file, line, why)| format!("{file}:{line}: the reason is {why:?}, which is not words"))
+        .collect();
+    assert!(bad.is_empty(), "a test that is ignored says why in words (two or more):\n{}", bad.join("\n"));
+}
+
+#[test]
+fn an_ignored_test_is_a_line_with_the_word_and_a_quote_and_a_line_is_counted_once() {
+    let text = concat!(
+        "#[test]\n",
+        "#[ignore = \"measures a real folder\"]\n",
+        "fn a() {}\n",
+        "#[cfg_attr(windows, ignore = \"the path has a backslash\")]\n",
+        "#[test]\n",
+        "fn b() {}\n",
+        "#[ignore]\n",
+        "#[ignore = 3]\n",
+        "// one line with two: x(ignore = \"one\", ignore = \"two\")\n",
+        "fn c() {}\n",
+    );
+    assert_eq!(
+        ignores_in(text),
+        vec![(2, "measures a real folder".to_string()), (4, "the path has a backslash".to_string()), (9, "one".to_string())]
+    );
+    assert!(ignores_in("").is_empty());
+    assert_eq!(ignores_in("#[ignore = \"\"]\n"), vec![(1, String::new())], "an empty reason is found, so that the test of the words refuses it");
+}
+
 fn found_in(name: &str, text: &str, table: &Table) -> Vec<usize> {
     places_of(&[Source::new(name, text)], table).remove(name).unwrap_or_default()
 }

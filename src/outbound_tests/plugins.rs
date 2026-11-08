@@ -71,6 +71,7 @@ fn options(root: &Path) -> InstallOptions {
 /// after a word as an option, and `--upload-pack=PROGRAM` is run by git, for a source that is a folder of this computer, as a program.
 /// So an entry could run what it liked at INSTALL, before the person had seen the plugin or turned anything on. The marker says whether
 /// the "program" was run.
+#[cfg(unix)]
 #[test]
 fn a_catalogue_entry_cannot_put_an_option_into_the_ref_that_git_is_given() {
     if crate::disk::git().is_none() {
@@ -118,6 +119,7 @@ fn a_catalogue_that_names_a_plugin_by_a_path_is_refused_whole() {
 
 /// What `cursio plugin install` promises: the plugin is OFF and nothing of it has run. Its build line and its program are two
 /// markers, and neither is made by an install from a repository, a folder, or an install that an agent pane asked for.
+#[cfg(unix)]
 #[test]
 fn an_install_runs_neither_the_build_nor_the_program_of_the_plugin_and_turns_nothing_on() {
     if crate::disk::git().is_none() {
@@ -155,6 +157,7 @@ fn an_install_runs_neither_the_build_nor_the_program_of_the_plugin_and_turns_not
 /// plugin's source and runs its build line (or `cargo build`, whose `build.rs` is a program): the same thing by another door. The new
 /// revision's build line is the marker. A person's update runs it (so the marker proves the trap is a live one); an agent pane's is refused
 /// before anything is fetched, and the plugin stays at the revision it was.
+#[cfg(unix)]
 #[test]
 fn an_update_that_an_agent_pane_asks_for_fetches_nothing_and_builds_nothing() {
     if crate::disk::git().is_none() {

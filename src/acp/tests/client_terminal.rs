@@ -158,6 +158,7 @@ fn what_it_has_printed_can_be_read_while_it_runs_and_the_wait_is_answered_when_i
     assert_eq!(last["result"]["exitStatus"]["exitCode"], json!(0));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_killed_command_says_the_signal_stays_readable_and_is_gone_with_its_group() {
     let mut run = Run::new();
@@ -265,6 +266,7 @@ fn a_wait_that_is_held_when_its_terminal_is_released_is_answered_with_an_error_a
     within("the command of a released terminal ends", || !os_process::is_group_alive(groups[0]));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_thread_that_ends_with_a_command_running_leaves_nothing_behind() {
     let mut run = Run::new();

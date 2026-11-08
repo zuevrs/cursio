@@ -138,6 +138,7 @@ fn the_words_of_a_sandbox_are_given_as_the_agents_options_are() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_line_is_read_as_the_shell_reads_it() {
     for line in [
@@ -377,6 +378,7 @@ fn the_words_of_a_refusal_name_the_manager_and_start_with_the_word_that_the_comm
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_hostile_line_is_read_within_bounds_and_never_panics() {
     // Quotes that never close, a million separators, escapes at the end, deep nesting of shells, a line of one long word. Each wrapper

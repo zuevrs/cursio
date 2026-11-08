@@ -1164,6 +1164,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
+    #[cfg(unix)]
     #[test]
     fn project_a_path_stays_inside_the_project() {
         let top = folder_for("inside");
@@ -1412,6 +1413,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg_attr(windows, ignore = "the CPU time and the memory of this process are not read on Windows yet")]
     #[test]
     fn project_pane_process_stats_and_rss_formatting_work_without_spawning_ps() {
         assert_eq!(format_rss(512), "512 B");

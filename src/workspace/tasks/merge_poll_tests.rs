@@ -56,6 +56,7 @@ fn until_asked(cx: &mut TestAppContext, gh: &StandIn, count: usize) {
     panic!("`gh pr view` was asked {} times of {count}: {:?}", views(gh), gh.calls());
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_look_of_the_panel_that_is_out_when_a_merge_ends_does_not_decide_what_the_panel_says_after_it(cx: &mut TestAppContext) {
     let (gh, root) = (StandIn::new("look-out"), folder("look-out"));
@@ -82,6 +83,7 @@ fn a_look_of_the_panel_that_is_out_when_a_merge_ends_does_not_decide_what_the_pa
     assert!(!a_look_is_out(cx, &sheet));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_end_of_a_merge_does_not_wait_for_a_look_of_the_panel_that_is_slow_to_come_back(cx: &mut TestAppContext) {
     let (gh, root) = (StandIn::new("look-slow"), folder("look-slow"));
@@ -115,6 +117,7 @@ fn the_end_of_a_merge_does_not_wait_for_a_look_of_the_panel_that_is_slow_to_come
     );
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_refresh_of_the_chip_leaves_the_look_that_is_out_to_answer_and_a_hand_that_clicks_again_asks_no_more(cx: &mut TestAppContext) {
     let (gh, root) = (StandIn::new("look-refresh"), folder("look-refresh"));

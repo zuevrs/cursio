@@ -24,6 +24,7 @@ const SUM: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f2001
 
 /// GitHub and its asset host, as one `curl`: the head of `releases/latest` names the tag; the head of a file is a redirect to the asset host; a file is `abc` or its
 /// sum (`sum.bin`, `dmg.bin`), or ends in the code that `exit-sum` or `exit-dmg` says. Each start writes a line of its arguments to `calls`.
+#[cfg(unix)]
 fn world(dir: &Path) -> PathBuf {
     std::fs::write(dir.join("dmg.bin"), BODY).unwrap();
     std::fs::write(dir.join("sum.bin"), format!("{SUM}  {NAME}\n")).unwrap();
@@ -104,6 +105,7 @@ fn a_minute(cx: &mut TestAppContext) {
     super::update_now_window_tests::after(cx, update_check::WAIT);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_newer_version_that_a_press_finds_is_downloaded_checked_and_kept_and_each_step_is_told(cx: &mut TestAppContext) {
     if !may() {
@@ -134,6 +136,7 @@ fn a_newer_version_that_a_press_finds_is_downloaded_checked_and_kept_and_each_st
     assert_eq!(standing(cx, &workspace), Standing::Whole(the_file(&dir)));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn with_the_download_switch_off_a_newer_version_is_told_and_nothing_is_downloaded_until_it_is_turned_on(cx: &mut TestAppContext) {
     if !may() {
@@ -160,6 +163,7 @@ fn with_the_download_switch_off_a_newer_version_is_told_and_nothing_is_downloade
     assert_eq!(standing(cx, &workspace), Standing::Whole(the_file(&dir)));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn with_the_look_off_nothing_is_asked_and_nothing_is_downloaded_and_what_was_downloaded_is_let_go(cx: &mut TestAppContext) {
     if !may() {
@@ -186,6 +190,7 @@ fn with_the_look_off_nothing_is_asked_and_nothing_is_downloaded_and_what_was_dow
     assert_eq!(runs(&dir), before, "off asks nothing, the press too");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn an_agent_at_work_keeps_the_download_waiting_and_it_goes_at_the_look_after_the_work_ends(cx: &mut TestAppContext) {
     if !may() {
@@ -219,6 +224,7 @@ fn an_agent_at_work_keeps_the_download_waiting_and_it_goes_at_the_look_after_the
     assert_eq!(standing(cx, &workspace), Standing::Whole(the_file(&dir)));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn an_agent_at_work_for_ten_looks_leaves_the_download_to_the_next_start(cx: &mut TestAppContext) {
     if !may() {
@@ -249,6 +255,7 @@ fn an_agent_at_work_for_ten_looks_leaves_the_download_to_the_next_start(cx: &mut
     assert_eq!(Record::load(&dir.join("update.json")).download_failed, "", "a wait that ran out is no failure");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_download_that_did_not_match_says_so_once_in_words_and_the_next_day_asks_again(cx: &mut TestAppContext) {
     if !may() {
@@ -288,6 +295,7 @@ fn a_download_that_did_not_match_says_so_once_in_words_and_the_next_day_asks_aga
     assert_eq!((kept.downloaded.as_str(), kept.download_failed.as_str(), kept.download_words.as_str()), (TAG, "", ""), "and the failure is forgotten");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_card_is_not_brought_again_when_the_file_is_whole_and_the_rows_are_the_same(cx: &mut TestAppContext) {
     if !may() {
@@ -317,6 +325,7 @@ fn the_card_is_not_brought_again_when_the_file_is_whole_and_the_rows_are_the_sam
     assert!(cx.update(|cx| workspace.read(cx).update.card.is_empty()), "the card does not come again when the file is whole");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_list_and_the_card_say_one_word_on_cursios_row_and_a_script_is_told_it(cx: &mut TestAppContext) {
     if !may() {
@@ -338,6 +347,7 @@ fn the_list_and_the_card_say_one_word_on_cursios_row_and_a_script_is_told_it(cx:
     assert_eq!(sentence.1, "You have 0.1.0-alpha.3. Update opens the download page. Downloaded.");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_window_of_another_computer_downloads_nothing_and_says_nothing(cx: &mut TestAppContext) {
     let dir = folder("computer");
@@ -352,6 +362,7 @@ fn a_window_of_another_computer_downloads_nothing_and_says_nothing(cx: &mut Test
     assert_eq!(standing(cx, &workspace), Standing::Nothing);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_version_that_runs_being_the_newest_clears_what_an_earlier_look_downloaded(cx: &mut TestAppContext) {
     let dir = folder("clear");

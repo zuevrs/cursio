@@ -107,6 +107,7 @@ fn a_name_that_is_not_in_the_config_is_not_a_computer() {
     assert!(crate::control::find_machine(&config, "DevBox").is_ok(), "names are not told apart by their case");
 }
 
+#[cfg(unix)]
 #[test]
 fn every_word_that_is_sent_to_the_other_computer_is_one_word_there_whatever_is_in_it() {
     let scratch = Scratch::new("remote-doors");

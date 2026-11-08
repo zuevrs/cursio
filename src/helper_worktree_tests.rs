@@ -142,6 +142,7 @@ fn an_agent_in_a_pane_or_behind_cursios_tools_is_a_manager_and_anyone_else_is_a_
 
 // ---- the power of a line ---------------------------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[test]
 fn a_start_line_may_write_where_its_card_and_its_words_say_so() {
     let level = power::level_by;
@@ -229,6 +230,7 @@ fn whatever_a_helper_is_called_its_name_is_one_that_the_backend_takes_and_fits_w
     assert!(third.ends_with("-3"), "{third:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_agent_a_line_names_is_said_as_its_card_does_and_a_line_with_no_word_names_none() {
     let thread = "\"$CURSIO_BIN\" acp --name \"Claude Code (chat)\" -- npx -y @agentclientprotocol/claude-agent-acp";
@@ -380,6 +382,7 @@ fn a_folder_whose_changes_git_cannot_count_is_ready_and_claims_nothing_about_the
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_name_that_a_branch_or_a_folder_has_already_is_not_taken_again() {
     let (dir, top) = repository("taken");

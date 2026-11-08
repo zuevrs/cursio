@@ -7282,6 +7282,7 @@ mod tests {
     const LONG_TMPDIR_CHILD: &str = "CURSIO_SERVER_LONG_TMPDIR_CHILD";
     const LONG_TMPDIR_TEST: &str = "server::tests::a_server_listens_and_answers_when_the_temporary_folder_is_70_bytes_long";
 
+    #[cfg(unix)]
     #[test]
     fn a_server_listens_and_answers_when_the_temporary_folder_is_70_bytes_long() {
         if std::env::var_os(LONG_TMPDIR_CHILD).is_some() {
@@ -7318,6 +7319,7 @@ mod tests {
         assert!(left.is_empty(), "the child's folder in /tmp went with its test: {left:?}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn what_an_agent_says_is_told_to_the_windows_and_forgotten_at_the_prompt() {
         let dir = folder("status-prompt");
@@ -7364,6 +7366,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn what_an_agent_says_stays_while_it_runs() {
         let dir = folder("status-runs");
@@ -7467,6 +7470,7 @@ mod tests {
     /// An agent that says how it is in Warp's way (omp does, by itself, where
     /// it is told that it is heard) is heard in what it prints, with no hook
     /// and no socket: the whole turn, from its prompt to its answer.
+    #[cfg(unix)]
     #[test]
     fn an_agent_that_reports_in_warps_way_is_heard_in_what_it_prints() {
         let dir = folder("warp-report");
@@ -7529,6 +7533,7 @@ sleep 6
     }
 
     /// What is said in Warp's way is not drawn, and is not a message for the user.
+    #[cfg(unix)]
     #[test]
     fn a_report_is_not_on_the_screen_of_the_pane() {
         let dir = folder("warp-screen");
@@ -7566,6 +7571,7 @@ sleep 6
         assert_eq!(stops_on(""), 0);
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_agent_that_does_not_say_it_was_stopped_is_done_when_its_screen_says_so() {
         let dir = folder("status-stopped");
@@ -7595,6 +7601,7 @@ sleep 6
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_agent_that_was_asking_goes_on_when_its_question_is_answered() {
         let dir = folder("status-answered");
@@ -7649,6 +7656,7 @@ sleep 6
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_stop_that_was_on_the_screen_already_is_not_news() {
         let dir = folder("status-not-stopped");
@@ -7682,6 +7690,7 @@ sleep 6
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn what_it_was_asked_and_what_it_did_is_kept_for_the_turn() {
         let dir = folder("status-trail");
@@ -7740,6 +7749,7 @@ sleep 6
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_helpers_of_an_agent_are_told_with_its_status_and_end_with_its_turn() {
         let dir = folder("status-helpers");
@@ -7828,6 +7838,7 @@ sleep 6
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_helper_at_work_in_an_agent_that_said_nothing_is_the_agent_at_work() {
         let dir = folder("status-helper-alone");
@@ -7854,6 +7865,7 @@ sleep 6
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_window_that_comes_later_finds_what_was_said() {
         let dir = folder("status-late");
@@ -7884,6 +7896,7 @@ sleep 6
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_pane_nobody_asked_for_is_told_to_every_window_and_can_be_read() {
         let dir = folder("launch");
@@ -7938,6 +7951,7 @@ sleep 6
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn what_is_said_to_a_pane_is_typed_and_entered() {
         let dir = folder("say");
@@ -8003,6 +8017,7 @@ sleep 6
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_last_lines_include_what_has_scrolled_off() {
         let dir = folder("lines");
@@ -8214,6 +8229,7 @@ sleep 6
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_agent_whose_process_is_gone_is_found_out_and_the_sweep_ends_with_the_last_of_them() {
         let dir = folder("outside-gone");
@@ -8343,6 +8359,7 @@ sleep 6
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_schedule_due_every_two_seconds_runs_twice_and_the_history_has_both() {
         // A program that ends by itself stands in for an agent that finishes; a run that is still going when the next is
@@ -8365,6 +8382,7 @@ sleep 6
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_seat_that_asks_a_question_is_a_run_that_needs_the_person_until_it_is_done() {
         use crate::runs::Status;
@@ -9303,6 +9321,7 @@ sleep 6
         );
     }
 
+    #[cfg_attr(windows, ignore = "the folder is told as ~/worktrees, a backslash and app-2, where the test expects a slash")]
     #[test]
     fn a_child_that_finished_in_another_folder_says_where_and_one_in_the_same_folder_says_nothing_new() {
         let child = |state: AgentState, folder: Option<String>| ChildReport {

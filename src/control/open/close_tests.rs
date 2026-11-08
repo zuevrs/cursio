@@ -26,12 +26,14 @@ fn run(line: &str) -> (String, i32) {
     (said, output.status.code().expect("it ended by itself"))
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_ends_well_ends_the_tab_at_once_with_nothing_added() {
     assert_eq!(run("true"), (String::new(), 0));
     assert_eq!(run("echo hello"), ("hello\n".to_string(), 0));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_fails_leaves_what_it_printed_and_says_how_it_ended_and_waits_for_return() {
     let (said, code) = run("echo oops; exit 3");
@@ -46,6 +48,7 @@ fn a_program_that_fails_leaves_what_it_printed_and_says_how_it_ended_and_waits_f
     assert!(said.contains("ended with code 127"), "{said:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_line_is_one_word_of_the_script_so_quotes_and_operators_in_it_are_the_programs_own() {
     assert_eq!(run("printf '%s' \"it's\"").0, "it's");

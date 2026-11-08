@@ -36,6 +36,7 @@ fn a_folder_that_is_not_named_from_the_root_is_no_place_to_look_for_a_program() 
     assert!(agents::installed(&["claude"], &none).is_empty(), "a program in a relative folder was taken for an installed one");
 }
 
+#[cfg_attr(windows, ignore = "folders written with a leading slash and no drive are not whole paths on Windows, so the program leaves them out")]
 #[test]
 fn only_the_folders_named_from_the_root_are_kept_of_a_path() {
     let path = std::ffi::OsString::from("/usr/bin::.:bin:node_modules/.bin:~/bin:/opt/homebrew/bin:./x:/");

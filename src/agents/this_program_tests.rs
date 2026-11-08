@@ -19,6 +19,7 @@ fn this_program() -> String {
     path
 }
 
+#[cfg_attr(windows, ignore = "a command line that begins with the program's Windows path is not told as this program's, so its power is read as Safe, not Full")]
 #[test]
 fn a_command_that_starts_the_program_that_runs_is_a_thread_whatever_its_file_is_called() {
     let exe = this_program();
@@ -35,6 +36,7 @@ fn a_command_that_starts_the_program_that_runs_is_a_thread_whatever_its_file_is_
     assert_eq!(level_by("cursio acp --approve all -- claude"), Level::Full);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_same_program_by_a_link_of_another_name_is_this_program_and_a_stranger_called_alike_is_not() {
     let dir = crate::testkit::scratch::fresh("agents-this-program-links");

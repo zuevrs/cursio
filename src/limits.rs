@@ -990,6 +990,7 @@ mod tests {
         )
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_newest_rollout_that_has_a_limit_wins_and_its_last_event_is_the_one() {
         let dir = folder("newest");
@@ -1022,6 +1023,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn newest_codex_caches_unchanged_tails_and_reads_again_when_a_file_grows_or_arrives() {
         let dir = folder("newest-tail-cache");
@@ -1080,6 +1082,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_file_with_a_cut_first_line_and_one_that_is_not_text_are_no_trouble_and_old_limits_are_dropped() {
         let dir = folder("rough");
@@ -1112,6 +1115,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn of_the_newest_files_the_event_that_was_told_last_wins_whichever_file_it_is_in() {
         let dir = folder("order");

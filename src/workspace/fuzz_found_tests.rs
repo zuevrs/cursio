@@ -3,7 +3,9 @@
 //! met the fault. The window is a stand-in (`quiet_workspace`, `tab_of`): nothing is spawned, and the checks are the walk's own (`sound`).
 
 use super::door_tests::{quiet_workspace, tab_of};
-use super::model_walk_tests::{FOREIGN_SERVER, Step, replay, replay_and_close, restored_workspace, saved_float, saved_tab, sound};
+#[cfg(unix)]
+use super::model_walk_tests::{replay, replay_and_close};
+use super::model_walk_tests::{FOREIGN_SERVER, Step, restored_workspace, saved_float, saved_tab, sound};
 use super::popover_kit::window;
 use super::*;
 use gpui_kit::test::TestWindowExt as _;
@@ -35,6 +37,7 @@ fn does(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspac
     .expect("the window is open");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_walk_that_is_given_runs_and_finds_a_sound_window_sound(cx: &mut TestAppContext) {
     use crate::palette::Command;
@@ -88,6 +91,7 @@ fn parking_the_float_that_has_the_keyboard_in_a_zoomed_tab_puts_the_keyboard_in_
 /// Seed 2 from its step 33, and seeds 3, 11 and 17 at their ends: the Files panel drew its tree and the window was closed, and the window
 /// (with every pane in it) stayed alive for good. The tree keeps the closure that draws its rows, and the closure of a click and the one of
 /// the menu held the window itself, so the window, the tree and the closures were a ring that nothing broke. They hold it weakly now.
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_window_whose_files_were_drawn_is_let_go_of_when_it_closes(cx: &mut TestAppContext) {
     use crate::palette::Command;

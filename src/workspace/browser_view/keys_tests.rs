@@ -9,9 +9,11 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::time::Duration;
 
+#[cfg(unix)]
 type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, mpsc::Receiver<Cmd>, std::os::unix::net::UnixStream);
 
 /// A window with the browser card open on a live page and one tab of two panes (7500 in front, 7501 beside it).
+#[cfg(unix)]
 fn open_page(cx: &mut TestAppContext) -> Opened {
     let (out_stream, in_stream) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
     let _ = in_stream.set_nonblocking(true);
@@ -64,6 +66,7 @@ fn keyboard_in_the_pane(cx: &mut TestAppContext, handle: AnyWindowHandle, view: 
     settle(cx, handle);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn with_the_keyboard_in_the_page_the_two_keys_are_back_and_forward(cx: &mut TestAppContext) {
     let (_guard, handle, view, rx, _peer) = open_page(cx);
@@ -88,6 +91,7 @@ fn with_the_keyboard_in_the_page_the_two_keys_are_back_and_forward(cx: &mut Test
     assert_eq!(front_pane(cx, &view), before, "and neither moved the keyboard from pane to pane");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn with_the_keyboard_in_the_address_bar_they_are_back_and_forward_too(cx: &mut TestAppContext) {
     let (_guard, handle, view, rx, _peer) = open_page(cx);
@@ -105,6 +109,7 @@ fn with_the_keyboard_in_the_address_bar_they_are_back_and_forward_too(cx: &mut T
     assert_eq!(front_pane(cx, &view), before, "and neither moved the keyboard from pane to pane");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn with_the_keyboard_in_a_pane_they_are_next_and_previous_pane_and_the_page_hears_nothing(cx: &mut TestAppContext) {
     let (_guard, handle, view, rx, _peer) = open_page(cx);

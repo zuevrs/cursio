@@ -111,6 +111,7 @@ fn names_it_runs_with(command: &mut Command) -> Vec<String> {
     String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect()
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_is_started_after_the_forgetting_has_none_of_the_names_and_keeps_every_other_one() {
     let mut command = Command::new("/bin/sh");
@@ -130,6 +131,7 @@ fn a_program_that_is_started_after_the_forgetting_has_none_of_the_names_and_keep
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn only_the_names_that_are_given_are_looked_at_and_one_that_is_not_text_does_not_stop_the_others() {
     // A program is made to forget the names it is told of: a name that was not given stays, and a name that is not text (no card names one) is passed over.

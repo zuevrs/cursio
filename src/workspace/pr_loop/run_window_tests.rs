@@ -46,6 +46,7 @@ struct StandIn {
 }
 
 impl StandIn {
+    #[cfg(unix)]
     fn new(name: &str) -> StandIn {
         let dir = temp().join(format!("cursio-loop-gh-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -310,6 +311,7 @@ fn said(view: &LoopView) -> String {
 
 // ---- the tests -------------------------------------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_switch_is_kept_for_its_pull_request_and_both_off_asks_nobody_and_does_nothing(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("switch"), project("switch"));
@@ -340,6 +342,7 @@ fn a_switch_is_kept_for_its_pull_request_and_both_off_asks_nobody_and_does_nothi
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_send_that_the_thread_refuses_stops_the_loop_says_why_and_is_not_counted_as_a_try(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("refused"), project("refused"));
@@ -362,6 +365,7 @@ fn a_send_that_the_thread_refuses_stops_the_loop_says_why_and_is_not_counted_as_
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn an_agent_that_is_not_up_is_waited_for_and_nothing_is_stopped(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("waits"), project("waits"));
@@ -380,6 +384,7 @@ fn an_agent_that_is_not_up_is_waited_for_and_nothing_is_stopped(cx: &mut TestApp
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn all_green_with_merge_on_squashes_once_by_the_one_door_and_says_merged(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("merge"), project("merge"));
@@ -411,6 +416,7 @@ fn all_green_with_merge_on_squashes_once_by_the_one_door_and_says_merged(cx: &mu
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_merge_that_the_rules_of_the_repository_refuse_says_what_they_said_and_is_not_asked_again(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("rules"), project("rules"));
@@ -441,6 +447,7 @@ fn a_merge_that_the_rules_of_the_repository_refuse_says_what_they_said_and_is_no
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_check_that_fails_again_in_a_new_run_is_read_again_and_not_judged_by_the_log_of_the_run_before(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("rerun"), project("rerun"));
@@ -508,6 +515,7 @@ fn merge_on_at_the_seen_commit(cx: &mut TestAppContext, scene: &Scene, number: u
     root
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_loop_asks_github_to_merge_the_commit_whose_checks_it_read_and_no_other(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("merge_head"), project("merge_head"));
@@ -520,6 +528,7 @@ fn the_loop_asks_github_to_merge_the_commit_whose_checks_it_read_and_no_other(cx
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_push_after_the_loop_read_the_checks_is_not_merged_and_is_no_refusal_of_github(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("merge_moved"), project("merge_moved"));
@@ -552,6 +561,7 @@ fn fix_turned_on(cx: &mut TestAppContext, scene: &Scene, number: u64) -> (PathBu
 /// a Terminal pane, not a Thread", and that nothing is typed into the pane. Since build143 the loop looks after such a Task as it does after a Thread's:
 /// the stop is not made any more, and what stays is the rule under it, that nothing is typed over what the loop cannot read. This agent was started
 /// with `claude` and nothing else (its power is known), and the screen of its pane shows no box to read, so the loop waits and says that it cannot tell.
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_task_whose_agent_runs_in_a_terminal_pane_waits_and_says_when_it_cannot_tell_and_nothing_is_typed_into_the_pane(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("in_terminal"), project("in_terminal"));
@@ -572,6 +582,7 @@ fn a_task_whose_agent_runs_in_a_terminal_pane_waits_and_says_when_it_cannot_tell
 /// The other half of the same pin: an agent in a Terminal pane whose start line says nothing the loop can read of what it may do is one whose reach
 /// it does not know, and the Task stops, in words that say so (b859 said it was in a Terminal pane). Mended to the NEW fact (build143, t6): the words
 /// were the Thread's sentence for a power that moved with `(Cursio cannot tell what this agent may do)` after it, which the panel's line cut off.
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_task_whose_agent_in_a_terminal_pane_has_a_power_that_cannot_be_read_stops_and_says_so(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("power_unread"), project("power_unread"));
@@ -588,6 +599,7 @@ fn a_task_whose_agent_in_a_terminal_pane_has_a_power_that_cannot_be_read_stops_a
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_task_with_no_agent_at_all_is_still_told_that_the_agent_is_gone(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("no_agent"), project("no_agent"));
@@ -601,6 +613,7 @@ fn a_task_with_no_agent_at_all_is_still_told_that_the_agent_is_gone(cx: &mut Tes
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_task_whose_agent_has_a_thread_is_neither_told_it_has_none_nor_stopped_while_the_agent_is_not_up(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("has_thread"), project("has_thread"));

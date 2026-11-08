@@ -335,6 +335,7 @@ fn a_project_with_no_linked_worktree_is_not_asked_about_at_all() {
 }
 
 /// A stand-in `gh` that prints the pull requests of `merged.json` for `pr list` and keeps its calls.
+#[cfg(unix)]
 fn stand_in_gh(dir: &Path, merged_json: &str) -> PathBuf {
     let bin = dir.join("gh-bin");
     fs::create_dir_all(&bin).unwrap();
@@ -358,6 +359,7 @@ fn calls_of(dir: &Path) -> Vec<String> {
     fs::read_to_string(dir.join("gh-bin/calls")).unwrap_or_default().lines().map(str::to_string).collect()
 }
 
+#[cfg(unix)]
 #[test]
 fn a_pass_asks_github_once_for_each_project_that_has_tasks_and_cleans_what_it_says_is_merged_and_due() {
     let Some((dir, top)) = project("pass") else { return };
@@ -388,6 +390,7 @@ fn a_pass_asks_github_once_for_each_project_that_has_tasks_and_cleans_what_it_sa
     let _ = fs::remove_dir_all(dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_project_that_github_cannot_be_asked_about_is_trouble_for_the_pass_and_nothing_is_cleaned() {
     let Some((dir, top)) = project("trouble") else { return };
@@ -498,6 +501,7 @@ fn a_worktree_that_stays_is_said_once_and_again_only_when_the_reason_changes_and
     let _ = fs::remove_dir_all(dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_history_file_is_the_persons_alone_has_a_line_for_each_with_the_reason_and_is_cut_back_when_it_has_grown() {
     use std::os::unix::fs::PermissionsExt as _;

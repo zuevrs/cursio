@@ -94,6 +94,7 @@ fn a_session_of_another_folder_comes_up_too_because_omp_opens_it_by_its_flag_fro
     assert_eq!(names_in(&there), Vec::<String>::new());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_session_of_the_same_folder_is_still_gone_to_by_its_file_in_a_thread_that_is_up() {
     let folder = work_folder("omp-resume-id-swap");
@@ -140,6 +141,7 @@ fn a_bridge_that_began_in_the_session_asks_for_its_messages_and_its_state_and_te
     assert!(again.iter().all(|line| !line.contains("\"switch_session\"")), "{again:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_flag_is_put_after_the_mode_once_and_never_beside_a_flag_of_the_same_kind_nor_for_an_id_that_could_be_a_flag() {
     let plain = omp_line();

@@ -261,6 +261,7 @@ fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("a clock").as_secs()
 }
 
+#[cfg(unix)]
 #[test]
 fn a_scan_finds_the_children_of_a_program_with_their_folder_and_the_end_of_their_output() {
     let folder = folder_of("scan");
@@ -333,6 +334,7 @@ impl Standin {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_stop_never_touches_a_number_that_belongs_to_another_program_now() {
     let program = standin("exec sleep 600");
@@ -355,6 +357,7 @@ fn a_program_that_will_not_be_asked_is_ended_by_the_second_kind_of_stop() {
     assert_eq!(stubborn.0.wait().expect("it ends").signal(), Some(libc::SIGKILL));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_is_gone_is_not_a_failure_of_the_stop() {
     let mut gone = standin("exit 0");

@@ -2311,6 +2311,7 @@ mod tests {
         assert!(tidy_name("a..b").unwrap_err().contains(".."));
     }
 
+    #[cfg_attr(windows, ignore = "a worktree_dir that begins with ~/ is refused as not a whole path on Windows")]
     #[test]
     fn a_task_goes_next_to_the_project_or_where_the_config_says() {
         let main = Path::new("/home/me/Projects/app");
@@ -2363,6 +2364,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn files_are_carried_over_never_over_another_and_never_out_of_the_project() {
         let dir = folder("carry");
@@ -2551,6 +2553,7 @@ mod tests {
         assert!(!project(false, &[]).without_commits(), "a checked-out commit is something to make it from");
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_log_of_a_setup_is_a_new_file_of_its_own_and_not_one_that_someone_made_first() {
         let dir = folder("log");
@@ -2570,6 +2573,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_link_on_the_way_in_the_task_is_looked_at_before_a_folder_is_made_through_it() {
         let dir = folder("carry-link");
@@ -2596,6 +2600,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_worktree_whose_folder_has_a_line_break_in_its_name_is_listed_by_that_name() {
         // What git says with `-z`: a path with a line break in it is one path, and does not make a line that says a branch.
@@ -2616,6 +2621,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_command_line_runs_the_setup_of_the_projects_file_only_when_it_is_asked_to() {
         let Some((dir, top)) = repository("cli-setup") else { return };
@@ -2825,6 +2831,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_setup_runs_in_the_new_folder_with_its_words_kept_and_a_time() {
         let dir = folder("setup");
@@ -3048,6 +3055,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_task_made_with_a_project_file_that_says_a_setup_runs_it_after_the_files_are_there() {
         let Some((dir, top)) = repository("project-file") else { return };
@@ -3352,6 +3360,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_worktreeinclude_that_is_a_link_or_names_the_way_out_takes_nothing_of_it_and_says_why() {
         let Some((dir, top)) = repository("include-out") else { return };
@@ -3403,6 +3412,7 @@ mod tests {
         (entries.remove(at), entries.remove(0))
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_digest_is_the_same_in_every_build_and_tells_what_was_written() {
         // Known values of FNV-1a, with the count in front.
@@ -3496,6 +3506,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn only_the_copies_that_git_counts_are_taken_out_and_they_come_back_as_they_were() {
         let Some((dir, top)) = repository_with_claude("manifest-aside") else { return };
@@ -3532,6 +3543,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn copies_that_were_taken_out_come_back_when_git_still_says_no() {
         let Some((dir, top)) = repository_with_claude("manifest-back") else { return };

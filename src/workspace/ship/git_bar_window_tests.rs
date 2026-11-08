@@ -149,6 +149,7 @@ fn subjects(dir: &Path) -> Vec<String> {
 
 // ---- g1: the line and Commit ---------------------------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn after_a_turn_that_changed_files_the_line_offers_commit_and_a_press_puts_the_files_in_the_panels_commit(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("g1-press"), dirty("press"));
@@ -213,6 +214,7 @@ fn after_a_turn_that_changed_files_the_line_offers_commit_and_a_press_puts_the_f
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn where_a_message_is_written_in_the_commit_box_already_the_press_commits_it(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("g1-written"), dirty("written"));
@@ -252,6 +254,7 @@ fn where_a_message_is_written_in_the_commit_box_already_the_press_commits_it(cx:
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_line_goes_when_the_files_are_committed_by_hand_or_undone(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("g1-gone"), dirty("gone"));
@@ -277,6 +280,7 @@ fn the_line_goes_when_the_files_are_committed_by_hand_or_undone(cx: &mut TestApp
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_line_stays_away_in_a_folder_that_is_no_repository_where_the_thread_changed_nothing_and_while_the_agent_works(cx: &mut TestAppContext) {
     // No repository: nothing is asked, nothing is said, and the old offer is still the one over the field.
@@ -293,6 +297,7 @@ fn the_line_stays_away_in_a_folder_that_is_no_repository_where_the_thread_change
     let _ = fs::remove_dir_all(&plain);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_turn_that_changed_nothing_that_is_uncommitted_has_no_line_and_a_turn_that_is_running_has_none_either(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("g1-quiet"), dirty("quiet"));
@@ -314,6 +319,7 @@ fn a_turn_that_changed_nothing_that_is_uncommitted_has_no_line_and_a_turn_that_i
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn on_a_detached_head_and_in_a_repository_with_no_commit_the_files_of_the_thread_are_still_offered(cx: &mut TestAppContext) {
     // Not a branch: git commits on a detached head all the same, and the line is only about the files.
@@ -325,6 +331,7 @@ fn on_a_detached_head_and_in_a_repository_with_no_commit_the_files_of_the_thread
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_repository_with_no_commit_yet_offers_the_files_of_the_thread(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("g1-unborn"), temp().join(format!("cursio-git-bar-unborn-{}", std::process::id())));
@@ -394,6 +401,7 @@ fn note_of(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Option<(Stri
     cx.update(|cx| scene.workspace.read(cx).panes[&pane].note.as_ref().map(|note| (note.text.clone(), note.bad)))
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_branch_that_is_ahead_of_what_it_follows_offers_push_and_a_press_pushes_by_the_panels_own_door(cx: &mut TestAppContext) {
     let (_gh, (repo, remote)) = (StandIn::new("g2-ahead"), published("ahead"));
@@ -425,6 +433,7 @@ fn a_branch_that_is_ahead_of_what_it_follows_offers_push_and_a_press_pushes_by_t
     let _ = fs::remove_dir_all(repo.parent().unwrap());
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_branch_of_its_own_with_nothing_to_follow_is_pushed_for_the_first_time_and_follows_the_remote_after_it(cx: &mut TestAppContext) {
     let (_gh, (repo, remote)) = (StandIn::new("g2-first"), published("first"));
@@ -456,6 +465,7 @@ fn a_branch_of_its_own_with_nothing_to_follow_is_pushed_for_the_first_time_and_f
 /// A quiet folder is read again for its commits and for GitHub every two minutes; a commit that the line has just seen made is no reason to
 /// wait that long, or the line would not say `Push` for a while after the commit that is the reason for it (found with the script, where the
 /// panel's own Commit was pressed and the line stayed without a word for the 20 seconds that the script waited).
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_commit_that_the_line_sees_made_brings_the_next_read_of_the_commits_forward(cx: &mut TestAppContext) {
     let (_gh, (repo, _remote)) = (StandIn::new("g2-soon"), published("soon"));
@@ -492,6 +502,7 @@ fn a_commit_that_the_line_sees_made_brings_the_next_read_of_the_commits_forward(
     let _ = fs::remove_dir_all(repo.parent().unwrap());
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn nothing_is_offered_to_push_where_files_wait_to_be_committed_or_the_branch_is_up_to_date_or_has_fallen_behind(cx: &mut TestAppContext) {
     let (_gh, (repo, remote)) = (StandIn::new("g2-none"), published("none"));
@@ -533,6 +544,7 @@ fn nothing_is_offered_to_push_where_files_wait_to_be_committed_or_the_branch_is_
 
 // A window test makes ONE window: the lock that serialises them is held until the test ends, so a second `scene` in a test never returns.
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_detached_head_is_not_offered_a_push(cx: &mut TestAppContext) {
     // The panel's own guard says "HEAD is not on a branch", and the line offers nothing.
@@ -548,6 +560,7 @@ fn a_detached_head_is_not_offered_a_push(cx: &mut TestAppContext) {
     let _ = fs::remove_dir_all(repo.parent().unwrap());
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_folder_whose_remote_github_does_not_know_is_offered_no_first_push_but_a_branch_that_follows_something_is_pushed_as_ever(cx: &mut TestAppContext) {
     // gh says that the folder has no remote of its kind: the first push of a branch of its own waits, and a push of a branch that follows
@@ -569,6 +582,7 @@ fn a_folder_whose_remote_github_does_not_know_is_offered_no_first_push_but_a_bra
     let _ = fs::remove_dir_all(repo.parent().unwrap());
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_push_the_remote_refuses_is_said_in_words_and_the_line_stays_to_try_again(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt;
@@ -622,6 +636,7 @@ fn said_in_the_line(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Str
     cx.update(|cx| scene.workspace.read(cx).panes[&pane].chat.as_ref().map(|chat| chat.read(cx).draft(cx)).unwrap_or_default())
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_pushed_branch_with_no_pull_request_offers_the_sheet_and_the_press_opens_it_and_makes_nothing(cx: &mut TestAppContext) {
     let (gh, (repo, _remote)) = (StandIn::new("g3-sheet"), pushed_feature("sheet"));
@@ -658,6 +673,7 @@ fn a_pushed_branch_with_no_pull_request_offers_the_sheet_and_the_press_opens_it_
     let _ = fs::remove_dir_all(repo.parent().unwrap());
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn where_a_pull_request_exists_the_line_is_gone_and_the_chip_says_how_it_stands(cx: &mut TestAppContext) {
     let (gh, (repo, _remote)) = (StandIn::new("g3-exists"), pushed_feature("exists"));
@@ -689,6 +705,7 @@ fn where_gh_is_missing_no_pull_request_is_offered_though_the_branch_is_pushed(cx
     let _ = fs::remove_dir_all(repo.parent().unwrap());
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn where_there_is_no_room_for_the_panel_the_press_fills_the_line_of_the_agent_as_the_chip_does_and_sends_nothing(cx: &mut TestAppContext) {
     let (gh, (repo, _remote)) = (StandIn::new("g3-narrow"), pushed_feature("narrow"));
@@ -705,6 +722,7 @@ fn where_there_is_no_room_for_the_panel_the_press_fills_the_line_of_the_agent_as
     let _ = fs::remove_dir_all(repo.parent().unwrap());
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_tag_that_is_named_like_the_branch_does_not_stop_the_push_or_the_offer_that_comes_after_it(cx: &mut TestAppContext) {
     // `feature` is a branch AND a tag, on the older commit: a name that git has to be told apart (`refs/heads/`).
@@ -762,6 +780,7 @@ fn until_notes(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, count: usiz
     notes_of_the_thread(cx, scene, pane)
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn stage_puts_the_files_of_the_thread_in_the_next_commit_and_the_thread_says_so(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("g4-stage"), dirty("slash-stage"));
@@ -785,6 +804,7 @@ fn stage_puts_the_files_of_the_thread_in_the_next_commit_and_the_thread_says_so(
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn commit_with_words_commits_the_files_of_the_thread_with_them_for_its_message(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("g4-commit"), dirty("slash-commit"));
@@ -804,6 +824,7 @@ fn commit_with_words_commits_the_files_of_the_thread_with_them_for_its_message(c
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn commit_with_no_words_takes_the_message_that_the_panels_box_holds_and_else_says_what_to_do_and_changes_nothing(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("g4-box"), dirty("slash-box"));
@@ -842,6 +863,7 @@ fn commit_with_no_words_takes_the_message_that_the_panels_box_holds_and_else_say
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_hook_that_says_no_is_told_in_words_and_nothing_is_committed(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt;
@@ -862,6 +884,7 @@ fn a_hook_that_says_no_is_told_in_words_and_nothing_is_committed(cx: &mut TestAp
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn when_no_file_the_thread_changed_is_waiting_stage_and_commit_say_so_quietly_and_do_nothing(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("g4-nothing"), dirty("slash-nothing"));

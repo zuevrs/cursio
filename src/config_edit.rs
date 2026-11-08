@@ -2160,6 +2160,7 @@ mod tests {
         assert!(text.contains("size = 13.5\n"), "{text}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_device_or_a_folder_is_not_written_over() {
         for path in ["/dev/null", "/tmp"] {
@@ -2168,6 +2169,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_link_is_followed_and_a_broken_file_is_not_touched() {
         let dir = folder("edit-link");
@@ -2618,6 +2620,7 @@ mod tests {
         assert!(said.contains("not written as [[schedule]] tables"), "{said}");
     }
 
+    #[cfg_attr(windows, ignore = "a time zone name such as Europe/Moscow is looked for in /usr/share/zoneinfo, which Windows does not have")]
     #[test]
     fn a_schedule_is_changed_where_it_is_written_and_what_the_form_does_not_know_stays() {
         let fields = ScheduleFields {
@@ -2658,6 +2661,7 @@ mod tests {
         assert_eq!((read.list[1].agent_name(), read.list[1].when.as_str(), read.list[1].prompt_text()), (Some("claude"), "every 3h", Some("Go on.")));
     }
 
+    #[cfg_attr(windows, ignore = "a time zone name such as Europe/Moscow is looked for in /usr/share/zoneinfo, which Windows does not have")]
     #[test]
     fn a_schedule_is_renamed_unless_the_name_is_another_ones_and_one_that_is_not_there_is_said() {
         let renamed = schedule("nights", "daily 03:00", "make");

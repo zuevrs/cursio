@@ -49,12 +49,14 @@ fn only_a_page_at_a_web_address_may_be_handed_to_the_system() {
 }
 
 /// A window with the browser card open on the page at `url`: the commands that the window sends come out of the receiver.
+#[cfg(unix)]
 fn open_page(cx: &mut TestAppContext, url: &str) -> (crate::probe::WindowGuard, AnyWindowHandle, mpsc::Receiver<Cmd>, std::os::unix::net::UnixStream) {
     let (guard, handle, _view, rx, peer) = open_page_viewed(cx, url);
     (guard, handle, rx, peer)
 }
 
 /// The same, with the window's model too, for a test that tells the window what the browser says.
+#[cfg(unix)]
 fn open_page_viewed(
     cx: &mut TestAppContext,
     url: &str,
@@ -89,6 +91,7 @@ fn goings(rx: &mpsc::Receiver<Cmd>) -> Vec<Cmd> {
     rx.try_iter().filter(|cmd| matches!(cmd, Cmd::Navigate { .. } | Cmd::Open { .. } | Cmd::NewTab { .. })).collect()
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_address_bar_of_a_page_has_the_way_to_the_persons_own_browser_and_a_click_hands_over_exactly_that_page(cx: &mut TestAppContext) {
     let (_guard, handle, rx, _peer) = open_page(cx, "https://accounts.example.com/signin?next=%2Fhome");
@@ -105,6 +108,7 @@ fn the_address_bar_of_a_page_has_the_way_to_the_persons_own_browser_and_a_click_
     assert!(goings(&rx).is_empty(), "the block itself goes nowhere: the page is handed over, not opened again in the block");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_page_that_is_not_at_a_web_address_has_no_way_out_to_the_system(cx: &mut TestAppContext) {
     for url in ["about:blank", "file:///etc/hosts", "javascript:alert(1)", "https://example.com@elsewhere.example/"] {
@@ -125,6 +129,7 @@ fn card_is_drawn(cx: &mut TestAppContext, handle: AnyWindowHandle) -> bool {
     kit::spots(cx, handle, "browser-").contains_key("browser-passkey-card")
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_page_that_the_browser_says_asks_for_a_passkey_has_a_card_with_the_way_to_the_persons_browser_that_a_dismissal_takes_away_for_good(cx: &mut TestAppContext) {
     let page = "https://accounts.example.com/signin";
@@ -152,6 +157,7 @@ fn a_page_that_the_browser_says_asks_for_a_passkey_has_a_card_with_the_way_to_th
     assert!(!card_is_drawn(cx, handle), "a page whose card was dismissed is not offered it again");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_card_is_for_the_page_that_asked_and_goes_when_another_page_is_shown_and_comes_back_with_its_page(cx: &mut TestAppContext) {
     let page = "https://accounts.example.com/signin";
@@ -164,6 +170,7 @@ fn the_card_is_for_the_page_that_asked_and_goes_when_another_page_is_shown_and_c
     assert!(card_is_drawn(cx, handle), "the page that asked is back");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn an_offer_for_what_is_not_a_web_address_is_no_card(cx: &mut TestAppContext) {
     for url in ["file:///etc/hosts", "about:blank", "javascript:alert(1)", "https://example.com@elsewhere.example/", ""] {

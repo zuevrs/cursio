@@ -39,6 +39,7 @@ fn taken_out() -> BTreeSet<&'static str> {
     names
 }
 
+#[cfg(unix)]
 #[test]
 fn the_program_of_a_claude_adapter_gets_the_environment_it_came_with_less_a_sessions_names_and_nothing_of_cursios_choosing() {
     if std::env::var_os(CHILD).is_some() {

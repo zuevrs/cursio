@@ -41,6 +41,7 @@ fn put(library: &Library, folders: &Folders, server: &str) -> (Vec<Line>, usize)
     (done, kit::synced_here() - before)
 }
 
+#[cfg(unix)]
 #[test]
 fn the_copy_of_the_first_change_is_whole_has_the_mode_of_the_file_and_is_on_the_disk_before_the_file_is_replaced() {
     let (home, folders, library) = fixture("first");
@@ -77,6 +78,7 @@ fn a_file_that_is_not_there_has_no_copy_to_wait_for() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_copy_that_cannot_be_made_stops_the_change_says_why_and_leaves_the_file_and_the_ledger_as_they_were() {
     let (home, folders, library) = fixture("no-copy");

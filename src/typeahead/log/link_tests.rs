@@ -7,6 +7,7 @@ use crate::atomic_file::kit;
 
 const NOW: u64 = 1_800_000_000_000;
 
+#[cfg(unix)]
 #[test]
 fn a_link_at_the_record_stays_a_link_when_it_is_made_smaller() {
     let dir = kit::folder("runs-log-links");

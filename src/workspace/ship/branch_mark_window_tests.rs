@@ -18,6 +18,7 @@ fn the_mark_is_where_it_belongs(names: &BTreeMap<String, [f32; 4]>, lanes: f32) 
     assert!((verdict[3] - 24.0).abs() < 0.05, "the verdict row is still 24 points: {verdict:?}");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_verdict_row_of_the_panel_has_one_mark_in_the_column_of_the_lanes(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("mark-panel"), project("mark-panel", false));
@@ -36,6 +37,7 @@ fn the_verdict_row_of_the_panel_has_one_mark_in_the_column_of_the_lanes(cx: &mut
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_verdict_row_of_the_popover_has_the_same_mark_and_conflicts_have_a_disc_with_a_bang(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("mark-popover"), project("mark-popover", true));

@@ -74,6 +74,7 @@ pub(super) fn looks_again(cx: &mut TestAppContext, scene: &Scene, root: &Path) {
 
 // ---- how the agent stands -------------------------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn an_agent_in_its_own_screen_is_read_by_how_it_stands_at_rest_at_work_and_asking(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("term_stands"), project("term_stands"));
@@ -98,6 +99,7 @@ fn an_agent_in_its_own_screen_is_read_by_how_it_stands_at_rest_at_work_and_askin
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_menu_or_a_permission_card_on_the_screen_is_a_question_and_the_agent_is_busy_whatever_its_hooks_say(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("term_menu"), project("term_menu"));
@@ -115,6 +117,7 @@ fn a_menu_or_a_permission_card_on_the_screen_is_a_question_and_the_agent_is_busy
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_pane_that_is_not_up_yet_is_waited_for_and_is_not_an_agent_that_is_gone(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("term_not_up"), project("term_not_up"));
@@ -128,6 +131,7 @@ fn a_pane_that_is_not_up_yet_is_waited_for_and_is_not_an_agent_that_is_gone(cx: 
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_shell_in_front_is_an_agent_that_left_and_a_pane_that_ended_is_not_asked(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("term_left"), project("term_left"));
@@ -142,6 +146,7 @@ fn a_shell_in_front_is_an_agent_that_left_and_a_pane_that_ended_is_not_asked(cx:
 
 // ---- the person ---------------------------------------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_key_pressed_a_moment_ago_is_a_person_typing_and_one_pressed_a_minute_ago_is_not(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("term_keys"), project("term_keys"));
@@ -164,6 +169,7 @@ fn a_key_pressed_a_moment_ago_is_a_person_typing_and_one_pressed_a_minute_ago_is
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_box_of_claude_code_is_read_with_words_without_words_and_where_it_cannot_be_read(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("term_box"), project("term_box"));
@@ -185,6 +191,7 @@ fn the_box_of_claude_code_is_read_with_words_without_words_and_where_it_cannot_b
 
 /// Codex draws its box another way (no rules, a mark and hint lines under it) and has a reader of its own. One window for each test: a scene holds the
 /// lock of the windows until it is dropped.
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_box_of_codex_is_read_with_words_and_without(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("term_box_codex"), project("term_box_codex"));
@@ -198,6 +205,7 @@ fn the_box_of_codex_is_read_with_words_and_without(cx: &mut TestAppContext) {
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn an_agent_whose_card_has_no_reader_of_its_box_is_one_whose_box_cannot_be_read(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("term_no_reader"), project("term_no_reader"));
@@ -215,6 +223,7 @@ fn an_agent_whose_card_has_no_reader_of_its_box_is_one_whose_box_cannot_be_read(
 
 // ---- what the agent may do ------------------------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn what_the_agent_may_do_is_read_from_its_start_line_and_a_change_stops_it_whichever_way_it_goes(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("term_power"), project("term_power"));
@@ -245,6 +254,7 @@ fn what_the_agent_may_do_is_read_from_its_start_line_and_a_change_stops_it_which
 
 /// A scene in which the loop is to wait: the Task's agent is Claude Code in its own screen, with `screen` on it and the hooks saying `state`. Fixing is
 /// turned on for a red pull request, and the line under the switches is what the loop says. Nothing may be typed into the pane.
+#[cfg(unix)]
 fn waits_at(cx: &mut TestAppContext, name: &str, test: u64, screen: &str, state: Option<AgentState>, ago: Option<Duration>) -> String {
     let (gh, repo) = (StandIn::new(name), project(name));
     let scene = agent_in_its_screen(cx, &repo, "claude", &["claude"], screen);
@@ -263,36 +273,42 @@ fn waits_at(cx: &mut TestAppContext, name: &str, test: u64, screen: &str, state:
     line
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_loop_waits_for_an_agent_at_work_and_says_so(cx: &mut TestAppContext) {
     let line = waits_at(cx, "term_wait_work", 30, CLAUDE_EMPTY, Some(AgentState::Working), None);
     assert_eq!(line, "Looking after it: waiting for the agent to finish");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_loop_waits_for_a_card_on_the_screen_whatever_the_hooks_said_and_says_so(cx: &mut TestAppContext) {
     let line = waits_at(cx, "term_wait_ask", 31, CLAUDE_PERMISSION, Some(AgentState::Done), None);
     assert_eq!(line, "Looking after it: waiting for the agent to finish", "a card on the screen is a question");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_loop_waits_for_a_person_who_pressed_a_key_and_says_where_they_are(cx: &mut TestAppContext) {
     let line = waits_at(cx, "term_wait_key", 32, CLAUDE_EMPTY, Some(AgentState::Done), Some(Duration::from_secs(3)));
     assert_eq!(line, "Looking after it: waiting, you are typing in the agent's Pane");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_loop_waits_for_words_left_in_the_box_of_the_agent_and_says_so(cx: &mut TestAppContext) {
     let line = waits_at(cx, "term_wait_words", 33, CLAUDE_WORDS, Some(AgentState::Done), None);
     assert_eq!(line, "Looking after it: waiting, you are typing in the agent's Pane", "words in its box are the person's");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_loop_waits_for_a_box_it_cannot_read_and_says_that_it_cannot_tell(cx: &mut TestAppContext) {
     let line = waits_at(cx, "term_wait_unread", 34, "$ ls\nsrc  Cargo.toml\n$", Some(AgentState::Done), None);
     assert_eq!(line, "Looking after it: waiting, it cannot tell if you have words in this agent's box");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn an_agent_whose_power_moved_between_the_switch_and_a_look_stops_the_loop_and_nothing_is_typed(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("term_moved"), project("term_moved"));
@@ -316,6 +332,7 @@ fn an_agent_whose_power_moved_between_the_switch_and_a_look_stops_the_loop_and_n
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn an_agent_that_left_the_pane_after_the_switch_is_told_as_what_it_was_and_not_as_a_thread_that_is_gone(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("term_left_line"), project("term_left_line"));
@@ -340,6 +357,7 @@ fn an_agent_that_left_the_pane_after_the_switch_is_told_as_what_it_was_and_not_a
 /// b969: a person who ends Claude in the Task's Terminal pane and starts Codex there was told, with Codex standing in the pane, that the agent was not in
 /// its Pane any more, until the switch was turned off and on. The stop stays (what the loop fixed at the switch was Claude's power, and nothing is typed to
 /// an agent it was not turned on for), but the line says which of the two things is true of the pane, and what gives the new agent the loop.
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_stop_for_an_agent_that_left_says_that_another_stands_in_its_pane_once_one_does_and_the_switch_gives_it_the_loop(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("term_left_another"), project("term_left_another"));

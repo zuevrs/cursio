@@ -128,6 +128,7 @@ fn md5_is_rfc_1321s_and_the_systems_at_every_length_around_a_block() {
     assert_eq!(md5_hex(&vec![b'a'; 1_000_000]), "7707d6ae4e027c70eea2a935c2296f21");
 }
 
+#[cfg_attr(windows, ignore = "the name of the screen's folder is a hash of the path's text, and the Windows text of the home folder gives another name than the Mac text")]
 #[test]
 fn the_screens_name_for_the_home_folder_is_the_one_cursor_wrote() {
     // What `ls ~/.cursor/chats` showed on the machine where the real agent was looked at.
@@ -136,6 +137,7 @@ fn the_screens_name_for_the_home_folder_is_the_one_cursor_wrote() {
     assert_eq!(chat_hash(&nowhere, Path::new("/Users/zuevrs")), "22f514af8f7363d83b1ce6332f90ebde");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folders_chats_are_filed_under_the_md5_of_its_real_path_and_a_link_to_it_is_the_same_folder() {
     let place = place("hash-real");
@@ -323,6 +325,7 @@ fn an_id_that_is_a_path_or_not_an_id_is_refused_whole_and_nothing_is_touched() {
     assert_eq!(names(&outside), [".cursor", "project"], "nothing went up out of the base");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_reached_through_a_link_is_bridged_under_the_real_one() {
     let place = place("link");
@@ -399,6 +402,7 @@ fn a_chat_that_a_crash_set_aside_between_the_two_renames_comes_back() {
     assert_eq!(names(&parent), [ID]);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_target_that_is_a_link_is_left_alone_and_said_so() {
     let place = place("target-link");

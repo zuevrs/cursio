@@ -3,6 +3,7 @@
 use super::*;
 use std::io::{Error, ErrorKind};
 
+#[cfg(unix)]
 #[test]
 fn a_schedule_that_cannot_reach_the_session_server_says_why_in_plain_words() {
     let said = no_server_words(&Error::from_raw_os_error(libc::ENOENT));
@@ -13,6 +14,7 @@ fn a_schedule_that_cannot_reach_the_session_server_says_why_in_plain_words() {
     assert_eq!(said, "no session server to run it (permission was denied)");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_schedule_that_the_session_server_did_not_answer_says_so_in_plain_words() {
     let said = no_answer_words(&Error::from_raw_os_error(libc::EPIPE));
@@ -24,6 +26,7 @@ fn a_schedule_that_the_session_server_did_not_answer_says_so_in_plain_words() {
     assert_eq!(said, "the session server did not answer: this is another build of Cursio");
 }
 
+#[cfg(unix)]
 #[test]
 fn no_cause_that_either_line_gives_carries_the_number_of_the_system() {
     for code in [libc::ENOENT, libc::EACCES, libc::EPIPE, libc::ECONNRESET, libc::EMFILE, libc::ENOSPC] {

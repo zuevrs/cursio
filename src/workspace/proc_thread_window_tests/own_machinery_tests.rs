@@ -18,6 +18,7 @@ fn the_head_of_a_thread_at_rest_has_no_chip_and_its_menu_no_line(cx: &mut TestAp
     assert_eq!(menu_line(cx, &workspace, THREAD), None, "and its menu has no line of programs");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_card_of_a_thread_counts_what_a_tool_ran_through_a_shell_and_its_head_says_nothing(cx: &mut TestAppContext) {
     // MENDED to the new fact (build157, item 4): the head of a Thread said `1 running` for the build (`Some(1)`); a Thread's head has no word now,

@@ -448,6 +448,7 @@ fn a_person_with_another_way_of_writing_conflicts_gets_the_same_count() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_project_in_a_folder_with_a_colon_in_its_name_is_probed() {
     let Some(place) = Place::new("probe_colon") else { return };

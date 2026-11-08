@@ -12,6 +12,7 @@ fn plain(said: &str) {
     assert!(!said.trim().is_empty(), "no words at all");
 }
 
+#[cfg(unix)]
 #[test]
 fn what_a_login_prints_before_the_far_end_is_ready_is_skipped_and_the_window_is_not_slowed() {
     let cases: &[(&str, &str)] = &[
@@ -45,6 +46,7 @@ fn what_a_login_prints_before_the_far_end_is_ready_is_skipped_and_the_window_is_
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_login_that_talks_more_than_is_skipped_is_refused_at_once_and_in_words() {
     // The cases that the test above skips, made longer than the bound of 64 lines and of 64 KiB (r123, fix129 c7): the connection is not
@@ -64,6 +66,7 @@ fn a_login_that_talks_more_than_is_skipped_is_refused_at_once_and_in_words() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_ready_line_that_is_glued_to_a_banner_that_did_not_end_its_line_is_still_found() {
     // A login that prints a prompt with no newline (`echo -n`, a `printf` with no `\n`) leaves the far end's ready line on the same line.
@@ -81,6 +84,7 @@ fn a_ready_line_that_is_glued_to_a_banner_that_did_not_end_its_line_is_still_fou
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_banner_that_never_ends_is_cut_at_a_size_and_says_so() {
     // 10 MB with no newline in it, and then ready: more than the window reads, and more than it keeps.
@@ -112,6 +116,7 @@ fn a_banner_that_never_ends_is_cut_at_a_size_and_says_so() {
     assert!(within(Duration::from_secs(5), || !alive(pid)), "the far end that talked for ever is still running");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_far_end_that_says_nothing_is_waited_for_as_long_as_it_was_given_and_no_longer() {
     let far = StandIn::new("silent", 7, vec![info(7)], "exec sleep 30");
@@ -150,6 +155,7 @@ pub(super) const REFUSALS: &[(&str, &str, Option<remote::Needs>)] = &[
     ("broken-pipe", "client_loop: send disconnect: Broken pipe", None),
 ];
 
+#[cfg(unix)]
 #[test]
 fn what_ssh_says_as_it_gives_up_reaches_the_person_in_plain_words_and_is_classified() {
     for (name, said, needs) in REFUSALS {
@@ -163,6 +169,7 @@ fn what_ssh_says_as_it_gives_up_reaches_the_person_in_plain_words_and_is_classif
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn what_a_login_prompts_for_is_answered_by_nobody_and_does_not_hold_the_window() {
     // ssh is asked for no prompt (`BatchMode`); a login that prompts anyway (a far end's profile) is a banner, and ends with the line.

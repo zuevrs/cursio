@@ -59,6 +59,7 @@ fn a_trailing_slash_and_a_dot_do_not_make_another_folder() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn one_folder_under_two_names_on_disk_is_one_folder() {
     // macOS tells `/private/var/...` for what a program was given as `/var/...`; a link is the same thing made by hand.

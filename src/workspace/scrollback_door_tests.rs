@@ -11,6 +11,7 @@ use crate::palette::{Choice, Command};
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::TestAppContext;
 use std::ffi::OsString;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
 /// Zed as a program that is not run: only what it is asked is looked at.
@@ -18,10 +19,12 @@ fn zed() -> [Found; 1] {
     [Found { editor: Editor::Zed, launcher: PathBuf::from("/usr/bin/true") }]
 }
 
+#[cfg(unix)]
 fn mode(path: &Path) -> u32 {
     std::fs::metadata(path).expect("it is there").permissions().mode() & 0o777
 }
 
+#[cfg(unix)]
 #[test]
 fn the_scrollback_is_written_whole_for_the_person_alone_and_the_editor_is_sent_to_its_last_line() {
     let folder = crate::testkit::scratch::fresh("scrollback-door").join("made-by-the-door");

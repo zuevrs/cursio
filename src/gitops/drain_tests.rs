@@ -16,6 +16,7 @@ fn running(script: &str, args: &[&str]) -> std::process::Child {
         .expect("sh starts")
 }
 
+#[cfg(unix)]
 #[test]
 fn what_a_program_says_is_kept_whole_and_the_end_of_the_pipe_is_waited_for() {
     let mut child = running("printf one; sleep 0.3; printf two", &[]);
@@ -24,6 +25,7 @@ fn what_a_program_says_is_kept_whole_and_the_end_of_the_pipe_is_waited_for() {
     assert_eq!((said.bytes.as_slice(), said.cut), (&b"onetwo"[..], false));
 }
 
+#[cfg(unix)]
 #[test]
 fn what_is_more_than_the_bound_is_read_and_let_go_and_said_to_be_cut() {
     let mut child = running("head -c 300000 /dev/zero", &[]);
@@ -40,6 +42,7 @@ fn nothing_to_read_is_at_its_end_at_once_and_says_nothing() {
     assert_eq!((said.bytes.len(), said.cut), (0, false));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_pipe_that_a_program_left_open_is_not_waited_for_past_the_time_given() {
     let folder = std::env::temp_dir().join(format!("cursio-drain-{}", std::process::id()));

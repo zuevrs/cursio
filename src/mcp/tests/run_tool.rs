@@ -55,6 +55,7 @@ fn a_run_with_no_command_is_a_fault_before_anything_runs() {
     assert!(comes_to("run", json!({ "args": ["ls"] }), &Options::default()).is_err());
 }
 
+#[cfg(unix)]
 #[test]
 fn the_code_a_command_ends_with_is_an_answer_and_a_refusal_or_a_fault_of_the_verb_is_not() {
     for code in [0, 1, 2, 3, 7, 124, 255] {

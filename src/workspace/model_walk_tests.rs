@@ -1101,6 +1101,7 @@ impl Walk {
 
     /// A window with one tab of one stand-in pane, and what a walk of this seed keeps beside it. The guard is the lock of the window
     /// registry: it is held for as long as the walk goes, so no other test reads the controls of this window.
+    #[cfg(unix)]
     fn open(cx: &mut TestAppContext, seed: u64) -> (crate::probe::WindowGuard, Walk) {
         // The window's tasks run on this thread: what they ask git, `gh` and the agents to do is refused and counted, never started.
         crate::catalogue::refuse_programs(true);
@@ -1222,6 +1223,7 @@ impl Walk {
     }
 
     /// One step: drawn, run, answered as the shell would, and checked.
+    #[cfg(unix)]
     fn once(&mut self, cx: &mut TestAppContext) {
         self.step.set(self.step.get() + 1);
         let began = std::time::Instant::now();
@@ -1283,6 +1285,7 @@ impl Walk {
 
     /// The processes that this one has started and that run now, over those it had before the walk: a stand-in pane starts none, and nothing
     /// else of the walk does, so this stays at 0; a command that began to start programs would show here before it filled the machine.
+    #[cfg(unix)]
     fn count_processes(&mut self) -> Option<String> {
         let started = crate::procinfo::child_tree(std::process::id() as libc::pid_t).len().saturating_sub(self.processes_before);
         self.tally.most_processes = self.tally.most_processes.max(started);
@@ -1365,6 +1368,7 @@ impl Walk {
     }
 
     /// The end of a walk of this seed: a last settle, then the window closed and what the walk left behind looked for (`close_and_look`).
+    #[cfg(unix)]
     fn finish(mut self, cx: &mut TestAppContext) -> Tally {
         let mut faults = self.settle_and_look(cx);
         faults.extend(self.count_processes());
@@ -1745,11 +1749,13 @@ pub(super) fn restored_workspace(state: &State, window: &mut Window, cx: &mut Co
 
 /// One seed: a window, `steps` steps, the window closed. Panics, with the report of `failure`, at the first thing that is wrong.
 /// `calm` leaves the Sessions panel closed, as the normal run does (`Walk::sessions_may_open`).
+#[cfg(unix)]
 fn walk_seed(cx: &mut TestAppContext, seed: u64, steps: usize, calm: bool) -> Tally {
     walk_seed_as(cx, seed, steps, calm, false)
 }
 
 /// `walk_seed`, on a machine that `stands_still` (or not) for a moment after each tab that it closes (`Walk::stands_still`).
+#[cfg(unix)]
 fn walk_seed_as(cx: &mut TestAppContext, seed: u64, steps: usize, calm: bool, stands_still: bool) -> Tally {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, mut walk) = Walk::open(cx, seed);
@@ -1774,6 +1780,7 @@ fn walk_seed_as(cx: &mut TestAppContext, seed: u64, steps: usize, calm: bool, st
 /// A walk that is given and not drawn: these steps one after the other on a window of its own (`seed` only names its folder), with every check
 /// after each step and a settle after the last. What a fault that a walk found is cut down to (`fuzz_found_tests`): the faults that came, or
 /// none.
+#[cfg(unix)]
 pub(super) fn replay(cx: &mut TestAppContext, seed: u64, steps: &[Step]) -> Vec<String> {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, mut walk) = Walk::open(cx, seed);
@@ -1804,6 +1811,7 @@ pub(super) fn replay(cx: &mut TestAppContext, seed: u64, steps: &[Step]) -> Vec<
 
 /// The steps are run on a window of their own as `replay` runs them, and the window is closed: what of it stays alive is told in words, and
 /// nothing is told when all of it is let go of (what a fault of a window that is never let go of is cut down to, in `fuzz_found_tests`).
+#[cfg(unix)]
 pub(super) fn replay_and_close(cx: &mut TestAppContext, seed: u64, steps: &[Step]) -> String {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, mut walk) = Walk::open(cx, seed);
@@ -1832,6 +1840,7 @@ macro_rules! walks {
     };
 }
 
+#[cfg(unix)]
 walks!(
     seed_1 1, seed_2 2, seed_3 3, seed_4 4, seed_5 5, seed_6 6, seed_7 7, seed_8 8, seed_9 9, seed_10 10,
     seed_11 11, seed_12 12, seed_13 13, seed_14 14, seed_15 15, seed_16 16, seed_17 17, seed_18 18, seed_19 19, seed_20 20,
@@ -1842,6 +1851,7 @@ walks!(
 /// the closing picture by the WALL clock, counted it no longer once a loaded machine had taken longer than a closing between two steps, and so
 /// took another room on every frame (594 and 642 points, for ever). Here the machine stands still for a closing after the tab is closed, at any
 /// speed: the walk must come to rest all the same. It is the same walk, the first 60 steps of it.
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_walk_whose_machine_stood_still_after_a_tab_was_closed_comes_to_rest_all_the_same(cx: &mut TestAppContext) {
     walk_seed_as(cx, 15, 60, true, true);
@@ -1851,6 +1861,7 @@ fn a_walk_whose_machine_stood_still_after_a_tab_was_closed_comes_to_rest_all_the
 /// window of three panes in two tabs is made, the step is run in it, the window is closed, and the model of the window and its panes are looked
 /// for after the time that a timer may hold them. What a walk found at its end (a window that was closed and stayed) is told here by the
 /// step that did it, not by a thousand steps.
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_window_that_ran_one_step_is_let_go_of_when_it_closes(cx: &mut TestAppContext) {
     let mut cases: Vec<(String, Vec<Step>)> = vec![("no step".to_string(), Vec::new())];
@@ -1917,6 +1928,7 @@ fn a_window_that_ran_one_step_is_let_go_of_when_it_closes(cx: &mut TestAppContex
 /// Where a walk begins to leave its window alive when it is closed: the first `CURSIO_WALK_STEPS` steps (33) of the seed `CURSIO_WALK_SEED`
 /// (2) are walked, the window is closed and what is left is said with the last steps. Run it for 32 and for 33 and the step that did it is
 /// the one in between.
+#[cfg(unix)]
 #[gpui_kit::test]
 #[ignore = "a tool for a window that stays alive when it is closed: CURSIO_WALK_SEED and CURSIO_WALK_STEPS say how far to walk"]
 fn a_walk_of_n_steps_closes_clean(cx: &mut TestAppContext) {
@@ -1936,6 +1948,7 @@ fn a_walk_of_n_steps_closes_clean(cx: &mut TestAppContext) {
 /// The big run, for a night: 200 seeds of 50,000 steps, which is 10 million steps at 5 to 15 ms, days for one process. So that several can
 /// share it, `CURSIO_WALK_FROM` (the first seed, 1000) and `CURSIO_WALK_SEEDS` (how many, 200) cut a part of it out, and `CURSIO_WALK_STEPS`
 /// (50,000) says how long each walk is: `CURSIO_WALK_FROM=1020 CURSIO_WALK_SEEDS=10 cargo test ... model_walk_tests::two_hundred_seeds -- --ignored`.
+#[cfg(unix)]
 #[gpui_kit::test]
 #[ignore = "the night's run: 200 seeds of 50,000 steps, days for one process; CURSIO_WALK_FROM and CURSIO_WALK_SEEDS give each process a part of it"]
 fn two_hundred_seeds(cx: &mut TestAppContext) {
@@ -1947,6 +1960,7 @@ fn two_hundred_seeds(cx: &mut TestAppContext) {
 }
 
 /// One seed again, for a failure that a report named: `CURSIO_WALK_SEED=7 CURSIO_WALK_STEPS=3000`.
+#[cfg(unix)]
 #[gpui_kit::test]
 #[ignore = "runs the one seed that CURSIO_WALK_SEED names"]
 fn one_seed_from_the_environment(cx: &mut TestAppContext) {
@@ -2239,6 +2253,7 @@ fn only_the_names_that_panes_share_on_purpose_are_let_go() {
 /// to its four steps (a split, a bar, back to the first pane, a bar) with the frame looked at as the walk looks at one (`frames_looking`). It
 /// is red on a list of only `chat*` and `pane-note`, it names whichever of the two names the list lacks, and it counts the names that were
 /// let go, so that it cannot pass with no bar drawn.
+#[cfg(unix)]
 #[gpui_kit::test]
 fn two_panes_with_a_prompt_bar_each_are_no_fault_of_the_walk(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();

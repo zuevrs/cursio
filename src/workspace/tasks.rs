@@ -1724,6 +1724,7 @@ mod tests {
         assert_eq!(program_of(""), "");
     }
 
+    #[cfg(unix)]
     #[test]
     fn long_words_go_by_a_file_that_the_shell_removes_and_short_ones_are_typed_as_they_were() {
         use std::os::unix::fs::PermissionsExt;

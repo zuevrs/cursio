@@ -143,6 +143,7 @@ fn a_folder_that_is_gone_or_is_not_a_folder_says_so_in_one_line_and_opens_nothin
     gone(&notes);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_folder_that_cannot_be_read_says_so_in_one_line_and_opens_nothing(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt as _;

@@ -53,6 +53,7 @@ fn folder(name: &str) -> PathBuf {
 }
 
 /// A `curl` that writes down how it was asked (a line for each word, then `--end`) in `calls` and then runs `answer`, a line of shell.
+#[cfg(unix)]
 fn curl(dir: &Path, answer: &str) -> PathBuf {
     let here = dir.display();
     stage::executable(
@@ -62,6 +63,7 @@ fn curl(dir: &Path, answer: &str) -> PathBuf {
 }
 
 /// A `curl` that says what is in the file `answer` of its folder.
+#[cfg(unix)]
 fn curl_saying(dir: &Path, text: &[u8]) -> PathBuf {
     std::fs::write(dir.join("answer"), text).unwrap();
     curl(dir, &format!("cat '{}/answer'", dir.display()))
@@ -95,6 +97,7 @@ fn the_address_is_one_https_file_on_the_official_host_and_the_cache_is_a_day() {
     assert_eq!(MOST_BYTES, 1024 * 1024);
 }
 
+#[cfg(unix)]
 #[test]
 fn curl_is_asked_in_the_one_way_of_the_other_looks_and_with_no_redirect_cookie_or_setting_file() {
     let dir = folder("acp-registry-words");
@@ -108,6 +111,7 @@ fn curl_is_asked_in_the_one_way_of_the_other_looks_and_with_no_redirect_cookie_o
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_curl_that_fails_or_is_not_there_is_no_network() {
     let dir = folder("acp-registry-fails");
@@ -126,6 +130,7 @@ fn padded_to(size: usize) -> Vec<u8> {
     bytes
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_of_one_mebibyte_is_read_and_one_byte_more_is_too_big() {
     let dir = folder("acp-registry-size");
@@ -139,6 +144,7 @@ fn a_file_of_one_mebibyte_is_read_and_one_byte_more_is_too_big() {
     assert_eq!(fetch(&address(fits)).map(|body| body.len()), Ok(most));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_cache_that_has_grown_past_the_cap_is_not_read() {
     let dir = folder("acp-registry-cache-size");
@@ -451,6 +457,7 @@ fn what_is_typed_narrows_the_rows_to_the_ones_that_have_every_word_in_them_in_an
 
 // ---- the cache and the day ----------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[test]
 fn a_copy_that_is_less_than_a_day_old_is_read_and_nothing_is_asked() {
     let dir = folder("acp-registry-fresh");
@@ -471,6 +478,7 @@ fn a_copy_that_is_less_than_a_day_old_is_read_and_nothing_is_asked() {
     assert_eq!(runs(&dir), 1, "no request inside the day");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_copy_that_is_a_day_old_is_asked_for_again_and_replaced() {
     let dir = folder("acp-registry-stale");
@@ -489,6 +497,7 @@ fn a_copy_that_is_a_day_old_is_asked_for_again_and_replaced() {
     assert_eq!(kept.registry, again.registry);
 }
 
+#[cfg(unix)]
 #[test]
 fn with_no_network_the_old_copy_is_shown_with_its_age_and_it_is_not_thrown_away() {
     let dir = folder("acp-registry-offline");
@@ -504,6 +513,7 @@ fn with_no_network_the_old_copy_is_shown_with_its_age_and_it_is_not_thrown_away(
     assert_eq!((later.age, later.registry.rows.len()), (Some(three_days + 100), 3));
 }
 
+#[cfg(unix)]
 #[test]
 fn with_no_network_and_no_copy_there_is_nothing_but_the_word_that_there_is_no_network() {
     let dir = folder("acp-registry-nothing");
@@ -514,6 +524,7 @@ fn with_no_network_and_no_copy_there_is_nothing_but_the_word_that_there_is_no_ne
     assert!(!cache.exists(), "nothing is kept for an answer that did not come");
 }
 
+#[cfg(unix)]
 #[test]
 fn an_answer_that_is_not_a_registry_is_told_and_is_never_kept_so_it_cannot_stand_for_a_day() {
     let dir = folder("acp-registry-wrong");
@@ -529,6 +540,7 @@ fn an_answer_that_is_not_a_registry_is_told_and_is_never_kept_so_it_cannot_stand
     assert!(!cache.exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_wrong_answer_leaves_the_good_old_copy_where_it_was_and_shows_it() {
     let dir = folder("acp-registry-keeps");
@@ -540,6 +552,7 @@ fn a_wrong_answer_leaves_the_good_old_copy_where_it_was_and_shows_it() {
     assert_eq!(std::fs::read(&cache).unwrap(), before);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_copy_that_is_damaged_or_dated_in_the_future_is_no_copy() {
     let dir = folder("acp-registry-damaged");
@@ -555,6 +568,7 @@ fn a_copy_that_is_damaged_or_dated_in_the_future_is_no_copy() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn the_copy_is_one_file_whole_that_only_the_person_may_read_and_it_names_the_time_it_was_made() {
     use std::os::unix::fs::PermissionsExt as _;

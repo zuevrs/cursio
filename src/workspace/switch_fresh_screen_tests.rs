@@ -92,6 +92,7 @@ fn want(ok: bool, what: impl FnOnce() -> String) -> Result<(), String> {
 
 /// The screen of `product` with `done` done on it, switched to a Thread: the Thread says hello with no session, the lookup of the agents that are
 /// asked what they have is run out, and what the Thread is in, and what the pane says, is read.
+#[cfg(unix)]
 fn press(cx: &mut TestAppContext, product: Product, done: Done, pane: PaneId) -> Result<(), String> {
     let dir = folder(&format!("fresh-{}-{done:?}", product.key()));
     let root = dir.join("project");
@@ -126,6 +127,7 @@ fn press(cx: &mut TestAppContext, product: Product, done: Done, pane: PaneId) ->
     want(note.is_none() && card.is_none(), || format!("{done:?}: the pane says {note:?} / {card:?} of a beginning that was none"))
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_screen_that_sent_no_line_goes_to_a_plain_new_thread_for_every_agent_and_one_that_sent_one_keeps_its_line(cx: &mut TestAppContext) {
     let mut pane: PaneId = 1700;
@@ -144,6 +146,7 @@ fn a_screen_that_sent_no_line_goes_to_a_plain_new_thread_for_every_agent_and_one
     assert!(red.is_empty(), "{} presses are wrong:\n{}", red.len(), red.join("\n"));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_screen_is_untouched_only_while_no_line_nor_another_agent_nor_a_session_has_a_say(cx: &mut TestAppContext) {
     let dir = folder("fresh-untouched");

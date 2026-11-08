@@ -45,6 +45,7 @@ fn registry_text() -> String {
 
 /// The folder of one test: a `curl` that says what `registry.json` says (or fails, as a computer with no network does) and a file, `calls`, with a line
 /// for each time the `curl` was run.
+#[cfg(unix)]
 fn stand_in(name: &str, text: Option<&str>) -> PathBuf {
     let dir = scratch::fresh(&format!("agents-find-{name}"));
     if let Some(text) = text {
@@ -55,6 +56,7 @@ fn stand_in(name: &str, text: Option<&str>) -> PathBuf {
 }
 
 /// The `curl` of the folder, which reaches the file or does not.
+#[cfg(unix)]
 fn online(dir: &Path, reaches: bool) {
     let body = if reaches { format!("cat '{}'", dir.join("registry.json").display()) } else { "exit 6".to_string() };
     stage::executable(&dir.join("curl"), format!("#!/bin/sh\necho run >> '{}'\n{body}\n", dir.join("calls").display()));
@@ -99,6 +101,7 @@ fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Setting
     click(cx, handle, name);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn nothing_is_read_when_the_page_opens_and_the_card_is_one_row(cx: &mut TestAppContext) {
     let dir = stand_in("closed", Some(&registry_text()));
@@ -115,6 +118,7 @@ fn nothing_is_read_when_the_page_opens_and_the_card_is_one_row(cx: &mut TestAppC
     assert_eq!(calls(&dir), 0, "the registry is not read until the card is opened");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn opening_the_card_reads_the_file_once_and_lists_what_is_in_it_by_name(cx: &mut TestAppContext) {
     let dir = stand_in("opened", Some(&registry_text()));
@@ -147,6 +151,7 @@ fn opening_the_card_reads_the_file_once_and_lists_what_is_in_it_by_name(cx: &mut
     assert!(boxes.has("catalogue-row-claude-code") && boxes.has("catalogue-row-codex"), "the list of agents is still there");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_second_opening_inside_a_day_asks_nothing_and_shutting_puts_the_rows_away(cx: &mut TestAppContext) {
     let dir = stand_in("again", Some(&registry_text()));
@@ -166,6 +171,7 @@ fn a_second_opening_inside_a_day_asks_nothing_and_shutting_puts_the_rows_away(cx
     assert!(said(cx, &view).contains(", not asked\n"), "{}", said(cx, &view));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn an_agent_that_the_list_has_already_says_added_and_has_no_button(cx: &mut TestAppContext) {
     let dir = stand_in("added", Some(&registry_text()));
@@ -177,6 +183,7 @@ fn an_agent_that_the_list_has_already_says_added_and_has_no_button(cx: &mut Test
     assert!(said(cx, &view).contains("  find row claude-acp: Claude Agent -- npx -y @agentclientprotocol/claude-agent-acp@1.0.0 [Added]\n"));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn typing_narrows_the_rows_by_name_and_by_what_they_say_and_nothing_found_says_so(cx: &mut TestAppContext) {
     let dir = stand_in("search", Some(&registry_text()));
@@ -204,6 +211,7 @@ fn typing_narrows_the_rows_by_name_and_by_what_they_say_and_nothing_found_says_s
     assert!(!again, "an empty field leaves Escape to the settings");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn add_fills_the_form_with_the_registrys_command_and_saves_nothing_until_the_form_is_saved(cx: &mut TestAppContext) {
     let dir = stand_in("add", Some(&registry_text()));
@@ -231,6 +239,7 @@ fn add_fills_the_form_with_the_registrys_command_and_saves_nothing_until_the_for
     }
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_command_of_a_stranger_is_one_line_in_the_form_and_the_same_words_when_saved_and_never_run(cx: &mut TestAppContext) {
     let canary = scratch::fresh("agents-find-canary").join("pwned");
@@ -256,6 +265,7 @@ fn a_command_of_a_stranger_is_one_line_in_the_form_and_the_same_words_when_saved
     assert!(!canary.exists(), "nothing was run");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn no_network_and_no_copy_says_so_in_one_quiet_line_and_leaves_the_list_alone(cx: &mut TestAppContext) {
     let dir = stand_in("offline", None);
@@ -273,6 +283,7 @@ fn no_network_and_no_copy_says_so_in_one_quiet_line_and_leaves_the_list_alone(cx
     assert_eq!(calls(&dir), 2, "with no copy, opening asks again");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn no_network_with_an_old_copy_shows_the_copy_with_its_age_in_quiet_words(cx: &mut TestAppContext) {
     let dir = stand_in("copy", Some(&registry_text()));
@@ -295,6 +306,7 @@ fn no_network_with_an_old_copy_shows_the_copy_with_its_age_in_quiet_words(cx: &m
     assert!(boxes.has("agents-find-foot"), "the line under the rows");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn under_480_points_the_two_buttons_go_under_the_words(cx: &mut TestAppContext) {
     let dir = stand_in("narrow", Some(&registry_text()));
@@ -309,6 +321,7 @@ fn under_480_points_the_two_buttons_go_under_the_words(cx: &mut TestAppContext) 
     assert!(add.right() <= 440.0 && home.right() <= 440.0, "and inside the window: {add:?} {home:?}");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn return_in_the_search_does_not_save_the_form_and_a_search_for_the_card_finds_it(cx: &mut TestAppContext) {
     let dir = stand_in("keys", Some(&registry_text()));

@@ -128,6 +128,7 @@ fn a_worktree_that_is_put_back_has_no_clash_any_more() {
     assert!(found(&[&one, &two]).clashes.is_empty());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_path_with_odd_letters_is_told_as_a_line_shows_it() {
     let Some(place) = Place::new("overlap-odd") else { return };

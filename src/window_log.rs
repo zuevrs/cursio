@@ -393,6 +393,7 @@ mod tests {
         assert!(lines.last().unwrap().ends_with("the new one"), "{:?}", lines.last());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_log_that_a_person_keeps_as_a_link_stays_a_link_when_it_is_cut() {
         let scratch = Scratch::new("window-log-link");

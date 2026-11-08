@@ -232,6 +232,7 @@ fn each_cap_stands_as_set_while_the_master_is_on_and_is_shut_while_it_is_off() {
     assert_eq!(rows, 36, "three masters, two switches, two switches, three levels");
 }
 
+#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn a_thread_is_given_none_of_the_tools_while_the_master_is_off_whatever_the_file_or_a_folder_asks() {
     use crate::config::ChatTools;

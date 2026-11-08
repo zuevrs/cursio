@@ -53,6 +53,7 @@ fn where_no_card_knows_the_agent_its_adapter_keeps_its_row() {
     assert_eq!(names(&omp_through_bun(), &thread_facts()), ["bun cli.ts"]);
 }
 
+#[cfg(unix)]
 #[test]
 fn what_the_agent_started_through_a_shell_is_a_row_and_the_agent_is_not() {
     let mut tree = claude_through_its_adapter();
@@ -64,6 +65,7 @@ fn what_the_agent_started_through_a_shell_is_a_row_and_the_agent_is_not() {
     assert_eq!(rows[0].members, [600, 601], "Stop ends the shell and the server that it started, and never the agent");
 }
 
+#[cfg(unix)]
 #[test]
 fn two_things_that_the_agent_started_are_two_rows_and_a_build_below_a_script_that_bun_runs_is_one() {
     let mut tree = claude_through_its_adapter();
@@ -78,6 +80,7 @@ fn two_things_that_the_agent_started_are_two_rows_and_a_build_below_a_script_tha
 /// What `ps` of a Mac says of a Python script that was started as `python3 adapter.py`: the program is the framework's own, called `Python`.
 const MAC_PYTHON: &str = "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python";
 
+#[cfg(unix)]
 #[test]
 fn an_adapter_that_python_runs_is_the_agent_under_any_name_of_python() {
     // The script of an adapter, as the e2e script found it: the stand-in of a Thread's agent is a Python script, and on a Mac its program is `Python`.
@@ -114,6 +117,7 @@ fn a_launcher_and_the_adapter_it_began_are_the_agent_too() {
     assert_eq!(names(&tree, &thread_of(VendorId::Claude)), Vec::<String>::new());
 }
 
+#[cfg(unix)]
 #[test]
 fn the_shell_that_a_launcher_runs_its_package_through_is_the_agent_going_on_and_what_the_agent_ran_after_it_is_a_row() {
     // `npx` runs the package that it fetched through `sh -c`, which a name tells by the package (`claude-agent-acp`) and not as a shell: the engine,
@@ -135,6 +139,7 @@ fn the_shell_that_a_launcher_runs_its_package_through_is_the_agent_going_on_and_
     assert_eq!(names(&tree, &thread_of(VendorId::Claude)), ["cargo build"]);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_wrapper_script_of_the_engine_is_the_agent_before_it_is_its_program_and_after() {
     let engine = || proc(200, 100, 18, &["cursio", "acp", "--name", "Codex", "--", "codex-agent"]);

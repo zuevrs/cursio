@@ -40,6 +40,7 @@ fn what_a_program_was_told_to_do_is_kept_while_it_is_plain_words() {
     assert_eq!(words(&["sleep", "600"]), "sleep 600");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_shell_that_was_given_a_line_is_told_by_the_line() {
     assert_eq!(words(&["sh", "-c", "sleep 600"]), "sleep 600");
@@ -148,6 +149,7 @@ fn a_helper_that_runs_through_the_link_of_a_mac_computer_is_a_helper_as_cursios_
 
 /// What an agent's hook runs, as the system gives the arguments of it: the program of Cursio with the verb `hook`, or the shell that an agent runs
 /// the line of its settings through (`hooks::run_for`, and the `notify` of an earlier Cursio), which stays while that line runs.
+#[cfg(unix)]
 #[test]
 fn the_hook_that_an_agent_runs_is_a_helper_as_the_program_and_as_the_shell_that_runs_it() {
     // The program: a Mac's app, the link of a Computer's Cursio and the file of a build, with the JSON of a turn as the last argument.
@@ -201,6 +203,7 @@ fn the_server_of_a_tool_a_kernel_and_a_language_server_are_what_an_agent_keeps_f
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn what_only_speaks_of_a_hook_or_runs_another_command_of_cursio_is_a_program_of_the_person() {
     // The line has to RUN Cursio's `hook`: the word beside it is Cursio's own program, and it is followed by the agent's name.

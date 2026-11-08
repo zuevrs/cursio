@@ -177,6 +177,7 @@ fn the_echo_of_the_typed_line_holds_neither_mark() {
     assert_eq!(extract(&screen, &marks).output, "one\ntwo\n");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_command_that_has_not_ended_gives_what_it_has_written() {
     let marks = marks();
@@ -185,6 +186,7 @@ fn a_command_that_has_not_ended_gives_what_it_has_written() {
     assert_eq!(found, Found { output: "first\nsecond\n".into(), truncated: false, code: None });
 }
 
+#[cfg(unix)]
 #[test]
 fn a_shell_that_has_not_got_to_the_script_has_written_nothing() {
     let found = extract("% exec sh -c '...'\n", &marks());
@@ -381,6 +383,7 @@ fn the_cap_on_helpers_reads_the_command_through_what_is_typed() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn what_is_typed_is_one_line_that_ends_with_return() {
     let typed = typed_for("echo one", &marks());

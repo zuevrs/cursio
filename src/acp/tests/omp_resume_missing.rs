@@ -70,6 +70,7 @@ fn thread_up(folder: &Path, kept: Vec<OmpSession>) -> Wired {
     wired
 }
 
+#[cfg(unix)]
 #[test]
 fn a_session_of_another_folder_is_refused_in_words_before_omp_is_asked_and_no_lock_file_is_left() {
     let here = work_folder("omp-other-folder-here");
@@ -109,6 +110,7 @@ fn a_session_of_this_folder_that_is_asked_for_by_its_id_is_refused_in_words_and_
     assert!(!tells_a_session(&told), "{told:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_switch_that_omp_cancels_leaves_the_thread_as_it_was_and_says_so_in_words() {
     let folder = work_folder("omp-cancelled-switch");
@@ -132,6 +134,7 @@ fn a_switch_that_omp_cancels_leaves_the_thread_as_it_was_and_says_so_in_words() 
     assert!(rows.is_empty(), "no row of the session that was not opened: {again:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_switch_that_omp_answers_with_no_reason_is_said_in_words_too() {
     // omp refuses and gives no reason (an empty `error`): the command's name is not what a person is told.

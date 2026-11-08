@@ -53,6 +53,7 @@ struct Relay {
 impl Relay {
     /// The relay, once its socket is there; none where the place does not let a program listen on a socket (said as `SKIPPED`, as the
     /// other tests of sockets say it). A relay that has no socket for any other reason fails the test.
+    #[cfg(unix)]
     fn start(sock: &Path) -> Option<Relay> {
         let told = Told::default();
         let (daemon, from_daemon) = UnixStream::pair().unwrap();
@@ -119,6 +120,7 @@ fn the_steering_socket_of_a_thread_is_made_in_a_folder_of_the_users_alone() {
     assert_eq!(crate::config::socket_path_problem(&socket), None, "a name that does not fit a socket would steer nothing");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_socket_that_the_relay_listens_on_is_for_the_user_alone() {
     let scratch = Scratch::new("steer-mode");
@@ -156,6 +158,7 @@ fn what_a_person_typed_is_not_sent_to_a_socket_in_a_folder_that_others_can_enter
     assert_eq!(met.load(Ordering::SeqCst), 0, "the line was taken to a socket that a squatter could have made there");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_client_that_says_nothing_does_not_hold_up_the_steers_that_come_after_it() {
     let scratch = Scratch::new("steer-slow");
@@ -171,6 +174,7 @@ fn a_client_that_says_nothing_does_not_hold_up_the_steers_that_come_after_it() {
     drop(silent);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_line_without_an_end_is_not_read_for_ever() {
     let scratch = Scratch::new("steer-long");

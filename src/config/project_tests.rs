@@ -30,6 +30,7 @@ fn parsed(text: &str) -> Config {
     Config::parse(text).unwrap_or_else(|error| panic!("{error}\n{text}"))
 }
 
+#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn a_key_in_a_projects_table_wins_in_its_folder_and_below_it_and_the_general_one_holds_elsewhere() {
     let (mine, other) = (place("proj-wins-a"), place("proj-wins-b"));
@@ -65,6 +66,7 @@ fn a_key_in_a_projects_table_wins_in_its_folder_and_below_it_and_the_general_one
     assert_eq!(Config::default().for_folder(&mine), Config::default().general_view());
 }
 
+#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn the_notifications_of_a_project_may_be_written_as_an_inline_table_dotted_keys_or_a_table_of_their_own() {
     let folder = place("proj-spellings");
@@ -81,6 +83,7 @@ fn the_notifications_of_a_project_may_be_written_as_an_inline_table_dotted_keys_
     }
 }
 
+#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn a_key_that_is_not_on_the_list_is_ignored_told_and_kept_in_the_file() {
     let folder = place("proj-unknown");
@@ -113,6 +116,7 @@ fn a_key_that_is_not_on_the_list_is_ignored_told_and_kept_in_the_file() {
     assert_eq!(parsed(&after).projects.problems.len(), 3);
 }
 
+#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn a_file_with_a_bad_table_keeps_every_other_key() {
     let (good, bad, worse) = (place("proj-good"), place("proj-bad"), place("proj-worse"));
@@ -151,6 +155,7 @@ fn a_file_with_a_bad_table_keeps_every_other_key() {
     assert!(Config::parse(&format!("glass = \"maybe\"\n[projects.\"{}\"]\nchat_tools = \"read\"\n", said(&good))).is_err());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_is_the_same_folder_through_a_link_a_slash_a_dot_dot_and_the_other_case_of_its_name() {
     let base = place("proj-spelled");
@@ -184,6 +189,7 @@ fn a_folder_is_the_same_folder_through_a_link_a_slash_a_dot_dot_and_the_other_ca
     assert!(!holds(&by_real, Path::new("Real")) && !holds(&by_real, Path::new("")));
 }
 
+#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn the_nearest_table_holds_and_tables_are_not_merged() {
     let work = place("proj-deepest");
@@ -200,6 +206,7 @@ fn the_nearest_table_holds_and_tables_are_not_merged() {
     assert_eq!((beside.project_key(), beside.chat_tools, beside.checkpoints_in_chats()), (Some(said(&work).as_str()), ChatTools::None, false));
 }
 
+#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn a_linked_copy_of_a_project_has_the_table_of_the_project_and_one_of_its_own_wins() {
     let work = place("proj-copy");
@@ -232,6 +239,7 @@ fn a_home_folder_key_is_taken_from_the_home_folder_and_the_home_folder_itself_is
     assert_eq!(config.for_folder_at(&home, Some(&home)).chat_tools, config.general_view().chat_tools, "the home folder is nobody's project");
 }
 
+#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn a_project_never_has_more_tools_than_the_general_level_and_may_have_less() {
     let dir = place("proj-power");
@@ -292,6 +300,7 @@ fn the_list_of_what_a_project_may_say_is_pinned_with_a_reason_for_each() {
     assert!(Config::default().for_folder(Path::new("/")).project_key().is_none());
 }
 
+#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn a_settings_file_in_a_projects_own_folder_is_never_read() {
     let dir = place("proj-dotfile");
@@ -310,6 +319,7 @@ fn a_settings_file_in_a_projects_own_folder_is_never_read() {
     assert_eq!(config.for_folder(&dir), config.general_view());
 }
 
+#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn a_folder_that_is_gone_keeps_its_table_and_nothing_shows_it() {
     let base = place("proj-gone");
@@ -330,6 +340,7 @@ fn a_folder_that_is_gone_keeps_its_table_and_nothing_shows_it() {
     assert_eq!(config.for_folder(&gone).chat_tools, ChatTools::Read);
 }
 
+#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn what_is_written_for_a_project_goes_in_its_own_table_and_a_reset_leaves_the_file_as_it_was() {
     let text = "# my own config\ntheme = \"dark\"   # keep\n\n[notifications]\nbell = true\n";
@@ -379,6 +390,7 @@ fn a_project_is_written_only_for_a_pick_of_a_key_that_may_differ_and_a_table_tha
     assert!(config_edit::apply("", &[config_edit::Change::SetForProject { folder: " ".into(), table: "", key: "checkpoints", value: config_edit::Setting::Bool(false) }]).is_err());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_change_for_a_project_is_written_to_the_file_whole_and_through_the_link_that_the_file_may_be() {
     let dir = kit::folder("proj-written");

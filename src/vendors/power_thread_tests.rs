@@ -45,6 +45,7 @@ fn a_line_that_names_no_agent_of_a_card_is_unknown_and_so_is_nothing() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_thread_started_in_a_shell_line_is_read_as_the_thread_it_is() {
     let wrapped = format!("sh -c '{}'", thread(None, CLAUDE).replace('\'', ""));

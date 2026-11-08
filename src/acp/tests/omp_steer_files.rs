@@ -44,6 +44,7 @@ fn method_of(line: &Value) -> &str {
     line["method"].as_str().unwrap_or("(answer)")
 }
 
+#[cfg(unix)]
 #[test]
 fn an_omp_send_now_with_a_file_reaches_the_agent_with_its_file() {
     let file = a_note("omp-steer-files");
@@ -88,6 +89,7 @@ fn the_words_of_that_message_leave_omps_own_queue_before_the_prompt_that_carries
     assert_eq!(talk.sent.iter().filter(|line| line["method"] == "session/prompt").count(), 2, "{methods:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_message_with_a_file_whose_turn_ended_before_omp_took_it_goes_with_its_file_and_not_twice() {
     // The turn ends by itself while the message still waits in the Thread's queue and its words are still in omp's own: the file goes with the
@@ -140,6 +142,7 @@ fn an_omp_send_now_in_a_compaction_that_began_in_the_turn_is_the_steer_and_is_ne
     assert_eq!(prompts_sent(&talk), ["first"], "{methods:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn an_omp_send_now_with_a_file_in_a_compaction_that_began_in_the_turn_is_stopped_for_and_sent_with_the_file() {
     // The file makes it the other way, as it does outside a compaction, and a compaction that began inside the turn does not hold the person's word.

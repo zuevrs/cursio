@@ -17,6 +17,7 @@ fn the_two_buttons_ask_what_the_arrows_ask_and_no_other_button_asks_anything() {
 }
 
 /// A window with the browser card open on a page that is live: the commands that the window sends come out of the receiver.
+#[cfg(unix)]
 fn open_page(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, mpsc::Receiver<Cmd>, std::os::unix::net::UnixStream) {
     let (out_stream, in_stream) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
     let _ = in_stream.set_nonblocking(true);
@@ -61,6 +62,7 @@ fn history(rx: &mpsc::Receiver<Cmd>) -> Vec<Cmd> {
     rx.try_iter().filter(|cmd| matches!(cmd, Cmd::Back | Cmd::Forward)).collect()
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_buttons_of_a_mouse_send_what_the_toolbars_arrows_send(cx: &mut TestAppContext) {
     let (_guard, handle, rx, _peer) = open_page(cx);
@@ -85,6 +87,7 @@ fn the_buttons_of_a_mouse_send_what_the_toolbars_arrows_send(cx: &mut TestAppCon
     assert_eq!(history(&rx), by_arrows, "the two buttons in a row send what the two arrows do");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_button_pressed_off_the_page_does_not_go_back(cx: &mut TestAppContext) {
     let (_guard, handle, rx, _peer) = open_page(cx);

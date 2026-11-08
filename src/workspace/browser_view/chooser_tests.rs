@@ -8,6 +8,7 @@ use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::path::PathBuf;
 
 /// A window with the browser card open on a page: what the window sends to the browser comes out of the receiver.
+#[cfg(unix)]
 fn open_block(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, mpsc::Receiver<Cmd>) {
     let (out_stream, _peer) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
     let (tx, rx) = mpsc::channel();
@@ -44,6 +45,7 @@ fn answers(rx: &mpsc::Receiver<Cmd>) -> Vec<(i64, Vec<String>)> {
         .collect()
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_picker_opens_for_a_chooser_that_the_browser_offers_and_what_it_brings_back_goes_to_the_page(cx: &mut TestAppContext) {
     let (_guard, handle, view, rx) = open_block(cx);
@@ -69,6 +71,7 @@ fn the_picker_opens_for_a_chooser_that_the_browser_offers_and_what_it_brings_bac
     assert_eq!(answers(&rx), vec![(8, vec!["/tmp/one.txt".to_string()])]);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_picker_that_was_cancelled_gives_the_page_no_files(cx: &mut TestAppContext) {
     let (_guard, handle, view, rx) = open_block(cx);
@@ -79,6 +82,7 @@ fn a_picker_that_was_cancelled_gives_the_page_no_files(cx: &mut TestAppContext) 
     assert_eq!(answers(&rx), vec![(7, Vec::new())], "cancelled is an empty choice, and the browser is told it");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_second_chooser_while_the_picker_is_open_opens_no_second_picker(cx: &mut TestAppContext) {
     let (_guard, handle, view, rx) = open_block(cx);
@@ -90,6 +94,7 @@ fn a_second_chooser_while_the_picker_is_open_opens_no_second_picker(cx: &mut Tes
     assert_eq!(answers(&rx), vec![(7, vec!["/tmp/a.txt".to_string()])], "the answer is the first one's, and the second is left as it was");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn nothing_else_that_the_browser_says_opens_a_picker(cx: &mut TestAppContext) {
     let (_guard, handle, view, rx) = open_block(cx);
@@ -109,6 +114,7 @@ fn nothing_else_that_the_browser_says_opens_a_picker(cx: &mut TestAppContext) {
     assert!(answers(&rx).is_empty());
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_block_that_is_not_connected_does_not_ask_for_a_picker(cx: &mut TestAppContext) {
     let (_guard, handle, view, rx) = open_block(cx);
@@ -118,6 +124,7 @@ fn a_block_that_is_not_connected_does_not_ask_for_a_picker(cx: &mut TestAppConte
     assert!(answers(&rx).is_empty());
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_block_that_went_while_the_picker_was_open_gives_the_page_nothing(cx: &mut TestAppContext) {
     let (_guard, handle, view, rx) = open_block(cx);
@@ -129,6 +136,7 @@ fn a_block_that_went_while_the_picker_was_open_gives_the_page_nothing(cx: &mut T
     assert!(answers(&rx).is_empty(), "there is no browser to give the file to");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_file_whose_name_is_not_text_is_not_given_and_the_person_is_told(cx: &mut TestAppContext) {
     use std::os::unix::ffi::OsStringExt;

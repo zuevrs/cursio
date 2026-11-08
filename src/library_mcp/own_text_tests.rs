@@ -93,6 +93,7 @@ fn what_the_person_adds_to_a_file_that_cursio_made_stays_in_it_and_the_next_chan
     let _ = std::fs::remove_dir_all(&home);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_that_was_the_persons_keeps_the_copy_of_its_first_change_through_the_later_ones_and_goes_back_from_it() {
     let (home, folders, library) = fixture("theirs");

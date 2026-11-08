@@ -151,6 +151,7 @@ fn a_helper_with_no_agent_is_dropped() {
     assert_eq!(names(&rows_of(&beside, &facts())), ["cargo build"]);
 }
 
+#[cfg(unix)]
 #[test]
 fn what_a_program_started_belongs_to_its_row() {
     // `npm run dev`: npm, the shell it ran, and the server under that, are one program.
@@ -168,6 +169,7 @@ fn what_a_program_started_belongs_to_its_row() {
     assert!(!rows[0].helper, "no helper of Cursio's is in a program's row");
 }
 
+#[cfg(unix)]
 #[test]
 fn what_an_agent_started_is_a_row_of_its_own() {
     // An agent that started a server: the person wants to see it and to stop it, and the agent's stop would not end it.

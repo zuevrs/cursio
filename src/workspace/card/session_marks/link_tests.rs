@@ -4,6 +4,7 @@
 use super::*;
 use crate::atomic_file::kit;
 
+#[cfg(unix)]
 #[test]
 fn a_link_at_the_file_of_marks_stays_a_link_and_the_file_it_points_at_has_the_mark() {
     let dir = kit::folder("marks-links");
@@ -19,6 +20,7 @@ fn a_link_at_the_file_of_marks_stays_a_link_and_the_file_it_points_at_has_the_ma
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_marks_that_were_written_through_a_link_are_read_back_and_the_person_alone_may_read_them() {
     use std::os::unix::fs::PermissionsExt as _;

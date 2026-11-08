@@ -285,6 +285,7 @@ fn while_the_adapter_is_put_on_this_computer_the_window_asks_for_no_frame_of_its
     });
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_pi_whose_version_is_in_the_window_of_its_card_gets_the_words_of_the_row_and_one_that_is_not_gets_the_general_ones(cx: &mut TestAppContext) {
     // The program is a stand-in in a folder of the test's own: `catalogue::known_bad_in` reads nothing else in a test, so no real pi is ever started.

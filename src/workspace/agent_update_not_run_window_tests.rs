@@ -2,7 +2,9 @@
 //! window of GPUI's test platform. The scene is `agent_update_window_tests`': one row of a newer Claude Code, a tab whose shell is a stand-in, a
 //! stand-in agent that says the version a file of the test holds, and the ten minutes moved by hand. Nothing here waits and no real agent runs.
 
-use super::agent_update_window_tests::{follows, in_front, open, pass, press, row, settled, stage_of, the_tab};
+#[cfg(unix)]
+use super::agent_update_window_tests::open;
+use super::agent_update_window_tests::{follows, in_front, pass, press, row, settled, stage_of, the_tab};
 use super::*;
 use crate::update_check::follow::{Ending, Said, Stage};
 use gpui_kit::TestAppContext;
@@ -25,6 +27,7 @@ fn listen(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Rc<RefCell<
     told
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_line_that_nobody_ran_in_ten_minutes_says_so_once_in_the_list_and_on_the_agents_page(cx: &mut TestAppContext) {
     let scene = open(cx, "not-run");
@@ -48,6 +51,7 @@ fn a_line_that_nobody_ran_in_ten_minutes_says_so_once_in_the_list_and_on_the_age
     assert_eq!(row(cx, &scene), ("2.1.2 \u{2192} 2.1.9".to_string(), true), "and the row says what it always did");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_agents_page_is_told_what_the_list_says_at_every_stage_of_an_update(cx: &mut TestAppContext) {
     let scene = open(cx, "page-and-list");

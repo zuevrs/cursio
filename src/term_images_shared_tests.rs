@@ -155,6 +155,7 @@ fn the_name_is_taken_with_or_without_the_slash_that_the_system_asks_for() {
 
 // ---- what is refused ------------------------------------------------------------------------
 
+#[cfg_attr(windows, ignore = "a picture sent by shared memory is not available on Windows yet")]
 #[test]
 fn a_name_that_is_no_name_of_shared_memory_is_refused_before_anything_is_opened() {
     let long = format!("/{}", "a".repeat(300));
@@ -180,6 +181,7 @@ fn a_name_that_is_no_name_of_shared_memory_is_refused_before_anything_is_opened(
     }
 }
 
+#[cfg_attr(windows, ignore = "a picture sent by shared memory is not available on Windows yet")]
 #[test]
 fn an_object_that_is_not_there_is_refused_in_words() {
     let mut store = ImageStore::new();

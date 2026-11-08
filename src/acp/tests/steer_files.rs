@@ -31,6 +31,7 @@ fn frames_with(talk: &Talk, file: &str) -> Vec<String> {
         .collect()
 }
 
+#[cfg(unix)]
 #[test]
 fn a_message_with_a_file_that_is_sent_now_to_codex_reaches_the_agent_with_its_file() {
     let (mut talk, file) = at_work_with_a_file("steer-files-codex", "read these notes");

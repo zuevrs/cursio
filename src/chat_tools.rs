@@ -1220,6 +1220,7 @@ mod tests {
         assert_eq!(strip(&next, 0, true).map(|got| got.words()).as_deref(), Some("Plan 0/1"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn hunks_are_split_and_reverted_with_conflict_detection() {
         let details = vec![
