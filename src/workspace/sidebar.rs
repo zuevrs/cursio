@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::design::{self, Surface, Tone};
+use crate::keymap::live::{keys_or, tip_keys};
 use crate::sidebar as model;
 use model::Row;
 
@@ -354,11 +355,11 @@ fn tab_menu_icon(what: TabDo) -> &'static str {
 }
 
 /// The keys that do the same as a line of the menu of a tab, for the two lines that have a key of their own: the one that closes this tab
-/// and the one that renames it.
+/// and the one that renames it. A PC says the keys that the window binds there (`keymap::live::keys_or`), which are not the Mac's.
 fn tab_menu_keys(what: TabDo) -> Option<&'static str> {
     match what {
-        TabDo::Close => Some("\u{21e7}\u{2318}W"),
-        TabDo::Rename => Some("\u{21e7}\u{2318}R"),
+        TabDo::Close => keys_or("close-tab", "\u{21e7}\u{2318}W"),
+        TabDo::Rename => keys_or("rename-tab", "\u{21e7}\u{2318}R"),
         _ => None,
     }
 }
@@ -1930,7 +1931,7 @@ impl Workspace {
         let foot = div().flex_none().h(px(FOOT)).px(px(14.0)).flex().items_center().child(probe::named(
             controls::bar_button("new-tab", assets::PLUS, theme)
                 .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {
-                    btn.tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), Some("\u{2318}T".to_string()), theme))
+                    btn.tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), tip_keys("new-tab", "\u{2318}T"), theme))
                 })
                 // A Thread, or a plain shell where `new_tab` says so (`agent_switch.rs`): what the key of New Tab does.
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_tab(window, cx)))
@@ -2172,9 +2173,9 @@ impl Workspace {
         // the Thread where `new_tab` says `terminal` (the closed tabs stay first, so that Return still brings the latest back).
         let thread_first = self.config.new_tab() == crate::config::NewTabOpens::Thread;
         let (other, other_icon, other_keys, other_name) = if thread_first {
-            ("New Terminal", assets::TERMINAL, "\u{2325}\u{2318}T", "closed-menu-terminal")
+            ("New Terminal", assets::TERMINAL, keys_or("new-terminal", "\u{2325}\u{2318}T"), "closed-menu-terminal")
         } else {
-            ("New Thread", assets::CHAT, "\u{2325}\u{2318}N", "closed-menu-thread")
+            ("New Thread", assets::CHAT, keys_or("new-thread", "\u{2325}\u{2318}N"), "closed-menu-thread")
         };
         // The profiles of the config (`[[profile]]`) stand under the closed tabs: a press starts a Thread of that agent with its model, effort and mode.
         let profiles = self.profile_lines();
@@ -2211,7 +2212,7 @@ impl Workspace {
             menu.separator()
                 .item(
                     PopupMenuItem::element(move |_, _| {
-                        let look = controls::MenuLook { icon: Some(other_icon), keys: Some(other_keys.into()), ..Default::default() };
+                        let look = controls::MenuLook { icon: Some(other_icon), keys: other_keys.map(Into::into), ..Default::default() };
                         probe::named(controls::menu_line(other, look, true, theme), move || other_name.to_string())
                     })
                     .on_click(move |_, window, cx| {

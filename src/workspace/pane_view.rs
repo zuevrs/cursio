@@ -1,6 +1,7 @@
 use super::panes::Running;
 use super::*;
 use crate::design;
+use crate::keymap::live::{keys_or, tip_keys};
 
 /// How much of a chip in the header of a pane is drawn when the pane is narrow:
 /// its words in full, a word of it cut to an ellipsis, its icon alone with a
@@ -913,7 +914,7 @@ impl Workspace {
             controls::icon_button(("pane-find", id), assets::SEARCH, theme)
                 .chrome()
                 .shown_with(group)
-                .when(!menu_open, |btn| btn.tip(FIND_WORDS, Some("\u{2318}F")))
+                .when(!menu_open, |btn| btn.tip(FIND_WORDS, keys_or("find", "\u{2318}F")))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     this.focus_pane(id, window, cx);
@@ -1373,7 +1374,7 @@ impl Workspace {
                     controls::icon_button(("pane-split-right", id), assets::SPLIT_RIGHT, theme)
                         .chrome()
                         .shown_with(group.clone())
-                        .when(!menu_open, |btn| btn.tooltip(widgets::tip("Split right", None, Some("\u{2318}D".to_string()), theme)))
+                        .when(!menu_open, |btn| btn.tooltip(widgets::tip("Split right", None, tip_keys("split-right", "\u{2318}D"), theme)))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
                             this.focus_pane(id, window, cx);
@@ -1388,7 +1389,7 @@ impl Workspace {
                     controls::icon_button(("pane-split-down", id), assets::SPLIT_DOWN, theme)
                         .chrome()
                         .shown_with(group.clone())
-                        .when(!menu_open, |btn| btn.tooltip(widgets::tip("Split down", None, Some("\u{21e7}\u{2318}D".to_string()), theme)))
+                        .when(!menu_open, |btn| btn.tooltip(widgets::tip("Split down", None, tip_keys("split-down", "\u{21e7}\u{2318}D"), theme)))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
                             this.focus_pane(id, window, cx);
@@ -1406,7 +1407,7 @@ impl Workspace {
                         .disabled(float_why.is_some())
                         .when(!menu_open, |btn| match float_why {
                             Some(why) => btn.tooltip(widgets::tip(why, None, None, theme)),
-                            None => btn.tooltip(widgets::tip("Picture in picture", None, Some("\u{2303}\u{2318}P".to_string()), theme)),
+                            None => btn.tooltip(widgets::tip("Picture in picture", None, tip_keys("pop-out-pane", "\u{2303}\u{2318}P"), theme)),
                         })
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
@@ -1436,7 +1437,7 @@ impl Workspace {
                     .chrome()
                     .shown_with(group.clone())
                     // The one button of the head that ends the pane is named like its neighbours, with the key that does the same.
-                    .when(!menu_open, |btn| btn.tip("Close pane", Some("\u{2318}W")))
+                    .when(!menu_open, |btn| btn.tip("Close pane", keys_or("close-pane", "\u{2318}W")))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.request_close_pane(id, event.click_count() > 1, window, cx);
@@ -1619,7 +1620,7 @@ impl Workspace {
                             .hover(move |style| style.bg(quiet.hover))
                             .text_size(px(11.0))
                             .text_color(theme.text_dim)
-                            .tooltip(widgets::tip("Put the panes back", None, Some("\u{21e7}\u{2318}\u{21a9}".to_string()), theme))
+                            .tooltip(widgets::tip("Put the panes back", None, tip_keys("zoom-pane", "\u{21e7}\u{2318}\u{21a9}"), theme))
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                 cx.stop_propagation();
                                 this.toggle_zoom(id, window, cx);

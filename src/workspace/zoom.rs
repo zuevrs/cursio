@@ -104,7 +104,7 @@ impl Workspace {
             controls::icon_button(("pane-zoom", id), if zoomed { assets::MINIMIZE } else { assets::MAXIMIZE }, theme)
                 .chrome()
                 .shown_with(group)
-                .tooltip(widgets::tip(if zoomed { "Unzoom" } else { "Zoom" }, None, Some("\u{21e7}\u{2318}\u{21a9}".to_string()), theme))
+                .tooltip(widgets::tip(if zoomed { "Unzoom" } else { "Zoom" }, None, crate::keymap::live::tip_keys("zoom-pane", "\u{21e7}\u{2318}\u{21a9}"), theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     this.toggle_zoom(id, window, cx);
@@ -131,7 +131,7 @@ impl Workspace {
                 .hover(move |style| style.bg(quiet.hover))
                 .text_size(px(11.0))
                 .text_color(theme.text_dim)
-                .tooltip(widgets::tip("Put the panes back", None, Some("\u{21e7}\u{2318}\u{21a9}".to_string()), theme))
+                .tooltip(widgets::tip("Put the panes back", None, crate::keymap::live::tip_keys("zoom-pane", "\u{21e7}\u{2318}\u{21a9}"), theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     this.toggle_zoom(id, window, cx);
