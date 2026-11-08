@@ -52,6 +52,49 @@ fn the_page_has_the_version_that_runs_and_the_switch_and_no_button_when_nothing_
     assert!(boxes.at("update-check").bottom() <= boxes.at("settings-body").bottom(), "the switch is on the first screen of the page");
 }
 
+/// The one quiet line under the version that says how to update by hand (`fix293_update_by_hand`, his A679). It is there when nothing newer is known (and
+/// Cursio may not even be allowed to read the page of the releases, so it never will be) and it is there, the same line in the same place, when a newer
+/// version is listed. It is the words of the row `Version`, under its title, so the page's other rows are as they were.
+#[gpui_kit::test]
+fn the_version_has_one_quiet_line_that_says_how_to_update_by_hand_whether_a_newer_version_is_listed_or_not(cx: &mut TestAppContext) {
+    #[cfg(not(windows))]
+    let line = "To update by hand, open the new dmg and drag Cursio onto the old one in Applications.";
+    #[cfg(windows)]
+    let line = "To update by hand, unpack the new zip into the folder of the old one.";
+    // What the page's rows say of updating by hand, read from the items that it draws: the row `Version` has it under its title and no other row has any like it.
+    let said = |cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>| -> Vec<(&'static str, String)> {
+        cx.update_window(handle, |_, _, cx| {
+            view.update(cx, |view, cx| {
+                view.about_items(cx)
+                    .into_iter()
+                    .filter_map(|item| match item {
+                        Item::Row(row) => row.detail.map(|(text, _)| (row.title, text.to_string())),
+                        _ => None,
+                    })
+                    .filter(|(_, text)| text.starts_with("To update by hand"))
+                    .collect()
+            })
+        })
+        .expect("the window is open")
+    };
+    let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("about-update-by-hand") && !boxes.has("about-update"), "nothing newer is known and the line is there: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    let alone = boxes.at("about-update-by-hand");
+    assert!(boxes.at("settings-row-version").y < alone.y && alone.bottom() <= boxes.at("update-check").y, "the line stands under the title Version and above the switch");
+    assert_eq!(said(cx, handle, &view), [("Version", line.to_string())], "ONE line, and the Version row's");
+    // The search is told the same words for the row, so that the line is also found by what it says.
+    let rows = cx.update(|cx| view.read(cx).searchable_of(Page::About));
+    assert!(rows.iter().any(|(title, detail, ..)| *title == "Version" && detail == line), "{rows:?}");
+
+    told_of_a_newer(cx, &view);
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("about-update-by-hand") && boxes.has("about-update"), "a newer version is listed and the line stays: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(same(boxes.at("about-update-by-hand").y, alone.y), "the line is where it was; the row of the newer version comes under it");
+    assert!(boxes.at("about-update-by-hand").bottom() <= boxes.at("about-update").y, "the newer version's row is under the line");
+    assert_eq!(said(cx, handle, &view), [("Version", line.to_string())], "still ONE line, with a newer version listed");
+}
+
 #[gpui_kit::test]
 fn the_switch_is_on_from_the_start_and_the_first_press_says_false_for_the_key_of_the_config(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
