@@ -5,6 +5,7 @@
 
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::{OsStr, OsString};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -121,13 +122,9 @@ fn query_status(name: &str, host: &str) -> Option<String> {
 }
 
 fn find_tailscale_binary() -> Option<PathBuf> {
-    if let Some(path_os) = std::env::var_os("PATH") {
-        for dir in crate::agents::path_dirs(&path_os) {
-            let candidate = dir.join("tailscale");
-            if is_executable(&candidate) {
-                return Some(candidate);
-            }
-        }
+    let installed = if cfg!(windows) { installed_dirs(|name| std::env::var_os(name)) } else { Vec::new() };
+    if let Some(found) = find_in(std::env::var_os("PATH").as_deref(), &installed) {
+        return Some(found);
     }
     if std::env::var_os("CURSIO_SCRIPT").is_none() {
         let app = PathBuf::from(MACOS_TAILSCALE_APP);
@@ -138,6 +135,37 @@ fn find_tailscale_binary() -> Option<PathBuf> {
     None
 }
 
+/// The program in the first folder that has it: the folders of the PATH (the ones named from the root only, `agents::path_dirs`), then the ones its installer
+/// makes (`installed_dirs`), for a PATH that was made before it was installed, as an app opened from the Start menu or the Dock may have.
+fn find_in(path: Option<&OsStr>, installed: &[PathBuf]) -> Option<PathBuf> {
+    let on_path = path.map(crate::agents::path_dirs).unwrap_or_default();
+    on_path.iter().chain(installed.iter().filter(|dir| dir.is_absolute())).find_map(|dir| program_in(dir))
+}
+
+/// `tailscale` in a folder: a file that can be run, and for Windows the `tailscale.exe` that it is.
+fn program_in(dir: &Path) -> Option<PathBuf> {
+    let candidate = dir.join("tailscale");
+    if !is_executable(&candidate) {
+        return None;
+    }
+    Some(if cfg!(windows) { candidate.with_extension("exe") } else { candidate })
+}
+
+/// Where the installer of Tailscale for Windows puts `tailscale.exe`: `Tailscale` in the `Program Files` that Windows says (`ProgramFiles`, and `ProgramW6432`
+/// for a program that is not of the bits of the system), and in the `Program Files` of `C:` whatever it says. `var` is how an environment variable is read.
+fn installed_dirs(var: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
+    let said = ["ProgramFiles", "ProgramW6432"].into_iter().filter_map(|name| var(name).map(PathBuf::from)).filter(|base| base.is_absolute());
+    let mut dirs: Vec<PathBuf> = said.map(|base| base.join("Tailscale")).collect();
+    dirs.push(PathBuf::from(r"C:\Program Files\Tailscale"));
+    let mut seen = Vec::new();
+    dirs.retain(|dir| {
+        let new = !seen.contains(dir);
+        seen.push(dir.clone());
+        new
+    });
+    dirs
+}
+
 #[cfg(unix)]
 fn is_executable(path: &Path) -> bool {
     use crate::os_fs::PermissionsExt as _;
@@ -146,8 +174,8 @@ fn is_executable(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// Windows has no execute bit: a program is a file that the system runs, which is one with the extension `.exe` (and `Command` adds that
-/// extension to a name that has none, so the path that is found is run as it stands).
+/// Windows has no execute bit: a program is a file that the system runs, which is one with the extension `.exe` (`program_in` names the file
+/// with it).
 #[cfg(windows)]
 fn is_executable(path: &Path) -> bool {
     path.with_extension("exe").is_file()
@@ -351,5 +379,50 @@ mod tests {
         assert_eq!(classify_status(json, "other", "me@unknown-host"), None);
         assert_eq!(classify_status("not json {", "box", "me@devbox"), None);
         assert_eq!(classify_status("", "box", "box"), None);
+    }
+
+    /// The program of this system in a folder, made (as a file that can be run, empty).
+    fn put_program(dir: &Path) -> PathBuf {
+        std::fs::create_dir_all(dir).unwrap();
+        let file = dir.join(if cfg!(windows) { "tailscale.exe" } else { "tailscale" });
+        std::fs::write(&file, b"").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        file
+    }
+
+    #[test]
+    fn the_program_is_found_on_the_path_and_where_its_installer_puts_it_when_the_path_has_not_got_it() {
+        let scratch = crate::testkit::scratch::Scratch::new("tailscale-find");
+        let tree = scratch.create().to_path_buf();
+        let (empty, on_path) = (tree.join("empty"), tree.join("bin"));
+        std::fs::create_dir_all(&empty).unwrap();
+        let on_path_program = put_program(&on_path);
+        let installed_program = put_program(&tree.join("Program Files").join("Tailscale"));
+        let path = std::env::join_paths([&empty, &on_path]).unwrap();
+        let installed = installed_dirs(|name| (name == "ProgramFiles").then(|| tree.join("Program Files").into_os_string()));
+        // On the PATH: in the first folder of it that has it, and the installer's folder is not looked in while the PATH has it.
+        assert_eq!(find_in(Some(&path), &installed), Some(on_path_program.clone()));
+        assert_eq!(find_in(Some(&path), &[]), Some(on_path_program));
+        // Not on it (a PATH made before the install): where the installer put it.
+        let without = std::env::join_paths([&empty]).unwrap();
+        assert_eq!(find_in(Some(&without), &installed), Some(installed_program.clone()));
+        assert_eq!(find_in(None, &installed), Some(installed_program));
+        // Nowhere: none, and a folder that is not named from the root is no place.
+        assert_eq!(find_in(Some(&without), &[]), None);
+        assert_eq!(find_in(None, &[PathBuf::from("Tailscale")]), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_folders_of_the_installer_are_the_program_files_that_windows_says_and_the_one_of_c() {
+        let program_files = |name: &str| (name == "ProgramFiles" || name == "ProgramW6432").then(|| OsString::from(r"D:\Programs"));
+        assert_eq!(installed_dirs(program_files), [PathBuf::from(r"D:\Programs\Tailscale"), PathBuf::from(r"C:\Program Files\Tailscale")]);
+        assert_eq!(installed_dirs(|_| None), [PathBuf::from(r"C:\Program Files\Tailscale")]);
+        assert_eq!(installed_dirs(|_| Some(OsString::from(r"C:\Program Files"))), [PathBuf::from(r"C:\Program Files\Tailscale")]);
+        assert_eq!(installed_dirs(|_| Some(OsString::from("Program Files"))), [PathBuf::from(r"C:\Program Files\Tailscale")], "a relative one is no place");
     }
 }

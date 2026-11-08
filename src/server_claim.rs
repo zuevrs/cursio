@@ -32,6 +32,16 @@ pub(super) fn claim(path: &Path) -> std::io::Result<Claim> {
     claim_within(path, TURN_WAIT)
 }
 
+/// Takes away the key file at `path` and the file of the server's pid beside it (`PID_FILE`): what a server that is gone leaves. A file that is
+/// not there is no matter.
+#[cfg(windows)]
+fn forget_what_a_dead_server_left(path: &Path) {
+    let _ = std::fs::remove_file(path);
+    if let Some(folder) = path.parent() {
+        let _ = std::fs::remove_file(folder.join(PID_FILE));
+    }
+}
+
 /// `claim` with the time to wait for a turn that another has and nobody answers for: the turn comes to this server when the other ends, and
 /// `Theirs` is what it gets when the other answers, or has gone on holding the turn for the whole of `wait`.
 pub(super) fn claim_within(path: &Path, wait: Duration) -> std::io::Result<Claim> {
@@ -66,6 +76,13 @@ pub(super) fn claim_within(path: &Path, wait: Duration) -> std::io::Result<Claim
             }
             std::thread::sleep(Duration::from_millis(2));
         }
+    }
+    // Windows: no server there ever began before there was a turn, so the turn in this hand says that none is alive, and a key file that is
+    // found is the one that a server left when it was killed. Its port may be held by now by a program that is not a server, which takes a
+    // connection and so is taken for one by the check below; the file and the pid file beside it are taken away before that is asked.
+    #[cfg(windows)]
+    if turn.is_some() {
+        forget_what_a_dead_server_left(path);
     }
     // Whoever answers is the server: one that began before there was a turn does not hold it.
     if UnixStream::connect(path).is_ok() {

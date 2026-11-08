@@ -534,6 +534,17 @@ pub fn read_text(path: &Path) -> io::Result<String> {
     }
 }
 
+/// What a person or a program saved as text, as far as `most` bytes of it, read as Cursio reads text (`read_text`): nothing when it cannot
+/// be read or is not text. For files that someone else made and that may be of any size, as the files of `~/.ssh` are, where a Windows
+/// editor puts a mark in front of the first word and the ssh of Windows reads past it.
+pub fn read_text_up_to(path: &Path, most: u64) -> Option<String> {
+    use std::io::Read as _;
+    let mut text = String::new();
+    std::fs::File::open(path).ok()?.take(most).read_to_string(&mut text).ok()?;
+    drop_text_mark(&mut text);
+    Some(text)
+}
+
 /// The same for text that is read already: the mark is the first character of it. A Unix leaves the text as it is.
 pub fn drop_text_mark(text: &mut String) {
     #[cfg(windows)]
@@ -1250,5 +1261,23 @@ mod tests {
         assert!(is_a_deleted_name(Path::new(&named)), "a file that was put over while it was held is named {named}");
         assert_eq!(std::fs::read(&file).unwrap(), b"new", "the name of the file is the new one's");
         assert!(canonicalize(&file).is_ok_and(|real| !is_a_deleted_name(&real)), "the file as it is now is in a real place");
+    }
+
+    #[test]
+    fn a_config_that_windows_saved_is_read_past_its_mark_and_no_further_than_it_is_told() {
+        let scratch = Scratch::new("os-fs-read-up-to");
+        let file = scratch.create().join("config");
+        // What Notepad and Windows PowerShell 5.1 make of `Host viabom`: a mark in front, a CR before the line end. The ssh of Windows reads it
+        // (`ssh -G -F` over such a file named the host of its first line), so the computers of a file like it are read too.
+        std::fs::write(&file, "\u{feff}Host viabom\r\n  HostName bom.example.test\r\n").unwrap();
+        let text = read_text_up_to(&file, 1 << 20).unwrap();
+        let first = text.lines().next().unwrap();
+        assert_eq!(first, if cfg!(windows) { "Host viabom" } else { "\u{feff}Host viabom" }, "a Unix leaves the text as it is");
+        // A file is read as far as it is told to, and a file that is not there, or is not text, is nothing.
+        std::fs::write(&file, "x".repeat(100)).unwrap();
+        assert_eq!(read_text_up_to(&file, 10).unwrap(), "xxxxxxxxxx");
+        assert_eq!(read_text_up_to(&scratch.path().join("none"), 10), None);
+        std::fs::write(&file, [0xff, 0xfe, 0x00]).unwrap();
+        assert_eq!(read_text_up_to(&file, 10), None);
     }
 }

@@ -150,6 +150,23 @@ fn cmd_prompt(person: Option<&str>) -> String {
     format!("$E]133;A;cursio$E\\$E]9;9;$P$E\\{theirs}$E]133;B;cursio$E\\")
 }
 
+/// The line that the scheduler types for a program that is to end its pane with it (`PROGRAM; exit`, which a shell of a Unix reads, and a Git Bash),
+/// spelt as `shell` reads it. `cmd` has no `;` between two commands (to it a `;` is a space, and the `exit` would be one more word handed to the
+/// program: the pane would stay), its word for it is `&`, and its `exit` ends with the code of what ran. Windows PowerShell and PowerShell 7 end with 0
+/// when `exit` is given no code, whatever the program ended with, and a run is judged by that code, so they are given the one the program left. A
+/// line that does not end in `; exit` is typed as it is, in any shell.
+#[cfg(any(windows, test))]
+pub fn with_exit_for(shell: &Path, line: &str) -> String {
+    let Some(program) = line.strip_suffix("; exit") else {
+        return line.to_string();
+    };
+    match dialect_of(shell) {
+        Dialect::Cmd => format!("{program} & exit"),
+        Dialect::PowerShell => format!("{program}; exit $LASTEXITCODE"),
+        Dialect::Posix => line.to_string(),
+    }
+}
+
 /// The shell that runs a line that a file or a person wrote when nothing asks for the person's own (a status line command of an agent
 /// that was there before Cursio's): `/bin/sh` on a Unix, as it was written out in place; on Windows what `default_shell` says.
 pub fn plain_shell() -> PathBuf {
@@ -226,8 +243,8 @@ pub fn hook_line(agent: &str) -> String {
 /// run one after the other, the second only when the first went well. Each shell reads these in its own way and what one reads right another
 /// reads wrong: `&&` is no word of Windows PowerShell 5.1 (it joins with `;` and asks `$?`), `cmd` takes no single quote, and PowerShell reads
 /// `[old]` in the name of a folder as a wildcard unless the folder is given as a literal path. They are told here, once, and a place that types
-/// a line asks for the spelling of the shell it types into.
-#[cfg(any(feature = "gui", test))]
+/// a line asks for the spelling of the shell it types into. The trait and `PowerShell` are in every build, and not only in the window's: the
+/// scripts that a window sends to a Windows computer (`remote_windows`) are PowerShell, in the headless program too.
 pub(crate) trait Typed {
     /// `text` as one word of a line. None when it holds a control character (a byte below 0x20, or 0x7f): no quotes make that safe for every
     /// shell, for the line editor of a shell sees such a byte as a key (a line break sends the line, Ctrl-C or Esc cuts it) whatever is round
@@ -268,11 +285,8 @@ impl Typed for Posix {
 /// PowerShell 7 and Windows PowerShell: a word in `'` with a `'` inside it written twice, and so is each of the typographic single quotes, which
 /// PowerShell reads as a `'` (a name with an apostrophe from a word processor ends the word early otherwise). A name that begins with `-` is
 /// quoted as well, or it is read as the name of an option.
-#[cfg(any(feature = "gui", test))]
-#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) struct PowerShell;
 
-#[cfg(any(feature = "gui", test))]
 impl Typed for PowerShell {
     fn quote(&self, text: &str) -> Option<String> {
         if text.chars().any(|ch| ch.is_ascii_control()) {
@@ -424,6 +438,28 @@ mod tests {
             "each word is one word of the vector and the script is the one that was always written"
         );
         assert_eq!(command_line(shell, "npx", &[]), ["-l", "-i", "-c", "exec \"$0\" \"$@\"", "npx"]);
+    }
+
+    #[test]
+    fn the_line_that_ends_a_pane_with_its_program_is_spelt_for_the_shell_that_reads_it() {
+        let line = r"C:\jobs\nightly.cmd; exit";
+        for shell in [r"C:\Windows\System32\cmd.exe", "cmd", "CMD.EXE"] {
+            assert_eq!(with_exit_for(Path::new(shell), line), r"C:\jobs\nightly.cmd & exit", "{shell}: cmd has no `;`, and its exit keeps the code of the program");
+        }
+        for shell in [r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "pwsh", r"C:\Program Files\PowerShell\7\pwsh.exe"] {
+            assert_eq!(
+                with_exit_for(Path::new(shell), line),
+                r"C:\jobs\nightly.cmd; exit $LASTEXITCODE",
+                "{shell}: an exit with no code ends with 0, whatever the program ended with"
+            );
+        }
+        for shell in ["/bin/zsh", "sh", r"C:\Program Files\Git\usr\bin\bash.exe", ""] {
+            assert_eq!(with_exit_for(Path::new(shell), line), line, "{shell}: the shells that read `;` get the line as it was");
+        }
+        for shell in ["cmd", "pwsh", "zsh"] {
+            assert_eq!(with_exit_for(Path::new(shell), "claude --flag"), "claude --flag", "{shell}: a line that does not end the pane is not touched");
+            assert_eq!(with_exit_for(Path::new(shell), "a; exit; b"), "a; exit; b", "{shell}: nor is an exit that is not at its end");
+        }
     }
 
     #[test]

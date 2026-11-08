@@ -1,0 +1,332 @@
+//! The standalone server as Windows runs it (build182 t1): it is started with no console and in a process group of its own
+//! (`os_process::detached`, which `start_daemon` uses), one at a time for a folder, it answers what the command line asks (`cursio --list` is
+//! `Request::List`, `cursio --kill-server` is `Request::Shutdown`), and whatever ends it, the next one is not misled by what it left.
+//!
+//! The server that these start is THIS test program, started again with `--exact` and told by its environment what to be (`CURSIO_TEST_SERVER`),
+//! as the console test of `os_exec` does: a test has no `cursio` to start, and what the child runs is `run_daemon` itself. Its data folder is the
+//! test's own (`CURSIO_HOME`) and the profile and the temporary folders are pointed into it too, so that nothing of the person's is read or written,
+//! and the child is ended (and waited for) when the test ends, however it ends.
+
+use super::claim::{Claim, claim_within};
+use super::*;
+use crate::testkit::scratch::Scratch;
+use std::path::Path;
+use std::process::{Child, Command, ExitStatus, Stdio};
+
+/// Set in the child that is to be the server.
+const CHILD: &str = "CURSIO_TEST_SERVER";
+const CHILD_TEST: &str = "server::windows_tests::a_child_is_the_session_server_when_the_test_that_started_it_asks";
+
+/// What a child that is this test program says and does when `CURSIO_TEST_SERVER` is set: it says what console it has (a console program that
+/// was started detached has none), and is the session server until it ends. A server that finds another there ends at once, and so does this.
+/// It does nothing in a plain run of the tests.
+#[test]
+fn a_child_is_the_session_server_when_the_test_that_started_it_asks() {
+    if std::env::var_os(CHILD).is_none() {
+        return;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetConsoleWindow() -> isize;
+        fn GetConsoleProcessList(list: *mut u32, count: u32) -> u32;
+    }
+    let mut list = [0u32; 64];
+    // SAFETY: both calls only read the state of the console of this program, and the list has the room that it is told it has.
+    let (window, programs) = unsafe { (GetConsoleWindow(), GetConsoleProcessList(list.as_mut_ptr(), list.len() as u32)) };
+    // On a line of its own: the harness has printed the name of the test, without a line end, before it runs.
+    println!("\nCONSOLE window={} programs={programs}", window != 0);
+    run_daemon().expect("the server to run");
+    println!("\nENDED: there was a server already");
+}
+
+/// A server that a test started: ended, and waited for, when this is dropped, so that a test that fails leaves no program behind it.
+struct Started(Child);
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// The data folder of the servers that are started in `home`, the key file in it, and the file of the server's number.
+fn places(home: &Path) -> (PathBuf, PathBuf, PathBuf) {
+    let data = home.join("data");
+    (data.clone(), data.join("server.json"), data.join("server.pid"))
+}
+
+/// Starts the server as `start_daemon` starts it (`os_process::detached`: no console, a group of its own, nothing to read from), with what it says
+/// going to `home\NAME`, over the data folder of `places` and a profile that is `home` itself.
+fn start_server(home: &Path, log: &str) -> Started {
+    start_server_with(home, log, &home.join("no-config.toml"), None)
+}
+
+/// The same over the config file that is given (the schedules that it has are the server's to keep: `run_daemon` starts them), and with the shell
+/// that its panes start where one is given (`SHELL`, which the person's environment may have set to any, and which is not the test's to inherit).
+fn start_server_with(home: &Path, log: &str, config: &Path, shell: Option<&Path>) -> Started {
+    let said = std::fs::File::create(home.join(log)).unwrap();
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
+        .args(["--exact", CHILD_TEST, "--nocapture", "--test-threads=1"])
+        .env(CHILD, "1")
+        .env("CURSIO_HOME", places(home).0)
+        .env("CURSIO_CONFIG", config)
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("APPDATA", home)
+        .env("LOCALAPPDATA", home)
+        .env("TEMP", home)
+        .env("TMP", home)
+        .env_remove("CURSIO_SOCK")
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(said.try_clone().unwrap()))
+        .stderr(Stdio::from(said));
+    if let Some(shell) = shell {
+        command.env("SHELL", shell);
+    }
+    crate::os_process::detached(&mut command);
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
+    Started(crate::catalogue::spawn_until(&mut command, until).expect("this test program starts again"))
+}
+
+/// What the command line is told by the server whose key file is at `key_file` when it asks `cursio --list`: how many panes there are, or none
+/// when nothing answers.
+fn status(key_file: &Path) -> Option<usize> {
+    match ask_at(key_file, Request::List, Duration::from_secs(2)) {
+        Ok(Some(Reply::Panes(panes))) => Some(panes.len()),
+        _ => None,
+    }
+}
+
+/// Polls `look` until it gives something, for `limit` (more on a slow machine), and says what was waited for when it does not.
+fn within<T>(limit: Duration, what: &str, mut look: impl FnMut() -> Option<T>) -> T {
+    let until = Instant::now() + crate::testkit::slack_for(limit);
+    loop {
+        if let Some(found) = look() {
+            return found;
+        }
+        assert!(Instant::now() < until, "waited {limit:?} for {what}");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+/// How `server` ended, waiting for it to.
+fn ended(server: &mut Started) -> ExitStatus {
+    within(Duration::from_secs(30), "the server to end", || server.0.try_wait().unwrap())
+}
+
+/// A client that stays connected to the server at `key_file` until it is dropped. A server with no pane, no schedule and no client ends itself after
+/// five seconds (`run_daemon`), and a test that a busy PC slows by that much between its steps would find the server gone: a test that wants the server
+/// to be there holds one, and one that wants it to end does not.
+fn held(key_file: &Path) -> UnixStream {
+    let mut stream = UnixStream::connect(key_file).expect("the server to be reached");
+    stream.write_all(&wire::control(&Request::Hello { version: wire::VERSION, outside: false, native: false, tabs: false })).expect("the greeting to be sent");
+    // A client counts from the moment that the server has welcomed it.
+    wire::read_raw(&mut BufReader::new(stream.try_clone().expect("the connection to be shared"))).expect("the welcome");
+    stream
+}
+
+#[test]
+fn a_server_that_is_started_detached_answers_the_command_line_and_ends_when_told_leaving_no_file_and_no_program() {
+    let scratch = Scratch::new("server-detached");
+    let home = scratch.create();
+    let (_, key_file, pid_file) = places(home);
+    let mut first = start_server(home, "first.log");
+    assert_eq!(within(Duration::from_secs(60), "the server to answer", || status(&key_file)), 0, "no panes in a server that was just started");
+    let _client = held(&key_file);
+
+    // It says whose it is, in the two files that `cursio doctor` and a forced stop read.
+    let (number, said) = (first.0.id(), std::fs::read_to_string(&key_file).unwrap());
+    assert_eq!(std::fs::read_to_string(&pid_file).unwrap().trim(), number.to_string(), "the pid file names the server");
+    let said: serde_json::Value = serde_json::from_str(&said).expect("the key file is whole");
+    assert_eq!(said["pid"].as_u64(), Some(u64::from(number)), "and so does the key file");
+    // And it has no console at all: closing the one it was started from would not reach it.
+    let log = std::fs::read_to_string(home.join("first.log")).unwrap();
+    assert!(log.contains("CONSOLE window=false programs=0"), "a server that is started detached has no console: {log}");
+
+    // `cursio --kill-server`: the server ends the process, and takes away what says that it is there.
+    ask_at(&key_file, Request::Shutdown, Duration::from_secs(10)).expect("the server to be told");
+    assert!(ended(&mut first).success(), "the server ended itself");
+    assert!(!key_file.exists(), "the key file of a server that has ended is gone");
+    assert!(!pid_file.exists(), "and so is the file that names its number: it names a program that is not there");
+    assert!(status(&key_file).is_none(), "nothing answers");
+}
+
+#[test]
+fn a_second_server_that_comes_while_one_runs_ends_at_once_and_takes_nothing_from_it() {
+    let scratch = Scratch::new("server-second");
+    let home = scratch.create();
+    let (_, key_file, pid_file) = places(home);
+    let mut first = start_server(home, "first.log");
+    within(Duration::from_secs(60), "the server to answer", || status(&key_file));
+    // The first stays up while the second comes, however long a busy PC takes to start it (else the first ends for want of a client, and the second is the server).
+    let _client = held(&key_file);
+    let (key_before, pid_before) = (std::fs::read(&key_file).unwrap(), std::fs::read(&pid_file).unwrap());
+
+    let mut second = start_server(home, "second.log");
+    assert!(ended(&mut second).success(), "a server that finds one there has nothing to do and ends without an error");
+    let log = std::fs::read_to_string(home.join("second.log")).unwrap();
+    assert!(log.contains("a session server already has") && log.contains("ENDED"), "{log}");
+    assert_eq!(std::fs::read(&key_file).unwrap(), key_before, "the key file is the first one's still");
+    assert_eq!(std::fs::read(&pid_file).unwrap(), pid_before, "and so is the file of its number");
+    assert_eq!(status(&key_file), Some(0), "the first answers");
+
+    ask_at(&key_file, Request::Shutdown, Duration::from_secs(10)).expect("the server to be told");
+    assert!(ended(&mut first).success());
+    assert!(!key_file.exists() && !pid_file.exists());
+}
+
+#[test]
+fn what_a_killed_server_left_is_cleared_by_the_next_one_though_a_program_that_is_no_server_holds_its_port() {
+    let scratch = Scratch::new("server-killed");
+    let data = scratch.create();
+    let (key_file, pid_file) = (data.join("server.json"), data.join("server.pid"));
+    // What a server that was killed leaves behind: its key file and its number, and by now a program that is not a server has the port, which
+    // takes a connection and the key and answers nothing. The number is a live one as well, as a number is that the system has given out again.
+    let held = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).expect("a port on this machine");
+    let port = held.local_addr().unwrap().port();
+    let number = std::process::id();
+    std::fs::write(&key_file, format!(r#"{{"layout":1,"port":{port},"key":"{}","pid":{number}}}"#, "cd".repeat(32))).unwrap();
+    std::fs::write(&pid_file, number.to_string()).unwrap();
+    assert!(UnixStream::connect(&key_file).is_ok(), "the program that has the port is taken for a server by a connection");
+
+    // Nobody holds the turn: no server is alive, and the next one takes the folder and does not take that program for the server.
+    let Ok(Claim::Mine { listener, _turn }) = claim_within(&key_file, Duration::from_millis(200)) else {
+        panic!("the folder was not this server's: a program that is no server was taken for one");
+    };
+    assert!(!pid_file.exists(), "the number of the server that was killed is taken away with its key file");
+    let text = std::fs::read_to_string(&key_file).unwrap();
+    assert!(!text.contains(&format!("\"port\":{port},")), "the key file is this server's now: {text}");
+    listener.set_nonblocking(true).unwrap();
+    let stream = UnixStream::connect(&key_file).expect("this server answers at the name");
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(2));
+    let reached = loop {
+        match listener.accept() {
+            Ok(_) => break true,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < until => std::thread::sleep(Duration::from_millis(2)),
+            Err(_) => break false,
+        }
+    };
+    drop(stream);
+    assert!(reached, "the connection that the name leads to is this server's, not the program's");
+}
+
+/// The words of a moment (`at 2026-11-06 09:00`) that was `ago` seconds ago, on the clock of UTC.
+fn moment_words(ago: i64) -> String {
+    let at = crate::zone::civil_of_local(crate::scheduler::unix_now() - ago);
+    format!("at {:04}-{:02}-{:02} {:02}:{:02}", at.year, at.month, at.day, at.hour, at.minute)
+}
+
+/// How many lines a file has, none where there is no file.
+fn lines_of(file: &Path) -> usize {
+    std::fs::read_to_string(file).map_or(0, |text| text.lines().count())
+}
+
+/// What the server at `key_file` says of its panes, for the message of a test that fails over one: the program in front of each, and how it ended.
+fn panes_told(key_file: &Path) -> String {
+    let Ok(Some(Reply::Panes(panes))) = ask_at(key_file, Request::List, Duration::from_secs(2)) else {
+        return "the server does not answer".to_string();
+    };
+    let one = |pane: &crate::wire::PaneInfo| format!("pane {} process {:?} exited {:?} status {:?}", pane.id, pane.process, pane.exited, pane.status);
+    panes.iter().map(one).collect::<Vec<_>>().join("\n")
+}
+
+/// The program that a run starts in these tests: a command file of the test's own (which Windows runs by its name in each shell that it has), that
+/// says it ran, a line at a time, in `NAME.log` beside it, and ends with `code`.
+fn standin(home: &Path, name: &str, code: u8) -> PathBuf {
+    let file = home.join(format!("{name}.cmd"));
+    std::fs::write(&file, format!("@echo off\r\necho ran>>\"%~dp0{name}.log\"\r\nexit /b {code}\r\n")).unwrap();
+    file
+}
+
+/// A shell of Windows, by the folder that every Windows has it in: which shell the panes of a server start is the test's to say, and neither the
+/// PATH's nor the environment's of the PC that it runs on.
+fn system_shell(name: &str) -> PathBuf {
+    let system = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from).join("System32");
+    match name {
+        "cmd" => system.join("cmd.exe"),
+        _ => system.join("WindowsPowerShell").join("v1.0").join("powershell.exe"),
+    }
+}
+
+/// The schedules of the config are kept by the server that Windows runs (build182 t7), whichever shell its panes start: a moment that came while
+/// nothing ran is made up once, in a pane of the server, and its run goes into the history whole, with the code that its program ended with; a moment
+/// too long past is only told, and runs nothing; the entries are told done in the config; and a start of the server after that makes nothing again.
+/// The server is the child of the test, in a home of its own, and the programs that the runs start are command files of the test's own.
+fn catch_up_in(label: &str, shell: &Path) {
+    use crate::runs::{Run, Status};
+    let scratch = Scratch::new(label);
+    let home = scratch.create();
+    let (data, key_file, _) = places(home);
+    let (config, history) = (home.join("config.toml"), data.join("schedule-history.jsonl"));
+    // Two moments came while the server was off, inside the twelve hours that are made up (the program of one of them fails), and a third two days ago.
+    let entry = |name: &str, code: u8, ago: i64| {
+        let (when, program) = (moment_words(ago), standin(home, name, code));
+        format!("[[schedule]]\nname = \"{name}\"\nwhen = \"{when}\"\ntz = \"UTC\"\ncommand = '{}'\nproject = '{}'\n", program.display(), home.display())
+    };
+    let text = [entry("nightly", 0, 30 * 60), entry("broken", 3, 20 * 60), entry("missed", 0, 2 * 86_400)].join("\n");
+    let parsed = config::Config::parse(&text).unwrap();
+    assert!(parsed.schedules.problems.is_empty(), "{:?}", parsed.schedules.problems);
+    std::fs::write(&config, &text).unwrap();
+
+    let mut first = start_server_with(home, "first.log", &config, Some(shell));
+    let log = || std::fs::read_to_string(home.join("first.log")).unwrap_or_default();
+    // All three are over: the two that were made up ran in a pane each (and the pane ended with its program), the third was told.
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(120));
+    let seen = loop {
+        let runs = crate::runs::load(&history);
+        if runs.len() == 3 && runs.iter().all(|run| run.status.over()) {
+            break runs;
+        }
+        assert!(Instant::now() < until, "the runs were not over: {runs:?}\n{}\n{}", log(), panes_told(&key_file));
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let find = |name: &str| seen.iter().find(|run| run.schedule == name).unwrap_or_else(|| panic!("no run of {name}: {seen:?}"));
+    let (nightly, broken, missed) = (find("nightly"), find("broken"), find("missed"));
+    for run in [nightly, broken] {
+        assert_eq!(run.why, "catch-up", "{run:?}");
+        assert!(run.finished.is_some_and(|end| end >= run.started), "{run:?}");
+        assert_eq!(run.seats.iter().map(|seat| seat.name.clone()).collect::<Vec<_>>(), [format!("{}-{}/run", run.schedule, run.id)], "{run:?}");
+    }
+    assert_eq!((nightly.status, nightly.note.as_deref()), (Status::Done, None), "{nightly:?}\n{}", log());
+    let words = format!("broken-{}/run ended with code 3", broken.id);
+    assert_eq!((broken.status, broken.note.as_deref()), (Status::Failed, Some(words.as_str())), "{broken:?}\n{}", log());
+    assert_eq!((missed.status, missed.why.as_str(), missed.seats.len()), (Status::Skipped, "catch-up", 0), "{missed:?}");
+    assert!(missed.note.as_deref().is_some_and(|note| note.contains("while the computer or Cursio's background server was off")), "{missed:?}");
+
+    // With all told, nothing is left to keep: the server ends itself.
+    let status = ended(&mut first);
+    assert!(status.success(), "the server did not end itself: {status:?}\n{}", log());
+    assert!(!key_file.exists(), "the key file of a server that has ended is gone");
+    // The history is whole: each line reads back as a run, the last has its end of line, and what happened to a run is more than its last word.
+    let written = std::fs::read_to_string(&history).unwrap();
+    assert!(written.ends_with('\n'), "the last line of the history is cut: {written:?}");
+    assert!(written.lines().all(|line| serde_json::from_str::<Run>(line).is_ok()), "a line of the history does not read: {written}");
+    assert!(written.lines().count() >= 5, "two lines for each run that began and ended, one for the one that was told: {written}");
+    let ran = |name: &str| lines_of(&home.join(format!("{name}.log")));
+    assert_eq!((ran("nightly"), ran("broken"), ran("missed")), (1, 1, 0), "each program ran once, and the moment that was only told ran none");
+    // The entries are told done, by the config's own writer: the file is whole, and says what it said but for that.
+    let after = std::fs::read_to_string(&config).unwrap();
+    let reread = config::Config::parse(&after).unwrap();
+    assert!(reread.schedules.problems.is_empty(), "{:?}\n{after}", reread.schedules.problems);
+    assert!(reread.schedules.list.len() == 3 && reread.schedules.list.iter().all(|schedule| schedule.is_done()), "{after}");
+    let whens = |config: &config::Config| config.schedules.list.iter().map(|schedule| schedule.when.clone()).collect::<Vec<_>>();
+    assert_eq!(whens(&reread), whens(&parsed), "the entries say what they said");
+
+    // A start of the server after that makes nothing again and writes nothing to the history: it has nothing to keep, and ends.
+    let before = std::fs::read(&history).unwrap();
+    let mut second = start_server_with(home, "second.log", &config, Some(shell));
+    assert!(ended(&mut second).success(), "{}", std::fs::read_to_string(home.join("second.log")).unwrap_or_default());
+    assert_eq!(std::fs::read(&history).unwrap(), before, "the history is as it was");
+    assert_eq!((ran("nightly"), ran("broken"), ran("missed")), (1, 1, 0), "nothing ran again");
+}
+
+#[test]
+fn a_moment_that_came_while_the_server_was_off_is_made_up_once_in_a_powershell_pane_and_its_run_is_written_whole() {
+    catch_up_in("server-catch-up-powershell", &system_shell("powershell"));
+}
+
+#[test]
+fn a_moment_that_came_while_the_server_was_off_is_made_up_once_in_a_cmd_pane_and_its_run_is_written_whole() {
+    catch_up_in("server-catch-up-cmd", &system_shell("cmd"));
+}

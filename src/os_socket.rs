@@ -219,8 +219,9 @@ pub(crate) mod loopback {
         io::Error::new(io::ErrorKind::InvalidData, format!("{} is not the key file of a session server", path.display()))
     }
 
-    /// The port and the key that the file at `path` holds. A file that is not there is `NotFound`, as a socket that is not there is.
-    fn read_key_file(path: &Path) -> io::Result<(u16, Key)> {
+    /// The port, the key and the process that the file at `path` holds (none for a file that names no process). A file that is not there is
+    /// `NotFound`, as a socket that is not there is.
+    fn read_key_file(path: &Path) -> io::Result<(u16, Key, Option<u32>)> {
         let text = std::fs::read_to_string(path).map_err(|error| match error.kind() {
             // Bytes that are not text are not a key file either.
             io::ErrorKind::InvalidData => not_a_key_file(path),
@@ -237,7 +238,8 @@ pub(crate) mod loopback {
             .filter(|port| *port != 0)
             .ok_or_else(|| not_a_key_file(path))?;
         let key = said.get("key").and_then(serde_json::Value::as_str).and_then(Key::from_hex).ok_or_else(|| not_a_key_file(path))?;
-        Ok((port, key))
+        let pid = said.get("pid").and_then(serde_json::Value::as_u64).and_then(|pid| u32::try_from(pid).ok());
+        Ok((port, key, pid))
     }
 
     /// Writes the key file whole or not at all, for the person alone (`atomic_file`: no other writer of Cursio's own files is its own).
@@ -433,10 +435,17 @@ pub(crate) mod loopback {
 
     impl Stream {
         /// Connects to the server whose key file is at `path` and says the key. A file that is not there is `NotFound`; a file that is
-        /// not a key file is `InvalidData`; a port that nothing listens on (a file that a server left when it was killed) is
-        /// `ConnectionRefused`: the three are what a Unix socket says, and the callers that start a server look at those kinds.
+        /// not a key file is `InvalidData`; a port that nothing listens on, or a file whose server is gone (a file that a server left when it
+        /// was killed), is `ConnectionRefused`: the three are what a Unix socket says, and the callers that start a server look at those kinds.
         pub fn connect<P: AsRef<Path>>(path: P) -> io::Result<Stream> {
-            let (port, key) = read_key_file(path.as_ref())?;
+            let (port, key, pid) = read_key_file(path.as_ref())?;
+            // A file that a server left when it was killed names a port that a program that is not a server may have taken since, and that would be
+            // given the key and answer nothing. The process that wrote the file is asked after first: one that is gone says what a port that nobody
+            // listens on says, and the callers that start a server take it so. (One that the system cannot be asked of is not taken to be gone.)
+            if pid.and_then(|pid| crate::os_process::Pid::try_from(pid).ok()).is_some_and(|pid| crate::os_process::seen(pid) == Some(false)) {
+                let said = format!("the session server that wrote {} is no longer running", path.as_ref().display());
+                return Err(io::Error::new(io::ErrorKind::ConnectionRefused, said));
+            }
             let tcp = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), CONNECT_WITHIN)?;
             tcp.set_nodelay(true)?;
             (&tcp).write_all(&key.0)?;
@@ -797,6 +806,27 @@ mod tests {
             std::fs::write(&name, bad).unwrap();
             assert_eq!(loopback::Stream::connect(&name).unwrap_err().kind(), std::io::ErrorKind::InvalidData, "{bad}");
         }
+    }
+
+    #[test]
+    fn a_key_file_whose_server_is_gone_is_refused_as_a_port_that_nobody_listens_on_is_though_a_program_holds_the_port() {
+        let scratch = Scratch::new("os-socket-gone");
+        let name = scratch.create().join("server.json");
+        // What a server that was killed leaves, and a program that is not a server that has its port by now: it takes any connection and the key.
+        let Ok(held) = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)) else { return };
+        let port = held.local_addr().unwrap().port();
+        let key = "ab".repeat(KEY_LEN);
+        let write = |pid: &str| std::fs::write(&name, format!(r#"{{"layout":1,"port":{port},"key":"{key}"{pid}}}"#)).unwrap();
+        // A number that no process has, on Windows (a process number is a multiple of four) and on a Unix (the room of the numbers is smaller).
+        write(&format!(r#","pid":{}"#, i32::MAX));
+        let error = loopback::Stream::connect(&name).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::ConnectionRefused, "the server is gone and the port is none of its: {error:?}");
+        assert!(error.to_string().contains("server.json") && !error.to_string().contains(&key), "the words name the file and never the key: {error}");
+        // The process that wrote the file is there (this one): the port is asked, as it was before. A file that names none is asked so too.
+        write(&format!(r#","pid":{}"#, std::process::id()));
+        assert!(loopback::Stream::connect(&name).is_ok(), "a server that is alive is connected to");
+        write("");
+        assert!(loopback::Stream::connect(&name).is_ok(), "a file that names no process is connected to, as it always was");
     }
 
     #[test]

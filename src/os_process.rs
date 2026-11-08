@@ -31,6 +31,11 @@ const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+/// `DETACHED_PROCESS` of `CreateProcess`: the program has no console at all, which is not what `CREATE_NO_WINDOW` is (a console that has no window,
+/// made for the program and shared with what it starts).
+#[cfg(windows)]
+const DETACHED_PROCESS: u32 = 0x0000_0008;
+
 /// A signal to one process (`target` positive) or to a whole group (negative: the group whose number is the leader's), and what the system said.
 #[cfg(unix)]
 fn signal_to(target: Pid, signal: libc::c_int) -> io::Result<()> {
@@ -252,6 +257,15 @@ pub fn own_group(command: &mut Command) -> &mut Command {
 pub fn own_group(command: &mut Command) -> &mut Command {
     use std::os::windows::process::CommandExt as _;
     command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW)
+}
+
+/// Starts the program of `command` so that it outlives the console and the window that started it: no console at all (`DETACHED_PROCESS`), so that
+/// closing the console it was started from does not end it, and a process group of its own, so that a Ctrl+C typed there does not reach it. It is
+/// what the standalone server is started with (`server::start_daemon`), and a test starts one the same way.
+#[cfg(windows)]
+pub fn detached(command: &mut Command) -> &mut Command {
+    use std::os::windows::process::CommandExt as _;
+    command.creation_flags(CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS)
 }
 
 /// Makes the program that `command` starts the leader of a session and of a group of its own, with the signal mask of a program that is run from a

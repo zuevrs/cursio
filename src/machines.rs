@@ -707,12 +707,10 @@ fn include_paths(arg: &str, base: &std::path::Path, home: Option<&std::path::Pat
     found
 }
 
-/// A file's text, for an include or a config: nothing when it cannot be read, and no more than a megabyte of it.
+/// A file's text, for an include or a config: nothing when it cannot be read, and no more than a megabyte of it. A Windows editor puts a
+/// mark in front of the first word, which `os_fs::read_text_up_to` reads past as the ssh of Windows does.
 fn text_of_file(path: &std::path::Path) -> Option<String> {
-    use std::io::Read as _;
-    let mut text = String::new();
-    std::fs::File::open(path).ok()?.take(1 << 20).read_to_string(&mut text).ok()?;
-    Some(text)
+    crate::os_fs::read_text_up_to(path, 1 << 20)
 }
 
 /// The computers that the person's ssh names: `~/.ssh/config` and what it includes (or the file that `CURSIO_SSH_CONFIG` says:

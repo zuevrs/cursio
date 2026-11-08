@@ -755,6 +755,17 @@ fn forget_gone(serials: &mut HashMap<u32, u64>, panes: &[PaneInfo]) {
     serials.retain(|id, _| alive.contains(id));
 }
 
+/// What the line of a job is typed as into the pane that it gets: the line, as it is written. A pane of this Windows has a shell that reads the end
+/// of a program's line in a way of its own (`os_shell::with_exit_for`: `cmd` reads no `;`, and PowerShell ends with 0 whatever the program did), so the
+/// line is spelt for the shell it goes into; the pane of another computer has the shell of that computer, which is not known here.
+fn typed_line(job: &Job) -> String {
+    #[cfg(windows)]
+    if job.machine.is_none() {
+        return crate::os_shell::with_exit_for(Path::new(&crate::pty::user_shell()), &job.command);
+    }
+    job.command.clone()
+}
+
 impl Live {
     pub fn new(config: Config, socket: PathBuf) -> Live {
         Live {
@@ -871,7 +882,7 @@ impl Host for Live {
             Launch {
                 cwd: job.cwd.clone(),
                 name: Some(job.name.clone()),
-                input: Some(format!("{}\r", job.command)),
+                input: Some(format!("{}\r", typed_line(job))),
                 parent_pane: None,
                 idem: None,
             },
@@ -1527,7 +1538,8 @@ host = "me@box"
         assert_eq!(audit.name, "audit-3/run");
         assert_eq!((audit.command.as_str(), audit.prompt.as_deref()), ("claude", Some("look for dead code")));
         assert_eq!(audit.machine.as_deref(), Some("box"));
-        assert!(audit.cwd.as_deref().is_some_and(|cwd| cwd.ends_with("work/app") && !cwd.starts_with('~')), "{:?}", audit.cwd);
+        // By the parts of the path and not by its letters: the folder of a Windows ends in `work\app`, and the parts are the same on every system.
+        assert!(audit.cwd.as_deref().is_some_and(|cwd| Path::new(cwd).ends_with("work/app") && !cwd.starts_with('~')), "{:?}", audit.cwd);
         let build = job_for(&config.schedules.list[1], 4).unwrap();
         assert_eq!((build.command.as_str(), build.prompt.as_deref()), ("make all; exit", None));
     }

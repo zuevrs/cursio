@@ -36,12 +36,13 @@ pub const HOME_DIR: &str = "\"$HOME/.cursio/bin\"";
 /// their age).
 pub const KEPT: usize = 3;
 
-/// What the script that receives a file ends with when the file is not the build that was meant.
-const NOT_THE_BUILD: i32 = 42;
+/// What the script that receives a file ends with when the file is not the build that was meant (the scripts for Windows, `remote_windows`, end with
+/// the same three).
+pub(crate) const NOT_THE_BUILD: i32 = 42;
 /// ... when fewer bytes came than were sent (the connection broke).
-const SHORT: i32 = 43;
+pub(crate) const SHORT: i32 = 43;
 /// ... when the build that is to be switched to is not there.
-const MISSING: i32 = 44;
+pub(crate) const MISSING: i32 = 44;
 
 /// A kind of computer, as `uname -sm` says it there.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -240,8 +241,12 @@ pub fn plan_rollback(there: &There) -> Result<Plan, String> {
 
 // ---- what is run there ---------------------------------------------------------------------------------------------
 
-/// Asks the other computer what it is and what it keeps. Changes nothing.
+/// Asks the other computer what it is and what it keeps. Changes nothing. For a Windows computer (its `dir` is one of Windows, `remote_windows::is_dir`)
+/// this and the two scripts after it are scripts of PowerShell, which `remote::Over` sends as such.
 pub fn look_script(dir: &str) -> String {
+    if crate::remote_windows::is_dir(dir) {
+        return crate::remote_windows::look_script(dir);
+    }
     format!(
         "dir={dir}; printf 'platform %s\\n' \"$(uname -sm)\"; \
          if [ -L \"$dir/current\" ]; then printf 'current %s\\n' \"$(readlink \"$dir/current\")\"; fi; \
@@ -256,6 +261,9 @@ pub fn look_script(dir: &str) -> String {
 /// else happens, the half of it that was made is removed, and nothing that was there is touched. Ends with
 /// `NOT_THE_BUILD` and what the program said, or `SHORT`, when it is not what was meant.
 pub fn send_script(dir: &str, build: &str, size: u64) -> String {
+    if crate::remote_windows::is_dir(dir) {
+        return crate::remote_windows::send_script(dir, build, size);
+    }
     let (build, file) = (quote(build), quote(&format!("cursio-{build}")));
     format!(
         "set -e; dir={dir}; mkdir -p \"$dir\"; tmp=\"$dir/.cursio-new-$$\"; \
@@ -275,6 +283,9 @@ pub fn send_script(dir: &str, build: &str, size: u64) -> String {
 /// any more are removed, unless they are what `current` or `previous` say after all. The lines are separate commands:
 /// one that fails ends the script, and nothing after it is done.
 pub fn switch_script(dir: &str, plan: &Plan) -> String {
+    if crate::remote_windows::is_dir(dir) {
+        return crate::remote_windows::switch_script(dir, plan);
+    }
     let (build, file) = (quote(&plan.build), quote(&plan.file));
     let mut script = format!(
         "set -e; dir={dir}; cd \"$dir\"\n\
@@ -370,7 +381,17 @@ impl Outcome {
 /// build that an update keeps in `~/.cursio/bin`, so an update changes nothing of what it runs. None for the usual Computer, and for a
 /// `command` that is empty or only spaces.
 pub fn runs_own_program(machine: &crate::config::MachineConfig) -> Option<&str> {
-    machine.command.as_deref().map(str::trim).filter(|command| !command.is_empty())
+    machine.command.as_deref().map(str::trim).filter(|command| !command.is_empty() && !crate::remote_windows::is_ours(command))
+}
+
+/// The folder of the builds of a Computer, as a word of the shell there (`Job::dir`): `HOME_DIR`, and for a Computer whose `command` is a program as
+/// Windows writes one (`remote_windows::is_windows_command`) the folder that `win_install` keeps them in, which is what makes the update of that
+/// Computer a PowerShell one.
+pub fn home_dir_of(machine: &crate::config::MachineConfig) -> &'static str {
+    match machine.command.as_deref() {
+        Some(command) if crate::remote_windows::is_windows_command(command) => crate::remote_windows::HOME_DIR,
+        _ => HOME_DIR,
+    }
 }
 
 /// What is said of an update that was asked of a Computer that runs a program of its own, and what `--json` has in `message`: nothing was
@@ -405,6 +426,13 @@ const MOST_SAID: usize = 300;
 
 fn failed(host: &str, done: &Executed) -> String {
     let said = done.stderr.trim();
+    if crate::remote_windows::lacks_sh(said) {
+        return format!(
+            "{host} has no `sh` (it said {}): it looks like a Windows computer, which is asked in PowerShell. Give the program as the `command` of its \
+             entry (Settings, Computers), as `cursio.exe`, and Cursio asks it so.",
+            crate::graphemes::head(said, MOST_SAID)
+        );
+    }
     if said.is_empty() {
         format!("{host} could not do it (it said {})", done.code)
     } else {
@@ -543,6 +571,20 @@ pub fn program_for(host: &str, theirs: &Platform, ours: &Platform, exe: &Path, d
         return Ok(exe.to_path_buf());
     }
     let wanted = theirs.file();
+    // A Windows computer is sent the build made for it, `cursio-windows-x86_64.exe`, from the places that the builds for other kinds are looked for in:
+    // no build of Windows comes with a copy of Cursio for a Mac or a Linux, and a person puts one there (or sets `CURSIO_HELPERS` to its folder).
+    if theirs.os.eq_ignore_ascii_case("windows") {
+        let name = format!("{wanted}.exe");
+        return dirs.iter().map(|dir| dir.join(&name)).find(|path| path.is_file()).ok_or_else(|| {
+            format!(
+                "{host} is a {} computer, and this is a {} one: this program would not run there. It needs the build made for it, `{name}`, and it is \
+                 not in this copy of Cursio: build it on a Windows computer (cargo build --release --no-default-features), and put it in the `remote` \
+                 folder beside this program, or in the folder that `CURSIO_HELPERS` names. Nothing was sent.",
+                theirs.says(),
+                ours.says(),
+            )
+        });
+    }
     match crate::remote::kind_of(&theirs.says()) {
         Some(kind) => {
             let name = format!("cursio-{kind}");
@@ -633,15 +675,25 @@ pub fn check_and_update_remote(machine: &crate::config::MachineConfig) -> Result
     let helpers = crate::remote::helper_dirs(&exe);
     let ours = Platform::own();
     let over = crate::remote::over(machine);
-    let dir = std::env::var("CURSIO_REMOTE_DIR")
-        .ok()
-        .filter(|d| !d.trim().is_empty())
-        .map_or_else(|| HOME_DIR.to_string(), |d| quote(&d));
+    let dir = dir_for(machine, std::env::var("CURSIO_REMOTE_DIR").ok());
     update_machine_with(machine, &over, &ours, &exe, &helpers, env!("CURSIO_BUILD"), &dir, &mut |_| {})
+}
+
+/// The folder of the builds of a Computer as a word of the shell there, when `CURSIO_REMOTE_DIR` (a pipeline's, a test's) says `from_env`: a word of `sh`
+/// for most Computers, and for a Windows one (`home_dir_of`) a Windows path, as written: a folder that is not one is not what a Windows computer can be
+/// told, and the folder of `win_install` is used.
+fn dir_for(machine: &crate::config::MachineConfig, from_env: Option<String>) -> String {
+    let said = from_env.filter(|dir| !dir.trim().is_empty());
+    if home_dir_of(machine) == HOME_DIR {
+        return said.map_or_else(|| HOME_DIR.to_string(), |dir| quote(&dir));
+    }
+    said.filter(|dir| crate::remote_windows::is_dir(dir)).unwrap_or_else(|| home_dir_of(machine).to_string())
 }
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod windows_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
