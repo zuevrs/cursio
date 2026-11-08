@@ -30,15 +30,15 @@ const RISE: Duration = Duration::from_millis(400);
 const RISE_FROM: f32 = 12.0;
 
 /// The keys that the two buttons of the empty window say, the first button's and then the other kind's: the key of New Tab, which the first one runs, and the key
-/// of the command of the other kind (New Terminal where a new tab is a Thread, New Thread where `new_tab` says `terminal`). `keys` says the key of a command
+/// of the command of the other kind (New Terminal where a new tab is a Thread, New Thread where `new_tab` says `terminal`). `keys_or` says the key of a command
 /// as the system does (`keymap::live::keys_or`: the Mac's words as they were, and on a PC what the window binds there, or none for a command that has no key
 /// there), and it is a parameter so that one test says which command each button asks for.
 pub(super) fn empty_keys(
     thread_first: bool,
-    keys: impl Fn(&'static str, &'static str) -> Option<&'static str>,
+    keys_or: impl Fn(&'static str, &'static str) -> Option<&'static str>,
 ) -> (Option<&'static str>, Option<&'static str>) {
-    let other = if thread_first { keys("new-terminal", "\u{2325}\u{2318}T") } else { keys("new-thread", "\u{2325}\u{2318}N") };
-    (keys("new-tab", "\u{2318}T"), other)
+    let other = if thread_first { keys_or("new-terminal", "\u{2325}\u{2318}T") } else { keys_or("new-thread", "\u{2325}\u{2318}N") };
+    (keys_or("new-tab", "\u{2318}T"), other)
 }
 
 /// How far a ripple has gone (0 at the ring, 1 where it is gone) and how strong it still is, `at` this moment of the cycle (0 to 1) for the
