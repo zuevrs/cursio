@@ -131,6 +131,24 @@ fn a_word_in_the_file_that_is_not_a_chord_binds_nothing() {
     assert!(finds[0].starts_with("cmd-shift-f\t"), "{finds:?}");
 }
 
+#[test]
+fn the_chords_a_command_shows_are_the_pcs_on_a_pc_and_the_macs_everywhere_else() {
+    let new_tab = row_of("new-tab").unwrap();
+    assert_eq!(new_tab.default_chords_as(false), ["cmd-t"]);
+    assert_eq!(new_tab.default_chords_as(true), ["ctrl-shift-t"]);
+    // The test's window is not a PC's, so the plain call is the Mac's.
+    assert_eq!(new_tab.default_chords(), new_tab.default_chords_as(false));
+    // A command with no key on a PC shows none there and keeps the Mac's chord elsewhere.
+    let hide = row_of("hide").unwrap();
+    assert_eq!(hide.default_chords_as(false), ["cmd-h"]);
+    assert!(hide.default_chords_as(true).is_empty());
+    // Of the nine tab rows each shows the chord of its own number, on a PC too.
+    for (id, number) in ["tab-1", "tab-2", "tab-9"].into_iter().zip([1, 2, 9]) {
+        let shown = row_of(id).unwrap().default_chords_as(true);
+        assert!(!shown.is_empty() && shown.iter().all(|chord| chord.ends_with(&number.to_string())), "{id}: {shown:?}");
+    }
+}
+
 /// The ids that `docs/REFERENCE.md` lists for `[keys]`, as the words between backticks in its list of them (`tab-1` to `tab-9` is a range).
 fn ids_in_the_reference() -> Vec<String> {
     let reference = include_str!("../../docs/REFERENCE.md");

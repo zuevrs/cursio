@@ -207,8 +207,18 @@ pub fn bindings(keys: &KeysConfig) -> Vec<KeyBinding> {
 
 /// Whether the window binds the Windows keys: on Windows, and not in the window's own tests. Those press the Mac's keys (`cmd-t`) and pin what the table says
 /// of them, which is true on every system; what this file says is pinned by `windows_tests`, which ask `assemble` for the Windows keys on every system too.
-fn windows_keys() -> bool {
+/// What the window says of its keys (the hints of the palette, the menus and the tooltips, the Keyboard page) asks the same, so that it says what is bound.
+pub(crate) fn windows_keys() -> bool {
     cfg!(windows) && !cfg!(test)
+}
+
+/// The chords that a command has on a PC in its home context, which is what the table's `default_chords` is on a Mac: the first group of this file's list for
+/// the command, and none for a command that has no key there. The hint of a command is the same place of this list as of the Mac's (`Row::hint`).
+pub fn home_chords(id: &str) -> &'static [&'static str] {
+    match plan_of(id) {
+        Some(Plan::Keys(binds)) => binds.first().map(|bind| bind.chords).unwrap_or_default(),
+        _ => &[],
+    }
 }
 
 /// A Control chord that a pane takes for itself on Windows, where no command of the window is Control with a letter alone (rule 1).

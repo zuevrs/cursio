@@ -124,9 +124,15 @@ impl Chord {
         self.mods.cmd || self.mods.ctrl
     }
 
+    /// The chord as a person reads it on the keys of the system the window runs on: a Mac's glyphs (`⇧⌘P`), and on a PC, where the window binds the keys
+    /// of `windows.rs`, a PC's words (`Ctrl+Shift+P`).
+    pub fn glyphs(&self) -> String {
+        if super::windows::windows_keys() { self.pc_words() } else { self.mac_glyphs() }
+    }
+
     /// The chord as a person reads it on a Mac's keys: `⇧⌘P`. Control, Option, Shift, Command in the system's order, then the key; the minus is
     /// the true minus sign, as the palette has always drawn it.
-    pub fn glyphs(&self) -> String {
+    pub fn mac_glyphs(&self) -> String {
         let mut out = String::new();
         for (held, glyph) in [(self.mods.ctrl, '⌃'), (self.mods.alt, '⌥'), (self.mods.shift, '⇧'), (self.mods.cmd, '⌘')] {
             if held {
@@ -135,6 +141,43 @@ impl Chord {
         }
         out.push_str(&key_glyph(&self.key));
         out
+    }
+
+    /// The chord as a person reads it on a PC's keys: `Ctrl+Shift+P`. The Windows key, Control, Alt and Shift, each followed by a plus, then the key by the name
+    /// that the keyboard and the menus of Windows give it.
+    pub fn pc_words(&self) -> String {
+        let mut out = String::new();
+        for (held, word) in [(self.mods.cmd, "Win"), (self.mods.ctrl, "Ctrl"), (self.mods.alt, "Alt"), (self.mods.shift, "Shift")] {
+            if held {
+                out.push_str(word);
+                out.push('+');
+            }
+        }
+        out.push_str(&pc_key(&self.key));
+        out
+    }
+}
+
+/// How a key is written in a shortcut on a PC: a letter in capitals, a named key by the word on its cap.
+pub fn pc_key(key: &str) -> String {
+    match key {
+        "up" => "Up".into(),
+        "down" => "Down".into(),
+        "left" => "Left".into(),
+        "right" => "Right".into(),
+        "enter" => "Enter".into(),
+        "tab" => "Tab".into(),
+        "escape" => "Esc".into(),
+        "backspace" => "Backspace".into(),
+        "delete" => "Del".into(),
+        "pageup" => "PgUp".into(),
+        "pagedown" => "PgDn".into(),
+        "home" => "Home".into(),
+        "end" => "End".into(),
+        "space" => "Space".into(),
+        "insert" => "Ins".into(),
+        "menu" => "Menu".into(),
+        other => other.to_uppercase(),
     }
 }
 
@@ -224,6 +267,35 @@ mod tests {
         assert_eq!(chord("cmd-shift-\\").glyphs(), "⇧⌘\\");
         assert_eq!(chord("ctrl-shift-,").glyphs(), "⌃⇧,");
         assert_eq!(chord("shift-f10").glyphs(), "⇧F10");
+        // The window's own tests press a Mac's keys, so `glyphs` is the Mac's here on every system; the PC's words are `pc_words`.
+        assert_eq!(chord("cmd-shift-p").glyphs(), chord("cmd-shift-p").mac_glyphs());
+    }
+
+    #[test]
+    fn a_chord_is_written_as_a_pc_writes_it_with_the_names_on_its_keys() {
+        for (text, written) in [
+            ("ctrl-shift-t", "Ctrl+Shift+T"),
+            ("alt-shift-n", "Alt+Shift+N"),
+            ("ctrl-,", "Ctrl+,"),
+            ("ctrl--", "Ctrl+-"),
+            ("ctrl-=", "Ctrl+="),
+            ("ctrl-+", "Ctrl++"),
+            ("ctrl-shift-\\", "Ctrl+Shift+\\"),
+            ("ctrl-pagedown", "Ctrl+PgDn"),
+            ("ctrl-shift-enter", "Ctrl+Shift+Enter"),
+            ("ctrl-alt-shift-left", "Ctrl+Alt+Shift+Left"),
+            ("ctrl-tab", "Ctrl+Tab"),
+            ("shift-f10", "Shift+F10"),
+            ("menu", "Menu"),
+            ("f6", "F6"),
+            ("cmd-t", "Win+T"),
+        ] {
+            assert_eq!(chord(text).pc_words(), written, "{text}");
+        }
+        let words = ["ctrl-alt-shift-enter", "ctrl-backspace", "ctrl-shift-down", "ctrl-shift-tab"].map(|text| chord(text).pc_words());
+        for glyph in ["⌘", "⌥", "⇧", "⌃", "↩", "⌫", "↓", "⇥"] {
+            assert!(words.iter().all(|written| !written.contains(glyph)), "a PC's words have no Mac glyph ({glyph}): {words:?}");
+        }
     }
 
     #[test]

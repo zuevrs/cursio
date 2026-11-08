@@ -1090,9 +1090,32 @@ pub fn chord(text: &str, ink: Hsla, size: f32) -> AnyElement {
 
 // ---- keys --------------------------------------------------------------------------------------------------------------
 
-/// What a shortcut is made of, cap by cap: each modifier (`⌃ ⌥ ⇧ ⌘`) is a cap, and what is left is the key, one cap, whether it
-/// is a letter, a symbol or a name (`Esc`, `F12`). Nothing is nothing.
+/// The words that a PC writes a modifier with, each followed by a plus (`Ctrl+Shift+T`): what `Chord::pc_words` writes.
+const PC_MODIFIERS: [&str; 4] = ["Win", "Ctrl", "Alt", "Shift"];
+
+/// The caps of keys written as a PC writes them: a cap for each modifier word and one for the key, the keys of one chord after another with a space between
+/// (`Ctrl+K Ctrl+S`); `Ctrl++` has the plus for its key. Nothing for text with no modifier word and plus in it: a Mac's glyphs, or a key alone (`Esc`), which
+/// `key_caps` reads the other way.
+fn pc_caps(keys: &str) -> Option<Vec<String>> {
+    let (mut caps, mut found) = (Vec::new(), false);
+    for chord in keys.split_whitespace() {
+        let mut rest = chord;
+        while let Some(word) = PC_MODIFIERS.iter().find(|word| rest.strip_prefix(**word).is_some_and(|after| after.len() > 1 && after.starts_with('+'))) {
+            caps.push((*word).to_string());
+            rest = &rest[word.len() + 1..];
+            found = true;
+        }
+        caps.push(rest.to_string());
+    }
+    found.then_some(caps)
+}
+
+/// What a shortcut is made of, cap by cap: each modifier (`⌃ ⌥ ⇧ ⌘`, or on a PC `Ctrl`, `Alt`, `Shift`) is a cap, and what is left is the key, one cap,
+/// whether it is a letter, a symbol or a name (`Esc`, `F12`). Nothing is nothing.
 pub fn key_caps(keys: &str) -> Vec<String> {
+    if let Some(caps) = pc_caps(keys) {
+        return caps;
+    }
     let mut caps = Vec::new();
     let mut rest = String::new();
     for ch in keys.chars() {
@@ -1141,8 +1164,11 @@ pub fn keys(shortcut: &str, theme: &Theme) -> Div {
 }
 
 /// A shortcut as a menu writes it: the way a Mac does, the modifiers and the key one after the other in one piece of text
-/// (`⇧⌘A`), not a cap for each. Nothing is nothing.
+/// (`⇧⌘A`), not a cap for each; a PC's words keep their pluses (`Ctrl+Shift+A`). Nothing is nothing.
 pub fn menu_keys(shortcut: &str) -> String {
+    if pc_caps(shortcut).is_some() {
+        return shortcut.split_whitespace().collect::<Vec<_>>().join(" ");
+    }
     key_caps(shortcut).concat()
 }
 
@@ -2035,6 +2061,32 @@ mod tests {
         // One piece of text where the caps were one box for each key: that is the change a menu has, and a tooltip does not.
         assert_eq!(key_caps("\u{21e7}\u{2318}A").len(), 3);
         assert_eq!(menu_keys("\u{21e7}\u{2318}A").chars().count(), 3);
+    }
+
+    #[test]
+    fn a_pcs_shortcut_is_a_cap_for_each_modifier_word_and_one_for_the_key_and_a_menu_keeps_its_pluses() {
+        assert_eq!(key_caps("Ctrl+Shift+T"), ["Ctrl", "Shift", "T"]);
+        assert_eq!(key_caps("Alt+Shift+N"), ["Alt", "Shift", "N"]);
+        assert_eq!(key_caps("Ctrl++"), ["Ctrl", "+"]);
+        assert_eq!(key_caps("Ctrl+-"), ["Ctrl", "-"]);
+        assert_eq!(key_caps("Ctrl+Alt+Shift+Left"), ["Ctrl", "Alt", "Shift", "Left"]);
+        assert_eq!(key_caps("Shift+F10"), ["Shift", "F10"]);
+        assert_eq!(key_caps("Win+T"), ["Win", "T"]);
+        // Two chords one after the other are the caps of the first and then of the second.
+        assert_eq!(key_caps("Ctrl+K Ctrl+S"), ["Ctrl", "K", "Ctrl", "S"]);
+        // A key alone has no modifier word in it, so it is read as it always was.
+        assert_eq!(key_caps("Esc"), ["Esc"]);
+        assert_eq!(menu_keys("Ctrl+Shift+T"), "Ctrl+Shift+T");
+        assert_eq!(menu_keys("Ctrl+K Ctrl+S"), "Ctrl+K Ctrl+S");
+        assert_eq!(menu_keys("  Ctrl+T "), "Ctrl+T");
+        // Every key that the PC's list binds splits whole: the caps, joined with the plus, are the chord as it is written.
+        for row in crate::keymap::table::ROWS {
+            for chord in crate::keymap::windows::home_chords(row.id) {
+                let written = crate::keymap::chord::Chord::parse(chord).expect(chord).pc_words();
+                assert_eq!(key_caps(&written).join("+"), written, "{}", row.id);
+                assert_eq!(menu_keys(&written), written, "{}", row.id);
+            }
+        }
     }
 
     #[test]

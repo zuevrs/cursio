@@ -11,6 +11,7 @@ use super::layout::Layout;
 use super::modes::Modes;
 use super::scripts::Scripts;
 use super::table::{row_of, Row};
+use super::windows::windows_keys;
 use crate::config::KeysConfig;
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -86,30 +87,80 @@ fn kept(text: String) -> &'static str {
 
 /// The chord that a command is shown with, as its words (`cmd-shift-]`): the first one the file gave it, or the one the table shows. None when it has
 /// no key.
-fn shown_chord(row: &Row, keys: &KeysConfig) -> Option<String> {
+fn shown_chord(pc: bool, row: &Row, keys: &KeysConfig) -> Option<String> {
     match given(row, keys) {
         Some(list) => list.iter().find_map(|word| Chord::parse(word)).map(|chord| chord.unparse()),
-        None => row.default_chords().get(row.hint).or_else(|| row.default_chords().first()).map(|chord| chord.to_string()),
+        None => row.default_chords_as(pc).get(row.hint).or_else(|| row.default_chords_as(pc).first()).map(|chord| chord.to_string()),
     }
 }
 
-/// The keys of command `id`, as a menu or the palette says them (`⇧⌘]`). None for a command that has none, or that the table does not know. A
-/// command that the file gave only keys that are more than one chord shows the first sequence (`⌘K ⌘S`).
+/// The keys of command `id`, as a menu or the palette says them (`⇧⌘]`, and on a PC `Ctrl+Shift+]`: the chord that the window binds there, in a PC's words).
+/// None for a command that has none, or that the table does not know. A command that the file gave only keys that are more than one chord shows the first
+/// sequence (`⌘K ⌘S`).
 pub fn hint(id: &str) -> Option<&'static str> {
+    hint_as(windows_keys(), id).map(kept)
+}
+
+/// `hint` for a window of a PC (`pc`) or not, as the text it makes: the system is a parameter so that one test says both.
+fn hint_as(pc: bool, id: &str) -> Option<String> {
     let row = row_of(id)?;
-    let shown = LIVE.with(|live| {
+    LIVE.with(|live| {
         let live = live.borrow();
-        match shown_chord(row, &live.keys) {
-            Some(chord) => Chord::parse(&chord).map(|chord| chord.glyphs()),
+        match shown_chord(pc, row, &live.keys) {
+            Some(chord) => Chord::parse(&chord).map(|chord| if pc { chord.pc_words() } else { chord.mac_glyphs() }),
             None => given(row, &live.keys)
                 .and_then(|list| list.iter().find_map(|word| Token::parse(word).filter(Token::is_sequence)))
                 .map(|token| token.glyphs()),
         }
-    })?;
-    Some(kept(shown))
+    })
 }
 
 /// `hint`, with an empty text for a command that has no key: what the lines of the menus carry.
 pub fn shown(id: &str) -> &'static str {
     hint(id).unwrap_or("")
+}
+
+/// The keys that a place of the window says for command `id` where its words were written by hand on a Mac (`mac`, as the place has always said them, which
+/// is not always the chord that the table shows first): on a Mac and on Linux those words as they were, and on a PC the keys that the window binds for the
+/// command, in a PC's words, or none for a command that has no key there.
+pub fn keys_or(id: &str, mac: &'static str) -> Option<&'static str> {
+    if windows_keys() { hint(id) } else { Some(mac) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pc_says_the_keys_that_it_binds_in_its_own_words_and_a_mac_says_its_own_as_glyphs() {
+        assert_eq!(hint_as(false, "new-tab").as_deref(), Some("⌘T"));
+        assert_eq!(hint_as(true, "new-tab").as_deref(), Some("Ctrl+Shift+T"));
+        assert_eq!(hint_as(false, "new-terminal").as_deref(), Some("⌥⌘T"));
+        assert_eq!(hint_as(true, "new-terminal").as_deref(), Some("Alt+Shift+N"));
+        // The second of the two chords that make the text bigger is the one that is shown, in both.
+        assert_eq!(hint_as(false, "bigger-text").as_deref(), Some("⌘+"));
+        assert_eq!(hint_as(true, "bigger-text").as_deref(), Some("Ctrl++"));
+        // A command that has no key on a PC says none, where the Mac's has one.
+        assert_eq!(hint_as(false, "hide").as_deref(), Some("⌘H"));
+        assert_eq!(hint_as(true, "hide"), None);
+        assert_eq!(hint_as(true, "no-such-command"), None);
+    }
+
+    #[test]
+    fn what_a_pc_says_of_a_command_is_a_chord_that_it_binds_and_never_a_mac_glyph() {
+        for row in super::super::table::ROWS {
+            let said = hint_as(true, row.id);
+            assert_eq!(said.is_some(), !row.default_chords_as(true).is_empty(), "{}: it says a key if and only if the twin has one", row.id);
+            let said = said.unwrap_or_default();
+            assert!(!said.chars().any(|ch| "⌘⌥⇧⌃↩⌫⇥⎋".contains(ch)), "{}: {said}", row.id);
+        }
+    }
+
+    #[test]
+    fn a_place_that_wrote_its_keys_by_hand_keeps_them_off_a_pc_and_says_the_command_s_there() {
+        // The test's window binds the Mac's keys (`windows_keys`), so the hand-written words stand; the PC's side is `hint`.
+        assert_eq!(keys_or("command-palette", "⌘P"), Some("⌘P"));
+        assert_eq!(hint_as(true, "command-palette").as_deref(), Some("Ctrl+Shift+P"));
+        assert_eq!(hint_as(true, "toggle-files").as_deref(), Some("Ctrl+Shift+B"));
+    }
 }
