@@ -613,6 +613,9 @@ mod steps_tests;
 // What the heading of this Mac says when the person named it (`this_mac_name`, `build132_rex_small_parity` t2, b649).
 #[cfg(test)]
 mod this_mac_tests;
+// Which edge the list stands at: the room it takes there, where a point is from that edge, and where Sessions is (`tabs_side`, `build187`, b673).
+#[cfg(test)]
+mod side_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
