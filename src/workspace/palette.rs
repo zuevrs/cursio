@@ -525,6 +525,9 @@ impl Workspace {
                     // A pane pops out where it is tiled and has company, and a float goes back; the one that fits is listed.
                     Command::PopOutPane => front.is_some_and(|tab| self.float_hand(tab.focused) == float::Hand::PopOut),
                     Command::ReturnPaneToSplit => front.is_some_and(|tab| self.float_hand(tab.focused) == float::Hand::Return),
+                    // A float that has the keyboard is put away, or every float of the tab that is drawn; a float that is put away has no keyboard.
+                    Command::MinimizeFloatingPane => front.is_some_and(|tab| self.float.get(tab.id, tab.focused).is_some_and(|float| !float.minimized)),
+                    Command::MinimizeAllFloatingPanes => front.is_some_and(|tab| self.float.drawn(tab.id).next().is_some()),
                     // A shell is restarted in a Terminal: a Thread has none, and a window with no tab has no pane.
                     Command::RestartShell => front.is_some_and(|tab| self.panes.get(&tab.focused).is_some_and(|pane| !pane.shows_chat())),
                     // A tab moves where there is a place to move it to.

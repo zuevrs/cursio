@@ -679,6 +679,9 @@ mod list_front_mark_tests;
 // The quiet `+N` of a tab of more than three agents in the vertical list and the overview (b992).
 #[cfg(all(test, feature = "offscreen"))]
 mod stack_count_tests;
+// A float that is put away stands as a chip in the strip along the foot of its tab and is a pane of the tab still (b681).
+#[cfg(all(test, feature = "offscreen"))]
+mod float_minimize_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1406,6 +1409,8 @@ enum PaneDo {
     Close,
     /// The pane's shell ended and a fresh one started in the same folder, place and name (`restart`); a program in front of the shell asks first.
     Restart,
+    /// A float that was put away comes back out of the strip, to the box it had (`float/minimize.rs`): the first line of the menu of its chip.
+    Restore,
 }
 
 /// An agent that something can be put on the line of: where it is, and how it looks.
@@ -2150,7 +2155,7 @@ impl Render for Workspace {
         // A zoomed pane has all the room; the others are not drawn, and go on running behind it.
         // A tab with less room across than a float can have (`float::model::NARROW`) takes its floats into the split for as long as it is that
         // narrow: they come back to their corners when it grows. The tree they are docked in is made for this layout only.
-        let docked = area.w < float::model::NARROW && !self.float.of(self.tabs[self.active].id).is_empty();
+        let docked = area.w < float::model::NARROW && self.float.drawn(self.tabs[self.active].id).next().is_some();
         self.layout = if docked {
             self.float.docked_tree(&self.tabs[self.active], area).layout_zoomed(area, GAP, self.tabs[self.active].zoomed)
         } else {

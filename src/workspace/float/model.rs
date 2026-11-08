@@ -108,6 +108,9 @@ pub(in crate::workspace) struct Float {
     /// `Floats::owner_of` takes the first tiled pane when this one is gone.
     pub owner: PaneId,
     pub home: Option<Home>,
+    /// Put away (`Minimize floating pane`): the pane keeps running and stays one of the tab's panes, in `Floats` with its corner and size, and is
+    /// not drawn: a chip in the strip along the foot of the tab stands for it until a press brings it back to the box it had.
+    pub minimized: bool,
 }
 
 /// The size of a float in points in a tab with `area`: the share asked for, never under 260 by 150 nor over half the tab (a tab too small for
@@ -399,7 +402,7 @@ mod tests {
     }
 
     fn float_at(corner: Corner, home: Option<Home>) -> Float {
-        Float { pane: 9, corner, size: None, owner: 1, home }
+        Float { pane: 9, corner, size: None, owner: 1, home, minimized: false }
     }
 
     /// The table of Return to split (Tern 0.9.4's line): the float's corner, whether it popped out of there, the panes there are, and where it goes.

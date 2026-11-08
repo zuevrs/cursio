@@ -394,10 +394,14 @@ impl Workspace {
         } else {
             mapped.iter().find(|(old, _)| *old == tab.focused).map(|(_, now)| *now).unwrap_or(0)
         };
-            let floats: Vec<float::Float> = floating
+            let mut floats: Vec<float::Float> = floating
                 .iter()
                 .map(|(made, saved)| float::from_state(saved, *made, &|old| mapped.iter().find(|(was, _)| *was == old).map(|(_, now)| *now)))
                 .collect();
+            // The keyboard is never in a pane that is not drawn: the float that has it is drawn, whatever a layout written by hand says (`minimize.rs`).
+            for float in floats.iter_mut().filter(|float| float.pane == focused) {
+                float.minimized = false;
+            }
             let floated = floats.iter().any(|float| float.pane == focused);
         let focused = if root.contains(focused) || floated {
                 focused
@@ -960,6 +964,9 @@ impl Workspace {
 
     /// Moves the keyboard to the focused pane of the current tab.
     pub(super) fn focus_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The keyboard is never in a pane that is not drawn: a float that was put away and is asked for as it is (the rail, a bell, a card of
+        // the Board name a pane by its number) comes back first (`float/minimize.rs`).
+        self.show_the_focused_float();
         if let Some(pane) = self.focused_pane() {
             let focus = pane.focus_handle(cx);
             window.focus(&focus, cx);
@@ -1018,7 +1025,8 @@ impl Workspace {
             && let Some(pane) = self.panes.get_mut(&tab.focused) {
                 pane.attention = false;
             }
-        let focused = self.float.panes(tab).into_iter().find(|id| {
+        // A float that is put away is not drawn: the keyboard is not noticed in it.
+        let focused = self.float.panes(tab).into_iter().filter(|id| !self.float.is_minimized(tab.id, *id)).find(|id| {
             self.panes
                 .get(id)
                 .is_some_and(|pane| pane.focus_handle(cx).is_focused(window))
@@ -1034,6 +1042,8 @@ impl Workspace {
 
     pub(super) fn note_focus(&mut self, id: PaneId, cx: &mut Context<Self>) {
         if let Some(tab) = self.tabs.iter_mut().find(|tab| self.float.holds(tab, id))
+            // A float that is put away is no pane to keep the keyboard in (a press on its chip's menu notes nothing).
+            && !self.float.is_minimized(tab.id, id)
             && tab.focused != id {
                 tab.focused = id;
                 self.touch(cx);

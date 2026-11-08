@@ -391,6 +391,20 @@ impl Workspace {
     fn open_menu_of_pane(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, kind: PaneMenuKind, window: &mut Window, cx: &mut Context<Self>) {
         self.note_focus(id, cx);
         let menu = pane_menu_lines(kind, self.pane_facts(id, kind, cx));
+        self.open_menu_lines(id, at, menu, window, cx);
+    }
+
+    /// The menu of the chip of a float that is put away (`float/strip.rs`, a right press on it): bring the pane back, put it back in the split, or close
+    /// it. The pane is not drawn, so the keyboard is not given to it (`note_focus` leaves a float that is put away alone).
+    pub(super) fn open_chip_menu(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let show = MenuLine::pane("Show pane", "float-show", "", PaneDo::Restore).with_icon(assets::PIP);
+        let about_it: Vec<MenuLine> = std::iter::once(show).chain(self.move_lines(id, cx).float).collect();
+        let menu = PaneMenuLines { groups: vec![about_it, vec![close_line(false)]] };
+        self.open_menu_lines(id, at, menu, window, cx);
+    }
+
+    /// Puts the menu of the pane `id` on the screen where the pointer was pressed: its groups of lines, a line drawn between one and the next.
+    fn open_menu_lines(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, menu: PaneMenuLines, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let says = menu.says();
         let PaneMenuLines { groups, .. } = menu;
@@ -563,6 +577,10 @@ impl Workspace {
             PaneDo::Restart => {
                 self.focus_pane(pane, window, cx);
                 self.restart_shell(pane, false, cx);
+            }
+            // The line of a chip's menu: the float comes back out of the strip to the box it had.
+            PaneDo::Restore => {
+                self.restore_float(pane, window, cx);
             }
         }
         cx.notify();

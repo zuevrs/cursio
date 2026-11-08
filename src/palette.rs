@@ -446,6 +446,12 @@ pub enum Command {
     /// top of the list has no eye (`build149_one_row_chrome`, his A570: the owner did not see what the icon is for), and this is its door in the palette beside
     /// the one `...` menu's line and Customize View. Listed while the tabs are vertical. It has no key of its own.
     ToggleActivity,
+    /// The floating pane that has the keyboard is put away: it is not drawn, its program goes on, and one chip in the strip along the foot of the tab
+    /// brings it back to the box it had (`workspace/float/minimize.rs`, `b681`). Listed while a floating pane has the keyboard. It has no key of its own.
+    MinimizeFloatingPane,
+    /// Every floating pane of the tab in front is put away into the strip (`MinimizeFloatingPane`, for all of them). Listed while one is drawn. It has no
+    /// key of its own.
+    MinimizeAllFloatingPanes,
 }
 
 impl Command {
@@ -626,6 +632,8 @@ impl Command {
         Command::ToggleListModel,
         Command::ToggleFileIcons,
         Command::ToggleActivity,
+        Command::MinimizeFloatingPane,
+        Command::MinimizeAllFloatingPanes,
     ];
 
     pub fn title(self) -> &'static str {
@@ -806,6 +814,8 @@ impl Command {
             Command::ToggleListModel => "Show model under Threads",
             Command::ToggleFileIcons => "Use colour file icons",
             Command::ToggleActivity => "Show only what the agents do in the tab list",
+            Command::MinimizeFloatingPane => "Minimize floating pane",
+            Command::MinimizeAllFloatingPanes => "Minimize all floating panes",
         }
     }
 
@@ -1028,6 +1038,8 @@ impl Command {
             | Command::ToggleListModel
             | Command::ToggleFileIcons
             | Command::ToggleActivity
+            | Command::MinimizeFloatingPane
+            | Command::MinimizeAllFloatingPanes
             | Command::RestartShell => return None,
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
             Command::PopOutPane | Command::ReturnPaneToSplit => "pop-out-pane",
@@ -1262,6 +1274,8 @@ impl Command {
             Command::ToggleListModel => "toggle show hide model under threads thread rows list rows vertical tabs list sessions panel second line agent name claude codex sonnet opus switch",
             Command::ToggleFileIcons => "toggle use colour color calm file icons files tree changes list tint type language extension glyph quiet grey gray settings appearance",
             Command::ToggleActivity => "toggle activity eye only what the agents do every tab all tabs vertical tabs list filter agents working busy running show hide sidebar side",
+            Command::MinimizeFloatingPane => "minimize floating pane float picture in picture pip put away hide shrink chip strip dock taskbar tuck out of the way small",
+            Command::MinimizeAllFloatingPanes => "minimize all floating panes floats picture in picture pip put away hide every chips strip dock taskbar tuck out of the way clear the screen",
         }
     }
 }

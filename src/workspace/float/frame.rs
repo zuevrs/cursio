@@ -30,6 +30,16 @@ pub(in crate::workspace) fn float_fill(theme: &Theme) -> Hsla {
     Hsla { a: 1.0, ..crate::theme::over(theme.card, theme.ground) }
 }
 
+/// How the pane of a float shows itself, in its head and in its chip when it is put away (`strip.rs`): what it is called, its tile and how it
+/// stands. One function says it for both, so that the chip and the head never tell two stories of one pane.
+pub(in crate::workspace) struct FloatLook {
+    pub name: String,
+    pub tint: widgets::Tint,
+    pub face: widgets::Face,
+    /// The dot of the tile: what the agent says, or a program that ended or was lost is a failure; none where nothing is to be said.
+    pub status: Option<mark::Status>,
+}
+
 /// A resize that is on: which float, which of its grips was pressed, where the pointer stood then and how big the float was (both in points).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::workspace) struct Grab {
@@ -91,12 +101,20 @@ impl Memory {
 }
 
 impl Workspace {
-    /// The floats of the tab in front as the layer draws them, over its panes: first a ring round the pane that a float with the keyboard floats
-    /// over, then each float, the one with the keyboard last so that it is over the others. A tab with less room across than `NARROW` draws
-    /// none: its floats are docked in the layout (`Floats::docked_tree`) and come back to their corners when it grows.
+    /// The floats of the tab in front as the layer draws them, over its panes: the frames of the floats that are drawn, then the strip of chips that
+    /// stands for the ones that are put away (`strip.rs`, drawn from here and nowhere else).
     pub(in crate::workspace) fn render_floats(&self, area: Rect, window: &mut Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let Some(tab) = self.tabs.get(self.active) else { return Vec::new() };
-        let floats = self.float.of(tab.id);
+        let mut layer = self.render_float_frames(tab, area, window, cx);
+        layer.extend(self.render_float_strip(tab, area, window, cx));
+        layer
+    }
+
+    /// The frames of the floats that are drawn, over the panes: first a ring round the pane that a float with the keyboard floats over, then each
+    /// float, the one with the keyboard last so that it is over the others. A tab with less room across than `NARROW` draws none: its floats are
+    /// docked in the layout (`Floats::docked_tree`) and come back to their corners when it grows. A float that is put away has no frame.
+    fn render_float_frames(&self, tab: &Tab, area: Rect, window: &mut Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        let floats: Vec<Float> = self.float.drawn(tab.id).copied().collect();
         if floats.is_empty() || area.w < model::NARROW {
             return Vec::new();
         }
@@ -129,16 +147,15 @@ impl Workspace {
         layer
     }
 
-    /// How clear each float of `tab` is now, in the order of its floats (`rects` are their boxes): see-through (`SEE_THROUGH`) while the person
-    /// types and the float covers where they type, and clear again `SEE_THROUGH_MS` after the last key. A float that has the keyboard is where
-    /// they type, so it is never one of them.
+    /// How clear each float of `tab` that is drawn is now, in the order of its floats (`rects` are their boxes): see-through (`SEE_THROUGH`) while
+    /// the person types and the float covers where they type, and clear again `SEE_THROUGH_MS` after the last key. A float that has the keyboard
+    /// is where they type, so it is never one of them.
     pub(in crate::workspace) fn float_clearness(&self, tab: &Tab, rects: &[Rect], cx: &gpui_kit::App) -> Vec<f32> {
         let now = widgets::now();
         let since = self.float.typed.get().map(|at| now.saturating_duration_since(at).as_millis() as u64);
         let typing = self.typing_box(tab, cx);
         self.float
-            .of(tab.id)
-            .iter()
+            .drawn(tab.id)
             .zip(rects)
             .map(|(float, rect)| model::clearness(float.pane != tab.focused && typing.is_some_and(|typing| model::covers(*rect, typing)), since))
             .collect()
@@ -258,15 +275,10 @@ impl Workspace {
     }
 
     /// The slim head: the pane's tile and name (what a float is picked up by: carried to a corner, or against another pane), and at its end
-    /// Return and Close, which come with the pointer. A double press on it returns the float; a right press opens the pane's menu.
+    /// Minimize, Return and Close, which come with the pointer. A double press on it returns the float; a right press opens the pane's menu.
     fn float_head(&self, id: PaneId, group: SharedString, has_it: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let (heading, process, dead) = {
-            let terminal = self.panes[&id].terminal.read(cx);
-            (self.head_name(id, cx), terminal.process.clone(), terminal.exited.is_some() || terminal.lost)
-        };
-        let tile = mark::head_tile(self.badges(&[id], &self.agents(cx)).first(), process.as_deref());
-        let status = if dead { Some(mark::Status::Failed) } else { crate::notify::marks::keep(tile.status) };
+        let FloatLook { name: heading, tint, face, status } = self.float_look(id, cx);
         let label = SharedString::from(heading.clone());
         let picked_up = probe::named(
             div()
@@ -290,7 +302,7 @@ impl Workspace {
                         cx.new(|_| TabGhost::new(carried.label.clone(), theme))
                     }
                 })
-                .child(div().flex_none().child(mark::tile(tabs::DISC, tile.tint, tile.face, status, theme, ("float-head-mark", id))))
+                .child(div().flex_none().child(mark::tile(tabs::DISC, tint, face, status, theme, ("float-head-mark", id))))
                 .child(
                     div()
                         .min_w_0()
@@ -303,6 +315,18 @@ impl Workspace {
                         .child(label),
                 ),
             move || format!("float-drag-{id}"),
+        );
+        // The minus puts the float away: its chip stands in the strip along the foot of the tab until a press brings it back (`minimize.rs`).
+        let minimize = probe::named(
+            controls::icon_button(("float-minimize-button", id), assets::MINUS, theme)
+                .chrome()
+                .shown_with(group.clone())
+                .tip("Minimize", None)
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.minimize_float(id, window, cx);
+                })),
+            move || format!("float-minimize-{id}"),
         );
         let back = probe::named(
             controls::icon_button(("float-return-button", id), assets::PIP_BACK, theme)
@@ -354,6 +378,7 @@ impl Workspace {
                 }
             }))
             .child(picked_up)
+            .child(minimize)
             .child(back)
             .child(close);
         probe::named(head, move || format!("float-head-{id}")).into_any_element()
@@ -396,6 +421,20 @@ impl Workspace {
             place(Grip::Down, if on_left { GRIP_CORNER } else { 0.0 }, foot_y, (rect.w - GRIP_CORNER).max(0.0), GRIP_EDGE),
             place(Grip::Corner, corner_x, corner_y, GRIP_CORNER, GRIP_CORNER),
         ]
+    }
+
+    /// What the pane `id` is called and how it looks and stands, as the head of its float shows it and the chip that stands for it.
+    pub(in crate::workspace) fn float_look(&self, id: PaneId, cx: &gpui_kit::App) -> FloatLook {
+        let (process, dead) = match self.panes.get(&id) {
+            Some(pane) => {
+                let terminal = pane.terminal.read(cx);
+                (terminal.process.clone(), terminal.exited.is_some() || terminal.lost)
+            }
+            None => (None, false),
+        };
+        let tile = mark::head_tile(self.badges(&[id], &self.agents(cx)).first(), process.as_deref());
+        let status = if dead { Some(mark::Status::Failed) } else { crate::notify::marks::keep(tile.status) };
+        FloatLook { name: self.head_name(id, cx), tint: tile.tint, face: tile.face, status }
     }
 
     /// A press on a grip of the float `pane`: the resize begins (a double press gives the float back its first size).
