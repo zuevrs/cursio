@@ -53,7 +53,8 @@ fn words_that_are_only_the_path_of_a_picture_name_it_and_no_other_words_do() {
     let dir = fresh("paste-files-words");
     let shot = file(&dir, "Screenshot 2026-11-05 at 13.48.01.png");
     let plain = shot.to_string_lossy().into_owned();
-    let escaped = plain.replace(' ', "%20");
+    // A Windows path is told in an address with `/` and a slash before the drive (`file:///C:/Users/me/a.png`).
+    let escaped = if cfg!(windows) { format!("/{}", plain.replace('\\', "/").replace(' ', "%20")) } else { plain.replace(' ', "%20") };
     // The path as it is; with the end of a line that a copy from a terminal leaves, or blanks; in the quotes that `path_words` puts round a path with a space in it;
     // and as the address of the file, with this Mac's name for the host or none.
     let named = [
