@@ -1372,6 +1372,44 @@ pub fn pane_head() -> PaneHead {
     }
 }
 
+// ---- the top row of the window ----------------------------------------------------------------------------------------
+
+/// The numbers of the window's top row in each of the two looks (`pane_style`), in one table: the height of the bar and, since it is the same row, of the first row of the
+/// list of the tabs at its left. Nothing else in the frame spells them (`design22_one_row_chrome`). With the tabs in a list the head of a pane stands IN this row (the
+/// bar's buttons at its right end: `workspace/head_row.rs`), so the row is also what a Thread gives up above its card, and the compact look lowers it with the head.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TopRow {
+    /// How tall the bar is: its buttons, and the head of a pane that stands in it, are in the middle.
+    pub bar: f32,
+}
+
+/// The row as it always was: 44 high, so that a button of 28 (`rhythm::CONTROL`) has 8 above and below it.
+pub const TOP_ROW_COMFORTABLE: TopRow = TopRow { bar: 44.0 };
+
+/// Six lower, as the head goes lower (36 to 32 is four, and the bar's buttons are four points taller than the head's): 38 high, so that a button of 28 keeps 5 above and below
+/// it. The head that stands in the row is as tall (a button of 24 has 7), and the list's first row at the left is the same row.
+pub const TOP_ROW_COMPACT: TopRow = TopRow { bar: 38.0 };
+
+/// The numbers of the top row as they are drawn now.
+pub fn top_row() -> TopRow {
+    match pane_style() {
+        PaneStyle::Comfortable => TOP_ROW_COMFORTABLE,
+        PaneStyle::Compact => TOP_ROW_COMPACT,
+    }
+}
+
+/// Both looks as data, the rows that the pins read: the look, its bar and its head.
+pub const DENSITY_METRICS: [(PaneStyle, TopRow, PaneHead); 2] = [
+    (PaneStyle::Comfortable, TOP_ROW_COMFORTABLE, PANE_HEAD_COMFORTABLE),
+    (PaneStyle::Compact, TOP_ROW_COMPACT, PANE_HEAD_COMPACT),
+];
+
+/// How many points above its card a Thread has, of the window's frame: the bar's row and the head's together while the head stands inside the card (two rows), the bar's
+/// row alone while the head stands in it (one row).
+pub fn rows_above_the_card(bar: TopRow, head: PaneHead, head_in_the_row: bool) -> f32 {
+    if head_in_the_row { bar.bar } else { bar.bar + head.height }
+}
+
 #[cfg(test)]
 mod wash_tests;
 #[cfg(test)]
@@ -1384,3 +1422,5 @@ mod halo_tests;
 pub(crate) mod frame_check;
 #[cfg(test)]
 mod frame_sites_tests;
+#[cfg(test)]
+mod top_row_tests;

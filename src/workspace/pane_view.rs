@@ -1248,8 +1248,12 @@ impl Workspace {
             let head = crate::design::pane_head();
             super::one_row::corner_room(corner.pad, head.left, self.corner_button_count(), head.gap)
         });
+        // With the list at the left the head of a pane at the top stands in the bar's row, over its card (`head_row.rs`): as tall as the row, and the bar's buttons at the right
+        // end of the row take what they lie over from its width.
+        let in_row = self.head_in_row(id, rect);
+        let row_taken = in_row.map_or(0.0, |row| row.taken);
         let fit = header_fit_with(
-            (rect.w - corner_taken).max(0.0),
+            (rect.w - corner_taken - row_taken).max(0.0),
             HeaderChips {
                 heading_chars: heading.chars().count(),
                 zoomed: zoom == Some(true),
@@ -1479,12 +1483,15 @@ impl Workspace {
         // The height, the padding and the gap of the head are the style's (`pane_style`, `design::pane_head`).
         let head_style = crate::design::pane_head();
         let header = div()
-            .h(px(head_style.height))
+            .h(px(in_row.map_or(head_style.height, |row| row.row)))
+            // In the bar's row the head is as wide as its card less what the bar's buttons lie over.
+            .when_some(in_row, |head, row| head.w(px((rect.w - row.taken).max(0.0))))
             .flex_none()
             // The bar of a program's progress lies on its foot.
             .relative()
             .overflow_hidden()
-            .pl(px(corner.map_or(head_style.left, |corner| corner.pad)))
+            // Over its card the head begins where the card's border ends: the card's one point is not under it, so it is added, and the mark stands where it stood.
+            .pl(px(corner.map_or(head_style.left, |corner| corner.pad) + if in_row.is_some() { super::one_row::PANE_EDGE } else { 0.0 }))
             .pr(px(head_style.right))
             .flex()
             .items_center()
@@ -1824,7 +1831,7 @@ impl Workspace {
         let head_focus = self.card_stop_handle(&format!("pane-head-{id}"), cx);
         let header = probe::named(
             controls::key_stop(
-                header.when(head_keeps_card, |header| header.bg(theme.card).rounded_t(px(CARD_RADIUS))).id(("pane-head", id)),
+                header.when(head_keeps_card && in_row.is_none(), |header| header.bg(theme.card).rounded_t(px(CARD_RADIUS))).id(("pane-head", id)),
                 &head_focus,
                 SharedString::from(format!("pane-head-{id}")),
                 &theme,
@@ -1838,14 +1845,9 @@ impl Workspace {
         let clear = 1.0 - fade.surface;
         let header = header.when(fade.surface > 0.0, |head| head.opacity(clear));
 
-        div()
-            .id(("pane", id))
-            .group(group)
-            .absolute()
-            .left(px(rect.x))
-            .top(px(rect.y))
-            .w(px(rect.w))
-            .h(px(rect.h))
+        // The head is the card's first child, or, in the bar's row, a box over the card (`head_row.rs`).
+        let (inside, above) = if in_row.is_some() { (None, Some(header)) } else { (Some(header), None) };
+        let card = div()
             .flex()
             .flex_col()
             .rounded(px(CARD_RADIUS))
@@ -1861,12 +1863,6 @@ impl Workspace {
                 .opacity(clear),
             )
             .shadow(pane_fade::lift(&theme, fade.surface))
-            // Focus follows the mouse (`hover_focus`): only when the setting is on does a pane listen to the pointer at all.
-            .when(self.config.focus_follows_mouse, |this| {
-                this.on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, window, cx| {
-                    this.pointer_over_pane(id, (f32::from(event.position.x), f32::from(event.position.y)), window, cx);
-                }))
-            })
             .when_some(pane.flash, |this, flash| {
                 let glow = div()
                     .absolute()
@@ -1891,10 +1887,32 @@ impl Workspace {
                     ))
                 }
             })
-            .child(header)
+            .children(inside)
             .children(body)
             // While a pane is carried: where it would go if it were dropped against an edge of this one.
-            .children(self.drop_zones(id, rect, cx))
+            .children(self.drop_zones(id, rect, cx));
+        let outer = match in_row {
+            None => card.id(("pane", id)).group(group).absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)),
+            // The head stands over the card, in the bar's row: the box that holds both is the row taller and begins at the window's top edge, and the card fills what is under the head.
+            Some(row) => div()
+                .id(("pane", id))
+                .group(group)
+                .absolute()
+                .left(px(rect.x))
+                .top(px(rect.y - row.row))
+                .w(px(rect.w))
+                .h(px(rect.h + row.row))
+                .flex()
+                .flex_col()
+                .children(above)
+                .child(card.flex_1().min_h_0()),
+        };
+        // Focus follows the mouse (`hover_focus`): only when the setting is on does a pane listen to the pointer at all.
+        outer.when(self.config.focus_follows_mouse, |this| {
+            this.on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, window, cx| {
+                this.pointer_over_pane(id, (f32::from(event.position.x), f32::from(event.position.y)), window, cx);
+            }))
+        })
     }
 
     /// What lies under a pane's head, as the split's pane and a float both draw it (`build81`: a float is the pane's own view in another

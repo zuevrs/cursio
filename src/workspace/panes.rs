@@ -1411,7 +1411,7 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let top_y = selection_pill_top(rows, rect.h - crate::design::pane_head().height);
+        let top_y = selection_pill_top(rows, rect.h - self.head_in_card(id, rect));
         let action_btn = |btn_id: (&'static str, PaneId), label: &'static str, probe_name: &'static str, accent: bool| {
             probe::named(
                 div()

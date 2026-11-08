@@ -1527,7 +1527,7 @@ impl Workspace {
         let viewport = crate::scale::viewport(window);
         // What the list has to show of the project's earlier sessions: its last group, closed or open (`card::list_earlier`).
         let earlier = if draw_rows { self.earlier_list(cx) } else { None };
-        let column = (f32::from(viewport.height) - BAR_HEIGHT - FOOT).max(0.0);
+        let column = (f32::from(viewport.height) - bar_row() - FOOT).max(0.0);
         // What a carried tab would do where the pointer rests: the pill says it, and the rows show it.
         let hook = self.hook_now(cx);
         *self.sidebar.says.borrow_mut() = tab_hook::Says::of(hook.as_ref());
@@ -1838,9 +1838,10 @@ impl Workspace {
         } else {
             (!bar_hidden.has("tabs-layout")).then(|| self.layout_toggle(cx).into_any_element())
         };
+        // The list's first row is the window's top row, the bar's: as tall as the bar in the look now (`design::top_row`).
         let top = div()
             .relative()
-            .h(px(BAR_HEIGHT))
+            .h(px(bar_row()))
             .flex_none()
             .pl(px(head_left))
             .pr(px(HEAD_RIGHT))
