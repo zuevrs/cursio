@@ -107,6 +107,7 @@ struct Ground {
 impl Ground {
     /// A ground for `cell` of `product`. `listed` is what an agent that is asked what it has says of its folder: nothing, or the sessions it names with the seconds
     /// after now that it says each was written at.
+    #[cfg(unix)]
     fn new(cell: &str, product: Product, listed: &[(&str, u64)]) -> Ground {
         // The folder as the system names it (`/private/tmp`, not `/tmp`): the window finds a project again by that name, and the head must read the same one.
         let dir = std::fs::canonicalize(folder(&format!("states-{cell}-{}", product.key()))).expect("the cell's folder");
@@ -433,6 +434,7 @@ fn screen_is(wrong: &mut Vec<String>, how: &str, seen: &Seen, product: Product, 
 }
 
 /// Cell 1: A fresh screen, nothing typed, the Thread icon pressed: a plain new Thread that says nothing of an earlier session (A619, `fix231`).
+#[cfg(unix)]
 fn c1_fresh_screen(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     let ground = Ground::new("c1", product, &[]);
     let spec = ground.spec();
@@ -474,6 +476,7 @@ fn real_typed_screen(product: Product) -> Option<&'static crate::vendors::real_s
 /// Cell 2: Words typed in the box of the agent's screen and not sent, the Thread icon pressed. The words go into the field where the card of the agent reads its box
 /// (`VendorSpec::draft_frame`: Claude Code, Codex, omp), and no line says that earlier messages were lost, for there were none: nothing was sent, so the agent wrote no file
 /// and lists no session. Where the card reads no box (pi, Cursor Agent, OpenCode, dsh) the words are not carried and the Thread must still not claim a loss that was none.
+#[cfg(unix)]
 fn c2_typed_not_sent(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     let ground = Ground::new("c2", product, &[]);
     let spec = ground.spec();
@@ -515,6 +518,7 @@ fn c2_typed_not_sent(cx: &mut TestAppContext, product: Product, base: PaneId) ->
 /// Cell 3: One turn done, the icon pressed. On the screen: the Thread goes back to the session of that turn, whether the agent said its id by its hooks or said nothing and what it
 /// wrote (the files, or what it says it has) tells which it is. In the Thread: the screen goes back to the session its Thread is in, which is the case of A549, omp's empty screen.
 /// Nothing is said of a beginning in any of the three.
+#[cfg(unix)]
 fn c3_one_turn_done(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     let mut wrong = Vec::new();
     for (n, how) in ["one turn done on the screen, the hooks said the id", "one turn done on the screen, nothing said the id", "one turn done in the Thread"].into_iter().enumerate() {
@@ -560,6 +564,7 @@ fn c3_one_turn_done(cx: &mut TestAppContext, product: Product, base: PaneId) -> 
 
 /// Cell 4: A turn still at work when the icon is pressed, in the Thread and on the screen: the first press asks and breaks nothing, the second (after the question could
 /// be read) switches and goes back to the session.
+#[cfg(unix)]
 fn c4_turn_at_work(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     let mut wrong = Vec::new();
     for (n, from_thread) in [true, false].into_iter().enumerate() {
@@ -614,6 +619,7 @@ fn c4_turn_at_work(cx: &mut TestAppContext, product: Product, base: PaneId) -> V
 
 /// Cell 5: The program has exited. A Thread whose program is over has a band with two buttons, `Open in Terminal` and `Resume Thread`: each goes to the right form at the
 /// session. A screen whose program has exited has no switch to offer and the press does nothing.
+#[cfg(unix)]
 fn c5_program_exited(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     let mut wrong = Vec::new();
     for (n, button) in ["chat-ended-terminal", "chat-ended-resume"].into_iter().enumerate() {
@@ -665,6 +671,7 @@ fn c5_program_exited(cx: &mut TestAppContext, product: Product, base: PaneId) ->
 }
 
 /// Cell 6: The screen was chosen from the Sessions card (the pane knows the session it was begun to go back to), the Thread icon pressed: the Thread goes back to it.
+#[cfg(unix)]
 fn c6_screen_from_the_card(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     let ground = Ground::new("c6", product, &[]);
     let spec = ground.spec();
@@ -686,6 +693,7 @@ fn c6_screen_from_the_card(cx: &mut TestAppContext, product: Product, base: Pane
 
 /// Cell 7: A Thread begun from the Sessions card, to the screen, back to the Thread and to the screen again: each goes back to the session, and nothing is said of a
 /// beginning that was none.
+#[cfg(unix)]
 fn c7_card_thread_there_and_back(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     let ground = Ground::new("c7", product, &[]);
     let spec = ground.spec();
@@ -729,6 +737,7 @@ fn c7_card_thread_there_and_back(cx: &mut TestAppContext, product: Product, base
 /// other: the screen that is pressed first is not guessed for and says that it begins anew, and the one pressed second never takes the conversation of the first (in
 /// either order of the two presses). A fourth way for the agents whose box is read: words are typed in the first screen's box as well. They go with its Thread, and the
 /// line stays, for the box says nothing of a conversation that the screen had and that cannot be told from the other's.
+#[cfg(unix)]
 fn c8_two_screens_one_folder(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     let mut wrong = Vec::new();
     let (a, b) = (format!("{}-pane-a", product.key()), format!("{}-pane-b", product.key()));
@@ -856,6 +865,7 @@ fn snapshot(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Snapshot {
 
 /// Cell 9: One pane of a tab of three (his picture: a Thread of Claude Code, the screen of pi, a Thread of OpenCode), switched in each direction: the other two are exactly as
 /// they were, the same program with the same session, nothing new in their rows, the same scroll and no line, and the tab still has three panes.
+#[cfg(unix)]
 fn c9_one_of_three(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     let mut wrong = Vec::new();
     let thread_of = if product == Product::Claude { Product::Codex } else { Product::Claude };
@@ -910,6 +920,7 @@ fn c9_one_of_three(cx: &mut TestAppContext, product: Product, base: PaneId) -> V
 
 /// Cell 10: The icon pressed twice at once, in each direction. The second press of a double click, and a press inside the time the card takes to come in, do nothing: one pane, one card.
 /// A press after the card is in is the answer to it and goes back to the form the pane came from, at its session, with no card left over, no note and no loading state.
+#[cfg(unix)]
 fn c10_pressed_twice(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     let mut wrong = Vec::new();
     for (n, from_thread) in [true, false].into_iter().enumerate() {
@@ -974,6 +985,7 @@ fn c10_pressed_twice(cx: &mut TestAppContext, product: Product, base: PaneId) ->
 /// Cell 11: The agent keeps its conversation in another folder than the pane's own (omp and pi go from `~` to `/tmp`), in each direction. The screen that has been told its id by its
 /// hooks goes to a Thread that goes back to that session; the Thread that says it works in the other folder goes to a screen that goes back to it, found by its id wherever the agent
 /// filed it (`Filed::Another` of the matrix). Neither says anything of a beginning, and the pane keeps its own folder and the project its head reads.
+#[cfg(unix)]
 fn c11_the_folder_moved(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     let mut wrong = Vec::new();
     // The screen, to the Thread.
@@ -1030,6 +1042,7 @@ fn c11_the_folder_moved(cx: &mut TestAppContext, product: Product, base: PaneId)
 /// Cell 12: A pane of a Computer over ssh. What it does is pinned with its words: the Thread of an agent on another Computer goes to the agent's own screen there, at the session its Thread
 /// is in, without looking at files that are on this Mac (the files are over there), and says nothing of a beginning; dsh has no screen there and no icon. The screen of an agent on
 /// another Computer goes to a Thread with no lookup of this Mac's files, a plain new Thread where nothing was typed.
+#[cfg(unix)]
 fn c12_a_computer(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     let mut wrong = Vec::new();
     // The Thread, to the screen.
@@ -1090,6 +1103,7 @@ fn c12_a_computer(cx: &mut TestAppContext, product: Product, base: PaneId) -> Ve
 /// only asked what it has is typed the Thread's own session, as its pins say (`an_agent_that_is_asked_what_it_has_goes_back_to_its_session_as_it_did`), and whether it keeps a session
 /// that nothing was said in is the agent's own: CANNOT TELL WITH A STAND-IN (`real_owed.md`, O8). For all seven the screen says no loss, the Thread has no line, and the words that stood
 /// in the field of the Thread before the trip stand in the field of the Thread after it (`fix36_draft_unspoken_switch`, which walks four agents, here for the seven).
+#[cfg(unix)]
 fn c13_a_new_thread_to_the_screen_and_back(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     const WORDS: &str = "look at this before you begin";
     let _drafts = crate::scrollsave::use_test_draft_dir(&format!("states-c13-{}", product.key()));
@@ -1228,6 +1242,7 @@ fn forks(product: Product) -> bool {
 /// A Thread of `product` that has said one turn, goes to the agent's own screen and comes back, and what it may be asked on the side before and after: the same offer, for the same session,
 /// in the same folder, with the line that the card of the agent makes (A549: `Ask on the side` was found broken on omp by a person, after the Thread had been to the screen). The agents that
 /// cannot be asked are told so after the trip in the words they were told in before it, with the agent's name.
+#[cfg(unix)]
 fn the_side_after_the_trip(cx: &mut TestAppContext, product: Product, base: PaneId) -> Vec<String> {
     let mut wrong = Vec::new();
     let ground = Ground::new("side", product, &[]);
@@ -1302,6 +1317,7 @@ fn the_side_after_the_trip(cx: &mut TestAppContext, product: Product, base: Pane
     wrong
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_thread_that_came_back_from_the_agents_screen_is_asked_on_the_side_as_before_for_every_agent(cx: &mut TestAppContext) {
     let mut wrong = Vec::new();

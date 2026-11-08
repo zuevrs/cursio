@@ -19,6 +19,7 @@ fn folder(name: &str) -> PathBuf {
 }
 
 /// A program that writes down, one line each time, what it was given: its folder, the three names and its words.
+#[cfg(unix)]
 fn thing(dir: &Path) -> PathBuf {
     let seen = dir.join("seen");
     let text = format!("#!/bin/sh\nprintf '%s|%s|%s|%s|%s\\n' \"$PWD\" \"$CURSIO_PANE\" \"$CURSIO_FOLDER\" \"$CURSIO_PROJECT\" \"$*\" >> '{}'\n", seen.display());
@@ -26,6 +27,7 @@ fn thing(dir: &Path) -> PathBuf {
 }
 
 /// A program that says two lines on its error output and ends with status 3.
+#[cfg(unix)]
 fn fails(dir: &Path) -> PathBuf {
     stage::executable(&dir.join("fails"), "#!/bin/sh\necho 'no such table: runs' >&2\necho 'second line' >&2\nexit 3\n")
 }
@@ -91,6 +93,7 @@ fn entry(program: &Path, more: &str) -> String {
     format!("[[key_run]]\nkeys = [\"cmd-shift-u\"]\nrun = '{}'\n{more}", program.display())
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_first_press_of_a_line_asks_and_runs_nothing_and_run_runs_it_in_its_folder_with_what_it_is_given(cx: &mut TestAppContext) {
     let (dir, work) = (folder("first"), folder("first-work"));
@@ -127,6 +130,7 @@ fn the_first_press_of_a_line_asks_and_runs_nothing_and_run_runs_it_in_its_folder
     assert_eq!(ran(&dir).len(), 2, "it ran at once");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn not_now_by_the_button_by_escape_or_by_a_press_away_runs_nothing_keeps_nothing_and_asks_again(cx: &mut TestAppContext) {
     let dir = folder("notnow");
@@ -160,6 +164,7 @@ fn not_now_by_the_button_by_escape_or_by_a_press_away_runs_nothing_keeps_nothing
     assert!(allowed(cx, &workspace).is_empty(), "and nothing was kept");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_same_line_under_two_entries_asks_once_and_another_line_asks_again(cx: &mut TestAppContext) {
     let dir = folder("two");
@@ -182,6 +187,7 @@ fn the_same_line_under_two_entries_asks_once_and_another_line_asks_again(cx: &mu
     assert_eq!(ran(&dir).len(), 2);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_program_that_fails_is_told_in_one_quiet_line_with_the_first_line_it_said_and_one_that_is_not_there_says_so(cx: &mut TestAppContext) {
     let dir = folder("fails");
@@ -203,6 +209,7 @@ fn a_program_that_fails_is_told_in_one_quiet_line_with_the_first_line_it_said_an
     assert_eq!(notice(cx, &workspace), Some(format!("Gone did not start: {} is not there", missing.display())));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_key_reaches_the_window_through_the_keymap_and_asks(cx: &mut TestAppContext) {
     let dir = folder("keymap");
@@ -213,6 +220,7 @@ fn the_key_reaches_the_window_through_the_keymap_and_asks(cx: &mut TestAppContex
     assert!(ran(&dir).is_empty());
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_press_while_the_question_is_open_replaces_it_and_a_script_that_the_file_no_longer_has_is_not_run(cx: &mut TestAppContext) {
     let dir = folder("replace");
@@ -232,6 +240,7 @@ fn a_press_while_the_question_is_open_replaces_it_and_a_script_that_the_file_no_
     assert!(ran(&dir).is_empty(), "nothing ran: the entries are not in the file any more");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_window_of_another_computer_runs_nothing_and_says_so(cx: &mut TestAppContext) {
     let dir = folder("computer");
@@ -243,6 +252,7 @@ fn a_window_of_another_computer_runs_nothing_and_says_so(cx: &mut TestAppContext
     assert!(ran(&dir).is_empty());
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_pane_runs_the_program_as_its_own_process_and_a_new_terminal_is_typed_the_line_and_neither_types_into_the_one_that_was_there(cx: &mut TestAppContext) {
     let dir = folder("places");
