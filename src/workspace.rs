@@ -63,6 +63,7 @@ mod git_asks;
 mod pill;
 mod chain_hint;
 mod key_mode_chip;
+mod key_run;
 mod notice;
 mod tab_drop;
 mod tab_hook;
@@ -689,6 +690,9 @@ mod float_strip_tests;
 // The chip in the bar that says a key mode is on, and the press on it that leaves the mode (k2 of build184).
 #[cfg(all(test, feature = "offscreen"))]
 mod key_mode_chip_tests;
+// A key that runs a program of the person's own: the question of the first run, the run, the notice of a failure (k3 of build184).
+#[cfg(all(test, feature = "offscreen"))]
+mod key_run_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1773,6 +1777,8 @@ pub struct Workspace {
     open_repo: open_repo::State,
     /// The look that cleans away the Worktree of a Task whose pull request was merged, when the setting is on (`auto_clean.rs`, b872).
     auto_clean: auto_clean::State,
+    /// The command lines of the keys that run a program that were said yes to, and the question that is open (`key_run.rs`; kept in the layout file).
+    key_run: key_run::Here,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the
@@ -2212,6 +2218,7 @@ impl Render for Workspace {
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.hide_key(event, window, cx)))
             .on_action(cx.listener(Self::on_new_tab))
             .on_action(cx.listener(Self::on_new_terminal))
+            .on_action(cx.listener(|this, action: &RunKeyScript, window, cx| this.run_key_script(action.0, window, cx)))
             .on_action(cx.listener(Self::on_close_tab))
             .on_action(cx.listener(Self::on_rename_tab))
             .on_action(cx.listener(Self::on_close_pane))
@@ -2408,6 +2415,10 @@ impl Render for Workspace {
         // The card that a newer Cursio is out, or the list that its mark opened: under the sheets of the shell, over the panes.
         if let Some(notice) = self.render_update_overlay((f32::from(viewport.width), f32::from(viewport.height)), window, cx) {
             root = root.child(notice);
+        }
+        // The question that the first run of a line of a key that runs a program asks (`key_run.rs`): over the panes, under the menus.
+        if let Some(ask) = self.render_key_run_ask((f32::from(viewport.width), f32::from(viewport.height)), cx) {
+            root = root.child(ask);
         }
         if let Some(menu) = self.session_menu_layer(cx) {
             root = root.child(menu);

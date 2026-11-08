@@ -114,10 +114,13 @@ pub enum Place {
     Text,
 }
 
+/// The key context of the question that the first run of a key's program asks (`workspace/key_run.rs`).
+pub const KEY_RUN_ASK: &str = "KeyRunAsk";
+
 /// The key contexts of the sheets and the named fields of the window that are typed in or answered with keys: a mode's keys are never heard in them.
 pub const TEXT_PLACES: &[&str] = &[
     "Palette", "Field", "Find", "QuickEntry", "Ask", "Permit", "Settings", "Welcome", "Import", "PickerSheet", "OmpSettings", "AgentSheet", "PictureViewer", "EffortCard",
-    "PopupMenu", "UsageCard", "Region", "SideCard",
+    "PopupMenu", "UsageCard", "Region", "SideCard", KEY_RUN_ASK,
 ];
 
 /// Where the keyboard is, from the key contexts of the element that has it: `has` says whether an identifier is among them (`Terminal`, `Composer`).
