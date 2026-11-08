@@ -34,7 +34,7 @@ pub(super) fn entries() -> Vec<(&'static str, String, &'static str, Option<&'sta
     let mut all: Vec<_> = Group::ALL
         .into_iter()
         .flat_map(|group| ROWS.iter().filter(move |row| row.group == group))
-        .map(|row| (row.words, if row.rebindable { String::new() } else { FIXED.to_string() }, KEY_WORDS, None))
+        .map(|row| (row.title(), if row.rebindable { String::new() } else { FIXED.to_string() }, KEY_WORDS, None))
         .collect();
     all.insert(0, (PRESET_TITLE, String::new(), PRESET_WORDS, None));
     all.insert(1, (PREFIX_TITLE, PREFIX_OFF.to_string(), PREFIX_WORDS, None));
@@ -107,7 +107,7 @@ impl SettingsView {
     /// A command's row: its name, its keys as caps, and what can be done to them.
     fn key_row(&self, row: &'static Row, cx: &mut Context<Self>) -> Item {
         let detail = self.key_detail(row);
-        let item = self.row_told(row.words, detail, KEY_WORDS, self.key_control(row, cx));
+        let item = self.row_told(row.title(), detail, KEY_WORDS, self.key_control(row, cx));
         self.key_pointed(row.id, item, cx)
     }
 
@@ -142,7 +142,7 @@ impl SettingsView {
         let page = &self.keys_page;
         let theme = &self.theme;
         if let Some(pending) = page.pending.as_ref().filter(|pending| pending.id == row.id) {
-            let other = row_of(pending.other).map_or("another command", |other| other.words);
+            let other = row_of(pending.other).map_or("another command", |other| other.title());
             let keys = pending.token.glyphs_after(chains::prefix_of(&self.config.keys).as_ref());
             return Some((SharedString::from(format!("{keys} is used by {other}")), theme.warn));
         }

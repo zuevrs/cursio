@@ -344,6 +344,9 @@ mod shell;
 // The caption row of a Windows window: its buttons and the place that moves it, where a Mac has its traffic lights (`build177_win_keys_fonts_and_look`, t5).
 #[cfg(feature = "gui")]
 mod caption;
+// The words that a system says its own way where the window says one thing on every system (a Mac says Quit, Windows says Exit): one function for each, so that no place keeps a copy.
+#[cfg(feature = "gui")]
+mod os_words;
 #[cfg(feature = "gui")]
 mod sidebar;
 #[cfg(feature = "gui")]
