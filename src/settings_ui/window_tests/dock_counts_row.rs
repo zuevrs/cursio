@@ -4,9 +4,12 @@
 //! file the moment it is read again. The number itself and the rules of the choice are in `config/dock_number_tests.rs`; the cells are in
 //! `notify_grid.rs` (the window tests of the grid).
 
+#[cfg(unix)]
 use super::welcome_settings::narrow;
 use super::*;
+#[cfg(unix)]
 use crate::config::DockCounts;
+#[cfg(unix)]
 use crate::config::grid::{State, Way};
 
 /// The line that `describe` has for the row: which segment is lit, or that none is and where the rest is told.
@@ -15,6 +18,7 @@ fn row_says(said: &str) -> String {
 }
 
 /// A press on a control by its name, wherever it was last drawn.
+#[cfg(unix)]
 fn press_named(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
     let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is not drawn"));
     press(cx, handle, x, y);
@@ -29,6 +33,7 @@ fn after_showing(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity
 const SET_IN_THE_GRID: &str = "none lit [Set in How each state is told]";
 
 /// The window writes what a press picks and reads the file back: here the file is the text that the picks make, and the page is shown what it says.
+#[cfg(unix)]
 fn follow(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, pick: Pick, file: &mut String) -> String {
     *file = crate::config_edit::apply(file, &pick.changes()).expect("it is written");
     after_showing(cx, handle, view, &Config::parse(file).expect("it is read"))
@@ -57,6 +62,7 @@ fn the_row_is_lit_by_the_choice_while_the_cells_agree_and_lights_none_while_they
     assert!(said(cx, &view).contains("error [mark banner badge] | done [mark banner badge]\n"), "{}", said(cx, &view));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_press_on_a_segment_picks_the_choice_and_a_press_on_a_cell_picks_its_key_and_the_page_follows_the_file(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Notifications, &Config::default());
@@ -84,6 +90,7 @@ fn a_press_on_a_segment_picks_the_choice_and_a_press_on_a_cell_picks_its_key_and
     assert!(file.contains("dock_badge_counts = \"waiting\"") && file.contains("done_badge = false") && !file.contains("error_badge"), "{file}");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_row_stands_between_the_master_and_the_grid_and_inside_the_card_at_every_width(cx: &mut TestAppContext) {
     // The settings stand over the window with 10 points on each side: 880 is a window of 900 points, 680 one of 700, 390 one of 410, 330 one of 350.

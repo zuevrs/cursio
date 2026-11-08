@@ -578,6 +578,7 @@ mod tests {
         assert_eq!(last_lines(&long, 1).len(), 120);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_session_goes_back_through_a_cd_to_its_folder_that_is_quoted_and_not_typed_for_a_name_with_a_control_character() {
         assert_eq!(cd_then(Path::new("/p/app"), "claude --resume x").as_deref(), Some("cd /p/app && claude --resume x\r"));

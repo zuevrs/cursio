@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::config::InterfaceStyle;
+#[cfg(unix)]
 use crate::glass_style::{GLASS_DARK, GLASS_LIGHT, PANEL_DARK, PANEL_LIGHT, SIDE_DARK, SIDE_LIGHT, WELL_DARK, WELL_LIGHT};
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit::{spots, window};
@@ -35,6 +36,7 @@ fn size_to(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, width: f3
     }
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_window_in_glass_wears_the_fills_of_the_table_and_one_in_classic_wears_none(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = window(cx, quiet_workspace);

@@ -1358,6 +1358,7 @@ mod tests {
         assert_eq!(NO_EDITOR, crate::editor::nobody());
     }
 
+    #[cfg(unix)]
     #[test]
     fn what_shows_a_change_is_typed_for_a_name_that_is_quoted_and_is_not_typed_for_one_with_a_control_character() {
         assert_eq!(changes_line("src/a.rs", false).as_deref(), Some("git diff HEAD -- src/a.rs\r"));

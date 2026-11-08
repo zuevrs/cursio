@@ -3,22 +3,31 @@
 //! through the same changes; and a look that is read from a file cannot be transparent, so nothing of a file can make the glass unreadable.
 
 use super::*;
+#[cfg(unix)]
 use crate::config::InterfaceStyle;
-use crate::glass_style::{GLASS_DARK, GLASS_LIGHT, PANEL_DARK, PANEL_LIGHT, SIDE_DARK, SIDE_LIGHT, tint_alpha};
+use crate::glass_style::{GLASS_DARK, PANEL_DARK, tint_alpha};
+#[cfg(unix)]
+use crate::glass_style::{GLASS_LIGHT, PANEL_LIGHT, SIDE_DARK, SIDE_LIGHT};
 use crate::theme::schemes;
+#[cfg(unix)]
 use crate::workspace::door_tests::quiet_workspace;
+#[cfg(unix)]
 use crate::workspace::popover_kit::window;
+#[cfg(unix)]
 use gpui_kit::TestAppContext;
 
+#[cfg(unix)]
 fn put_on(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, workspace: &Entity<Workspace>, id: &str) {
     let scheme = schemes::find(id).expect("a scheme of the catalogue");
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.set_scheme(scheme, window, cx))).unwrap();
 }
 
+#[cfg(unix)]
 fn wear(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, workspace: &Entity<Workspace>, style: InterfaceStyle) {
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.set_interface_style(style, window, cx))).unwrap();
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_scheme_or_a_mode_put_on_while_the_glass_is_on_keeps_the_glass_and_has_the_new_looks_fills_and_tint_at_once(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = window(cx, quiet_workspace);
@@ -52,6 +61,7 @@ fn a_scheme_or_a_mode_put_on_while_the_glass_is_on_keeps_the_glass_and_has_the_n
     }
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn classic_keeps_no_glass_through_the_same_changes_and_a_style_put_on_after_one_is_the_looks_own(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = window(cx, quiet_workspace);
