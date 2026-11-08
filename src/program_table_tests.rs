@@ -1,5 +1,7 @@
 //! The programs that Cursio starts, and where each one comes from (`fix107_security_way_a`, s7). `program_doors_tests` says that no program
-//! is started by a bare name that the current folder could answer; this table says, for every `Command::new(` of the program, WHICH
+//! is started by a bare name that the current folder could answer; this table says, for every `Command::new(` of the program (and every
+//! `os_exec::command(`, which is the same start with no console window on Windows and what a helper is started with since the silent sweep
+//! of the Windows port, `build179`; a call of either is ONE call here), WHICH
 //! program it starts and where it comes from, so that the next worker who adds a program to run has to say where it comes from, in a row, in
 //! front of the others (the list was read by hand once, 2026-10-28: 56 calls in 38 files outside the tests, and `testkit`, which is
 //! `#[cfg(test)] mod testkit;`, has five more). A file may have as many calls as its row says and no more, a file that is not in the table
@@ -14,7 +16,7 @@ use crate::inbound_doors_tests::code;
 use std::collections::BTreeMap;
 
 /// Where a program may come from, each in plain words. A row of `PROGRAMS` names one of these, or several joined with `+`.
-const SOURCES: [(&str, &str); 11] = [
+const SOURCES: [(&str, &str); 12] = [
     ("find", "`agents::find` or `agents::on_path`: a name made a way from the root, searched only in the folders of the PATH that are named from the root"),
     ("git", "`disk::git()`: the git that was found, as a way from the root"),
     ("gh", "`gitops::gh::program()`: the GitHub CLI that was found, as a way from the root"),
@@ -26,6 +28,7 @@ const SOURCES: [(&str, &str); 11] = [
     ("root", "a way from the root that the code writes out (`/usr/bin/open`)"),
     ("own", "`std::env::current_exe`: this program itself, the one that is running"),
     ("named", "what a file or a setting of the person's names, run as it says (a plugin's build line, a tool server's command, a statusline)"),
+    ("caller", "the program that the function's own caller passes (`os_exec::command`): each of those callers has a row of its own that says where its program comes from"),
 ];
 
 /// Every file of the program that has a `Command::new(`: how many it has, which of `SOURCES` the programs come from, and in words which call
@@ -75,8 +78,9 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     // b798 (a new row, the table is mended to the new fact): the command of the client terminal is held to the engine that began it. One `/bin/sh` that joined the
     // command's group reads a pipe and ends the group when the pipe closes, which is what a kill of the engine does to it; nothing of the agent is on its line.
     ("src/os_process.rs", 1, "root", "`guard_group` runs the system's `/bin/sh` at its way from the root, with a line of Cursio's own and no word of the agent's: it ends the group of a client terminal's command when the engine that began it is gone"),
-    // build111 t5: Windows only. A group that was ended by its leader's number is ended by the system's own `taskkill`, at its whole path.
-    ("src/os_exec.rs", 1, "root", "`taskkill` (Windows only) runs the system's own `taskkill.exe`, by its whole path in the System32 folder, to end a program by its number and what it started"),
+    // The one place a helper is made (`build179_win_silent_sweep`, mended to the new fact by the restack `fix283`): its process helpers that ended a group went when
+    // `os_process` had them with callers, and the `taskkill` that was this row is gone with them.
+    ("src/os_exec.rs", 1, "caller", "`command` starts the program that its caller passes, with no console window where a Windows asks for that on the command: the one `Command::new` that a helper is made by, and each caller has a row of its own"),
     ("src/outside.rs", 1, "find", "`proc_by_ps` runs `agents::on_path(\"ps\")` to say what a process is"),
     ("src/plugin_build.rs", 1, "named", "`build_plugin_dir` runs the build line of a plugin's own manifest (`cargo build --release` where it names none), in the plugin's folder"),
     ("src/plugin_host.rs", 1, "named", "`apply_effects` runs the program that a plugin asked the host to run, in the plugin's folder and with a scrubbed environment"),
@@ -131,9 +135,9 @@ fn without_test_items(lines: &[String]) -> Vec<&str> {
     kept
 }
 
-/// How many times the program of these lines says `Command::new(`.
+/// How many times the program of these lines says `Command::new(` or `os_exec::command(`.
 fn calls(lines: &[String]) -> usize {
-    without_test_items(lines).iter().map(|line| line.matches("Command::new(").count()).sum()
+    without_test_items(lines).iter().map(|line| line.matches("Command::new(").count() + line.matches("os_exec::command(").count()).sum()
 }
 
 /// The files that start programs, with how many calls each has: what `calls` finds, less what `TAKEN_FOR_CODE` says is a test. A pardon that is
@@ -202,9 +206,9 @@ fn every_program_that_is_started_has_a_row_that_says_where_it_comes_from_and_the
 fn the_count_reads_the_program_and_not_the_tests_wherever_they_stand() {
     let text = "fn run() {\n    Command::new(a);\n}\n#[cfg(test)]\nfn only_for_tests() {\n    Command::new(b);\n}\nfn after() {\n    std::process::Command::new(c);\n}\n\
                 #[cfg(test)]\n#[allow(dead_code)]\nfn long_for_tests() {\n    Command::new(d);\n}\n// Command::new(e);\nfn last() { Command::new(f); Command::new(g); }\n\
-                #[cfg(test)]\nuse std::process::Command;\nfn end() {\n    Command::new(h);\n}\n";
+                #[cfg(test)]\nuse std::process::Command;\nfn end() {\n    Command::new(h);\n    crate::os_exec::command(i);\n}\n";
     let lines: Vec<String> = text.lines().filter(|line| !line.trim_start().starts_with("//")).map(str::to_string).collect();
-    assert_eq!(calls(&lines), 5, "a, c, f, g and h: an item for tests only goes where it stands, a comment says nothing, and what follows is read");
+    assert_eq!(calls(&lines), 6, "a, c, f, g, h and i: an item for tests only goes where it stands, a comment says nothing, what follows is read, and `os_exec::command(` is a call too");
     assert!(SOURCES.iter().all(|(name, words)| !name.is_empty() && words.split_whitespace().count() >= 5));
     assert!(TAKEN_FOR_CODE.iter().all(|(file, _)| PROGRAMS.iter().any(|(row, ..)| row == file)), "a pardon is for a file that has a row");
 }
