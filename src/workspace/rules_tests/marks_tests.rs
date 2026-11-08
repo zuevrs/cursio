@@ -16,7 +16,7 @@ fn inked(path: &str) -> (f32, f32) {
     let (across, down) = (size.width.0 as usize, size.height.0 as usize);
     let bytes = image.as_bytes(0).expect("a frame");
     let (mut left, mut top, mut right, mut bottom) = (across, down, 0, 0);
-    for (at, pixel) in bytes.chunks_exact(4).enumerate() {
+    for (at, pixel) in bytes.as_chunks::<4>().0.iter().enumerate() {
         if pixel[3] > 64 {
             let (x, y) = (at % across, at / across);
             (left, top, right, bottom) = (left.min(x), top.min(y), right.max(x), bottom.max(y));

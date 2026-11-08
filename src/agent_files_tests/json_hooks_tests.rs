@@ -80,27 +80,26 @@ fn exercise(kind: &Kind, state: State) -> (Broken, String) {
 
     let installed = inst1.1.is_none();
     let refused = |told: &Told| format!("refused: {}", told.1.clone().unwrap_or_default().replace(&here, "~"));
-    let outcome;
-    if state.is_unreadable() {
+    let outcome = if state.is_unreadable() {
         // (f) a file that cannot be read is left alone with one line, and the three ways of asking say the same fact
         broken.ask("f", !installed, || "installed into a file that it could not read whole".into());
         broken.ask("f", after1 == start, || "a refused install changed something".into());
         broken.ask("f", matches!(hooked0.0, Hooked::Unreadable(_)), || format!("status says {:?} of a file that install refuses ({:?})", hooked0.0, inst1.1));
         broken.ask("f", status0.1.is_some(), || "the status verb says nothing is wrong with a file that cannot be read".into());
         broken.ask("f", uninst.1.is_some() && after3 == start, || format!("uninstall: {:?}, and the file {}", uninst.1, if after3 == start { "is as it was" } else { "was changed" }));
-        outcome = refused(&inst1);
+        refused(&inst1)
     } else if state.may_refuse_to_write() {
         broken.ask("f", installed || after1 == start, || "a refused install changed something".into());
-        outcome = if installed { "installed".into() } else { refused(&inst1) };
+        if installed { "installed".into() } else { refused(&inst1) }
     } else if state == State::Bom {
         broken.ask("f", installed || after1 == start, || "a refused install changed something".into());
         broken.ask("f", installed == !matches!(hooked0.0, Hooked::Unreadable(_)), || format!("status says {:?} and install says {:?}", hooked0.0, inst1.1));
-        outcome = if installed { "installed".into() } else { refused(&inst1) };
+        if installed { "installed".into() } else { refused(&inst1) }
     } else {
         broken.ask("f", installed, || format!("refused a file it can read: {:?}", inst1.1));
         broken.ask("f", !matches!(hooked0.0, Hooked::Unreadable(_)), || format!("status says {:?} of a file that can be read", hooked0.0));
-        outcome = if installed { "installed".into() } else { refused(&inst1) };
-    }
+        if installed { "installed".into() } else { refused(&inst1) }
+    };
 
     if installed {
         let value1 = parsed(&bytes1);

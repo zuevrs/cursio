@@ -45,7 +45,7 @@ fn step(what: &str, status: StepStatus) -> Step {
 
 /// The names of the files that a summary lists, in order.
 fn named_files(text: &str) -> Vec<&str> {
-    let from = text.find("Files changed").map_or(text.len(), |at| at);
+    let from = text.find("Files changed").unwrap_or(text.len());
     text[from..].lines().skip(1).take_while(|line| line.starts_with("- ")).map(|line| &line[2..]).filter(|name| !name.starts_with("and ")).collect()
 }
 

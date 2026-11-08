@@ -680,7 +680,7 @@ fn is_bare_assertion(masked: &str, at: usize, condition: &str) -> bool {
     }
     // What the function has put into names before the assertion: a name that holds a measure (`let took = ...elapsed()`, and a later
     // `best = best.min(began.elapsed())` or `total += ...`), and what each name was given (`let bound = slack_for(..)` is a bound that is stretched).
-    let function = masked[..at].rfind("fn ").map_or(0, |k| k);
+    let function = masked[..at].rfind("fn ").unwrap_or(0);
     let (mut measured, mut given): (Vec<&str>, Vec<(&str, &str)>) = (Vec::new(), Vec::new());
     for statement in masked[function..at].split(';') {
         let Some((head, value)) = statement.split_once('=') else { continue };
