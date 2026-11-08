@@ -16,6 +16,21 @@ not open it at once. You do the steps below one time.
 
 After that Cursio opens like any other app.
 
+To update a Cursio that is already installed, by hand (Cursio never replaces
+itself):
+
+1. Quit it with Quit and End All Panes (Option-Command-Q): that also ends its
+   session server. Quit Cursio (Command-Q) leaves the server running, and the
+   new version would use the old one.
+
+2. Drag the new Cursio onto Applications, in this window, and click Replace.
+
+3. Open it. A version that is not signed is a new app to macOS: do steps 2, 3
+   and 4 of the first list again.
+
+Your settings, your sessions and what Cursio keeps stay where they are.
+INSTALL.md, section 7, By hand, has the details.
+
 Do this only with a copy you got from the page you trust. The page lists a
 checksum for the file; you can compare it with this command in Terminal:
 

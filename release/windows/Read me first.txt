@@ -18,4 +18,16 @@ its default choices. It does not need anything else installed (no Visual C++ red
 Its logs are in %LOCALAPPDATA%\cursio\logs. The licences are in the folder of the version: LICENSE-APACHE and LICENSE-MIT, NOTICES.md,
 and THIRD-PARTY-LICENSES.txt for the software of other people.
 
+To update a Cursio that is already here (Cursio never replaces itself):
+
+  1. Close it with Quit and end all panes (Alt+Shift+Q), which also ends its session server. Closing the window leaves the server
+     running; then run  cursio.cmd --kill-server  in this folder before step 2.
+  2. Unpack the new zip into the same folder as the old one (in Explorer, Extract All asks where: give it this folder). It adds the
+     folder of the new version and leaves the old one as it is. Replace the files it asks about: cursio.cmd, current and this text.
+     The file current names the version to run, and now names the new one.
+  3. Start cursio.cmd. Windows asks about the new build once again (the steps above).
+  4. When the new version works, delete the folder of the old one.
+
+Your settings (%APPDATA%\cursio\config.toml) and what Cursio keeps (%LOCALAPPDATA%\cursio) are not in this folder and stay where they are.
+
 Check the zip that you downloaded against its .sha256 file:  (Get-FileHash .\cursio-VERSION-windows-x64.zip).Hash
