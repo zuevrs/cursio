@@ -834,7 +834,7 @@ mod tests {
         let skill = example_of(store::Kind::Skill);
         let args = words(form_args(store::Kind::Skill, "review", skill, ""));
         assert_eq!(args[..4], ["add", "skill", "review", "--from"]);
-        assert!(args[4].ends_with("skills/review"), "{args:?}");
+        assert!(crate::os_paths::with_slashes(&args[4]).ends_with("skills/review"), "{args:?}");
         assert_eq!(args[4].starts_with('~'), crate::procinfo::home().is_none(), "the home is written out where there is one: {args:?}");
         // A server: a program and its words, the way the form splits them, and a program that needs nothing else to start.
         let server = example_of(store::Kind::Server);

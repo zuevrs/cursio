@@ -103,7 +103,8 @@ fn with_no_place_to_link_the_row_offers_the_command_to_copy_and_a_press_copies_i
 
     click(cx, handle, "command-line-copy");
     let copied = cx.read_from_clipboard().and_then(|item| item.text()).expect("the command was copied");
-    assert_eq!(copied, "sudo ln -sf '/Applications/Cursio.app/Contents/MacOS/cursio' '/usr/local/bin/cursio'");
+    // The place that the made-up Mac names is joined with the separator of the system, and the words of the test are told with `/`.
+    assert_eq!(crate::os_paths::with_slashes(&copied), "sudo ln -sf '/Applications/Cursio.app/Contents/MacOS/cursio' '/usr/local/bin/cursio'");
     assert!(the_row_says(cx, &view).contains("said \"Copied: paste it in a terminal and press Return\""), "{}", the_row_says(cx, &view));
 }
 
@@ -114,7 +115,7 @@ fn a_command_of_somebody_elses_is_said_and_never_touched(cx: &mut TestAppContext
     for button in ["command-line-install", "command-line-repair", "command-line-remove", "command-line-copy"] {
         assert!(!first.has(button), "{button} would touch a file that is not Cursio's");
     }
-    assert_eq!(the_row_says(cx, &view), "command line: elsewhere, /opt/homebrew/bin/cursio");
+    assert_eq!(crate::os_paths::with_slashes(&the_row_says(cx, &view)), "command line: elsewhere, /opt/homebrew/bin/cursio");
 }
 
 #[gpui_kit::test]

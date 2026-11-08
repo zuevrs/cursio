@@ -6,7 +6,8 @@ use super::super::govern;
 #[test]
 fn the_words_of_a_folder_become_the_folder_of_the_disk_or_nothing() {
     let home = std::path::Path::new("/Users/me");
-    let of = |said: &str| govern::folder_in(said, Some(home));
+    // What is below the home is joined with the separator of the system (`\` on Windows), and the words of the test are told with `/`.
+    let of = |said: &str| crate::os_paths::with_slashes(&govern::folder_in(said, Some(home))).into_owned();
     assert_eq!(of("~"), "/Users/me");
     assert_eq!(of("~/Projects/x"), "/Users/me/Projects/x");
     assert_eq!(of("  ~/Projects/x "), "/Users/me/Projects/x");
