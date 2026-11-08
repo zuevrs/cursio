@@ -219,6 +219,9 @@ pub fn run() {
             kind: WindowKind::Normal,
             window_background: if glass && theme::glass_blurs() {
                 WindowBackgroundAppearance::Blurred
+            } else if cfg!(windows) {
+                // The window of Windows is solid: `caption::wrap` lays the look's ground under everything, and a transparent window there makes the system blend it with the desktop.
+                WindowBackgroundAppearance::Opaque
             } else {
                 WindowBackgroundAppearance::Transparent
             },

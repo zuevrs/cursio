@@ -8,9 +8,12 @@
 //! The drag area and the buttons are separate places that do not overlap: the platform takes the first area that the pointer is over, in the order they were drawn,
 //! so a drag area under the buttons would take their presses.
 //!
-//! A Mac and a Linux get no row: `rules::height` is zero there and `wrap` gives back what it was given. What the row is made of, with no window, is in `rules`.
+//! A Mac and a Linux get no row and nothing under the content: `wrap` gives back what it was given. A Windows window has no glass behind it, so `wrap` lays the look's solid ground under
+//! everything (full screen too). What the row is made of, with no window, is in `rules`; what lies under the picture is read in `ground_tests`.
 
 mod rules;
+#[cfg(all(test, feature = "offscreen"))]
+mod ground_tests;
 
 use crate::theme::Theme;
 use gpui_kit::{AnyElement, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Window, WindowControlArea, div, px};
@@ -19,13 +22,23 @@ use rules::{BUTTON_WIDTH, Button};
 /// The window's content, with the caption row over it where the window is a Windows one: the content is laid out below the row, and the row is drawn over everything the
 /// window draws, so that a sheet that covers the window leaves the buttons in reach. Anywhere else the content is what it was.
 pub(crate) fn wrap(content: impl IntoElement, theme: Theme, window: &Window) -> AnyElement {
-    let row = rules::height(cfg!(windows), window.is_fullscreen());
-    if row == 0.0 {
+    wrap_as(cfg!(windows), content, theme, window)
+}
+
+/// `wrap` for a window that is a Windows one (`windows`) or is not: the one choice that `cfg!(windows)` makes, as an argument, so that a window test draws either, whatever
+/// it is built for.
+pub(crate) fn wrap_as(windows: bool, content: impl IntoElement, theme: Theme, window: &Window) -> AnyElement {
+    if !windows {
         return content.into_any_element();
     }
-    div()
-        .size_full()
-        .relative()
+    // A Mac puts a glass behind everything the app draws, so the bar is clear and a card keeps three quarters of its colour; a Windows window has nothing behind it, and
+    // what has an alpha lets the desktop through (the first Windows look of 2026-11-08: the bar not to be seen, the cards see-through). The ground is the solid tone of the window.
+    let ground = div().size_full().relative().bg(theme.ground);
+    let row = rules::height(windows, window.is_fullscreen());
+    if row == 0.0 {
+        return ground.child(content).into_any_element();
+    }
+    ground
         .child(div().absolute().top(px(row)).left_0().right_0().bottom_0().child(content))
         .child(caption(theme, row, window.is_maximized()))
         .into_any_element()
