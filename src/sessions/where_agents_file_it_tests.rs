@@ -26,12 +26,18 @@ pub(super) fn put(path: &Path, lines: &[String], age: u64) {
     file.set_modified(SystemTime::now() - Duration::from_secs(age)).unwrap();
 }
 
+/// `text` as it stands inside the quotes of a JSON string: a path of Windows has backslashes, which JSON reads as the start of an escape.
+pub(super) fn json_in(text: &str) -> String {
+    let quoted = serde_json::to_string(text).unwrap();
+    quoted[1..quoted.len() - 1].to_string()
+}
+
 /// What omp 18.14 wrote for his session (the shape of `.par/ref/owner_2026-11-02b/omp_session_18_14_shape_masked.jsonl`, the words masked):
 /// the empty `title` record, the header on the second line with the folder omp moved itself to, a user message and an answer.
 pub(super) fn omp_lines(id: &str, cwd: &str, asked: bool) -> Vec<String> {
     let mut lines = vec![
         r#"{"type":"title","v":1,"title":"","updatedAt":"2026-11-02T19:49:37.876Z"}"#.to_string(),
-        format!(r#"{{"type":"session","version":3,"id":"{id}","timestamp":"2026-11-02T19:49:37.876Z","cwd":"{cwd}"}}"#),
+        format!(r#"{{"type":"session","version":3,"id":"{id}","timestamp":"2026-11-02T19:49:37.876Z","cwd":"{cwd}"}}"#, cwd = json_in(cwd)),
         r#"{"type":"model_change","id":"d1890947","parentId":null,"model":"llm-router/model"}"#.to_string(),
     ];
     if asked {
@@ -57,8 +63,14 @@ pub(super) fn in_the_list(homes: &Homes, folder: &Path, id: &str) -> bool {
     earlier(folder, homes, 100, SystemTime::now()).iter().any(|past| past.id == id)
 }
 
+/// A folder that is written as a path of a Unix, as a whole path of this system: Codex keeps the folder of a session only when it is one, and
+/// `/tmp` has no drive on Windows (the same text with `C:` before it has). A Unix says the folder as it was written.
+fn whole(folder: &str) -> String {
+    if cfg!(windows) { format!("C:{folder}") } else { folder.to_string() }
+}
+
 fn rollout(id: &str, cwd: &str, asked: bool) -> Vec<String> {
-    let mut lines = vec![format!(r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"{cwd}"}}}}"#)];
+    let mut lines = vec![format!(r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"{cwd}"}}}}"#, cwd = json_in(cwd))];
     if asked {
         lines.push(r#"{"type":"event_msg","payload":{"type":"user_message","message":"what is in this folder"}}"#.to_string());
     }
@@ -66,14 +78,13 @@ fn rollout(id: &str, cwd: &str, asked: bool) -> Vec<String> {
 }
 
 fn claude_lines(cwd: &str, asked: bool) -> Vec<String> {
-    let mut lines = vec![format!(r#"{{"type":"summary","cwd":"{cwd}"}}"#)];
+    let mut lines = vec![format!(r#"{{"type":"summary","cwd":"{cwd}"}}"#, cwd = json_in(cwd))];
     if asked {
-        lines.push(format!(r#"{{"type":"user","cwd":"{cwd}","message":{{"role":"user","content":"what is in this folder"}}}}"#));
+        lines.push(format!(r#"{{"type":"user","cwd":"{cwd}","message":{{"role":"user","content":"what is in this folder"}}}}"#, cwd = json_in(cwd)));
     }
     lines
 }
 
-#[cfg_attr(windows, ignore = "the session files written for a folder are not found by the listing on Windows, where a path has a drive or the verbatim prefix")]
 #[test]
 fn omp_files_a_thread_of_the_home_folder_under_the_private_tmp_and_the_thread_finds_it_by_its_id() {
     let (dir, homes) = home("omp");
@@ -109,7 +120,6 @@ fn a_session_that_nothing_was_asked_in_is_not_written_wherever_it_is_filed() {
     assert!(!written_of(Product::Omp, Some(&homes), &thread_folder, "never-was"));
 }
 
-#[cfg_attr(windows, ignore = "the session files written for a folder are not found by the listing on Windows, where a path has a drive or the verbatim prefix")]
 #[test]
 fn every_agent_that_keeps_files_is_looked_up_by_the_name_of_its_file_in_every_folder_it_files_in() {
     let (dir, homes) = home("four");
@@ -119,8 +129,8 @@ fn every_agent_that_keeps_files_is_looked_up_by_the_name_of_its_file_in_every_fo
     put(&homes.claude.join("projects/-somewhere-else").join(format!("{ID}.jsonl")), &claude_lines("/somewhere/else", true), 3600);
     put(&homes.claude.join("projects/-nothing").join("only-a-header.jsonl"), &claude_lines("/nothing", false), 3600);
     // Codex files by the day, and its file says where the session was.
-    put(&homes.codex.join(format!("sessions/2026/11/02/rollout-2026-11-02T19-49-37-{ID}.jsonl")), &rollout(ID, "/tmp", true), 3600);
-    put(&homes.codex.join("sessions/2026/11/02/rollout-2026-11-02T19-49-37-header-only.jsonl"), &rollout("header-only", "/tmp", false), 3600);
+    put(&homes.codex.join(format!("sessions/2026/11/02/rollout-2026-11-02T19-49-37-{ID}.jsonl")), &rollout(ID, &whole("/tmp"), true), 3600);
+    put(&homes.codex.join("sessions/2026/11/02/rollout-2026-11-02T19-49-37-header-only.jsonl"), &rollout("header-only", &whole("/tmp"), false), 3600);
     // omp and pi, each under the folder it moved to, in a home of its own.
     omp_file(&homes, "--private-tmp--", ID, "/tmp", true, 3600);
     let pi = homes.pi.join("sessions/--private-tmp--").join(format!("2026-11-02T19-49-37-876Z_{ID}.jsonl"));

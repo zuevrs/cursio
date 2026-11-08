@@ -42,7 +42,6 @@ fn a_session_that_omp_filed_under_the_private_tmp_is_listed_under_the_folder_tha
     assert!(told.iter().any(|row| row.id == ID && row.recap.as_deref() == Some("a few files")), "{told:?}");
 }
 
-#[cfg_attr(windows, ignore = "the session files written for a folder are not found by the listing on Windows, where a path has a drive or the verbatim prefix")]
 #[test]
 fn only_the_folder_the_thread_was_begun_in_has_it_and_a_session_that_is_not_there_is_no_row() {
     let _store = thread_usage::use_test_dir("t6-others");
