@@ -67,7 +67,7 @@ find | Workspace: cmd-f | Workspace: ctrl-shift-f
 find-next | Workspace: cmd-g | Workspace: ctrl-shift-g
 find-previous | Workspace: cmd-shift-g | Workspace: alt-shift-g
 command-history | Workspace: cmd-r | Workspace: ctrl-shift-r
-insert-recent-path | Workspace:  | Workspace: 
+insert-recent-path | Workspace:  | no key: the Mac's row has none either: a chord that Cursio took by itself could be one that a program in a pane wants
 toggle-files | Workspace: cmd-b | Workspace: ctrl-shift-b
 find-file | Workspace: cmd-shift-b | Workspace: alt-shift-b
 go-to-project | Workspace: cmd-o | Workspace: ctrl-shift-o
