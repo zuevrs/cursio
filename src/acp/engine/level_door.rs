@@ -61,13 +61,16 @@ fn is_effort(setting: &chat::Setting) -> bool {
 }
 
 impl Engine {
-    /// The adapter said who it is: whether it has the door that the card names (`LevelDoor::opens_for`).
-    pub(super) fn learn_level_door(&mut self, info: Option<&Value>) {
+    /// The adapter said who it is: whether it has the door that the card names (`LevelDoor::opens_for`). A window is told that it has, and again when one comes later.
+    pub(super) fn learn_level_door(&mut self, info: Option<&Value>, out: &mut Vec<Out>) {
         let name = info.and_then(|info| text(info, "name")).unwrap_or_default();
         let version = info.and_then(|info| text(info, "version")).unwrap_or_default();
         let forced = self.vendor().and_then(|card| card.forced_effort);
         self.level.door = forced.and_then(|forced| forced.door).filter(|door| door.opens_for(name, version));
         self.level.key = forced.map_or("", |forced| forced.key);
+        if self.level.door.is_some() {
+            self.window(out, chat::Event::LevelDoor { open: true });
+        }
     }
 
     /// The words that the key is told for a choice of the adapter's levels: the agent's own choice is no level.

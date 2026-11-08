@@ -60,12 +60,13 @@ impl ChatView {
         let term = self.terminal.read(cx);
         let log = term.chat();
         let ready = log.is_some_and(|log| log.ready && !log.over);
-        let (who, settings, folder) = match log {
-            Some(log) if ready => (log.who.clone(), log.settings.clone(), log.folder_text_here(self.agent_is_here())),
-            _ => (String::new(), Vec::new(), None),
+        let (who, settings, folder, level_door) = match log {
+            Some(log) if ready => (log.who.clone(), log.settings.clone(), log.folder_text_here(self.agent_is_here()), log.level_door),
+            _ => (String::new(), Vec::new(), None, false),
         };
-        // The folder says which settings files of the agent are read for the level that they force (`chat_options::footer_in`), where the agent is on this computer.
-        let footer = chat_options::footer_in(&who, &settings, folder.as_deref());
+        // The folder says which settings files of the agent are read for the level that they force (`chat_options::footer_in`), where the agent is on this computer; an adapter that has
+        // the door for a pick of the level keeps its slider whatever they say.
+        let footer = chat_options::footer_in(&who, &settings, folder.as_deref(), level_door);
         let usage = log.and_then(|log| log.usage.clone());
         let breakdown = log.map(breakdown_of).unwrap_or((50, 30, 20));
         // How much of the plan is left, where the agent has told (what the rail and the card read last: nothing is read for this) and is
