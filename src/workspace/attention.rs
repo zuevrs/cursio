@@ -774,7 +774,10 @@ impl Workspace {
             }
         {
             self.ask_hints += 1;
-            said.push_str(&format!(" \u{b7} \u{21e7}\u{2318}A asks {asked}"));
+            // The key that asks is the Mac's as it was said, and a PC's where the window binds another there (a PC with none leaves the key out).
+            if let Some(keys) = crate::keymap::live::keys_or("ask-agent", "\u{21e7}\u{2318}A") {
+                said.push_str(&format!(" \u{b7} {keys} asks {asked}"));
+            }
             self.say_for(id, said, false, SETTLED, cx);
             return;
         }

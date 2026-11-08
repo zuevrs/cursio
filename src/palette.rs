@@ -3857,7 +3857,15 @@ impl ListDelegate for Rows {
                     .into_any_element(),
             ),
             Trailing::Prefix(prefix) => Some(controls::key_cap_over(prefix.to_string(), cap_ink, cap_fill).into_any_element()),
-            Trailing::Tab(index) => Some(controls::aside_over(controls::menu_keys(&format!("\u{2318}{}", index + 1)), quiet).into_any_element()),
+            Trailing::Tab(index) => {
+                // The key of Go to tab N: Command and the number on a Mac, and what the window binds there on a PC (which may be none).
+                let keys = if crate::keymap::windows::windows_keys() {
+                    crate::keymap::live::hint(&format!("tab-{}", index + 1)).map(str::to_string)
+                } else {
+                    Some(format!("\u{2318}{}", index + 1))
+                };
+                keys.map(|keys| controls::aside_over(controls::menu_keys(&keys), quiet).into_any_element())
+            }
             Trailing::Scheme { family, current, custom } => Some(
                 div()
                     .flex()

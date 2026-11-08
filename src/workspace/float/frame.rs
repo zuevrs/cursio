@@ -332,7 +332,7 @@ impl Workspace {
             controls::icon_button(("float-return-button", id), assets::PIP_BACK, theme)
                 .chrome()
                 .shown_with(group.clone())
-                .tooltip(widgets::tip("Return to split", None, Some("\u{2303}\u{2318}P".to_string()), theme))
+                .tooltip(widgets::tip("Return to split", None, crate::keymap::live::tip_keys("pop-out-pane", "\u{2303}\u{2318}P"), theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     this.return_to_split(id, window, cx);
@@ -343,7 +343,7 @@ impl Workspace {
             controls::icon_button(("float-close-button", id), assets::CLOSE, theme)
                 .chrome()
                 .shown_with(group)
-                .tip("Close pane", Some("\u{2318}W"))
+                .tip("Close pane", crate::keymap::live::keys_or("close-pane", "\u{2318}W"))
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     this.request_close_pane(id, event.click_count() > 1, window, cx);
