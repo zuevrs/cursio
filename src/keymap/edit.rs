@@ -580,7 +580,7 @@ pub fn waits(keys: &KeysConfig) -> Vec<Wait> {
                 let goes_on = path.len() > whole.len() && path[..whole.len()] == whole[..];
                 let known = found.iter().any(|held| held.short.id == short.id && held.short_path == whole && held.long.id == long.id && held.long_path == *path);
                 if goes_on && !known {
-                    found.push(Wait { short, short_path: whole.clone(), long: *long, long_path: path.clone() });
+                    found.push(Wait { short, short_path: whole.clone(), long, long_path: path.clone() });
                 }
             }
         }

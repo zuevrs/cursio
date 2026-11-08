@@ -18,7 +18,7 @@ fn sequences() -> config::KeysConfig {
 
 /// What a timer does in a real run: the wait that is over is settled.
 fn settle(cx: &mut TestAppContext) {
-    cx.update(|cx| listen::settle(cx));
+    cx.update(listen::settle);
 }
 
 #[gpui_kit::test]

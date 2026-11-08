@@ -337,7 +337,9 @@ const FAMILIES: [(&str, &str); 1] = [("focus-pane-", "Focus pane")];
 const ARROWS: &str = "\u{2191}\u{2193}\u{2190}\u{2192}";
 
 impl Armed {
-    /// What the hint lists while the second key is waited for: each command once, with its key or keys.
+    /// What the hint lists after the prefix alone: each command once, with its key or keys. The window asks `choices_after` with what has been typed, so
+    /// this is for the tests that look at the prefix's own hint.
+    #[cfg(test)]
     pub fn choices(&self) -> Vec<Choice> {
         self.prefix.clone().map_or_else(Vec::new, |prefix| self.choices_after(&[prefix], None))
     }

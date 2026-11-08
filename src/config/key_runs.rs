@@ -40,7 +40,8 @@ pub enum Place {
 }
 
 impl Place {
-    /// The word the file has for it.
+    /// The word the file has for it, for the tests that read it back.
+    #[cfg(test)]
     pub fn word(self) -> &'static str {
         match self {
             Place::Background => "background",
@@ -109,6 +110,8 @@ impl KeyRuns {
         read
     }
 
+    /// Whether the file has no entry that could be read, for the tests (the window asks `Scripts`, which is what is left after the keys are judged).
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.runs.is_empty()
     }

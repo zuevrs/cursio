@@ -118,7 +118,7 @@ fn the_first_press_of_a_line_asks_and_runs_nothing_and_run_runs_it_in_its_folder
     let [pwd, pane, folder_name, project, words] = parts[..] else { panic!("five parts: {one:?}") };
     assert_eq!(std::fs::canonicalize(pwd).ok(), std::fs::canonicalize(&work).ok(), "it ran in the folder of the entry");
     assert_eq!((pane, folder_name, project, words), ("100", work.to_string_lossy().as_ref(), "", ""), "the pane that had the keyboard, the folder, no project");
-    assert_eq!(allowed(cx, &workspace), [line.clone()], "the yes is kept for the line, in the layout and not in the file");
+    assert_eq!(allowed(cx, &workspace), std::slice::from_ref(&line), "the yes is kept for the line, in the layout and not in the file");
     assert_eq!(notice(cx, &workspace), None, "a program that ended well says nothing");
 
     // The second press of the same line asks nothing.
