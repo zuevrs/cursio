@@ -107,7 +107,7 @@ fn takes_a_password_flag(line: &str) -> bool {
     let words: Vec<&str> = line.split_whitespace().map(|word| word.trim_matches(|ch| matches!(ch, '"' | '\'' | ',' | ';' | '(' | ')'))).collect();
     let is_pair = |value: &str| value.split_once([':', ',']).is_some_and(|(user, password)| !user.is_empty() && !password.is_empty());
     PASSWORD_FLAGS.iter().any(|(programs, flags, way, also)| {
-        let Some(at) = words.iter().position(|word| programs.contains(&word.rsplit('/').next().unwrap_or(word))) else {
+        let Some(at) = words.iter().position(|word| programs.contains(&crate::os_paths::last_part(word))) else {
             return false;
         };
         if also.is_some_and(|needed| !words.contains(&needed)) {

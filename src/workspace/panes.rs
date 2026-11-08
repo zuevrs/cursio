@@ -2166,7 +2166,7 @@ const TAKES_THE_LINE: &[&str] = &[
 /// Whether the program in the foreground of a pane (`Terminal::process`) is one that takes what is typed as its input.
 fn takes_the_line(program: &str) -> bool {
     let first = program.split_whitespace().next().unwrap_or("");
-    let name = first.trim_start_matches('-').rsplit('/').next().unwrap_or("").to_ascii_lowercase();
+    let name = crate::os_paths::last_part(first.trim_start_matches('-')).to_ascii_lowercase();
     TAKES_THE_LINE.contains(&name.as_str())
 }
 

@@ -313,7 +313,7 @@ pub(super) struct MergeTask {
 /// The program a command line starts: the name of the file, without its folder.
 fn program_of(command: &str) -> &str {
     let first = command.split_whitespace().next().unwrap_or("");
-    first.rsplit('/').next().unwrap_or(first)
+    crate::os_paths::last_part(first)
 }
 
 /// How the words of a new task reach the agent: on its command line, said to its chat once it is up, or copied.

@@ -1,10 +1,16 @@
 //! What the compiler cannot say about Windows. `release/windows/check.sh` counts what does not build there (the numbers in
-//! `.github/windows-errors.txt`, which only go down); this module counts what builds and is then wrong without a word. Three kinds of
+//! `.github/windows-errors.txt`, which only go down); this module counts what builds and is then wrong without a word. Eight kinds of
 //! place in the program (not in the tests), each a table of files, how many places, and a few words on what the place does:
 //! - `HOME`: a read of the variable. A Mac has it for every program; Windows has `USERPROFILE`, and `HOME` only under Git Bash.
 //! - `Command::new(`: a child program. From a program with no console of its own (a window on Windows) every child opens a console
 //!   window unless it is started with `CREATE_NO_WINDOW`, and a program named `npx` is `npx.cmd` there.
 //! - `"/tmp"`: a literal folder. Windows has no such folder; `std::env::temp_dir()` is the one answer on both.
+//! - a name with a `/` in it given to `join(`, and the last name of a path cut at a `/` alone: a place has `\` between its names on
+//!   Windows, so the text of one that is made or cut so has two kinds of separator, or none.
+//! - `SHELL`: a read of the variable. Windows has none (Git Bash sets one) and no login shell to ask for a PATH.
+//! - `.join(":")`: a list joined with a colon. A PATH is cut and joined with a semicolon on Windows, where a colon ends a drive.
+//! - `fs::rename(`: a file or a folder put over another. Windows refuses it for a moment while another program holds the file, so
+//!   Cursio's own places ask `os_fs::rename_over`, which tries again.
 //!
 //! A table only shrinks. A file that has MORE places than its row, or has a place and no row, fails the test and names the file and the
 //! line, so that a new place is mended (the helpers of the Windows work, `docs/WINDOWS.md` says which) or, if it has to stay, given a

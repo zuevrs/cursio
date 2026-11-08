@@ -242,7 +242,7 @@ fn spawn_until(command: &mut Command, deadline: Instant) -> io::Result<Child> {
 impl Runner for Local {
     fn run(&self, args: &[String]) -> Result<Out, Error> {
         let program = self.resolve_program()?;
-        let mut command = Command::new(&program);
+        let mut command = crate::os_exec::command(&program);
         command
             .args(args)
             .stdin(Stdio::null())

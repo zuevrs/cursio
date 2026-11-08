@@ -133,7 +133,7 @@ const MOST_NAME: usize = 1024;
 /// another (`/usr/local/bin/Kubectl` and `kubectl` are one).
 fn base(word: &str) -> String {
     let word = word.trim_start_matches('-');
-    word.rsplit('/').next().unwrap_or(word).to_ascii_lowercase()
+    crate::os_paths::last_part(word).to_ascii_lowercase()
 }
 
 /// A `NAME=value` setting that stands before a program on a command line.

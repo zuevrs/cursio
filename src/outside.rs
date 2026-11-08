@@ -81,7 +81,7 @@ pub struct Proc {
 }
 
 fn base_of(path: &str) -> &str {
-    path.trim().rsplit('/').next().unwrap_or("")
+    crate::os_paths::last_part(path.trim())
 }
 
 /// A line of `ps -o ppid=,tty=,comm= -p PID`: the parent, the terminal and the name, which is last because it may have
@@ -132,7 +132,7 @@ fn proc_in_process(_: u32) -> Option<Proc> {
 
 /// The same through `ps`, which tells pids and names and nothing else (never the command line, never the environment).
 fn proc_by_ps(pid: u32) -> Option<Proc> {
-    let out = std::process::Command::new(crate::agents::on_path("ps"))
+    let out = crate::os_exec::command(crate::agents::on_path("ps"))
         .args(["-o", "ppid=,tty=,comm=", "-p", &pid.to_string()])
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

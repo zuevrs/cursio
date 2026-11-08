@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 /// The most that is listed of one folder: a folder with more has the rest
@@ -302,7 +302,7 @@ pub(crate) fn git_project_of(dir: &Path, home: Option<&Path>) -> GitLookup {
                 return GitLookup::Broken;
             }
             _ => {
-                if here.join(".bare").is_dir() && here.join(".bare/HEAD").is_file() {
+                if here.join(".bare").is_dir() && here.join(".bare").join("HEAD").is_file() {
                     return GitLookup::Found(GitFound {
                         root: here.to_path_buf(),
                         branch: branch_from_gitdir(&here.join(".bare")),
@@ -638,7 +638,7 @@ fn git_in(path: &str, home: &str) -> Option<PathBuf> {
             dirs.push(extra.to_string());
         }
     }
-    dirs.push(format!("{home}/.nix-profile/bin"));
+    dirs.push(crate::os_paths::join_text(home, ".nix-profile/bin"));
     // A program has the file name that the system runs: `git` on a Unix, `git.exe` and the other endings of PATHEXT on Windows.
     let files = crate::os_exec::program_names("git");
     dirs.into_iter().flat_map(|dir| files.iter().map(move |file| Path::new(&dir).join(file))).filter(|path| path.is_absolute()).find(|path| {
@@ -664,7 +664,7 @@ const GIT_MOST: u64 = 4 * 1024 * 1024;
 /// What it wrote, when it said it in time.
 pub(crate) fn ask_git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let program = git().ok_or(GIT_NOT_INSTALLED)?;
-    let mut command = Command::new(program);
+    let mut command = crate::os_exec::command(program);
     command
         .args(["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=off"])
         .args(args)
@@ -676,7 +676,6 @@ pub(crate) fn ask_git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    crate::os_exec::quiet(&mut command);
     let mut child = command.spawn().map_err(|problem| problem.to_string())?;
     let mut out = child.stdout.take().ok_or("no output")?;
     let reader = std::thread::spawn(move || {
@@ -1177,6 +1176,7 @@ mod tests {
     /// The git of the person who runs the tests asks about a clone made here, with nothing of
     /// theirs read: a home of its own, and no config. What it said, when it could be run.
     fn git_said(dir: &Path, args: &[&str]) -> Option<std::process::Output> {
+        use std::process::Command;
         let program = git()?;
         Command::new(program)
             .args(args)
@@ -1354,6 +1354,7 @@ mod tests {
 
     #[test]
     fn what_a_tab_says_of_its_folder_is_read_from_git_s_files_and_what_git_says_of_its_state() {
+        use std::process::Command;
         use crate::facts::Head;
         let root = folder("facts");
         let git = |args: &[&str]| {

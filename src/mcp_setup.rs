@@ -9,7 +9,7 @@
 //! beside the new one. Only what is Cursio's is touched.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -406,7 +406,7 @@ fn first_line(bytes: &[u8]) -> String {
 /// git does) and nothing to read, and it has `patience()` to end in: past that, it and what it started are ended. A failure is told in one
 /// line, the program's own words where it has any.
 pub(crate) fn run(program: &Path, words: &[String]) -> Result<String, String> {
-    let mut command = Command::new(program);
+    let mut command = crate::os_exec::command(program);
     command.args(words).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     crate::gitops::lead_group(&mut command);
     let deadline = Instant::now() + patience();

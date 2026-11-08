@@ -34,7 +34,7 @@ const MARK: &str = "cursio-path:";
 
 /// The folders a link may go into, in the order they are tried: the ones that need no rights first.
 pub fn places(home: &Path) -> [PathBuf; 4] {
-    [home.join(".local/bin"), home.join("bin"), PathBuf::from("/usr/local/bin"), PathBuf::from("/opt/homebrew/bin")]
+    [home.join(".local").join("bin"), home.join("bin"), PathBuf::from("/usr/local/bin"), PathBuf::from("/opt/homebrew/bin")]
 }
 
 /// The four folders in words, for a line that says why none of them could be used.
@@ -112,7 +112,7 @@ impl Disk for RealDisk {
         let beside = at.with_file_name(format!(".{COMMAND}-link-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
         let _ = std::fs::remove_file(&beside);
         symlink(to, &beside)?;
-        std::fs::rename(&beside, at).inspect_err(|_| {
+        crate::os_fs::rename_over(&beside, at).inspect_err(|_| {
             let _ = std::fs::remove_file(&beside);
         })
     }
@@ -189,7 +189,7 @@ fn path_from(text: &str) -> Option<Vec<PathBuf>> {
 /// starts it). Slow, as it starts a shell: it runs out of the way of the window. Only the PATH is asked for and kept; nothing else the
 /// shell prints is read. None when the shell is not one whose words are known, does not answer in time, or says nothing usable.
 pub fn shell_path() -> Option<Vec<PathBuf>> {
-    let shell = PathBuf::from(std::env::var_os("SHELL")?);
+    let shell = crate::os_paths::login_shell_path()?;
     let script = path_script(shell.file_name()?.to_str()?)?;
     path_from(&crate::agents::login_shell_output(&shell, script, ASK_FOR))
 }

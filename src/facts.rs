@@ -728,7 +728,7 @@ fn row_of<M: Clone>(line: &PaneLine<M>, kid: bool, home: Option<&Path>) -> Progr
 fn from_home(path: &str, home: Option<&Path>) -> String {
     match home.and_then(|home| Path::new(path).strip_prefix(home).ok()) {
         Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
-        Some(rest) => format!("~/{}", rest.display()),
+        Some(rest) => crate::os_paths::tilde_form(rest),
         None => path.to_string(),
     }
 }

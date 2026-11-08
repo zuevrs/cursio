@@ -13,10 +13,10 @@ pub(super) fn greeting(who: &str, cwd: &str, (commands, files): (bool, bool), th
         Some(logo) => widgets::Face::Logo(logo),
         None => widgets::Face::Initials(crate::rail::monogram(who)),
     };
-    let home = std::env::var_os("HOME").map(|home| home.to_string_lossy().into_owned()).filter(|home| !home.is_empty());
+    let home = crate::os_paths::home_var().map(|home| home.to_string_lossy().into_owned()).filter(|home| !home.is_empty());
     let folder = match home {
         Some(home) if cwd == home => "~".to_string(),
-        Some(home) if cwd.starts_with(&format!("{home}/")) => format!("~{}", &cwd[home.len()..]),
+        Some(home) if cwd.strip_prefix(&home).is_some_and(|rest| rest.starts_with(crate::os_paths::separators())) => format!("~{}", crate::os_paths::with_slashes(&cwd[home.len()..])),
         _ => cwd.to_string(),
     };
     let reach = match (commands, files) {
@@ -269,7 +269,7 @@ fn silent_words_for(who: &str, command: Option<&str>, local: bool, bad: Option<&
     let download = program
         .first()
         .filter(|first| crate::asked::fetches(first))
-        .map(|first| format!(" {} may still be downloading it.", first.rsplit('/').next().unwrap_or(first)))
+        .map(|first| format!(" {} may still be downloading it.", crate::os_paths::last_part(first)))
         .unwrap_or_default();
     if product.is_some_and(|product| product.has_screen(local)) {
         format!("It has not answered yet.{download} Its Terminal may show why.")
@@ -2247,7 +2247,7 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
         let shown = files.iter().take(plan.shown).enumerate().map(|(at, file)| {
             let key = format!("edit-{ix}-{at}");
             let diff = view.read_with(cx, |this, _| this.is_open(&key, false)).unwrap_or(false);
-            let name = file.path.rsplit('/').next().unwrap_or(&file.path).to_string();
+            let name = crate::os_paths::last_part(&file.path).to_string();
             // A badge for the languages that have one; the others keep the picture of a file.
             let lead: AnyElement = match cursor::kind_of(&file.path) {
                 Some(kind) => cursor::file_badge(kind, theme, card).into_any_element(),

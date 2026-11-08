@@ -373,7 +373,7 @@ fn shorten(path: &str) -> String {
             let home = home.to_string_lossy();
             match path.strip_prefix(home.as_ref()) {
                 Some("") => "~".to_string(),
-                Some(rest) if rest.starts_with('/') => format!("~{rest}"),
+                Some(rest) if rest.starts_with(crate::os_paths::separators()) => format!("~{}", crate::os_paths::with_slashes(rest)),
                 _ => path.to_string(),
             }
         }
@@ -3636,7 +3636,7 @@ pub(crate) fn with_agent_model(line: crate::agents::StartLine, model: Option<&st
         return Ok((updated, true));
     }
     let raw_bin = crate::agents::binary_of(&cmd).unwrap_or_default().trim_matches(['"', '\'']);
-    let base = raw_bin.rsplit('/').next().unwrap_or(raw_bin);
+    let base = crate::os_paths::last_part(raw_bin);
     let vendor = crate::vendors::by_binary(base).or_else(|| crate::vendors::by_key(base));
     let Some(flag) = vendor.and_then(crate::catalogue::terminal_model_flag) else {
         let shown = if base.is_empty() { cmd.as_str() } else { base };

@@ -214,8 +214,8 @@ fn field(hint: &'static str, theme: Theme, window: &mut Window, cx: &mut Context
 
 /// A path as typed, with `~/` meaning the home folder.
 fn expand_home(path: &str) -> String {
-    match (path.strip_prefix("~/"), crate::procinfo::home()) {
-        (Some(rest), Some(home)) => home.join(rest).display().to_string(),
+    match (crate::os_paths::tilde_below(path), crate::procinfo::home()) {
+        (Some(rest), Some(home)) => crate::os_paths::below(&home, rest).display().to_string(),
         _ => path.to_string(),
     }
 }

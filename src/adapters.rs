@@ -38,7 +38,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use crate::os_fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -253,7 +253,7 @@ pub fn bin_of(folder: &Path, package: &str) -> Option<PathBuf> {
     let file = match json.get("bin")? {
         serde_json::Value::String(file) => file.clone(),
         serde_json::Value::Object(map) => {
-            let short = package.rsplit('/').next().unwrap_or(package);
+            let short = crate::os_paths::last_part(package);
             map.get(short).or_else(|| map.values().next())?.as_str()?.to_string()
         }
         _ => return None,
@@ -474,7 +474,7 @@ fn run_tool(program: &Path, args: &[&OsStr], home: &Path, within: Duration, prog
     let stem = format!(".npm-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
     let (out_file, err_file) = (home.join(format!("{stem}.out")), home.join(format!("{stem}.err")));
     let result = (|| {
-        let mut command = Command::new(program);
+        let mut command = crate::os_exec::command(program);
         command
             .args(args)
             .env("npm_config_update_notifier", "false")
@@ -609,7 +609,7 @@ fn install_package(w: &Where, tools: &Tools, adapter: &Adapter, spec: &str, prog
         let target = w.home.join(&folder);
         if bin_of(&target, &adapter.package).is_none() {
             let _ = fs::remove_dir_all(&target);
-            fs::rename(&temp, &target)?;
+            crate::os_fs::rename_over(&temp, &target)?;
             // A folder that was just put in place holds a program that no one has run: the system looks at it the first time, which costs seconds.
             // It is done here, in the background, so that the first Thread of the agent does not pay it (the install's result is not held back).
             warm_in_background(w, adapter, &folder);
@@ -669,7 +669,7 @@ pub(crate) fn claim_warm(w: &Where, adapter: &Adapter, folder: &str, os: &str, a
 /// Runs `program --version` once, at the lower priority of what nobody waits for, its words thrown away, in a group of its own so that the clock
 /// ends all of it: a program that is still going after `within` is ended.
 pub(crate) fn warm_run(program: &Path, within: Duration) -> Warmed {
-    let mut command = Command::new(program);
+    let mut command = crate::os_exec::command(program);
     command.arg("--version").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     let Ok(mut child) = crate::os_process::own_group(&mut command).spawn() else {
         return Warmed::NotStarted;

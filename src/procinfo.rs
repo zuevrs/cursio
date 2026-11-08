@@ -114,7 +114,7 @@ impl Looked {
 /// The last part of a path, without the dash that a login shell's name begins with.
 fn base(text: &str) -> &str {
     let text = text.trim_start_matches('-');
-    text.rsplit('/').next().unwrap_or(text)
+    crate::os_paths::last_part(text)
 }
 
 /// A program that only passes a command through (`sudo kubectl get pods`): what a person means by the pane is the command, so the name,

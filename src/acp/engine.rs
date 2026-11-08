@@ -1804,7 +1804,7 @@ pub(crate) fn launcher_silent_words(program: &str, press: &str) -> String {
 
 fn tidy_home(path: &std::path::Path) -> String {
     let shown = path.display().to_string();
-    match std::env::var("HOME") {
+    match crate::os_paths::home_var().and_then(|home| home.into_string().ok()).ok_or(()) {
         Ok(home) => tidy_home_in(&shown, &home),
         _ => shown,
     }
@@ -1814,9 +1814,9 @@ fn tidy_home(path: &std::path::Path) -> String {
 /// `/Users/me` the folder `/Users/me2/x` is another person's, and `~2/x` (what the text prefix made of it) is a word that no place turns back into a folder, since they know `~`
 /// and `~/rest` and a whole path (`fix186` t5, b760). A home that ends in a slash is the same home, and the root of the disk is no home to write as `~`.
 pub(super) fn tidy_home_in(shown: &str, home: &str) -> String {
-    let home = home.trim_end_matches('/');
+    let home = home.trim_end_matches(crate::os_paths::separators());
     match shown.strip_prefix(home) {
-        Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => format!("~{rest}"),
+        Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with(crate::os_paths::separators())) => format!("~{}", crate::os_paths::with_slashes(rest)),
         _ => shown.to_string(),
     }
 }

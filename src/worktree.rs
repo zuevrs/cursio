@@ -50,6 +50,10 @@ mod size_tests;
 /// alone does it, while it is open, so the headless server has no part of it.
 #[cfg(feature = "gui")]
 pub mod clean;
+#[cfg(test)]
+mod windows_paths_tests;
+#[cfg(test)]
+mod hostile_names_tests;
 
 use crate::config::Config;
 use crate::disk;
@@ -59,7 +63,9 @@ use std::fs;
 use std::io::Read;
 use crate::os_fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
+#[cfg(any(test, target_os = "macos"))]
+use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -166,7 +172,7 @@ const NO_GIT: &str = "git is not installed: install it, then try again";
 /// lock that only a refresh of the index wants, and ended if it takes too long.
 fn run(dir: &Path, args: &[&str], patience: Duration) -> Result<Said, String> {
     let program = disk::git().ok_or(NO_GIT)?;
-    let mut command = Command::new(program);
+    let mut command = crate::os_exec::command(program);
     command
         .arg("-C")
         .arg(dir)
@@ -276,8 +282,8 @@ pub fn expand(path: &str, home: Option<&Path>) -> String {
     if path == "~" {
         return home.to_string_lossy().into_owned();
     }
-    if let Some(rest) = path.strip_prefix("~/") {
-        return home.join(rest).to_string_lossy().into_owned();
+    if let Some(rest) = crate::os_paths::tilde_below(path) {
+        return crate::os_paths::below(home, rest).to_string_lossy().into_owned();
     }
     path.to_string()
 }
@@ -303,11 +309,25 @@ pub fn place(main: &Path, name: &str, dir: Option<&Path>) -> Option<PathBuf> {
     })
 }
 
+/// The words for a folder that Windows cannot make because its path is 248 characters or more (`CreateDirectory` refuses that however the disk is).
+/// A shorter one may still fail where the files inside would pass 260; how much is left for them is not known here, so that is git's to say.
+#[cfg(any(windows, test))]
+fn too_long_for_windows(path: &Path) -> Option<String> {
+    const MOST: usize = 247;
+    let units = path.to_string_lossy().encode_utf16().count();
+    (units > MOST).then(|| {
+        format!(
+            "the folder for the task would be {units} characters long, and Windows cannot make a folder with more than {MOST}: \
+             a shorter name for the task, or a shorter worktree_dir"
+        )
+    })
+}
+
 /// A path as it is shown: with the home folder written as `~`.
 pub fn shown(path: &Path, home: Option<&Path>) -> String {
     match home.and_then(|home| path.strip_prefix(home).ok()) {
         Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
-        Some(rest) => format!("~/{}", rest.display()),
+        Some(rest) => crate::os_paths::tilde_form(rest),
         None => path.display().to_string(),
     }
 }
@@ -589,8 +609,15 @@ pub fn plan(project: &Project, name: &str, base: Option<&str>, options: &Options
         return Err(format!("a branch called {branch} is there already: another name, or archive the task that has it"));
     }
     let path = place(&project.main, &name, options.dir.as_deref()).ok_or("the project has no place to put a task")?;
-    if path.starts_with(&project.top) || path.starts_with(&project.main) {
+    if crate::os_fs::is_within(&path, &project.top) || crate::os_fs::is_within(&path, &project.main) {
         return Err(format!("{} is inside the project: its files would show as changes of it", path.display()));
+    }
+    // A project that has `core.longpaths` on has told git to ask Windows for long paths in the form it takes, so that one is not refused here.
+    #[cfg(windows)]
+    if let Some(words) = too_long_for_windows(&path)
+        && ask(&project.top, &["config", "--type=bool", "--get", "core.longpaths"]).as_deref() != Ok("true")
+    {
+        return Err(words);
     }
     if fs::symlink_metadata(&path).is_ok() {
         return Err(format!("{} is there already: another name", path.display()));
@@ -817,7 +844,7 @@ fn ensure_parent_inside(new: &Path, relative: &Path) -> Result<(), String> {
 
 fn carry_one(top: &Path, new: &Path, relative: &Path, cow: bool) -> Result<(), String> {
     let from = crate::os_fs::canonical(&top.join(relative)).map_err(|_| "it is not there".to_string())?;
-    if !from.starts_with(top) {
+    if !crate::os_fs::is_within(&from, top) {
         return Err("it is a link that leaves the project".to_string());
     }
     let meta = fs::metadata(&from).map_err(|error| crate::io_words::why(&error))?;
@@ -900,7 +927,7 @@ pub fn clone_caches(project: &Project, new: &Path, cow: bool, stop: &Stop) -> Ve
             continue;
         };
         let Ok(real) = crate::os_fs::canonical(&source) else { continue };
-        if !real.starts_with(&top) && !real.starts_with(&main) {
+        if !crate::os_fs::is_within(&real, &top) && !crate::os_fs::is_within(&real, &main) {
             continue;
         }
         if ensure_parent_inside(&new, &relative).is_err() {
@@ -1046,7 +1073,7 @@ fn run_setup(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str, c
     let (Ok(out), Ok(err)) = (file.try_clone(), file.try_clone()) else {
         return failed("cannot keep its words".to_string());
     };
-    let mut process = Command::new(shell);
+    let mut process = crate::os_exec::command(shell);
     process.args(flags);
     crate::os_shell::push_line(&mut process, shell, command);
     process
@@ -2155,7 +2182,7 @@ fn agent_at_work_in(root: &Path, panes: &[crate::wire::PaneInfo]) -> Option<Stri
     use crate::wire::AgentState::{Waiting, Working};
     panes.iter().find_map(|pane| {
         let status = pane.status.as_ref()?;
-        let inside = pane.cwd.as_deref().is_some_and(|cwd| Path::new(cwd).starts_with(root));
+        let inside = pane.cwd.as_deref().is_some_and(|cwd| crate::os_fs::is_within(Path::new(cwd), root));
         let works = pane.exited.is_none() && inside && matches!(status.state, Working | Waiting);
         works.then(|| format!("{} (pane {})", status.agent.as_deref().unwrap_or(&pane.process), pane.id))
     })

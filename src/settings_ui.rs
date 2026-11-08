@@ -3397,7 +3397,7 @@ impl SettingsView {
     }
 
     fn add_root_named(&mut self, typed: String, window: &mut Window, cx: &mut Context<Self>) {
-        let root = typed.trim().trim_end_matches('/').to_string();
+        let root = typed.trim().trim_end_matches(crate::os_paths::separators()).to_string();
         let home = roots::home();
         let note = match projects::expand_root(&root, home.as_deref()) {
             _ if root == "~" => Some("That is the whole home folder: name a folder in it, like ~/code".to_string()),

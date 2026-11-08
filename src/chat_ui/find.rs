@@ -217,7 +217,7 @@ impl Find {
                 contains_folded(text, needle)
                     || files
                         .iter()
-                        .any(|file| contains_folded(file.rsplit('/').next().unwrap_or(file), needle))
+                        .any(|file| contains_folded(crate::os_paths::last_part(file), needle))
             }
             Item::Said(_) => unreachable!(),
             Item::Thought(text) | Item::Note { text, .. } | Item::Undone { words: text, .. } => {
@@ -424,7 +424,7 @@ fn words(item: &Item) -> String {
         Item::User { text, files, .. } => {
             out.push_str(text);
             for file in files {
-                line(&mut out, file.rsplit('/').next().unwrap_or(file));
+                line(&mut out, crate::os_paths::last_part(file));
             }
         }
         Item::Said(text) => out = plain_of_said(text),

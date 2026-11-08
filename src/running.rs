@@ -350,7 +350,7 @@ pub fn name_of(args: &[String]) -> String {
     );
     let mut name = program.clone();
     if runner {
-        let after = args.iter().skip_while(|arg| arg.rsplit('/').next() != Some(program.as_str())).skip(1);
+        let after = args.iter().skip_while(|arg| crate::os_paths::last_part(arg) != program.as_str()).skip(1);
         for word in after.filter(|word| !word.starts_with('-')).take(2) {
             name.push(' ');
             name.push_str(word);

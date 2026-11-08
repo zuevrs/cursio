@@ -761,7 +761,7 @@ fn keep_file(bytes: &[u8], stem: &str, extension: &str, dir: &Path) -> std::io::
         .mode(0o600)
         .open(&staging)
         .and_then(|mut file| file.write_all(bytes))
-        .and_then(|()| std::fs::rename(&staging, &path));
+        .and_then(|()| crate::os_fs::rename_over(&staging, &path));
     if written.is_err() {
         let _ = std::fs::remove_file(&staging);
     }

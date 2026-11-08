@@ -58,7 +58,15 @@ fn shown(name: &str) -> String {
 /// known). Single quotes keep everything as it is; double quotes keep everything but a backslash before `"`, `\`, `$` or a backquote; a backslash
 /// outside quotes makes the next letter an ordinary one, and one that ends the text is itself. A pair of quotes with nothing in it is an empty word.
 /// Only a space and a tab separate words (a no-break space is a letter, as it is for a shell). No words at all is `Ok` with an empty list.
+/// On Windows a backslash outside quotes is an ordinary letter (`split_by`).
 pub fn split(text: &str, home: Option<&str>) -> Result<Vec<String>, Why> {
+    split_by(text, home, !cfg!(windows))
+}
+
+/// `split`, where `escapes` says whether a backslash outside quotes makes the next letter an ordinary one: it does for the shells of a Unix, and
+/// it does not on Windows, where a backslash is what a place is written with (`C:\tools\agent.exe`, which would be `C:toolsagent.exe`) and a
+/// word with a space in it is quoted.
+fn split_by(text: &str, home: Option<&str>, escapes: bool) -> Result<Vec<String>, Why> {
     if text.len() > MOST * 4 || text.chars().count() > MOST {
         return Err(Why::TooLong);
     }
@@ -105,13 +113,17 @@ pub fn split(text: &str, home: Option<&str>) -> Result<Vec<String>, Why> {
                     }
                 }
             }
-            '\\' => {
+            '\\' if escapes => {
                 begun = true;
                 word.push(letters.next().unwrap_or('\\'));
             }
             '~' if !begun => {
                 begun = true;
-                let at_the_end = matches!(letters.peek().copied(), None | Some(' ') | Some('\t') | Some('/'));
+                let at_the_end = match letters.peek().copied() {
+                    None | Some(' ') | Some('\t') | Some('/') => true,
+                    Some('\\') => !escapes,
+                    _ => false,
+                };
                 match home {
                     Some(home) if at_the_end => word.push_str(home),
                     _ => word.push('~'),
@@ -147,11 +159,13 @@ pub fn resolve(program: &str, cwd: Option<&Path>, dirs: &[PathBuf]) -> Result<Pa
     if program.is_empty() {
         return Err(Why::NotFound(String::new()));
     }
-    if !program.contains('/') {
+    if !crate::os_exec::has_separator(program) {
         return crate::agents::find(program, dirs).ok_or_else(|| Why::NotFound(program.to_string()));
     }
     let given = PathBuf::from(program);
     let path = if given.is_absolute() { given } else { cwd.map_or(given.clone(), |dir| dir.join(&given)) };
+    // Where programs are run by their ending (Windows), a way that has none is the file that one of the endings makes of it (`agent` is `agent.cmd`).
+    let path = crate::os_exec::program_names(&path.to_string_lossy()).into_iter().map(PathBuf::from).find(|file| runs(file)).unwrap_or(path);
     match std::fs::metadata(&path) {
         Err(_) => Err(Why::NotFound(program.to_string())),
         Ok(_) if runs(&path) => Ok(path),
@@ -175,8 +189,9 @@ pub fn prepare(text: &str, home: Option<&str>, cwd: Option<&Path>, dirs: &[PathB
 mod tests {
     use super::*;
 
+    /// The words as a shell of a Unix splits them, which is what `split` is on every system but Windows (`split_by`), so that these pins hold on all of them.
     fn words(text: &str) -> Vec<String> {
-        split(text, Some("/Users/me")).expect("a text that splits")
+        split_by(text, Some("/Users/me"), true).expect("a text that splits")
     }
 
     #[test]
@@ -212,6 +227,37 @@ mod tests {
         assert_eq!(words(r"my\ shell --flag"), ["my shell", "--flag"]);
         assert_eq!(words(r"a\'b \"), ["a'b", "\\"], "a backslash that ends the text is itself");
         assert_eq!(words(r"a\\b"), [r"a\b"]);
+    }
+
+    #[test]
+    fn where_a_backslash_is_a_letter_a_path_of_windows_stays_whole_and_quotes_keep_a_space_in_it() {
+        let words = |text: &str| split_by(text, Some(r"C:\Users\me"), false).expect("a text that splits");
+        assert_eq!(words(r"C:\tools\agent.exe --flag"), [r"C:\tools\agent.exe", "--flag"]);
+        assert_eq!(words(r#""C:\Program Files\agent\agent.exe" -l"#), [r"C:\Program Files\agent\agent.exe", "-l"]);
+        assert_eq!(words(r"~\bin\agent.exe"), [r"C:\Users\me\bin\agent.exe"], "a tilde is the home folder before either slash");
+        assert_eq!(words(r"a\ b"), [r"a\", "b"], "a space still ends a word");
+        assert_eq!(words(r#"echo "a \"b\"""#), ["echo", r#"a "b""#], "inside double quotes a quote is still escaped");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_a_path_that_is_typed_with_backslashes_is_the_path_it_says() {
+        assert_eq!(split(r"C:\tools\agent.exe --flag", None), Ok(vec![r"C:\tools\agent.exe".to_string(), "--flag".to_string()]));
+        assert_eq!(split(r"~\bin\agent.exe", Some(r"C:\Users\me")), Ok(vec![r"C:\Users\me\bin\agent.exe".to_string()]));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_a_program_is_found_by_the_ending_it_is_run_with_and_a_way_with_backslashes_is_a_way() {
+        let folder = crate::testkit::scratch::fresh("terminal-command-windows");
+        std::fs::write(folder.join("agent.cmd"), "@echo off\r\n").unwrap();
+        std::fs::write(folder.join("notes.txt"), "text").unwrap();
+        let text = |name: &str| folder.join(name).to_string_lossy().into_owned();
+        assert_eq!(resolve("agent", None, &[folder.clone()]), Ok(folder.join("agent.cmd")), "a bare name, by its ending");
+        assert_eq!(resolve(&text("agent"), None, &[]), Ok(folder.join("agent.cmd")), "a way with no ending");
+        assert_eq!(resolve(&text("agent.cmd"), None, &[]), Ok(folder.join("agent.cmd")), "a way with backslashes that names the file");
+        assert!(matches!(resolve(&text("notes.txt"), None, &[]), Err(Why::NotAProgram(_))));
+        assert!(matches!(resolve(&text("missing"), None, &[]), Err(Why::NotFound(_))));
     }
 
     #[test]

@@ -28,7 +28,7 @@ fn is_assignment(word: &str) -> bool {
 
 /// The program's own name: `/usr/bin/ls` is `ls`.
 fn program_of(word: &str) -> &str {
-    word.rsplit('/').next().unwrap_or(word)
+    crate::os_paths::last_part(word)
 }
 
 /// The first word of what the program was asked that is its subcommand: no flag, no `+toolchain` (cargo's), and not the value of a flag that

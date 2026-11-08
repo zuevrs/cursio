@@ -120,11 +120,11 @@ fn file_unsaid(kind: &str, title: &str, details: &[Detail], file: Option<String>
 /// quote or a bracket round the word, a mark that ends a sentence after it and the lines that follow it are not part of it. A name of one letter
 /// is not found in the letters of `Read File`: it is a word or it is not there.
 fn says_file(title: &str, file: &str) -> bool {
-    let name = file.rsplit('/').find(|part| !part.is_empty()).unwrap_or(file);
+    let name = file.rsplit(crate::os_paths::separators()).find(|part| !part.is_empty()).unwrap_or(file);
     title.split_whitespace().any(|word| {
         let word = word.trim_start_matches(['`', '\'', '"', '(']).trim_end_matches(['`', '\'', '"', ')', ',', '?', '.']);
         let word = word.split(':').next().unwrap_or(word);
-        word == file || word == name || word.strip_suffix(name).is_some_and(|front| front.ends_with('/'))
+        word == file || word == name || word.strip_suffix(name).is_some_and(|front| front.ends_with(crate::os_paths::separators()))
     })
 }
 

@@ -93,7 +93,9 @@ fn here_now() -> Option<PathBuf> {
 /// (a link in the way is not looked through, as a shell's `cd` does not).
 fn full_path(word: &str, here: &Path, home: Option<&Path>) -> PathBuf {
     let joined = match (word.strip_prefix('~'), home) {
-        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => home.join(rest.trim_start_matches('/')),
+        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with(crate::os_paths::separators()) => {
+            crate::os_paths::below(home, rest.trim_start_matches(crate::os_paths::separators()))
+        }
         _ => here.join(word),
     };
     let mut path = PathBuf::new();
@@ -370,7 +372,7 @@ const CLOSE_END: &str = r#"); code=$?; if [ "$code" -ne 0 ]; then printf '\n[end
 fn tab_name_for(line: &str) -> Option<String> {
     let mut words = line.split_whitespace().skip_while(|word| word.contains('=') && !word.starts_with(['/', '.']));
     let first = words.next()?;
-    let mut name = first.rsplit('/').next().unwrap_or(first).to_string();
+    let mut name = crate::os_paths::last_part(first).to_string();
     let plain = |word: &str| word.starts_with(|ch: char| ch.is_ascii_alphanumeric()) && word.chars().all(|ch| ch.is_ascii_alphanumeric() || "_-.".contains(ch));
     for word in words.take(2) {
         if !plain(word) {

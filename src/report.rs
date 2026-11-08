@@ -7,7 +7,7 @@
 
 use crate::{config, doctor, server, wire};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// What stands in the place of what was taken out.
 const GONE: &str = "<removed>";
@@ -331,15 +331,18 @@ pub fn redact(text: &str) -> String {
 /// person logs in with is in the name of that folder, and a report is sent to somebody else. A folder whose name only begins with the same
 /// letters (`/Users/zedd` beside `/Users/zed`) is another's and stays. No home, or a home that is the root, changes nothing.
 pub(crate) fn hide_home(text: &str, home: &str) -> String {
-    let home = home.trim_end_matches('/');
-    if home.len() < 2 || !home.starts_with('/') {
+    let home = home.trim_end_matches(crate::os_paths::separators());
+    if home.len() < 2 || !crate::os_paths::is_rooted(home) {
         return text.to_string();
     }
-    let begins = |before: Option<char>| before.is_none_or(|ch| !(ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.' | '/')));
+    let begins = |before: Option<char>| {
+        before.is_none_or(|ch| !(ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.') || crate::os_paths::separators().contains(&ch)))
+    };
     let ends = |tail: &str| {
         let mut chars = tail.chars();
         match chars.next() {
-            None | Some('/') => true,
+            None => true,
+            Some(ch) if crate::os_paths::separators().contains(&ch) => true,
             // The full stop that ends a sentence, and not the dot of another name.
             Some('.') => chars.next().is_none_or(char::is_whitespace),
             Some(ch) => !(ch.is_alphanumeric() || matches!(ch, '_' | '-')),
@@ -420,7 +423,7 @@ const LOG_BYTES: u64 = 64 * 1024;
 
 /// What a command prints, trimmed; empty where it cannot be run.
 fn say(program: &str, args: &[&str]) -> String {
-    Command::new(program)
+    crate::os_exec::command(program)
         .args(args)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -639,7 +642,7 @@ pub fn write(out: &Path, stem: &str, parts: &Parts, use_zip: bool) -> Result<Rep
     }
     let archive = out.join(format!("{stem}.zip"));
     let zipped = use_zip
-        && Command::new(crate::agents::on_path("zip"))
+        && crate::os_exec::command(crate::agents::on_path("zip"))
             .current_dir(out)
             .args(["-q", "-r", "-X"])
             .arg(&archive)

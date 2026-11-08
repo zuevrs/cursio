@@ -26,89 +26,26 @@ const HOME: Table = Table {
     why: "Windows has USERPROFILE and no HOME (Git Bash sets one); take the folder from the one function of the Windows work that asks for it",
     places: |line, code| count(line, code, "var(\"HOME\")", false) + count(line, code, "var_os(\"HOME\")", false),
     rows: &[
-        ("src/acp/cli.rs", 1, "`spawn_failure_events` shows the folder of an agent that did not start as `~`"),
-        ("src/acp/engine.rs", 1, "`tidy_home` shows a folder as `~` in a message"),
-        ("src/agents.rs", 1, "`search_dirs` adds the places in the home folder where agents install their programs"),
-        ("src/browser.rs", 1, "`candidates` passes the home folder to the search for a Chromium browser"),
-        ("src/catalogue.rs", 1, "`agent_roster` looks for the nine agents on the PATH and in the home folder"),
-        ("src/chat_states.rs", 1, "`room` shows the folder of an empty Thread as `~`"),
-        // fix181 t1: `expand_chat_cwd` is gone; `ChatLog::folder` turns a `~` back into the home folder, from `procinfo::home()` (a test pins its own).
-        ("src/chat_ui/cards.rs", 1, "`greeting` shows the folder as `~`"),
-        ("src/chat_ui/newroom.rs", 1, "`room_facts` shows the folder of a Thread as `~`"),
-        ("src/chat_ui/view_offers.rs", 1, "`want_skills` looks for the skills that agents keep in the home folder"),
-        ("src/chat_ui/visual.rs", 1, "`save_visual` starts in the home folder when the Thread has no folder"),
-        ("src/cmdblocks.rs", 1, "`shorten_cwd_for_transient` shows the folder as `~`"),
-        ("src/codex_bridge.rs", 1, "`here` lists the Codex homes in which the steering sockets are looked for"),
-        ("src/complete.rs", 5, "the completions run the shell with the home folder, and complete paths and aliases from it"),
-        ("src/config.rs", 1, "`home` is the one home folder of Cursio's own files, with the password file as the fallback"),
-        ("src/disk.rs", 1, "`git` passes the home folder to the search for the git program"),
-        ("src/editor.rs", 1, "`system` looks for editors in the `Applications` of the home folder"),
-        ("src/files.rs", 1, "`editors` looks for editors in the `Applications` of the home folder"),
-        ("src/gitops/gh.rs", 1, "`usual_places` adds `~/.local/bin` and `~/.nix-profile/bin` to where `gh` is looked for"),
-        ("src/history.rs", 1, "`Env::current` reads the home folder to find the history file of the shell"),
-        ("src/machines.rs", 1, "`ssh_hosts` reads `~/.ssh/config` and `known_hosts`"),
-        ("src/procinfo.rs", 1, "`home` is the home folder that the look at a process uses"),
-        ("src/region.rs", 1, "`directory` keeps the pictures of a point under the home folder"),
-        ("src/report.rs", 1, "`write` takes the home folder out of the text of a report"),
-        ("src/settings_ui/browser_card.rs", 1, "`installed` looks for browsers in the `Applications` of the home folder"),
+        ("src/codex_bridge.rs", 1, "`here` lists the Codex homes in which the steering sockets are looked for: the sockets are in a folder of a Unix"),
+        ("src/history.rs", 1, "`Env::current` reads the home folder to find the history file of a Unix shell"),
         ("src/theme/custom/delete.rs", 1, "`real_bin` finds `~/.Trash` of a Mac and returns nothing, before it reads HOME, on any other system"),
-        ("src/vendors/dsh.rs", 1, "`has_screen` finds the home of dsh: `DSH_HOME` first, then `HOME`"),
-        ("src/watch.rs", 1, "`start` refuses to listen to the whole home folder"),
-        ("src/workspace.rs", 1, "`start_directory` starts the first shell in the home folder when the program was run from `/`"),
     ],
 };
 
 const COMMAND: Table = Table {
     what: "a child program started with Command::new(",
-    why: "from a program with no console every child opens a console window unless it is started with CREATE_NO_WINDOW, and a script is npx.cmd, not npx; start it through the one function of the Windows work that does that",
+    why: "from a program with no console every child opens a console window unless it is started with CREATE_NO_WINDOW, and a script is npx.cmd, not npx; start it with `os_exec::command`, which does that",
     places: |line, code| count(line, code, "Command::new(", true),
     rows: &[
-        ("src/acp/cli.rs", 2, "`start_agent_in` starts the agent's own line and `run_login_within` its sign-in line"),
-        ("src/acp/engine/client_terminal.rs", 1, "`terminal_create` runs the command that the agent asked the Thread's own terminal to run (a spike no card turns on)"),
-        ("src/acp/omp_rpc.rs", 1, "`spawn` starts a tool server that the session's list names"),
-        ("src/acp_registry.rs", 1, "`fetch` runs `curl` for the one file of the registry of agents"),
-        ("src/adapters.rs", 2, "`run_tool` runs `npm` and `warm_run` runs an installed adapter once with `--version`"),
-        ("src/agents.rs", 1, "`login_shell_output` runs the person's login shell to ask what it finds"),
-        ("src/asked.rs", 1, "`command_for` runs this program to ask an agent which sessions it has"),
-        ("src/browser.rs", 2, "`launch` starts the Chromium browser and `ensure` starts this program as its host"),
-        ("src/catalogue.rs", 2, "`output_of_binary_within` asks an agent's program for its version and `talk_within` runs its launch line"),
-        ("src/chat_ui/context.rs", 1, "`fetch_with` runs `curl` for an address that a person put in the field"),
-        ("src/checkpoint.rs", 1, "`command` runs the git of the checkpoint store"),
-        ("src/codex_bridge.rs", 3, "`proxy_command`, `adapter_command` and `local_server_command` start Codex and its adapter"),
-        ("src/complete.rs", 3, "`ask`, `ask_fish` and `ask_for_aliases` run the person's shell to complete a line"),
-        ("src/config.rs", 1, "`open_settings` runs the opener of the system: `/usr/bin/open` on a Mac"),
-        ("src/control/machine_list.rs", 1, "`probe_with` runs ssh to ask one Computer whether it answers and has Cursio (`cursio --build` there), as `remote` runs it"),
-        ("src/disk.rs", 1, "`ask_git` runs git for everything that asks it"),
-        ("src/editor.rs", 1, "`spawn` starts the person's editor"),
-        ("src/files.rs", 1, "`open` runs `/usr/bin/open` to open a file or show it in the Finder"),
-        ("src/firstrun.rs", 1, "`run_within` runs an agent's program for its version and whether it is signed in"),
-        ("src/forward.rs", 1, "`supervise` runs ssh to forward a port"),
-        ("src/gitops.rs", 1, "`run_once` runs git, or `gh` for the pull requests"),
-        ("src/harness.rs", 4, "the scripted app runs this program and `/usr/sbin/screencapture`, only where `CURSIO_SCRIPT` is set"),
-        ("src/import/plist.rs", 1, "`plutil_xml` runs `/usr/bin/plutil` to turn a property list into text"),
-        ("src/keymap/scripts_run.rs", 1, "`run` starts the program of a key of the person's own, out of sight and off the window's thread"),
-        ("src/known_bad_file.rs", 1, "`fetch` runs `curl` for the one small file of the agent versions that are known not to work"),
-        ("src/limits.rs", 1, "`run_original` runs `/bin/sh -c` with the status line command that the person had before Cursio's"),
-        ("src/mcp.rs", 1, "`run` starts this program, or the command of a tool server that the person's list names"),
-        ("src/mcp_setup.rs", 1, "`run` runs an agent's program to add Cursio's tool server to it or take it off"),
-        ("src/omp_config.rs", 1, "`run` runs the omp program that `resolve_program` found"),
-        ("src/os_exec.rs", 1, "`taskkill` ends a program, or a program and all it started, with the system's own `taskkill` by its whole path and with no console window"),
-        ("src/outside.rs", 1, "`proc_by_ps` runs `ps` to say what a process is"),
-        ("src/plugin_build.rs", 1, "`build_plugin_dir` runs the build line of a plugin's own manifest"),
-        ("src/plugin_host.rs", 1, "`apply_effects` runs the program that a plugin asked the host to run"),
-        ("src/plugin_install.rs", 1, "`run_git_with` runs git to install a plugin"),
-        ("src/pty.rs", 1, "`spawn_shell` runs the shell that the pane was given"),
-        ("src/region.rs", 1, "`take` runs `/usr/sbin/screencapture` to take a picture of the screen"),
-        ("src/remote.rs", 3, "`ssh_command`, `exec_with` and `connect_with` run ssh for a computer"),
-        ("src/report.rs", 2, "`say` runs `sw_vers` or `uname`, and `write` runs `zip`"),
-        ("src/server.rs", 1, "`start_daemon` starts this program as the standalone server"),
-        ("src/sessions/codex.rs", 1, "`ask_database` runs `sqlite3` to read Codex's own database"),
-        ("src/tailscale.rs", 1, "`run_status_json` runs the tailscale program to ask its status"),
-        ("src/update_check.rs", 1, "`ask` runs `curl` for the latest release"),
-        ("src/update_check/agents.rs", 1, "`fetch` runs `curl` for a page of the update check"),
-        ("src/update_check/download.rs", 3, "`resolve` and `get` run `curl` for the file of a newer Cursio and for its sum, and `sum_of` runs `shasum`"),
-        ("src/update_check/feed.rs", 1, "`ask_why` runs `curl` for the list of the releases of the preview channel"),
-        ("src/worktree.rs", 2, "`run` runs git and `run_setup` runs the setup line of a project in a shell"),
+        ("src/acp/cli.rs", 1, "`run_login_within` runs the sign-in line of an agent with the console of the person, which a window flag would cut it off from"),
+        ("src/config.rs", 1, "`open_settings` runs the opener of a Mac or a Linux (`/usr/bin/open`, `xdg-open`) and a Windows has no branch of its own yet"),
+        ("src/files.rs", 1, "`open` runs `/usr/bin/open` of a Mac to open a file or show it in the Finder, and a Windows has no branch of its own yet"),
+        ("src/harness.rs", 3, "the scripted app runs `/usr/sbin/screencapture` of a Mac, only where `CURSIO_SCRIPT` is set"),
+        ("src/import/plist.rs", 1, "`plutil_xml` runs `/usr/bin/plutil` of a Mac to turn a property list into text"),
+        ("src/os_exec.rs", 1, "`command` is the one place that starts a helper, and it starts it with no console window"),
+        ("src/region.rs", 1, "`take` runs `/usr/sbin/screencapture` of a Mac to take a picture of the screen"),
+        ("src/remote.rs", 1, "`exec_with` runs ssh, and with `inherit` it shares the console of the person who ran it, so it asks for no window only without"),
+        ("src/server.rs", 1, "`start_daemon` starts this program as the standalone server with flags of its own (`DETACHED_PROCESS`), which a window flag would replace"),
     ],
 };
 
@@ -117,14 +54,81 @@ const TMP: Table = Table {
     why: "Windows has no /tmp; ask std::env::temp_dir()",
     places: |line, code| count(line, code, "\"/tmp\"", false) + count(line, code, "\"/tmp/", false),
     rows: &[
-        ("src/codex_bridge.rs", 2, "`steer_socket_in` and `here` look for the steering sockets of Codex in `/tmp` as well as in the temp folder"),
-        ("src/harness.rs", 10, "the scripted app's default files for its numbers and pictures (`/tmp/cursio-*`)"),
+        ("src/codex_bridge.rs", 1, "`here` looks for the steering sockets of Codex in `/tmp` as well as in the temp folder (`steer_socket_in`, which did too, is for a Unix only)"),
         ("src/term_images/files.rs", 1, "`remove_if_made_for_the_terminal` takes a file away only under a temporary folder, and `/tmp` is one of them"),
         ("src/typeahead/rank.rs", 1, "`same_folder` knows the `/private` that a Mac puts before `/tmp`, `/var` and `/etc`"),
     ],
 };
 
-const TABLES: [&Table; 3] = [&HOME, &COMMAND, &TMP];
+const SLASH_JOIN: Table = Table {
+    what: "a name with a / in it given to join(",
+    why: "a place joined as `a/b` has two kinds of separator on Windows (`C:\\Users\\me\\.config/opencode`); add the names one at a time (`.join(\"a\").join(\"b\")`) or through `os_paths::below`, and for a place that is written with `/` on every system (a URL, what git prints, a computer far away) keep the text out of join(",
+    places: slash_joins,
+    rows: &[],
+};
+
+const SLASH_LAST: Table = Table {
+    what: "the last name of a path cut at a / alone",
+    why: "a path on Windows has `\\` between its names; take the last name with `os_paths::last_part` or `os_paths::name_of`, and for text that has `/` on every system (a URL, what git prints, a computer far away) keep the cut and say so in the row",
+    places: |line, code| count(line, code, ".rsplit('/')", false),
+    rows: &[
+        ("src/acp/strict/walk.rs", 1, "`variant_name` reads a JSON schema reference (`#/definitions/Name`), which is not a place"),
+        ("src/chat_offer.rs", 2, "`title` shows a path below the project, which the file list gives as git does, with `/`"),
+        ("src/checkpoint.rs", 1, "`next_number` reads the last part of a git ref name"),
+        ("src/complete.rs", 1, "`complete_in_process_with` asks the completions of zsh and fish, and those are not on Windows"),
+        ("src/farwatch.rs", 1, "`place` names a folder of another computer, which is a Linux or a Mac"),
+        ("src/pricing.rs", 1, "`base_id` takes the model out of `provider/model`, which is not a place"),
+        ("src/project.rs", 1, "`search` reads the name of a path that git printed, with `/`"),
+        ("src/settings_ui/computers.rs", 2, "`files_block` and `base_name` show paths of another computer"),
+        ("src/transfer.rs", 1, "`base_of` takes the last name of a path of another computer"),
+        ("src/view.rs", 1, "`offer_view` shows the last part of what zsh or fish offered for the word, with the `/` they write"),
+    ],
+};
+
+const SHELL_VAR: Table = Table {
+    what: "a read of the SHELL variable",
+    why: "Windows has no SHELL (Git Bash sets one) and no login shell to ask; a login shell is asked for by the name `os_paths::login_shell_path` gives (none on Windows), and the shell of a pane is the one `pty::user_shell` chooses",
+    places: |line, code| count(line, code, "var(\"SHELL\")", false) + count(line, code, "var_os(\"SHELL\")", false),
+    rows: &[
+        ("src/completions.rs", 2, "`of_environment` names the shell that the person is in (Git Bash sets one) for the script to install, and `command` says what `$SHELL` was when it names none"),
+        ("src/pty.rs", 1, "`user_shell` of Windows takes the shell that a person set in `SHELL` (Git Bash and MSYS do) before it looks for PowerShell"),
+    ],
+};
+
+const PATH_JOIN: Table = Table {
+    what: "a list joined with a colon",
+    why: "a PATH is joined with the letter of the system (`os_exec::path_separator`, a semicolon on Windows, where a colon is the end of a drive), or by `std::env::join_paths`",
+    places: |line, code| count(line, code, ".join(\":\")", false),
+    rows: &[("src/keys.rs", 1, "`code_points` writes the numbers of the letters of a key with a colon between them, which is not a PATH")],
+};
+
+const RENAME: Table = Table {
+    what: "a file or a folder put in its place with std::fs::rename(",
+    why: "Windows refuses a rename for a moment while another program holds the file or the folder (a virus scanner, a search index, a second writer); ask `os_fs::rename_over`, which tries again for a second and says in words why it gave up",
+    places: |line, code| count(line, code, "fs::rename(", true),
+    rows: &[
+        ("src/atomic_file.rs", 1, "`keep_aside` moves a file that cannot be read to `NAME.bad` and copies it where the rename is refused, so a wait would only put the copy off"),
+        ("src/harness/serve.rs", 1, "`write_done` marks a chunk of the scripted app as done, which only a Mac that runs `CURSIO_SCRIPT` reads"),
+        ("src/os_fs.rs", 1, "`windows_rename::over` is the one rename of a Windows, and the one that tries again"),
+        ("src/theme/custom/delete.rs", 1, "`run` moves a theme file into the Trash of a Mac, which no other system has"),
+    ],
+};
+
+const TABLES: [&Table; 8] = [&HOME, &COMMAND, &TMP, &SLASH_JOIN, &SLASH_LAST, &SHELL_VAR, &PATH_JOIN, &RENAME];
+
+/// How many times a line gives `join(` a literal that has a `/` between names (`"a/b"`, `"../x"`), and not one that is a separator
+/// for a list of words (`" / "`) or has the `/` only at its ends (`"/etc"`, `"src/"`).
+fn slash_joins(line: &str, code: &str) -> usize {
+    line.match_indices(".join(\"")
+        .filter(|&(at, _)| code.as_bytes().get(at) == line.as_bytes().get(at))
+        .filter(|&(at, _)| {
+            let rest = &line[at + ".join(\"".len()..];
+            let Some(end) = rest.find('"') else { return false };
+            let inner = rest[..end].trim_matches('/');
+            inner.contains('/') && !inner.contains("://") && inner.split('/').all(|name| !name.trim().is_empty())
+        })
+        .count()
+}
 
 fn is_word(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
@@ -836,4 +840,80 @@ fn every_file_of_the_program_is_read_to_its_end_in_code_with_its_braces_balanced
         }
     }
     assert!(wrong.is_empty(), "the reading of Rust is wrong for {} file(s):\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+fn a_name_with_a_slash_between_names_given_to_join_is_a_place_and_a_separator_of_words_is_not() {
+    let text = concat!(
+        "fn f() {\n",
+        "    let a = home.join(\".config/opencode\");\n",
+        "    let b = home.join(\"../Resources/remote\");\n",
+        "    let c = words.join(\" / \");\n",
+        "    let d = root.join(\"/etc\").join(\"src/\").join(\"name\");\n",
+        "    let e = home.join(\"a\").join(\"b\");\n",
+        "    // home.join(\"a/b\") in a comment\n",
+        "    let g = \"home.join(\\\"a/b\\\")\";\n",
+        "    let h = url.join(\"https://host/x\");\n",
+        "    let i = a.join(\"x/y\").join(\"p/q\");\n",
+        "}\n",
+    );
+    assert_eq!(found_in("src/a.rs", text, &SLASH_JOIN), vec![2, 3, 10, 10], "{:?}", blanked(text).0);
+}
+
+#[test]
+fn the_last_name_cut_at_a_slash_alone_is_a_place_and_the_same_words_in_a_comment_or_a_string_are_not() {
+    let text = concat!(
+        "fn f() {\n",
+        "    let a = path.rsplit('/').next().unwrap_or(path);\n",
+        "    // path.rsplit('/') in a comment\n",
+        "    let b = \"path.rsplit('/')\";\n",
+        "    let c = os_paths::last_part(path);\n",
+        "    let d = a.rsplit('/').next().and(b.rsplit('/').next());\n",
+        "}\n",
+    );
+    assert_eq!(found_in("src/a.rs", text, &SLASH_LAST), vec![2, 6, 6], "{:?}", blanked(text).0);
+}
+
+#[test]
+fn a_read_of_the_shell_variable_is_a_place_and_the_same_words_in_a_comment_or_a_string_are_not() {
+    let text = concat!(
+        "fn f() {\n",
+        "    let a = std::env::var_os(\"SHELL\");\n",
+        "    // std::env::var(\"SHELL\") in a comment\n",
+        "    let b = \"var_os(\\\"SHELL\\\")\";\n",
+        "    let c = crate::os_paths::login_shell_path();\n",
+        "    let d = (std::env::var(\"SHELL\"), std::env::var_os(\"SHELL\"));\n",
+        "}\n",
+    );
+    assert_eq!(found_in("src/a.rs", text, &SHELL_VAR), vec![2, 6, 6], "{:?}", blanked(text).0);
+}
+
+#[test]
+fn a_list_joined_with_a_colon_is_a_place_and_a_list_joined_with_another_letter_is_not() {
+    let text = concat!(
+        "fn f() {\n",
+        "    let a = dirs.join(\":\");\n",
+        "    let b = dirs.join(\";\");\n",
+        "    let c = dirs.join(&crate::os_exec::path_separator().to_string());\n",
+        "    // dirs.join(\":\") in a comment\n",
+        "    let d = \"dirs.join(\\\":\\\")\";\n",
+        "    let e = words.join(\" : \");\n",
+        "}\n",
+    );
+    assert_eq!(found_in("src/a.rs", text, &PATH_JOIN), vec![2], "{:?}", blanked(text).0);
+}
+
+#[test]
+fn a_rename_of_the_standard_library_is_a_place_and_the_same_words_in_a_comment_or_a_string_are_not() {
+    let text = concat!(
+        "fn f() {\n",
+        "    std::fs::rename(&a, &b)?;\n",
+        "    fs::rename(&c, &d).and_then(|()| std::fs::rename(&e, &g))?;\n",
+        "    crate::os_fs::rename_over(&a, &b)?;\n",
+        "    // std::fs::rename(&a, &b) in a comment\n",
+        "    let s = \"fs::rename(\";\n",
+        "    self.rename(1, name);\n",
+        "}\n",
+    );
+    assert_eq!(found_in("src/a.rs", text, &RENAME), vec![2, 3, 3], "{:?}", blanked(text).0);
 }

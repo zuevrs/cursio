@@ -317,10 +317,45 @@ impl Zone {
                 return Zone::from_tzif(name, &bytes);
             }
         }
+        #[cfg(windows)]
+        return Zone::named_on_windows(name);
+        #[cfg(not(windows))]
         Err(format!("no time zone is called {name} (it is looked for in /usr/share/zoneinfo; is tzdata installed?)"))
     }
 
-    /// This computer's: `TZ` when it says, else the file `/etc/localtime`, else UTC.
+    /// A zone asked for by name on Windows, which keeps no time zone files to read: the zone of this computer when the name is the one it has, and
+    /// else the words that say why not and what to write instead.
+    #[cfg(windows)]
+    fn named_on_windows(name: &str) -> Result<Zone, String> {
+        let here = Zone::of_windows();
+        if let Some(zone) = &here
+            && zone.name.eq_ignore_ascii_case(name)
+        {
+            return Ok(zone.clone());
+        }
+        Err(format!(
+            "no time zone is called {name}: Windows keeps no time zone files, so only the zone of this computer ({}) can be asked for by name; \
+             another is written as an offset such as +03:00",
+            here.as_ref().map_or("not known", |zone| zone.name())
+        ))
+    }
+
+    /// The zone that Windows says the clock of this computer follows: the rule that it keeps, called by the name of the place that the table of its
+    /// zones gives (`Europe/Moscow`), or by the name of its key where the table has none (a zone that is newer than the table).
+    #[cfg(windows)]
+    fn of_windows() -> Option<Zone> {
+        let (key, rule) = crate::os_time::system_zone()?;
+        let zone = Zone::posix(&crate::os_time::posix_rule(&rule)).ok()?;
+        let name = match crate::os_time::iana_of(&key) {
+            Some(place) => place.to_string(),
+            None if key.is_empty() => "local".to_string(),
+            None => key,
+        };
+        Some(Zone { name, ..zone })
+    }
+
+    /// This computer's: `TZ` when it says, else the file `/etc/localtime`, else UTC; on Windows, which has neither file, what Windows says that
+    /// the clock follows.
     pub fn local() -> Zone {
         if let Ok(tz) = std::env::var("TZ") {
             let tz = tz.trim().trim_start_matches(':');
@@ -332,6 +367,10 @@ impl Zone {
                     return zone;
                 }
             }
+        }
+        #[cfg(windows)]
+        if let Some(zone) = Zone::of_windows() {
+            return zone;
         }
         let name = std::fs::read_link("/etc/localtime")
             .ok()
@@ -503,6 +542,8 @@ fn offset_word(word: &str) -> Option<i64> {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(all(test, windows))]
+mod windows_zone_tests;
 
 #[cfg(test)]
 mod tests {

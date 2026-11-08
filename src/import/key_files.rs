@@ -92,10 +92,10 @@ impl KeySource {
     pub fn places(self, home: &Path, xdg: Option<&Path>) -> Vec<PathBuf> {
         let config = xdg.map_or_else(|| home.join(".config"), Path::to_path_buf);
         match self {
-            KeySource::Tmux => vec![home.join(".tmux.conf"), config.join("tmux/tmux.conf")],
-            KeySource::Zellij => vec![config.join("zellij/config.kdl")],
-            KeySource::Kitty => vec![config.join("kitty/kitty.conf"), home.join("Library/Preferences/kitty/kitty.conf")],
-            KeySource::Herdr => vec![config.join("herdr/config.toml")],
+            KeySource::Tmux => vec![home.join(".tmux.conf"), config.join("tmux").join("tmux.conf")],
+            KeySource::Zellij => vec![config.join("zellij").join("config.kdl")],
+            KeySource::Kitty => vec![config.join("kitty").join("kitty.conf"), home.join("Library").join("Preferences").join("kitty").join("kitty.conf")],
+            KeySource::Herdr => vec![config.join("herdr").join("config.toml")],
             other => other.source().map(|source| source.places(home, xdg)).unwrap_or_default(),
         }
     }

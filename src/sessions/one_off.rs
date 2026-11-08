@@ -30,7 +30,8 @@ pub(crate) fn marked(title: &str) -> bool {
 
 /// Whether `cwd` is the throwaway folder of one question: a folder of the name `write_within` gives, in the temporary folder. It is told by
 /// its name and its place and not by looking at the disk, for the folder is gone by the time the sessions are listed. A temporary folder
-/// on a Mac is behind a link (`/var` is `/private/var`) and an agent says its folder as it likes, so the place is read without the link.
+/// on a Mac is behind a link (`/var` is `/private/var`) and an agent says its folder as it likes, so the place is read without the link; on
+/// Windows it is read as Windows reads it, whatever the case of the drive and the letters, the slashes and the `\\?\` in front.
 pub(crate) fn throwaway(cwd: &Path) -> bool {
     let Some(name) = cwd.file_name().and_then(|name| name.to_str()) else { return false };
     let numbered = name
@@ -44,7 +45,8 @@ pub(crate) fn throwaway(cwd: &Path) -> bool {
         Err(_) => path.to_path_buf(),
     };
     let temp = std::env::temp_dir();
-    bare(parent) == bare(&temp) || temp.canonicalize().is_ok_and(|real| bare(parent) == bare(&real))
+    let same = |one: &Path, other: &Path| crate::os_fs::same_place(&bare(one), &bare(other));
+    same(parent, &temp) || temp.canonicalize().is_ok_and(|real| same(parent, &real))
 }
 
 /// Whether a session is a one-off, by either of the two things that tell it: its first words, or the folder it was in. An agent that names
@@ -97,7 +99,7 @@ pub(crate) fn sweep(folder: &Path, homes: &Homes, began: SystemTime) -> Vec<(Pro
         for past in store.sessions(&roots, home, SystemTime::now(), true, reach) {
             let Some(file) = past.file.as_deref() else { continue };
             let plain = std::fs::symlink_metadata(file).is_ok_and(|meta| meta.file_type().is_file());
-            let ours = plain && file.starts_with(home) && roots.iter().any(|root| past.cwd.starts_with(root)) && says_the_mark(file);
+            let ours = plain && file.starts_with(home) && roots.iter().any(|root| crate::os_fs::is_within(&past.cwd, root)) && says_the_mark(file);
             if !ours || std::fs::remove_file(file).is_err() {
                 continue;
             }
@@ -113,3 +115,5 @@ pub(crate) fn sweep(folder: &Path, homes: &Homes, began: SystemTime) -> Vec<(Pro
 
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, windows))]
+mod windows_spelling_tests;

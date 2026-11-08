@@ -251,7 +251,7 @@ fn is_hash(name: &str) -> bool {
 }
 
 fn same_folder(a: &str, b: &str) -> bool {
-    a.trim_end_matches('/') == b.trim_end_matches('/')
+    a.trim_end_matches(crate::os_paths::separators()) == b.trim_end_matches(crate::os_paths::separators())
 }
 
 /// Brings the Thread's session `id` to the agent's own screen, in the folder `folder` that the screen will run in.
@@ -472,13 +472,13 @@ fn bring(from: &Path, to: &Path, id: &str, meta: &[u8], stamp: SystemTime, signe
     }
     let set_aside = parent.join(format!(".{id}.cursio-old-{unique}"));
     let had = fs::symlink_metadata(to).is_ok();
-    if had && let Err(error) = fs::rename(to, &set_aside) {
+    if had && let Err(error) = crate::os_fs::rename_over(to, &set_aside) {
         clear(&temp);
         return Err(format!("its folder cannot be replaced: {}", crate::io_words::why(&error)));
     }
-    if let Err(error) = fs::rename(&temp, to) {
+    if let Err(error) = crate::os_fs::rename_over(&temp, to) {
         if had {
-            let _ = fs::rename(&set_aside, to);
+            let _ = crate::os_fs::rename_over(&set_aside, to);
         }
         clear(&temp);
         return Err(format!("its folder cannot be replaced: {}", crate::io_words::why(&error)));
@@ -589,7 +589,7 @@ fn tidy(parent: &Path, id: &str, to: &Path) {
             continue;
         }
         if name.starts_with(&old) && fs::symlink_metadata(to).is_err() {
-            let _ = fs::rename(entry.path(), to);
+            let _ = crate::os_fs::rename_over(entry.path(), to);
         } else {
             clear(&entry.path());
         }

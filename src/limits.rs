@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use std::fs::{self, File};
 use std::io::{IsTerminal as _, Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -433,7 +433,7 @@ pub fn is_ours(command: &str) -> bool {
 fn run_original(command: &str, input: &[u8]) -> Option<Vec<u8>> {
     // (It is told that it is inside Cursio's: see `statusline_command`.)
     let shell = crate::os_shell::plain_shell();
-    let mut original = Command::new(&shell);
+    let mut original = crate::os_exec::command(&shell);
     original.args(crate::os_shell::command_args(&shell));
     crate::os_shell::push_line(&mut original, &shell, command);
     let mut child = original.env(INSIDE, "1").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
@@ -972,6 +972,7 @@ mod tests {
     }
 
     fn rollout(dir: &Path, day: &str, name: &str, lines: &[String], modified: &str) -> PathBuf {
+        use std::process::Command;
         let folder = dir.join("sessions/2026/10").join(day);
         fs::create_dir_all(&folder).unwrap();
         let path = folder.join(name);

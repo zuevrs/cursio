@@ -13,7 +13,7 @@ const WORD_LONGEST: usize = 24;
 /// The last part of a path, with the dashes of a login shell (`-zsh`) taken off.
 fn base(text: &str) -> &str {
     let text = text.trim_start_matches('-');
-    text.rsplit('/').next().unwrap_or(text)
+    crate::os_paths::last_part(text)
 }
 
 /// Whether an argument can be a part of a name: a plain word (`build`, `run`, `serve:dev`, `600`), and not a flag, a path or an

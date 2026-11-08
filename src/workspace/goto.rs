@@ -551,7 +551,10 @@ pub(super) const ARCHIVED_SAID: &str = "Archived";
 /// What is typed into a new shell to go to a folder and run a command there, with the line break that sends it. None when the name
 /// of the folder holds a control character (see `view::shell_quote`): nothing is typed for it.
 fn cd_then(folder: &Path, command: &str) -> Option<String> {
-    Some(format!("cd {} && {command}\r", crate::view::shell_quote(&folder.to_string_lossy())?))
+    // Windows PowerShell 5.1 has no `&&`: the shell's own spelling joins the two (`os_shell::Typed`), and on a Unix it is the line it always was.
+    let form = crate::os_shell::typed_form();
+    let enter = form.enter(&form.quote(&folder.to_string_lossy())?);
+    Some(format!("{}\r", form.and_then(&enter, command)))
 }
 
 /// The last lines of what a screen shows, as words to find its tab by: what was run and what it said.

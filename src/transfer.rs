@@ -449,7 +449,7 @@ pub fn fetch(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: 
             ))));
         }
     }
-    std::fs::rename(&part, &target).map_err(|error| gone(Failure::Said(format!("cannot put {} in place: {}", target.display(), crate::io_words::why(&error)))))
+    crate::os_fs::rename_over(&part, &target).map_err(|error| gone(Failure::Said(format!("cannot put {} in place: {}", target.display(), crate::io_words::why(&error)))))
 }
 
 // ---- the path that is typed, and what the far disk offers for it -------------------------------------------------------

@@ -64,7 +64,7 @@ fn installed_in(app_folders: &[PathBuf], program_folders: &[PathBuf]) -> Vec<Fou
 /// The browsers that are on this computer.
 fn installed() -> Vec<Found> {
     let apps: Vec<PathBuf> = if cfg!(target_os = "macos") {
-        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let home = crate::os_paths::home_var().map(PathBuf::from);
         std::iter::once(PathBuf::from("/Applications")).chain(home.map(|home| home.join("Applications"))).collect()
     } else {
         Vec::new()

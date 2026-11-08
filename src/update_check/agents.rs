@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
 use std::io::Read as _;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 /// How long an agent's program is given to say its version. A program that has never run before is looked at by the system first, and
@@ -99,7 +99,7 @@ pub fn read_npm(body: &[u8]) -> Option<String> {
 
 /// Asks `program` (`curl`) for the page at `url` and gives its body, when the program ended well and wrote no more than `most` bytes.
 fn fetch(program: &OsStr, url: &str, most: u64) -> Option<Vec<u8>> {
-    let mut child = Command::new(program).args(BODY_WORDS).arg(url).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut child = crate::os_exec::command(program).args(BODY_WORDS).arg(url).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let mut body = Vec::new();
     if let Some(out) = child.stdout.take() {
         let _ = out.take(most + 1).read_to_end(&mut body);

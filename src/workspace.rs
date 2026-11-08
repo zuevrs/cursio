@@ -2494,7 +2494,7 @@ fn start_directory() -> Option<PathBuf> {
     let current = std::env::current_dir().ok();
     match current {
         Some(dir) if dir != std::path::Path::new("/") => Some(dir),
-        _ => std::env::var_os("HOME").map(PathBuf::from).or(current),
+        _ => crate::os_paths::home_var().map(PathBuf::from).or(current),
     }
 }
 

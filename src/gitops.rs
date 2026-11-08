@@ -762,7 +762,7 @@ pub(crate) fn end_group(child: &mut std::process::Child) {
 /// variables that name another repository taken away, the usual places after the path, and a session and a group of its own. What the
 /// caller reads of its output is its own to pipe (`stdout` and `stderr` are piped; `input` says whether stdin is).
 pub(crate) fn prepared(program: &Path, dir: &Path, args: &[&str], envs: &[(&str, &str)], input: bool) -> Command {
-    let mut command = Command::new(program);
+    let mut command = crate::os_exec::command(program);
     command
         .args(args)
         .current_dir(dir)

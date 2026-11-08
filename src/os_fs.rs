@@ -496,17 +496,86 @@ pub fn set_modified(path: &Path, when: std::time::SystemTime) -> io::Result<()> 
 /// Puts the file at `from` in the place of the file at `to` in one step (`std::fs::rename`), so that a reader sees the old file or the whole
 /// new one and never half. A Windows refuses it for a moment when another writer is putting a file over the same one, or a program that
 /// reads the file (a virus scanner, a search index) holds it without letting it be replaced: the answer is `access denied` or `in use`, and
-/// the same rename a moment later goes through. So there it is tried again, for a second at most, before the refusal is told. A Unix says
-/// what its rename says.
-pub fn rename_over(from: &Path, to: &Path) -> io::Result<()> {
+/// the same rename a moment later goes through. So there it is tried again, for a second at most, before the refusal is told, and told in
+/// words that say what is likely (`windows_rename::HELD`). A Unix says what its rename says. Every place of Cursio that puts one of its own
+/// files or folders over another asks this and not `std::fs::rename` (`win_rules` counts the ones that do not).
+pub fn rename_over(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
     #[cfg(unix)]
     {
         std::fs::rename(from, to)
     }
     #[cfg(windows)]
     {
-        windows_rename::over(from, to)
+        windows_rename::over(from.as_ref(), to.as_ref())
     }
+}
+
+/// The text of a file that a program or a person saved, read as Cursio reads text. A Windows editor, and PowerShell 5.1 where it is told
+/// `-Encoding UTF8`, puts three bytes (a byte-order mark) in front of the text. A JSON or a TOML parser takes them for a first character
+/// that no document has, and a settings file that was whole was told as `not valid JSON, line 1 column 1`: the mark is taken off here.
+/// What PowerShell 5.1 saves with `>` and `Out-File` is UTF-16, which is not text to Cursio at all: it is refused in words that say how the
+/// file is saved, where the system's own (`stream did not contain valid UTF-8`) say only that something is wrong. A Unix reads what
+/// `std::fs::read_to_string` reads and says what it says.
+pub fn read_text(path: &Path) -> io::Result<String> {
+    #[cfg(unix)]
+    {
+        std::fs::read_to_string(path)
+    }
+    #[cfg(windows)]
+    {
+        let bytes = std::fs::read(path)?;
+        if let Some(words) = crate::import::wide_words(&bytes) {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, words));
+        }
+        // The words that `io_words::why` gives the system's own refusal of bytes that are not text.
+        let mut text = String::from_utf8(bytes).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, crate::io_words::NOT_TEXT_WORDS))?;
+        drop_text_mark(&mut text);
+        Ok(text)
+    }
+}
+
+/// The same for text that is read already: the mark is the first character of it. A Unix leaves the text as it is.
+pub fn drop_text_mark(text: &mut String) {
+    #[cfg(windows)]
+    if text.starts_with('\u{feff}') {
+        text.drain(..'\u{feff}'.len_utf8());
+    }
+    #[cfg(unix)]
+    let _ = text;
+}
+
+/// Takes the byte-order mark off the front of a line that was read from a file that a Windows program saved. The first line of a file of
+/// JSON lines is the one that has it, and a line that begins with it is not JSON, so what the line said (the folder of a session, its first
+/// words) was lost. A Unix leaves the line as it is.
+pub fn drop_mark(line: &mut Vec<u8>) {
+    #[cfg(windows)]
+    if line.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        line.drain(..3);
+    }
+    #[cfg(unix)]
+    let _ = line;
+}
+
+/// `std::fs::canonicalize`, with one answer taken for no answer on Windows: the name of a file that was deleted while a program still held
+/// it open. A file that another writer has just put a new one over is in that state for as long as a reader holds it, and a path asked for
+/// in that moment can come back as `\\?\C:\$Extend\$Deleted\...`, a place that no one may make a file in, so the second writer of a state
+/// file was told `access denied` for a folder that was never its own. The caller that cannot find the real path goes by the path it has.
+/// A Unix says what it always said.
+pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
+    let real = std::fs::canonicalize(path)?;
+    #[cfg(windows)]
+    if is_a_deleted_name(&real) {
+        return Err(io::Error::new(io::ErrorKind::NotFound, "the file was replaced while it was being looked up"));
+    }
+    Ok(real)
+}
+
+/// Whether a path is where NTFS keeps a file that was deleted while a program still held it open: `\$Extend\$Deleted\` on a drive.
+#[cfg(windows)]
+fn is_a_deleted_name(path: &Path) -> bool {
+    use std::path::Component;
+    let mut parts = path.components().filter_map(|part| if let Component::Normal(name) = part { Some(name) } else { None });
+    parts.next().is_some_and(|name| name.eq_ignore_ascii_case("$Extend")) && parts.next().is_some_and(|name| name.eq_ignore_ascii_case("$Deleted"))
 }
 
 /// The rename that is tried again where Windows refuses it for a moment.
@@ -522,6 +591,11 @@ mod windows_rename {
     /// `ERROR_SHARING_VIOLATION` and `ERROR_LOCK_VIOLATION`: the file is in use by another program.
     const IN_USE: [i32; 2] = [32, 33];
 
+    /// What a refusal that did not go away is told as, in words that go after a colon. The system's own text (`Access is denied`, or a
+    /// sentence in the language of the person's Windows) does not say that a program is holding the file, which is what it nearly always is
+    /// (a file that is read-only says the same, and is the other thing it can be).
+    const HELD: &str = "another program holds it, or it is read-only, and it did not let go for a second";
+
     /// Whether the refusal is one that a moment mends: access denied (which is also what a file that is read-only says), or in use.
     fn for_the_moment(error: &io::Error) -> bool {
         error.kind() == io::ErrorKind::PermissionDenied || error.raw_os_error().is_some_and(|code| IN_USE.contains(&code))
@@ -532,6 +606,8 @@ mod windows_rename {
         loop {
             match std::fs::rename(from, to) {
                 Err(error) if for_the_moment(&error) && began.elapsed() < PATIENCE => std::thread::sleep(Duration::from_millis(5)),
+                // The kind stays what it was, for a caller that goes by it.
+                Err(error) if for_the_moment(&error) => return Err(io::Error::new(error.kind(), HELD)),
                 done => return done,
             }
         }
@@ -1130,5 +1206,49 @@ mod tests {
         assert!(refused.is_empty(), "a rename was refused although a moment later it goes through: {refused:?}");
         let left = std::fs::read(&target).unwrap();
         assert!(left.len() == 4096 && left.iter().all(|byte| *byte == left[0]), "the file is one whole write: {} bytes", left.len());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_name_in_the_place_of_deleted_files_is_told_from_one_that_is_not() {
+        for (name, deleted) in [
+            (r"\\?\C:\$Extend\$Deleted\0000000000a3", true),
+            (r"\\?\c:\$EXTEND\$deleted\x", true),
+            (r"C:\$Extend\$Deleted", true),
+            (r"\\?\C:\Users\me\$Extend\$Deleted\x", false),
+            (r"\\?\C:\$Extend\$ObjId", false),
+            (r"\\?\C:\Users\me\state.json", false),
+            (r"\\?\C:\", false),
+        ] {
+            assert_eq!(is_a_deleted_name(Path::new(name)), deleted, "{name}");
+        }
+    }
+
+    /// What Windows says of a file that was put over while a reader held it, asked of the reader's own handle: the name that `canonicalize`
+    /// gives a writer that looks the file up in that moment, and that the test above tells from a real one.
+    #[cfg(windows)]
+    #[test]
+    fn windows_names_a_file_that_was_put_over_while_it_was_held_in_the_place_of_deleted_files() {
+        use std::os::windows::io::AsRawHandle;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetFinalPathNameByHandleW(file: *mut std::ffi::c_void, path: *mut u16, length: u32, flags: u32) -> u32;
+        }
+        let root = Scratch::new("os-fs-deleted-name");
+        root.create();
+        let file = root.join("state.json");
+        std::fs::write(&file, b"old").unwrap();
+        let held = std::fs::File::open(&file).unwrap();
+        let staging = root.join("state.json.part");
+        std::fs::write(&staging, b"new").unwrap();
+        rename_over(&staging, &file).unwrap();
+        let mut name = [0u16; 1024];
+        // SAFETY: the handle is open for as long as `held` is, and the buffer is as long as the call is told.
+        let length = unsafe { GetFinalPathNameByHandleW(held.as_raw_handle(), name.as_mut_ptr(), name.len() as u32, 0) } as usize;
+        assert!(length > 0 && length < name.len(), "the system gave no name: {length}");
+        let named = String::from_utf16_lossy(&name[..length]);
+        assert!(is_a_deleted_name(Path::new(&named)), "a file that was put over while it was held is named {named}");
+        assert_eq!(std::fs::read(&file).unwrap(), b"new", "the name of the file is the new one's");
+        assert!(canonicalize(&file).is_ok_and(|real| !is_a_deleted_name(&real)), "the file as it is now is in a real place");
     }
 }

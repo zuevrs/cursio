@@ -910,7 +910,7 @@ impl Workspace {
         }
         let changed = self.files.tree.as_ref().and_then(|tree| {
             let mark = tree.mark_of(path)?;
-            let rel = path.strip_prefix(tree.root()).ok()?.to_string_lossy().into_owned();
+            let rel = crate::os_fs::git_name(path.strip_prefix(tree.root()).ok()?);
             Some(crate::disk::Change { path: rel, mark })
         });
         match changed {

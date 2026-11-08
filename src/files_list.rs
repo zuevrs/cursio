@@ -69,7 +69,7 @@ pub enum Kind {
 impl Kind {
     pub fn of(name: &str) -> Kind {
         // Of a path (the files that have changed are listed with the folders they are in) it is the last part that says.
-        let lower = name.trim_end_matches('/').rsplit('/').next().unwrap_or("").to_ascii_lowercase();
+        let lower = crate::os_paths::name_of(name).to_ascii_lowercase();
         let lower = lower.as_str();
         if lower.ends_with(".lock") || lower.ends_with(".lockb") || lower.ends_with("-lock.json") || lower.ends_with("-lock.yaml") || lower == "go.sum" {
             return Kind::Lock;

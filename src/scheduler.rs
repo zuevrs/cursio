@@ -101,17 +101,21 @@ pub fn is_seat(pane: &str, rig: &str, seat: &str) -> bool {
 fn watch_glob(schedule: &ScheduleConfig, glob: &str) -> String {
     let home = crate::procinfo::home();
     let tilde = |path: &str| match (path.strip_prefix('~'), &home) {
-        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => format!("{}{rest}", home.display()),
+        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with(crate::os_paths::separators()) => format!("{}{rest}", home.display()),
         _ => path.to_string(),
     };
     let glob = tilde(glob);
-    if glob.starts_with('/') {
-        return glob;
-    }
-    match schedule.project_dir() {
-        Some(root) => format!("{}/{}", tilde(root).trim_end_matches('/'), glob.trim_start_matches("./")),
-        None => glob,
-    }
+    // A glob is written with `/` between folders on every system (`schedule::glob_matches` holds it against paths written so), so what
+    // Windows wrote with `\` (a home folder, a root of the disk) is turned into the same words.
+    let made = if crate::os_paths::is_rooted(&glob) {
+        glob
+    } else {
+        match schedule.project_dir() {
+            Some(root) => format!("{}/{}", tilde(root).trim_end_matches(crate::os_paths::separators()), glob.trim_start_matches("./")),
+            None => glob,
+        }
+    };
+    crate::os_paths::with_slashes(&made).into_owned()
 }
 
 // ---- how a run stands ---------------------------------------------------------------------
@@ -943,7 +947,7 @@ fn snapshot(glob: &str) -> BTreeMap<String, (u128, u64)> {
         let Some(path) = entry.path().to_str() else {
             continue;
         };
-        if !entry.file_type().is_some_and(|kind| kind.is_file()) || !schedule::glob_matches(glob, path) {
+        if !entry.file_type().is_some_and(|kind| kind.is_file()) || !schedule::glob_matches(glob, &crate::os_paths::with_slashes(path)) {
             continue;
         }
         let Ok(meta) = entry.metadata() else {
@@ -1128,6 +1132,9 @@ mod forget_tests;
 
 #[cfg(test)]
 mod once_tests;
+
+#[cfg(test)]
+mod windows_globs_tests;
 
 #[cfg(test)]
 mod tests {

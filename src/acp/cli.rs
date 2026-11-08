@@ -539,7 +539,7 @@ pub(super) fn start_agent_logged(
     };
     // A bare name is looked for in the folders named from the root only (`agents::on_path`, fix102 s7); a direct start names `node` by the
     // path that `adapters` found.
-    let mut cmd = Command::new(if bin_dir.is_some() { PathBuf::from(&argv[0]) } else { crate::agents::on_path(&argv[0]) });
+    let mut cmd = crate::os_exec::command(if bin_dir.is_some() { PathBuf::from(&argv[0]) } else { crate::agents::on_path(&argv[0]) });
     cmd.args(&argv[1..])
         .envs(agent_env(&command[0], |name| std::env::var_os(name).is_some()))
         // The key of this pane is for this program alone: the agent, and what it runs, have no use for it.
@@ -1036,11 +1036,11 @@ pub(crate) fn spawn_failure_events(options: &Options, program: &str, error: &std
     let who = options
         .name
         .clone()
-        .or_else(|| options.command.first().map(|bin| bin.rsplit('/').next().unwrap_or(bin).to_string()))
+        .or_else(|| options.command.first().map(|bin| crate::os_paths::last_part(bin).to_string()))
         .unwrap_or_default();
-    let cwd = match std::env::var_os("HOME").and_then(|home| options.cwd.strip_prefix(&home).ok()) {
+    let cwd = match crate::os_paths::home_var().and_then(|home| options.cwd.strip_prefix(&home).ok()) {
         Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
-        Some(rest) => format!("~/{}", rest.to_string_lossy()),
+        Some(rest) => crate::os_paths::tilde_form(rest),
         None => options.cwd.to_string_lossy().into_owned(),
     };
     let session = options.resume.clone().or_else(|| options.fork.clone());

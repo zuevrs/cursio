@@ -157,7 +157,7 @@ pub fn install_in(base: &Path) -> io::Result<PathBuf> {
             // A folder that is not whole is not to be read.
             std::fs::remove_dir_all(&dir)?;
         }
-        std::fs::rename(&scratch, &dir)
+        crate::os_fs::rename_over(&scratch, &dir)
     });
     match moved {
         Ok(()) => Ok(dir),

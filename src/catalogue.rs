@@ -97,8 +97,8 @@ fn shell_word(word: &str) -> String {
 
 /// `~/x` as a path of the home folder; any other path as it is.
 fn expand_home(path: &str) -> PathBuf {
-    match (path.strip_prefix("~/"), crate::procinfo::home()) {
-        (Some(rest), Some(home)) => home.join(rest),
+    match (crate::os_paths::tilde_below(path), crate::procinfo::home()) {
+        (Some(rest), Some(home)) => crate::os_paths::below(&home, rest),
         (None, Some(home)) if path == "~" => home,
         _ => PathBuf::from(path),
     }
@@ -324,7 +324,7 @@ fn output_of_binary_within(program: &Path, args: &[&str], within: Duration) -> O
 /// first 4 KB of it do not reach its `--mode` line) is read to the end of what it prints, up to `most` bytes (fix187, `acp::omp_mode`).
 pub fn output_of_binary_within_up_to(program: &Path, args: &[&str], within: Duration, most: u64) -> Option<(bool, String, String)> {
     let deadline = Instant::now() + within;
-    let mut command = Command::new(program);
+    let mut command = crate::os_exec::command(program);
     command
         .args(args)
         .stdin(Stdio::null())
@@ -1092,7 +1092,7 @@ pub(crate) fn has_exited_unreaped(pid: crate::os_process::Pid) -> bool {
 /// no prompt is sent. Gives up after `within`.
 pub fn talk_within(launch: &Launch, within: Duration) -> Reply {
     let deadline = Instant::now() + within;
-    let mut command = Command::new(&launch.program);
+    let mut command = crate::os_exec::command(&launch.program);
     command
         .args(&launch.args)
         .current_dir(&launch.cwd)

@@ -792,3 +792,4 @@ mod gentle_end;
 mod start_again;
 mod first_task_sender;
 mod proxy_env;
+mod windows_programs;

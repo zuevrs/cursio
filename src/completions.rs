@@ -275,7 +275,9 @@ impl Shell {
     /// The shell this person uses, from `$SHELL`.
     pub fn of_environment() -> Option<Shell> {
         let shell = std::env::var_os("SHELL")?;
-        Shell::of_word(Path::new(&shell).file_name()?.to_str()?)
+        let name = Path::new(&shell).file_name()?.to_str()?;
+        // A program on Windows has its ending in its name (`C:\Program Files\Git\bin\bash.exe`).
+        Shell::of_word(if cfg!(windows) { name.strip_suffix(".exe").unwrap_or(name) } else { name })
     }
 }
 
@@ -603,7 +605,7 @@ pub struct Plan {
 
 fn under(home: &Path, path: &str) -> String {
     match Path::new(path).strip_prefix(home) {
-        Ok(rest) => format!("~/{}", rest.display()),
+        Ok(rest) => crate::os_paths::tilde_form(rest),
         Err(_) => path.to_string(),
     }
 }
@@ -628,14 +630,14 @@ pub fn plan(
     fpath: &[PathBuf],
     writable: &dyn Fn(&Path) -> bool,
 ) -> Plan {
-    let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local/share"));
+    let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local").join("share"));
     let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
     match shell {
         Shell::Zsh => {
             let asked = folder.is_some();
             let dir = match folder {
                 Some(dir) => dir.to_path_buf(),
-                None => zsh_folder(home, fpath, writable).unwrap_or_else(|| home.join(".zsh/completions")),
+                None => zsh_folder(home, fpath, writable).unwrap_or_else(|| home.join(".zsh").join("completions")),
             };
             let known = fpath.contains(&dir);
             let file = dir.join("_cursio");
@@ -649,7 +651,7 @@ pub fn plan(
             Plan { file, rc }
         }
         Shell::Bash => {
-            let file = folder.map(Path::to_path_buf).unwrap_or_else(|| data.join("bash-completion/completions")).join("cursio");
+            let file = folder.map(Path::to_path_buf).unwrap_or_else(|| data.join("bash-completion").join("completions")).join("cursio");
             let shown = under(home, &file.display().to_string());
             // Terminal.app opens a login shell, which reads .bash_profile and not .bashrc.
             let rc_file = home.join(if cfg!(target_os = "macos") { ".bash_profile" } else { ".bashrc" });
@@ -661,7 +663,7 @@ pub fn plan(
         }
         Shell::Fish => {
             // fish loads what is in this folder by itself.
-            let file = folder.map(Path::to_path_buf).unwrap_or_else(|| config.join("fish/completions")).join("cursio.fish");
+            let file = folder.map(Path::to_path_buf).unwrap_or_else(|| config.join("fish").join("completions")).join("cursio.fish");
             Plan { file, rc: None }
         }
     }
@@ -675,7 +677,7 @@ fn can_write(dir: &Path) -> bool {
 /// The folders of zsh's `fpath` as this person's zsh has them (its rc files are read: that is where they add to it).
 /// Slow, as any shell that is started for its rc files is; anything that is not a folder is left out.
 fn ask_zsh_fpath() -> Vec<PathBuf> {
-    let Some(shell) = std::env::var_os("SHELL").map(PathBuf::from).filter(|shell| shell.ends_with("zsh")) else {
+    let Some(shell) = crate::os_paths::login_shell_path().filter(|shell| shell.ends_with("zsh")) else {
         return Vec::new();
     };
     crate::agents::login_shell_output(&shell, "print -rl -- $fpath", Duration::from_secs(8))

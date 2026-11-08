@@ -120,16 +120,16 @@ impl Watch {
         let mut found = BTreeMap::new();
         for dir in folders_up(&self.folder) {
             for (name, unless) in &self.files {
-                if unless.iter().any(|before| stamp_of(&dir.join(before)).is_some()) {
+                if unless.iter().any(|before| stamp_of(&crate::os_paths::below(&dir, before)).is_some()) {
                     continue;
                 }
-                let path = dir.join(name);
+                let path = crate::os_paths::below(&dir, name);
                 if let Some(stamp) = stamp_of(&path) {
                     found.insert(path, stamp);
                 }
             }
             for sub in &self.folders {
-                let Ok(entries) = std::fs::read_dir(dir.join(sub)) else { continue };
+                let Ok(entries) = std::fs::read_dir(crate::os_paths::below(&dir, sub)) else { continue };
                 let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
                 paths.sort();
                 for path in paths.into_iter().take(MOST_IN_FOLDER) {

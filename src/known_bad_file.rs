@@ -27,7 +27,7 @@ use crate::{atomic_file, graphemes, update_version};
 use std::ffi::OsStr;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// The name of the file, in the repository and in Cursio's folder.
 pub const FILE: &str = "known_bad.json";
@@ -222,7 +222,7 @@ enum Fetched {
 /// Asks `program` for the file of `repo`. The body is read to a bound and not past it; the exit code tells an answer that is an error from no
 /// answer.
 fn fetch(program: &OsStr, repo: &str) -> Fetched {
-    let spawned = Command::new(program).args(CURL_WORDS).arg(url(repo)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+    let spawned = crate::os_exec::command(program).args(CURL_WORDS).arg(url(repo)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
     let Ok(mut child) = spawned else { return Fetched::Unreachable };
     let mut body = Vec::new();
     if let Some(out) = child.stdout.take() {

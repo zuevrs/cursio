@@ -47,7 +47,7 @@ fn program(part: &str, pid: u32) -> Result<ProcStat, String> {
         return Err(format!("`{part}` has no command"));
     };
     // The name that the system gives a process whose arguments are not read: the last part of the path of the program.
-    let fallback = first.rsplit('/').next().unwrap_or(first).to_string();
+    let fallback = crate::os_paths::last_part(first).to_string();
     Ok(ProcStat {
         pid,
         ppid: SHELL,

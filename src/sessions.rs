@@ -283,7 +283,7 @@ impl Product {
             }
         } else if let Some(&first) = slice.first() {
             let trimmed = first.trim_matches(['"', '\'']);
-            let base = trimmed.rsplit('/').next().unwrap_or(trimmed);
+            let base = crate::os_paths::last_part(trimmed);
             if crate::vendors::by_binary(base)
                 .and_then(|v| Product::try_from(v).ok())
                 .is_some()
@@ -678,7 +678,7 @@ impl Homes {
     ) -> Homes {
         let named = |dir: Option<PathBuf>, otherwise: &str| match dir {
             Some(dir) if dir.is_absolute() => dir,
-            _ => home.join(otherwise),
+            _ => crate::os_paths::below(home, otherwise),
         };
         Homes {
             claude: named(claude, crate::vendors::claude::SPEC.default_home_rel),
@@ -1185,6 +1185,7 @@ fn fold_reader(
         match next_line_counted(&mut reader, &mut line, most).ok()? {
             (Next::End, _) | (Next::Cut, _) => break,
             (Next::Whole, step) => {
+                crate::os_fs::drop_mark(&mut line);
                 if let Some(head) = head_buf.as_deref_mut()
                     && head.len() < HEAD_CHECK
                 {
@@ -1819,8 +1820,8 @@ pub(crate) fn within(roots: &[PathBuf], cwd: &Path) -> bool {
     // `starts_with` reads names and not the disk: `/proj/../../etc` begins with `/proj` and is not in it. A folder that climbs
     // out of where it begins is not any place that is said.
     let Some(cwd) = collapsed(cwd) else { return false };
-    roots.iter().any(|root| cwd.starts_with(root))
-        || cwd.canonicalize().is_ok_and(|real| roots.iter().any(|root| real.starts_with(root)))
+    roots.iter().any(|root| crate::os_fs::is_within(&cwd, root))
+        || cwd.canonicalize().is_ok_and(|real| roots.iter().any(|root| crate::os_fs::is_within(&real, root)))
         || crate::projects::infer_copy_root(&cwd)
             .is_some_and(|(proj, _)| roots.iter().any(|root| crate::projects::same_folder(root, &proj)))
 }
@@ -1857,6 +1858,7 @@ pub(crate) fn head_lines(path: &Path, limit: u64) -> Option<Vec<String>> {
     loop {
         let mut line = Vec::new();
         let read = reader.read_until(b'\n', &mut line).ok()?;
+        crate::os_fs::drop_mark(&mut line);
         if read == 0 || line.last() != Some(&b'\n') || lines.len() >= MOST_HEAD_LINES {
             break;
         }
@@ -1906,6 +1908,7 @@ const MOST_HEAD_LINES: usize = 200_000;
 pub(crate) fn read_small(path: &Path) -> Option<String> {
     let mut text = String::new();
     open_regular(path)?.take(64 * 1024).read_to_string(&mut text).ok()?;
+    crate::os_fs::drop_text_mark(&mut text);
     Some(text)
 }
 
@@ -1969,6 +1972,8 @@ fn shorten(text: &str, most: usize) -> String {
 
 #[cfg(test)]
 mod fuzz;
+#[cfg(test)]
+mod text_tests;
 
 #[cfg(test)]
 mod tests {

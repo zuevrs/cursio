@@ -222,6 +222,143 @@ pub fn hook_line(agent: &str) -> String {
     format!(r#"powershell.exe -NoProfile -NonInteractive -Command "if ({bin}) {{ & ({bin}) hook {agent} }}{otherwise}""#)
 }
 
+/// How a line that is typed into a shell is spelt: a name quoted so that the shell reads it as one word, a folder entered, and two commands
+/// run one after the other, the second only when the first went well. Each shell reads these in its own way and what one reads right another
+/// reads wrong: `&&` is no word of Windows PowerShell 5.1 (it joins with `;` and asks `$?`), `cmd` takes no single quote, and PowerShell reads
+/// `[old]` in the name of a folder as a wildcard unless the folder is given as a literal path. They are told here, once, and a place that types
+/// a line asks for the spelling of the shell it types into.
+#[cfg(any(feature = "gui", test))]
+pub(crate) trait Typed {
+    /// `text` as one word of a line. None when it holds a control character (a byte below 0x20, or 0x7f): no quotes make that safe for every
+    /// shell, for the line editor of a shell sees such a byte as a key (a line break sends the line, Ctrl-C or Esc cuts it) whatever is round
+    /// it. Whoever was to type the text types nothing, and says why.
+    fn quote(&self, text: &str) -> Option<String>;
+    /// The line that goes into a folder that is already quoted.
+    fn enter(&self, folder: &str) -> String;
+    /// The line that runs `first`, and `second` only when `first` went well.
+    fn and_then(&self, first: &str, second: &str) -> String;
+}
+
+/// sh, bash, zsh and the shells that read as they do: a word in `'` with a `'` inside it written as `'\''`, and a plain path as it is.
+#[cfg(any(feature = "gui", test))]
+pub(crate) struct Posix;
+
+#[cfg(any(feature = "gui", test))]
+impl Typed for Posix {
+    fn quote(&self, text: &str) -> Option<String> {
+        if text.chars().any(|ch| ch.is_ascii_control()) {
+            return None;
+        }
+        let plain = !text.is_empty()
+            && text
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '/' | '.' | '_' | '-' | '+' | ',' | ':' | '@' | '%' | '='));
+        Some(if plain { text.to_string() } else { format!("'{}'", text.replace('\'', "'\\''")) })
+    }
+
+    fn enter(&self, folder: &str) -> String {
+        format!("cd {folder}")
+    }
+
+    fn and_then(&self, first: &str, second: &str) -> String {
+        format!("{first} && {second}")
+    }
+}
+
+/// PowerShell 7 and Windows PowerShell: a word in `'` with a `'` inside it written twice, and so is each of the typographic single quotes, which
+/// PowerShell reads as a `'` (a name with an apostrophe from a word processor ends the word early otherwise). A name that begins with `-` is
+/// quoted as well, or it is read as the name of an option.
+#[cfg(any(feature = "gui", test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) struct PowerShell;
+
+#[cfg(any(feature = "gui", test))]
+impl Typed for PowerShell {
+    fn quote(&self, text: &str) -> Option<String> {
+        if text.chars().any(|ch| ch.is_ascii_control()) {
+            return None;
+        }
+        let plain = !text.is_empty() && !text.starts_with('-') && text.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '\\' | '/' | '.' | '_' | '-' | ':'));
+        if plain {
+            return Some(text.to_string());
+        }
+        let mut word = String::with_capacity(text.len() + 2);
+        word.push('\'');
+        for ch in text.chars() {
+            word.push(ch);
+            if matches!(ch, '\'' | '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}') {
+                word.push(ch);
+            }
+        }
+        word.push('\'');
+        Some(word)
+    }
+
+    fn enter(&self, folder: &str) -> String {
+        format!("Set-Location -LiteralPath {folder}")
+    }
+
+    fn and_then(&self, first: &str, second: &str) -> String {
+        format!("{first}; if ($?) {{ {second} }}")
+    }
+}
+
+/// `cmd`: a word in `"`, the only quote it has. A text with a `"` in it has no spelling (a Windows name never has one), and a `%name%` that names a
+/// variable is read by `cmd` even between quotes, which no spelling of a typed line stops, so it is left as it is.
+#[cfg(any(feature = "gui", test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) struct Cmd;
+
+#[cfg(any(feature = "gui", test))]
+impl Typed for Cmd {
+    fn quote(&self, text: &str) -> Option<String> {
+        if text.chars().any(|ch| ch.is_ascii_control() || ch == '"') {
+            return None;
+        }
+        let plain = !text.is_empty() && text.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '\\' | '.' | '_' | '-' | ':'));
+        if plain {
+            return Some(text.to_string());
+        }
+        // A program that is started reads `\"` as a quote that belongs to the word, so a `\` at the end of the word is written twice.
+        let ends = text.len() - text.trim_end_matches('\\').len();
+        Some(format!("\"{text}{}\"", "\\".repeat(ends)))
+    }
+
+    fn enter(&self, folder: &str) -> String {
+        format!("cd /d {folder}")
+    }
+
+    fn and_then(&self, first: &str, second: &str) -> String {
+        format!("{first} && {second}")
+    }
+}
+
+/// The spelling of the shell that `shell` is.
+#[cfg(any(feature = "gui", test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn form_of(shell: &Path) -> &'static dyn Typed {
+    match dialect_of(shell) {
+        Dialect::Posix => &Posix,
+        Dialect::PowerShell => &PowerShell,
+        Dialect::Cmd => &Cmd,
+    }
+}
+
+/// The spelling of what is typed into the shell that a new pane starts: on a Unix always the POSIX one, as every line was written before; on
+/// Windows that of the shell the pane is started with (`pty::user_shell`: the `SHELL` that Git Bash or MSYS set, else the first of PowerShell 7,
+/// Windows PowerShell and `cmd` that is there), so that a line typed into a Git Bash pane is not spelt for PowerShell.
+#[cfg(any(feature = "gui", test))]
+pub(crate) fn typed_form() -> &'static dyn Typed {
+    #[cfg(unix)]
+    {
+        &Posix
+    }
+    #[cfg(windows)]
+    {
+        form_of(Path::new(&crate::pty::user_shell()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -367,5 +504,81 @@ mod tests {
         for agent in ["claude", "codex", "cursor", "grok"] {
             assert!(!hook_line(agent).contains("Write-Output"), "{agent} wants nothing said");
         }
+    }
+
+    #[test]
+    fn a_name_with_a_space_or_in_cyrillic_is_one_word_in_each_shell_in_the_quotes_of_that_shell() {
+        let windows = r"C:\Users\Иван Петров\Мой проект";
+        assert_eq!(Posix.quote(windows).as_deref(), Some(r"'C:\Users\Иван Петров\Мой проект'"));
+        assert_eq!(PowerShell.quote(windows).as_deref(), Some(r"'C:\Users\Иван Петров\Мой проект'"));
+        assert_eq!(Cmd.quote(windows).as_deref(), Some(r#""C:\Users\Иван Петров\Мой проект""#));
+        let unix = "/home/Иван Петров/My Files/отчёт.txt";
+        assert_eq!(Posix.quote(unix).as_deref(), Some("'/home/Иван Петров/My Files/отчёт.txt'"));
+        assert_eq!(PowerShell.quote(unix).as_deref(), Some("'/home/Иван Петров/My Files/отчёт.txt'"));
+        assert_eq!(Cmd.quote(unix).as_deref(), Some("\"/home/Иван Петров/My Files/отчёт.txt\""));
+        // A name that is all letters of a script is not plain: the shell is not told which letters it reads as a word.
+        assert_eq!(PowerShell.quote("Проект").as_deref(), Some("'Проект'"));
+        assert_eq!(Cmd.quote("Проект").as_deref(), Some("\"Проект\""));
+        // And one that has nothing in it that a shell reads is left as it is.
+        assert_eq!(Posix.quote("/usr/local/bin").as_deref(), Some("/usr/local/bin"));
+        assert_eq!(PowerShell.quote(r"C:\Windows\notepad.exe").as_deref(), Some(r"C:\Windows\notepad.exe"));
+        assert_eq!(Cmd.quote(r"C:\Windows\notepad.exe").as_deref(), Some(r"C:\Windows\notepad.exe"));
+    }
+
+    #[test]
+    fn a_quote_inside_a_name_is_written_as_the_shell_reads_it_and_a_control_character_has_no_spelling() {
+        assert_eq!(Posix.quote("it's").as_deref(), Some("'it'\\''s'"));
+        assert_eq!(PowerShell.quote("it's").as_deref(), Some("'it''s'"));
+        assert_eq!(PowerShell.quote("it\u{2019}s \u{2018}x\u{2018}").as_deref(), Some("'it\u{2019}\u{2019}s \u{2018}\u{2018}x\u{2018}\u{2018}'"));
+        assert_eq!(PowerShell.quote("-rf").as_deref(), Some("'-rf'"), "a name that begins with a dash is not read as an option");
+        assert_eq!(PowerShell.quote(r"C:\p [old]").as_deref(), Some(r"'C:\p [old]'"));
+        assert_eq!(Cmd.quote("say \"hi\""), None, "cmd has no way to write a quote inside a word");
+        assert_eq!(Cmd.quote(r"C:\My Dir\").as_deref(), Some(r#""C:\My Dir\\""#), "a backslash at the end of a quoted word is written twice");
+        assert_eq!((Posix.quote("").as_deref(), PowerShell.quote("").as_deref(), Cmd.quote("").as_deref()), (Some("''"), Some("''"), Some("\"\"")));
+        let forms: [&dyn Typed; 3] = [&Posix, &PowerShell, &Cmd];
+        for form in forms {
+            for text in ["a\nb", "a\rb", "a\u{1b}b", "a\tb", "a\u{7f}b"] {
+                assert_eq!(form.quote(text), None, "{text:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn two_commands_are_joined_the_way_each_shell_reads_and_windows_powershell_is_never_given_two_ampersands() {
+        assert_eq!(Posix.and_then("cd '/a b'", "claude"), "cd '/a b' && claude");
+        assert_eq!(Cmd.and_then(r#"cd /d "C:\a b""#, "claude"), r#"cd /d "C:\a b" && claude"#);
+        // Windows PowerShell 5.1 has no `&&` (a line with one is a parse error and nothing of it runs); `;` goes on whatever came before, so the
+        // second command is asked to wait for `$?`.
+        let line = PowerShell.and_then(r"Set-Location -LiteralPath 'C:\a b'", "claude --flag 'x y'");
+        assert_eq!(line, r"Set-Location -LiteralPath 'C:\a b'; if ($?) { claude --flag 'x y' }");
+        assert!(!line.contains("&&"), "{line}");
+    }
+
+    #[test]
+    fn a_folder_is_entered_with_the_word_of_each_shell_and_a_wildcard_in_its_name_is_no_wildcard() {
+        let folder = r"C:\Users\Иван Петров\Мой проект [old]";
+        let said = |form: &dyn Typed| form.enter(&form.quote(folder).expect("a name with no control character"));
+        assert_eq!(said(&Posix), r"cd 'C:\Users\Иван Петров\Мой проект [old]'");
+        assert_eq!(said(&PowerShell), r"Set-Location -LiteralPath 'C:\Users\Иван Петров\Мой проект [old]'");
+        assert_eq!(said(&Cmd), r#"cd /d "C:\Users\Иван Петров\Мой проект [old]""#);
+    }
+
+    #[test]
+    fn a_shell_is_spelt_in_the_form_of_its_own_program_and_a_unix_types_the_posix_one() {
+        for (shell, one_word) in [
+            (r"C:\Program Files\PowerShell\7\pwsh.exe", "'a b'"),
+            (r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "'a b'"),
+            (r"C:\Windows\System32\cmd.exe", "\"a b\""),
+            (r"C:\Program Files\Git\usr\bin\bash.exe", "'a b'"),
+            ("/bin/zsh", "'a b'"),
+            ("fish", "'a b'"),
+        ] {
+            assert_eq!(form_of(Path::new(shell)).quote("a b").as_deref(), Some(one_word), "{shell}");
+        }
+        assert_eq!(form_of(Path::new("pwsh")).quote("it's").as_deref(), Some("'it''s'"));
+        assert_eq!(form_of(Path::new("zsh")).quote("it's").as_deref(), Some("'it'\\''s'"));
+        assert_eq!(form_of(Path::new("cmd")).enter("x"), "cd /d x");
+        #[cfg(unix)]
+        assert_eq!(typed_form().and_then("cd 'a b'", "claude"), "cd 'a b' && claude");
     }
 }

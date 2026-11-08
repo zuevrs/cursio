@@ -1355,15 +1355,15 @@ fn shorten_cwd_for_transient(raw: &str) -> String {
     if trimmed.is_empty() {
         return String::new();
     }
-    if let Some(home) = std::env::var_os("HOME").and_then(|h| h.into_string().ok())
+    if let Some(home) = crate::os_paths::home_var().and_then(|h| h.into_string().ok())
         && !home.is_empty()
         && let Some(rest) = trimmed.strip_prefix(&home)
     {
         if rest.is_empty() || rest == "/" {
             return "~".to_string();
         }
-        if rest.starts_with('/') {
-            return format!("~{rest}");
+        if rest.starts_with(crate::os_paths::separators()) {
+            return format!("~{}", crate::os_paths::with_slashes(rest));
         }
     }
     trimmed.to_string()

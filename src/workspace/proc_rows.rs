@@ -112,10 +112,10 @@ const FOLDER_LONGEST: usize = 34;
 
 /// A path as a person writes it from home: `/Users/me/new/app` is `~/new/app`, and home itself `~`.
 fn from_home(path: &str, home: Option<&str>) -> String {
-    let rest = home.map(|home| home.trim_end_matches('/')).filter(|home| !home.is_empty()).and_then(|home| path.strip_prefix(home));
+    let rest = home.map(|home| home.trim_end_matches(crate::os_paths::separators())).filter(|home| !home.is_empty()).and_then(|home| path.strip_prefix(home));
     match rest {
         Some("") => "~".to_string(),
-        Some(rest) if rest.starts_with('/') => format!("~{rest}"),
+        Some(rest) if rest.starts_with(crate::os_paths::separators()) => format!("~{}", crate::os_paths::with_slashes(rest)),
         _ => path.to_string(),
     }
 }
@@ -168,13 +168,13 @@ fn is_launcher(word: &str) -> bool {
 /// The first word of what started the process, by the name of the file: `node` of `node index.js`, `npx` of `npx -y pkg`.
 fn first_word(proc: &ProcStat) -> &str {
     let word = proc.command.split_whitespace().next().unwrap_or(&proc.name);
-    word.rsplit('/').next().unwrap_or(word)
+    crate::os_paths::last_part(word)
 }
 
 /// The program that `cursio acp` was told to run, if its words say it (the first word after its `--`), by the name of the file.
 fn engine_target(engine: &ProcStat) -> Option<&str> {
     let word = engine.command.split_whitespace().skip_while(|word| *word != "--").nth(1)?;
-    Some(word.rsplit('/').next().unwrap_or(word))
+    Some(crate::os_paths::last_part(word))
 }
 
 /// Whether `child` is what an engine ran for its Thread: the interpreter of a script, a launcher, or the program that it was told to run. Never a shell.

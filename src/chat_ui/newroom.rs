@@ -160,8 +160,8 @@ pub(super) fn stand(dropped: &mut bool, wants_middle: bool, list: Option<f32>, a
 /// The folder as the head says it: `~` for the home folder, and `~/` and the rest under it. A folder that is reached through a link of the
 /// system's (`/tmp`, `/var` are under `/private`) is named by the place the link goes to, first.
 pub(super) fn shown_path(full: &str, home: Option<&str>) -> String {
-    let Some(home) = home.map(|home| home.trim_end_matches('/')).filter(|home| !home.is_empty()) else { return full.to_string() };
-    let under = |rest: &str| rest.starts_with('/').then(|| format!("~{rest}"));
+    let Some(home) = home.map(|home| home.trim_end_matches(crate::os_paths::separators())).filter(|home| !home.is_empty()) else { return full.to_string() };
+    let under = |rest: &str| rest.starts_with(crate::os_paths::separators()).then(|| format!("~{}", crate::os_paths::with_slashes(rest)));
     if full == home {
         "~".to_string()
     } else if let Some(shown) = full.strip_prefix(home).and_then(under) {
@@ -176,7 +176,7 @@ pub(super) fn shown_path(full: &str, home: Option<&str>) -> String {
 /// The name of the folder: the last word of its path (`~` for the home folder, which has none).
 pub(super) fn folder_of(path: &str) -> String {
     let path = if path.len() > 1 { path.trim_end_matches('/') } else { path };
-    if path == "~" || path == "/" { path.to_string() } else { path.rsplit('/').next().unwrap_or(path).to_string() }
+    if path == "~" || path == "/" { path.to_string() } else { crate::os_paths::last_part(path).to_string() }
 }
 
 /// What the quiet row says of this Thread.
@@ -509,7 +509,7 @@ impl ChatView {
         let agentless = terminal.chat().is_some_and(|log| log.agentless);
         let (said, said_cwd) = terminal.chat().map(|log| (log.who.trim().to_string(), log.cwd.clone())).unwrap_or_default();
         let who = if said.is_empty() { terminal.chat_command().and_then(chat_states::who_of_command).unwrap_or_default() } else { said };
-        let home = std::env::var("HOME").ok();
+        let home = crate::os_paths::home_var().and_then(|home| home.into_string().ok());
         let full = if said_cwd.is_empty() { self.agent_root(cx).map(|root| root.to_string_lossy().into_owned()).unwrap_or_default() } else { said_cwd };
         let path = shown_path(&full, home.as_deref());
         // The branch is read once for each folder by `surroundings`, which the footer of this frame has asked already, and kept under the folder of the disk.

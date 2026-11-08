@@ -111,13 +111,13 @@ fn new_path(root: &Path, typed: &str, make: Make) -> Result<PathBuf, String> {
     if name.chars().any(char::is_control) {
         return Err("A name has no control characters in it".to_string());
     }
-    if Path::new(name).is_absolute() || name == "~" || name.starts_with("~/") {
+    if Path::new(name).is_absolute() || name == "~" || crate::os_paths::tilde_below(name).is_some() {
         return Err("Name it from the folder of the project".to_string());
     }
     let name = match make {
-        Make::File if name.ends_with('/') => return Err("That names a folder: add the name of the file".to_string()),
+        Make::File if name.ends_with(crate::os_paths::separators()) => return Err("That names a folder: add the name of the file".to_string()),
         Make::File => name,
-        Make::Folder => name.trim_end_matches('/'),
+        Make::Folder => name.trim_end_matches(crate::os_paths::separators()),
     };
     let mut path = root.to_path_buf();
     for part in Path::new(name).components() {
@@ -563,6 +563,16 @@ mod tests {
         let said = make_entry(&root, &root.join("in-the-way").join("a").join("b.rs"), Make::File);
         assert_eq!(said, Err("The folder was not made: part of the path is not a folder".to_string()));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_windows_name_with_a_backslash_at_its_end_names_a_folder_and_is_not_made_a_file() {
+        let root = Path::new(r"C:\cursio-no-such-project\app");
+        assert_eq!(new_path(root, r"docs\", Make::File), Err("That names a folder: add the name of the file".to_string()));
+        assert_eq!(new_path(root, "docs/", Make::File), Err("That names a folder: add the name of the file".to_string()));
+        assert_eq!(new_path(root, r"docs\", Make::Folder), Ok(root.join("docs")));
+        assert_eq!(new_path(root, r"docs\a.md", Make::File), Ok(root.join("docs").join("a.md")));
     }
 
     #[test]

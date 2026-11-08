@@ -505,14 +505,7 @@ struct Pane {
 
 /// Whether `process` (a pane's foreground program) is a known coding agent binary, and not a shell or wrapper.
 pub(crate) fn is_agent_process(process: &str, config: &config::Config) -> bool {
-    let binary = process
-        .split_whitespace()
-        .next()
-        .unwrap_or("")
-        .rsplit('/')
-        .next()
-        .unwrap_or("")
-        .trim_start_matches('-');
+    let binary = crate::os_paths::last_part(process.split_whitespace().next().unwrap_or("")).trim_start_matches('-');
     if binary.is_empty()
         || procinfo::is_shell(binary)
         || crate::agent_sense::never(binary)
@@ -994,13 +987,13 @@ pub(crate) fn clean_report_excerpt(raw: &str) -> String {
 /// folder, and nothing when either is not known: a report says no more of a folder than it knows to be another.
 pub(crate) fn report_folder(child: Option<&str>, parent: Option<&str>) -> Option<String> {
     let (child, parent) = (child?.trim(), parent?.trim());
-    let bare = |path: &str| path.trim_end_matches('/').to_string();
+    let bare = |path: &str| path.trim_end_matches(crate::os_paths::separators()).to_string();
     if child.is_empty() || bare(child) == bare(parent) {
         return None;
     }
     let short = match procinfo::home().as_deref().map(|home| std::path::Path::new(child).strip_prefix(home)) {
         Some(Ok(rest)) if rest.as_os_str().is_empty() => "~".to_string(),
-        Some(Ok(rest)) => format!("~/{}", rest.display()),
+        Some(Ok(rest)) => crate::os_paths::tilde_form(rest),
         _ => child.to_string(),
     };
     let one_line: String = short.chars().map(|ch| if ch.is_control() { ' ' } else { ch }).collect();

@@ -109,6 +109,9 @@ mod draft_frame_look_tests;
 // What each card keeps of the seven kinds of the Customize view, and that the `/` menu scan reads the cards (build172, C1).
 #[cfg(test)]
 mod customize_tests;
+// The places that a card and an agent's own files name, on a system whose paths have a drive and `\` (build179, t1).
+#[cfg(test)]
+mod windows_paths_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -887,7 +890,7 @@ pub(crate) fn acp_vendor(command: &[String], who: &str, omp_rpc: bool) -> Option
         return Some(id.spec());
     }
     for word in command {
-        let base = word.rsplit('/').next().unwrap_or(word.as_str());
+        let base = crate::os_paths::last_part(word);
         if let Some(id) = by_binary(base) {
             return Some(id.spec());
         }
@@ -1113,9 +1116,9 @@ impl PartialEq for &'static dyn VendorHooks {
 impl Eq for &'static dyn VendorHooks {}
 
 impl VendorSpec {
-    /// Default configuration/session directory under a given home directory (`home.join(self.default_home_rel)`).
+    /// Default configuration/session directory under a given home directory (`default_home_rel` below `home`, a name at a time).
     pub fn default_home_in(&self, home: &Path) -> PathBuf {
-        home.join(self.default_home_rel)
+        crate::os_paths::below(home, self.default_home_rel)
     }
 
     /// Resolves the vendor's active configuration/session directory in the current process environment.
@@ -1124,7 +1127,7 @@ impl VendorSpec {
             Some(hooks) if self.id != VendorId::Dsh => hooks.folder(),
             _ => match self.id {
                 VendorId::Omp => omp::omp_folder(),
-                _ => crate::procinfo::home().unwrap_or_default().join(self.default_home_rel),
+                _ => crate::os_paths::below(&crate::procinfo::home().unwrap_or_default(), self.default_home_rel),
             },
         }
     }
@@ -1136,18 +1139,18 @@ impl VendorSpec {
             return Some(
                 self.mcp_config_alt_rels
                     .iter()
-                    .map(|name| agent_folder.join(name))
+                    .map(|name| crate::os_paths::below(agent_folder, name))
                     .find(|file| file.exists())
-                    .unwrap_or_else(|| agent_folder.join(rel)),
+                    .unwrap_or_else(|| crate::os_paths::below(agent_folder, rel)),
             );
         }
-        Some(agent_folder.join(rel))
+        Some(crate::os_paths::below(agent_folder, rel))
     }
 
     /// Resolves the vendor's MCP configuration file under a given home root (ignoring process environment overrides).
     pub fn mcp_file_under_home(&self, home: &Path) -> Option<PathBuf> {
         if self.mcp_config_in_home_root {
-            return self.mcp_config_rel.map(|rel| home.join(rel));
+            return self.mcp_config_rel.map(|rel| crate::os_paths::below(home, rel));
         }
         self.mcp_file_in_folder(&self.default_home_in(home))
     }
@@ -1162,7 +1165,7 @@ impl VendorSpec {
                 .filter(|path| !path.is_empty())
                 .map(PathBuf::from)
                 .unwrap_or_else(|| crate::procinfo::home().unwrap_or_default());
-            return Some(base.join(rel));
+            return Some(crate::os_paths::below(&base, rel));
         }
         self.mcp_file_in_folder(&self.current_home())
     }

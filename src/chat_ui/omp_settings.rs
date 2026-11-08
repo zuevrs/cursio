@@ -660,7 +660,7 @@ pub fn write_role(dir: Option<&Path>, role: &str, model: &str) -> Result<Saved, 
 fn saved_in(profile: Option<&Path>, home: Option<&Path>) -> String {
     match profile {
         Some(dir) => match home.and_then(|home| dir.strip_prefix(home).ok()) {
-            Some(rest) => format!("~/{}", rest.display()),
+            Some(rest) => crate::os_paths::tilde_form(rest),
             None => dir.display().to_string(),
         },
         None => "~/.omp/agent".to_string(),

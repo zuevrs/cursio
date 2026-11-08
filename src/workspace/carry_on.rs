@@ -418,7 +418,7 @@ impl Workspace {
 fn first_command_binary(command: &str) -> Option<&str> {
     let word = split_command_words(command).into_iter().next()?;
     let word = word.trim_matches(['"', '\'']);
-    let base = word.rsplit('/').next().unwrap_or(word);
+    let base = crate::os_paths::last_part(word);
     (!base.is_empty()).then_some(base)
 }
 

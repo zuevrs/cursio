@@ -21,7 +21,7 @@ pub(super) struct Kind {
 
 /// The kind of file at `path`, for the files that have a badge; none for the rest, which keep the picture of a file.
 pub(super) fn kind_of(path: &str) -> Option<Kind> {
-    let name = path.rsplit('/').next().unwrap_or(path);
+    let name = crate::os_paths::last_part(path);
     let ext = name.rsplit_once('.')?.1.to_ascii_lowercase();
     let (letters, hue) = match ext.as_str() {
         "rs" => ("RS", Some(0xe8590c)),
@@ -75,7 +75,7 @@ pub(super) fn dirs_shown(paths: &[&str]) -> Vec<String> {
     fn bare(path: &str) -> &str {
         #[cfg(test)]
         BARE_CALLS.with(|calls| calls.set(calls.get() + 1));
-        path.rsplit('/').next().unwrap_or(path)
+        crate::os_paths::last_part(path)
     }
     let names: Vec<&str> = paths.iter().map(|path| bare(path)).collect();
     // How many files have each bare name, counted once for all of them: a turn can change thousands of files, and a name compared with every

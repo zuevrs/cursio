@@ -38,3 +38,20 @@ fn the_words_that_tidy_home_writes_come_back_to_the_folder_by_the_expansion_that
         assert_eq!(back, Some(PathBuf::from(folder)), "{folder} was said as {words}");
     }
 }
+
+#[test]
+#[cfg(windows)]
+fn a_windows_home_is_a_tilde_where_it_is_the_whole_name_of_the_folder_and_what_is_below_it_is_said_with_slashes() {
+    let home = r"C:\Users\Иван";
+    assert_eq!(tidy_home_in(r"C:\Users\Иван", home), "~");
+    assert_eq!(tidy_home_in(r"C:\Users\Иван\proj", home), "~/proj");
+    assert_eq!(tidy_home_in(r"C:\Users\Иван\proj\src", home), "~/proj/src");
+    assert_eq!(tidy_home_in(r"C:\Users\Иван\proj", r"C:\Users\Иван\"), "~/proj");
+    for other in [r"C:\Users\Иванов\x", r"C:\Users\Иван.old\x", r"C:\Users\Иван-2", r"D:\proj"] {
+        assert_eq!(tidy_home_in(other, home), other);
+    }
+    // The words come back to the folder by the expansion that reads them.
+    let words = tidy_home_in(r"C:\Users\Иван\proj\src", home);
+    let back = crate::projects::expand_root(&words, Some(Path::new(home)));
+    assert_eq!(back.map(|folder| folder.to_string_lossy().into_owned()), Some(r"C:\Users\Иван\proj\src".to_string()));
+}

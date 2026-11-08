@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 /// The folders a theme is looked for in, the person's own first.
 pub fn theme_places(home: &Path, xdg: Option<&Path>, config_file: &Path) -> Vec<PathBuf> {
     let config = xdg.map_or_else(|| home.join(".config"), Path::to_path_buf);
-    let mut places = vec![config.join("ghostty/themes"), home.join("Library/Application Support/com.mitchellh.ghostty/themes")];
+    let mut places = vec![config.join("ghostty").join("themes"), home.join("Library").join("Application Support").join("com.mitchellh.ghostty").join("themes")];
     // Next to the file that was named, when it is somewhere else.
     if let Some(folder) = config_file.parent() {
         places.push(folder.join("themes"));

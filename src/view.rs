@@ -3815,19 +3815,12 @@ impl gpui_kit::EntityInputHandler for TerminalView {
 /// What a pane says when a name was not typed into it because it holds a control character (see `shell_quote`).
 pub(crate) const NOT_TYPED: &str = "That name holds a control character: it is not typed";
 
-/// Quotes text for a POSIX shell; plain paths stay as they are. A name with a control character in it (a byte below 0x20, or
-/// 0x7f) gets none: no quotes make it safe for every shell, for the line editor of a shell sees such a byte as a key (a line
-/// break sends the line, Ctrl-C or Esc cuts it) whatever is round it. Whoever was to type the name types nothing, and says why
-/// (`NOT_TYPED`).
+/// Quotes text for the shell that a new pane starts (`os_shell::typed_form`: POSIX on a Unix, and on Windows the quotes of PowerShell or of
+/// `cmd`); plain paths stay as they are. A name with a control character in it (a byte below 0x20, or 0x7f) gets none: no quotes make it
+/// safe for every shell, for the line editor of a shell sees such a byte as a key (a line break sends the line, Ctrl-C or Esc cuts it)
+/// whatever is round it. Whoever was to type the name types nothing, and says why (`NOT_TYPED`).
 pub(crate) fn shell_quote(text: &str) -> Option<String> {
-    if text.chars().any(|ch| ch.is_ascii_control()) {
-        return None;
-    }
-    let plain = !text.is_empty()
-        && text
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '/' | '.' | '_' | '-' | '+' | ',' | ':' | '@' | '%' | '='));
-    Some(if plain { text.to_string() } else { format!("'{}'", text.replace('\'', "'\\''")) })
+    crate::os_shell::typed_form().quote(text)
 }
 
 /// What a drop of files types: their paths quoted for the shell, one after the other. None when the name of one holds a control

@@ -14,7 +14,7 @@ use super::{Args, Done};
 use crate::config::{Config, MachineConfig};
 use serde_json::{Value, json};
 use std::io::Read;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -145,7 +145,7 @@ pub(crate) fn probe_with(program: &str, machine: &MachineConfig, patience: Durat
     if !crate::remote::is_place(&machine.host) {
         return Answer::not("its host is not a name ssh can take");
     }
-    let mut command = Command::new(program);
+    let mut command = crate::os_exec::command(program);
     command
         .args(crate::remote::exec_args(machine, &["--build".to_string()]))
         .stdin(Stdio::null())

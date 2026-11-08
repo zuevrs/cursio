@@ -37,8 +37,8 @@ fn folder_from(given: Option<&str>, home: Option<PathBuf>, here: Option<PathBuf>
     let Some(given) = given.filter(|given| !given.trim().is_empty()) else {
         return home.join(".dsh");
     };
-    let path = match given.strip_prefix("~/") {
-        Some(rest) => home.join(rest),
+    let path = match crate::os_paths::tilde_below(given) {
+        Some(rest) => crate::os_paths::below(&home, rest),
         None if given == "~" => home,
         None => PathBuf::from(given),
     };

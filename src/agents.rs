@@ -9,7 +9,7 @@ use crate::config::{ChatTools, Config};
 use std::collections::HashSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 /// An agent that has no screen Cursio can use, or is better talked with than
@@ -787,7 +787,7 @@ pub(crate) fn login_shell_output(shell: &Path, script: &str, wait: Duration) -> 
 /// What a script prints when `shell` runs it with `flags` before it (the last of them is the one that takes the script, `-c`); nothing if
 /// the shell does not start or is not done in time.
 fn shell_output(shell: &Path, flags: &[&str], script: &str, wait: Duration) -> String {
-    let mut command = Command::new(shell);
+    let mut command = crate::os_exec::command(shell);
     command
         .args(flags)
         .arg(script)
@@ -888,7 +888,7 @@ pub fn with_no_daemon(input: &str) -> Option<String> {
             at = end;
             continue;
         }
-        if word.rsplit('/').next() != Some("codex") {
+        if crate::os_paths::last_part(word) != "codex" {
             return None;
         }
         break end;
@@ -912,7 +912,7 @@ pub fn codex_has_no_daemon() -> bool {
     {
         return answer;
     }
-    let answer = std::env::var_os("SHELL").map(PathBuf::from).is_some_and(|shell| {
+    let answer = crate::os_paths::login_shell_path().is_some_and(|shell| {
         let script = match shell.file_name().and_then(|name| name.to_str()) {
             Some("zsh" | "bash" | "sh" | "ksh" | "dash" | "fish") => {
                 "codex --help 2>/dev/null | grep -q -e --no-daemon && echo cursio-codex:no-daemon"

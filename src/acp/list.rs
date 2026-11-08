@@ -74,7 +74,7 @@ pub(super) fn page_of(result: &Value, resume: &str) -> (Vec<Listed>, Option<Stri
                 .filter_map(|session| {
                     let id = text(session, "sessionId")?;
                     let cwd = text(session, "cwd")?;
-                    if !usable_id(id) || !cwd.starts_with('/') {
+                    if !usable_id(id) || !crate::os_paths::is_rooted(cwd) {
                         return None;
                     }
                     Some(Listed {
@@ -96,7 +96,7 @@ pub(super) fn page_of(result: &Value, resume: &str) -> (Vec<Listed>, Option<Stri
 /// asked about or not, so this is asked of what it says either way.
 pub(super) fn in_project(roots: &[PathBuf], cwd: &str) -> bool {
     let Some(cwd) = crate::sessions::collapsed(Path::new(cwd)) else { return false };
-    roots.iter().any(|root| cwd.starts_with(root))
+    roots.iter().any(|root| crate::os_fs::is_within(&cwd, root))
 }
 
 /// The days between 1970-01-01 and a day of the calendar that is the one we use (the Gregorian), for a month from 1 to 12.
@@ -510,6 +510,8 @@ fn gather(mut lister: Lister, agent: Agent, rx: &mpsc::Receiver<Ev>, backlog: &B
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod windows_paths_tests;
 pub(super) mod quiet;
 #[cfg(test)]
 mod tests {

@@ -147,7 +147,7 @@ pub fn tilde_in(home: &Path, path: &Path) -> String {
     }
     match path.strip_prefix(home) {
         Ok(rest) if rest.as_os_str().is_empty() => "~".to_string(),
-        Ok(rest) => format!("~/{}", rest.display()),
+        Ok(rest) => crate::os_paths::tilde_form(rest),
         Err(_) => path.display().to_string(),
     }
 }
@@ -363,7 +363,7 @@ fn servers_of(root: &Value, shape: McpConfigShape, scope: &'static str, out: &mu
 
 /// The settings file of an agent: the first of its names that is there, or else the first.
 fn file_path(file: &SettingsFile, folder: &Path) -> PathBuf {
-    file.names.iter().map(|name| folder.join(name)).find(|path| path.exists()).unwrap_or_else(|| folder.join(file.names[0]))
+    file.names.iter().map(|name| crate::os_paths::below(folder, name)).find(|path| path.exists()).unwrap_or_else(|| crate::os_paths::below(folder, file.names[0]))
 }
 
 /// Whether a file that the agent reads before this one is in a folder above the project, up to the home folder (or to the root, for a
@@ -371,7 +371,7 @@ fn file_path(file: &SettingsFile, folder: &Path) -> PathBuf {
 fn above_has(project: &Path, home: &Path, names: &[&str]) -> bool {
     let to_home = !home.as_os_str().is_empty() && project.starts_with(home);
     for dir in project.ancestors().skip(1) {
-        if names.iter().any(|name| dir.join(name).is_file()) {
+        if names.iter().any(|name| crate::os_paths::below(dir, name).is_file()) {
             return true;
         }
         if to_home && dir == home {
@@ -383,7 +383,7 @@ fn above_has(project: &Path, home: &Path, names: &[&str]) -> bool {
 
 /// Why the agent does not read a rule file that is there, when it does not.
 fn skipped(skip: &Skip, dir: &Path, base: RuleBase, project: &Path, home: &Path) -> Option<&'static str> {
-    if skip.unless.iter().any(|name| dir.join(name).is_file()) {
+    if skip.unless.iter().any(|name| crate::os_paths::below(dir, name).is_file()) {
         return Some(skip.why);
     }
     match skip.above {
@@ -402,7 +402,7 @@ fn rules_of(sheet: &SettingsSheet, places: &Places, project: &Path) -> Vec<RuleF
                     RuleBase::Project => project,
                     RuleBase::AgentFolder => places.folder.as_path(),
                 };
-                let path = dir.join(name);
+                let path = crate::os_paths::below(dir, name);
                 let Some(lines) = count_lines(&path) else { continue };
                 let label = match base {
                     RuleBase::Project => name.to_string(),
@@ -412,7 +412,7 @@ fn rules_of(sheet: &SettingsSheet, places: &Places, project: &Path) -> Vec<RuleF
                 out.push(RuleFact { label, lines, state });
             }
             Rule::Folder { dir } => {
-                let folder = project.join(dir);
+                let folder = crate::os_paths::below(project, dir);
                 let Ok(entries) = std::fs::read_dir(&folder) else { continue };
                 let mut names: Vec<String> = entries
                     .flatten()

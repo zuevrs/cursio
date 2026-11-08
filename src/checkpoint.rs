@@ -436,7 +436,7 @@ impl Git {
     }
 
     fn command(&self, program: &Path, args: &[&str], piped_in: bool) -> Command {
-        let mut command = Command::new(program);
+        let mut command = crate::os_exec::command(program);
         command
             .args(["-c", "core.quotepath=false", "-c", "core.fsmonitor=false", "-c", "core.splitIndex=false"])
             .args(args)
@@ -701,7 +701,7 @@ impl TempIndex {
     }
 
     fn keep_warm(&self, git_dir: &Path) {
-        let _ = std::fs::rename(&self.path, git_dir.join("index"));
+        let _ = crate::os_fs::rename_over(&self.path, git_dir.join("index"));
     }
 }
 
@@ -1397,7 +1397,7 @@ fn put(top: &Path, rel: &Path, mode: u32, content: &[u8]) -> std::io::Result<()>
                 None => Ok(()),
             })
     };
-    made.and_then(|()| std::fs::rename(&temporary, &full)).inspect_err(|_| {
+    made.and_then(|()| crate::os_fs::rename_over(&temporary, &full)).inspect_err(|_| {
         let _ = std::fs::remove_file(&temporary);
     })
 }
@@ -1845,7 +1845,7 @@ fn prune_in(repo: &Repo, policy: &Policy, now: i64) -> Result<Pruned> {
 /// the turns between cost nothing). A failure is nobody's concern: the next turn that ends tries again.
 fn tidy(repo: &Repo, policy: &Policy, turns: usize, now: i64) {
     let many_scopes = turns == 1
-        && std::fs::read_dir(repo.git_dir.join("refs/cursio/checkpoints"))
+        && std::fs::read_dir(repo.git_dir.join("refs").join("cursio").join("checkpoints"))
             .map(|entries| entries.count() > 8)
             .unwrap_or(false);
     if turns > policy.keep_turns.saturating_mul(2) || many_scopes {

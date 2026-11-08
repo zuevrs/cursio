@@ -79,7 +79,7 @@ impl Verdict {
 
 /// The last part of a path: what a person calls the file.
 pub(crate) fn base(path: &str) -> &str {
-    path.trim_end_matches('/').rsplit('/').next().unwrap_or(path)
+    crate::os_paths::name_of(path)
 }
 
 /// What a patch of Codex's does, by the files it names: `Wrote notes.md`,
@@ -472,7 +472,7 @@ pub(crate) fn normal(tool: &str, input: &Value) -> (String, Value) {
 
 /// A path as the folder of the agent's work calls it: without that folder, when the file is in it.
 fn relative<'a>(path: &'a str, cwd: Option<&str>) -> &'a str {
-    cwd.and_then(|cwd| path.strip_prefix(cwd.trim_end_matches('/'))).and_then(|rest| rest.strip_prefix('/')).unwrap_or(path)
+    cwd.and_then(|cwd| crate::os_paths::inside(path, cwd)).unwrap_or(path)
 }
 
 /// The files that a patch of Codex's names, in the order it names them.
@@ -1231,6 +1231,9 @@ mod hostile_more_tests;
 /// Reading a report from a pipe that cannot be polled, the way a Windows does (plain threads, so it is tried everywhere).
 #[cfg(test)]
 mod stdin_tests;
+/// The path of a file that a hook names, from the folder of the work, with the separators of the system.
+#[cfg(test)]
+mod windows_paths_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

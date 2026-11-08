@@ -331,7 +331,7 @@ impl Choices {
 
 /// The zsh to ask: the user's, when it is that, else the system's.
 fn zsh() -> Option<PathBuf> {
-    let theirs = std::env::var_os("SHELL").map(PathBuf::from).filter(|shell| shell.file_name().is_some_and(|name| name == "zsh"));
+    let theirs = crate::os_paths::login_shell_path().filter(|shell| shell.file_name().is_some_and(|name| name == "zsh"));
     theirs
         .into_iter()
         .chain(["/bin/zsh", "/usr/bin/zsh", "/usr/local/bin/zsh", "/opt/homebrew/bin/zsh"].map(PathBuf::from))
@@ -346,7 +346,7 @@ pub fn available() -> bool {
 /// The fish to ask: the user's, when it is that, else one that is on the path
 /// (a window that was started from the Dock has a short one, `path` adds to it).
 fn fish() -> Option<PathBuf> {
-    let theirs = std::env::var_os("SHELL").map(PathBuf::from).filter(|shell| shell.file_name().is_some_and(|name| name == "fish"));
+    let theirs = crate::os_paths::login_shell_path().filter(|shell| shell.file_name().is_some_and(|name| name == "fish"));
     theirs
         .into_iter()
         .chain(crate::agents::path_dirs(std::ffi::OsStr::new(&path())).into_iter().map(|dir| dir.join("fish")))
@@ -373,10 +373,10 @@ fn path() -> String {
         "/opt/homebrew/bin".to_string(),
         "/opt/homebrew/sbin".to_string(),
         "/usr/local/bin".to_string(),
-        format!("{home}/.cargo/bin"),
-        format!("{home}/.local/bin"),
-        format!("{home}/.bun/bin"),
-        format!("{home}/go/bin"),
+        crate::os_paths::join_text(&home, ".cargo/bin"),
+        crate::os_paths::join_text(&home, ".local/bin"),
+        crate::os_paths::join_text(&home, ".bun/bin"),
+        crate::os_paths::join_text(&home, "go/bin"),
         "/usr/bin".to_string(),
         "/bin".to_string(),
     ] {
@@ -386,7 +386,8 @@ fn path() -> String {
     }
     // (A home that is empty or relative makes the folders that are made of it relative, and those are no place: `agents::path_dirs`.)
     dirs.retain(|dir| Path::new(dir).is_absolute());
-    dirs.join(":")
+    // The letter that the system cuts a PATH by: `agents::path_dirs` reads this back (the completion of a program), and a colon cuts a drive.
+    dirs.join(&crate::os_exec::path_separator().to_string())
 }
 
 /// What the shell of this kind would complete `line` with, typed at a prompt in `dir`.
@@ -422,7 +423,7 @@ fn ask(dir: &Path, line: &str, cache: &Path, aliases: Option<&Path>, home: Optio
         return Ok(complete_in_process_with(dir, line, aliases, home, None));
     }
     let shell = zsh().ok_or("zsh is not here")?;
-    let mut command = Command::new(shell);
+    let mut command = crate::os_exec::command(shell);
     command
         .args(["-f", "-c", CAPTURE, "cursio"])
         .arg(dir)
@@ -491,7 +492,7 @@ fn ask_fish(shell: &Path, dir: &Path, line: &str, home: Option<&Path>) -> Result
     if std::env::var_os("CURSIO_PTY_COMPLETE").is_none() {
         return Ok(complete_in_process_with(dir, line, None, home, None));
     }
-    let mut command = Command::new(shell);
+    let mut command = crate::os_exec::command(shell);
     command
         .args(["--no-config", "-c", CAPTURE_FISH])
         .arg(dir)
@@ -1088,7 +1089,7 @@ fn is_executable(path: &Path) -> bool {
 
 #[cfg(not(unix))]
 fn is_executable(path: &Path) -> bool {
-    path.is_file()
+    crate::os_fs::is_executable(path)
 }
 
 const GIT_MAIN_SUBCOMMANDS: &[(&str, &str)] = &[
@@ -1347,9 +1348,9 @@ pub fn git_refs_in(dir: &Path) -> Vec<Candidate> {
     };
     let mut out = Vec::new();
     for base in [&git_dir, &common_dir] {
-        collect_loose_refs(&base.join("refs/heads"), "", "branch", "branches", &mut out);
-        collect_loose_refs(&base.join("refs/remotes"), "", "remote branch", "remotes", &mut out);
-        collect_loose_refs(&base.join("refs/tags"), "", "tag", "tags", &mut out);
+        collect_loose_refs(&base.join("refs").join("heads"), "", "branch", "branches", &mut out);
+        collect_loose_refs(&base.join("refs").join("remotes"), "", "remote branch", "remotes", &mut out);
+        collect_loose_refs(&base.join("refs").join("tags"), "", "tag", "tags", &mut out);
         collect_packed_refs(&base.join("packed-refs"), &mut out);
     }
     if git_dir.join("HEAD").is_file() {
@@ -1721,7 +1722,7 @@ fn say_what_aliases_are(aliases: &HashMap<String, String>, line: &str, found: &m
 /// have run. Those can take their time, or do what they like with a terminal
 /// that is not there, so the shell has no input and is not waited for long.
 fn ask_for_aliases(shell: &Path, home: Option<&Path>) -> Option<Vec<(String, String)>> {
-    let mut command = Command::new(shell);
+    let mut command = crate::os_exec::command(shell);
     command
         .args(["-i", "-c", &format!(r#"print -rN -- '' {ALIASES_MARK} "${{(@kv)aliases}}""#)])
         .env("PATH", path())
@@ -1845,6 +1846,8 @@ mod link_tests;
 mod mode_tests;
 #[cfg(test)]
 mod git_verbs_tests;
+#[cfg(test)]
+mod windows_programs_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
