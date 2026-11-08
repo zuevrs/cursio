@@ -60,8 +60,9 @@ pub struct Top {
     pub front_in_bar: bool,
 }
 
-/// Where the sessions button and the name of the tab in front stand. `drawn` is whether the sidebar is on screen, and
-/// `front_listed` whether its list has the tab in front.
+/// Where the sessions button and the name of the tab in front stand for a list at the LEFT, as the tests of the rule pin it: the window asks `top_on`,
+/// which is told the side (`tabs_side`, build187). `drawn` is whether the sidebar is on screen, and `front_listed` whether its list has the tab in front.
+#[cfg(test)]
 pub fn top(vertical: bool, drawn: bool, front_listed: bool) -> Top {
     top_on(TabsSide::Left, vertical, drawn, front_listed)
 }
