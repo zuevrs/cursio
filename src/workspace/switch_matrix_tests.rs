@@ -144,6 +144,10 @@ fn file_session(homes: &Homes, product: Product, id: &str, setup: &Setup, thread
         (Filed::Another, Product::Omp | Product::Pi) => (PathBuf::from("/private/tmp"), "/tmp".to_string()),
         (Filed::Another, _) => (PathBuf::from("/elsewhere/other"), "/elsewhere/other".to_string()),
     };
+    // The folder goes into the text of a JSON line, where the `\` of a Windows path would start an escape; and Codex keeps the folder of a session only when
+    // it is a whole path, which `/tmp` is not on Windows (it has no drive).
+    let cwd = if cfg!(windows) && cwd.starts_with('/') { format!("C:{cwd}") } else { cwd };
+    let cwd = super::switch_unwritten_tests::json_in(&cwd);
     let lines: Vec<String> = match product {
         Product::Claude => vec![
             format!(r#"{{"type":"user","cwd":"{cwd}","message":{{"role":"user","content":"question 1"}}}}"#),
@@ -317,6 +321,10 @@ fn verdict(product: Product, setup: &Setup, before: &Result<(), String>, now: &R
 /// The cases that make sense for `product`: an agent that is asked what it has is not looked for in files, so a case about where a file is stands in
 /// for none of them.
 fn applies(product: Product, setup: &Setup) -> bool {
+    // A link to a folder needs Developer Mode or an administrator on Windows, so the Thread that names its folder through a link is not made there.
+    if cfg!(windows) && setup.filed == Filed::RealPath {
+        return false;
+    }
     if product.keeps_files() {
         return true;
     }
@@ -458,6 +466,10 @@ fn a_thread_its_screen_and_the_thread_again_go_back_to_the_session_each_time_for
     let mut red = Vec::new();
     for product in AGENTS {
         for setup in [&THREAD_CASES[0], &THREAD_CASES[1], &THREAD_CASES[2]] {
+            // The Thread that names its folder through a link is not made on Windows (see `applies`).
+            if cfg!(windows) && setup.filed == Filed::RealPath {
+                continue;
+            }
             let found = there_and_back(cx, product, setup, pane);
             pane += 1;
             let row = format!("| {:<8} | {:<62} | {} |", product.key(), format!("h_round_trip_{}", setup.name), found.as_ref().map_or_else(|why| format!("STILL RED: {why}"), |()| "ok".to_string()));
