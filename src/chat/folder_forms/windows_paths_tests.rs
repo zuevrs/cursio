@@ -1,6 +1,7 @@
 //! The texts that name the folder of a Thread, on Windows: the folder is `C:\Users\me\proj`, an agent writes a path under it with `\` (or `/`),
 //! and the row says the file from the folder (`src\lib.rs`) as it does on a Unix (build179 t1).
 
+#[cfg(windows)]
 use super::*;
 
 #[test]

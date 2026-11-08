@@ -1,6 +1,7 @@
 //! A command of a Library MCP server can start when the folders of the PATH have it by the name that a program is run by: on Windows `npx` is
 //! the file `npx.cmd`, and a way that is written with no ending is the file that one of the endings makes of it.
 
+#[cfg(windows)]
 use crate::acp::tools::command_can_start;
 
 #[cfg(windows)]
