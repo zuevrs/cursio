@@ -162,3 +162,19 @@ fn a_pane_that_is_not_at_the_top_keeps_its_head_in_its_card(cx: &mut TestAppCont
     assert_eq!([head[1], head[3]], [low.y + PANE_EDGE, design::pane_head().height], "its head is inside its card: {head:?}");
     assert_eq!(seen["pane-head-100"][1], 0.0, "the first one's is in the row");
 }
+
+#[gpui_kit::test]
+fn with_the_eye_on_and_the_list_drawn_the_head_in_the_row_names_the_pane_and_the_bar_names_no_tab(cx: &mut TestAppContext) {
+    // `name_line_tests` read the bar's name of the tab in front at 1100 points, with the list drawn; the head that stands in the bar's row says the name now, so the bar does not.
+    let _restore = Restore;
+    let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, PaneStyle::Comfortable, &[100], false);
+    workspace.update(cx, |ws, cx| {
+        ws.sidebar.activity = true;
+        cx.notify();
+    });
+    let seen = boxes(cx, handle);
+    assert!(!seen.contains_key("side-tab-0"), "the list has no row for a shell with the eye on: {:?}", seen.keys().collect::<Vec<_>>());
+    assert!(!seen.contains_key("side-front-name-0"), "the bar names no tab: {:?}", seen.keys().collect::<Vec<_>>());
+    let name = seen.get("pane-head-name-100").unwrap_or_else(|| panic!("the head says the pane's name: {:?}", seen.keys().collect::<Vec<_>>()));
+    assert!(name[1] + name[3] <= BAR_HEIGHT, "and says it in the bar's row: {name:?}");
+}
