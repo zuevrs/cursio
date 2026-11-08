@@ -1659,7 +1659,9 @@ fn parse_aliases(said: &[u8]) -> Option<Vec<(String, String)>> {
     let parts: Vec<&[u8]> = said.split(|byte| *byte == 0).collect();
     let at = parts.iter().position(|part| *part == ALIASES_MARK.as_bytes())?;
     let mut list: Vec<(String, String)> = parts[at + 1..]
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .filter_map(|pair| {
             let name = std::str::from_utf8(pair[0]).ok()?;
             let words = std::str::from_utf8(pair[1]).ok()?;

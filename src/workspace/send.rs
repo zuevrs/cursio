@@ -66,7 +66,7 @@ impl Workspace {
         let mut out: Vec<Recipient> = (0..leaves.len())
             .filter_map(|step| {
                 let id = leaves[(at + step) % leaves.len()];
-                agents.iter().find(|agent| agent.key.1 == id).map(&choice)
+                agents.iter().find(|agent| agent.key.1 == id).map(choice)
             })
             .collect();
         let mut others: Vec<&rail::Agent> = agents.iter().filter(|agent| !self.float.holds(tab, agent.key.1)).collect();

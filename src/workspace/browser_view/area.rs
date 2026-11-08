@@ -95,7 +95,7 @@ pub(super) fn crop_rgb(bgra: &[u8], size: (u32, u32), crop: Crop) -> Option<Vec<
     let mut rgb = Vec::with_capacity(w as usize * h as usize * 3);
     for row in y as usize..(y + h) as usize {
         let start = (row * width + x as usize) * 4;
-        for pixel in bgra[start..start + w as usize * 4].chunks_exact(4) {
+        for pixel in bgra[start..start + w as usize * 4].as_chunks::<4>().0 {
             rgb.extend_from_slice(&[pixel[2], pixel[1], pixel[0]]);
         }
     }

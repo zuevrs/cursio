@@ -20,7 +20,7 @@ const START: [u32; 8] = [
 /// Mixes one block of 64 bytes into the state.
 fn block(state: &mut [u32; 8], bytes: &[u8]) {
     let mut w = [0u32; 64];
-    for (word, chunk) in w.iter_mut().zip(bytes.chunks_exact(4)) {
+    for (word, chunk) in w.iter_mut().zip(bytes.as_chunks::<4>().0) {
         *word = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
     }
     for i in 16..64 {
@@ -53,20 +53,19 @@ fn block(state: &mut [u32; 8], bytes: &[u8]) {
 /// The SHA-256 of some bytes, as the 64 hexadecimal digits it is written in.
 pub fn hex(data: &[u8]) -> String {
     let mut state = START;
-    let mut whole = data.chunks_exact(64);
-    for chunk in whole.by_ref() {
+    let (whole, rest) = data.as_chunks::<64>();
+    for chunk in whole {
         block(&mut state, chunk);
     }
     // What is left, then a one, then zeros, then how long it all was in bits:
     // one block, or two if that does not fit in the first.
-    let rest = whole.remainder();
     let mut tail = [0u8; 128];
     tail[..rest.len()].copy_from_slice(rest);
     tail[rest.len()] = 0x80;
     let blocks = if rest.len() < 56 { 1 } else { 2 };
     let bits = (data.len() as u64).wrapping_mul(8);
     tail[blocks * 64 - 8..blocks * 64].copy_from_slice(&bits.to_be_bytes());
-    for chunk in tail[..blocks * 64].chunks_exact(64) {
+    for chunk in tail[..blocks * 64].as_chunks::<64>().0 {
         block(&mut state, chunk);
     }
     state.iter().map(|word| format!("{word:08x}")).collect()

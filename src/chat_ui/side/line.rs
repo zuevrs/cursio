@@ -135,10 +135,8 @@ pub(crate) fn start_line(command: Option<&str>, session: &str, way: &SideWay, ca
         match KEPT.iter().find(|(kept, _)| *kept == name) {
             Some((_, true)) => {
                 line.push(word.clone());
-                match rest.next() {
-                    Some(value) => line.push(value.clone()),
-                    None => return None,
-                }
+                let value = rest.next()?;
+                line.push(value.clone());
             }
             Some((_, false)) => line.push(word.clone()),
             // Every other word is dropped, and the ones that take a value take it with them; the rest (`--thoughts`, `--once`) take none.
