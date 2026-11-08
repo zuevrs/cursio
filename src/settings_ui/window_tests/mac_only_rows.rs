@@ -46,11 +46,14 @@ fn each_page_draws(cx: &mut TestAppContext, windows: bool) {
         let line = format!("not-on-windows-{}", setting.word());
         assert_eq!(boxes.has(&line), windows, "{}: {line} is drawn only on Windows; drawn: {shown:?}", setting.title());
         if windows {
-            // The line stands in the row of the setting, which still has its title.
-            let row = format!("settings-row-{}", setting.title().to_lowercase().replace(' ', "-"));
-            if boxes.has(&row) {
-                let (row, line) = (boxes.at(&row), boxes.at(&line));
-                assert!(line.y >= row.y - 1.0 && line.bottom() <= row.bottom() + 1.0, "{}: the line {line:?} is inside the row {row:?}", setting.title());
+            // The line stands in the row of the setting, which still has its title. `settings-row-NAME` is the title's own box and not the row's (a row with
+            // words under its title is taller, and its control starts at the row's top), so the line is looked for on the title's line: its middle is within the
+            // title's height.
+            let title = format!("settings-row-{}", setting.title().to_lowercase().replace(' ', "-"));
+            if boxes.has(&title) {
+                let (title, line) = (boxes.at(&title), boxes.at(&line));
+                let middle = (line.y + line.bottom()) / 2.0;
+                assert!(middle >= title.y && middle <= title.bottom(), "{}: the line {line:?} is on the line of the row's title {title:?}", setting.title());
             }
         }
         if setting == MacOnly::Glass {
