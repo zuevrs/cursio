@@ -181,6 +181,9 @@ fn part_of(command: Command) -> Part {
         ParkedPanes => Part::In(6),
         PopOutPane => Part::In(12),
         ReturnPaneToSplit => Part::In(10),
+        // A float put away (`float/minimize.rs`): the keyboard leaves it, it is no pane that a hand can take, and it is saved as it is.
+        MinimizeFloatingPane => Part::In(6),
+        MinimizeAllFloatingPanes => Part::In(3),
         GoToTab => Part::In(2),
         MarkAgent => Part::In(1),
         MakeManager => Part::In(1),
@@ -907,6 +910,8 @@ impl Walk {
             if let Some(zoomed) = tab.zoomed {
                 every.retain(|pane| *pane == zoomed || ws.float.get(tab.id, *pane).is_some());
             }
+            // A float that is put away is a chip and no head: a hand cannot take it, and there is no box of it to let a pane go on.
+            every.retain(|pane| !ws.float.is_minimized(tab.id, *pane));
             every.sort_unstable();
             let id = nth(pane, every.len()).map(|at| every[at])?;
             let others: Vec<PaneId> = every.iter().copied().filter(|other| *other != id).collect();
@@ -1680,7 +1685,8 @@ fn canonical(state: &State) -> Vec<String> {
                     // only what is read is compared.
                     let owner = float.owner.filter(|owner| tiled.contains(owner)).or(tiled.first().copied()).map(|owner| numbers.of(owner));
                     let home = float.home.as_ref().filter(|home| tiled.contains(&home.beside) && home.corner == float.corner);
-                    format!("P{}@{:?} {} {:?} over {owner:?} home {:?}", numbers.of(float.pane), float.cwd, float.corner, float.size, home.map(|home| (&home.side, &home.corner)))
+                    let away = if float.minimized { " minimized" } else { "" };
+                    format!("P{}@{:?} {} {:?} over {owner:?} home {:?}{away}", numbers.of(float.pane), float.cwd, float.corner, float.size, home.map(|home| (&home.side, &home.corner)))
                 })
                 .collect();
             let focus = numbers.of(tab.focused);
@@ -2063,6 +2069,10 @@ pub(super) fn focus_and_zoom(ws: &Workspace) -> Vec<String> {
         if !ws.float.holds(tab, tab.focused) {
             faults.push(format!("tab {ix} has the keyboard in pane {}, which is not one of its panes {:?} {}", tab.focused, ws.float.panes(tab), tab_text(ws, ix)));
         }
+        // A float that is put away is not drawn, and the keyboard is never in a pane that is not drawn (`float/minimize.rs`).
+        if ws.float.is_minimized(tab.id, tab.focused) {
+            faults.push(format!("tab {ix} has the keyboard in pane {}, a float that is minimized {}", tab.focused, tab_text(ws, ix)));
+        }
         if let Some(zoomed) = tab.zoomed {
             if !tab.root.contains(zoomed) {
                 faults.push(format!("tab {ix} has pane {zoomed} zoomed and it is not in its tiles {:?} {}", tab.root.leaves(), tab_text(ws, ix)));
@@ -2330,7 +2340,7 @@ pub(super) fn saved_tab(root: crate::config::NodeState, focused: u32) -> crate::
 
 /// A float of the saved layout: `pane` in `corner` (a word, as the file has it), over nothing in particular.
 pub(super) fn saved_float(pane: u32, corner: &str) -> crate::config::FloatState {
-    crate::config::FloatState { pane, cwd: None, corner: corner.to_string(), size: None, owner: None, home: None }
+    crate::config::FloatState { pane, cwd: None, corner: corner.to_string(), size: None, owner: None, home: None, minimized: false }
 }
 
 /// Layouts that no window of Cursio writes and a hand (or a bug of an older build) could: a share of 0, 1, below 0 and beyond all measure; a

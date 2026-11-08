@@ -12,8 +12,10 @@
 //! `model.rs` is the arithmetic (corners, sizes, where a float goes back to) and pinned in its own tests; this file is what the window holds.
 
 pub(super) mod frame;
+mod minimize;
 pub(super) mod model;
 mod state;
+pub(super) mod strip;
 
 use super::*;
 use crate::layout::{Place, Side};
@@ -47,6 +49,22 @@ impl Floats {
 
     pub(super) fn get_mut(&mut self, tab: u64, pane: PaneId) -> Option<&mut Float> {
         self.by_tab.get_mut(&tab)?.iter_mut().find(|float| float.pane == pane)
+    }
+
+    /// The floats of a tab that are drawn: all but the minimized ones, first popped out first. A minimized float is still one of the tab's floats
+    /// (`of`, `panes`, `holds` count it: its program runs and the rail lists it); this is what is on the screen.
+    pub(super) fn drawn(&self, tab: u64) -> impl Iterator<Item = &Float> {
+        self.of(tab).iter().filter(|float| !float.minimized)
+    }
+
+    /// The floats of a tab that are minimized, first popped out first: one chip each in the strip.
+    pub(super) fn minimized(&self, tab: u64) -> impl Iterator<Item = &Float> {
+        self.of(tab).iter().filter(|float| float.minimized)
+    }
+
+    /// Whether `pane` is a float of `tab` that is minimized.
+    pub(super) fn is_minimized(&self, tab: u64, pane: PaneId) -> bool {
+        self.get(tab, pane).is_some_and(|float| float.minimized)
     }
 
     /// The panes that the server has been told float.
@@ -131,18 +149,19 @@ impl Floats {
         if tab.root.contains(float.owner) { float.owner } else { tab.root.leaves().first().copied().unwrap_or(float.pane) }
     }
 
-    /// The floats of `tab` as its miniature shows them, over a picture of `picture`: each pane with its box, in the order they popped out.
+    /// The floats of `tab` as its miniature shows them, over a picture of `picture`: each pane with its box, in the order they popped out. A
+    /// minimized float is not in the picture, as it is not on the screen.
     pub(super) fn miniatures(&self, tab: &Tab, picture: Rect) -> Vec<(PaneId, Rect)> {
-        self.of(tab.id).iter().map(|float| (float.pane, model::miniature(picture, float.corner, float.size))).collect()
+        self.drawn(tab.id).map(|float| (float.pane, model::miniature(picture, float.corner, float.size))).collect()
     }
 
     /// The floats of `tab` as the layout of a tab that is too narrow for them has them: docked, each beside its owner on the side it would
     /// return to, in a tree that is made for the layout only (the tab's own tree is not touched, and the floats come back to their corners
-    /// when the tab is wide again).
+    /// when the tab is wide again). A minimized float stays out of it: it is a chip, in a narrow tab as in a wide one.
     pub(super) fn docked_tree(&self, tab: &Tab, area: Rect) -> Node {
         let mut tree = tab.root.clone();
         let mut tiled = tab.root.leaves();
-        for float in self.of(tab.id) {
+        for float in self.drawn(tab.id) {
             let owner = self.owner(tab, float);
             let under = tree.layout(area, GAP).rect_of(owner);
             let place = model::return_place(float, &tiled, Some((owner, under)));
@@ -232,7 +251,8 @@ impl Workspace {
                     None => "default size".to_string(),
                     Some(size) => format!("size {:.0}x{:.0}%", size.w * 100.0, size.h * 100.0),
                 };
-                out.push_str(&format!("  float pane {} at {} over pane {}, {size}\n", float.pane, float.corner.word(), self.float.owner(tab, float)));
+                let put_away = if float.minimized { ", minimized" } else { "" };
+                out.push_str(&format!("  float pane {} at {} over pane {}, {size}{put_away}\n", float.pane, float.corner.word(), self.float.owner(tab, float)));
             }
         }
         out
@@ -309,7 +329,7 @@ impl Workspace {
             .or_else(|| move_pane::focus_after(&order, id, &remaining))
             .unwrap_or(remaining[0]);
         let had_the_keyboard = tab.focused == id;
-        self.float.add(tab_id, Float { pane: id, corner, size: None, owner, home });
+        self.float.add(tab_id, Float { pane: id, corner, size: None, owner, home, minimized: false });
         if had_the_keyboard {
             self.tabs[ix].focused = id;
         }
@@ -418,7 +438,8 @@ impl Workspace {
         if tab.root.leaves() != [leaving] {
             return;
         }
-        let Some(first) = self.float.of(tab.id).first().map(|float| float.pane) else { return };
+        // A float that is drawn docks first: one that was put away is not brought back for it unless it is all the tab has.
+        let Some(first) = self.float.drawn(tab.id).next().or_else(|| self.float.of(tab.id).first()).map(|float| float.pane) else { return };
         self.dock_float(ix, first);
     }
 

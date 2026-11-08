@@ -442,7 +442,7 @@ impl Workspace {
                             link.push_str(" [zoomed]");
                         }
                         if let Some(float) = self.float.get(tab.id, id) {
-                            link.push_str(&format!(" [floating {}]", float.corner.word()));
+                            link.push_str(&format!(" [floating {}{}]", float.corner.word(), if float.minimized { ", minimized" } else { "" }));
                         }
                         // What a pane that is being switched shows in the place of what it is (see `switch_cover`).
                         if let Some(report) = self.switching_report(id, cx) {

@@ -32,6 +32,7 @@ pub(in crate::workspace) fn to_state(float: &Float, cwd: Option<String>) -> Floa
             side: side_word(home.side).to_string(),
             corner: home.corner.word().to_string(),
         }),
+        minimized: float.minimized,
     }
 }
 
@@ -53,6 +54,7 @@ pub(in crate::workspace) fn from_state(saved: &FloatState, pane: PaneId, now: &d
         // A float whose owner is gone floats over the first tiled pane (`Floats::owner`), which it names by being itself.
         owner: saved.owner.and_then(now).unwrap_or(pane),
         home,
+        minimized: saved.minimized,
     }
 }
 
@@ -67,6 +69,7 @@ mod tests {
             size: Some(Size { w: 0.4, h: 0.3 }),
             owner: 2,
             home: Some(Home { beside: 2, side: Direction::Right, corner: Corner::BottomRight }),
+            minimized: false,
         }
     }
 
@@ -81,6 +84,21 @@ mod tests {
         assert_eq!(saved.corner, "top-left");
         assert_eq!(saved.size, Some((0.4, 0.3)));
         assert_eq!(from_state(&saved, 7, &same), float());
+    }
+
+    #[test]
+    fn a_float_that_is_put_away_is_saved_so_and_one_that_is_not_says_nothing_of_it() {
+        let away = Float { minimized: true, ..float() };
+        let saved = to_state(&away, None);
+        assert!(saved.minimized);
+        assert_eq!(from_state(&saved, 7, &same), away, "put away, it is read back put away");
+        let text = serde_json::to_string(&saved).expect("a float");
+        assert!(text.contains(r#""minimized":true"#), "{text}");
+        // A float that is not put away leaves the key out, so a layout that never had one is written as it was; one that is read without it is shown.
+        let shown = serde_json::to_string(&to_state(&float(), None)).expect("a float");
+        assert!(!shown.contains("minimized"), "{shown}");
+        let old: FloatState = serde_json::from_str(r#"{"pane":5,"corner":"top-left"}"#).expect("a float from before the strip");
+        assert!(!old.minimized && !from_state(&old, 5, &same).minimized);
     }
 
     #[test]
@@ -103,6 +121,7 @@ mod tests {
             size: Some((f32::NAN, 0.3)),
             owner: Some(99),
             home: Some(FloatHome { beside: 1, side: "sideways".to_string(), corner: "bottom-left".to_string() }),
+            minimized: false,
         };
         let back = from_state(&saved, 3, &|old| if old == 1 { Some(1) } else { None });
         assert_eq!(back.corner, Corner::BottomRight);
@@ -115,7 +134,7 @@ mod tests {
     #[test]
     fn a_size_out_of_range_is_read_as_the_default() {
         for size in [(0.0, 0.3), (0.3, 0.9), (-1.0, 0.3), (f32::INFINITY, 0.3)] {
-            let saved = FloatState { pane: 1, cwd: None, corner: "bottom-right".to_string(), size: Some(size), owner: None, home: None };
+            let saved = FloatState { pane: 1, cwd: None, corner: "bottom-right".to_string(), size: Some(size), owner: None, home: None, minimized: false };
             assert_eq!(from_state(&saved, 1, &same).size, None, "{size:?}");
         }
     }

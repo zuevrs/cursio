@@ -5141,6 +5141,9 @@ pub struct FloatState {
     pub owner: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home: Option<FloatHome>,
+    /// Put away into the strip along the foot of the tab: written only when it is, so a layout with none minimized is what it was.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub minimized: bool,
 }
 
 /// Where a float popped out of: the pane it stood beside, on which side (`left`, `right`, `up`, `down`), and the corner it was given.

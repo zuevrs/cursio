@@ -464,6 +464,8 @@ impl Workspace {
         if let Some(zoomed) = tab.zoomed {
             order.retain(|pane| *pane == zoomed || self.float.get(tab.id, *pane).is_some());
         }
+        // A float that is put away is a chip and no pane to step to: the keyboard is not given to a pane that is not drawn.
+        order.retain(|pane| !self.float.is_minimized(tab.id, *pane));
         if order.len() < 2 && tab.zoomed.is_some() {
             return;
         }
