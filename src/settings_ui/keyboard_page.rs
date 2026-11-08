@@ -157,7 +157,12 @@ impl SettingsView {
         if !row.rebindable {
             return Some((SharedString::from(FIXED), theme.text_dim));
         }
-        page.notes.get(row.id).map(|note| (SharedString::from(note.clone()), theme.warn))
+        // At rest a row says what its keys do that is not plain: a key that waits for a longer one, or a sequence (k4 of `build184`).
+        page.notes
+            .get(row.id)
+            .map(|note| (SharedString::from(note.clone()), theme.warn))
+            .or_else(|| edit::wait_words(row, &self.config.keys).map(|words| (SharedString::from(words), theme.warn)))
+            .or_else(|| edit::sequence_words(row, &self.config.keys).map(|words| (SharedString::from(words), theme.text_dim)))
     }
 
     /// The keys of a command and the buttons beside them.
@@ -313,6 +318,7 @@ impl SettingsView {
                 items.push(self.key_row(row, cx));
             }
         }
+        items.extend(self.key_extra_items());
         items.push(Item::Break);
         // An entry that types a key or turns a key mode on or off is no command's key and Restore leaves it, so it is not something to restore.
         let changed = ROWS.iter().any(|row| edit::is_changed(row, &self.config.keys))
@@ -350,6 +356,9 @@ impl SettingsView {
         }
         if let Some(preset) = page.preview.and_then(presets::by_id) {
             out.push_str(&format!("  keys: looking at {}: {}\n", preset.id, presets::plan(preset, &self.config.keys).summary()));
+        }
+        for wait in edit::waits(&self.config.keys) {
+            out.push_str(&format!("  keys: {} waits at {} for {}\n", wait.short.id, edit::path_glyphs(&wait.short_path), wait.long.id));
         }
         if let Some(pending) = &page.pending {
             out.push_str(&format!("  keys: asking whether {} takes {} from {}\n", pending.id, pending.token.glyphs(), pending.other));
@@ -891,5 +900,119 @@ impl SettingsView {
             ));
         }
         named(cluster, move || format!("key-row-{id}")).into_any_element()
+    }
+}
+
+// ---- the key modes and the programs of the file (k4 of `build184`) ---------------------------------------------------------------------------
+
+/// The two lists under the commands, read-only: the key modes and the programs that keys run, as the file writes them (`[[key_mode]]`, `[[key_run]]`). A
+/// person changes them in the file; the page says what each is in words, so that a key that does something is never found by pressing it.
+const KEY_MODES_TITLE: &str = "Key modes";
+const KEY_MODES_WORDS: &str = "keyboard key modes mode vim tmux overlay temporary keys leave escape";
+const KEY_MODES_ABOUT: &str = "Sets of keys that are on for a while. They are written in the config file as [[key_mode]], and turned on by a key or by the palette's Key mode line";
+const KEY_RUNS_TITLE: &str = "Keys that run a program";
+const KEY_RUNS_WORDS: &str = "keyboard key run script program command shell background folder";
+const KEY_RUNS_ABOUT: &str = "Programs of your own that a key runs. They are written in the config file as [[key_run]], and the first run of each asks once";
+
+/// What a search is given of the two lists, for the ones the file has.
+pub(super) fn extra_entries(keys: &crate::config::KeysConfig) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
+    let mut all = Vec::new();
+    if !crate::keymap::modes::Modes::of(keys).is_empty() {
+        all.push((KEY_MODES_TITLE, String::new(), KEY_MODES_WORDS, None));
+    }
+    if !crate::keymap::scripts::Scripts::of(keys).is_empty() {
+        all.push((KEY_RUNS_TITLE, String::new(), KEY_RUNS_WORDS, None));
+    }
+    all
+}
+
+/// What a mode is, in words: what its keys do, how it ends, and, when it says so, that it takes keys where an agent is typed to too.
+pub(super) fn mode_words(mode: &crate::keymap::modes::Mode) -> String {
+    let keys = if mode.keys.is_empty() { "It has no key that works".to_string() } else { mode.lines().join(", ") };
+    let mut words = format!("{keys}. {}", mode.ending_words());
+    if mode.takes_input {
+        words.push_str(". It takes keys where an agent is typed to too");
+    }
+    words
+}
+
+/// What a program that a key runs is, in words: what it runs and where, and the folder when the file names one.
+pub(super) fn script_words(script: &crate::keymap::scripts::Script) -> String {
+    match &script.cwd {
+        Some(folder) => format!("{} (in the folder {folder})", script.says()),
+        None => script.says(),
+    }
+}
+
+impl SettingsView {
+    /// The key modes and the programs of the file, each a heading with a card under it, and nothing while the file has none.
+    pub(super) fn key_extra_items(&self) -> Vec<Item> {
+        let mut items = Vec::new();
+        let modes = crate::keymap::modes::Modes::of(&self.config.keys);
+        if !modes.is_empty() {
+            items.push(Item::Heading(KEY_MODES_TITLE));
+            items.push(Item::About(KEY_MODES_ABOUT));
+            items.push(Item::Block { label: KEY_MODES_TITLE, words: KEY_MODES_WORDS, body: self.key_modes_card(&modes).into_any_element() });
+        }
+        let scripts = crate::keymap::scripts::Scripts::of(&self.config.keys);
+        if !scripts.is_empty() {
+            items.push(Item::Heading(KEY_RUNS_TITLE));
+            items.push(Item::About(KEY_RUNS_ABOUT));
+            items.push(Item::Block { label: KEY_RUNS_TITLE, words: KEY_RUNS_WORDS, body: self.key_runs_card(&scripts).into_any_element() });
+        }
+        items
+    }
+
+    /// One line for each mode: its name over its keys in words, and the keys that turn it on at the right.
+    fn key_modes_card(&self, modes: &crate::keymap::modes::Modes) -> Div {
+        let rows: Vec<Div> = modes
+            .iter()
+            .enumerate()
+            .map(|(at, mode)| {
+                named(self.list_row().child(self.key_list_text(&mode.name, mode_words(mode))).child(self.key_mode_caps(&mode.name)), move || format!("key-mode-row-{at}"))
+            })
+            .collect();
+        named(self.list_card(rows), || "key-modes".to_string())
+    }
+
+    /// One line for each program: its name over what it does, and its keys at the right.
+    fn key_runs_card(&self, scripts: &crate::keymap::scripts::Scripts) -> Div {
+        let theme = self.theme;
+        let rows: Vec<Div> = scripts
+            .iter()
+            .enumerate()
+            .map(|(at, script)| {
+                let words = script_words(script);
+                let caps = div().flex_none().flex().items_center().gap(px(controls::XS)).children(script.keys.iter().map(|chord| card_keys(&chord.glyphs(), &theme)));
+                named(self.list_row().child(self.key_list_text(&script.name, words)).child(caps), move || format!("key-run-row-{at}"))
+            })
+            .collect();
+        named(self.list_card(rows), || "key-runs".to_string())
+    }
+
+    /// A name over the words that say what it is, for a line of the two lists.
+    fn key_list_text(&self, name: &str, words: String) -> Div {
+        let theme = self.theme;
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .child(div().min_w_0().truncate().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(name.to_string())))
+            .child(div().min_w_0().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(words)))
+    }
+
+    /// The keys that turn a mode on as caps; a mode that has none says that it is turned on from the palette.
+    fn key_mode_caps(&self, name: &str) -> Div {
+        let theme = self.theme;
+        let glyphs: Vec<String> = crate::keymap::modes::entries(&self.config.keys)
+            .filter(|(_, entry, _)| matches!(entry, crate::keymap::modes::Entry::Enter(entered) if entered == name))
+            .flat_map(|(_, _, words)| words.iter().filter_map(|word| Chord::parse(word)).map(|chord| chord.glyphs()).collect::<Vec<_>>())
+            .collect();
+        if glyphs.is_empty() {
+            return div().flex_none().text_size(px(12.0)).text_color(theme.text_faint).child("From the palette");
+        }
+        div().flex_none().flex().items_center().gap(px(controls::XS)).children(glyphs.iter().map(|glyphs| card_keys(glyphs, &theme)))
     }
 }

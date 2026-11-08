@@ -1387,6 +1387,9 @@ pub enum Choice {
     /// The switch `id` of the Terminal or Notifications page, set to `to` (`settings_ui::switches`): `Enable bell` while it is off. The
     /// state it goes TO is in the choice, so that a command run from a window that has not seen a change yet sets and never flips.
     Setting { id: String, to: bool },
+    /// A key mode of the config file, turned on from the palette: the line `Key mode: NAME` (`keymap::modes`; k4 of `build184`). The name is the
+    /// file's spelling of it.
+    KeyMode(String),
 }
 
 impl Choice {
@@ -1401,6 +1404,7 @@ impl Choice {
             | Choice::PluginCommand { .. }
             | Choice::PluginPanel { .. }
             | Choice::Setting { .. }
+            | Choice::KeyMode(_)
             | Choice::ThreadSettings => Kind::Command,
             Choice::Tab(_) => Kind::Tab,
             Choice::Machine(_) | Choice::SshHost(_) => Kind::Computer,
@@ -1435,6 +1439,7 @@ impl Choice {
             Choice::PluginPanel { plugin, panel } => format!("plugin-panel:{plugin}:{panel}"),
             // By the switch and not by the way it goes: `Enable bell` that was picked is `Disable bell` the next time it is found.
             Choice::Setting { id, .. } => format!("setting:{id}"),
+            Choice::KeyMode(name) => format!("key-mode:{name}"),
             _ => return None,
         })
     }
@@ -2007,6 +2012,22 @@ impl Entry {
             title: command.title().to_string(),
             detail: None,
             keywords: command.keywords().to_string(),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
+            logo: None,
+        }
+    }
+
+    /// A key mode of the config file: found among the commands as `Key mode: NAME`, with how many keys it has and how it ends under it. It has no
+    /// text to copy.
+    pub fn key_mode(name: &str, keys: usize, ending: &str) -> Entry {
+        Entry {
+            choice: Choice::KeyMode(name.to_string()),
+            title: format!("Key mode: {name}"),
+            detail: Some(format!("{keys} {}. {ending}", if keys == 1 { "key" } else { "keys" })),
+            keywords: format!("key mode keys {name} vim tmux overlay temporary turn on"),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -3177,6 +3198,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::ThreadSettings => return "palette-thread-settings".to_string(),
         // `ctl palette-set-told-bell`: by the name the page gives the switch; not counted among the commands either.
         Choice::Setting { id, .. } => return format!("palette-set-{id}"),
+        // `ctl palette-key-mode-panes`: not counted among the commands either.
+        Choice::KeyMode(name) => return format!("palette-key-mode-{}", crate::probe::slug(name, || "mode".to_string())),
         other => other.kind().map_or("row", Kind::slug),
     };
     let place = counts.entry(kind).or_insert(0);
@@ -3399,7 +3422,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Revision { .. } => assets::HISTORY,
         Choice::Teach(_) | Choice::Switch { .. } => assets::BOT,
         Choice::Family { .. } => assets::GIT_BRANCH,
-        Choice::PluginCommand { .. } | Choice::PluginPanel { .. } => assets::ZAP,
+        Choice::PluginCommand { .. } | Choice::PluginPanel { .. } | Choice::KeyMode(_) => assets::ZAP,
         Choice::ThreadSettings | Choice::Setting { .. } => assets::SETTINGS,
         Choice::Setup(Setup::Doctor) => assets::CHECK,
         Choice::Setup(_) => assets::ZAP,

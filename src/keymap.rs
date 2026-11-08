@@ -59,3 +59,5 @@ mod modes_tests;
 mod scripts_tests;
 #[cfg(test)]
 mod scripts_run_tests;
+#[cfg(test)]
+mod waits_tests;

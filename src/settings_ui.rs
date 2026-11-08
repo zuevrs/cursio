@@ -3825,6 +3825,7 @@ impl SettingsView {
                     None,
                 ));
                 entries.extend(keyboard_page::entries());
+                entries.extend(keyboard_page::extra_entries(&self.config.keys));
                 entries
             }
             Page::Dictation => {

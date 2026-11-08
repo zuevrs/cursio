@@ -18,7 +18,7 @@ impl Workspace {
         };
         let theme = self.theme;
         let by_escape = live::modes().named(&name).is_some_and(|mode| mode.until == modes::Ending::Escape);
-        let hint = if by_escape { "Esc leaves it, and so does a click here" } else { "A click here leaves it" };
+        let hint = if by_escape { "Esc leaves it, and so does a press on this chip" } else { "A press on this chip leaves it" };
         Some(
             probe::named(
                 controls::chip("key-mode-chip", name.clone(), theme)
@@ -35,6 +35,11 @@ impl Workspace {
             )
             .into_any_element(),
         )
+    }
+
+    /// The key modes of the file as lines of the palette (`Key mode: NAME`), so that one is turned on without its key, or without having one.
+    pub(super) fn key_mode_rows(&self) -> Vec<Entry> {
+        modes::Modes::of(&self.config.keys).iter().map(|mode| Entry::key_mode(&mode.name, mode.keys.len(), &mode.ending_words())).collect()
     }
 
     /// What a script reads of the chip: `key mode: NAME` and the keys of the mode, or nothing while no mode is on.

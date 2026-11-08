@@ -161,6 +161,15 @@ impl Mode {
     pub fn lines(&self) -> Vec<String> {
         self.keys.iter().map(|(chord, does)| format!("{} {}", chord.glyphs(), words_of(does))).collect()
     }
+
+    /// How the mode ends, in a sentence of its own, for the page and the palette: `Esc leaves it`.
+    pub fn ending_words(&self) -> String {
+        match &self.until {
+            Ending::Escape => "Esc leaves it".to_string(),
+            Ending::After(Does::Leave) => "Its own leave key ends it".to_string(),
+            Ending::After(does) => format!("It ends after {}", words_of(does)),
+        }
+    }
 }
 
 /// What a key's doing is called, in the words of the palette.

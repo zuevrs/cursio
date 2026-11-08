@@ -376,3 +376,5 @@ mod notifications_calm;
 mod shortcuts_calm;
 // Terminal and Projects, calmed (`build170_settings_pages_calm` p5): no card of more than eight rows or with no head, Scroll speed is one chip, no head over one row.
 mod terminal_calm;
+// What the Keyboard page says of sequences, key modes and the programs that keys run (k4 of build184).
+mod keyboard_extras;
