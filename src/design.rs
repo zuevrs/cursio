@@ -1409,6 +1409,7 @@ pub const DENSITY_METRICS: [(PaneStyle, TopRow, PaneHead); 2] = [
 pub fn rows_above_the_card(bar: TopRow, head: PaneHead, head_in_the_row: bool) -> f32 {
     if head_in_the_row { bar.bar } else { bar.bar + head.height }
 }
+
 #[cfg(test)]
 mod wash_tests;
 #[cfg(test)]
