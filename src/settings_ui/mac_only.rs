@@ -1,7 +1,8 @@
-//! The settings that only a Mac can keep (`build177_win_keys_fonts_and_look`, t6): the glass look that lets the desktop show through the window, the key
-//! that opens Quick Entry from any app, and the number on the Dock icon. On Windows a control for one of them does nothing, and a control that does
-//! nothing is worse than none. The row keeps its title and the words under it, so that the search still finds it and says what it is, and shows one
-//! quiet line where the control stood. On a Mac and on Linux the rows are as they were.
+//! The settings that only a Mac can keep (`build177_win_keys_fonts_and_look`, t6): the glass look that lets the desktop show through the window, the keys
+//! that work from any app (Quick Entry's, and since `build199_win_one_row_native`, p4-2, the keys that show the window, answer the agents, point at the
+//! screen and go to the agent that waits), the click on the menu bar icon, and the number on the Dock icon. On Windows a control for one of them does
+//! nothing, and a control that does nothing is worse than none. The row keeps its title and the words under it, so that the search still finds it and
+//! says what it is, and shows one quiet line where the control stood. On a Mac and on Linux the rows are as they were.
 //!
 //! The Dock icon's bounce is not in the list: it has no setting. `notify` does it by itself, and only by the Mac's own call.
 //!
@@ -23,12 +24,32 @@ pub(super) enum MacOnly {
     DockBadge,
     /// `Dock badge counts`: what that number counts.
     DockBadgeCounts,
+    /// `Show Cursio`: the key that brings the window to the front from any app (`hotkey.rs` registers it with the Mac's own call, and only there).
+    SummonKey,
+    /// `Click on the menu bar icon`: the icon is the Mac's menu bar, and Windows has none.
+    MenuBarClick,
+    /// `Answer agents`: the key that opens the agent that waits most, from any app.
+    AgentsKey,
+    /// `Point at the screen`: the key that draws a frame over the screen, from any app (the picture is taken by the Mac's own tool).
+    RegionKey,
+    /// `Next agent that waits`: the key that goes to the next agent that waits, from any app.
+    NextWaitingKey,
 }
 
 impl MacOnly {
     /// Every one of them, in the order of the pages that hold them: the list that the tests walk.
     #[cfg(test)]
-    pub(super) const ALL: [MacOnly; 4] = [MacOnly::Glass, MacOnly::QuickEntryKey, MacOnly::DockBadge, MacOnly::DockBadgeCounts];
+    pub(super) const ALL: [MacOnly; 9] = [
+        MacOnly::Glass,
+        MacOnly::SummonKey,
+        MacOnly::QuickEntryKey,
+        MacOnly::MenuBarClick,
+        MacOnly::AgentsKey,
+        MacOnly::RegionKey,
+        MacOnly::NextWaitingKey,
+        MacOnly::DockBadge,
+        MacOnly::DockBadgeCounts,
+    ];
 
     /// The title of its row, as the page says it and as the search is matched against it.
     pub(super) const fn title(self) -> &'static str {
@@ -37,6 +58,11 @@ impl MacOnly {
             MacOnly::QuickEntryKey => "Quick Entry",
             MacOnly::DockBadge => "Dock badge",
             MacOnly::DockBadgeCounts => "Dock badge counts",
+            MacOnly::SummonKey => "Show Cursio",
+            MacOnly::MenuBarClick => "Click on the menu bar icon",
+            MacOnly::AgentsKey => "Answer agents",
+            MacOnly::RegionKey => "Point at the screen",
+            MacOnly::NextWaitingKey => "Next agent that waits",
         }
     }
 
@@ -47,6 +73,11 @@ impl MacOnly {
             MacOnly::QuickEntryKey => "quick-entry",
             MacOnly::DockBadge => "dock-badge",
             MacOnly::DockBadgeCounts => "dock-badge-counts",
+            MacOnly::SummonKey => "summon",
+            MacOnly::MenuBarClick => "menu-bar-click",
+            MacOnly::AgentsKey => "agents-key",
+            MacOnly::RegionKey => "region-key",
+            MacOnly::NextWaitingKey => "next-waiting",
         }
     }
 
@@ -79,7 +110,20 @@ mod tests {
     #[test]
     fn the_settings_that_only_a_mac_keeps_are_these_and_each_shows_the_one_line_on_windows_and_its_control_anywhere_else() {
         let titles = MacOnly::ALL.map(MacOnly::title);
-        assert_eq!(titles, ["Interface style", "Quick Entry", "Dock badge", "Dock badge counts"]);
+        assert_eq!(
+            titles,
+            [
+                "Interface style",
+                "Show Cursio",
+                "Quick Entry",
+                "Click on the menu bar icon",
+                "Answer agents",
+                "Point at the screen",
+                "Next agent that waits",
+                "Dock badge",
+                "Dock badge counts"
+            ]
+        );
         for (at, title) in titles.iter().enumerate() {
             assert!(!titles[..at].contains(title), "{title} is listed twice");
         }
