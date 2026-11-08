@@ -1186,7 +1186,8 @@ mod switch_failed_tests;
 mod switch_fresh_screen_tests;
 
 // Every state of the switch that a person reaches, for each of the seven agents, run as one table (`pack_screen_thread_states_a`, A623).
-#[cfg(all(test, feature = "offscreen"))]
+// Its cells start the stand-in agents that are shell scripts, so the file is for a Unix, as the cells of its table are: a Windows has no table to run.
+#[cfg(all(test, feature = "offscreen", unix))]
 #[path = "switch_states_tests.rs"]
 mod switch_states_tests;
 
