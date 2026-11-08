@@ -156,7 +156,7 @@ pub enum SettingsEvent {
     Show(Place),
     /// The settings' own door to Customize was pressed (the button at the head of the Agents page): the settings are put away and the sheet opens.
     OpenCustomize,
-    /// The sheet that edits a colour scheme is asked for (`Edit this scheme...` is `new: false`, `New scheme...` is `new: true`), and the settings
+    /// The sheet that edits a colour scheme is asked for (`Edit...` is `new: false`, `New scheme...` is `new: true`), and the settings
     /// are put away to let the window be seen, for the window is the preview (`build185_rex_theme_editor`).
     EditLook { new: bool },
 }
@@ -3739,14 +3739,14 @@ impl SettingsView {
                 (page_words::KEEP_AWAKE, page_words::KEEP_AWAKE_ABOUT.to_string(), page_words::KEEP_AWAKE_WORDS, None),
                 ("Interface style", String::new(), terminal_page::INTERFACE_STYLE_WORDS, None),
                 ("Buttons", terminal_page::BUTTONS_ABOUT.to_string(), terminal_page::BUTTONS_WORDS, None),
+                // After `Buttons`, which opens its lists the same way, and before the import (the page's order, `terminal_page.rs`).
+                ("Scheme editor", scheme_editor_row::ABOUT.to_string(), scheme_editor_row::WORDS, None),
                 (
                     "Import from another terminal",
                     String::new(),
                     "import migrate move bring ghostty wezterm iterm iterm2 alacritty terminal.app settings colours colors theme another terminal scrollback option key config is copied first",
                     None,
                 ),
-                // After the import, in the group of the actions at the end of the page: no row a script clicks without scrolling has moved.
-                ("Scheme editor", scheme_editor_row::ABOUT.to_string(), scheme_editor_row::WORDS, None),
                 ];
                 // The rows `Light` and `Dark` stand after the last row of the group (`Pane style`, beside Density) while Auto is chosen (`theme_pair.rs`).
                 let at = rows.iter().position(|(title, ..)| *title == "Pane style").map_or(rows.len(), |last| last + 1);

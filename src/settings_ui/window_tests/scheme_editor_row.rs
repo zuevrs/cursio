@@ -1,6 +1,6 @@
 //! Settings, Appearance: the row `Scheme editor` (`build185_rex_theme_editor`, e1). Two buttons that ask the window for the sheet that edits a colour scheme:
-//! `Edit this scheme...` is `EditLook { new: false }` and `New scheme...` is `EditLook { new: true }`; neither writes a setting; the row stands at the end of
-//! the page, after the import, and the search finds it by the words of a person who wants a scheme of their own.
+//! `Edit...` is `EditLook { new: false }` and `New scheme...` is `EditLook { new: true }`; neither writes a setting; the row stands after `Buttons`
+//! and before the import (`pane_style_row` pins the place), and the search finds it by the words of a person who wants a scheme of their own.
 
 use super::keyboard_page::touch;
 use super::*;
