@@ -64,6 +64,9 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/gitops.rs", 1, "git+gh", "`run_once` runs the program that its caller gives: `disk::git()` for git, `gh::program()` for the GitHub CLI"),
     ("src/harness.rs", 4, "own+root", "the scripted app runs this program for a `ctl` call and `/usr/sbin/screencapture` three times, and only where `CURSIO_SCRIPT` is set"),
     ("src/import/plist.rs", 1, "root", "`plutil_xml` runs `/usr/bin/plutil` to turn a property list into text"),
+    // build184 k3 (a new row, the table is mended to the new fact): a key that runs a program of the person's own (`[[key_run]]` in the config). The line is
+    // theirs and is parsed whole (no shell unless the line says `sh -c`), it runs only after they allowed that very line once, and it runs off the window's thread.
+    ("src/keymap/scripts_run.rs", 1, "named+find", "`run_in` runs the program that the person's own `[[key_run]]` line names, with no input and in the entry's folder: a way from the root is started as it stands, and a bare name or a way that does not begin at the root is found by `terminal_command::resolve` in `agents::search_dirs` (a way in the entry's folder), and a program that no place has is not run"),
     ("src/known_bad_file.rs", 1, "find", "`fetch` runs the `curl` that its caller passes, which is `agents::on_path(\"curl\")`, for the one small file of the agent versions that are known not to work"),
     ("src/limits.rs", 1, "root+named", "`run_original` runs `/bin/sh -c` with the status line command that the person's own agent settings had before Cursio's"),
     ("src/mcp.rs", 1, "own+named", "`Spawner::run` runs this program (`Spawner::here` is `current_exe`), or the command of a tool server entry whose arguments say `mcp` (`Spawner::of`, from omp's list, as a way that `agents::way_to` found)"),
