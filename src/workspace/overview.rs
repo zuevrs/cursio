@@ -1402,7 +1402,7 @@ impl Workspace {
             return true;
         }
         let terminal = pane.terminal.read(cx);
-        let program = |command: &str| command.split_whitespace().next().map(|word| word.rsplit('/').next().unwrap_or(word).to_string());
+        let program = |command: &str| command.split_whitespace().next().map(|word| crate::os_paths::last_part(word).to_string());
         let started = terminal.initial_command().and_then(program).is_some_and(|program| self.is_agent(&program));
         started
             || ((terminal.exited.is_some() || terminal.lost)

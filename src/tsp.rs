@@ -35,7 +35,7 @@ const SUB: u8 = 0x1a;
 /// Whether a line typed into a new pane starts one of the agents that are to speak the protocol (`tsp_agents`): by the name
 /// of the program it begins with, however that is spelled.
 pub fn wanted(agents: &[String], line: Option<&str>) -> bool {
-    let program = line.and_then(|line| line.split_whitespace().next()).and_then(|word| word.rsplit('/').next()).unwrap_or("");
+    let program = line.and_then(|line| line.split_whitespace().next()).map(crate::os_paths::last_part).unwrap_or("");
     !program.is_empty() && agents.iter().any(|name| name.eq_ignore_ascii_case(program))
 }
 

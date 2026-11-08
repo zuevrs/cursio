@@ -97,7 +97,7 @@ fn looks_like_a_path(path: &str, with_line: bool) -> bool {
     if path.is_empty() || path.contains(':') || path.chars().all(|ch| matches!(ch, '.' | '/' | '~')) {
         return false;
     }
-    let name = path.rsplit('/').next().unwrap_or(path);
+    let name = crate::os_paths::last_part(path);
     if name.is_empty() {
         return false;
     }
@@ -154,6 +154,6 @@ pub fn project_of(folder: &Path) -> Option<PathBuf> {
 /// Whether what runs in the pane is a way to another computer: the paths its screen shows are that computer's, and a file of the same name here
 /// is not the one they mean.
 pub fn is_a_way_to_another_computer(program: &str) -> bool {
-    let name = program.rsplit('/').next().unwrap_or(program);
+    let name = crate::os_paths::last_part(program);
     matches!(name, "ssh" | "mosh" | "mosh-client" | "et" | "telnet" | "rlogin" | "sshpass" | "autossh")
 }

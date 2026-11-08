@@ -15,8 +15,8 @@ pub fn read_import(home: &Path, named: &str) -> Option<String> {
 
 /// `read_import`, and a file that is there but is saved as UTF-16 is turned away with its reason given to `note` (it is not text that comes back).
 pub fn read_import_noting(home: &Path, named: &str, note: &dyn Fn(String)) -> Option<String> {
-    let path = match named.strip_prefix("~/") {
-        Some(rest) => home.join(rest),
+    let path = match crate::os_paths::tilde_below(named) {
+        Some(rest) => crate::os_paths::below(home, rest),
         None => Path::new(named).to_path_buf(),
     };
     if !path.is_absolute() || path.components().any(|part| part == std::path::Component::ParentDir) || !path.starts_with(home) {

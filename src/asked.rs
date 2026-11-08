@@ -176,7 +176,7 @@ pub struct Asker {
 /// Whether a program is one that fetches what it is told to run, and runs it. The engine asks it too: such a program is given longer to
 /// answer `initialize` than one that is on the disk (`FETCHING_START_WITHIN` in `acp::engine`).
 pub(crate) fn fetches(program: &str) -> bool {
-    matches!(program.rsplit('/').next().unwrap_or(program), "npx" | "bunx" | "pnpx" | "uvx" | "pipx")
+    matches!(crate::os_paths::last_part(program), "npx" | "bunx" | "pnpx" | "uvx" | "pipx")
 }
 
 /// Whether the agent of this name keeps its sessions in files that Cursio reads itself, so that asking it adds nothing.
@@ -457,7 +457,7 @@ pub fn command_for(exe: &Path, root: &Path, argv: &[String]) -> Command {
     if let Some(found) = argv.first().and_then(|program| agents::find(program, &agents::search_dirs())) {
         argv[0] = found.to_string_lossy().into_owned();
     }
-    let mut command = Command::new(exe);
+    let mut command = crate::os_exec::command(exe);
     command.arg("acp").arg("--list").arg("--cwd").arg(root).arg("--").args(argv);
     if let Ok(path) = std::env::join_paths(agents::search_dirs()) {
         command.env("PATH", path);
@@ -617,7 +617,7 @@ pub fn askers_told(told: &[AskerTold]) -> Vec<Asker> {
 /// path, and a title that is one line. The program there made it so (it is `cursio acp --list`); one that is not that
 /// program is not taken at its word.
 fn believed(mut listed: Listed) -> Option<Listed> {
-    if !acp::usable_id(&listed.session_id) || !listed.cwd.starts_with('/') {
+    if !acp::usable_id(&listed.session_id) || !crate::os_paths::is_rooted(&listed.cwd) {
         return None;
     }
     listed.title = listed.title.and_then(|title| {
@@ -755,7 +755,7 @@ pub fn shown(caches: &[Cache], roots: &[PathBuf], known: &HashSet<&str>, most: u
     for cache in caches {
         for session in &cache.sessions {
             let cwd = Path::new(&session.cwd);
-            let here = roots.iter().any(|root| cwd.starts_with(root))
+            let here = roots.iter().any(|root| crate::os_fs::is_within(cwd, root))
                 || crate::projects::infer_copy_root(cwd)
                     .is_some_and(|(proj, _)| roots.iter().any(|root| crate::projects::same_folder(root, &proj)));
             let twice = all.iter().any(|one| one.agent == cache.agent && one.id == session.id);
@@ -1057,6 +1057,8 @@ mod mode_tests;
 mod sync_tests;
 #[cfg(test)]
 mod own_program_tests;
+#[cfg(test)]
+mod windows_paths_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -220,6 +220,11 @@ use gpui_kit::{
 };
 use std::time::Duration;
 
+/// Where a command of a script writes when the script names no file: a file of this name in `os_paths::script_dir`.
+fn script_file(name: &str) -> String {
+    crate::os_paths::script_dir().join(name).display().to_string()
+}
+
 /// The workspace of the machine in front, if it is connected.
 fn front(shell: &WeakEntity<Shell>, cx: &App) -> Option<Entity<Workspace>> {
     shell.read_with(cx, |shell, _| shell.workspace()).ok().flatten()
@@ -686,7 +691,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 "bench" if rest.split_whitespace().next().is_none_or(|first| first.parse::<usize>().is_ok()) => {
                     let mut parts = rest.split_whitespace();
                     let count: usize = parts.next().and_then(|count| count.parse().ok()).unwrap_or(60).clamp(1, 10_000);
-                    let path = parts.next().unwrap_or("/tmp/cursio-bench.txt").to_string();
+                    let path = parts.next().map_or_else(|| script_file("cursio-bench.txt"), str::to_string);
                     let (mut took, mut cpu) = (Vec::with_capacity(count), Vec::with_capacity(count));
                     let busy_from = thread_cpu_ms();
                     for _ in 0..count {
@@ -707,7 +712,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 "frametimes" => {
                     let mut parts = rest.split_whitespace();
                     let seconds = parts.next().and_then(|seconds| seconds.parse::<f64>().ok()).unwrap_or(5.0).clamp(0.1, 120.0);
-                    let path = parts.next().unwrap_or("/tmp/cursio-frametimes.txt").to_string();
+                    let path = parts.next().map_or_else(|| script_file("cursio-frametimes.txt"), str::to_string);
                     let times = frame_times(&window, cx, Duration::from_secs_f64(seconds)).await;
                     if let Err(error) = std::fs::write(&path, format!("{}\n", frame_summary(&times))) {
                         eprintln!("cursio: cannot write {path}: {error}");
@@ -723,7 +728,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 #[cfg(feature = "offscreen")]
                 "render" => {
                     let mut parts = rest.split_whitespace();
-                    let path = parts.next().unwrap_or("/tmp/cursio-render.png").to_string();
+                    let path = parts.next().map_or_else(|| script_file("cursio-render.png"), str::to_string);
                     let backdrop = parts
                         .next()
                         .and_then(|hex| u32::from_str_radix(hex.trim_start_matches('#'), 16).ok())
@@ -745,7 +750,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 #[cfg(feature = "offscreen")]
                 "strip" => {
                     let mut parts = rest.split_whitespace();
-                    let prefix = parts.next().unwrap_or("/tmp/cursio-strip").to_string();
+                    let prefix = parts.next().map_or_else(|| script_file("cursio-strip"), str::to_string);
                     let moments: Vec<u64> = parts.filter_map(|moment| moment.parse().ok()).collect();
                     let began = std::time::Instant::now();
                     let mut taken = Vec::new();
@@ -982,7 +987,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let mut next = || words.next().and_then(|word| word.parse::<f32>().ok());
                     let (count, hz, dy) = (next().unwrap_or(120.0).clamp(1.0, 10_000.0) as usize, next().unwrap_or(60.0).clamp(1.0, 480.0), next().unwrap_or(7.0));
                     let position = point(px(next().unwrap_or(400.0)), px(next().unwrap_or(220.0)));
-                    let path = rest.split_whitespace().nth(5).unwrap_or("/tmp/cursio-scrollbench.txt").to_string();
+                    let path = rest.split_whitespace().nth(5).map_or_else(|| script_file("cursio-scrollbench.txt"), str::to_string);
                     let (mut took, mut cpu) = (Vec::with_capacity(count), Vec::with_capacity(count));
                     for _ in 0..count {
                         let _ = window.update(cx, |_, window, cx| {
@@ -1287,7 +1292,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let ran = cx
                         .background_executor()
                         .spawn(async move {
-                            std::env::current_exe().and_then(|exe| std::process::Command::new(exe).args(args).output())
+                            std::env::current_exe().and_then(|exe| crate::os_exec::command(exe).args(args).output())
                         })
                         .await;
                     let text = match ran {
@@ -1691,7 +1696,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 "railshot" => {
                     let mut parts = rest.split_whitespace();
                     let which = parts.next().unwrap_or("pill").to_string();
-                    let path = parts.next().unwrap_or("/tmp/cursio-rail.png").to_string();
+                    let path = parts.next().map_or_else(|| script_file("cursio-rail.png"), str::to_string);
                     #[cfg(feature = "offscreen")]
                     {
                         let backdrop = parts
@@ -1818,7 +1823,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     #[cfg(feature = "offscreen")]
                     {
                         let mut parts = rest.split_whitespace();
-                        let path = parts.next().unwrap_or("/tmp/cursio-point.png").to_string();
+                        let path = parts.next().map_or_else(|| script_file("cursio-point.png"), str::to_string);
                         let backdrop = parts
                             .next()
                             .and_then(|hex| u32::from_str_radix(hex.trim_start_matches('#'), 16).ok())
@@ -1925,7 +1930,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     #[cfg(feature = "offscreen")]
                     {
                         let mut parts = rest.split_whitespace();
-                        let path = parts.next().unwrap_or("/tmp/cursio-quick.png").to_string();
+                        let path = parts.next().map_or_else(|| script_file("cursio-quick.png"), str::to_string);
                         let backdrop = parts
                             .next()
                             .and_then(|hex| u32::from_str_radix(hex.trim_start_matches('#'), 16).ok())
@@ -2119,7 +2124,8 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 "shotr" => {
                     let mut parts = rest.split_whitespace();
                     let region: Vec<&str> = parts.by_ref().take(4).collect();
-                    let target = parts.next().unwrap_or("/tmp/cursio-region.png");
+                    let named_nothing = script_file("cursio-region.png");
+                    let target = parts.next().unwrap_or(&named_nothing);
                     if region.len() == 4 {
                         let _ = std::process::Command::new("/usr/sbin/screencapture")
                             .args(["-x", &format!("-R{}", region.join(",")), target])
@@ -2908,7 +2914,8 @@ async fn run_bench(
             }
         }
         "report" => {
-            let (label, file) = args.split_once(' ').unwrap_or((args, "/tmp/cursio-bench.txt"));
+            let named_nothing = script_file("cursio-bench.txt");
+            let (label, file) = args.split_once(' ').unwrap_or((args, named_nothing.as_str()));
             let file = file.trim();
             let items = shell
                 .read_with(cx, |shell, cx| {

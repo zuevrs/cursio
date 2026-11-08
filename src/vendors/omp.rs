@@ -611,7 +611,7 @@ pub(crate) fn omp_head_to(path: &Path, product: Product, limit: u64) -> Option<O
             }
             Some("session") => {
                 head.id = report.get("id").and_then(Value::as_str).map(str::to_string);
-                head.cwd = report.get("cwd").and_then(Value::as_str).filter(|cwd| cwd.starts_with('/')).map(PathBuf::from);
+                head.cwd = report.get("cwd").and_then(Value::as_str).filter(|cwd| crate::os_paths::is_rooted(cwd)).map(PathBuf::from);
             }
             Some("session_info") if product == Product::Pi => {
                 named = report.get("name").and_then(Value::as_str).and_then(title_of);

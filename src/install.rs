@@ -443,7 +443,7 @@ fn rewrite_with(
 ) -> Result<Wrote, String> {
     let target = target_of(path)?;
     let _held = hold(&target);
-    let before = match std::fs::read_to_string(&target) {
+    let before = match crate::os_fs::read_text(&target) {
         Ok(text) => Some(text),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(error) => return Err(crate::io_words::cannot("read", path.display(), &error)),
@@ -472,7 +472,7 @@ fn rewrite_with(
         // What does not wait for its turn (the agent saving its own settings) may have written the file since it was read here: that
         // is not written over, and the person says it again.
         .and_then(|()| {
-            if std::fs::read_to_string(&target).ok() == before {
+            if crate::os_fs::read_text(&target).ok() == before {
                 return Ok(());
             }
             Err(format!(
@@ -494,7 +494,7 @@ fn rewrite_with(
             }
             _ => Ok(None),
         })
-        .and_then(|backup| std::fs::rename(&staging, &target).map(|()| backup).map_err(io));
+        .and_then(|backup| crate::os_fs::rename_over(&staging, &target).map(|()| backup).map_err(io));
     if done.is_err() {
         let _ = std::fs::remove_file(&staging);
     }
@@ -657,7 +657,7 @@ pub(crate) fn change(
     if dry {
         // The refusals of the real run, so that "would change" is never said of a file that the real run will not touch.
         let target = target_of(path)?;
-        let before = match std::fs::read_to_string(&target) {
+        let before = match crate::os_fs::read_text(&target) {
             Ok(text) => Some(text),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => return Err(crate::io_words::cannot("read", path.display(), &error)),
@@ -674,7 +674,7 @@ pub(crate) fn change(
 }
 
 pub(crate) fn read_for_status(path: &Path) -> Result<Option<String>, String> {
-    match std::fs::read_to_string(path) {
+    match crate::os_fs::read_text(path) {
         Ok(text) => Ok(Some(text)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(crate::io_words::cannot("read", path.display(), &error)),
@@ -877,7 +877,7 @@ pub(crate) fn usage_remove(
 
 /// The status line of the user's that was set aside, if one was.
 fn kept_line(original: &Path) -> Result<Option<Value>, String> {
-    match std::fs::read_to_string(original) {
+    match crate::os_fs::read_text(original) {
         Ok(text) => serde_json::from_str(&text)
             .map(Some)
             .map_err(|error| {
@@ -1084,6 +1084,8 @@ mod usage_link_tests;
 mod doors_tests;
 #[cfg(test)]
 mod disk_failure_tests;
+#[cfg(all(test, windows))]
+mod windows_text_tests;
 
 #[cfg(test)]
 mod tests {

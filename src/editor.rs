@@ -111,7 +111,8 @@ pub fn detect(roots: &Roots) -> Vec<Found> {
         .filter_map(|&editor| {
             let in_apps = roots.apps.iter().flat_map(|apps| editor.in_app().iter().map(move |inside| apps.join(inside)));
             // A folder of the `PATH` that is not absolute is the folder the window happens to be in: nothing is run from there.
-            let on_path = roots.path.iter().filter(|dir| dir.is_absolute()).map(|dir| dir.join(editor.on_path()));
+            // Its command has the ending that the system runs programs by (`code.cmd` on Windows, where `code` alone is none).
+            let on_path = roots.path.iter().filter(|dir| dir.is_absolute()).flat_map(|dir| crate::os_exec::program_names(editor.on_path()).into_iter().map(move |file| dir.join(file)));
             in_apps.chain(on_path).find(|launcher| runs(launcher)).map(|launcher| Found { editor, launcher })
         })
         .collect()
@@ -501,7 +502,7 @@ pub fn catching<R>(run: impl FnOnce() -> R) -> (R, Started) {
 /// no window waits for it and no process is left behind it; an end that is not a success is only logged: the editor says
 /// what went wrong in its own window.
 fn spawn(program: &Path, args: &[OsString]) -> std::io::Result<()> {
-    let mut child = std::process::Command::new(program)
+    let mut child = crate::os_exec::command(program)
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -798,6 +799,18 @@ mod tests {
         assert_eq!(all, vec![Found { editor: Editor::Zed, launcher: app_zed }, Found { editor: Editor::VsCode, launcher: two.join("code") }]);
         let by_path = detect(&Roots { apps: vec![], path: vec![one.clone(), two] });
         assert_eq!(by_path[0], Found { editor: Editor::Zed, launcher: one.join("zed") });
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_the_launcher_on_the_path_has_the_ending_that_programs_are_run_by() {
+        let root = scratch("windows-ending");
+        let bin = root.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("code.cmd"), "@echo off\r\n").unwrap();
+        std::fs::write(bin.join("zed.txt"), "text").unwrap();
+        assert_eq!(detect(&Roots { apps: vec![], path: vec![bin.clone()] }), vec![Found { editor: Editor::VsCode, launcher: bin.join("code.cmd") }]);
         std::fs::remove_dir_all(&root).ok();
     }
 

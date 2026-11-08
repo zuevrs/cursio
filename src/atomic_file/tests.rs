@@ -198,10 +198,12 @@ fn a_reader_never_sees_half_of_a_file_that_two_writers_are_writing() {
                 }
             }
         });
-        for writer in writers {
-            writer.join().unwrap();
-        }
+        // The reader is told to stop before a writer's failure is passed on: a failure that leaves the reader reading for ever hangs the run.
+        let ended: Vec<_> = writers.into_iter().map(|writer| writer.join()).collect();
         done.store(true, Ordering::Relaxed);
+        for writer in ended {
+            writer.unwrap();
+        }
         assert!(reader.join().unwrap() > 0);
     });
     assert_eq!(names_in(&dir), ["shared.json"], "no temporary file is left by the writers");

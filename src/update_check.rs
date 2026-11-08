@@ -40,7 +40,7 @@ use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 /// The name of the variable that says which repository is asked, at run time.
@@ -173,7 +173,7 @@ pub fn ask(program: &OsStr, repo: &str) -> Answer {
 /// `ask`, and with it what to say when there was no answer (`now::curl_words`, `io_words::not_started`, `now::head_words`): the sentence of
 /// `Check for Updates` is `Could not reach GitHub: why`. The question and the command line are the daily check's own, word for word.
 pub fn ask_why(program: &OsStr, repo: &str) -> (Answer, Option<String>) {
-    let spawned = Command::new(program).args(CURL_WORDS).arg(latest_url(repo)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+    let spawned = crate::os_exec::command(program).args(CURL_WORDS).arg(latest_url(repo)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
     let mut child = match spawned {
         Ok(child) => child,
         Err(error) => return (Answer::Nothing, Some(crate::io_words::not_started("curl", &error))),

@@ -349,7 +349,7 @@ impl ChatView {
             let found = cx
                 .background_executor()
                 .spawn(async move {
-                    let home = std::env::var_os("HOME").map(PathBuf::from)?;
+                    let home = crate::os_paths::home_var().map(PathBuf::from)?;
                     Some(chat_offer::skills(&crate::library::discover_native(root.as_deref(), &home), &who))
                 })
                 .await

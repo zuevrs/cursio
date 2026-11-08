@@ -300,7 +300,7 @@ impl Builder {
         let Builder { asks, first, tail, touched, plan, last, last_len, .. } = builder;
         let goal = first.clone().unwrap_or_default();
         let asked: Vec<String> = first.into_iter().chain(tail).collect();
-        let relative = |path: String| match path.strip_prefix(&format!("{}/", origin.folder.trim_end_matches('/'))) {
+        let relative = |path: String| match crate::os_paths::inside(&path, &origin.folder) {
             Some(inside) if !inside.is_empty() => inside.to_string(),
             _ => path,
         };
@@ -1167,6 +1167,7 @@ fn for_each_line(path: &Path, mut each: impl FnMut(&Value)) -> Option<()> {
             }
             continue;
         }
+        crate::os_fs::drop_mark(&mut line);
         let text = String::from_utf8_lossy(&line);
         if let Ok(value) = serde_json::from_str::<Value>(text.trim()) {
             each(&value);
@@ -1878,3 +1879,9 @@ mod undone_turns_tests;
 
 #[cfg(test)]
 mod file_reader_tests;
+
+#[cfg(test)]
+mod windows_paths_tests;
+
+#[cfg(test)]
+mod session_text_tests;

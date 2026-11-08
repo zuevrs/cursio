@@ -130,8 +130,7 @@ impl Kind {
     /// folder is told by its name only, and a file by its own name first (`Cargo.toml`, `Dockerfile`) and then by its extension, in any case.
     /// A type that is not here is `None`, and its glyph keeps the ink of its row.
     pub fn of(name: &str, dir: bool) -> Option<Kind> {
-        let name = name.trim_end_matches('/');
-        let name = name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase();
+        let name = crate::os_paths::name_of(name).to_ascii_lowercase();
         if dir {
             return match name.as_str() {
                 "src" => Some(Kind::Src),

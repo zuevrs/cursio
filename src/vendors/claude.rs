@@ -1019,7 +1019,7 @@ pub(crate) fn claude_head_to(path: &Path, limit: u64) -> Option<ClaudeHead> {
     for line in head_lines(path, limit)? {
         let Ok(report) = serde_json::from_str::<Value>(&line) else { continue };
         if head.cwd.is_none()
-            && let Some(cwd) = report.get("cwd").and_then(Value::as_str).filter(|cwd| cwd.starts_with('/'))
+            && let Some(cwd) = report.get("cwd").and_then(Value::as_str).filter(|cwd| crate::os_paths::is_rooted(cwd))
         {
             head.cwd = Some(PathBuf::from(cwd));
         }

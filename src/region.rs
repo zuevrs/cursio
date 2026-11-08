@@ -323,14 +323,14 @@ pub fn directory() -> PathBuf {
         return crate::config::data_dir().join("points");
     }
     // With no `HOME` it is the password file's home, never `/tmp` (anyone's: `config::home_of`).
-    let home = crate::config::home_of(std::env::var_os("HOME"));
+    let home = crate::config::home_of(crate::os_paths::home_var());
     if cfg!(target_os = "macos") {
-        home.join("Library/Caches/Cursio/points")
+        home.join("Library").join("Caches").join("Cursio").join("points")
     } else {
         std::env::var_os("XDG_CACHE_HOME")
             .map(PathBuf::from)
             .unwrap_or_else(|| home.join(".cache"))
-            .join("cursio/points")
+            .join("cursio").join("points")
     }
 }
 

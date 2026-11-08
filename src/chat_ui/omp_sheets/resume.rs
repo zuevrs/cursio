@@ -84,7 +84,7 @@ pub(super) fn day_of(now: SystemTime, at: SystemTime, offset: i64) -> usize {
 /// The folder as a person reads it: the home folder is `~`.
 pub(super) fn folder_words(folder: &Path, home: Option<&Path>) -> String {
     if let Some(rest) = home.and_then(|home| folder.strip_prefix(home).ok()) {
-        return if rest.as_os_str().is_empty() { "~".to_string() } else { format!("~/{}", rest.display()) };
+        return if rest.as_os_str().is_empty() { "~".to_string() } else { crate::os_paths::tilde_form(rest) };
     }
     folder.display().to_string()
 }

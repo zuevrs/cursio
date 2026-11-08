@@ -2740,7 +2740,7 @@ impl Services {
                 Some("has no project: the folder it is for")
             } else if crate::projects::expand_root(&entry.project, home.as_deref()).is_none() {
                 Some("has a project that is not a whole path, nor one from the home folder (~/app)")
-            } else if !seen.insert((entry.project.trim_end_matches('/').to_string(), entry.name.to_lowercase())) {
+            } else if !seen.insert((entry.project.trim_end_matches(crate::os_paths::separators()).to_string(), entry.name.to_lowercase())) {
                 Some("is a second service of that name for that folder")
             } else {
                 None
@@ -3989,8 +3989,8 @@ impl Config {
         // A folder to look for projects in is a path from the home folder or the root of the disk.
         let mut roots = std::collections::HashSet::new();
         config.project_roots.retain_mut(|root| {
-            *root = root.trim().trim_end_matches('/').to_string();
-            (root.starts_with("~/") || root.starts_with('/')) && roots.insert(root.clone())
+            *root = root.trim().trim_end_matches(crate::os_paths::separators()).to_string();
+            (crate::os_paths::tilde_below(root).is_some() || crate::os_paths::is_rooted(root)) && roots.insert(root.clone())
         });
         config.project_roots.truncate(MOST_ROOTS);
         // A folder for tasks that is only blanks is none (a path that is no good is told when a task is made).
@@ -6020,7 +6020,7 @@ fn write_state_file(
             .open(&temporary)?;
         write_bytes(&mut file, text.as_bytes())?;
         file.sync_all()?;
-        std::fs::rename(&temporary, &target)
+        crate::os_fs::rename_over(&temporary, &target)
     })();
     if written.is_err() {
         let _ = std::fs::remove_file(&temporary);
@@ -8049,3 +8049,6 @@ mod key_runs_tests;
 // `tabs_side` (build187, b673): the edge the list of the vertical tabs stands at, and the width each edge keeps.
 #[cfg(test)]
 mod tabs_side_tests;
+
+#[cfg(test)]
+mod windows_roots_tests;

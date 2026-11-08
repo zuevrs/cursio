@@ -273,6 +273,9 @@ fn a_file_that_was_cut_half_way_is_never_written_over_by_the_hooks_of_any_agent(
 #[test]
 fn settings_of_another_shape_are_left_alone_by_the_hooks_of_every_agent() {
     let shapes = [
+        // A mark of UTF-8 in front of the text is read past on Windows (`os_fs::read_text`), where a settings file that PowerShell saved
+        // has one, so `{}` with a mark is `{}` there (`windows_text_tests`); anywhere else the file is not JSON and is left alone.
+        #[cfg(not(windows))]
         "\u{feff}{}",
         "[]",
         "null",

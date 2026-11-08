@@ -27,7 +27,7 @@ pub fn places_under(home: &Path) -> Vec<PathBuf> {
     for id in super::all() {
         let card = id.spec();
         places.push(card.default_home_in(home));
-        places.extend(card.own_places.iter().map(|rel| home.join(rel)));
+        places.extend(card.own_places.iter().map(|rel| crate::os_paths::below(home, rel)));
     }
     places
 }
@@ -200,8 +200,8 @@ fn resolve(path: &str, cwd: &str, home: &Path) -> Option<PathBuf> {
     let expand = |text: &str| -> PathBuf {
         match text {
             "~" => home.to_path_buf(),
-            _ => match text.strip_prefix("~/") {
-                Some(rest) => home.join(rest),
+            _ => match crate::os_paths::tilde_below(text) {
+                Some(rest) => crate::os_paths::below(home, rest),
                 None => PathBuf::from(text),
             },
         }

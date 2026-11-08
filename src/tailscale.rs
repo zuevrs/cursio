@@ -7,7 +7,7 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -154,7 +154,7 @@ fn is_executable(path: &Path) -> bool {
 }
 
 fn run_status_json(bin: &Path, timeout: Duration) -> Option<String> {
-    let mut child = Command::new(bin)
+    let mut child = crate::os_exec::command(bin)
         .arg("status")
         .arg("--json")
         .stdin(Stdio::null())

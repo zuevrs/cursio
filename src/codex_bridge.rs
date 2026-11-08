@@ -468,7 +468,7 @@ pub const STEER_SOCK_ENV: &str = "CURSIO_CODEX_STEER_SOCK";
 pub fn is_codex_adapter(command: &[String]) -> bool {
     command
         .iter()
-        .any(|word| word.contains("@agentclientprotocol/codex-acp") || word.rsplit('/').next() == Some("codex-acp"))
+        .any(|word| word.contains("@agentclientprotocol/codex-acp") || crate::os_paths::last_part(word) == "codex-acp")
 }
 
 /// A fresh Unix socket path for steering one `cursio app-server` relay. It is in a folder of this user's alone (`cursio-steer-UID` in the
@@ -716,7 +716,7 @@ fn find_socket(places: &[PathBuf], within: Duration) -> Result<PathBuf, String> 
 
 /// What runs the proxy. It is always told the socket to go to: it has none to look for, and so has nothing to start.
 fn proxy_command(target: &Target, socket: &Path) -> Command {
-    let mut command = Command::new(&target.codex);
+    let mut command = crate::os_exec::command(&target.codex);
     command.args(["app-server", "proxy", "--sock"]).arg(socket);
     if let Some(path) = &target.path {
         // Only the folders named from the root: an empty or relative entry is searched in the folder that this program is in (a project's, once
@@ -792,7 +792,7 @@ pub fn wrap(command: &[String], resume: Option<&str>) -> Vec<String> {
     let Some(id) = resume else { return command.to_vec() };
     let adapter = command
         .iter()
-        .any(|word| word.contains("@agentclientprotocol/codex-acp") || word.rsplit('/').next() == Some("codex-acp"));
+        .any(|word| word.contains("@agentclientprotocol/codex-acp") || crate::os_paths::last_part(word) == "codex-acp");
     let Ok(this) = std::env::current_exe() else { return command.to_vec() };
     if !adapter || command.get(1).map(String::as_str) == Some("codex-bridge") {
         return command.to_vec();
@@ -840,7 +840,7 @@ fn daemon_holds(target: &Target, thread: &str) -> Result<Option<PathBuf>, String
 /// has that folder first on its `PATH` and the compile cache of Node (`adapters::direct_env`, build89 s1: this is the start that Codex has,
 /// for its adapter goes through the bridge; `own` says whether the person has a cache of their own set); the line that was given gets neither.
 fn adapter_command(argv: &[String], bin_dir: Option<&Path>, env: &[(&str, OsString)], cache_home: &Path, own: &dyn Fn(&str) -> bool) -> Command {
-    let mut run = Command::new(&argv[0]);
+    let mut run = crate::os_exec::command(&argv[0]);
     run.args(&argv[1..]);
     for (name, value) in env {
         run.env(name, value);
@@ -1114,7 +1114,7 @@ fn pump_with_steer(
 /// the project that the child starts in). No way: it is told, and nothing is run (fix114 q1).
 fn local_server_command(codex: &str, dirs: &[PathBuf], args: &[String]) -> Result<Command, String> {
     let program = crate::agents::way_to(codex, dirs).ok_or_else(|| format!("cannot run {codex}: it is not on this computer"))?;
-    let mut command = Command::new(program);
+    let mut command = crate::os_exec::command(program);
     command.arg("app-server").args(args);
     Ok(command)
 }

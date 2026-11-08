@@ -1500,10 +1500,10 @@ impl States {
     fn room(&self, who: &str, cwd: &str, commands: bool, cx: &mut Context<Self>) -> AnyElement {
         let Look { theme, dim, red } = self.look;
         let name = if who.is_empty() { "The agent".to_string() } else { who.to_string() };
-        let home = std::env::var_os("HOME").map(|home| home.to_string_lossy().into_owned()).filter(|home| !home.is_empty());
+        let home = crate::os_paths::home_var().map(|home| home.to_string_lossy().into_owned()).filter(|home| !home.is_empty());
         let folder = match home {
             Some(home) if cwd == home => "~".to_string(),
-            Some(home) if cwd.starts_with(&format!("{home}/")) => format!("~{}", &cwd[home.len()..]),
+            Some(home) if cwd.strip_prefix(&home).is_some_and(|rest| rest.starts_with(crate::os_paths::separators())) => format!("~{}", crate::os_paths::with_slashes(&cwd[home.len()..])),
             #[cfg(feature = "offscreen")]
             Some(home) if cwd.starts_with(&format!("/private{home}/")) => format!("~{}", &cwd[("/private".len() + home.len())..]),
             _ => cwd.to_string(),

@@ -257,7 +257,7 @@ fn supervise(run: &Run, program: &str, machine: &MachineConfig, unit: Duration) 
             continue;
         }
         run.set(State::Starting);
-        let mut command = Command::new(program);
+        let mut command = crate::os_exec::command(program);
         command.args(args(machine, run.local, run.remote)).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
         let mut child = match spawn_run(run, &mut command) {
             Ok(child) => child,

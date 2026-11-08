@@ -27,14 +27,15 @@ impl Forms {
     pub fn build(words: &str, folders: &[&Path], real: impl Fn(&Path) -> Option<PathBuf>) -> Forms {
         let mut texts: Vec<String> = Vec::new();
         let mut add = |text: &str| {
-            let text = text.trim().trim_end_matches('/');
+            let text = text.trim().trim_end_matches(crate::os_paths::separators());
             if !text.is_empty() && !texts.iter().any(|known| known == text) {
                 texts.push(text.to_string());
             }
         };
         // The engine's words are a form only where they are a whole path or the home (`real_folder` says the same): `proj` is read from nowhere.
         let words = words.trim();
-        if words.starts_with('/') || words == "~" || words.starts_with("~/") {
+        let home_form = words.strip_prefix('~').is_some_and(|rest| rest.is_empty() || rest.starts_with(crate::os_paths::separators()));
+        if crate::os_paths::is_rooted(words) || home_form {
             add(words);
         }
         for folder in folders {
@@ -48,7 +49,7 @@ impl Forms {
 
     /// `build` with the real forms read from the disk, which is asked here, once for each folder.
     pub fn of_disk(words: &str, folders: &[&Path]) -> Forms {
-        Forms::build(words, folders, |folder| std::fs::canonicalize(folder).ok())
+        Forms::build(words, folders, |folder| crate::os_fs::canonical(folder).ok())
     }
 
     /// The path from the Thread's folder: `src/lib.rs` for `/Users/me/proj/src/lib.rs` where one of the texts is `/Users/me/proj`. The path itself where it
@@ -58,11 +59,11 @@ impl Forms {
     pub fn under<'a>(&self, path: &'a str) -> &'a str {
         let bare = path.trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
         for folder in &self.texts {
-            let Some(rest) = bare.strip_prefix(folder.as_str()).and_then(|rest| rest.strip_prefix('/')) else {
+            let Some(rest) = crate::os_paths::inside(bare, folder) else {
                 continue;
             };
-            let rest = rest.trim_start_matches('/');
-            if rest.is_empty() || rest.split('/').any(|part| part == "..") {
+            let rest = rest.trim_start_matches(crate::os_paths::separators());
+            if rest.is_empty() || rest.split(crate::os_paths::separators()).any(|part| part == "..") {
                 continue;
             }
             return rest;
@@ -218,3 +219,6 @@ mod tests {
         assert_eq!(Forms::of_disk("", &[]).under("/tmp/a.rs"), "/tmp/a.rs", "no folder is no cut");
     }
 }
+
+#[cfg(test)]
+mod windows_paths_tests;

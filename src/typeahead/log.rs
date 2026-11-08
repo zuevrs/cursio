@@ -206,7 +206,7 @@ pub fn worth_keeping(raw: &str) -> Option<String> {
 /// Whether this is a folder to be remembered: a whole path that is not too long and has no control character in it. Asked when a run
 /// is noted and again when one is read back, as the top of this file says of every rule.
 fn fit_folder(folder: &str) -> bool {
-    folder.starts_with('/') && folder.len() <= FOLDER_LONGEST && !folder.chars().any(char::is_control)
+    crate::os_paths::is_rooted(folder) && folder.len() <= FOLDER_LONGEST && !folder.chars().any(char::is_control)
 }
 
 /// The runs in the last bytes of the file that are still to be believed, the oldest first, at most `MAX_RUNS`.
@@ -270,3 +270,6 @@ impl Sent {
 
 #[cfg(test)]
 mod link_tests;
+
+#[cfg(test)]
+mod windows_paths_tests;

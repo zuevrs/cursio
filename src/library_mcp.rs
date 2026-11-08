@@ -285,7 +285,7 @@ fn read_agent_file(path: &Path) -> Result<Option<String>, String> {
         Ok(meta) if meta.len() > MOST => return Err(format!("is bigger than {} MB: left alone", MOST >> 20)),
         Ok(_) => {}
     }
-    std::fs::read_to_string(path).map(Some).map_err(|error| format!("cannot be read ({})", crate::io_words::why(&error)))
+    crate::os_fs::read_text(path).map(Some).map_err(|error| format!("cannot be read ({})", crate::io_words::why(&error)))
 }
 
 fn resolved(path: &Path) -> PathBuf {
@@ -313,7 +313,7 @@ fn replace_file(target: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
         let _ = std::fs::remove_file(&staging);
         return Err(io(error));
     }
-    if let Err(error) = std::fs::rename(&staging, target) {
+    if let Err(error) = crate::os_fs::rename_over(&staging, target) {
         let _ = std::fs::remove_file(&staging);
         return Err(io(error));
     }
@@ -824,6 +824,8 @@ mod ledger_tests;
 mod first_copy_tests;
 #[cfg(test)]
 mod own_text_tests;
+#[cfg(all(test, windows))]
+mod windows_text_tests;
 
 #[cfg(test)]
 mod tests {

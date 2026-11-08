@@ -17,7 +17,7 @@ use super::{Answer, USER_AGENT, now};
 use crate::update_version;
 use std::ffi::OsStr;
 use std::io::Read as _;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// How much of the feed is read: its head and its first entries. A feed that is longer is cut here, and the entries that were whole are read.
 pub const MOST_FEED_BYTES: u64 = 192 * 1024;
@@ -82,7 +82,7 @@ pub fn read_feed(feed: &str, repo: &str) -> Answer {
 /// Asks `program` (`curl`) for the feed of the releases of `repo` and reads what comes back, with what to say when there was no answer. A program that
 /// cannot be started, that ends in an error or that writes what is not a feed says nothing; more than `MOST_FEED_BYTES` is cut and what was whole is read.
 pub fn ask_why(program: &OsStr, repo: &str) -> (Answer, Option<String>) {
-    let spawned = Command::new(program).args(CURL_WORDS).arg(feed_url(repo)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+    let spawned = crate::os_exec::command(program).args(CURL_WORDS).arg(feed_url(repo)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
     let mut child = match spawned {
         Ok(child) => child,
         Err(error) => return (Answer::Nothing, Some(crate::io_words::not_started("curl", &error))),

@@ -143,7 +143,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Component, Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -891,7 +891,7 @@ pub fn build_plugin_env(
             path_parts.push(extra.to_string());
         }
     }
-    env.insert("PATH".to_string(), path_parts.join(":"));
+    env.insert("PATH".to_string(), path_parts.join(&crate::os_exec::path_separator().to_string()));
     env.insert("TERM".to_string(), "dumb".to_string());
     env.insert("NO_COLOR".to_string(), "1".to_string());
     env.insert("CURSIO_SOCK".to_string(), sock_path.to_string_lossy().into_owned());
@@ -4185,7 +4185,7 @@ fn apply_effects(
                 let p_data = plugin_data_dir(&setup.data_dir, &id);
                 let _ = std::fs::create_dir_all(&p_data);
                 let scrubbed = build_plugin_env_from_process(&id, &setup.sock_path, &env);
-                let mut cmd = Command::new(&program);
+                let mut cmd = crate::os_exec::command(&program);
                 cmd.args(&args)
                     .current_dir(&dir)
                     .env_clear()
@@ -4438,6 +4438,8 @@ mod kept_tests;
 mod source_record_tests;
 #[cfg(test)]
 mod approval_files_tests;
+#[cfg(test)]
+mod windows_path_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

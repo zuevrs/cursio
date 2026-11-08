@@ -1374,9 +1374,9 @@ impl Library {
             }
             let old = self.skills_dir().join(format!(".old-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&old);
-            std::fs::rename(&target, &old).map_err(io)?;
-            if let Err(error) = std::fs::rename(staged, &target) {
-                let _ = std::fs::rename(&old, &target);
+            crate::os_fs::rename_over(&target, &old).map_err(io)?;
+            if let Err(error) = crate::os_fs::rename_over(staged, &target) {
+                let _ = crate::os_fs::rename_over(&old, &target);
                 return Err(io(error));
             }
             let _ = std::fs::remove_dir_all(&old);
@@ -1384,7 +1384,7 @@ impl Library {
             if self.skills().items.len() >= MAX_ITEMS {
                 return Err(format!("the library has {MAX_ITEMS} skills: take some away first"));
             }
-            std::fs::rename(staged, &target).map_err(io)?;
+            crate::os_fs::rename_over(staged, &target).map_err(io)?;
         }
         Ok(())
     }

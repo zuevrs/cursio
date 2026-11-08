@@ -688,7 +688,7 @@ pub fn own_platform() -> String {
 /// A command for ssh (or what stands in for it): started the way the other
 /// connections are.
 fn ssh_command(program: &str, args: Vec<String>) -> Command {
-    let mut command = Command::new(program);
+    let mut command = crate::os_exec::command(program);
     command.args(args);
     // This may be a thread of the system's pool, which blocks signals; ssh
     // must be one that can be asked to end.
@@ -934,7 +934,7 @@ pub fn helper_dirs(exe: &Path) -> Vec<PathBuf> {
         dirs.push(PathBuf::from(dir));
     }
     if let Some(here) = exe.parent() {
-        dirs.push(here.join("../Resources/remote"));
+        dirs.push(here.join("..").join("Resources").join("remote"));
         dirs.push(here.join("remote"));
     }
     dirs
@@ -1074,6 +1074,10 @@ pub(crate) fn exec_with(program: &str, machine: &MachineConfig, args: &[String],
         .stdin(if inherit { Stdio::inherit() } else { Stdio::null() })
         .stdout(if inherit { Stdio::inherit() } else { Stdio::piped() })
         .stderr(Stdio::piped());
+    // With `inherit` ssh shares the console of the person who ran this (`cursio ssh`), which a window flag would cut it off from; a helper that is piped has none.
+    if !inherit {
+        crate::os_exec::quiet(&mut command);
+    }
     // SAFETY: the closure only makes async-signal-safe calls, as it must
     // between fork and exec.
     #[cfg(unix)]
@@ -1280,7 +1284,7 @@ pub(crate) fn connector_through(program: &str, machine: &MachineConfig, timeout:
 /// Starts ssh, waits for the far end to say it is ready, and returns the
 /// socket that is joined to it.
 pub(crate) fn connect_with(program: &str, machine: &MachineConfig, timeout: Duration) -> io::Result<UnixStream> {
-    let mut command = Command::new(program);
+    let mut command = crate::os_exec::command(program);
     command
         .args(ssh_args(machine))
         .stdin(Stdio::piped())

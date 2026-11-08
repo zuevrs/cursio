@@ -76,17 +76,17 @@ fn windows_data_dir(local_app_data: Option<OsString>, home: &Path) -> PathBuf {
 #[cfg(any(unix, test))]
 pub(crate) fn data_dir_in(mac: bool, xdg_state_home: Option<OsString>, home: &Path) -> PathBuf {
     if mac {
-        home.join("Library/Application Support/Cursio")
+        home.join("Library").join("Application Support").join("Cursio")
     } else {
-        xdg_state_home.map(PathBuf::from).unwrap_or_else(|| home.join(".local/state")).join("cursio")
+        xdg_state_home.map(PathBuf::from).unwrap_or_else(|| home.join(".local").join("state")).join("cursio")
     }
 }
 
 /// `named` when it is set and not empty, else `below` in the home: a Windows account whose `%APPDATA%` is not set has the folder where
 /// Windows itself would have put it.
 #[cfg(any(windows, test))]
-fn windows_folder(named: Option<OsString>, home: &Path, below: &str) -> PathBuf {
-    named.filter(|folder| !folder.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join(below))
+fn windows_folder(named: Option<OsString>, home: &Path, rel: &str) -> PathBuf {
+    named.filter(|folder| !folder.is_empty()).map(PathBuf::from).unwrap_or_else(|| below(home, rel))
 }
 
 /// A place written as a person reads it, in the words of the system they are on: on a Mac or Linux the home is `~` (`~/.claude/settings.json`);
@@ -197,8 +197,153 @@ pub fn login_shell_path() -> Option<PathBuf> {
     }
 }
 
+/// The letters that stand between the names of a place that is written as text: `/` on a Unix, where a `\` is a letter of a name, and `/` or
+/// `\` on Windows, which reads both.
+pub fn separators() -> &'static [char] {
+    #[cfg(windows)]
+    {
+        &['/', '\\']
+    }
+    #[cfg(not(windows))]
+    {
+        &['/']
+    }
+}
+
+/// `rel`, a place below another that a table or the program writes with `/` between its names (`.config/opencode`, `fish/fish_history`),
+/// below `base`. On a Unix it is `base.join(rel)` as it always was. On Windows each name is added by itself, so the text of the place has one
+/// kind of separator (`C:\Users\me\.config\opencode`, not `C:\Users\me\.config/opencode`): a program that reads the text of a path, or
+/// a place that is written with the `\\?\` that takes no `/` at all, reads the second one wrongly.
+pub fn below(base: &Path, rel: &str) -> PathBuf {
+    #[cfg(unix)]
+    {
+        base.join(rel)
+    }
+    #[cfg(windows)]
+    {
+        below_by_names(base, rel)
+    }
+}
+
+/// `below` the way Windows has it: a name at a time, an empty one (`a//b`, a `/` at the end) added as nothing.
+#[cfg(any(windows, test))]
+fn below_by_names(base: &Path, rel: &str) -> PathBuf {
+    let mut place = base.to_path_buf();
+    for name in rel.split('/').filter(|name| !name.is_empty()) {
+        place.push(name);
+    }
+    place
+}
+
+/// What follows the last separator of a place that is written as text (a path that an agent reports, the program of a command line): the
+/// name of the file, or none where the text ends in a separator, as `rsplit('/').next()` said everywhere this stands for it. For a text that
+/// has no separator in it, all of it.
+pub fn last_part(text: &str) -> &str {
+    text.rsplit(separators()).next().unwrap_or(text)
+}
+
+/// The name of the place that a text names: `last_part` with the separators at its end ignored (`/home/me/code/` is `code`).
+pub fn name_of(text: &str) -> &str {
+    last_part(text.trim_end_matches(separators()))
+}
+
+/// Whether a place that is written as text starts at a root: `/` on a Unix, and on Windows also a drive (`C:\`, `C:/`) or a share
+/// (`\\host\share`). A text with a `/` in front is rooted on Windows as well, for the place that a computer far away tells of.
+pub fn is_rooted(text: &str) -> bool {
+    text.starts_with('/') || is_rooted_on_windows(text)
+}
+
+#[cfg(windows)]
+fn is_rooted_on_windows(text: &str) -> bool {
+    windows_root(text)
+}
+
+#[cfg(not(windows))]
+fn is_rooted_on_windows(_text: &str) -> bool {
+    false
+}
+
+/// Whether the text starts the way a place of Windows does: `\\` (a share, or `\\?\`), or a letter, a colon and a separator.
+#[cfg(any(windows, test))]
+fn windows_root(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    text.starts_with("\\\\") || (bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && matches!(bytes[2], b'\\' | b'/'))
+}
+
+/// What follows `~` and a separator in a place that is typed from the home folder: `code/app` for `~/code/app`, and for `~\code\app` on
+/// Windows, where a person types either. None for any other text, and for `~` alone, which is the home folder itself.
+pub fn tilde_below(text: &str) -> Option<&str> {
+    let rest = text.strip_prefix('~')?;
+    let mut letters = rest.chars();
+    match letters.next() {
+        Some(first) if separators().contains(&first) => Some(letters.as_str()),
+        _ => None,
+    }
+}
+
+/// A place below the home folder as it is said from the home folder: `~/` and its names with `/` between them on every system, as the
+/// config and the cards write it (a Windows reads `/` too), and not a text with `~/` in front and `\` between the names. `rest` is what
+/// follows the home folder in the path (`Path::strip_prefix`).
+pub fn tilde_form(rest: &Path) -> String {
+    format!("~/{}", crate::os_fs::git_name(rest))
+}
+
+/// Where a scripted run of the app puts the files that it makes when the script names none: `/tmp` on a Unix, where those names have always
+/// been, and the temporary folder of the person on Windows, which has no `/tmp`.
+#[cfg(feature = "gui")]
+pub fn script_dir() -> PathBuf {
+    #[cfg(unix)]
+    {
+        PathBuf::from("/tmp")
+    }
+    #[cfg(windows)]
+    {
+        temp_dir()
+    }
+}
+
+/// What follows `folder` in `path`, where both are written as text and `path` is inside it: `src/a.rs` for `/work/app/src/a.rs` in
+/// `/work/app` (or `/work/app/`). None where it is not inside, or is the folder itself. A Windows reads `\` and `/` as one.
+pub fn inside<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
+    let rest = path.strip_prefix(folder.trim_end_matches(separators()))?;
+    let mut letters = rest.chars();
+    match letters.next() {
+        Some(first) if separators().contains(&first) => Some(letters.as_str()),
+        _ => None,
+    }
+}
+
+/// A path that is written as text, with `/` between its names (`C:/data/a.log`) where Windows has `\`: the form that a glob is held against,
+/// as globs are written with `/` on every system. A Unix says the text as it is.
+pub fn with_slashes(text: &str) -> std::borrow::Cow<'_, str> {
+    #[cfg(windows)]
+    {
+        std::borrow::Cow::Owned(text.replace('\\', "/"))
+    }
+    #[cfg(not(windows))]
+    {
+        std::borrow::Cow::Borrowed(text)
+    }
+}
+
+/// `base`, then `rel` below it, all as text (`below` for a folder that is kept as a `String`): `base/rel` on a Unix, as it was written
+/// there, and a path with the one kind of separator on Windows.
+pub fn join_text(base: &str, rel: &str) -> String {
+    #[cfg(unix)]
+    {
+        format!("{base}/{rel}")
+    }
+    #[cfg(windows)]
+    {
+        below(Path::new(base), rel).to_string_lossy().into_owned()
+    }
+}
+
 #[cfg(test)]
 mod folders_tests;
+
+#[cfg(test)]
+mod text_tests;
 
 #[cfg(test)]
 mod tests {

@@ -792,7 +792,7 @@ pub fn cut_path(path: &str, most: usize) -> String {
 
 /// The last part of a path, which a person calls the file.
 fn base(path: &str) -> &str {
-    path.trim_end_matches('/').rsplit('/').next().unwrap_or(path)
+    crate::os_paths::name_of(path)
 }
 
 /// What an act says while it is going on, in at most `room` characters when `room` is given; the chip says the least that is telling.

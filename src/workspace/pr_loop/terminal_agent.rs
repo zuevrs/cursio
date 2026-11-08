@@ -94,7 +94,7 @@ pub(super) fn power_of_level(level: Level) -> Option<Power> {
 
 /// The program that a process line names, as the server reads it: the first word, its last part, without the dash of a login shell.
 fn binary_of(process: &str) -> &str {
-    process.split_whitespace().next().unwrap_or("").rsplit('/').next().unwrap_or("").trim_start_matches('-')
+    crate::os_paths::last_part(process.split_whitespace().next().unwrap_or("")).trim_start_matches('-')
 }
 
 /// Whether a key that was pressed `ago` before now is a person's: within the quiet time of the server, and not the loop's own message, whose

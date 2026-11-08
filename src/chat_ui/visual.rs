@@ -882,7 +882,7 @@ impl ChatView {
 
     /// Asks where to keep what a card shows, and keeps it there. Where it is asked from is the folder of the conversation, or home.
     pub(super) fn save_visual(&mut self, name: String, bytes: Vec<u8>, cx: &mut Context<Self>) {
-        let dir = self.agent_root(cx).filter(|dir| dir.is_dir()).or_else(|| std::env::var_os("HOME").map(PathBuf::from)).unwrap_or_else(std::env::temp_dir);
+        let dir = self.agent_root(cx).filter(|dir| dir.is_dir()).or_else(|| crate::os_paths::home_var().map(PathBuf::from)).unwrap_or_else(std::env::temp_dir);
         let asked = cx.prompt_for_new_path(&dir, Some(&name));
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(path))) = asked.await {

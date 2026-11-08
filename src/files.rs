@@ -92,7 +92,7 @@ impl Tree {
             .flat_map(|listing| listing.entries.iter())
             .filter(|entry| !entry.dir)
             .filter_map(|entry| entry.path.strip_prefix(&self.root).ok())
-            .map(|relative| relative.to_string_lossy().into_owned())
+            .map(crate::os_fs::git_name)
             .collect();
         known.sort();
         known
@@ -264,7 +264,7 @@ impl Tree {
 
     /// A path from the root, as it is told to git.
     fn told_to_git(&self, path: &Path) -> Option<String> {
-        let inside = path.strip_prefix(&self.root).ok()?.to_string_lossy().into_owned();
+        let inside = crate::os_fs::git_name(path.strip_prefix(&self.root).ok()?);
         (!inside.is_empty()).then_some(inside)
     }
 
@@ -503,7 +503,7 @@ pub fn editors() -> &'static [Editor] {
     static FOUND: std::sync::OnceLock<Vec<Editor>> = std::sync::OnceLock::new();
     FOUND.get_or_init(|| {
         let mut apps = vec![PathBuf::from("/Applications")];
-        if let Some(home) = std::env::var_os("HOME") {
+        if let Some(home) = crate::os_paths::home_var() {
             apps.push(PathBuf::from(home).join("Applications"));
         }
         editors_in(&apps)

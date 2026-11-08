@@ -111,6 +111,15 @@ pub fn way_is_no_program(way: &str) -> bool {
 #[cfg(windows)]
 const BACKGROUND: u32 = 0x0800_0000 | 0x0000_0200;
 
+/// A helper of ours, the way every one is started: `Command::new(program)` that starts no console window (`quiet`), which a Windows asks for on the
+/// command and a Unix does not. A bare `Command::new(` for a helper is a fault there (`win_rules` counts them); a program that is to share the
+/// console of the person who ran it (an interactive sign-in, ssh with its terminal) is the one kind that is not started so, and says why in its row.
+pub fn command(program: impl AsRef<OsStr>) -> Command {
+    let mut command = Command::new(program);
+    quiet(&mut command);
+    command
+}
+
 /// Starts no console window for the program. A Unix has no window to start for one, so nothing is asked there.
 pub fn quiet(command: &mut Command) -> &mut Command {
     #[cfg(windows)]
@@ -200,13 +209,13 @@ pub fn end_program(pid: u32, force: bool) -> std::io::Result<()> {
 #[cfg(windows)]
 fn taskkill(pid: i32, tree: bool) -> std::io::Result<()> {
     let system = std::env::var_os("SystemRoot").map(PathBuf::from).filter(|root| root.is_absolute()).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-    let mut ender = Command::new(system.join("System32").join("taskkill.exe"));
+    let mut ender = command(system.join("System32").join("taskkill.exe"));
     ender.args(["/PID", &pid.to_string()]);
     if tree {
         ender.arg("/T");
     }
     ender.arg("/F").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-    if quiet(&mut ender).status()?.success() {
+    if ender.status()?.success() {
         Ok(())
     } else {
         Err(std::io::Error::other("the system would not end it"))
@@ -579,5 +588,79 @@ mod tests {
             assert!(std::time::Instant::now() < until, "it was not ended");
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
+    }
+
+    /// What a child that is this test program itself says of the console it has. It says nothing unless `CURSIO_CONSOLE_PROBE` is set, which
+    /// is how the test below asks it to: a plain run of the tests has nothing to report here.
+    #[cfg(windows)]
+    #[test]
+    fn a_child_says_what_console_it_has_when_the_test_that_started_it_asks() {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetConsoleWindow() -> isize;
+            fn GetConsoleProcessList(list: *mut u32, count: u32) -> u32;
+        }
+        if std::env::var_os("CURSIO_CONSOLE_PROBE").is_none() {
+            return;
+        }
+        let mut list = [0u32; 64];
+        // SAFETY: both calls only read the state of the console of this program, and the list has the room that it is told it has.
+        let (window, programs) = unsafe { (GetConsoleWindow(), GetConsoleProcessList(list.as_mut_ptr(), list.len() as u32)) };
+        // On a line of its own: the harness has printed the name of the test, without a line end, before it runs.
+        println!("\nCONSOLE window={} programs={programs}", window != 0);
+    }
+
+    /// The console that a program started as `start` makes it, as that program says it: whether it has a window, and how many programs
+    /// share the console. A console of its own that has no window is `window=false programs=1`.
+    #[cfg(windows)]
+    fn console_of(mut start: Command) -> String {
+        start
+            .args(["--exact", "os_exec::tests::a_child_says_what_console_it_has_when_the_test_that_started_it_asks", "--nocapture", "--test-threads=1"])
+            .env("CURSIO_CONSOLE_PROBE", "1")
+            .stdin(std::process::Stdio::null());
+        let done = start.output().expect("the test program to start itself");
+        let said = String::from_utf8_lossy(&done.stdout).into_owned();
+        said.lines().find(|line| line.starts_with("CONSOLE ")).map(str::to_string).unwrap_or_else(|| format!("nothing about a console in: {said}"))
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_helper_has_a_console_of_its_own_with_no_window_however_it_is_started() {
+        let own = "CONSOLE window=false programs=1";
+        let exe = std::env::current_exe().unwrap();
+        let ways: [(&str, fn(&Path) -> Command); 6] = [
+            ("command", |exe| command(exe)),
+            ("quiet", |exe| {
+                let mut started = Command::new(exe);
+                quiet(&mut started);
+                started
+            }),
+            ("own_group", |exe| {
+                let mut started = Command::new(exe);
+                own_group(&mut started);
+                started
+            }),
+            ("own_session", |exe| {
+                let mut started = Command::new(exe);
+                own_session(&mut started);
+                started
+            }),
+            ("os_process::own_group", |exe| {
+                let mut started = Command::new(exe);
+                crate::os_process::own_group(&mut started);
+                started
+            }),
+            ("os_process::lead_session", |exe| {
+                let mut started = Command::new(exe);
+                crate::os_process::lead_session(&mut started);
+                started
+            }),
+        ];
+        for (name, start) in ways {
+            assert_eq!(console_of(start(&exe)), own, "a helper started by `{name}` would open a console window on the screen, or share ours");
+        }
+        // What the six are not to be: a child that is started with nothing asked either shares the console of this program or opens a window
+        // of its own, so the line that says it differs from theirs whatever the console of this test is.
+        assert_ne!(console_of(Command::new(&exe)), own, "the way to tell a console with no window from the others does not tell");
     }
 }

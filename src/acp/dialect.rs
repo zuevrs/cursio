@@ -1601,7 +1601,7 @@ pub(super) fn task_agents_of(update: &Value, default_call: Option<&str>) -> Opti
 /// Identifies which `sessions::Product` an ACP adapter command or native TUI command belongs to.
 pub fn product_of(command: &[String]) -> Option<crate::sessions::Product> {
     for word in command {
-        let base = word.rsplit('/').next().unwrap_or(word.as_str()).to_ascii_lowercase();
+        let base = crate::os_paths::last_part(word).to_ascii_lowercase();
         let vendor_id = crate::vendors::by_binary(&base).or_else(|| {
             if base.contains("claude-agent-acp") {
                 Some(crate::vendors::VendorId::Claude)

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Maximum size of `<data_dir>/plugins/<id>/build.log` on disk (1 MiB).
@@ -56,7 +56,7 @@ pub fn build_env(
     let cargo_bin = env
         .get("CARGO_HOME")
         .map(|ch| PathBuf::from(ch).join("bin"))
-        .or_else(|| env.get("HOME").map(|h| PathBuf::from(h).join(".cargo/bin")));
+        .or_else(|| env.get("HOME").map(|h| PathBuf::from(h).join(".cargo").join("bin")));
     if let Some(bin_dir) = cargo_bin {
         let bin_str = bin_dir.to_string_lossy().into_owned();
         let current_path = env.get("PATH").cloned().unwrap_or_default();
@@ -298,7 +298,7 @@ pub fn build_plugin_dir(
         .map(|d| d.as_secs())
         .unwrap_or(0);
 
-    let mut cmd = Command::new(program);
+    let mut cmd = crate::os_exec::command(program);
     cmd.args(&argv[1..])
         .current_dir(plugin_dir)
         .env_clear()

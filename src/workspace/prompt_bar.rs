@@ -132,7 +132,7 @@ pub fn complete_file_mentions(query: &str, files: &[String], limit: usize) -> Ve
             if q.is_empty() {
                 return Some((3, path.len(), path));
             }
-            let file_name = crate::fold::form(path.rsplit('/').next().unwrap_or(path)).to_ascii_lowercase();
+            let file_name = crate::fold::form(crate::os_paths::last_part(path)).to_ascii_lowercase();
             if file_name.starts_with(&q) {
                 Some((0, path.len(), path))
             } else if lower.starts_with(&q) {

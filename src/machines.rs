@@ -676,8 +676,8 @@ fn wild(pattern: &[char], name: &[char]) -> bool {
 /// the user's config is in, `~/.ssh`), and each part of it may be a glob. In the order a glob gives: by name.
 fn include_paths(arg: &str, base: &std::path::Path, home: Option<&std::path::Path>) -> Vec<std::path::PathBuf> {
     use std::path::{Path, PathBuf};
-    let expanded = match (arg.strip_prefix("~/"), home) {
-        (Some(rest), Some(home)) => home.join(rest),
+    let expanded = match (crate::os_paths::tilde_below(arg), home) {
+        (Some(rest), Some(home)) => crate::os_paths::below(home, rest),
         _ => PathBuf::from(arg),
     };
     let full = if expanded.is_absolute() { expanded } else { base.join(expanded) };

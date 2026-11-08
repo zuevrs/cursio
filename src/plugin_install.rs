@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -273,8 +273,8 @@ pub fn source_folder_stem(raw: &str) -> Option<String> {
 }
 
 fn expand_tilde(raw: &str) -> PathBuf {
-    if let Some(rest) = raw.strip_prefix("~/") {
-        home().unwrap_or_default().join(rest)
+    if let Some(rest) = crate::os_paths::tilde_below(raw) {
+        crate::os_paths::below(&home().unwrap_or_default(), rest)
     } else if raw == "~" {
         home().unwrap_or_default()
     } else {
@@ -363,7 +363,7 @@ fn resolve_source(raw: &str, opts: &InstallOptions) -> Result<ResolvedSource, St
     }
 
     let expanded = expand_tilde(s);
-    if expanded.exists() || s.starts_with('/') || s.starts_with("./") || s.starts_with("~/") {
+    if expanded.exists() || crate::os_paths::is_rooted(s) || s.starts_with("./") || (cfg!(windows) && s.starts_with(".\\")) || crate::os_paths::tilde_below(s).is_some() {
         if !expanded.exists() {
             return Err("That folder does not exist".to_string());
         }
@@ -478,7 +478,7 @@ fn run_git_with(
 
     // A git that nobody found is not started as the bare name `git`: the system would look that up on the PATH of whatever started Cursio.
     let git_bin = git.ok_or_else(|| crate::disk::GIT_NOT_INSTALLED.to_string())?;
-    let mut cmd = Command::new(git_bin);
+    let mut cmd = crate::os_exec::command(git_bin);
     cmd.env_clear()
         .envs(&env_vars)
         .arg("-c")
@@ -1049,7 +1049,7 @@ pub fn install_plugin(
     fs::create_dir_all(&opts.plugins_dir)
         .map_err(|e| format!("create {}: {}", opts.plugins_dir.display(), crate::io_words::why(&e)))?;
     let dest_dir = opts.plugins_dir.join(&manifest.id);
-    if let Err(e) = fs::rename(&staging_dir, &dest_dir) {
+    if let Err(e) = crate::os_fs::rename_over(&staging_dir, &dest_dir) {
         // Fallback if staging_dir and plugins_dir are on different filesystems.
         if let Err(copy_err) = copy_tree_preserving_symlinks(&staging_dir, &dest_dir) {
             let _ = fs::remove_dir_all(&staging_dir);
@@ -1886,6 +1886,7 @@ mod tests {
     }
 
     fn git_in(dir: &Path, args: &[&str]) {
+        use std::process::Command;
         let git_bin = crate::disk::git().unwrap_or_else(|| PathBuf::from("git"));
         let mut cmd = Command::new(git_bin);
         crate::testkit::git::hermetic(&mut cmd);

@@ -928,11 +928,11 @@ const FETCH_WORDS: [&str; 14] =
 /// `fetch` with the program given, so that a test stands in for it.
 fn fetch_with(program: &std::ffi::OsStr, url: &str) -> Result<Vec<u8>, String> {
     use std::io::Read as _;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     if !crate::chat_offer::looks_like_url(url) {
         return Err("that is not an address that can be fetched".to_string());
     }
-    let mut child = Command::new(program)
+    let mut child = crate::os_exec::command(program)
         .args(FETCH_WORDS)
         .arg("--")
         .arg(url)

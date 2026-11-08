@@ -26,7 +26,10 @@ impl Kind {
     /// `zsh`, `-zsh` (a login shell), `/bin/zsh`.
     pub fn of(program: &str) -> Option<Kind> {
         let name = program.trim().trim_start_matches('-');
-        match name.rsplit('/').next()? {
+        // On Windows the shell is `C:\Program Files\Git\bin\bash.exe`: the last part of a place that either slash cuts, with no ending.
+        let last = crate::os_paths::last_part(name);
+        let last = if cfg!(windows) { last.strip_suffix(".exe").unwrap_or(last) } else { last };
+        match last {
             "zsh" => Some(Kind::Zsh),
             // The system's `sh` is bash on a Mac, and keeps its commands there.
             "bash" | "sh" => Some(Kind::Bash),
@@ -101,8 +104,8 @@ pub fn file_for(kind: Kind, env: &Env) -> Option<PathBuf> {
         Kind::Fish => env
             .data_home
             .clone()
-            .or_else(|| env.home.as_ref().map(|home| home.join(".local/share")))?
-            .join("fish/fish_history"),
+            .or_else(|| env.home.as_ref().map(|home| home.join(".local").join("share")))?
+            .join("fish").join("fish_history"),
     })
 }
 
@@ -477,7 +480,7 @@ pub fn shown(path: &Path, env: &Env) -> String {
     if let Some(home) = &env.home
         && let Ok(rest) = path.strip_prefix(home)
     {
-        return format!("~/{}", rest.display());
+        return crate::os_paths::tilde_form(rest);
     }
     path.display().to_string()
 }
@@ -696,6 +699,8 @@ pub fn of_machine_counted(machine: &crate::config::MachineConfig) -> Result<(Str
 mod hostile_tests;
 #[cfg(test)]
 mod hostile_more_tests;
+#[cfg(test)]
+mod windows_names_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

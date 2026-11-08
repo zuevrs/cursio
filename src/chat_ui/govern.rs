@@ -104,12 +104,12 @@ pub(super) fn folder_in(said: &str, home: Option<&std::path::Path>) -> String {
 /// Whether a file is inside the project that the agent works in: a path from its root, or an absolute one that begins with it, and never
 /// one that climbs out or begins at home.
 fn inside_project(file: &str, cwd: &str) -> bool {
-    let root = cwd.trim_end_matches('/');
+    let root = cwd.trim_end_matches(crate::os_paths::separators());
     let rest = match file.strip_prefix(root) {
-        Some(rest) if !root.is_empty() && rest.starts_with('/') => rest.trim_start_matches('/'),
+        Some(rest) if !root.is_empty() && rest.starts_with(crate::os_paths::separators()) => rest.trim_start_matches(crate::os_paths::separators()),
         _ => file,
     };
-    !rest.starts_with('/') && !rest.starts_with('~') && !rest.split('/').any(|part| part == "..")
+    !crate::os_paths::is_rooted(rest) && !rest.starts_with('~') && !rest.split(crate::os_paths::separators()).any(|part| part == "..")
 }
 
 /// The program, and its subcommand where it has them, of a command line that only looks or builds: `cargo test`, `git diff`, `ls`. Nothing
@@ -356,7 +356,7 @@ pub(super) fn call_of<'a>(items: &'a [Item], ix: usize, title: &str) -> Option<&
 
 /// Files whose change is no news in any plan: what a tool writes by itself.
 fn incidental(path: &str) -> bool {
-    let name = path.rsplit('/').next().unwrap_or(path);
+    let name = crate::os_paths::last_part(path);
     name.ends_with(".lock")
         || matches!(name, "go.sum" | "package-lock.json" | "pnpm-lock.yaml" | "bun.lockb" | ".DS_Store")
         || name.ends_with(".pyc")
@@ -376,9 +376,9 @@ fn is_plain_folder(name: &str) -> bool {
 
 /// `path` as the project knows it: without the folder of the project in front of it.
 pub(super) fn relative<'a>(path: &'a str, cwd: &str) -> &'a str {
-    let root = cwd.trim_end_matches('/');
+    let root = cwd.trim_end_matches(crate::os_paths::separators());
     match path.strip_prefix(root) {
-        Some(rest) if !root.is_empty() && rest.starts_with('/') => rest.trim_start_matches('/'),
+        Some(rest) if !root.is_empty() && rest.starts_with(crate::os_paths::separators()) => rest.trim_start_matches(crate::os_paths::separators()),
         _ => path,
     }
 }
@@ -393,14 +393,14 @@ fn names_folder(text: &str, folder: &str) -> bool {
         return false;
     }
     let in_a_path = |ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.');
-    let slash = folder.rsplit('/').next().is_some_and(is_plain_folder);
+    let slash = is_plain_folder(crate::os_paths::last_part(folder));
     let mut from = 0;
     while let Some(found) = text[from..].find(folder) {
         let begin = from + found;
         let end = begin + folder.len();
         let before = text[..begin].chars().next_back();
         let rest = &text[end..];
-        let deeper = rest.strip_prefix('/');
+        let deeper = rest.strip_prefix(crate::os_paths::separators());
         // What follows ends the name when it is not part of a path; a full stop is part of one only when a name goes on after it.
         let mut after = deeper.unwrap_or(rest).chars();
         let ends = match after.next() {
@@ -408,7 +408,7 @@ fn names_folder(text: &str, folder: &str) -> bool {
             Some('.') => after.next().is_none_or(|next| !in_a_path(next)),
             Some(ch) => !in_a_path(ch),
         };
-        if before.is_none_or(|ch| !in_a_path(ch) && ch != '/') && ends && (deeper.is_some() || !slash) {
+        if before.is_none_or(|ch| !in_a_path(ch) && !crate::os_paths::separators().contains(&ch)) && ends && (deeper.is_some() || !slash) {
             return true;
         }
         from = end;
@@ -419,7 +419,7 @@ fn names_folder(text: &str, folder: &str) -> bool {
 /// Whether the plan speaks of this file: by its path, by its name, by the words of its name, or by the folder that it is in.
 fn mentioned(text: &str, words: &HashSet<String>, path: &str, cwd: &str) -> bool {
     let rel = relative(path, cwd).to_lowercase();
-    let name = rel.rsplit('/').next().unwrap_or(&rel);
+    let name = crate::os_paths::last_part(&rel);
     if text.contains(&rel) || (name.chars().count() >= 3 && text.contains(name)) {
         return true;
     }
@@ -1011,6 +1011,36 @@ mod tests {
         assert_eq!(files_words(3), "3 files");
         assert_eq!(relative("/w/src/a.rs", "/w"), "src/a.rs");
         assert_eq!(relative("/other/a.rs", "/w"), "/other/a.rs");
+    }
+
+    #[test]
+    fn a_file_is_inside_the_project_when_it_is_below_its_folder_and_never_when_it_climbs_out_or_begins_at_home() {
+        assert!(inside_project("src/a.rs", "/w"));
+        assert!(inside_project("/w/src/a.rs", "/w"));
+        assert!(inside_project("/w/src/a.rs", "/w/"));
+        assert!(!inside_project("/etc/hosts", "/w"));
+        assert!(!inside_project("../a.rs", "/w"));
+        assert!(!inside_project("/w/../etc/hosts", "/w"));
+        assert!(!inside_project("~/a.rs", "/w"));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_windows_file_is_inside_the_project_when_it_is_below_its_folder_and_never_when_it_climbs_out_or_begins_at_home() {
+        assert!(inside_project(r"src\a.rs", r"C:\w"));
+        assert!(inside_project(r"C:\w\src\a.rs", r"C:\w"));
+        assert!(inside_project(r"C:\w\src\a.rs", r"C:\w\"));
+        assert!(!inside_project(r"C:\Windows\System32\x.dll", r"C:\w"));
+        assert!(!inside_project(r"..\a.rs", r"C:\w"));
+        assert!(!inside_project(r"C:\w\..\Windows\x.dll", r"C:\w"));
+        assert!(!inside_project(r"~\a.rs", r"C:\w"));
+        assert_eq!(relative(r"C:\w\src\a.rs", r"C:\w"), r"src\a.rs");
+        assert_eq!(relative(r"D:\other\a.rs", r"C:\w"), r"D:\other\a.rs");
+        // A folder that every project has is named with its slash, and a Windows says that slash as `\`.
+        assert!(names_folder(r"edit src\a.rs", "src"));
+        assert!(!names_folder("edit src and more", "src"));
+        assert!(names_folder(r"changed src\ui\a.rs", r"src\ui"));
+        assert!(!names_folder(r"changed src\uix\a.rs", r"src\ui"));
     }
 
     #[test]

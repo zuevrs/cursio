@@ -3113,12 +3113,12 @@ impl Drop for StdioMcpClient {
 
 impl StdioMcpClient {
     fn spawn(command: &str, args: &[String], env_pairs: &[(String, String)]) -> Result<StdioMcpClient, String> {
-        use std::process::{Command, Stdio};
+        use std::process::Stdio;
         // A bare name is found in the places that every door searches, and never left to the system: it would look the name up on the
         // PATH that the entry's own `env` gives, or the process's, a relative entry of which is a folder of the project (fix114 q1).
         let program = crate::agents::way_to(command, &crate::agents::search_dirs())
             .ok_or_else(|| format!("MCP server '{command}' is not on this computer"))?;
-        let mut cmd = Command::new(program);
+        let mut cmd = crate::os_exec::command(program);
         cmd.args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

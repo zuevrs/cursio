@@ -27,7 +27,9 @@ use std::os::unix::net::UnixStream;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
+#[cfg(unix)]
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -318,7 +320,7 @@ fn resolve_shot_out(out: Option<String>, cwd: Option<&Path>) -> Option<String> {
 
 /// Where a Chromium may be, in the order it is looked for.
 fn candidates() -> Vec<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = crate::os_paths::home_var().map(PathBuf::from);
     candidates_in(std::env::var_os("CURSIO_BROWSER"), home.as_deref(), std::env::var_os("PATH").as_deref(), cfg!(target_os = "macos"))
 }
 
@@ -2672,7 +2674,7 @@ fn ensure(profile: &str, headed: bool, idle: f64) -> Result<(), String> {
     let log = dir.join("host.log");
     let log_file = std::fs::File::create(&log).map_err(|error| format!("{}: {error}", log.display()))?;
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    let mut command = Command::new(exe);
+    let mut command = crate::os_exec::command(exe);
     command.args(["browser", "--host", "--profile", profile, "--idle", &idle.to_string()]);
     if headed {
         command.arg("--headed");
@@ -2795,6 +2797,7 @@ mod tests {
 
     #[test]
     fn a_stale_lock_never_ends_a_process_that_is_not_the_browser_of_that_profile() {
+        use std::process::Command;
         // A long name, as the real folder of a profile is: its flag is far past the 80 columns that `ps` cuts a line at.
         let dir = Path::new("/tmp/cursio-browser-profile-that-does-not-exist-with-a-name-long-enough-to-run-past-eighty-columns");
         // This test's own process has nothing to do with the profile, and a process number that is not in use is no process at all.

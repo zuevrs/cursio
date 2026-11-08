@@ -102,23 +102,23 @@ impl Source {
     /// Where its settings are kept, in the order they are looked for.
     pub fn places(self, home: &Path, xdg: Option<&Path>) -> Vec<PathBuf> {
         let config = xdg.map_or_else(|| home.join(".config"), Path::to_path_buf);
-        let support = home.join("Library/Application Support");
+        let support = home.join("Library").join("Application Support");
         match self {
             Source::Ghostty => vec![
-                config.join("ghostty/config"),
-                config.join("ghostty/config.ghostty"),
-                support.join("com.mitchellh.ghostty/config"),
-                support.join("com.mitchellh.ghostty/config.ghostty"),
+                config.join("ghostty").join("config"),
+                config.join("ghostty").join("config.ghostty"),
+                support.join("com.mitchellh.ghostty").join("config"),
+                support.join("com.mitchellh.ghostty").join("config.ghostty"),
             ],
-            Source::WezTerm => vec![home.join(".wezterm.lua"), config.join("wezterm/wezterm.lua")],
-            Source::Iterm => vec![home.join("Library/Preferences/com.googlecode.iterm2.plist")],
+            Source::WezTerm => vec![home.join(".wezterm.lua"), config.join("wezterm").join("wezterm.lua")],
+            Source::Iterm => vec![home.join("Library").join("Preferences").join("com.googlecode.iterm2.plist")],
             Source::Alacritty => vec![
-                config.join("alacritty/alacritty.toml"),
+                config.join("alacritty").join("alacritty.toml"),
                 home.join(".alacritty.toml"),
-                config.join("alacritty/alacritty.yml"),
+                config.join("alacritty").join("alacritty.yml"),
                 home.join(".alacritty.yml"),
             ],
-            Source::Terminal => vec![home.join("Library/Preferences/com.apple.Terminal.plist")],
+            Source::Terminal => vec![home.join("Library").join("Preferences").join("com.apple.Terminal.plist")],
         }
     }
 }

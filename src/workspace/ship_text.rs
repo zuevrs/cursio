@@ -207,7 +207,7 @@ fn safe_name(name: &str) -> String {
 /// Whether the name of a file says that it keeps secrets: an environment file, a key, a certificate, a password store, a token file. What
 /// the lines of such a file say is never given, whatever they are.
 fn looks_secret(name: &str) -> bool {
-    let file = name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase();
+    let file = crate::os_paths::last_part(name).to_ascii_lowercase();
     let example = [".example", ".sample", ".template", ".dist"].iter().any(|end| file.ends_with(end));
     if file == ".env" || (file.starts_with(".env.") && !example) {
         return true;

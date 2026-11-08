@@ -365,7 +365,7 @@ pub(super) fn editing(config: Option<&str>, visual: Option<&str>, editor: Option
     let given = [config, visual, editor].into_iter().flatten().map(str::trim).find(|text| !text.is_empty());
     let Some(given) = given else { return Editing::Default };
     let program = given.split_whitespace().next().unwrap_or(given);
-    let name = program.rsplit('/').next().unwrap_or(program).to_ascii_lowercase();
+    let name = crate::os_paths::last_part(program).to_ascii_lowercase();
     let app = match name.as_str() {
         "code" | "visual studio code" => Some("Visual Studio Code"),
         "cursor" => Some("Cursor"),
@@ -393,7 +393,7 @@ fn named_editor_title(editing: &Editing, taken: &[&str]) -> Option<String> {
     let name = match editing {
         Editing::Default => return None,
         Editing::App(app) => app.as_str(),
-        Editing::Terminal(command) => command.split_whitespace().next().and_then(|program| program.rsplit('/').next()).filter(|name| !name.is_empty())?,
+        Editing::Terminal(command) => command.split_whitespace().next().map(crate::os_paths::last_part).filter(|name| !name.is_empty())?,
     };
     let title = format!("Open in {name}");
     (!taken.contains(&title.as_str())).then_some(title)

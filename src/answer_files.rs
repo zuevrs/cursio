@@ -52,7 +52,7 @@ impl Refused {
 /// The name of a file for a line that refuses it: the last part of the path, whole clusters, cut when it is long, and with no control
 /// character in it (a name with a line break is what is refused, and must not break the line that says so).
 fn name_of(path: &str) -> String {
-    let last = path.rsplit('/').next().filter(|name| !name.is_empty()).unwrap_or(path);
+    let last = Some(crate::os_paths::last_part(path)).filter(|name| !name.is_empty()).unwrap_or(path);
     let clean: String = last.chars().map(|letter| if letter.is_control() { ' ' } else { letter }).collect();
     let head = graphemes::head(&clean, NAME_CHARS);
     if head.len() < clean.len() { format!("{head}\u{2026}") } else { clean }

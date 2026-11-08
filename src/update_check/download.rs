@@ -28,7 +28,7 @@ use crate::{io_words, os_process, update_version};
 use std::ffi::{OsStr, OsString};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 /// The most a download may be, in bytes: curl is told it (`--max-filesize`), and the size of what came is looked at again.
@@ -254,7 +254,7 @@ enum Reached {
 
 /// Asks for the head of `url` and reads where the file is: the redirect that GitHub gives, when its host is a host that a download may be taken from.
 fn resolve(curl: &OsStr, url: &str) -> Reached {
-    let spawned = Command::new(curl).args(HEAD_WORDS).arg(url).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+    let spawned = crate::os_exec::command(curl).args(HEAD_WORDS).arg(url).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
     let mut child = match spawned {
         Ok(child) => child,
         Err(error) => return Reached::Trouble(io_words::not_started("curl", &error)),
@@ -292,7 +292,7 @@ fn get(curl: &OsStr, url: &str, to: &Path, seconds: &str, cap: u64, resume: bool
         Reached::Foreign => return Err(Failure::Foreign),
         Reached::Trouble(words) => return Err(Failure::Net(words)),
     };
-    let status = Command::new(curl).args(get_words(seconds, cap, resume, to)).arg(place).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    let status = crate::os_exec::command(curl).args(get_words(seconds, cap, resume, to)).arg(place).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
     match status {
         Err(error) => Err(Failure::Net(io_words::not_started("curl", &error))),
         Ok(status) => match status.code() {
@@ -363,7 +363,7 @@ pub fn tidy(updates: &Path, keep: Option<&str>) {
 
 /// The SHA-256 of the file at `path`, as `shasum -a 256` says it, in lower case; in words when it cannot be made.
 fn sum_of(shasum: &OsStr, path: &Path) -> Result<String, String> {
-    let spawned = Command::new(shasum).args(["-a", "256", "--"]).arg(path).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+    let spawned = crate::os_exec::command(shasum).args(["-a", "256", "--"]).arg(path).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
     let mut child = spawned.map_err(|error| io_words::not_started("shasum", &error))?;
     let mut said = Vec::new();
     if let Some(out) = child.stdout.take() {
@@ -451,7 +451,7 @@ pub fn fetch(tools: &Tools, repo: &str, version: &str, root: &Path) -> Outcome {
         Err(why) => return fail(Failure::Unchecked(why)),
     }
     // Whole: the sum takes its name first, then the file, so that a file with its real name always has the sum that it was checked against.
-    if let Err(error) = std::fs::rename(&sum_part, &sum_file).and_then(|()| std::fs::rename(&part, &dmg)) {
+    if let Err(error) = crate::os_fs::rename_over(&sum_part, &sum_file).and_then(|()| crate::os_fs::rename_over(&part, &dmg)) {
         return fail(Failure::Disk(io_words::why(&error)));
     }
     tidy(&updates, Some(&tag));

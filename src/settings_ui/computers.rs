@@ -440,8 +440,8 @@ impl Extras {
 /// What the other side of a path that was typed here is: `~` is this Mac's home.
 fn local_path(typed: &str) -> std::path::PathBuf {
     let typed = typed.trim();
-    match (typed.strip_prefix("~/"), crate::procinfo::home()) {
-        (Some(rest), Some(home)) => home.join(rest),
+    match (crate::os_paths::tilde_below(typed), crate::procinfo::home()) {
+        (Some(rest), Some(home)) => crate::os_paths::below(&home, rest),
         (None, Some(home)) if typed == "~" => home,
         _ => std::path::PathBuf::from(typed),
     }

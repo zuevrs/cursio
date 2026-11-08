@@ -440,7 +440,7 @@ fn commands_of(line: &str, depth: usize, into: &mut Vec<Vec<String>>) {
             if scripts.len() >= PROGRAMS {
                 break;
             }
-            let program = word.rsplit('/').next().unwrap_or(word);
+            let program = crate::os_paths::last_part(word);
             if crate::procinfo::is_shell(program)
                 && let Some(script) = words[at + 1..].windows(2).take(WORDS).find(|pair| is_script_flag(&pair[0])).map(|pair| pair[1].clone())
             {

@@ -14,7 +14,7 @@ use crate::agents;
 use crate::welcome::{self, Agent, Standing};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -138,7 +138,7 @@ const ASKED_AT_MOST: usize = 16 * 1024;
 /// Runs `program args` with no input and no terminal, in a group of its own, and gives up on it after `within`: the group is
 /// ended, and what is left behind by it with it. What it said first is kept.
 pub fn run_within(program: &Path, args: &[&str], within: Duration) -> Ran {
-    let mut command = Command::new(program);
+    let mut command = crate::os_exec::command(program);
     command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).env("TERM", "dumb").env("NO_COLOR", "1");
     // A program with no terminal of its own cannot disturb ours, and its group can be ended whole.
     crate::os_process::lead_session(&mut command);
@@ -233,7 +233,7 @@ const FEWEST_BYTES_OF_A_SIGN_IN: u64 = 3;
 /// not there says nothing either (it does not say "signed out": the secret may be in the Keychain, see `signed_in_from`), and neither
 /// does a folder where the file should be, or no home folder at all.
 pub fn sign_in_file_there(home: Option<&Path>, file: &str) -> bool {
-    let found = home.and_then(|home| std::fs::metadata(home.join(file)).ok());
+    let found = home.and_then(|home| std::fs::metadata(crate::os_paths::below(home, file)).ok());
     found.is_some_and(|found| found.is_file() && found.len() >= FEWEST_BYTES_OF_A_SIGN_IN)
 }
 
@@ -486,6 +486,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_program_that_leaves_a_process_of_its_own_on_its_output_is_not_waited_for() {
+        use std::process::Command;
         // The one above leaves its child in its own group, which is ended with it. This one leaves one that made a session of its
         // own (as a daemon does), which the group does not reach, and that keeps the output open.
         if Command::new("perl").args(["-e", "1"]).status().is_err() {

@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -2608,7 +2608,7 @@ fn end_group(child: &mut std::process::Child, group: crate::os_process::Pid) {
 
 impl Runner for Spawner {
     fn run(&self, call: &Call, cancel: &Cancel) -> Outcome {
-        let mut command = Command::new(&self.exe);
+        let mut command = crate::os_exec::command(&self.exe);
         command
             .args(&call.argv)
             .env(crate::control::CALLER_VARIABLE, crate::control::CALLER_IS_AGENT);

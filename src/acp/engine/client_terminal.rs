@@ -26,7 +26,7 @@ use super::*;
 use crate::os_process::{self, Pid};
 use std::collections::HashMap;
 use std::io::Read;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
@@ -308,7 +308,7 @@ impl Engine {
         if self.terminals.items.len() >= MOST_TERMINALS {
             return Err((INTERNAL_ERROR, format!("{MOST_TERMINALS} terminals are open: release one before making another")));
         }
-        let mut run = Command::new(command);
+        let mut run = crate::os_exec::command(command);
         run.args(&args).current_dir(&folder).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         // The key of this pane is the Thread's own: a command that a model chose is not to read it from the environment.
         run.env_remove(chat::PANE_VARIABLE);

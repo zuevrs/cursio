@@ -147,7 +147,7 @@ fn destroys(line: &str) -> bool {
     let command = line
         .split_whitespace()
         .find(|word| !BEFORE_A_COMMAND.contains(word) && !word.contains('='))
-        .map(|word| word.rsplit('/').next().unwrap_or(word));
+        .map(|word| crate::os_paths::last_part(word));
     command.is_some_and(|command| DESTROYS.contains(&command))
 }
 
@@ -170,7 +170,7 @@ fn begins(line: &str, typed: &str) -> bool {
 /// `/var` and `/etc` are not a difference.
 pub fn same_folder(a: &str, b: &str) -> bool {
     fn plain(path: &str) -> &str {
-        let path = path.trim_end_matches('/');
+        let path = path.trim_end_matches(crate::os_paths::separators());
         for root in ["/tmp", "/var", "/etc"] {
             if let Some(rest) = path.strip_prefix("/private")
                 && rest.starts_with(root)

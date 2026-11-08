@@ -592,7 +592,7 @@ pub fn agent_word(line: &str) -> Option<String> {
     let by_card = words.iter().find_map(|word| crate::vendors::by_binary(word)).map(|vendor| vendor.spec().key.to_string());
     by_card.or_else(|| {
         let program = words.iter().find(|word| !word.contains('='))?;
-        program.rsplit('/').next().filter(|word| !word.is_empty()).map(str::to_string)
+        Some(crate::os_paths::last_part(program)).filter(|word| !word.is_empty()).map(str::to_string)
     })
 }
 

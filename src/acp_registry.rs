@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 mod parse;
 
@@ -166,7 +166,7 @@ fn read_up_to(from: impl std::io::Read) -> Result<Vec<u8>, Why> {
 pub fn fetch(source: &Source) -> Result<Vec<u8>, Why> {
     match source {
         Source::Address { curl, address } => {
-            let mut child = Command::new(curl).args(WORDS).arg(address).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|_| Why::NoNetwork)?;
+            let mut child = crate::os_exec::command(curl).args(WORDS).arg(address).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|_| Why::NoNetwork)?;
             let read = match child.stdout.take() {
                 Some(out) => read_up_to(out),
                 None => Err(Why::NoNetwork),

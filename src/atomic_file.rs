@@ -38,6 +38,8 @@ mod piece_tests;
 mod copy_tests;
 #[cfg(test)]
 mod disk_failure_tests;
+#[cfg(all(test, windows))]
+mod windows_hold_tests;
 mod private;
 pub use private::{append_private, fresh_private_folder, make_private_folders};
 // Only the window's editor door and the tests ask it: the headless server makes its folders through `peer::private_folder`.
@@ -63,7 +65,7 @@ const MOST_LINKS: usize = 32;
 /// and the path itself when it is not a link or is not there. A link to nowhere stands for the place it points at, so that a write
 /// makes the file there and the link is the way to it again; a ring of links is an error.
 pub fn resolved(path: &Path) -> Result<PathBuf> {
-    if let Ok(real) = path.canonicalize() {
+    if let Ok(real) = crate::os_fs::canonicalize(path) {
         return Ok(real);
     }
     // Not there, or a link to a file that is not: follow the links by hand to the place where the file would be.

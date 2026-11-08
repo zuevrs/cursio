@@ -1949,13 +1949,7 @@ impl Terminal {
     /// must not spoof `OSC 7770` TSP agent state or asks.
     pub fn is_passive_viewer_process(process: Option<&str>) -> bool {
         let Some(raw) = process else { return false };
-        let name = raw
-            .split_whitespace()
-            .next()
-            .unwrap_or(raw)
-            .rsplit('/')
-            .next()
-            .unwrap_or(raw);
+        let name = crate::os_paths::last_part(raw.split_whitespace().next().unwrap_or(raw));
         matches!(
             name,
             "cat"
@@ -2706,7 +2700,7 @@ impl Terminal {
                 return Some(if rest.as_os_str().is_empty() {
                     "~".to_string()
                 } else {
-                    format!("~/{}", rest.display())
+                    crate::os_paths::tilde_form(rest)
                 });
             }
         Some(cwd.display().to_string())

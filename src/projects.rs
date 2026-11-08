@@ -99,7 +99,8 @@ impl Found {
 /// What a project (or copy) is called: the name of its folder, with any trailing `.git` stripped for bare repositories.
 pub fn name_of(root: &Path) -> String {
     root.file_name().map_or_else(
-        || "/".to_string(),
+        // The root of a disk has no name of its own: `/` on a Unix, and on Windows the drive as it is written (`C:\`).
+        || if cfg!(windows) { root.display().to_string() } else { "/".to_string() },
         |name| {
             let text = name.to_string_lossy();
             match text.strip_suffix(".git") {
@@ -288,12 +289,12 @@ pub fn belongs_to(project: &Path, cwd: &Path) -> bool {
 pub fn shown(path: &Path, home: Option<&Path>) -> String {
     if let Some(home) = home {
         if let Ok(rest) = path.strip_prefix(home) {
-            return if rest.as_os_str().is_empty() { "~".to_string() } else { format!("~/{}", rest.display()) };
+            return if rest.as_os_str().is_empty() { "~".to_string() } else { crate::os_paths::tilde_form(rest) };
         }
         if let (Ok(cpath), Ok(chome)) = (std::fs::canonicalize(path), std::fs::canonicalize(home))
             && let Ok(rest) = cpath.strip_prefix(&chome)
         {
-            return if rest.as_os_str().is_empty() { "~".to_string() } else { format!("~/{}", rest.display()) };
+            return if rest.as_os_str().is_empty() { "~".to_string() } else { crate::os_paths::tilde_form(rest) };
         }
     }
     path.display().to_string()
@@ -301,11 +302,11 @@ pub fn shown(path: &Path, home: Option<&Path>) -> String {
 
 /// Whether a folder is the project or inside it.
 pub fn contains(root: &Path, dir: &Path) -> bool {
-    if dir.starts_with(root) {
+    if crate::os_fs::is_within(dir, root) {
         return true;
     }
     match (std::fs::canonicalize(root), std::fs::canonicalize(dir)) {
-        (Ok(croot), Ok(cdir)) => cdir.starts_with(&croot),
+        (Ok(croot), Ok(cdir)) => crate::os_fs::is_within(&cdir, &croot),
         _ => false,
     }
 }
@@ -315,9 +316,10 @@ pub fn contains(root: &Path, dir: &Path) -> bool {
 /// disk is no folder here.
 pub fn expand_root(named: &str, home: Option<&Path>) -> Option<PathBuf> {
     let named = named.trim();
-    match named.strip_prefix("~/") {
-        Some(rest) => home.map(|home| home.join(rest)),
-        None if named.starts_with('/') => Some(PathBuf::from(named)),
+    match crate::os_paths::tilde_below(named) {
+        Some(rest) => home.map(|home| crate::os_paths::below(home, rest)),
+        // On Windows a root of the disk is `D:\Code`.
+        None if crate::os_paths::is_rooted(named) => Some(PathBuf::from(named)),
         None => None,
     }
 }
@@ -1051,3 +1053,6 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 }
+
+#[cfg(test)]
+mod windows_paths_tests;

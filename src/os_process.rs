@@ -246,11 +246,12 @@ pub fn own_group(command: &mut Command) -> &mut Command {
 }
 
 /// On Windows the program is the root of a new process group (`CREATE_NEW_PROCESS_GROUP`): a console event can then be sent to it alone. It is
-/// not a job object, so what it starts is still not ended with it (M4).
+/// not a job object, so what it starts is still not ended with it (M4). It has a console with no window (`CREATE_NO_WINDOW`) too: it is a helper
+/// of a program with no console of its own, and a console program that is started from one opens a window on the screen for as long as it lives.
 #[cfg(windows)]
 pub fn own_group(command: &mut Command) -> &mut Command {
     use std::os::windows::process::CommandExt as _;
-    command.creation_flags(CREATE_NEW_PROCESS_GROUP)
+    command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW)
 }
 
 /// Makes the program that `command` starts the leader of a session and of a group of its own, with the signal mask of a program that is run from a

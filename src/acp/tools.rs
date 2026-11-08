@@ -353,12 +353,14 @@ pub fn command_can_start(command: &str, path_var: Option<&str>) -> Result<(), St
         }
         Ok(())
     };
-    if cmd.contains('/') {
-        return is_exec(Path::new(cmd));
+    // A program is its name, and where programs are run by their ending (Windows: `npx` is `npx.cmd`) its name with one of the endings.
+    let files = crate::os_exec::program_names(cmd);
+    if crate::os_exec::has_separator(cmd) {
+        return if files.iter().any(|file| is_exec(Path::new(file)).is_ok()) { Ok(()) } else { is_exec(Path::new(cmd)) };
     }
     let search = path_var.unwrap_or("/usr/bin:/bin");
     for dir in crate::agents::path_dirs(std::ffi::OsStr::new(search)) {
-        if is_exec(&dir.join(cmd)).is_ok() {
+        if files.iter().any(|file| is_exec(&dir.join(file)).is_ok()) {
             return Ok(());
         }
     }
@@ -640,13 +642,13 @@ pub fn discover_native_agent_mcp(
     };
     if let Some(root) = project_root {
         for rel in spec.mcp_project_discovery_rels {
-            if let Some(text) = read_bounded_mcp(&root.join(rel)) {
+            if let Some(text) = read_bounded_mcp(&crate::os_paths::below(root, rel)) {
                 add(parse_file(&text));
             }
         }
     }
     for rel in spec.mcp_home_discovery_rels {
-        if let Some(text) = read_bounded_mcp(&home.join(rel)) {
+        if let Some(text) = read_bounded_mcp(&crate::os_paths::below(home, rel)) {
             add(parse_file(&text));
         }
     }
