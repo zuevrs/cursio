@@ -27,7 +27,9 @@ fn a_folder(tag: &str, manifest: bool) -> PathBuf {
     if manifest {
         std::fs::write(folder.join("package.json"), r#"{"scripts": {"dev": "vite", "build": "vite build"}}"#).expect("a manifest");
     }
-    std::fs::canonicalize(&folder).unwrap_or(folder)
+    let real = crate::os_fs::canonical(&folder).unwrap_or(folder);
+    // The path is written into the text of a TOML file (`project = "…"`), where the `\` of a Windows path would start an escape: there it is told with `/`, which the system takes as well.
+    if cfg!(windows) { PathBuf::from(real.to_string_lossy().replace('\\', "/")) } else { real }
 }
 
 /// A window of one tab with one pane in `folder`, and the config's services as `text` says them.
