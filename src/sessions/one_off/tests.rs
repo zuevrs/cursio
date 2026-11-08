@@ -142,7 +142,6 @@ fn the_one_off_goes_and_the_rest_stay(product: Product) {
     }
 }
 
-#[cfg_attr(windows, ignore = "the session files written for a folder are not found by the listing on Windows, where a path has a drive or the verbatim prefix")]
 #[test]
 fn the_one_off_of_claude_code_goes_and_the_sessions_beside_it_stay() {
     the_one_off_goes_and_the_rest_stay(Product::Claude);
@@ -153,19 +152,16 @@ fn the_one_off_of_codex_goes_and_the_sessions_beside_it_stay() {
     the_one_off_goes_and_the_rest_stay(Product::Codex);
 }
 
-#[cfg_attr(windows, ignore = "the session files written for a folder are not found by the listing on Windows, where a path has a drive or the verbatim prefix")]
 #[test]
 fn the_one_off_of_omp_goes_and_the_sessions_beside_it_stay() {
     the_one_off_goes_and_the_rest_stay(Product::Omp);
 }
 
-#[cfg_attr(windows, ignore = "the session files written for a folder are not found by the listing on Windows, where a path has a drive or the verbatim prefix")]
 #[test]
 fn the_one_off_of_pi_goes_and_the_sessions_beside_it_stay() {
     the_one_off_goes_and_the_rest_stay(Product::Pi);
 }
 
-#[cfg_attr(windows, ignore = "the session files written for a folder are not found by the listing on Windows, where a path has a drive or the verbatim prefix")]
 #[test]
 fn the_folder_an_agent_made_for_a_one_off_goes_with_it_when_nothing_else_is_in_it_and_the_agents_own_folder_stays() {
     for product in FILING {
@@ -202,7 +198,6 @@ fn a_link_in_the_agents_folder_is_left_alone_and_so_is_what_it_points_at() {
     assert!(file.symlink_metadata().is_ok(), "and so does the link");
 }
 
-#[cfg_attr(windows, ignore = "the session files written for a folder are not found by the listing on Windows, where a path has a drive or the verbatim prefix")]
 #[test]
 fn where_omp_and_pi_keep_their_sessions_in_one_folder_the_file_goes_once_and_is_told_as_omps() {
     let scratch = Scratch::new("one-off-one-folder");
@@ -227,7 +222,6 @@ fn nothing_to_sweep_is_nothing_done_where_an_agent_was_never_used_or_asked_nothi
     assert!(other.exists());
 }
 
-#[cfg_attr(windows, ignore = "the session files written for a folder are not found by the listing on Windows, where a path has a drive or the verbatim prefix")]
 #[test]
 fn the_lists_of_a_projects_sessions_leave_a_one_off_out_and_spend_still_reads_it() {
     let scratch = Scratch::new("one-off-project-lists");

@@ -76,7 +76,6 @@ fn write_omp(place: &Place, lines: &[String]) -> PathBuf {
     path
 }
 
-#[cfg_attr(windows, ignore = "the session files written for a folder are not found by the listing on Windows, where a path has a drive or the verbatim prefix")]
 #[test]
 fn an_omp_file_with_its_header_and_no_turn_is_no_row_of_any_list_and_a_turn_makes_it_one() {
     let place = place("no-turn-omp");

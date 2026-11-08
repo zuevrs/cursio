@@ -253,6 +253,12 @@ mod tests {
         dir
     }
 
+    /// `text` as it stands inside the quotes of a JSON string: a path of Windows has backslashes, which JSON reads as the start of an escape.
+    fn json_in(text: &str) -> String {
+        let quoted = serde_json::to_string(text).unwrap();
+        quoted[1..quoted.len() - 1].to_string()
+    }
+
     fn homes_in(dir: &Path) -> Homes {
         Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp"), pi: dir.join("pi") }
     }
@@ -268,20 +274,19 @@ mod tests {
     }
 
     fn claude_file(homes: &Homes, root: &Path, id: &str, cwd: &str, asked: &str, age: u64, now: SystemTime) {
-        let line = format!(r#"{{"type":"user","cwd":"{cwd}","message":{{"role":"user","content":"{asked}"}}}}"#);
+        let line = format!(r#"{{"type":"user","cwd":"{cwd}","message":{{"role":"user","content":"{asked}"}}}}"#, cwd = json_in(cwd));
         write(&homes.claude.join("projects").join(claude_folder(root)).join(format!("{id}.jsonl")), &[line], age, now);
     }
 
     fn omp_file(homes: &Homes, root: &Path, id: &str, cwd: &str, asked: &str, age: u64, now: SystemTime) {
         let lines = [
             r#"{"type":"title","v":1,"title":"","source":"auto"}"#.to_string(),
-            format!(r#"{{"type":"session","version":3,"id":"{id}","timestamp":"2026-09-20T10:00:00Z","cwd":"{cwd}"}}"#),
+            format!(r#"{{"type":"session","version":3,"id":"{id}","timestamp":"2026-09-20T10:00:00Z","cwd":"{cwd}"}}"#, cwd = json_in(cwd)),
             format!(r#"{{"type":"message","id":"m1","message":{{"role":"user","content":[{{"type":"text","text":"{asked}"}}]}}}}"#),
         ];
         write(&homes.omp.join("sessions").join(omp_folder(root)).join(format!("2026-10-12T10-00-00-000Z_{id}.jsonl")), &lines, age, now);
     }
 
-    #[cfg_attr(windows, ignore = "the session files written for a folder are not found by the listing on Windows, where a path has a drive or the verbatim prefix")]
     #[test]
     fn the_session_of_claude_code_is_the_newest_one_in_the_folder_written_since_it_began() {
         let dir = folder("claude");
@@ -313,7 +318,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg_attr(windows, ignore = "the session files written for a folder are not found by the listing on Windows, where a path has a drive or the verbatim prefix")]
     #[test]
     fn the_session_an_agent_is_in_is_found_without_opening_the_files_written_before_it_began() {
         let dir = folder("many");
@@ -324,7 +328,7 @@ mod tests {
         std::fs::create_dir_all(&sessions).unwrap();
         // 150 sessions of earlier days, each with a head of 400 KiB of blank lines after its first: the worst thing to copy line by
         // line (the window asks on the thread that draws, when a pane is switched and its agent never said which session it is in).
-        let old = format!(r#"{{"type":"user","cwd":"{cwd}","message":{{"role":"user","content":"an old question"}}}}"#) + "\n" + &"\n".repeat(400 << 10);
+        let old = format!(r#"{{"type":"user","cwd":"{cwd}","message":{{"role":"user","content":"an old question"}}}}"#, cwd = json_in(cwd)) + "\n" + &"\n".repeat(400 << 10);
         for n in 0..150 {
             let path = sessions.join(format!("old-{n}.jsonl"));
             std::fs::write(&path, &old).unwrap();
@@ -342,7 +346,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg_attr(windows, ignore = "the session files written for a folder are not found by the listing on Windows, where a path has a drive or the verbatim prefix")]
     #[test]
     fn a_listing_reaches_the_newest_files_written_since_and_no_more_than_it_is_told_to() {
         let dir = folder("reach");
@@ -355,7 +358,7 @@ mod tests {
             claude_file(&homes, &root, &format!("c{n}"), cwd, "asked", n * 10, now);
             omp_file(&homes, &root, &format!("o{n}"), cwd, "asked", n * 10, now);
             let rollout = [
-                format!(r#"{{"type":"session_meta","payload":{{"id":"x{n}","cwd":"{cwd}"}}}}"#),
+                format!(r#"{{"type":"session_meta","payload":{{"id":"x{n}","cwd":"{cwd}"}}}}"#, cwd = json_in(cwd)),
                 r#"{"type":"event_msg","payload":{"type":"user_message","message":"asked"}}"#.to_string(),
             ];
             write(&homes.codex.join(format!("sessions/2026/10/12/rollout-2026-10-12T10-{n:02}-00-x{n}.jsonl")), &rollout, n * 10, now);
@@ -383,7 +386,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg_attr(windows, ignore = "the session files written for a folder are not found by the listing on Windows, where a path has a drive or the verbatim prefix")]
     #[test]
     fn a_session_that_is_going_on_is_found_though_the_lists_of_earlier_ones_leave_it_out() {
         let dir = folder("going");
@@ -396,12 +398,12 @@ mod tests {
         std::fs::create_dir_all(&sessions).unwrap();
         std::fs::write(
             sessions.join("1.json"),
-            format!(r#"{{"pid": {}, "sessionId": "going", "cwd": "{cwd}"}}"#, std::process::id()),
+            format!(r#"{{"pid": {}, "sessionId": "going", "cwd": "{cwd}"}}"#, std::process::id(), cwd = json_in(cwd)),
         )
         .unwrap();
         // Codex and omp: written to a moment ago.
         let rollout = [
-            format!(r#"{{"type":"session_meta","payload":{{"id":"cx-1","cwd":"{cwd}"}}}}"#),
+            format!(r#"{{"type":"session_meta","payload":{{"id":"cx-1","cwd":"{cwd}"}}}}"#, cwd = json_in(cwd)),
             r#"{"type":"event_msg","payload":{"type":"user_message","message":"a question for codex"}}"#.to_string(),
         ];
         write(&homes.codex.join("sessions/2026/10/12/rollout-2026-10-12T10-00-00-cx-1.jsonl"), &rollout, 3, now);
@@ -415,7 +417,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg_attr(windows, ignore = "the session files written for a folder are not found by the listing on Windows, where a path has a drive or the verbatim prefix")]
     #[test]
     fn what_cursor_and_opencode_listed_with_a_title_has_content_and_the_agents_whose_files_are_read_are_looked_into_as_before() {
         let dir = folder("listed");
@@ -451,7 +452,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg_attr(windows, ignore = "the session files written for a folder are not found by the listing on Windows, where a path has a drive or the verbatim prefix")]
     #[test]
     fn a_session_has_something_in_it_when_its_file_says_that_something_was_asked() {
         let dir = folder("content");
@@ -460,7 +460,7 @@ mod tests {
         let (homes, cwd) = (homes_in(&dir), root.to_str().unwrap());
         claude_file(&homes, &root, "full", cwd, "something was asked", 3600, now);
         // Begun and never used: a header, and nothing asked.
-        let header = format!(r#"{{"type":"summary","cwd":"{cwd}"}}"#);
+        let header = format!(r#"{{"type":"summary","cwd":"{cwd}"}}"#, cwd = json_in(cwd));
         write(&homes.claude.join("projects").join(claude_folder(&root)).join("empty.jsonl"), &[header], 3600, now);
         omp_file(&homes, &root, "omp-full", cwd, "asked", 3600, now);
         assert!(has_content(Product::Claude, &homes, &root, "full"));
@@ -475,7 +475,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg_attr(windows, ignore = "the session files written for a folder are not found by the listing on Windows, where a path has a drive or the verbatim prefix")]
     #[test]
     fn a_session_is_looked_up_by_its_id_and_found_as_the_oldest_of_nine_hundred_files_and_with_its_first_words_far_in() {
         let dir = folder("one");
@@ -484,7 +483,7 @@ mod tests {
         let (homes, cwd) = (homes_in(&dir), root.to_str().unwrap());
         let rollout = |id: &str| {
             [
-                format!(r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"{cwd}"}}}}"#),
+                format!(r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"{cwd}"}}}}"#, cwd = json_in(cwd)),
                 r#"{"type":"event_msg","payload":{"type":"user_message","message":"asked"}}"#.to_string(),
             ]
         };
@@ -519,7 +518,7 @@ mod tests {
         assert!(!listed_ids(Product::Claude).contains("pasted"));
         assert!(has_content(Product::Claude, &homes, &root, "pasted"));
         // Nothing was asked in it, however far its file goes: a header and a very long line that says nothing.
-        let long = format!(r#"{{"type":"summary","cwd":"{cwd}","pad":"{}"}}"#, "y".repeat(500 << 10));
+        let long = format!(r#"{{"type":"summary","cwd":"{cwd}","pad":"{}"}}"#, "y".repeat(500 << 10), cwd = json_in(cwd));
         write(&homes.claude.join("projects").join(claude_folder(&root)).join("nothing.jsonl"), &[long], 5, now);
         assert!(!has_content(Product::Claude, &homes, &root, "nothing"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -587,11 +586,11 @@ mod tests {
         match (product, asked) {
             (Product::Claude, true) => claude_file(homes, root, id, cwd, "something was asked", 3600, now),
             (Product::Claude, false) => {
-                let header = format!(r#"{{"type":"summary","cwd":"{cwd}"}}"#);
+                let header = format!(r#"{{"type":"summary","cwd":"{cwd}"}}"#, cwd = json_in(cwd));
                 write(&homes.claude.join("projects").join(claude_folder(root)).join(format!("{id}.jsonl")), &[header], 3600, now);
             }
             (Product::Codex, asked) => {
-                let mut lines = vec![format!(r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"{cwd}"}}}}"#)];
+                let mut lines = vec![format!(r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"{cwd}"}}}}"#, cwd = json_in(cwd))];
                 if asked {
                     lines.push(r#"{"type":"event_msg","payload":{"type":"user_message","message":"something was asked"}}"#.to_string());
                 }
@@ -600,21 +599,20 @@ mod tests {
             (Product::Omp, true) => omp_file(homes, root, id, cwd, "something was asked", 3600, now),
             (Product::Pi, true) => {
                 let lines = [
-                    format!(r#"{{"type":"session","version":3,"id":"{id}","timestamp":"2026-09-20T10:00:00Z","cwd":"{cwd}"}}"#),
+                    format!(r#"{{"type":"session","version":3,"id":"{id}","timestamp":"2026-09-20T10:00:00Z","cwd":"{cwd}"}}"#, cwd = json_in(cwd)),
                     r#"{"type":"message","id":"m1","message":{"role":"user","content":[{"type":"text","text":"something was asked"}]}}"#.to_string(),
                 ];
                 write(&homes.pi.join("sessions").join(omp_folder(root)).join(format!("2026-10-12T10-00-00-000Z_{id}.jsonl")), &lines, 3600, now);
             }
             (Product::Omp | Product::Pi, false) => {
                 let home = if product == Product::Omp { &homes.omp } else { &homes.pi };
-                let header = format!(r#"{{"type":"session","version":3,"id":"{id}","timestamp":"2026-09-20T10:00:00Z","cwd":"{cwd}"}}"#);
+                let header = format!(r#"{{"type":"session","version":3,"id":"{id}","timestamp":"2026-09-20T10:00:00Z","cwd":"{cwd}"}}"#, cwd = json_in(cwd));
                 write(&home.join("sessions").join(omp_folder(root)).join(format!("2026-10-12T10-00-00-000Z_{id}.jsonl")), &[header], 3600, now);
             }
             (other, _) => panic!("{other:?} keeps no files"),
         }
     }
 
-    #[cfg_attr(windows, ignore = "the session files written for a folder are not found by the listing on Windows, where a path has a drive or the verbatim prefix")]
     #[test]
     fn the_four_agents_that_keep_files_have_written_a_session_when_something_was_asked_in_it() {
         let dir = folder("written");
@@ -651,7 +649,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg_attr(windows, ignore = "the session files written for a folder are not found by the listing on Windows, where a path has a drive or the verbatim prefix")]
     #[test]
     fn a_test_that_names_no_home_has_no_look_at_the_files_of_the_person_who_runs_it() {
         // The window's question, with no home given: as it was before, true for any id.
@@ -670,7 +667,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg_attr(windows, ignore = "the session files written for a folder are not found by the listing on Windows, where a path has a drive or the verbatim prefix")]
     #[test]
     fn what_codex_and_omp_wrote_is_theirs_by_the_folder_and_the_time() {
         let dir = folder("others");
@@ -679,7 +675,7 @@ mod tests {
         let (homes, cwd) = (homes_in(&dir), root.to_str().unwrap());
         let rollout = |id: &str, cwd: &str| {
             [
-                format!(r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"{cwd}"}}}}"#),
+                format!(r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"{cwd}"}}}}"#, cwd = json_in(cwd)),
                 r#"{"type":"event_msg","payload":{"type":"user_message","message":"asked"}}"#.to_string(),
             ]
         };
@@ -821,7 +817,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg_attr(windows, ignore = "the session files written for a folder are not found by the listing on Windows, where a path has a drive or the verbatim prefix")]
     #[test]
     fn back_table_covers_all_six_products_for_known_found_and_new() {
         let dir = folder("back-all-six");
@@ -834,7 +829,7 @@ mod tests {
         // Seed all 6 products: 4 file-backed (`Claude`, `Codex`, `Omp`, `Pi`) and 2 `asked`-backed (`Cursor`, `OpenCode`).
         claude_file(&homes, &root, "claude-live", cwd, "claude prompt", 20, now);
         let rollout = [
-            format!(r#"{{"type":"session_meta","payload":{{"id":"codex-live","cwd":"{cwd}"}}}}"#),
+            format!(r#"{{"type":"session_meta","payload":{{"id":"codex-live","cwd":"{cwd}"}}}}"#, cwd = json_in(cwd)),
             r#"{"type":"event_msg","payload":{"type":"user_message","message":"codex prompt"}}"#.to_string(),
         ];
         write(
@@ -845,7 +840,7 @@ mod tests {
         );
         omp_file(&homes, &root, "omp-live", cwd, "omp prompt", 20, now);
         let pi_lines = [
-            format!(r#"{{"type":"session","version":3,"id":"pi-live","timestamp":"2026-09-20T10:00:00Z","cwd":"{cwd}"}}"#),
+            format!(r#"{{"type":"session","version":3,"id":"pi-live","timestamp":"2026-09-20T10:00:00Z","cwd":"{cwd}"}}"#, cwd = json_in(cwd)),
             r#"{"type":"message","id":"m1","message":{"role":"user","content":[{"type":"text","text":"pi prompt"}]}}"#.to_string(),
         ];
         write(
