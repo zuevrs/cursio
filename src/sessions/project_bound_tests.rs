@@ -6,10 +6,15 @@ use std::io::Write;
 
 /// A folder of its own for one test, by its real path (a temporary folder on a Mac is behind a link, and an agent says its folder without it).
 pub(super) fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().canonicalize().unwrap().join(format!("cursio-bound-{name}-{}", std::process::id()));
+    let dir = crate::os_fs::canonical(&std::env::temp_dir()).unwrap().join(format!("cursio-bound-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
+}
+
+/// A path as a JSON string, its quotes included: a path of Windows has backslashes, which a bare `"{}"` would leave as escapes.
+fn json_text(path: &Path) -> String {
+    serde_json::to_string(&path.display().to_string()).unwrap()
 }
 
 pub(super) fn homes_in(dir: &Path) -> Homes {
@@ -28,7 +33,7 @@ pub(super) fn write(path: &Path, lines: &[String], age: u64, now: SystemTime) {
 
 /// A session of Claude Code in `folder` (the folder it was begun in), asked `asked` first, written `age` seconds ago.
 pub(super) fn claude_file(home: &Path, folder: &Path, id: &str, asked: &str, age: u64, now: SystemTime) {
-    let line = format!(r#"{{"type":"user","cwd":"{}","message":{{"role":"user","content":"{asked}"}}}}"#, folder.display());
+    let line = format!(r#"{{"type":"user","cwd":{},"message":{{"role":"user","content":"{asked}"}}}}"#, json_text(folder));
     write(&home.join("projects").join(claude_folder(folder)).join(format!("{id}.jsonl")), &[line], age, now);
 }
 
@@ -36,7 +41,7 @@ pub(super) fn claude_file(home: &Path, folder: &Path, id: &str, asked: &str, age
 pub(super) fn omp_file(home: &Path, folder: &Path, id: &str, asked: &str, age: u64, now: SystemTime) {
     let lines = [
         r#"{"type":"title","v":1,"title":"","source":"auto"}"#.to_string(),
-        format!(r#"{{"type":"session","version":3,"id":"{id}","timestamp":"2026-09-20T10:00:00Z","cwd":"{}"}}"#, folder.display()),
+        format!(r#"{{"type":"session","version":3,"id":"{id}","timestamp":"2026-09-20T10:00:00Z","cwd":{}}}"#, json_text(folder)),
         format!(r#"{{"type":"message","id":"m1","message":{{"role":"user","content":[{{"type":"text","text":"{asked}"}}]}}}}"#),
     ];
     write(&home.join("sessions").join(omp_folder(folder)).join(format!("2026-10-12T10-00-00-000Z_{id}.jsonl")), &lines, age, now);
