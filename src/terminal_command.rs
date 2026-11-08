@@ -7,6 +7,8 @@
 //! that is far too long is not a dead pane, it is the login shell and one line that says why (`Why::words`). Where a program is found is where
 //! `agents::search_dirs` looks (the PATH of this process, which for an app opened from the Dock is bare, and the places tools install to).
 
+// What the tests make their files with: a mode, which a Windows file has not.
+#[cfg(all(test, unix))]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -133,9 +135,10 @@ pub fn split(text: &str, home: Option<&str>) -> Result<Vec<String>, Why> {
     Ok(words)
 }
 
-/// Whether a path is a file that can run: a file (a link is followed) with an execute bit.
+/// Whether a path is a file that can run: a file (a link is followed) with an execute bit, or with the extension of a program on Windows,
+/// which has no such bit (`os_fs::is_executable`).
 fn runs(path: &Path) -> bool {
-    std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+    crate::os_fs::is_executable(path)
 }
 
 /// Where the program is: a name with a slash is the path it says (from the folder the pane starts in when it is not from the root), a bare name is

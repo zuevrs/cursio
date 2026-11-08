@@ -592,11 +592,9 @@ fn gather(
     drop(to);
     if gone {
         // It ended by itself: what it left running is not left.
-        // SAFETY: signals the agent's group, which is ours to end; signal 0 only asks whether anyone of it is left.
-        unsafe {
-            if libc::kill(-pid, 0) == 0 {
-                libc::kill(-pid, libc::SIGKILL);
-            }
+        // The agent's group is ours to end; asking after it only asks whether anyone of it is left.
+        if crate::os_process::is_group_alive(pid) {
+            let _ = crate::os_process::kill_hard_group(pid);
         }
     } else {
         end_group(pid, rx);

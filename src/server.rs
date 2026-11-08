@@ -25,6 +25,8 @@ use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::term::{Osc52, Term};
 use alacritty_terminal::vte::ansi::{Processor, Rgb, StdSyncHandler};
 use std::collections::{BTreeMap, HashMap};
+// The tests make a pane's master from a `File`; a pane's own is `pty::Master`, which is that on a Unix.
+#[cfg(test)]
 use std::fs::File;
 use std::io::{BufReader, Read as _, Write as _};
 #[cfg(unix)]
@@ -478,7 +480,7 @@ struct Pane {
     /// Whether the pane was started with a command (`agent start` / `Launch` with `input`).
     started_as_agent: bool,
     inner: Mutex<PaneInner>,
-    master: File,
+    master: pty::Master,
     input: Mutex<mpsc::Sender<Vec<u8>>>,
     /// Set once the last of the program's output has been read.
     drained: AtomicBool,
@@ -5593,7 +5595,7 @@ fn plugins_told_of_cwd(told: &mut Option<String>, now: Option<&str>) -> Option<S
 
 /// Reads what the program prints, keeps the server's terminal up to date, and
 /// passes the bytes on to every window that is looking.
-fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: File) {
+fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: pty::Master) {
     let mut buffer = vec![0_u8; 128 * 1024];
     loop {
         // A synchronized update that never ends is cut short, as in the window.
@@ -5744,7 +5746,7 @@ fn answer(server: &Server, pane: &Pane, inner: &mut PaneInner) {
     }
 }
 
-fn write_pane(mut file: File, input: Receiver<Vec<u8>>) {
+fn write_pane(mut file: pty::Master, input: Receiver<Vec<u8>>) {
     while let Ok(bytes) = input.recv() {
         if file.write_all(&bytes).is_err() {
             break;

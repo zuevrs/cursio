@@ -7,8 +7,11 @@
 
 use super::MAX_BYTES;
 use std::io::{Read as _, Seek as _, SeekFrom};
+#[cfg(unix)]
 use std::os::fd::{AsRawFd as _, FromRawFd as _};
-use crate::os_fs::{FileTypeExt as _, OpenOptionsExt as _};
+#[cfg(unix)]
+use crate::os_fs::FileTypeExt as _;
+use crate::os_fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
 /// What a program must put in the name of a file that it wants the terminal to remove (`t=t`), as the protocol says: with the rule that
@@ -77,6 +80,7 @@ pub fn remove_if_made_for_the_terminal(path: &Path) -> bool {
 
 /// The longest name of shared memory that is looked at. A system has a limit of its own (macOS: 31 bytes), and its refusal is the one that is
 /// said; this one only keeps a name that is a page of text from being handed on.
+#[cfg(unix)]
 const SHARED_NAME_MOST: usize = 255;
 
 /// Reads the object of POSIX shared memory that `name` (the bytes a program sent, which are text) names, from `offset` for `size` bytes, or to its
@@ -88,6 +92,7 @@ const SHARED_NAME_MOST: usize = 255;
 /// read-only mapping of just the bytes that are wanted (macOS cannot `read` shared memory). A program that makes an object smaller while it is
 /// copied would make the copy fail with a bus error on a system that lets it, and macOS does not: an object there is given its size once. As the
 /// protocol says, the object goes (`shm_unlink`) once it has been opened, whatever was found in it: the program gave it to the terminal.
+#[cfg(unix)]
 pub fn read_shared(name: &[u8], offset: u64, size: Option<u64>) -> Result<Vec<u8>, String> {
     let name = std::str::from_utf8(name).map_err(|_| "the name of the shared memory is not text".to_string())?;
     let bare = name.strip_prefix('/').unwrap_or(name);
@@ -108,7 +113,17 @@ pub fn read_shared(name: &[u8], offset: u64, size: Option<u64>) -> Result<Vec<u8
     bytes
 }
 
+/// On Windows the protocol's `t=s` names a file mapping that has a name (`OpenFileMapping`), which the standard library does not wrap and which
+/// is the work of a later milestone: until then a picture that a program sends by shared memory is refused, in words, as one that the pane
+/// cannot be given, and the program is left to send it directly.
+#[cfg(windows)]
+pub fn read_shared(name: &[u8], offset: u64, size: Option<u64>) -> Result<Vec<u8>, String> {
+    let _ = (name, offset, size);
+    Err(crate::io_words::why(&crate::os_pty::not_yet("a picture sent by shared memory")))
+}
+
 /// What `read_shared` copies out of an object that is open: the checks of its kind and size, then the bytes.
+#[cfg(unix)]
 fn take_shared(object: &std::fs::File, offset: u64, size: Option<u64>) -> Result<Vec<u8>, String> {
     let meta = object.metadata().map_err(|error| format!("the shared memory cannot be read: {}", crate::io_words::why(&error)))?;
     let kind = meta.file_type();
@@ -130,6 +145,7 @@ fn take_shared(object: &std::fs::File, offset: u64, size: Option<u64>) -> Result
 
 /// `wanted` bytes of `object` from `start`, copied out of a read-only mapping that is let go of before the call ends. `start + wanted` is within
 /// the length of the object (`take_shared` looked), and no more than a page and `MAX_BYTES` is mapped.
+#[cfg(unix)]
 fn copy_from_mapping(object: &std::fs::File, start: u64, wanted: usize) -> Result<Vec<u8>, String> {
     // SAFETY: `sysconf` reads a constant of the system.
     let page = (unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).max(4096) as u64;

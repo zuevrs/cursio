@@ -15,7 +15,7 @@
 use super::*;
 use std::collections::HashSet;
 use std::fs::Metadata;
-use std::os::unix::fs::MetadataExt;
+use crate::os_fs::MetadataExt;
 
 /// The folders at the top of a Worktree that a build makes again and that may be cleared. Each is one of `COW_CACHES` (what a new Task is given
 /// from the project); the two that are left out of it are what a reinstall brings back (`node_modules`, `.venv`).
@@ -344,7 +344,7 @@ fn remove_tree(path: &Path) -> std::io::Result<()> {
 /// Gives the owner read, write and search on each folder under `root` (and `root`), so that what is in it can be unlinked. Links and files are
 /// not touched: a file is unlinked by the right to write the folder it is in, and a link is not followed.
 fn make_writable(root: &Path) {
-    use std::os::unix::fs::PermissionsExt;
+    use crate::os_fs::PermissionsExt;
     let mut folders = vec![root.to_path_buf()];
     while let Some(folder) = folders.pop() {
         let Ok(meta) = fs::symlink_metadata(&folder) else { continue };

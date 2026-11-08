@@ -17,11 +17,11 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
+use crate::os_fs::OpenOptionsExt;
 use serde_json::json;
 
 /// The most of one line that is written; past it the line ends in how long it was.
@@ -92,7 +92,7 @@ impl Traffic {
     pub(super) fn open_within(path: &Path, most: u64) -> std::io::Result<Traffic> {
         let file = OpenOptions::new().create(true).append(true).mode(0o600).open(path)?;
         // A file that was there already may be open to others: what is written into it is not.
-        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        crate::os_fs::set_file_mode(&file, 0o600)?;
         let written = file.metadata()?.len();
         Ok(Traffic { began: Instant::now(), most, inside: Mutex::new(Inside { file: Some(file), written }) })
     }

@@ -22,6 +22,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 #[cfg(unix)]
 use std::os::fd::{FromRawFd, RawFd};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
@@ -36,6 +37,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::config;
+// Where the standard library has no Unix socket the same name is the loopback socket with a key (`os_socket`).
+#[cfg(windows)]
+use crate::os_socket::Stream as UnixStream;
 
 pub mod stream;
 pub mod viewer;
@@ -237,7 +241,7 @@ fn route(value: Value, waiting: &Waiting, listeners: &Listeners) {
 /// Writes a screenshot either to the caller's chosen `out` path or into `default_dir` after checking that `default_dir` is a
 /// directory owned by `uid` with mode `0700`. The file itself is created with `create_new` and mode `0600`.
 fn save_shot_to(out: Option<&str>, default_dir: &Path, uid: u32, stamp: u128, bytes: &[u8]) -> Result<PathBuf, String> {
-    use crate::os_fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+    use crate::os_fs::{DirBuilderExt, OpenOptionsExt};
 
     if let Some(given) = out {
         let path = PathBuf::from(given);
@@ -259,7 +263,7 @@ fn save_shot_to(out: Option<&str>, default_dir: &Path, uid: u32, stamp: u128, by
         .create(default_dir)
         .map_err(|error| format!("{}: {}", default_dir.display(), crate::io_words::why(&error)))?;
     let folder = std::fs::symlink_metadata(default_dir).map_err(|error| format!("{}: {}", default_dir.display(), crate::io_words::why(&error)))?;
-    if !folder.is_dir() || folder.uid() != uid || folder.mode() & 0o077 != 0 {
+    if !crate::os_fs::is_private_folder_of(&folder, uid) {
         return Err(format!("{}: the folder for browser pictures is not the user's alone", default_dir.display()));
     }
     for attempt in 0..1000_u32 {
@@ -284,7 +288,7 @@ fn save_shot_to(out: Option<&str>, default_dir: &Path, uid: u32, stamp: u128, by
 /// Where a picture of a page is kept when no path was asked for: who the folder must belong to, the folder, and the time that
 /// the name of the file is made of.
 fn shot_place() -> (u32, PathBuf, u128) {
-    let uid = unsafe { libc::geteuid() };
+    let uid = crate::os_fs::effective_user();
     let dir = std::env::temp_dir().join(format!("cursio-browser-{uid}"));
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_millis()).unwrap_or(0);
     (uid, dir, stamp)

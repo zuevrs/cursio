@@ -254,6 +254,51 @@ pub fn is_own_private_folder(meta: &std::fs::Metadata) -> bool {
     }
 }
 
+/// The number of the account that the program acts as (`geteuid`), which is the one that makes new files, and which a place that makes a
+/// folder for itself keeps to say whose the folder must be (`is_private_folder_of`). A Windows account has no such number, so it is 0 there
+/// and there is nobody to tell it from.
+pub fn effective_user() -> u32 {
+    #[cfg(unix)]
+    {
+        // SAFETY: geteuid takes nothing and cannot fail.
+        unsafe { libc::geteuid() }
+    }
+    #[cfg(windows)]
+    {
+        0
+    }
+}
+
+/// `is_own_private_folder` for the account `owner`, which a place that named its folder after it asked `effective_user` for: a folder
+/// that is that account's and that the group and the others cannot enter. On Windows it is what `is_private_folder` says, and `owner`
+/// is not asked.
+pub fn is_private_folder_of(meta: &std::fs::Metadata, owner: u32) -> bool {
+    #[cfg(unix)]
+    {
+        meta.is_dir() && meta.uid() == owner && meta.mode() & 0o077 == 0
+    }
+    #[cfg(windows)]
+    {
+        let _ = owner;
+        is_private_folder(meta)
+    }
+}
+
+/// Whether a file or a folder that was looked at belongs to the account that the program acts as (`uid` against `geteuid`). The standard
+/// library does not read the owner of a Windows file, and everything that Cursio keeps there lies under the person's own profile, so there
+/// it is taken to be theirs.
+pub fn is_owned_by_me(meta: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        meta.uid() == effective_user()
+    }
+    #[cfg(windows)]
+    {
+        let _ = meta;
+        true
+    }
+}
+
 /// The bytes of a name that git (or any program that prints a path) gave, as a name: where a system's names are bytes the bytes are the
 /// name; where they are text (Windows) the bytes are read as UTF-8, which is what git prints there, and a byte that is not UTF-8 is a
 /// replacement character.
@@ -383,6 +428,10 @@ mod twins {
     /// of the file (there is no time of the last change of the file's own record on Windows: it is the time of the last write), and
     /// the device and the inode are 0, for the standard library does not give the numbers that Windows has in their place, so a place
     /// that needs to know whether two names are one file asks `file_identity` or `same_file` and is told none where it cannot know.
+    /// For the same reason a file has one name (`nlink` is 1: the count of hard links is no more in the standard library than the
+    /// number of the file is), so a place that counts a file with two names once counts it twice there; and what a file takes on the
+    /// disk (`blocks`, in units of 512 bytes as a Unix counts them) is its length rounded up to a whole unit, for the space that Windows
+    /// has really given it (a file that is compressed or sparse takes less) is not read by the standard library either.
     pub trait MetadataExt {
         fn mode(&self) -> u32;
         fn size(&self) -> u64;
@@ -392,6 +441,8 @@ mod twins {
         fn ctime_nsec(&self) -> i64;
         fn dev(&self) -> u64;
         fn ino(&self) -> u64;
+        fn nlink(&self) -> u64;
+        fn blocks(&self) -> u64;
     }
 
     /// The time as seconds and nanoseconds from the epoch, as a Unix says it: before the epoch the seconds are negative and the
@@ -441,6 +492,12 @@ mod twins {
         }
         fn ino(&self) -> u64 {
             0
+        }
+        fn nlink(&self) -> u64 {
+            1
+        }
+        fn blocks(&self) -> u64 {
+            self.len().div_ceil(512)
         }
     }
 
@@ -698,6 +755,27 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn a_folder_is_private_to_the_account_that_is_asked_for_and_to_no_other() {
+        let root = Scratch::new("os-fs-owner");
+        root.create();
+        let folder = root.join("folder");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let me = effective_user();
+        // SAFETY: geteuid takes nothing and cannot fail.
+        assert_eq!(me, unsafe { libc::geteuid() });
+        let meta = std::fs::symlink_metadata(&folder).unwrap();
+        assert!(is_private_folder_of(&meta, me));
+        assert!(!is_private_folder_of(&meta, me.wrapping_add(1)), "a folder is another account's when it is asked for that one, shut or not");
+        assert!(is_owned_by_me(&meta) && is_owned_by_me(&std::fs::metadata(root.join("folder")).unwrap()));
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o750)).unwrap();
+        let open = std::fs::symlink_metadata(&folder).unwrap();
+        assert!(!is_private_folder_of(&open, me), "open to the group it is no one's alone");
+        assert!(is_owned_by_me(&open), "and it is still the account's own");
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_file_is_known_by_its_device_and_inode_through_every_name_it_has() {
         let root = Scratch::new("os-fs-identity");
         root.create();
@@ -746,5 +824,29 @@ mod tests {
         std::fs::write(&program, "x").unwrap();
         assert!(is_executable(&program));
         assert!(same_file(&file, &root.join(".").join("file")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_there_is_no_account_number_to_tell_a_folder_by_and_what_is_in_the_profile_is_the_persons() {
+        let root = Scratch::new("os-fs-windows-owner");
+        root.create();
+        let file = root.join("file");
+        std::fs::write(&file, "x").unwrap();
+        assert_eq!(effective_user(), 0);
+        let folder = std::fs::symlink_metadata(root.path()).unwrap();
+        assert!(is_private_folder_of(&folder, effective_user()) && is_private_folder_of(&folder, 7), "the number is not asked");
+        assert!(is_owned_by_me(&folder) && is_owned_by_me(&std::fs::metadata(&file).unwrap()));
+        assert!(!is_private_folder_of(&std::fs::metadata(&file).unwrap(), 0), "a file is no folder");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_the_bytes_of_a_name_are_read_as_text_and_a_byte_that_is_not_is_a_replacement() {
+        let text = "C:\\a b\\caf\u{e9}.rs";
+        let name = os_str_from_bytes(text.as_bytes());
+        assert_eq!(&*name, std::ffi::OsStr::new(text));
+        assert_eq!(<std::ffi::OsStr as OsStrExt>::as_bytes(&name), text.as_bytes(), "the bytes that a name gave come back as it");
+        assert_eq!(&*os_str_from_bytes(b"caf\xe9"), std::ffi::OsStr::new("caf\u{fffd}"));
     }
 }
