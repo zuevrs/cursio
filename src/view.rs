@@ -52,6 +52,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+mod app_link;
 mod echo;
 mod smooth;
 
@@ -248,6 +249,9 @@ pub enum TerminalViewEvent {
     /// A paste was asked for and the clipboard holds a picture and no words (b858): a terminal takes words only, so nothing was typed. The window
     /// knows what runs in the pane and decides (`Workspace::paste_picture_into_agent`: Ctrl+V where an agent runs, which reads the picture itself).
     PictureOnly,
+    /// `Always open this kind` was chosen on the card of a link to another program (`links::apps::trust` has taken the scheme in): the window writes the
+    /// layout file, which keeps the list.
+    LinkTrusted(String),
 }
 
 impl EventEmitter<TerminalViewEvent> for TerminalView {}
@@ -282,6 +286,10 @@ pub struct TerminalView {
     pub paste_confirm: bool,
     /// Multi-line text waiting for confirmation before being pasted into a shell without bracketed paste.
     pub(crate) pending_paste: Option<String>,
+    /// The setting `Links that open apps` (`app_links`): what a press on a link to another program does.
+    pub(crate) app_links: crate::config::AppLinks,
+    /// A link to another program that was pressed while the setting is `Ask first` and waits for the person's answer: the card `app_link_sheet` draws.
+    pub(crate) pending_link: Option<app_link::PendingLink>,
     /// Whether the rest of a command is shown, in grey, after what is typed at
     /// a prompt.
     pub suggest: bool,
@@ -457,6 +465,8 @@ impl TerminalView {
             cursor: crate::cursor_kit::Cursor::default(),
             paste_confirm: true,
             pending_paste: None,
+            app_links: crate::config::AppLinks::default(),
+            pending_link: None,
             suggest: true,
             history: None,
             typing: Typing::default(),
@@ -750,7 +760,7 @@ impl TerminalView {
         let offset = term.grid().display_offset() as i32;
         let point = GridPoint::new(Line(self.line_on_row(row, offset)), Column(column));
         // An address or a link the program marked is first; a path of a file that is there is the one after it (`build100_g3`, t6).
-        links::link_at(&term, point).or_else(|| self.file_link_at(terminal, &term, point))
+        links::link_at(&term, point).filter(|link| self.link_is_live(link)).or_else(|| self.file_link_at(terminal, &term, point))
     }
 
     /// The path written at a cell that names a file that is there, in the pane's folder or its project (`links::file_at`). Not in a pane of another
@@ -964,6 +974,28 @@ impl TerminalView {
         }
         // A key brings the pane to its rows: typing takes it to the live screen, and what is typed is not to land between two rows.
         self.settle_smooth(cx);
+        // A link to another program that asks first has the keys: Return opens it this once, Escape lets it go, and the program hears neither.
+        if self.pending_link.is_some() {
+            let keystroke = &event.keystroke;
+            let modifiers = &keystroke.modifiers;
+            if !modifiers.control && !modifiers.alt && !modifiers.platform {
+                match keystroke.key.as_str() {
+                    "enter" => {
+                        self.confirm_link(false, cx);
+                        cx.stop_propagation();
+                        return;
+                    }
+                    "escape" => {
+                        self.cancel_link(cx);
+                        cx.stop_propagation();
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+            cx.stop_propagation();
+            return;
+        }
         if self.pending_paste.is_some() {
             let keystroke = &event.keystroke;
             let modifiers = &keystroke.modifiers;
@@ -1857,7 +1889,7 @@ impl TerminalView {
             && let Some(link) = self.link_under(event.position, cx) {
                 match link.file {
                     Some(file) => cx.emit(TerminalViewEvent::OpenFile { path: file.path, line: file.line }),
-                    None => links::open(&link.uri, cx),
+                    None => self.open_link(&link.uri, cx),
                 }
                 return;
             }
@@ -3627,6 +3659,8 @@ impl Render for TerminalView {
             .when_some(self.ask_view(cx), |this, card| this.child(card))
             // Multi-line paste confirmation when bracketed paste is off.
             .when_some(self.paste_confirm_view(cx), |this, card| this.child(card))
+            // A link to another program that waits for an answer (`Links that open apps`, `app_link.rs`).
+            .when_some(self.app_link_sheet(cx), |this, card| this.child(card))
             // What a block's Copy or More opened.
             .when_some(self.block_menu_layer(cx), |this, layer| this.child(layer))
             // Where a link leads is shown before it is followed, as a browser
@@ -4227,6 +4261,9 @@ mod size_note_window_tests;
 mod held_pane_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod copy_flash_off_window_tests;
+// The card that asks before a link opens another program (build186, l1).
+#[cfg(all(test, feature = "offscreen"))]
+mod app_link_window_tests;
 // The words of the card that asks before a paste that would run (`build134_rex_small_words`).
 #[cfg(test)]
 mod paste_words_tests;

@@ -77,6 +77,8 @@ mod selection_rows;
 mod theme_pair;
 mod visits;
 mod terminal_command_row;
+// The rows `Links that open apps` and `Trusted links` of the Terminal page (build186, l1).
+mod trusted_links;
 // The Computers page's block `Name this Mac` (`this_mac_name`, `build132_rex_small_parity` t2, b649).
 mod this_mac_name_row;
 mod pane_rows;
@@ -159,6 +161,9 @@ pub enum SettingsEvent {
     /// The sheet that edits a colour scheme is asked for (`Edit...` is `new: false`, `New scheme...` is `new: true`), and the settings
     /// are put away to let the window be seen, for the window is the preview (`build185_rex_theme_editor`).
     EditLook { new: bool },
+    /// A kind of link that opens another program was taken off the list of the trusted ones (`Trusted links` of the Terminal page, `links::apps`): the
+    /// window writes its layout file with the list as it is now (build186, l1).
+    TrustedLinksChanged,
 }
 
 /// Where a door of the sheet of Customize leads in the settings themselves (`SettingsEvent::Show`).
@@ -1540,6 +1545,7 @@ impl SettingsView {
             + &self.describe_interface_style()
             + &self.describe_tabs_hide()
             + &self.describe_model_rows()
+            + &self.describe_links()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -3929,6 +3935,8 @@ impl SettingsView {
                     "history lines buffer scroll back memory output each pane keeps more lines use more memory",
                     None,
                 ),
+                ("Links that open apps", trusted_links::APP_LINKS.0.to_string(), trusted_links::APP_LINKS.1, None),
+                ("Trusted links", String::new(), trusted_links::TRUSTED_LINKS_WORDS, None),
                 (
                     command_row::COMMAND_LINE_TITLE,
                     self.command_line.view().detail,

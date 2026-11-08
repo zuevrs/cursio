@@ -21,6 +21,11 @@ impl Workspace {
         }));
     }
 
+    /// A kind of link that opens another program was trusted or forgotten (`links::apps`): the layout file is written with the list as it is.
+    pub fn links_changed(&mut self, cx: &mut Context<Self>) {
+        self.touch(cx);
+    }
+
     // ---- what a folder says of the settings ---------------------------------
 
     /// The settings that hold in a folder: the project's own where its table says one, and the general ones everywhere else
@@ -141,6 +146,8 @@ impl Workspace {
             project_colours: self.colours.saved(),
             muted: self.muted_saved(),
             key_runs_allowed: self.key_run.saved(),
+            // The kinds of link that are trusted are this Mac's: a Computer's layout file does not carry them.
+            trusted_link_schemes: if self.machine.is_none() { crate::links::apps::trusted() } else { Vec::new() },
             mended: Default::default(),
         }
     }
@@ -399,6 +406,16 @@ impl Workspace {
             let scrollbar = new.terminal.scrollbar;
             for pane in self.panes.values() {
                 pane.view.update(cx, |view, cx| view.set_scrollbar(scrollbar, cx));
+            }
+        }
+        if new.terminal.app_links != old.terminal.app_links {
+            // A link to another program is answered as the settings say now, with no restart.
+            let app_links = new.terminal.app_links;
+            for pane in self.panes.values() {
+                pane.view.update(cx, |view, cx| {
+                    view.app_links = app_links;
+                    cx.notify();
+                });
             }
         }
         if crate::config::LensDoors::of(&new.terminal) != crate::config::LensDoors::of(&old.terminal) {

@@ -485,6 +485,13 @@ impl SettingsView {
             Pick::TerminalScrollbar,
             cx,
         );
+        let app_links = self.segments(
+            "terminal-app-links",
+            &[("Ask first", config::AppLinks::Ask), ("Always", config::AppLinks::Always), ("Never", config::AppLinks::Never)],
+            config.terminal.app_links,
+            Pick::AppLinks,
+            cx,
+        );
         let lens_json = self.switch("lens-json", config.terminal.lens_json, Pick::LensJson, cx);
         let lens_frames = self.switch("lens-stacktrace", config.terminal.lens_stacktrace, Pick::LensStacktrace, cx);
         let lens_long = self.switch("lens-long", config.terminal.lens_long, Pick::LensLong, cx);
@@ -586,6 +593,14 @@ impl SettingsView {
                 "history lines buffer scroll back memory output each pane keeps more lines use more memory",
                 scrollback,
             ),
+            // A link in the output that opens another program: whether it asks, and the kinds that were said Always for (`trusted_links.rs`).
+            Item::Heading("Links"),
+            self.row("Links that open apps", super::trusted_links::APP_LINKS.0, super::trusted_links::APP_LINKS.1, app_links),
+            Item::Block {
+                label: "Trusted links",
+                words: super::trusted_links::TRUSTED_LINKS_WORDS,
+                body: self.trusted_links_block(cx).into_any_element(),
+            },
             Item::Heading("Commands"),
             // The `cursio` command on the PATH, which a terminal outside Cursio and the panes inside it run (`command_row`).
             self.command_line_item(cx),
