@@ -18,6 +18,10 @@ impl Engine {
         if self.begin_held(out) {
             return;
         }
+        // A pick of the effort that waited for the end of the turn goes before what was said, and what was said goes behind its answer (`level_door.rs`).
+        if self.level_gate(out) {
+            return;
+        }
         if let Some(prompt) = self.opts.prompt.take() {
             return self.begin_turn(Saying::words(prompt), true, true, out);
         }
@@ -1001,7 +1005,7 @@ impl Engine {
         }
         // A window is told of it as it is said: what has to wait is shown waiting (and so does what is said to a side before it reads only). So are words that find the agent on another account than the
         // one in use: it is begun again first (`begin_turn`), and the note of the change is put above the words that wait for it (`ChatLog::tail`).
-        let free = self.phase == Phase::Idle && self.queue.is_empty() && !self.waits_for_compaction() && !self.keep_waits();
+        let free = self.phase == Phase::Idle && self.queue.is_empty() && !self.waits_for_compaction() && !self.keep_waits() && !self.level_busy();
         let moved = free && self.session.is_some() && self.account_moved().is_some();
         let waits = !free || moved || self.side_wait || self.model_wait.is_some();
         self.window(out, chat::Event::User { text: line.clone(), queued: waits, files: files.clone() });

@@ -1076,6 +1076,7 @@ impl Engine {
             Ev::Tick => {
                 // Before the rest of the tick, which may end the run: what is told of a change is told before that.
                 self.take_back_unanswered(&mut out);
+                self.level_tick(&mut out);
                 self.release_change_holds(&mut out);
                 self.model_wait_tick(&mut out);
                 self.expire_tool_asks(&mut out);

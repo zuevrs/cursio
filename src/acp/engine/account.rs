@@ -101,6 +101,7 @@ impl Engine {
         self.forked = None;
         // What was asked of the session that is left is not answered by the one that comes: nothing of it is taken back later.
         self.changes.clear();
+        self.level_forget();
         self.last_usage = None;
         self.replaying = false;
         self.replayed = 0;

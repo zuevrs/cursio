@@ -144,6 +144,7 @@ impl Engine {
         self.session = None;
         // What was asked of the session that is left is not answered by the one that comes: nothing of it is taken back later.
         self.changes.clear();
+        self.level_forget();
         self.last_usage = None;
         self.replaying = false;
         self.replayed = 0;
@@ -418,7 +419,7 @@ impl Engine {
     /// The tool servers that the agent is asked to start for the session: Cursio's own, when the chat was given tools
     /// (`--tools`) and the agent has not said no to them; none otherwise. An agent that takes an address and no program is told the address of
     /// the door of this Thread in place of the program (`door`).
-    fn mcp_servers(&mut self) -> Value {
+    pub(super) fn mcp_servers(&mut self) -> Value {
         if self.servers_refused {
             self.doorway.shut();
             return json!([]);
@@ -448,7 +449,7 @@ impl Engine {
     /// The request with the folders that the agent is told are its to write besides the one it works in (`additionalDirectories`): the git folders of
     /// a Worktree, which lie outside it and which a commit writes (`git_roots`, b444). Only an agent that says it takes the field is told, and only
     /// when there is something to tell, so the request of every other folder is as it was.
-    fn with_extra_dirs(&self, mut params: Value) -> Value {
+    pub(super) fn with_extra_dirs(&self, mut params: Value) -> Value {
         if self.can_extra_dirs {
             let roots = super::super::git_roots::of(&self.opts.cwd);
             if !roots.is_empty() {
@@ -926,6 +927,8 @@ impl Engine {
         }
         // Before the card looks at the settings: what it works out from the model (omp's preset) is worked out from the model that is held.
         self.keep_change_holds(&mut settings);
+        // The level that was told through the door is what the program runs at, whatever the adapter's own option says (`level_door.rs`).
+        self.keep_level(&mut settings);
         if let Some(vendor) = self.vendor() {
             let mut cmds = self.commands.clone();
             if vendor.acp_quirks.learn_vendor_settings(&mut settings, &mut cmds) && cmds != self.commands {
@@ -1213,6 +1216,12 @@ impl Engine {
         if setting.current == value || !setting.choices.iter().any(|choice| choice.value == value) {
             return;
         }
+        // A level that the person's own settings force beats `session/set_config_option`: the pick goes through the door that the adapter has for it, between two turns (`level_door.rs`).
+        if self.level_takes(id) {
+            let before = setting.current.clone();
+            self.level_picked(id, value, before, out);
+            return;
+        }
         // The agent is let go of or not up yet (`asleep.rs`): the chip shows what was chosen, and the agent is asked when it has loaded the session.
         if self.phase == Phase::Asleep || self.waking {
             self.set_current(id, value, out);
@@ -1310,7 +1319,7 @@ impl Engine {
     }
 
     /// What is told of an answer to a change: the setting is what the agent says, or what it was before.
-    fn changed_told(&mut self, id: &str, before: &str, value: &str, result: Result<Value, Failure>, out: &mut Vec<Out>) {
+    pub(super) fn changed_told(&mut self, id: &str, before: &str, value: &str, result: Result<Value, Failure>, out: &mut Vec<Out>) {
         match result {
             Ok(result) => {
                 if result.get("configOptions").is_some() {
