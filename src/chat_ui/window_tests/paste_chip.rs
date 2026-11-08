@@ -78,6 +78,17 @@ fn press_at(window: &mut Window, cx: &mut App, at: (f32, f32)) {
     window.render_frame(cx);
 }
 
+/// Time goes by on both clocks that the window is told the time by, so that what eases has come to rest: the executor's, which its timers live by,
+/// and the motion clock, which `widgets::eased` reads and which in a window test is the wall clock (`widgets::moves()` is true) until it is moved.
+/// A box that is read while the card of the field is still gliding to the height that its chips give it (`field_row::GLIDE`, 150 ms) is where the
+/// card was, not where it will stand: under load the frames of a test are far enough apart for the card to move a good way between two of them.
+fn settle_clocks(cx: &mut TestAppContext) {
+    let step = std::time::Duration::from_millis(400);
+    cx.executor().advance_clock(step);
+    crate::widgets::advance_clock(step);
+    cx.run_until_parked();
+}
+
 #[gpui_kit::test]
 fn a_long_paste_is_one_chip_over_the_field_and_the_field_keeps_what_it_had(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
@@ -225,7 +236,7 @@ fn the_x_of_a_chip_takes_away_that_chip_and_none_other_and_the_names_follow_the_
     let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
     let (a, b, c) = (words("one", 30), words("two", 31), words("three", 32));
     let notes = a_file("paste-notes.txt");
-    cx.update_window(handle, |_, window, cx| {
+    let kept = cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
         window.bounds_changed(cx);
         paste(window, cx, &view, &a);
@@ -235,6 +246,16 @@ fn the_x_of_a_chip_takes_away_that_chip_and_none_other_and_the_names_follow_the_
         let kept = kept_names(&view, cx);
         assert_eq!(kept.len(), 4);
         assert!(kept[0].starts_with("paste-") && kept[1] == "paste-notes.txt" && kept[2].starts_with("paste-") && kept[3].starts_with("paste-"), "{kept:?}");
+        kept
+    })
+    .unwrap();
+    // The first paste began the glide of the field's card to the height that the chips give it, and in the first frames of that glide the box of
+    // the second chip is 36 points or more below where it comes to rest (`y 348` to `356`, against `312`): a pointer put where the x was then is
+    // on the edge of the x a few frames later, and on the chip's own body (which puts its words back in the field) or off the chip once the glide
+    // is over. The clocks go by before each frame that is read from or pressed at, so that it is the card at rest that is read, whatever the
+    // load of the machine (fix280).
+    settle_clocks(cx);
+    let at = cx.update_window(handle, |_, window, cx| {
         let drawn = frames_of(window, cx);
         // The first is `Pasted text`, the next `Pasted text 2`, and the file between them is no pasted text and takes no number.
         assert_eq!(under(&drawn, "chat-file-name-0-"), [slug("Pasted text")]);
@@ -243,9 +264,20 @@ fn the_x_of_a_chip_takes_away_that_chip_and_none_other_and_the_names_follow_the_
         // The x is not shown until the card is rested on; the pointer goes there and the x of the second chip is pressed.
         let at = x_of(&drawn, "chat-file-2");
         move_to(window, cx, ((drawn["chat-file-2"].0 + 20.0), at.1 + 6.0));
+        at
+    })
+    .unwrap();
+    settle_clocks(cx);
+    cx.update_window(handle, |_, window, cx| {
         let _ = frames_of(window, cx);
         move_to(window, cx, at);
-        let _ = frames_of(window, cx);
+    })
+    .unwrap();
+    settle_clocks(cx);
+    cx.update_window(handle, |_, window, cx| {
+        // The box of the x is read once more, from the frame that the press is made in, so that nothing is left between them to move it.
+        let drawn = frames_of(window, cx);
+        let at = x_of(&drawn, "chat-file-2");
         press_at(window, cx, at);
         let left = kept_names(&view, cx);
         assert_eq!(left.len(), 3, "one was taken off: {left:?}");
