@@ -1209,6 +1209,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_status_line_the_user_had_is_run_with_the_same_input_and_what_it_prints_is_passed_on_as_it_was() {
         let dir = folder("original");
