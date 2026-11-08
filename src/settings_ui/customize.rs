@@ -279,6 +279,18 @@ impl SettingsView {
         self.page == Page::Customize && self.customize.search.read(cx).focus.is_focused(window)
     }
 
+    /// Where the keyboard is when it is in the search of the page.
+    pub(super) fn customize_search_focus(&self, cx: &App) -> FocusHandle {
+        self.customize.search.read(cx).focus.clone()
+    }
+
+    /// Types into the search of the page, as an input method would. The sheet draws none of the settings' own (`SettingsView::type_search`
+    /// sends what is typed for "the search" here), so a script has a way to the one field of the sheet that is for looking.
+    pub(super) fn customize_type_search(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let field = self.customize.search.clone();
+        field.update(cx, |field, cx| field.type_text(text, window, cx));
+    }
+
     /// Escape on the page puts away what is nearest first: the words in the search, the menu of places, the form, the open row. False when
     /// there is nothing of the page to put away, and the settings are for it.
     pub(super) fn customize_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
