@@ -415,7 +415,9 @@ mod tests {
         assert_eq!(open_target(cwd, "https://example.com/a.rs"), None, "a page is not a file");
         assert_eq!(open_target(cwd, ":12"), None);
         assert_eq!(open_target(Path::new(""), "src/main.rs"), None, "a relative path with no folder to be relative to");
-        assert_eq!(open_target(Path::new(""), "/abs/a.rs"), Some((PathBuf::from("/abs/a.rs"), None)));
+        // A whole path begins with a drive on Windows: `/abs/a.rs` is not whole there, and has no folder to be relative to.
+        let whole = if cfg!(windows) { "C:/abs/a.rs" } else { "/abs/a.rs" };
+        assert_eq!(open_target(Path::new(""), whole), Some((PathBuf::from(whole), None)));
     }
 
     #[test]

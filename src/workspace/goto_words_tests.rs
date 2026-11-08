@@ -20,6 +20,12 @@ fn homes_in(dir: &Path) -> sessions::Homes {
     sessions::Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp"), pi: dir.join("pi") }
 }
 
+/// A folder that is written as a path of a Unix, as a whole path of this system: `/work/api` has no drive on Windows, and the same text with `C:` before it has. A Unix says the
+/// folder as it was written.
+fn whole(folder: &str) -> String {
+    if cfg!(windows) { format!("C:{folder}") } else { folder.to_string() }
+}
+
 /// A session of Claude Code in the folder `root`, with what the person said, what the agent said, and a tool's result, last written at `at`.
 fn claude_session(homes: &sessions::Homes, root: &str, id: &str, said: &str, answer: &str, tool: &str, at: SystemTime) {
     let slug: String = root.chars().map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '-' }).collect();
@@ -83,7 +89,7 @@ fn a_session_that_is_over_by_the_time_of_the_next_look_comes_into_the_index_and_
     let homes = homes_in(&dir);
     let now = SystemTime::now();
     let a_day = Duration::from_secs(86_400);
-    claude_session(&homes, "/work/api", "11111111-aaaa", "first topic is migrations", "migrations are done", "x", now - a_day);
+    claude_session(&homes, &whole("/work/api"), "11111111-aaaa", "first topic is migrations", "migrations are done", "x", now - a_day);
     let index_at = dir.join("data").join(session_index::FILE);
     let Refreshed::New(first) = session_index::refresh(&index_at, &word_sources(&homes, now), 8 << 20, None) else { panic!("built") };
     assert_eq!(first.threads(), 1);
@@ -92,7 +98,7 @@ fn a_session_that_is_over_by_the_time_of_the_next_look_comes_into_the_index_and_
     assert_eq!(saved.threads(), 1);
     assert_eq!(saved.search(&Words::parse("migrations").unwrap(), 8).hits.len(), 1);
     // A session that ended since comes in with the next look.
-    claude_session(&homes, "/work/web", "44444444-dddd", "second topic is the sidebar", "the sidebar is narrower", "x", now - a_day / 2);
+    claude_session(&homes, &whole("/work/web"), "44444444-dddd", "second topic is the sidebar", "the sidebar is narrower", "x", now - a_day / 2);
     let Refreshed::New(next) = session_index::refresh(&index_at, &word_sources(&homes, now), 8 << 20, Some(&saved)) else { panic!("a new session is read") };
     assert_eq!(next.threads(), 2);
     assert_eq!(next.search(&Words::parse("sidebar").unwrap(), 8).hits.len(), 1);
