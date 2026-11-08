@@ -51,7 +51,7 @@ impl TerminalView {
     pub fn confirm_link(&mut self, always: bool, cx: &mut Context<Self>) {
         let Some(pending) = self.pending_link.take() else { return };
         if always && apps::trust(&pending.scheme) {
-            cx.emit(TerminalViewEvent::LinkTrusted(pending.scheme.clone()));
+            cx.emit(TerminalViewEvent::LinkTrusted);
         }
         links::open(&pending.uri, cx);
         cx.notify();
