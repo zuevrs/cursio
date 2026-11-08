@@ -49,7 +49,7 @@ fn an_element_picked_in_the_browser_is_one_chip_that_holds_all_its_words_and_the
         assert_eq!(pill.kind, context::Kind::Element);
         // Its file is the words, all of them, as they were before the chip.
         let path = field.files[0].path.clone();
-        assert!(path.contains("cursio-context/element-") && path.ends_with(".md"), "{path}");
+        assert!(crate::os_paths::with_slashes(&path).contains("cursio-context/element-") && path.ends_with(".md"), "{path}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), format!("{}\n", element.words));
         assert_eq!(field.files[0].lines, Some(7), "the badge says how much goes along");
         // Rested on, the chip says what it holds (the first lines), not where its file is, and not the part that is the page's own HTML.
@@ -111,7 +111,7 @@ fn an_element_with_its_picture_is_two_chips_and_its_words_call_the_picture_by_th
         assert!(field.files[1].pill.is_none(), "the picture is a file");
         let (words_path, picture_path) = (field.files[0].path.clone(), field.files[1].path.clone());
         let picture_name = Path::new(&picture_path).file_name().unwrap().to_string_lossy().into_owned();
-        assert!(picture_path.contains("cursio-context/shot-") && picture_name.ends_with(".png"), "{picture_path}");
+        assert!(crate::os_paths::with_slashes(&picture_path).contains("cursio-context/shot-") && picture_name.ends_with(".png"), "{picture_path}");
         assert_eq!(std::fs::read(&picture_path).unwrap(), TINY_PNG, "a copy of the picture, as it was cut");
         // The words name the picture by its file, so that the agent can tell the two apart, and not by the place the browser keeps it.
         let words = std::fs::read_to_string(&words_path).unwrap();

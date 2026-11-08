@@ -103,7 +103,7 @@ fn a_long_paste_is_one_chip_over_the_field_and_the_field_keeps_what_it_had(cx: &
         assert_eq!(field.draft(cx), "what is this", "nothing of the paste is in the field");
         assert_eq!(field.files.len(), 1, "one chip");
         let (path, size, lines) = (field.files[0].path.clone(), field.files[0].size, field.files[0].lines);
-        assert!(path.contains("cursio-context/paste-") && path.ends_with(".txt"), "{path}");
+        assert!(crate::os_paths::with_slashes(&path).contains("cursio-context/paste-") && path.ends_with(".txt"), "{path}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "the file is the words, all of them");
         assert_eq!((size, lines), (text.len() as u64, Some(312)));
         assert!(said_so().is_empty(), "nothing is said to the agent until Send is pressed: {:?}", said_so());
