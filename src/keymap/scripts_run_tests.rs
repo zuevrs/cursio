@@ -114,7 +114,7 @@ fn the_program_is_given_no_input_so_that_it_cannot_ask_a_person_and_wait() {
     let reads = program(&dir, "reads", "#!/bin/sh\ncat > /dev/null\n");
     let started = Instant::now();
     assert_eq!(run(&job(&[&reads])), Outcome::Fine, "what it reads is at its end at once");
-    assert!(started.elapsed() < Duration::from_secs(30), "and it did not wait for a key");
+    assert!(started.elapsed() < crate::testkit::slack_for(Duration::from_secs(30)), "and it did not wait for a key");
 }
 
 // ---- what it says ----------------------------------------------------------------------------------------------------------------------
@@ -142,7 +142,8 @@ fn a_program_that_leaves_a_child_with_the_pipes_in_its_hands_is_not_waited_for_p
     let started = Instant::now();
     let outcome = run(&job(&[&leaves]));
     assert_eq!(outcome, Outcome::Fine, "its own status is what is told");
-    assert!(started.elapsed() < Duration::from_secs(5), "the child's sleep of six seconds was not waited for: {:?}", started.elapsed());
+    // The bound stays under the child's `sleep 6`: stretched for a loaded runner, but never up to the sleep that it tells the call from.
+    assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(5), Duration::from_secs(6)), "the child's sleep of six seconds was not waited for: {:?}", started.elapsed());
 }
 
 #[test]
