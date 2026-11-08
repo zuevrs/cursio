@@ -308,6 +308,13 @@ impl Workspace {
         })
     }
 
+    /// The line that begins the agent's own screen for a pane of this window (`Product::terminal_with_in`): where the pane runs on this computer the folder is given, so that a level
+    /// that the person's own settings force there is beaten by the pick (`build196_claude_pick_beats_forced`, e4); a pane on another computer is given none, as its files are not read here.
+    fn terminal_line_for(&self, product: sessions::Product, session: Option<&str>, picks: &[crate::chat::Setting], cwd: Option<&Path>) -> Option<String> {
+        let here = if self.machine.is_none() { cwd.map(|cwd| cwd.to_string_lossy().into_owned()) } else { None };
+        product.terminal_with_in(session, picks, here.as_deref())
+    }
+
     /// What the switch at the top of a pane offers: the agent, as the card names it, and the form it goes to. That is the other form of the
     /// agent in the pane; and while a switch is on its way and the form the pane came from can be opened again, that form: the press goes back.
     pub(super) fn switch_offer(&self, id: PaneId, cx: &gpui_kit::App) -> Option<(String, Form)> {
@@ -428,7 +435,7 @@ impl Workspace {
         let picks = self.picks_to_carry(id, cx).map(|picks| picks.settings).unwrap_or_default();
         let command = match switch.from.other() {
             Form::Chat => self.chat_command_for(switch.product, recorded.as_deref(), session.as_deref()),
-            Form::Terminal => switch.product.terminal_with(session.as_deref(), &picks),
+            Form::Terminal => self.terminal_line_for(switch.product, session.as_deref(), &picks, switch.cwd.as_deref()),
         };
         let Some(command) = command else {
             return;
@@ -437,7 +444,7 @@ impl Workspace {
         // with it, until the other form has drawn (`switch_cover`).
         let way_back = match switch.from {
             Form::Chat => self.chat_command_for(switch.product, recorded.as_deref(), session.as_deref()),
-            Form::Terminal => switch.product.terminal_with(session.as_deref(), &picks),
+            Form::Terminal => self.terminal_line_for(switch.product, session.as_deref(), &picks, switch.cwd.as_deref()),
         }
         .map(|command| switch_cover::WayBack { command, cwd: switch.cwd.clone(), session: session.clone() });
         let mut held = self.hold_for_switch(id, &switch, way_back, cx);
@@ -924,12 +931,13 @@ impl Workspace {
                 let session = found.map(|past| past.id);
                 // The screen that the pane goes back to is started with what the Thread had picked, as the one that was left is (`Product::terminal_with`).
                 let picks = this.picks_to_carry(id, cx).map(|picks| picks.settings).unwrap_or_default();
+                let line = session.as_deref().and_then(|session| this.terminal_line_for(product, Some(session), &picks, Some(folder.as_path())));
                 let Some(pane) = this.panes.get_mut(&id) else {
                     return;
                 };
                 if let Some(id) = session.as_deref()
                     && let Some(back) = pane.switching.as_mut().and_then(|switching| switching.back.as_mut())
-                    && let Some(command) = product.terminal_with(Some(id), &picks)
+                    && let Some(command) = line
                 {
                     back.command = command;
                     back.session = Some(id.to_string());

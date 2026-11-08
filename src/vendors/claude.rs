@@ -206,6 +206,8 @@ pub const SPEC: VendorSpec = VendorSpec {
             own_choice: "default",
             no_level: "unset",
         }),
+        // The CLI's own screen takes the same layer as `--settings '{"env":{...}}'` and its `env` outranks the file where `--effort` does not (`.par/ref/claude_effort/`, build196 e4).
+        settings_flag: Some("--settings"),
     }),
     // The plan's table (section 4): native on Windows. Its places are those of `claude_setup.html:1748-1793` of the plan's saved pages: the installer
     // puts `claude.exe` under `.local\bin` and the versions of the program under `.local\share\claude`; the agent keeps `.claude` and `.claude.json`.
