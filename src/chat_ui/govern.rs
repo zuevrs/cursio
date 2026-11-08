@@ -1037,10 +1037,12 @@ mod tests {
         assert_eq!(relative(r"C:\w\src\a.rs", r"C:\w"), r"src\a.rs");
         assert_eq!(relative(r"D:\other\a.rs", r"C:\w"), r"D:\other\a.rs");
         // A folder that every project has is named with its slash, and a Windows says that slash as `\`.
-        assert!(names_folder(r"edit src\a.rs", "src"));
+        assert!(names_folder(r"look at src\ and tests\.", "src"));
         assert!(!names_folder("edit src and more", "src"));
-        assert!(names_folder(r"changed src\ui\a.rs", r"src\ui"));
-        assert!(!names_folder(r"changed src\uix\a.rs", r"src\ui"));
+        assert!(names_folder("changed src\\ui\\\nmore", r"src\ui"));
+        // A path that goes deeper names the file below the folder, and not the folder, as `src/chat_ui/` does not name `src` above.
+        assert!(!names_folder(r"changed src\ui\a.rs", "src"));
+        assert!(!names_folder(r"changed src\uix\ now", r"src\ui"));
     }
 
     #[test]
