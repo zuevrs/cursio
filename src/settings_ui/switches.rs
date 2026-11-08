@@ -281,6 +281,16 @@ pub const SWITCHES: &[Switch] = &[
         hand: Hand::Made,
     },
     Switch {
+        id: "cursor-trail",
+        page: Page::Terminal,
+        named: "cursor trail",
+        words: "cursor jump trail fade glow motion",
+        on: |config| config.terminal.cursor_trail,
+        pick: Pick::CursorTrail,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
         id: "font-ligatures",
         page: Page::Terminal,
         named: "font ligatures",

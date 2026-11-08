@@ -3,7 +3,8 @@
 //! numbers are pinned by tests that need no window.
 //!
 //! Three keys of `[terminal]` are behind it: `cursor_shape` (what is drawn: what the program asks for, or one shape that stays), `cursor_blink`
-//! and `cursor_fade`. A trail, a glide and a pulse are not in the kit (the study's way B).
+//! and `cursor_fade`; a fourth, `cursor_trail` (off unless it is asked for, `build186`, l3), lets a cursor that jumped leave a short trail of fading
+//! cells (`trail.rs`). A glide and a pulse are not in the kit (the study's way B).
 //!
 //! The blink asks for a frame the way the creature of an empty Thread does (`chat_ui/mascot/rhythm.rs`): ONE task sleeps until the cursor's
 //! next change and asks for the frame that draws it, and the frame sets the next task. While the cursor does not blink (the setting says no, the
@@ -18,6 +19,8 @@ use alacritty_terminal::vte::ansi::CursorShape;
 use gpui_kit::{App, BorderStyle, Bounds, Context, Hsla, Pixels, Task, Window, fill, outline, point, px, quad, size};
 use std::time::{Duration, Instant};
 
+pub mod trail;
+
 /// The keys of `[terminal]` that are about the cursor, as the window hands them to each pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Keys {
@@ -27,6 +30,8 @@ pub struct Keys {
     pub fade: bool,
     /// How long a blinking cursor is lit, and then dark (`cursor_blink_speed`, `cursor_blink_interval`): `HALF` unless the config says otherwise.
     pub half: Duration,
+    /// Whether a cursor that jumped leaves a short trail (`cursor_trail`): off unless the file says on.
+    pub trail: bool,
 }
 
 impl Keys {
@@ -37,6 +42,7 @@ impl Keys {
             blink: config.cursor_blink,
             fade: config.cursor_fade,
             half: Duration::from_millis(u64::from(config.blink_half_ms())),
+            trail: config.cursor_trail,
         }
     }
 }
@@ -361,7 +367,14 @@ pub struct Facts {
     pub in_front: bool,
 }
 
-/// What a pane keeps for its cursor: the keys of the config, and the blink's life.
+/// A trail that is fading: the cells the cursor crossed, and when it jumped.
+#[derive(Clone, Debug)]
+struct Lit {
+    cells: Vec<trail::Cell>,
+    began: Instant,
+}
+
+/// What a pane keeps for its cursor: the keys of the config, the blink's life and the trail that is fading, if one is.
 #[derive(Default)]
 pub struct Cursor {
     pub keys: Keys,
@@ -371,6 +384,8 @@ pub struct Cursor {
     cell: Option<(usize, usize)>,
     /// Whether the last frame blinked: a blink that begins is solid for a period.
     running: bool,
+    /// The trail of the last jump while it is still seen: none at rest, so a pane that has not jumped lately holds nothing and asks for nothing.
+    trail: Option<Lit>,
     /// The time of the clock that the task is asleep until, and the task: dropping it is how it is called off.
     asleep: Option<(Instant, Task<()>)>,
     /// How many times a task has woken to ask for a frame, for the tests that say that nothing else did.
@@ -384,35 +399,81 @@ impl Cursor {
         self.anchor = Some(now);
     }
 
-    /// The cursor is not drawn in this frame (the program hid it, or it is scrolled out of view): nothing blinks and no task sleeps.
+    /// The cursor is not drawn in this frame (the program hid it, or it is scrolled out of view): nothing blinks, no trail is seen and no task sleeps.
     pub fn idle(&mut self) {
         self.cell = None;
         self.running = false;
+        self.trail = None;
         self.asleep = None;
     }
 
     /// How much of the cursor to draw in this frame (all of it, none, or some while it fades), and (as a side effect) the one task that will ask
-    /// for the next frame.
+    /// for the next frame: the blink's next change, or the next step of a trail that is fading, whichever comes first.
     pub fn frame(&mut self, facts: Facts, cx: &mut Context<TerminalView>) -> f32 {
         let now = clock(cx);
         let blinking = widgets::moves() && facts.keyboard_here && facts.in_front && !facts.hollow && blinks(self.keys.blink, facts.asked_blinking);
-        let moved = self.cell.replace(facts.cell) != Some(facts.cell);
+        let from = self.cell.replace(facts.cell);
+        let moved = from != Some(facts.cell);
         if moved || (blinking && !self.running) || self.anchor.is_none() {
             self.anchor = Some(now);
         }
         self.running = blinking;
+        if moved {
+            self.leave_a_trail(from, &facts, now);
+        }
         let since = now.saturating_duration_since(self.anchor.unwrap_or(now));
         let beat = beat_by(self.keys.half, blinking, self.keys.fade, since);
-        match beat.next {
-            Next::After(wait) => {
+        let wait = match (beat.next, self.trail_wait(now)) {
+            (Next::After(blink), Some(trail)) => Some(blink.min(trail)),
+            (Next::After(blink), None) => Some(blink),
+            (Next::Nothing, trail) => trail,
+        };
+        match wait {
+            Some(wait) => {
                 let due = now + wait;
                 if self.asleep.as_ref().map(|(at, _)| *at) != Some(due) {
                     self.sleep_until(due, wait, cx);
                 }
             }
-            Next::Nothing => self.asleep = None,
+            None => self.asleep = None,
         }
         beat.alpha
+    }
+
+    /// The cursor moved from `from` to where `facts` says it is now: if that is a jump, and a trail is wanted and can be seen, the cells it crossed
+    /// are lit and begin to fade. A trail that is still fading is begun again by the new jump, never added to. No trail for a pane that has not the
+    /// keyboard (its cursor is an outline that stands still), for a window that is not in front, where motion is not wanted, or for a cursor that
+    /// had not been drawn before (`from` is none): that is a cursor that came into view, not one that jumped.
+    fn leave_a_trail(&mut self, from: Option<(usize, usize)>, facts: &Facts, now: Instant) {
+        let Some(from) = from else { return };
+        if !self.keys.trail || !widgets::moves() || !facts.keyboard_here || !facts.in_front || facts.hollow || !trail::is_jump(from, facts.cell) {
+            return;
+        }
+        let cells = trail::cells(from, facts.cell);
+        if !cells.is_empty() {
+            self.trail = Some(Lit { cells, began: now });
+        }
+    }
+
+    /// How long it is to the next frame of the trail that is fading, none when there is none. A trail that has run out, or that the setting or the
+    /// system's wish for less motion no longer allows, is let go here, so that a pane at rest holds nothing and asks for nothing.
+    fn trail_wait(&mut self, now: Instant) -> Option<Duration> {
+        let age = now.saturating_duration_since(self.trail.as_ref()?.began);
+        let wait = if self.keys.trail && widgets::moves() { trail::next_frame(age) } else { None };
+        if wait.is_none() {
+            self.trail = None;
+        }
+        wait
+    }
+
+    /// The cells of the trail that is fading, with how strong each is at `now` (`trail::alpha`, to be laid over the cursor's colour): none when
+    /// there is no trail, the setting is off or motion is not wanted. The cells whose strength has run out are left out.
+    pub fn trail_at(&self, now: Instant) -> Vec<(trail::Cell, f32)> {
+        let Some(lit) = self.trail.as_ref().filter(|_| self.keys.trail && widgets::moves()) else {
+            return Vec::new();
+        };
+        let age = now.saturating_duration_since(lit.began);
+        lit.cells.iter().map(|cell| (*cell, trail::alpha(cell.weight, age))).filter(|(_, alpha)| *alpha > 0.0).collect()
     }
 
     /// Sets the one task: it sleeps `wait`, and then asks for a frame.
@@ -461,3 +522,6 @@ mod window_tests;
 mod capsule_tests;
 #[cfg(test)]
 mod rex_blink_tests;
+// The geometry of the short trail of a cursor that jumped (`build186`, l3), as data.
+#[cfg(test)]
+mod trail_tests;

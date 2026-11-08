@@ -117,6 +117,8 @@ pub struct Layout {
     fitted: Vec<(Bounds<Pixels>, Point<Pixels>, ShapedLine)>,
     blocks: Vec<(Bounds<Pixels>, char, Hsla)>,
     cursor: Option<CursorPaint>,
+    /// The cells that a cursor that jumped crossed, each in the cursor's ink at the strength the trail has now (`cursor_trail`): none at rest.
+    trail: Vec<(Bounds<Pixels>, Hsla)>,
     /// The rest of a command that could follow what is typed, in pieces that
     /// are put where they go.
     hint: Vec<(Point<Pixels>, ShapedLine)>,
@@ -1111,6 +1113,25 @@ impl Element for TerminalElement {
             CursorPaint { drawn: cursor_kit::Drawn { paint, cell: cursor_bounds, radius: px(radius), color }, glyph }
         });
 
+        // The trail of a cursor that jumped (`cursor_trail`): the cells it crossed, in the cursor's own ink at the strength the trail has now. None for a
+        // cursor that is an outline (its pane has not the keyboard) or is not drawn, and none for a cell that the screen no longer has (a pane that was
+        // made smaller since the jump). The frames that carry it down to nothing are the cursor's one task's (`cursor_kit::Cursor::frame`).
+        let trail: Vec<(Bounds<Pixels>, Hsla)> = match &cursor {
+            Some(shown) if !shown.drawn.paint.hollow => {
+                let now = cursor_kit::clock(cx);
+                let ink = to_hsla(palette.cursor);
+                self.view
+                    .read(cx)
+                    .cursor
+                    .trail_at(now)
+                    .into_iter()
+                    .filter(|(cell, _)| cell.row < rows && cell.column < cols)
+                    .map(|(cell, alpha)| (Bounds::new(cell_at(cell.row, cell.column), size(px(cell_w), px(cell_h))), ink.opacity(alpha)))
+                    .collect()
+            }
+            _ => Vec::new(),
+        };
+
         // The rest of a command, in grey, from the cursor on. Under a block
         // cursor its first letter is in the colour of the text of the cursor,
         // which is what can be read there.
@@ -1285,6 +1306,7 @@ impl Element for TerminalElement {
             fitted,
             blocks: blocks_out,
             cursor,
+            trail,
             hint,
             hint_cap,
             marked,
@@ -1372,6 +1394,12 @@ impl Element for TerminalElement {
                 if !crate::widgets::step_mode() {
                     window.request_animation_frame();
                 }
+            }
+
+            // The cells that a cursor that jumped crossed, in its ink and fading, are under the text with the cursor's own block. No frame is asked
+            // for here: the cursor's one task is asleep until the next step of the fade, and none is after the last.
+            for (rect, color) in &layout.trail {
+                window.paint_quad(fill(*rect, *color));
             }
 
             // A block cursor goes under the text, which is redrawn in the
