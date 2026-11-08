@@ -14,6 +14,12 @@ impl Drop for Restore {
     }
 }
 
+/// How many points above its card a Thread has, of the window's frame: the bar's row and the head's together while the head stands inside the card (two rows), the bar's
+/// row alone while the head stands in it (one row).
+fn rows_above_the_card(bar: TopRow, head: PaneHead, head_in_the_row: bool) -> f32 {
+    if head_in_the_row { bar.bar } else { bar.bar + head.height }
+}
+
 #[test]
 fn the_comfortable_row_is_the_bar_as_it_always_was() {
     assert_eq!(TOP_ROW_COMFORTABLE, TopRow { bar: 44.0 });
@@ -42,6 +48,8 @@ fn the_top_row_is_read_from_one_place_and_follows_the_look_of_the_heads() {
         assert_eq!((top_row(), pane_head()), (row, head), "{style:?}: the row and the head of a look are read together");
     }
     assert_eq!(DENSITY_METRICS.map(|(style, ..)| style), [PaneStyle::Comfortable, PaneStyle::Compact]);
+    assert_eq!(density_metrics(PaneStyle::Comfortable), (TOP_ROW_COMFORTABLE, PANE_HEAD_COMFORTABLE));
+    assert_eq!(density_metrics(PaneStyle::Compact), (TOP_ROW_COMPACT, PANE_HEAD_COMPACT));
 }
 
 #[test]

@@ -1366,10 +1366,7 @@ pub fn pane_style() -> PaneStyle {
 
 /// The numbers of the head of a pane as it is drawn now.
 pub fn pane_head() -> PaneHead {
-    match pane_style() {
-        PaneStyle::Comfortable => PANE_HEAD_COMFORTABLE,
-        PaneStyle::Compact => PANE_HEAD_COMPACT,
-    }
+    density_metrics(pane_style()).1
 }
 
 // ---- the top row of the window ----------------------------------------------------------------------------------------
@@ -1392,22 +1389,22 @@ pub const TOP_ROW_COMPACT: TopRow = TopRow { bar: 38.0 };
 
 /// The numbers of the top row as they are drawn now.
 pub fn top_row() -> TopRow {
-    match pane_style() {
-        PaneStyle::Comfortable => TOP_ROW_COMFORTABLE,
-        PaneStyle::Compact => TOP_ROW_COMPACT,
-    }
+    density_metrics(pane_style()).0
 }
 
-/// Both looks as data, the rows that the pins read: the look, its bar and its head.
+/// Both looks as data, the ONE table of the window's top: the look, its bar and its head. `top_row`, `pane_head` and the pins read their row from here, so no number of a
+/// look is spelled anywhere else.
 pub const DENSITY_METRICS: [(PaneStyle, TopRow, PaneHead); 2] = [
     (PaneStyle::Comfortable, TOP_ROW_COMFORTABLE, PANE_HEAD_COMFORTABLE),
     (PaneStyle::Compact, TOP_ROW_COMPACT, PANE_HEAD_COMPACT),
 ];
 
-/// How many points above its card a Thread has, of the window's frame: the bar's row and the head's together while the head stands inside the card (two rows), the bar's
-/// row alone while the head stands in it (one row).
-pub fn rows_above_the_card(bar: TopRow, head: PaneHead, head_in_the_row: bool) -> f32 {
-    if head_in_the_row { bar.bar } else { bar.bar + head.height }
+/// The bar and the head of one look: its row of `DENSITY_METRICS`.
+pub fn density_metrics(style: PaneStyle) -> (TopRow, PaneHead) {
+    DENSITY_METRICS
+        .iter()
+        .find(|(look, ..)| *look == style)
+        .map_or((TOP_ROW_COMFORTABLE, PANE_HEAD_COMFORTABLE), |(_, bar, head)| (*bar, *head))
 }
 
 #[cfg(test)]
