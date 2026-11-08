@@ -3,12 +3,12 @@
 //! What the machine decides and the code must not: where a program of a given name is (a PATH is cut at `:` on a Unix and at `;` on
 //! Windows, a program is its name or its name with one of the endings that machine runs, and a file can be run by its exec bit or by its
 //! ending), and how a helper that Cursio starts for itself (git, the GitHub CLI, a login shell asked for its PATH, an adapter's installer)
-//! is cut off from us: a session or a group of its own on a Unix, no console window and a group of its own on Windows. On a Mac and on
-//! Linux every answer is what the callers did where they stood; on Windows it is the same question asked of the machine that is there.
+//! is started: with no console window on Windows (`command`, `quiet`). Ending a helper, a group or a session of its own is `os_process`'s.
+//! On a Mac and on Linux every answer is what the callers did where they stood; on Windows it is the same question asked of the machine that is there.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus};
+use std::process::Command;
 
 // ---- where a program is
 
@@ -139,290 +139,11 @@ pub fn quiet(command: &mut Command) -> &mut Command {
     }
 }
 
-/// Starts the program as the leader of a process group of its own, which is ended whole with `kill_group`: `process_group(0)` on a Unix;
-/// on Windows a group of its own and no window, as `quiet` asks.
-pub fn own_group(command: &mut Command) -> &mut Command {
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt as _;
-        command.process_group(0)
-    }
-    #[cfg(windows)]
-    {
-        quiet(command)
-    }
-}
-
-/// Starts the program as the leader of a session and a group of its own, with the signal mask unblocked: it has no terminal of ours to
-/// disturb or to ask a person on, and all it starts can be ended with it. On Windows a group of its own and no window, as `quiet` asks.
-pub fn own_session(command: &mut Command) -> &mut Command {
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt as _;
-        // SAFETY: only `setsid` and the signal mask, which are async-signal-safe, are touched between fork and exec.
-        unsafe {
-            command.pre_exec(|| {
-                crate::pty::unblock_signals();
-                libc::setsid();
-                Ok(())
-            });
-        }
-        command
-    }
-    #[cfg(windows)]
-    {
-        quiet(command)
-    }
-}
-
-/// Ends the program that leads the group `pid` names (`own_group`, `own_session`), and everything that it started. On a Unix it is a
-/// `SIGKILL` to the group, and the program must not have been waited for yet, so that its number is not another's. On Windows the system's
-/// own `taskkill` ends the program and what it started (`/T`), whatever they say (`/F`): the standard library has neither a signal to a
-/// group nor a job object.
-pub fn kill_group(pid: i32) {
-    #[cfg(unix)]
-    {
-        // SAFETY: a signal to the group that `pid` leads; it is not waited for yet, so its number is not another's.
-        unsafe {
-            libc::kill(-pid, libc::SIGKILL);
-        }
-    }
-    #[cfg(windows)]
-    {
-        let _ = taskkill(pid, true);
-    }
-}
-
-/// Ends the one program that `pid` names, and says whether the system let it: asked to (`SIGTERM`), or at once (`SIGKILL`, which it cannot
-/// ignore) when `force` is set, on a Unix. A Windows has no polite word for a program with no window of its own, so there both are `taskkill /F`,
-/// which ends that program and none that it started. The error is the system's own words.
-pub fn end_program(pid: u32, force: bool) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        let signal = if force { libc::SIGKILL } else { libc::SIGTERM };
-        // SAFETY: the caller has found `pid` among the live descendants of a pane's shell a moment ago.
-        let rc = unsafe { libc::kill(pid as libc::pid_t, signal) };
-        if rc == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
-    }
-    #[cfg(windows)]
-    {
-        let _ = force;
-        taskkill(pid as i32, false)
-    }
-}
-
-/// The system's own `taskkill`, by its whole path, for one program and, with `tree`, what it started: it ends them whatever they say (`/F`).
-#[cfg(windows)]
-fn taskkill(pid: i32, tree: bool) -> std::io::Result<()> {
-    let system = std::env::var_os("SystemRoot").map(PathBuf::from).filter(|root| root.is_absolute()).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-    let mut ender = command(system.join("System32").join("taskkill.exe"));
-    ender.args(["/PID", &pid.to_string()]);
-    if tree {
-        ender.arg("/T");
-    }
-    ender.arg("/F").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-    if ender.status()?.success() {
-        Ok(())
-    } else {
-        Err(std::io::Error::other("the system would not end it"))
-    }
-}
-
-/// Asks the program `pid` names to end, as `SIGTERM` does on a Unix, so that it can tidy up, and says whether it could be asked. A Windows
-/// has no such word for a program with no window of its own (a Ctrl+C event needs system calls that the standard library does not wrap),
-/// so there it says no and the caller goes on to `kill_group` at once.
-pub fn ask_to_end(pid: i32) -> bool {
-    #[cfg(unix)]
-    {
-        // SAFETY: a signal to the program that was just started, which is not yet waited for, so its number is its own.
-        unsafe {
-            libc::kill(pid, libc::SIGTERM);
-        }
-        true
-    }
-    #[cfg(windows)]
-    {
-        let _ = pid;
-        false
-    }
-}
-
-/// The number of the signal that ended a program, if one did. A program of Windows is never ended by one, so there it is none.
-pub fn signal_of(status: &ExitStatus) -> Option<i32> {
-    #[cfg(unix)]
-    {
-        std::os::unix::process::ExitStatusExt::signal(status)
-    }
-    #[cfg(windows)]
-    {
-        let _ = status;
-        None
-    }
-}
-
-/// What `gitops::drain` reads a program's pipe through. A pipe on a Unix has a file descriptor, which `drain` puts in the mode where a read never
-/// waits; on Windows the standard library cannot do that to a pipe, so any reader will do there and `Unblocked` is made of it.
-#[cfg(unix)]
-pub trait Pipe: std::io::Read + std::os::fd::AsRawFd + Send + 'static {}
-#[cfg(unix)]
-impl<T: std::io::Read + std::os::fd::AsRawFd + Send + 'static> Pipe for T {}
-/// What `gitops::drain` reads a program's pipe through (see the Unix one).
-#[cfg(windows)]
-pub trait Pipe: std::io::Read + Send + 'static {}
-#[cfg(windows)]
-impl<T: std::io::Read + Send + 'static> Pipe for T {}
-
-/// A reader that waits, read as if it did not: a thread reads `source` as its words come, and a read of this one takes what has come, says
-/// `WouldBlock` where nothing has, and says `Ok(0)` once the source is at its end (or has failed, after the failure was given once). It is how
-/// a pipe is drained on a Windows, where a read of a pipe cannot be made not to wait the way a Unix makes a descriptor.
-#[cfg(any(windows, test))]
-pub struct Unblocked {
-    chunks: std::sync::mpsc::Receiver<std::io::Result<Vec<u8>>>,
-    chunk: Vec<u8>,
-    at: usize,
-}
-
-#[cfg(any(windows, test))]
-impl Unblocked {
-    pub fn new(mut source: impl std::io::Read + Send + 'static) -> Unblocked {
-        let (sender, chunks) = std::sync::mpsc::channel();
-        let _ = std::thread::Builder::new().spawn(move || {
-            let mut bytes = [0u8; 8 * 1024];
-            loop {
-                match source.read(&mut bytes) {
-                    Ok(0) => break,
-                    Ok(count) => {
-                        if sender.send(Ok(bytes[..count].to_vec())).is_err() {
-                            break;
-                        }
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-                    Err(error) => {
-                        let _ = sender.send(Err(error));
-                        break;
-                    }
-                }
-            }
-        });
-        Unblocked { chunks, chunk: Vec::new(), at: 0 }
-    }
-}
-
-#[cfg(any(windows, test))]
-impl std::io::Read for Unblocked {
-    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
-        if self.at >= self.chunk.len() {
-            match self.chunks.try_recv() {
-                Ok(Ok(chunk)) => {
-                    self.chunk = chunk;
-                    self.at = 0;
-                }
-                Ok(Err(error)) => return Err(error),
-                Err(std::sync::mpsc::TryRecvError::Empty) => return Err(std::io::ErrorKind::WouldBlock.into()),
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => return Ok(0),
-            }
-        }
-        let count = into.len().min(self.chunk.len() - self.at);
-        into[..count].copy_from_slice(&self.chunk[self.at..self.at + count]);
-        self.at += count;
-        Ok(count)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testkit::scratch::Scratch;
     use std::time::{Duration, Instant};
-
-    /// A reader that gives each part after its own wait, as a pipe does, and then fails with `error` if one is given, or ends.
-    struct Parts {
-        parts: std::collections::VecDeque<(Duration, Vec<u8>)>,
-        error: Option<std::io::ErrorKind>,
-    }
-
-    impl std::io::Read for Parts {
-        fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
-            let Some((wait, mut part)) = self.parts.pop_front() else {
-                return match self.error.take() {
-                    Some(kind) => Err(kind.into()),
-                    None => Ok(0),
-                };
-            };
-            std::thread::sleep(wait);
-            let count = into.len().min(part.len());
-            into[..count].copy_from_slice(&part[..count]);
-            if count < part.len() {
-                part.drain(..count);
-                self.parts.push_front((Duration::ZERO, part));
-            }
-            Ok(count)
-        }
-    }
-
-    fn parts(list: &[(u64, &str)], error: Option<std::io::ErrorKind>) -> Parts {
-        Parts { parts: list.iter().map(|(ms, text)| (Duration::from_millis(*ms), text.as_bytes().to_vec())).collect(), error }
-    }
-
-    /// Reads `reader` as `Buffer::drain_ready` does, with a buffer of `size`, until it says the end or fails, and counts the refusals to wait.
-    /// A reader that is still going after ten seconds is told as a failure of kind `TimedOut`, which no test here expects.
-    fn read_all(reader: &mut Unblocked, size: usize) -> (Vec<u8>, usize, Option<std::io::ErrorKind>) {
-        use std::io::Read as _;
-        let (mut got, mut would_block) = (Vec::new(), 0);
-        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
-        let mut bytes = vec![0u8; size];
-        while Instant::now() < until {
-            match reader.read(&mut bytes) {
-                Ok(0) => return (got, would_block, None),
-                Ok(count) => got.extend_from_slice(&bytes[..count]),
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    would_block += 1;
-                    std::thread::sleep(Duration::from_millis(2));
-                }
-                Err(error) => return (got, would_block, Some(error.kind())),
-            }
-        }
-        (got, would_block, Some(std::io::ErrorKind::TimedOut))
-    }
-
-    #[test]
-    fn a_reader_that_waits_is_read_without_waiting_and_gives_all_of_it_in_order() {
-        let mut reader = Unblocked::new(parts(&[(0, "ab"), (60, "cde"), (0, "f")], None));
-        let (got, would_block, failed) = read_all(&mut reader, 4);
-        assert_eq!(String::from_utf8(got).unwrap(), "abcdef", "every byte, in the order it came, through a buffer smaller than a part");
-        assert!(would_block > 0, "while the source waited a read said so and did not wait with it");
-        assert_eq!(failed, None);
-        use std::io::Read as _;
-        assert_eq!(reader.read(&mut [0u8; 4]).unwrap(), 0, "at its end it goes on saying so");
-        assert_eq!(reader.read(&mut [0u8; 4]).unwrap(), 0);
-    }
-
-    #[test]
-    fn a_read_that_has_nothing_to_give_yet_comes_back_at_once() {
-        use std::io::Read as _;
-        let mut reader = Unblocked::new(parts(&[(400, "late")], None));
-        let begun = Instant::now();
-        let error = reader.read(&mut [0u8; 8]).unwrap_err();
-        assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock);
-        assert!(begun.elapsed() < crate::testkit::slack_below(Duration::from_millis(300), Duration::from_millis(400)), "it did not wait for the source");
-    }
-
-    #[test]
-    fn a_failure_of_the_source_is_told_once_after_what_came_before_it_and_then_it_is_the_end() {
-        let mut reader = Unblocked::new(parts(&[(0, "xy")], Some(std::io::ErrorKind::BrokenPipe)));
-        let (got, _, failed) = read_all(&mut reader, 16);
-        assert_eq!(got, b"xy");
-        assert_eq!(failed, Some(std::io::ErrorKind::BrokenPipe));
-        let (more, _, failed) = read_all(&mut reader, 16);
-        assert!(more.is_empty() && failed.is_none(), "after the failure it is at its end");
-    }
-
-    #[test]
-    fn a_source_with_nothing_in_it_is_at_its_end() {
-        let mut reader = Unblocked::new(std::io::empty());
-        let (got, _, failed) = read_all(&mut reader, 8);
-        assert!(got.is_empty() && failed.is_none());
-    }
 
     fn words(list: &[&str]) -> Vec<String> {
         list.iter().map(|word| (*word).to_string()).collect()
@@ -509,38 +230,6 @@ mod tests {
         assert_eq!(find_program("tool", OsStr::new("")), None);
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn a_helper_that_is_the_leader_of_its_group_is_ended_whole_and_says_it_was_a_signal_that_ended_it() {
-        use std::os::unix::process::ExitStatusExt as _;
-        let mut command = Command::new("/bin/sleep");
-        command.arg("30").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-        let mut child = own_group(&mut command).spawn().expect("a sleep to start");
-        let pid = child.id() as i32;
-        // SAFETY: asks for a number and gives nothing away.
-        assert_eq!(unsafe { libc::getpgid(pid) }, pid, "it leads a group of its own");
-        kill_group(pid);
-        let status = child.wait().unwrap();
-        assert_eq!(signal_of(&status), Some(libc::SIGKILL));
-        assert_eq!(status.signal(), Some(libc::SIGKILL));
-        let done = Command::new("/bin/sh").arg("-c").arg("exit 3").status().unwrap();
-        assert_eq!((signal_of(&done), done.code()), (None, Some(3)));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_helper_that_is_the_leader_of_a_session_has_no_terminal_of_ours() {
-        let mut command = Command::new("/bin/sleep");
-        command.arg("30").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-        let mut child = own_session(&mut command).spawn().expect("a sleep to start");
-        let pid = child.id() as i32;
-        // SAFETY: asks for numbers and gives nothing away.
-        let (session, group) = unsafe { (libc::getsid(pid), libc::getpgid(pid)) };
-        kill_group(pid);
-        let _ = child.wait();
-        assert_eq!((session, group), (pid, pid), "it is the leader of a session and of a group, both its own");
-    }
-
     #[test]
     fn the_program_of_a_command_line_is_its_first_word_that_is_no_setting_with_its_quotes_taken_off() {
         assert_eq!(program_of("claude --flag"), Some("claude"));
@@ -582,20 +271,6 @@ mod tests {
         assert!(way_is_no_program(program_of(&gone).unwrap()));
     }
 
-    #[cfg(windows)]
-    #[test]
-    fn a_helper_is_ended_whole_by_its_number_on_windows() {
-        let mut command = Command::new(crate::os_shell::default_shell());
-        command.args(["-NoProfile", "-Command", "Start-Sleep -Seconds 60"]).stdin(std::process::Stdio::null());
-        let mut child = own_group(&mut command).spawn().expect("a shell to start");
-        kill_group(child.id() as i32);
-        let until = std::time::Instant::now() + crate::testkit::slack_for(std::time::Duration::from_secs(20));
-        while child.try_wait().unwrap().is_none() {
-            assert!(std::time::Instant::now() < until, "it was not ended");
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-    }
-
     /// What a child that is this test program itself says of the console it has. It says nothing unless `CURSIO_CONSOLE_PROBE` is set, which
     /// is how the test below asks it to: a plain run of the tests has nothing to report here.
     #[cfg(windows)]
@@ -634,21 +309,11 @@ mod tests {
     fn a_helper_has_a_console_of_its_own_with_no_window_however_it_is_started() {
         let own = "CONSOLE window=false programs=1";
         let exe = std::env::current_exe().unwrap();
-        let ways: [(&str, fn(&Path) -> Command); 6] = [
+        let ways: [(&str, fn(&Path) -> Command); 4] = [
             ("command", |exe| command(exe)),
             ("quiet", |exe| {
                 let mut started = Command::new(exe);
                 quiet(&mut started);
-                started
-            }),
-            ("own_group", |exe| {
-                let mut started = Command::new(exe);
-                own_group(&mut started);
-                started
-            }),
-            ("own_session", |exe| {
-                let mut started = Command::new(exe);
-                own_session(&mut started);
                 started
             }),
             ("os_process::own_group", |exe| {
@@ -665,7 +330,7 @@ mod tests {
         for (name, start) in ways {
             assert_eq!(console_of(start(&exe)), own, "a helper started by `{name}` would open a console window on the screen, or share ours");
         }
-        // What the six are not to be: a child that is started with nothing asked either shares the console of this program or opens a window
+        // What the four are not to be: a child that is started with nothing asked either shares the console of this program or opens a window
         // of its own, so the line that says it differs from theirs whatever the console of this test is.
         assert_ne!(console_of(Command::new(&exe)), own, "the way to tell a console with no window from the others does not tell");
     }
