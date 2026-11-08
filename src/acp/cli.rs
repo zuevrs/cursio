@@ -2196,11 +2196,7 @@ mod tests {
             log = log.display()
         );
         std::fs::write(&staged, script).unwrap();
-        {
-            #[cfg(unix)]
-            use std::os::unix::fs::PermissionsExt as _;
-            crate::os_fs::set_mode(&staged, 0o755).unwrap();
-        }
+        crate::os_fs::set_mode(&staged, 0o755).unwrap();
         std::fs::rename(&staged, &program).unwrap();
         // What the program has written, once at least `count` lines of it are there.
         let says = |count: usize| -> Vec<String> {

@@ -143,7 +143,6 @@ pub fn quiet(command: &mut Command) -> &mut Command {
 mod tests {
     use super::*;
     use crate::testkit::scratch::Scratch;
-    use std::time::{Duration, Instant};
 
     fn words(list: &[&str]) -> Vec<String> {
         list.iter().map(|word| (*word).to_string()).collect()

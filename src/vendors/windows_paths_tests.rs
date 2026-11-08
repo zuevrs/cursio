@@ -2,10 +2,13 @@
 //! names with `/` below a folder is added a name at a time (build179 t1).
 
 use super::*;
+#[cfg(windows)]
 use crate::sessions::Product;
+#[cfg(windows)]
 use crate::testkit::scratch::Scratch;
 
 /// A session file of its own with these lines, and the folder that holds it.
+#[cfg(windows)]
 fn session_file(name: &str, lines: &[&str]) -> (Scratch, PathBuf) {
     let dir = Scratch::new(name);
     dir.create();
