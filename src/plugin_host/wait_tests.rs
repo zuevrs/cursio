@@ -369,7 +369,9 @@ fn run_host_resyncing(name: &str, plugins: &[(&str, &str)], budgets: Budgets, re
     std::fs::create_dir_all(&data_dir).unwrap();
     for (id, script) in plugins {
         std::fs::create_dir_all(plugins_dir.join(id)).unwrap();
-        let manifest = format!("id = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\nrun = [\"sh\", \"-c\", \"{script}\"]\n");
+        // The script is one line for the shell of the system, `sh -c` on a Unix and `cmd /c` on Windows: `exit 1` is the same word in both.
+        let (shell, flag) = if cfg!(windows) { ("cmd", "/c") } else { ("sh", "-c") };
+        let manifest = format!("id = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\nrun = [\"{shell}\", \"{flag}\", \"{script}\"]\n");
         std::fs::write(plugins_dir.join(id).join("plugin.toml"), manifest).unwrap();
     }
     let probe = Arc::new(Probe::default());
