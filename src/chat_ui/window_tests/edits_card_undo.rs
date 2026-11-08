@@ -3,8 +3,11 @@ use crate::chat::{Detail, How};
 
 fn temp_repo(label: &str) -> PathBuf {
     let dir = crate::testkit::scratch::fresh(&format!("edits-card-undo-{label}"));
-    let ok = std::process::Command::new("git").args(["init", "-q"]).current_dir(&dir).status().unwrap().success();
-    assert!(ok, "git init");
+    // An undo puts the files back as the git of the machine writes them, with its `core.autocrlf` (Git for Windows sets it on): the test reads its own bytes.
+    for args in [&["init", "-q"][..], &["config", "core.autocrlf", "false"][..]] {
+        let ok = std::process::Command::new("git").args(args).current_dir(&dir).status().unwrap().success();
+        assert!(ok, "git {args:?}");
+    }
     dir
 }
 
