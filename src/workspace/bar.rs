@@ -95,6 +95,12 @@ const KEEPS_FILES: f32 = design::rhythm::CONTROL + design::rhythm::BETWEEN_BUTTO
 const KEEPS_TASKS: f32 = 2.0 * (design::rhythm::CONTROL + design::rhythm::BETWEEN_BUTTONS) + 16.0;
 const KEEPS_PROJECT: f32 = 104.0;
 
+/// What the right side keeps in the bar's row for what it draws, in points: the search, the gap between the groups, the one menu and the margin always, and the slot of each of
+/// the rest that is drawn. The heads that stand in the row (`head_row.rs`) are laid to this until the frame that draws the buttons has measured where they begin.
+pub(super) fn keeps_room(files: bool, tasks: bool, project: bool) -> f32 {
+    KEEPS_TAIL + if files { KEEPS_FILES } else { 0.0 } + if tasks { KEEPS_TASKS } else { 0.0 } + if project { KEEPS_PROJECT } else { 0.0 }
+}
+
 /// The old closed rule, as one call: the project goes first, then the new task and the door, then the files; the search and the one menu
 /// are never taken away. A button that did not fit was cut off at the window's edge, under the pointer's reach, and was said by nothing.
 #[cfg(test)]
@@ -322,7 +328,10 @@ impl Workspace {
         let vertical = self.vertical() && (left > 0.0 || hides || put_away);
         let draw_strip = strip_is_drawn(vertical, self.gallery);
         let top = crate::sidebar::top(vertical, left > 0.0, self.front_is_listed(cx));
-        let front = top.front_in_bar.then(|| self.render_front_tab(left == 0.0, cx));
+        // With the list at the left the heads of the panes at the top stand in this row (`head_row.rs`): the bar draws its buttons at the right end of it, and the tab in front is
+        // named by the head of its pane.
+        let merged = self.heads_are_in_the_bar();
+        let front = (top.front_in_bar && !merged).then(|| self.render_front_tab(left == 0.0, cx));
 
         let sessions_toggle = self.sessions_toggle(cx);
         // The strip has the layout button, after the sessions' toggle, in a window that the list could be drawn in.
@@ -847,11 +856,22 @@ impl Workspace {
             // The mark that a newer Cursio or agent is out (`update_notice`): a dot and a word, or the dot alone in a window under 480 points.
             + update_notice::mark_room(self.update_mark_count(), window_width)
             + controls::SM;
+        // The heads that stand in this row take what the strip's tabs take along the top: the cards before the last head and its least (`head_row::HEAD_LEAST`), so that the buttons at
+        // the right give way before that head does.
+        let taken = if merged {
+            self.heads_take(left) + update_notice::mark_room(self.update_mark_count(), window_width) + controls::SM
+        } else {
+            taken
+        };
         // The chip that names the project is drawn where there is a name to say (`build130_tab_list_one_list`, his A556 «projects хз зачем в шапке»): a pane in
         // no project made it the word `Projects`, which names nothing. The doors to the projects stay: the search and ⌘O, the View menu's `Go to a Project…`,
         // and a line of the one menu (a button that is not drawn has its line there, as one that the person hid).
         let bar_hidden_now = if self.bar_project().is_none() { bar_hidden.with("projects-chip", true) } else { bar_hidden.clone() };
         let draws = bar_draws(window_width - left - taken, &bar_hidden_now, alerts.total() > 0, !self.dock_drawn(files_panel::Side::Left, window));
+        // The last head of the row stops short of where the buttons begin: the place the last frame measured, or until there is one what their slots say (`head_row.rs`).
+        if merged {
+            self.note_group_left(window_width, &draws, update_notice::mark_room(self.update_mark_count(), window_width));
+        }
         // What is not drawn is a line of the one menu: the right side's, and what the person hid on the left (where the button would stand).
         let away: Vec<&'static str> = chrome_buttons::buttons(chrome_buttons::Place::Bar)
             .map(|button| button.id)
@@ -881,6 +901,8 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(design::rhythm::BETWEEN_THINGS))
+            // The heads of the panes stand in the row's left part (drawn with the panes, over this bar): its own buttons keep to the right end.
+            .when(merged, |this| this.justify_end())
             // The window has no title bar of its own to drag it by, so the
             // empty parts of this one do the job. (With a sidebar, the traffic lights are on that.)
             .when(left == 0.0 && !window.is_fullscreen(), |this| {
@@ -957,7 +979,7 @@ impl Workspace {
             })
             .children(front)
             // With nothing named here the free part of the bar is a place to take the window by, as the strip's free end is.
-            .when(vertical && !top.front_in_bar, |this| {
+            .when(vertical && !top.front_in_bar && !merged, |this| {
                 this.child(
                     div()
                         .flex_1()
@@ -1072,6 +1094,8 @@ impl Workspace {
                     )
                 })
             })
+            // In the row with the heads: a mark that takes no room and says where the buttons begin, so that the last head stops short of them (`head_row.rs`).
+            .when(merged, |this| this.child(self.group_marker()))
             // The chips of the plugins that are running stand at the right end of the strip, before the project: they are the first
             // thing to fold away behind one chip when the window is narrow.
             .children(self.render_plugin_chips(f32::from(crate::scale::viewport(window).width), cx))
@@ -1561,9 +1585,9 @@ pub const STRIP_THUMB_HEIGHT: f32 = 96.0;
 #[cfg(test)]
 pub const MAX_STRIP_THUMB_CARDS: usize = 16;
 
-/// Returns the height of the horizontal top bar (`44pt` when compact, `116pt` when expanded).
+/// Returns the height of the horizontal top bar (`44pt` at rest, `38pt` in the compact look (`design::top_row`), `116pt` when expanded).
 pub fn strip_bar_height(expanded: bool) -> f32 {
-    if expanded { STRIP_EXPANDED_HEIGHT } else { BAR_HEIGHT }
+    if expanded { STRIP_EXPANDED_HEIGHT } else { bar_row() }
 }
 
 /// Builds up to `MAX_STRIP_THUMB_CARDS` (`168x96pt`) live thumbnail cards around `active` for the horizontal tab strip

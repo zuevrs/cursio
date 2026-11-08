@@ -7,7 +7,7 @@
 //! stays reachable: the search, a new tab and the files have their keys and lines in the menus, the folder and the branch are in the head's words, and the lines of
 //! the bar's one menu (the browser, the automations, the computers, Customize View, the settings, and the buttons that the calm set or the person hid) are lines of
 //! the `...` of that first head. A list that is shown, tabs along the top, a window under 480 points (which has no list to put away) and the browser's window keep
-//! the bar as it was.
+//! the bar as it was (with the list shown the bar is drawn, and the heads of the panes at the top stand in its row: `head_row.rs`).
 
 use super::bar_menu::{MoreLine, more_lines};
 use super::menus::{LineDo, MenuLine};
@@ -46,11 +46,26 @@ pub(super) struct OneRowState {
     /// bar's, until the first time they are moved. It is the place and not the row's height that is remembered, so that a switch between the bar and one row moves them,
     /// and in real points so that a change of the interface scale, which moves the middle with the same design points, moves them too (`put_the_lights`, b1010).
     pub(super) lights: Cell<f32>,
+    /// The heads that stand in the bar's row this frame while the list is at the left (`head_row.rs`): None while every head is inside its card.
+    pub(super) head_row: std::cell::RefCell<Option<super::head_row::HeadRow>>,
+    /// Where the bar's own buttons began at the right of the row in the last frame that painted them, in design points from the window's left edge: the heads stop short of it.
+    /// Shared with the mark in the bar that measures it (`head_row::Workspace::group_marker`).
+    pub(super) measured: std::rc::Rc<Cell<f32>>,
+    /// The place that the heads of this frame were laid to: the measured one, or until there is one the estimate of the bar's slots.
+    pub(super) group_left: Cell<f32>,
 }
 
 impl Default for OneRowState {
     fn default() -> Self {
-        OneRowState { frame: Default::default(), lights: Cell::new(crate::scale::lens(BAR_HEIGHT / 2.0)) }
+        // The window's buttons are first where the window put them, in the comfortable bar's row (`app.rs`): a compact look moves them in the first frame. In REAL points
+        // (b1010: `lights` is what the system was told, and the system does not scale).
+        OneRowState {
+            frame: Default::default(),
+            lights: Cell::new(crate::scale::lens(BAR_HEIGHT / 2.0)),
+            head_row: Default::default(),
+            measured: Default::default(),
+            group_left: Default::default(),
+        }
     }
 }
 
@@ -106,9 +121,10 @@ impl Workspace {
         Some(Corner { pad: row.sessions_pad, lights: row.lights })
     }
 
-    /// Whether the head of this pane stands in the top row of a window in one row, where its free part takes the window by.
+    /// Whether the head of this pane stands in the top row of a window in one row, or in the bar's row (`head_row.rs`), where its free part takes the window by.
     pub(super) fn heads_the_window(&self, id: PaneId) -> bool {
         self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| row.top.contains(&id))
+            || self.sidebar.one_row.head_row.borrow().as_ref().is_some_and(|row| row.top.iter().any(|(pane, _)| *pane == id))
     }
 
     /// How many buttons the corner draws: the way back for the list, and Sessions unless the person hid it.
@@ -151,7 +167,7 @@ impl Workspace {
     pub(super) fn note_one_row(&self, one_row: bool, sessions_at_left: bool, panes: &[(PaneId, Rect)], top: f32, window: &Window) {
         if !one_row {
             self.sidebar.one_row.frame.replace(None);
-            self.put_the_lights(BAR_HEIGHT / 2.0, window);
+            self.put_the_lights(bar_row() / 2.0, window);
             return;
         }
         // The bar's controls are not drawn: a script that looks for one by its name finds nothing (the corner draws its own `sessions` after this).

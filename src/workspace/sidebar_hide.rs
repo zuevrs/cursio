@@ -179,7 +179,7 @@ impl Workspace {
         let hiding = &self.sidebar.hiding;
         Moment {
             width: model::width(hiding.view.width, true, self.sidebar.width),
-            top: BAR_HEIGHT,
+            top: bar_row(),
             free: hiding.free && hiding.view.active,
             pressed: hiding.pressed,
             held: self.drawer_is_held(cx),
@@ -241,7 +241,7 @@ impl Workspace {
         // The edge is the window's own margin (`INSET`), which no pane covers; a program that has the mouse is asked all the same, for a
         // layout in which a pane would reach it.
         let free = match at {
-            Some(at) if hide::at_edge(place, BAR_HEIGHT) => !self.program_has_the_mouse(at, cx),
+            Some(at) if hide::at_edge(place, bar_row()) => !self.program_has_the_mouse(at, cx),
             _ => true,
         };
         let hiding = &mut self.sidebar.hiding;
@@ -475,7 +475,7 @@ impl Workspace {
                 div()
                     .absolute()
                     .left(px(2.0))
-                    .top(px(BAR_HEIGHT + 12.0))
+                    .top(px(bar_row() + 12.0))
                     .w(px(4.0))
                     .h(px(28.0))
                     .rounded_full()

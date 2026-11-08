@@ -320,7 +320,7 @@ impl Workspace {
     /// Where a menu opens when no pointer says: under the right end of the bar, by the `...`.
     fn customize_default_at(window: &Window) -> gpui_kit::Point<gpui_kit::Pixels> {
         let width = crate::scale::viewport(window).width;
-        gpui_kit::point(width - crate::scale::px(40.0), crate::scale::px(BAR_HEIGHT - 6.0))
+        gpui_kit::point(width - crate::scale::px(40.0), crate::scale::px(bar_row() - 6.0))
     }
 
     /// Opens it at the right end of the bar, where there is no pointer to say (the View menu, the palette).

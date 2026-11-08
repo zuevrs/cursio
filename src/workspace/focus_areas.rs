@@ -283,10 +283,10 @@ impl Workspace {
         // The cards begin under the bar, or at the window's top edge in a window in one row (`one_row.rs`).
         let top = self.cards_top(width);
         let tall = (height - top - INSET).max(0.0);
-        let column = (height - BAR_HEIGHT - sidebar::FOOT).max(0.0);
+        let column = (height - bar_row() - sidebar::FOOT).max(0.0);
         let rect = match ring.area {
             // The column of the tabs, or the drawer of a hidden list while it is up.
-            Area::Rail => Rect::new(0.0, BAR_HEIGHT, self.list_width(width), column),
+            Area::Rail => Rect::new(0.0, bar_row(), self.list_width(width), column),
             Area::Sessions if sessions_width > 0.0 => Rect::new(left + INSET, top, sessions_width, tall),
             Area::Sessions => return None,
             Area::Panes => panes.iter().find(|(id, _)| *id == focused).map(|(_, rect)| *rect)?,

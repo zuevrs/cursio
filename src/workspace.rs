@@ -701,6 +701,10 @@ mod look_editor;
 // `Insert recent path...` (`build186`, l2): the list, the typing of the path that is picked, and the key that a person gives it.
 #[cfg(all(test, feature = "offscreen"))]
 mod recent_paths_window_tests;
+// With the list of the tabs at the left the head of a pane stands in the bar's row: one row at the top of the window, not two (`design22_one_row_chrome`).
+mod head_row;
+#[cfg(all(test, feature = "offscreen"))]
+mod head_row_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -755,6 +759,12 @@ use std::time::{Duration, Instant};
 /// Height of the bar with the tabs: everything pressed in it, a tab chip too, is 28 high (`design::rhythm::CONTROL`, `tabs::HEIGHT`) and has 8 points of bar
 /// above and below it. The traffic lights sit in its left end (`traffic_light_position` in `app.rs` is worked out from it).
 pub(crate) const BAR_HEIGHT: f32 = 44.0;
+/// The bar's height in the look now (`design::top_row`, one table for both looks): `BAR_HEIGHT` in the comfortable look, six points less in the compact one, where the heads of
+/// the panes are lower too. What stands in the bar's row, or is laid out from its foot, asks this and not the constant, which is the comfortable row and where the window's
+/// buttons are first put.
+pub(crate) fn bar_row() -> f32 {
+    crate::design::top_row().bar
+}
 /// How far above the middle of the bar (in one row, of its first head) the top of the window's three buttons is put. The system draws them, does not scale them
 /// and puts their top where it is told, so the number is a real length that is found by looking, not by halving their size: measured on a Retina picture of the
 /// bar (the owner's A611), with 5.0 the middle of the three circles stood two pixels, one point, lower than the middle of the glyphs beside them, so it is 6.0.
@@ -2193,6 +2203,8 @@ impl Render for Workspace {
         self.files.beside_seen.set(beside);
         // What the row is, told to the heads and the panel that are drawn below: which card wears the window's corner, and which heads take the window by.
         self.note_one_row(one_row, sessions_width > 0.0, &self.layout.panes, top, window);
+        // With the list at the left the heads of the panes at the top stand in the bar's row and the cards begin under it (`head_row.rs`): one row, not two.
+        self.note_head_row(!one_row && self.heads_in_the_bar(f32::from(viewport.width)), &self.layout.panes, top);
         // A tab that went by a way that does not know of the choice (parked, moved into another tab) is let go of.
         self.forget_gone_chosen();
         // A header that was carried is let go of when the drag is over, whichever way it ended.
