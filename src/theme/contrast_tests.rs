@@ -220,7 +220,7 @@ fn drawn(scheme: &Scheme) -> Vec<Pair> {
 }
 
 /// Every pair of every scheme that is under its floor, as `(scheme id, group, what, got, floor)`.
-fn misses_of(schemes: &[Scheme]) -> Vec<(&'static str, &'static str, String, f32, f32)> {
+pub(super) fn misses_of(schemes: &[Scheme]) -> Vec<(&'static str, &'static str, String, f32, f32)> {
     let mut out = Vec::new();
     for scheme in schemes {
         for pair in drawn(scheme) {

@@ -167,3 +167,25 @@ fn a_look_of_the_persons_own_is_changed_where_it_stands(cx: &mut TestAppContext)
     drop(own);
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[gpui_kit::test]
+fn a_pair_that_is_hard_to_read_is_told_and_worn_all_the_same(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    ask(cx, &o, |shell, window, cx| shell.open_theme_editor(false, window, cx));
+    assert!(said(cx, &o).contains("hard to read: no"), "a look of the list says nothing: {}", said(cx, &o));
+    // Nord's own background typed as the text: the words would be gone into the panes. It is told under the text's row, in words, and it is not
+    // refused: the window wears it, and the sheet's one line says that some text is hard to read.
+    typed(cx, &o, Well::Text, "#2e3440");
+    let words = said(cx, &o);
+    assert!(words.contains("hard to read: yes"), "{words}");
+    assert!(words.contains("worry: Text is hard to read on this background"), "{words}");
+    let (look, fg) = o.shell.read_with(cx, |shell, cx| {
+        let theme = shell.local().read(cx).theme;
+        (theme.scheme, theme.term.fg)
+    });
+    assert_eq!((look, fg), (TRYING_ID, rgb(0x2e, 0x34, 0x40)), "a hard pair is worn, never refused");
+    // A readable colour in its place takes the words away again.
+    typed(cx, &o, Well::Text, "#eceff4");
+    let words = said(cx, &o);
+    assert!(words.contains("hard to read: no") && !words.contains("worry:"), "{words}");
+}

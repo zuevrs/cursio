@@ -19,12 +19,18 @@ use crate::import;
 use crate::theme::{over, to_hsla, to_rgb};
 use alacritty_terminal::vte::ansi::Rgb;
 
+mod worry;
+pub use worry::Worry;
+
 /// The id that the window's theme carries while the sheet is trying colours on. It is not an id that a file of looks could be called
 /// (`import::hand_id_ok` wants lower-case letters, digits and dashes), and no look of the list has it.
 pub const TRYING_ID: &str = "(editing)";
 
 /// What the window's theme is called while the sheet is trying colours on.
 pub const TRYING_NAME: &str = "Editing";
+
+/// What the one line over `Save` says when words are hard to read somewhere in the colours as they stand.
+pub const HARD_TO_READ: &str = "Some text is hard to read";
 
 /// The most letters a name may have: the reader of a file cuts a longer one, and the sheet says so before it is cut.
 pub const MOST_LETTERS: usize = 60;
@@ -169,6 +175,8 @@ pub struct Draft {
     good: Tokens,
     /// What each field says now.
     texts: [String; 5],
+    /// What is hard to read or to see in the colours as they stand (`worry.rs`), made again each time they change.
+    worried: Vec<Worry>,
 }
 
 impl Draft {
@@ -177,7 +185,7 @@ impl Draft {
     pub fn new(base: &Scheme, in_place: bool, taken: &[(String, String)]) -> Draft {
         let began = Tokens::of(base);
         let name = if in_place { base.name.to_string() } else { first_name_over(base.name, taken) };
-        Draft {
+        let mut draft = Draft {
             base: *base,
             in_place: in_place.then_some(base.id),
             began_name: name.clone(),
@@ -185,7 +193,10 @@ impl Draft {
             began,
             good: began,
             texts: began.texts(),
-        }
+            worried: Vec::new(),
+        };
+        draft.worried = draft.worries_now();
+        draft
     }
 
     pub fn name(&self) -> &str {
@@ -211,7 +222,11 @@ impl Draft {
     pub fn set_text(&mut self, well: Well, text: &str) {
         self.texts[well.at()] = text.to_string();
         if let Some(colour) = read_hex(text) {
+            let before = self.good;
             self.good.put(well, colour);
+            if self.good != before {
+                self.worried = self.worries_now();
+            }
         }
     }
 
@@ -235,6 +250,7 @@ impl Draft {
         self.good = self.began;
         self.texts = self.began.texts();
         self.name = self.began_name.clone();
+        self.worried = self.worries_now();
     }
 
     /// The look that these colours make, with the sixteen colours of the terminal of the look the sheet began with, and the family that the
@@ -251,8 +267,12 @@ impl Draft {
             ..Hand::default()
         };
         let mut look = made_of(id, name, &hand, &self.base);
-        // Said as a colour, so a selection that lets the pane through (Cursio's own two) is the colour it comes to on the pane, as `Tokens::of` has it.
-        look.term.selection = to_hsla(to_rgb(over(look.term.selection, to_hsla(look.term.bg))));
+        // Said as a colour, so a selection that lets the pane through (Cursio's own two) is the colour it comes to on the pane, as `Tokens::of` has it. One that
+        // is not touched, on a background that is not touched, stays the look's own: the colour it comes to is that only to the nearest of 256, a look that is
+        // made to sit at the table's floor (1.5 to 1) comes to a hair under it, and nobody is to be told that of a colour that they did not change.
+        let untouched = tokens.get(Well::Selection) == self.began.get(Well::Selection) && tokens.get(Well::Background) == self.began.get(Well::Background);
+        look.term.selection =
+            if untouched { self.base.term.selection } else { to_hsla(to_rgb(over(look.term.selection, to_hsla(look.term.bg)))) };
         look
     }
 
@@ -260,6 +280,23 @@ impl Draft {
     /// does not change by being asked for the sheet), and the colours typed after that, under `TRYING_ID`.
     pub fn preview(&self) -> Scheme {
         if self.good == self.began { self.base } else { self.look(TRYING_ID, TRYING_NAME) }
+    }
+
+    /// What is hard to read or to see under this well in the colours as they stand, in words, or none. It is told and never refused: the colours are the
+    /// person's, and the window already wears them.
+    pub fn worry(&self, well: Well) -> Option<&'static str> {
+        self.worried.iter().find(|worry| worry.well == well).map(|worry| worry.says)
+    }
+
+    /// Whether WORDS are hard to read somewhere in the colours as they stand: what the one line over `Save` says. A mark that is only seen (the cursor, the
+    /// shape of a selection) is told under its well and is no part of it.
+    pub fn hard_to_read(&self) -> bool {
+        self.worried.iter().any(|worry| worry.text)
+    }
+
+    /// What the colours as the window wears them would be told of: the look the sheet began with while nothing is different from it, as `preview` has it.
+    fn worries_now(&self) -> Vec<Worry> {
+        worry::worries(&self.preview())
     }
 
     /// Why the name cannot be kept, in a sentence, or none. `others` is `(id, name)` of every look there is; the look that is changed where
@@ -441,6 +478,33 @@ mod tests {
     fn the_id_of_the_colours_that_are_only_tried_is_no_look_and_no_file() {
         assert!(schemes::find(TRYING_ID).is_none());
         assert!(!import::hand_id_ok(TRYING_ID));
+    }
+
+    #[test]
+    fn a_pair_that_cannot_be_read_is_told_under_its_well_and_is_not_refused() {
+        let mut draft = Draft::new(&nord(), false, &looks_there_are());
+        assert!(!draft.hard_to_read(), "a look of the list is asked for as it stands");
+        for well in Well::ALL {
+            assert_eq!(draft.worry(well), None, "{well:?}");
+        }
+        let background = Tokens::of(&nord()).get(Well::Background);
+        draft.set_text(Well::Text, &hex(background));
+        assert_eq!(draft.trouble(Well::Text), None, "a colour that is whole is no refusal");
+        assert_eq!(draft.tokens().get(Well::Text), background, "it is worn all the same");
+        assert_eq!(draft.worry(Well::Text), Some("Text is hard to read on this background"));
+        assert!(draft.hard_to_read());
+        assert_eq!(draft.worry(Well::Cursor), None, "the other wells are told on their own");
+        draft.revert();
+        assert!(!draft.hard_to_read());
+        assert_eq!(draft.worry(Well::Text), None);
+    }
+
+    #[test]
+    fn a_colour_that_only_has_to_be_seen_is_told_but_is_no_part_of_the_line_about_text() {
+        let mut draft = Draft::new(&nord(), false, &looks_there_are());
+        draft.set_text(Well::Cursor, &hex(Tokens::of(&nord()).get(Well::Background)));
+        assert_eq!(draft.worry(Well::Cursor), Some("The cursor is hard to see on this background"));
+        assert!(!draft.hard_to_read(), "a cursor is not text: the one line over Save is for words");
     }
 
     #[test]
