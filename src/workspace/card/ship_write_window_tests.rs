@@ -12,7 +12,10 @@ use crate::gitops::{Branch, File, Status};
 use crate::testkit::scratch::Scratch;
 use crate::workspace::card::usage_card_tests::settle;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
-use crate::workspace::popover_kit::{click, spots, window};
+#[cfg(unix)]
+use crate::workspace::popover_kit::{click, spots};
+use crate::workspace::popover_kit::window;
+#[cfg(unix)]
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
@@ -67,6 +70,7 @@ read -r rest
 }
 
 /// A program that cannot go on.
+#[cfg(unix)]
 fn failing(dir: &Path) -> Vec<String> {
     stand_in(dir, "echo 'quota is over' >&2\nexit 2\n")
 }
@@ -79,6 +83,7 @@ fn stand_in(dir: &Path, body: &str) -> Vec<String> {
     vec!["sh".to_string(), path.to_string_lossy().into_owned()]
 }
 
+#[cfg(unix)]
 const WORDS: &str = "Add the second line to a\n\nThe file had one.";
 
 /// The window of the test platform: one pane that is a Thread of the agent `line` runs, and the panel of the changes at the right over `root`,
@@ -140,14 +145,17 @@ fn command_of(agent: &[String]) -> String {
     format!("\"$CURSIO_BIN\" acp -- {}", agent.join(" "))
 }
 
+#[cfg(unix)]
 fn text(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
     view.read_with(cx, |ws, cx| ws.ship_text(cx))
 }
 
+#[cfg(unix)]
 fn box_of(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Entity<TextareaState> {
     view.read_with(cx, |ws, _| ws.files.card.ship.message.clone().expect("the commit box is made"))
 }
 
+#[cfg(unix)]
 fn put(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, words: &str) {
     let message = box_of(cx, view);
     cx.update_window(handle, |_, window, cx| message.update(cx, |message, cx| message.set_value(words.to_string(), window, cx))).expect("the window is open");
@@ -155,14 +163,17 @@ fn put(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace
 
 /// A press that is made by the window's own way in, with nothing run after it: what the panel says while the agent is at work is seen before
 /// the answer is read.
+#[cfg(unix)]
 fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
     cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.ship_write(Aim::Commit, window, cx))).expect("the window is open");
 }
 
+#[cfg(unix)]
 fn names(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
     spots(cx, handle, "ship-").into_keys().collect()
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_thread_that_can_be_asked_has_the_write_button_in_the_well_of_the_commit_box(cx: &mut TestAppContext) {
     if crate::disk::git().is_none() {
@@ -183,6 +194,7 @@ fn a_thread_that_can_be_asked_has_the_write_button_in_the_well_of_the_commit_box
     let _ = view;
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn there_is_no_button_where_it_would_only_fail(cx: &mut TestAppContext) {
     if crate::disk::git().is_none() {
@@ -246,6 +258,7 @@ fn an_agent_whose_line_needs_a_shell_to_be_run_is_not_asked(cx: &mut TestAppCont
     }
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_press_asks_the_agent_of_the_thread_and_the_words_come_in_whole_and_one_undo_brings_the_old_text_back(cx: &mut TestAppContext) {
     if crate::disk::git().is_none() {
@@ -285,6 +298,7 @@ fn a_press_asks_the_agent_of_the_thread_and_the_words_come_in_whole_and_one_undo
     assert_eq!(text(cx, &view), "my own words", "one undo, and the text that was there is there");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn while_the_agent_writes_the_button_says_cancel_and_the_field_says_so_in_a_quiet_line_and_keeps_its_words(cx: &mut TestAppContext) {
     if crate::disk::git().is_none() {
@@ -319,6 +333,7 @@ fn while_the_agent_writes_the_button_says_cancel_and_the_field_says_so_in_a_quie
     assert!(!place.join("asked.json").exists(), "the agent that was cancelled before it began was not asked");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_failure_is_one_line_the_field_is_as_it_was_and_the_button_is_write_again(cx: &mut TestAppContext) {
     if crate::disk::git().is_none() {
@@ -355,6 +370,7 @@ fn a_failure_is_one_line_the_field_is_as_it_was_and_the_button_is_write_again(cx
     click(cx, handle, "ship-", "ship-write-cancel");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn words_that_were_asked_for_one_project_are_not_put_in_the_box_of_another(cx: &mut TestAppContext) {
     if crate::disk::git().is_none() {
@@ -378,6 +394,7 @@ fn words_that_were_asked_for_one_project_are_not_put_in_the_box_of_another(cx: &
     assert!(!names(cx, handle).contains(&"ship-write-failed".to_string()));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_commit_that_is_made_while_the_agent_writes_ends_the_try(cx: &mut TestAppContext) {
     if crate::disk::git().is_none() {
@@ -435,6 +452,7 @@ fn thread_with_sheet(cx: &mut TestAppContext, root: &Path, line: &str) -> (crate
     (guard, handle, view)
 }
 
+#[cfg(unix)]
 fn sheet_words(cx: &mut TestAppContext, view: &Entity<Workspace>) -> (String, String) {
     view.read_with(cx, |ws, cx| {
         let sheet = ws.files.card.ship.sheet.as_ref().expect("the sheet is open");
@@ -442,6 +460,7 @@ fn sheet_words(cx: &mut TestAppContext, view: &Entity<Workspace>) -> (String, St
     })
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_sheet_of_a_pull_request_has_its_own_write_button_at_the_right_of_the_title_and_the_commit_box_gives_way(cx: &mut TestAppContext) {
     if crate::disk::git().is_none() {
@@ -465,6 +484,7 @@ fn the_sheet_of_a_pull_request_has_its_own_write_button_at_the_right_of_the_titl
     assert!(!names(cx, handle).contains(&"ship-sheet-write".to_string()), "{:?}", names(cx, handle));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_press_in_the_sheet_fills_the_title_and_the_description_and_one_undo_each_brings_the_old_ones_back(cx: &mut TestAppContext) {
     if crate::disk::git().is_none() {
@@ -513,6 +533,7 @@ fn a_press_in_the_sheet_fills_the_title_and_the_description_and_one_undo_each_br
     assert_eq!(sheet_words(cx, &view).1, "what I had said", "one undo in the description, and the old words are there");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn while_the_sheet_waits_for_the_agent_it_says_so_and_closing_the_sheet_ends_the_try(cx: &mut TestAppContext) {
     if crate::disk::git().is_none() {
@@ -545,6 +566,7 @@ fn while_the_sheet_waits_for_the_agent_it_says_so_and_closing_the_sheet_ends_the
     assert!(view.read_with(cx, |ws, _| ws.files.card.ship.sheet.is_none() && ws.files.card.ship.write.failed.is_none()));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_failure_in_the_sheet_is_one_line_the_title_and_the_description_are_as_they_were(cx: &mut TestAppContext) {
     if crate::disk::git().is_none() {
@@ -570,6 +592,7 @@ fn a_failure_in_the_sheet_is_one_line_the_title_and_the_description_are_as_they_
     assert_eq!(view.read_with(cx, |ws, _| ws.files.card.ship.write.failed.clone()), None);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_branch_that_adds_nothing_says_so_in_one_line_and_the_agent_is_not_asked(cx: &mut TestAppContext) {
     if crate::disk::git().is_none() {
@@ -590,6 +613,7 @@ fn a_branch_that_adds_nothing_says_so_in_one_line_and_the_agent_is_not_asked(cx:
     assert!(!log.exists(), "there was nothing to write from, so the agent was not asked");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_scripted_run_reads_what_is_being_written_and_what_was_written(cx: &mut TestAppContext) {
     if crate::disk::git().is_none() {
