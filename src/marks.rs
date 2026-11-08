@@ -164,6 +164,42 @@ pub fn decode(text: &[u8]) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
+/// Whether a folder is written from the root of a drive (`C:\...`) or of a computer (`\\server\share`): a folder that is not is another place at
+/// every prompt, and one program is in a folder when another is in a different one.
+pub fn is_a_whole_place(folder: &str) -> bool {
+    let bytes = folder.as_bytes();
+    let on_a_drive = bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && matches!(bytes[2], b'\\' | b'/');
+    on_a_drive || (folder.starts_with(r"\\") && folder.len() > 2)
+}
+
+/// The folder that a Windows shell says it is in with `OSC 9 ; 9 ; folder` (ConEmu's way, which Windows Terminal reads and a `PROMPT` of `cmd` and a
+/// `prompt` function of PowerShell can write), with `\` for `/` and without the quotes that it may be written in: None when it is not a whole place
+/// (`is_a_whole_place`) or has a control character or a quote left in it.
+pub fn windows_folder(text: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(text).ok()?;
+    let text = text.strip_prefix('"').and_then(|rest| rest.strip_suffix('"')).unwrap_or(text);
+    if text.chars().any(|letter| letter.is_control() || letter == '"') {
+        return None;
+    }
+    let folder = text.replace('/', "\\");
+    is_a_whole_place(&folder).then_some(folder)
+}
+
+/// The folder that the path of a `file:` address names on Windows, where the drive is the first part of the path (`/C:/Users/me`: what a shell
+/// says in `OSC 7` and a program in a link): `C:\Users\me`. None for a path that does not begin with a drive, which a program reads as it is.
+pub fn drive_folder(path: &str) -> Option<String> {
+    let rest = path.strip_prefix('/')?;
+    let bytes = rest.as_bytes();
+    if bytes.len() < 2 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' || bytes.get(2).is_some_and(|&byte| byte != b'/') {
+        return None;
+    }
+    let mut folder = rest.replace('/', "\\");
+    if folder.len() == 2 {
+        folder.push('\\');
+    }
+    Some(folder)
+}
+
 fn write(grid: &mut Grid<Cell>, mark: &Mark) {
     grid[mark.line][Column(0)].set_hyperlink(Some(Hyperlink::new(Some(mark.id()), URI.to_string())));
 }
@@ -516,6 +552,46 @@ mod tests {
         assert_eq!(Mark::parse(Line(9), "up1,s,x,cx"), Mark { up: 1, ..Mark::new(Line(9)) });
         assert_eq!(Mark::parse(Line(9), "").up, 0);
         assert_eq!(decode(b"/a%20b%zz%4"), "/a b%zz%4");
+    }
+
+    #[test]
+    fn the_folder_that_a_windows_shell_says_is_whole_and_the_drive_in_a_file_address_is_a_drive() {
+        // From the root of a drive or of a computer, in quotes or not, written with `\` or with `/`.
+        assert_eq!(windows_folder(br"C:\Users\me").as_deref(), Some(r"C:\Users\me"));
+        assert_eq!(windows_folder(b"\"C:\\My Folder\\\"").as_deref(), Some(r"C:\My Folder\"));
+        assert_eq!(windows_folder(b"d:/work/a b").as_deref(), Some(r"d:\work\a b"));
+        assert_eq!(windows_folder(br"C:\").as_deref(), Some(r"C:\"));
+        assert_eq!(windows_folder(br"\\server\share\x").as_deref(), Some(r"\\server\share\x"));
+        assert_eq!(windows_folder("C:\\\u{43f}".as_bytes()).as_deref(), Some("C:\\\u{43f}"));
+        // Not whole, not text, with a control character or a quote in it, or with nothing: none.
+        let not = [&b""[..], b"\"\"", b"C:", b"C:x", b"Users\\me", b"/c/Users/me", b"\\\\", b"C:\\a\x01b", b"C:\\a\nb", b"C:\\\xff", b"1:\\x", b"\"C:\\x", b"C:\\x\""];
+        for text in not {
+            assert_eq!(windows_folder(text), None, "{:?}", String::from_utf8_lossy(text));
+        }
+        // The drive is the first part of the path of a file address, and the rest is the folder with its own separators.
+        assert_eq!(drive_folder("/C:/Users/me").as_deref(), Some(r"C:\Users\me"));
+        assert_eq!(drive_folder("/c:/x/").as_deref(), Some(r"c:\x\"));
+        assert_eq!(drive_folder("/D:").as_deref(), Some(r"D:\"));
+        assert_eq!(drive_folder("/D:/").as_deref(), Some(r"D:\"));
+        assert_eq!(drive_folder("/C:/my proj/\u{43f}").as_deref(), Some("C:\\my proj\\\u{43f}"));
+        for path in ["/tmp/x", "/", "", "C:/x", "/C/x", "/CD:/x", "/1:/x", "/C:x", "//server/share"] {
+            assert_eq!(drive_folder(path), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn the_folder_that_a_windows_shell_says_with_osc_9_9_is_written_into_the_mark_of_its_prompt_and_read_back() {
+        let mut shell = Shell::new(60, 10, 100);
+        shell.feed("\x1b]133;A;cursio\x1b\\\x1b]9;9;\"C:\\Users\\me\\my proj\"\x1b\\C:\\Users\\me\\my proj>\x1b]133;B;cursio\x1b\\dir\r\n");
+        let found = marks(&shell.term);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].cwd.as_deref(), Some(r"C:\Users\me\my proj"));
+        assert_eq!(shell.row(found[0].line), r"C:\Users\me\my proj>dir");
+        // The folder goes down the id of the mark, which a window that is sent the screen again reads back from the cells.
+        let bytes = snapshot::snapshot(&mut shell.term, None);
+        let mut fresh = Shell::new(60, 10, 100);
+        osc::advance(&mut fresh.parser, &mut fresh.term, &mut fresh.taps, None, &bytes);
+        assert_eq!(marks(&fresh.term), found);
     }
 
     #[test]

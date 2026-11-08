@@ -5524,6 +5524,10 @@ fn resize(pane: &Pane, inner: &mut PaneInner, size: Size) {
         // is resizing it is at work in it, so the grace is counted from here also for a pane that was whole (see `server_light`).
         inner.wake();
         inner.used_now();
+        // A console of Windows paints its screen again at a new size, over the lines of the history that a taller grid would show (`os_pty::resize_grid`).
+        #[cfg(windows)]
+        crate::os_pty::resize_grid(&mut inner.term, size.cols as usize, size.rows as usize);
+        #[cfg(not(windows))]
         inner.term.resize(GridSize(size.cols as usize, size.rows as usize));
     }
     inner.size = size;
@@ -5757,7 +5761,9 @@ fn answer(server: &Server, pane: &Pane, inner: &mut PaneInner) {
     }
 }
 
-fn write_pane(mut file: pty::Master, input: Receiver<Vec<u8>>) {
+/// The writer of a pane: what a window typed (`Pane::write` hands it to the queue and never waits) is written into the pane's terminal, a piece at a time,
+/// until the queue is closed or the terminal refuses (its program is gone). A program that does not read holds up this thread and no other.
+pub(crate) fn write_pane(mut file: pty::Master, input: Receiver<Vec<u8>>) {
     while let Ok(bytes) = input.recv() {
         if file.write_all(&bytes).is_err() {
             break;
@@ -5919,16 +5925,16 @@ fn spawn_the_shell(cwd: Option<&std::path::Path>, size: Size, extra: &[(&str, St
     pty::spawn(cwd, size, extra, spec.history_at_once, spec.shell_integration)
 }
 
-/// The descriptor of the terminal of a pane, which `procinfo` reads the foreground of. A pane on Windows has none (its pseudo-console is
-/// the work of a later milestone, and no pane runs before it): `procinfo` is given -1, which it answers as a descriptor that is not open.
+/// The descriptor of the terminal of a pane, which `procinfo` reads the foreground of. A pane on Windows has none (a console is no file): `procinfo`
+/// is given the number of the pane's program instead, which is what it walks the programs under (`procinfo::front_of`).
 #[cfg(unix)]
 fn terminal_fd(pane: &Pane) -> i32 {
     pane.master.as_raw_fd()
 }
 
 #[cfg(windows)]
-fn terminal_fd(_pane: &Pane) -> i32 {
-    -1
+fn terminal_fd(pane: &Pane) -> i32 {
+    pane.pid as i32
 }
 
 /// When the ports of a pane were last looked for, and what its program was then: the look is due again when the

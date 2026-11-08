@@ -17,6 +17,26 @@
 //! in a comment at its `Drop`). Here nothing waits for it: the output of a console is read at once by a thread of its own into `Output`
 //! (a reader that is slow makes the program wait, as a Unix pipe does, up to `MOST_KEPT`), a close first makes `Output` throw away what comes
 //! (`Output::discard`) so that the reader cannot be held up, and then calls `ClosePseudoConsole` on a thread of its own (`close_apart`).
+//!
+//! What a console says of itself when it starts is `ESC [ ? 9001 h` (it asks to be typed to in the win32 input mode, a record for each key) and
+//! `ESC [ ? 1004 h` (it asks to be told when the pane gains or loses focus). A pane takes the second, as the emulator's own mode, and does not answer
+//! the first: the keys it writes are VT, and the console reads VT as keys whole (`keys_tests` writes every key of `cursio keys`, and the ones with
+//! Control and Shift held, to a program that asked for VT input, and reads back the bytes that were written).
+//!
+//! What a pane writes into the console's input is taken whole and in order, whatever it is: a line of a hundred thousand letters, the three ends of a
+//! line, Cyrillic, an emoji, a megabyte (`typing_tests` writes each to a program that reads 16-bit units and compares what it read). The console takes
+//! it at about a megabyte a second and keeps what no program reads, without a bound, so a megabyte holds the one thread that writes (`server::write_pane`)
+//! for about a second and holds no other: the window's side only hands bytes to the queue of that thread, a new size and the end of a pane do not wait
+//! for it, and the end of the pane lets it go. A Ctrl-C written behind a paste that nobody read is read after it, and ends the program.
+//!
+//! A console that is resized (`ResizePseudoConsole`, which `pty::set_size` calls) paints its screen again from the first row, every row cleared to its end:
+//! the rows it had, and empty ones below if it is taller, for it keeps no history (the flags that `CreatePseudoConsole` takes for a resize quirk and for
+//! passthrough change nothing of it on Windows 11 build 26200). A grid that showed the last lines of its history in the new rows would have them painted
+//! over, so a grid is resized by `os_pty::resize_grid`, which leaves the lines that scrolled off where they are. The console takes its size when it reads
+//! the signal, not when the call returns: what a program prints right after (the echo of a key) is in the rows that it paints and the grid has not seen it, so
+//! a pane resized while its program prints can lose a line at the top of its screen (a key typed at once lost one in 12 of 46 runs of four resizes, and none
+//! in 50 runs that waited for the painting, as `display_tests` does). Colours of 16, 256 and 24 bits, bold and underline, box drawing, wide characters, a
+//! variation selector and a combining mark come out of the console as the grid takes them (`display_tests`).
 
 #[cfg(any(windows, test))]
 use std::collections::VecDeque;
@@ -36,6 +56,18 @@ pub use win::{probe, probe_job, spawn, Process, WinPtyHandle};
 mod tests;
 #[cfg(all(test, windows))]
 mod win_tests;
+#[cfg(all(test, windows))]
+pub(crate) mod screen;
+#[cfg(all(test, windows))]
+mod passthrough_tests;
+#[cfg(all(test, windows))]
+mod keys_tests;
+#[cfg(all(test, windows))]
+mod procinfo_tests;
+#[cfg(all(test, windows))]
+mod typing_tests;
+#[cfg(all(test, windows))]
+mod display_tests;
 
 /// A lock that a thread that has died holds is used all the same: the queue is only ever left in a state that is whole.
 #[cfg(any(windows, test))]

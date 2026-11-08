@@ -29,8 +29,8 @@ pub fn bin_in(cursio_home: Option<&OsStr>, home: Option<&Path>) -> Option<PathBu
 }
 
 /// Whether a folder can be one entry of a PATH: the colon is what a PATH is cut at, so a folder with one in its name cannot be named there.
-/// On Windows none can yet: a PATH is cut at `;` there (and every folder has the colon of its drive), and `in_front` below puts the
-/// folder in front of it with a colon, so a pane starts with the PATH that it would have had until the console story writes it right.
+/// On Windows none holds a link: no link is made there (it needs a privilege), so this folder of Cursio's own is none, and a pane there has the folder
+/// of `cursio.exe` in front of its PATH instead (`exe_folder_in_front`, which cuts a PATH at `;` and knows the colon of a drive).
 fn stands_on_a_path(dir: &Path) -> bool {
     #[cfg(unix)]
     {
@@ -148,6 +148,31 @@ pub fn in_front(bin: &Path, path: Option<&OsStr>) -> Option<String> {
     Some(format!("{bin}:{path}"))
 }
 
+/// The PATH of a pane on Windows, where no link is made (a link needs a privilege there): the folder of `cursio.exe` in front of `path`, which is
+/// cut at `;` there. It is written on text and not on `Path`, which reads no `\` as a separator on a Mac, so that the rule is held there too.
+/// None where nothing is to change: the program is not called `cursio.exe` (a test binary is `cursio-<hash>.exe`), its folder is not a whole
+/// place that a PATH can hold (a relative one, or one with a `;` or a `"` in it), there is no PATH, or the folder is in front already (Windows
+/// does not tell `C:\X` from `c:\x\` or from `"C:\X"`, and a PATH may write an entry in any of them).
+pub fn exe_folder_in_front(exe: &str, path: &str) -> Option<String> {
+    // `std::env::current_exe` can say a program by its long name (`\\?\C:\...`), which no PATH reads: the folder is the one it names.
+    let exe = match exe.strip_prefix(r"\\?\UNC\") {
+        Some(rest) => format!(r"\\{rest}"),
+        None => exe.strip_prefix(r"\\?\").unwrap_or(exe).to_string(),
+    };
+    let (folder, name) = exe.rsplit_once(['\\', '/'])?;
+    // A folder of a PATH that is not from the root of a drive or of a computer is read from the folder that each program is in at the time.
+    if !name.eq_ignore_ascii_case("cursio.exe") || path.is_empty() || folder.contains([';', '"']) || !crate::marks::is_a_whole_place(folder) {
+        return None;
+    }
+    let first = path.split(';').next().unwrap_or(path);
+    (as_folder(first) != as_folder(folder)).then(|| format!("{folder};{path}"))
+}
+
+/// A folder as Windows compares one: in lower case, with `\` for `/`, and with no quotes and no `\` after it.
+fn as_folder(entry: &str) -> String {
+    entry.trim().trim_matches('"').trim_end_matches(['\\', '/']).replace('/', "\\").to_lowercase()
+}
+
 /// The PATH a pane is to be started with, for a program `exe` and the folder `bin`: the link is made (or found as it should be), and then, only
 /// if `bin/cursio` goes to this program, the folder is put in front of `path`.
 pub fn path_for(bin: &Path, exe: &Path, disk: &dyn Disk, path: Option<&OsStr>) -> Option<String> {
@@ -162,6 +187,11 @@ pub fn path_of_panes() -> Option<String> {
         return None;
     }
     let exe = std::env::current_exe().ok()?;
+    // Windows makes no link (it needs a privilege there): the folder of the program itself goes in front of the PATH, which is what a pane on a
+    // Mac has by the link.
+    if cfg!(windows) {
+        return exe_folder_in_front(exe.to_str()?, &std::env::var("PATH").ok()?);
+    }
     let bin = bin_in(std::env::var_os("CURSIO_HOME").as_deref(), crate::procinfo::home().as_deref())?;
     path_for(&bin, &exe, &super::RealDisk, std::env::var_os("PATH").as_deref())
 }

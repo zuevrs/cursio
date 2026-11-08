@@ -93,15 +93,11 @@ fn user_shell() -> String {
     if cfg!(target_os = "macos") { "/bin/zsh" } else { "/bin/sh" }.to_string()
 }
 
-/// The user's shell on Windows: `$SHELL` where something set it (Git Bash and MSYS do), else the command processor `%COMSPEC%`, else `cmd.exe`.
+/// The user's shell on Windows: `SHELL` where something set it (Git Bash and MSYS do), else the first of PowerShell 7 (`pwsh`, where the PATH has it),
+/// Windows PowerShell and `cmd` that is there (`os_shell::default_shell`).
 #[cfg(windows)]
 pub(crate) fn user_shell() -> String {
-    for name in ["SHELL", "COMSPEC"] {
-        if let Some(shell) = std::env::var_os(name).filter(|shell| !shell.is_empty()) {
-            return shell.to_string_lossy().into_owned();
-        }
-    }
-    "cmd.exe".to_string()
+    crate::os_shell::pane_shell(std::env::var_os("SHELL"), crate::os_shell::default_shell).to_string_lossy().into_owned()
 }
 
 /// What the shell is called: `zsh`, `fish`.
@@ -935,3 +931,8 @@ mod tests {
         let _ = child.wait();
     }
 }
+
+#[cfg(all(test, windows))]
+mod windows_tests;
+#[cfg(all(test, windows))]
+mod prompt_tests;

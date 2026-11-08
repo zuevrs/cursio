@@ -77,6 +77,33 @@ pub fn find_program(name: &str, path_var: &OsStr) -> Option<PathBuf> {
     find_in(name, &split_search_path(path_var))
 }
 
+/// The program that an agent's command line starts, with no quotes round it: its first word that is no `NAME=value` (`agents::binary_of`). On Windows
+/// a word that opens a double quote that it does not close is a way with a space in it (`"C:\Program Files\nodejs\agent.cmd" --flag`: the line was cut
+/// at the space), and the program is what is between that quote and the next; a Unix reads a word as it always did.
+#[cfg(any(feature = "gui", test))]
+pub fn program_of(line: &str) -> Option<&str> {
+    let word = crate::agents::binary_of(line)?;
+    if cfg!(windows)
+        && let Some(quoted) = word.strip_prefix('"')
+        && !quoted.contains('"')
+    {
+        let from = (word.as_ptr() as usize).checked_sub(line.as_ptr() as usize)? + 1;
+        if let Some((way, _)) = line.get(from..)?.split_once('"')
+            && !way.is_empty()
+        {
+            return Some(way);
+        }
+    }
+    Some(word.trim_matches(['"', '\'']))
+}
+
+/// Whether a way (a name with a place in it, `has_separator`) is no program: not a file that can be run, nor, where a program needs an ending
+/// (`program_names`), one that the way makes with each of the endings of a program (`C:\tools\agent` is `agent.exe` or `agent.cmd`).
+#[cfg(any(feature = "gui", test))]
+pub fn way_is_no_program(way: &str) -> bool {
+    !program_names(way).iter().any(|file| crate::os_fs::is_executable(Path::new(file)))
+}
+
 // ---- how a helper is started
 
 /// The two things Windows is asked for a program that is a helper of ours and no window of its own: no console of its own on the screen
@@ -497,6 +524,47 @@ mod tests {
         kill_group(pid);
         let _ = child.wait();
         assert_eq!((session, group), (pid, pid), "it is the leader of a session and of a group, both its own");
+    }
+
+    #[test]
+    fn the_program_of_a_command_line_is_its_first_word_that_is_no_setting_with_its_quotes_taken_off() {
+        assert_eq!(program_of("claude --flag"), Some("claude"));
+        assert_eq!(program_of("FAKE=1 env /bin/sh"), Some("env"), "a word of the environment is not the program");
+        assert_eq!(program_of(r#""claude" --flag"#), Some("claude"));
+        assert_eq!(program_of("'claude' --flag"), Some("claude"));
+        assert_eq!((program_of(""), program_of("A=1 B=2")), (None, None));
+        // A way with a space in it, in double quotes, is whole where a Windows reads it; a Unix cuts it at the space, as it always did.
+        let (spaced, cut) = (r"C:\Program Files\nodejs\agent.cmd", r"C:\Program");
+        let line = format!(r#"FAKE=1 "{spaced}" --flag"#);
+        assert_eq!(program_of(&line), Some(if cfg!(windows) { spaced } else { cut }));
+        assert_eq!(program_of(&format!(r#""{spaced}""#)), Some(if cfg!(windows) { spaced } else { cut }), "a quote that closes at the end of the line");
+        assert_eq!(program_of(r#""  --flag"#), Some(""), "a quote that does not close is no way");
+        assert_eq!(program_of(r#""" --flag"#), Some(""), "nor is one that closes on nothing");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_way_with_backslashes_a_drive_or_quotes_is_a_program_when_its_file_is_one_with_or_without_its_ending() {
+        let root = Scratch::new("os-exec-ways");
+        root.create();
+        let spaced = root.path().join("Program Files");
+        std::fs::create_dir(&spaced).unwrap();
+        std::fs::write(root.path().join("agent.cmd"), "@echo off\r\n").unwrap();
+        std::fs::write(spaced.join("claude.exe"), "x").unwrap();
+        std::fs::write(root.path().join("notes.txt"), "x").unwrap();
+        let way = |name: &str| root.path().join(name).to_string_lossy().into_owned();
+        assert!(has_separator(&way("agent.cmd")), "a drive and backslashes are a place");
+        assert!(!way_is_no_program(&way("agent.cmd")), "the file is there and ends as a program does");
+        assert!(!way_is_no_program(&way("agent")), "the ending may be left out: the file that it makes is the program");
+        assert!(way_is_no_program(&way("nothing.cmd")) && way_is_no_program(&way("nothing")));
+        assert!(way_is_no_program(&way("notes.txt")), "a file that is no program is not one for being there");
+        assert!(way_is_no_program(&root.path().to_string_lossy()), "a folder is none");
+        // As a command line says it: in quotes with a space in the way, after a setting; and the same where the file is not there.
+        let line = format!("FAKE=1 \"{}\" --flag", way("Program Files\\claude.exe"));
+        assert_eq!(program_of(&line), Some(way("Program Files\\claude.exe").as_str()));
+        assert!(!way_is_no_program(program_of(&line).unwrap()));
+        let gone = format!("\"{}\" --flag", way("Program Files\\nothing.exe"));
+        assert!(way_is_no_program(program_of(&gone).unwrap()));
     }
 
     #[cfg(windows)]

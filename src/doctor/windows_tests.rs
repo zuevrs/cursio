@@ -62,6 +62,8 @@ fn a_windows_that_works_says_where_cursio_writes_what_a_pane_starts_and_that_a_c
     // The line about the marks of the shells is the one of what is not there yet, and names no shell that Windows does not run them for.
     assert_eq!(lines.iter().filter(|line| line.what == "shell integration").count(), 1, "{text}");
     assert!(the(&lines, "shell integration").says.starts_with("not on Windows yet"), "{text}");
+    // PowerShell and cmd are given the marks of their prompts now (t3 of build178): the line says for which shells it is still not there.
+    assert!(the(&lines, "shell integration").says.contains("a shell other than PowerShell and cmd is given none"), "{text}");
     assert!(!text.contains("on for zsh"), "{text}");
     assert!(text.contains(r"%APPDATA%\cursio\config.toml") && text.contains(r"%USERPROFILE%\.claude\settings.json"), "{text}");
 }
@@ -74,6 +76,8 @@ fn a_cursio_that_the_path_does_not_have_is_told_with_the_file_to_run_and_is_noth
     let command = the(&lines, "cursio command");
     assert_eq!(command.mark, Mark::Off);
     assert!(command.says.contains(r"run %LOCALAPPDATA%\Programs\Cursio\cursio.exe, or add its folder to your PATH"), "{}", command.says);
+    // What is true of a pane now (`command_link::panes::exe_folder_in_front`): a pane finds `cursio` though a terminal outside does not.
+    assert!(command.says.contains("a pane of Cursio has its folder first on its PATH"), "{}", command.says);
     assert!(render(&lines).1, "a window opened from the Start menu needs no command on the PATH");
 }
 
@@ -85,7 +89,9 @@ fn a_shell_that_is_not_there_and_a_console_that_cannot_be_made_are_something_to_
     let lines = lines(&on_windows(windows));
     let shell = the(&lines, "shell");
     assert_eq!(shell.mark, Mark::Fix);
-    assert!(shell.says.contains(r"C:\Tools\fish.exe is not there") && shell.says.contains("SHELL or COMSPEC"), "{}", shell.says);
+    // COMSPEC is no longer what a pane falls back to (PowerShell comes first, `os_shell::pane_shell`): the one thing that names a shell is SHELL.
+    assert!(shell.says.contains(r"C:\Tools\fish.exe is not there") && shell.says.contains("set SHELL to a shell that is"), "{}", shell.says);
+    assert!(!shell.says.contains("COMSPEC"), "{}", shell.says);
     let console = the(&lines, "pseudo-console");
     assert_eq!(console.mark, Mark::Fix);
     assert!(console.says.contains("the pseudo-console functions are not in this Windows") && console.says.contains("version 1809"), "{}", console.says);
