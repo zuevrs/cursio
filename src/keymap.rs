@@ -10,6 +10,7 @@
 //! Russian, Dvorak or Colemak keyboard as it does on a US one. What the terminal receives is `keys.rs` and is not here.
 //! `modes` are the key modes of the file (`[[key_mode]]`, k2 of `build184`): sets of keys that are on for a while, which `listen` hears before all the rest.
 //! `scripts` are the keys of the file that run a program of the person's own (`[[key_run]]`, k3 of `build184`), and `scripts_run` is the run.
+//! `windows` is the table's twin for Windows: the chords each command has there, or the reason that it has none, and the bindings the window makes from them.
 
 pub mod bindings;
 pub mod chains;
@@ -26,8 +27,9 @@ pub mod send;
 pub mod system;
 pub mod table;
 pub mod taps;
+pub mod windows;
 
-pub use bindings::bindings;
+pub use windows::bindings;
 
 #[cfg(test)]
 pub(crate) mod layout_fixtures_tests;
@@ -64,3 +66,5 @@ mod waits_tests;
 // The key of `Insert recent path...` (`build186`, l2): a row with a place for a key and no chord.
 #[cfg(test)]
 mod insert_path_key_tests;
+#[cfg(test)]
+mod windows_tests;

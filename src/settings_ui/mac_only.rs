@@ -1,0 +1,96 @@
+//! The settings that only a Mac can keep (`build177_win_keys_fonts_and_look`, t6): the glass look that lets the desktop show through the window, the key
+//! that opens Quick Entry from any app, and the number on the Dock icon. On Windows a control for one of them does nothing, and a control that does
+//! nothing is worse than none. The row keeps its title and the words under it, so that the search still finds it and says what it is, and shows one
+//! quiet line where the control stood. On a Mac and on Linux the rows are as they were.
+//!
+//! The Dock icon's bounce is not in the list: it has no setting. `notify` does it by itself, and only by the Mac's own call.
+//!
+//! This file takes nothing from the window, so that what it says is tested wherever the program is built.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// The one line that stands where the control of such a setting would, the same for each of them.
+pub(super) const NOT_ON_WINDOWS: &str = "Not available on Windows";
+
+/// A setting whose control does nothing where the system is Windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MacOnly {
+    /// `Interface style`: the Glass look lets the desktop show faintly through the window.
+    Glass,
+    /// `Quick Entry`: the key that opens the bar over every app.
+    QuickEntryKey,
+    /// `Dock badge`: the number on the Dock icon.
+    DockBadge,
+    /// `Dock badge counts`: what that number counts.
+    DockBadgeCounts,
+}
+
+impl MacOnly {
+    /// Every one of them, in the order of the pages that hold them: the list that the tests walk.
+    #[cfg(test)]
+    pub(super) const ALL: [MacOnly; 4] = [MacOnly::Glass, MacOnly::QuickEntryKey, MacOnly::DockBadge, MacOnly::DockBadgeCounts];
+
+    /// The title of its row, as the page says it and as the search is matched against it.
+    pub(super) const fn title(self) -> &'static str {
+        match self {
+            MacOnly::Glass => "Interface style",
+            MacOnly::QuickEntryKey => "Quick Entry",
+            MacOnly::DockBadge => "Dock badge",
+            MacOnly::DockBadgeCounts => "Dock badge counts",
+        }
+    }
+
+    /// The word that names its line to a script that looks at the window.
+    pub(super) const fn word(self) -> &'static str {
+        match self {
+            MacOnly::Glass => "glass",
+            MacOnly::QuickEntryKey => "quick-entry",
+            MacOnly::DockBadge => "dock-badge",
+            MacOnly::DockBadgeCounts => "dock-badge-counts",
+        }
+    }
+
+    /// What stands where its control does, on a system that is `windows` or is not: the one line on Windows, and nothing (the control as it was)
+    /// anywhere else. The system is a parameter so that one test says both.
+    pub(super) const fn line(self, windows: bool) -> Option<&'static str> {
+        if windows { Some(NOT_ON_WINDOWS) } else { None }
+    }
+}
+
+/// Whether a test has the pages drawn as Windows draws them.
+static PRETEND: AtomicBool = AtomicBool::new(false);
+
+/// Whether the system is Windows, as the pages ask it. A test that runs on a Mac says it is with `pretend_windows`; nothing else can.
+pub(super) fn windows_here() -> bool {
+    cfg!(windows) || (cfg!(test) && PRETEND.load(Ordering::Relaxed))
+}
+
+/// Has the pages of a window test drawn as Windows draws them. The window tests of one run share the one flag, so a test that sets it holds the
+/// window (`lock_window`) while it is set and puts it back to off.
+#[cfg(all(test, feature = "offscreen"))]
+pub(super) fn pretend_windows(on: bool) {
+    PRETEND.store(on, Ordering::Relaxed);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_settings_that_only_a_mac_keeps_are_these_and_each_shows_the_one_line_on_windows_and_its_control_anywhere_else() {
+        let titles = MacOnly::ALL.map(MacOnly::title);
+        assert_eq!(titles, ["Interface style", "Quick Entry", "Dock badge", "Dock badge counts"]);
+        for (at, title) in titles.iter().enumerate() {
+            assert!(!titles[..at].contains(title), "{title} is listed twice");
+        }
+        let words = MacOnly::ALL.map(MacOnly::word);
+        for (at, word) in words.iter().enumerate() {
+            assert!(!words[..at].contains(word), "{word} names two lines");
+        }
+        assert_eq!(NOT_ON_WINDOWS, "Not available on Windows");
+        for setting in MacOnly::ALL {
+            assert_eq!(setting.line(true), Some("Not available on Windows"), "{setting:?} on Windows shows the line, not a control that does nothing");
+            assert_eq!(setting.line(false), None, "{setting:?} on a Mac, and on Linux, shows its control as it was");
+        }
+    }
+}

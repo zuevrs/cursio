@@ -635,6 +635,10 @@ mod taps_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod bind_keys_tests;
 
+// Every line of the Mac's menu has a row in the palette, or is named with why it has none (`build177_win_keys_fonts_and_look`, t4).
+#[cfg(all(test, feature = "offscreen"))]
+mod menu_rows_tests;
+
 #[cfg(all(test, feature = "offscreen"))]
 mod sequence_tests;
 

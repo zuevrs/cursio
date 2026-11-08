@@ -343,4 +343,40 @@ mod tests {
         assert!((shown - 112.8).abs() < 0.5, "{shown}");
         assert!(CellWidth::Points(-1.0).approx_percent(13.0) < 100.0);
     }
+
+    /// The numbers a pane lays itself out by (`element.rs`): the width of a cell, and from it the columns of the room it has (the height of a cell is
+    /// pinned beside its function, `termfont`). The room, the size of the font and its advance are points, the same on every screen; what a screen
+    /// adds is that a cell is snapped to whole device pixels, so a cell is the font's own to within half a device pixel, and the grid that fits a
+    /// room is whole cells inside it. Windows has screens at 100, 125, 150 and 200 percent where a Mac has 1 and 2: a number read in device pixels
+    /// where points are meant would be a quarter wider at 125.
+    #[test]
+    fn the_width_of_a_cell_and_the_columns_of_a_room_are_points_at_every_scale_of_windows_and_move_by_no_more_than_half_a_device_pixel() {
+        const SCALES: [f32; 4] = [1.0, 1.25, 1.5, 2.0];
+        const ADVANCES: [f32; 7] = [4.0, 6.0, 7.8, 8.4, 9.0, 12.0, 20.0];
+        // A cell of `points` has a whole number of device pixels at `scale`, as far as a float can say.
+        let whole = |points: f32, scale: f32| (points * scale - (points * scale).round()).abs() < 1e-3;
+        // The least and the most of some numbers.
+        let spread = |numbers: &[f32]| numbers.iter().fold((f32::MAX, f32::MIN), |(least, most), number| (least.min(*number), most.max(*number)));
+        for advance in ADVANCES {
+            let cells = SCALES.map(|scale| cell_box(advance, CellWidth::default(), scale));
+            for (cell, scale) in cells.iter().zip(SCALES) {
+                assert!((cell.width - advance).abs() <= 0.5 / scale + 1e-4, "an advance of {advance} is a cell of {} at {scale}", cell.width);
+                assert_eq!(cell.width, cell.base, "the usual width is the font's own, at {scale}");
+                assert!(whole(cell.width, scale), "a cell of {} is not whole device pixels at {scale}", cell.width);
+            }
+            let (least, most) = spread(&cells.map(|cell| cell.width));
+            assert!(most - least <= 1.0 + 1e-4, "an advance of {advance} is a cell of {least} on one screen and of {most} on another");
+        }
+        // The grid that fits a room is whole cells inside it, and one more would not fit, at every scale.
+        for room in [320.0f32, 800.0, 1264.5] {
+            for advance in ADVANCES {
+                for scale in SCALES {
+                    let cell = cell_box(advance, CellWidth::default(), scale).width;
+                    let cols = columns(room, cell);
+                    assert!(cols as f32 * cell <= room + 1e-3, "{cols} cells of {cell} are over a room of {room} at {scale}");
+                    assert!((cols + 1) as f32 * cell > room - 1e-3, "one more cell of {cell} would fit a room of {room} at {scale}");
+                }
+            }
+        }
+    }
 }

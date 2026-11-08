@@ -12,6 +12,12 @@ use std::process::{Command, ExitStatus};
 
 // ---- where a program is
 
+/// The program that shows a text file on a Windows machine and runs nothing: Notepad, which every Windows has and which needs no file type set up
+/// for `config.toml` (the Mac asks `open -t` for the same thing, and a Linux has `xdg-open`; `config::open_settings` picks).
+pub fn text_editor() -> PathBuf {
+    PathBuf::from("notepad.exe")
+}
+
 /// The folders of a PATH-like value, as the system cuts it: at `:` on a Unix and at `;` on Windows (where a folder may be quoted). The one
 /// place that cuts a PATH; `agents::path_dirs` keeps from it the folders named from the root, which is the only list a lookup may use.
 pub fn split_search_path(var: &OsStr) -> Vec<PathBuf> {

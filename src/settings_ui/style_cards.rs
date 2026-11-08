@@ -6,6 +6,7 @@
 //! What a miniature is made of is plain numbers (`Block`: a part, and where it is as a fraction of the window), so that a test can read them; the divs
 //! are drawn from those numbers. Nothing here moves or asks for a frame: the pictures are drawn when the page is, and follow the scheme and the mode.
 
+use super::mac_only::{MacOnly, windows_here};
 use super::*;
 use crate::config::InterfaceStyle;
 use crate::theme::{Theme, glass_supported};
@@ -191,7 +192,9 @@ pub(super) fn miniatures(worn: &Theme) -> (Theme, Theme) {
 impl SettingsView {
     /// What the row says of itself, for tests and scripts: the style that is chosen, which cards it shows, and the one line under them.
     pub(super) fn describe_interface_style(&self) -> String {
-        let plan = plan(glass_supported(), crate::access::reduce_transparency());
+        // On Windows the row is the one line of `mac_only`, and has no cards (what a test that has the pages drawn as Windows does says too).
+        let windows = windows_here();
+        let plan = plan(glass_supported() && !windows, crate::access::reduce_transparency());
         let chosen = match self.config.interface_style {
             InterfaceStyle::Glass => "glass",
             InterfaceStyle::Classic => "classic",
@@ -201,19 +204,23 @@ impl SettingsView {
             (true, true) => "glass (dimmed), classic",
             (true, false) => "glass, classic",
         };
-        format!("  interface style: {chosen}; cards: {cards}; miniatures of: {}; note: {}\n", miniatures(&self.theme).0.scheme, plan.note)
+        format!("  interface style: {chosen}; cards: {cards}; miniatures of: {}; note: {}\n", miniatures(&self.theme).0.scheme, MacOnly::Glass.line(windows).unwrap_or(plan.note))
     }
 
     /// The row's control: the two cards, Glass and Classic, with the note under them. Where the computer cannot show the desktop through a window
     /// there are no cards, only the note. The cards go onto a second line where the room ends (`RowFit::Chips`, as the chips of a look do): side
     /// by side where the window has room for both, one over the other where it has not (a window of 410 points or less is one of those).
     pub(super) fn style_cards(&self, cx: &mut Context<Self>) -> Div {
+        let column = div().flex().flex_col().items_start().gap(px(controls::SM)).min_w_0();
+        // Windows has no desktop to let through: the row is the one quiet line of every setting that only a Mac keeps, and no note about why.
+        if let Some(line) = MacOnly::Glass.line(windows_here()) {
+            return column.child(self.quiet_line(MacOnly::Glass, line));
+        }
         let plan = plan(glass_supported(), crate::access::reduce_transparency());
         let note = named(
             div().max_w(px(track_width())).text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(plan.note),
             || "style-note".to_string(),
         );
-        let column = div().flex().flex_col().items_start().gap(px(controls::SM)).min_w_0();
         if !plan.glass_card {
             return column.child(note);
         }

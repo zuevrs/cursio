@@ -1095,6 +1095,13 @@ impl TerminalView {
             return;
         }
 
+        // Control-C and Control-V as they are pressed on Windows: C copies what is selected (and is the interrupt when nothing is), and V pastes unless a
+        // program has the screen to itself (`keymap::windows::press`). On a Mac and on Linux both go to the program, as they always did.
+        if cfg!(windows) && only_control && matches!(key, "c" | "v") && self.copy_or_paste_by_key(key == "c", mode, cx) {
+            cx.stop_propagation();
+            return;
+        }
+
         if only_control && key == "c" {
             let tsp_busy = {
                 let terminal = self.terminal.read(cx);
@@ -2342,6 +2349,23 @@ impl TerminalView {
 
     fn copy(&mut self, _: &CopySelection, _window: &mut Window, cx: &mut Context<Self>) {
         self.copy_selection(cx);
+    }
+
+    /// Control-C (`copy`) or Control-V where Control is the pane's own key (Windows), as `keymap::windows::press` says for what is selected and for the screen
+    /// the pane has. Whether the press was taken: one that is not goes on to the program, as every key does. A selection that has nothing to copy (blanks
+    /// alone) is not one: the key is the program's.
+    fn copy_or_paste_by_key(&mut self, copy: bool, mode: TermMode, cx: &mut Context<Self>) -> bool {
+        use crate::keymap::windows::{Control, PaneDo, press};
+        let selection = self.terminal.read(cx).selection_rows().is_some();
+        let control = if copy { Control::C } else { Control::V };
+        match press(control, selection, mode.contains(TermMode::ALT_SCREEN)) {
+            PaneDo::Copy => self.copy_selection(cx),
+            PaneDo::Paste => {
+                self.paste_text(cx);
+                true
+            }
+            PaneDo::Send => false,
+        }
     }
 
     /// Puts what is selected on the clipboard, and says so to whoever holds
