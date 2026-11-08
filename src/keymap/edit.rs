@@ -579,7 +579,7 @@ fn distance(a: &str, b: &str) -> usize {
 }
 
 /// The command whose id is nearest to `id`, when it is near enough to be a slip of the hand.
-fn nearest(id: &str) -> Option<&'static str> {
+pub(super) fn nearest(id: &str) -> Option<&'static str> {
     ROWS.iter().map(|row| (distance(id, row.id), row.id)).filter(|(apart, _)| *apart <= 2).min().map(|(_, id)| id)
 }
 
@@ -588,6 +588,10 @@ fn nearest(id: &str) -> Option<&'static str> {
 pub fn problems(keys: &KeysConfig) -> Vec<String> {
     let mut out = keys.problems.clone();
     for (id, words) in &keys.rows {
+        // An entry that turns a key mode on or off (`modes.rs`) is told there, where what the file defines is known.
+        if super::modes::is_entry(id) {
+            continue;
+        }
         if let Some(key) = super::send::key_of(id) {
             // An entry that types a key (`send.rs`): the key has to be one that `cursio keys` knows, and its words are chords.
             if !super::send::is_key(key) {
@@ -637,6 +641,7 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
     for (id, row, chord) in send_clashes(keys) {
         out.push(format!("keys.{id} and {} both have {}: in a terminal pane the entry is heard first", row.words, chord.glyphs()));
     }
+    out.extend(super::modes::problems(keys));
     let prefix = super::chains::prefix_of(keys);
     for row in ROWS.iter().filter(|row| row.rebindable) {
         if prefix.is_none() && keys.rows.contains_key(row.id) && tokens_of(row, keys).iter().any(Token::is_chain) {

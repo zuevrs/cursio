@@ -19,9 +19,11 @@
 
 use super::chains::{self, Broken, Choice, Machine, Step};
 use super::chord::Chord;
+use super::modes::{self, Pressed, Switch};
 use super::table::Row;
 use super::taps::Taps;
 use super::{edit, live};
+use crate::actions::{EnterKeyMode, KeyModeLeave};
 use crate::widgets;
 use gpui_kit::{AnyWindowHandle, App, Global, Keystroke, Subscription, Window};
 use std::cell::{Cell, RefCell};
@@ -44,12 +46,22 @@ struct Wait {
     tapped_in: Option<AnyWindowHandle>,
 }
 
+/// The key mode that is on (`modes.rs`) and the window it was turned on in: a mode belongs to that window, so a press in another is not its business.
+#[derive(Default)]
+struct On {
+    switch: Switch,
+    window: Option<AnyWindowHandle>,
+}
+
 thread_local! {
     static WAIT: RefCell<Wait> = RefCell::new(Wait::default());
+    static MODE: RefCell<On> = RefCell::new(On::default());
     /// The windows that are recording a key: what is pressed in them is the page's, and the keys that run a command here do not run it.
     static HELD: RefCell<Vec<AnyWindowHandle>> = const { RefCell::new(Vec::new()) };
     /// Whether a press is being given back to its window: this listener has heard it already, so it goes on as it was pressed.
     static GIVING_BACK: Cell<bool> = const { Cell::new(false) };
+    /// The window that heard the last press: where a key mode is turned on by a key when the platform cannot say which window has the keyboard (a test).
+    static LAST: Cell<Option<AnyWindowHandle>> = const { Cell::new(None) };
 }
 
 /// A window that is recording a key is not listened to for as long as this is held: the page that records hears a double tap of the modifier
@@ -105,6 +117,88 @@ pub fn install(cx: &mut App) {
         }
     });
     cx.set_global(Listening(subscription));
+    // The two entries that turn a key mode on and off (`modes.rs`) name no command of a pane or of the window, so the app answers them, once, for
+    // whichever window has the keyboard (a key, the palette's line and the chip all reach it with `dispatch_action`).
+    cx.on_action(|action: &EnterKeyMode, cx| {
+        if let Some(window) = cx.active_window().or_else(|| LAST.with(Cell::get)) {
+            enter_mode(window, &action.0, cx);
+        }
+    });
+    cx.on_action(|_: &KeyModeLeave, cx| {
+        leave_mode(cx);
+    });
+}
+
+/// The key mode that is on in `window`, by the name the file gives it, as long as the file still defines it: what the bar's chip says.
+pub fn active_mode(window: AnyWindowHandle) -> Option<String> {
+    let here = MODE.with(|on| on.borrow().window == Some(window));
+    here.then(mode_anywhere).flatten()
+}
+
+/// The same, in whichever window it was turned on, for a script that cannot read a picture.
+pub fn mode_anywhere() -> Option<String> {
+    let name = MODE.with(|on| on.borrow().switch.active().map(str::to_string))?;
+    live::modes().named(&name).map(|mode| mode.name.clone())
+}
+
+/// Turns the key mode `name` on in `window`, in place of any that is on. False, and nothing changed, when the file defines no mode of that name.
+pub fn enter_mode(window: AnyWindowHandle, name: &str, cx: &mut App) -> bool {
+    let modes = live::modes();
+    let on = MODE.with(|on| {
+        let mut on = on.borrow_mut();
+        let entered = on.switch.enter(&modes, name);
+        if entered {
+            on.window = Some(window);
+        }
+        entered
+    });
+    if on {
+        refresh_later(window, cx);
+    }
+    on
+}
+
+/// Turns the key mode that is on off, wherever it is. False when none was on.
+pub fn leave_mode(cx: &mut App) -> bool {
+    let (was, window) = MODE.with(|on| {
+        let mut on = on.borrow_mut();
+        (on.switch.leave(), on.window.take())
+    });
+    if let Some(window) = window.filter(|_| was) {
+        refresh_later(window, cx);
+    }
+    was
+}
+
+/// Asks `window` to draw again once what is being done is done: the chip of a mode that came or went is drawn from what `MODE` says.
+fn refresh_later(window: AnyWindowHandle, cx: &mut App) {
+    cx.defer(move |cx| {
+        window.update(cx, |_, window, _| window.refresh()).ok();
+    });
+}
+
+/// A press that the key mode that is on takes: a key of the mode (its command runs) or Escape where that ends the mode. Anything else goes on as
+/// if no mode were on. A mode is heard in the window it was turned on in, and not in one that is recording a key.
+fn mode_heard(keystroke: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
+    let handle = window.window_handle();
+    if MODE.with(|on| {
+        let on = on.borrow();
+        on.window != Some(handle) || on.switch.active().is_none()
+    }) || HELD.with(|held| held.borrow().contains(&handle))
+    {
+        return false;
+    }
+    let (modes, layout) = (live::modes(), live::layout());
+    let press = Chord::new(edit::mods_of(keystroke), &keystroke.key);
+    let place = modes::place(|word| window.context_stack().iter().any(|context| context.contains(word)));
+    match MODE.with(|on| on.borrow_mut().switch.press(&modes, &press, place, layout.as_deref())) {
+        Pressed::Pass => return false,
+        // The command runs as if its key had been pressed: along the focused element's path, as the keymap does.
+        Pressed::Run(row) => window.dispatch_action((row.make)(), cx),
+        Pressed::Taken => {}
+    }
+    window.refresh();
+    true
 }
 
 /// What a wait that ended without a command at its last chord leaves to be done: the commands to run and the presses to give back.
@@ -118,9 +212,15 @@ fn todos_of(broken: Option<Broken>, held: Vec<Keystroke>) -> Vec<Todo> {
 
 /// Whether the press was used up here, so that the keymap and the program do not get it.
 fn heard(keystroke: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
+    LAST.with(|last| last.set(Some(window.window_handle())));
     // A press that is being given back goes on as it was pressed: this listener has had it.
     if GIVING_BACK.with(Cell::get) {
         return false;
+    }
+    // A key mode that is on hears the press before the prefix, the sequences and the keymap do, except the key that goes on a wait: a prefix or
+    // the first chord of a sequence has been pressed and its time is not over, so what comes next is theirs.
+    if !waiting_in(window.window_handle()) && mode_heard(keystroke, window, cx) {
+        return true;
     }
     let armed = live::armed();
     if armed.is_idle() {
@@ -312,13 +412,17 @@ pub fn settle(cx: &mut App) {
     }
 }
 
-/// The chip's words while the wait is on in `window`, else nothing.
-pub fn hint(window: AnyWindowHandle) -> Option<Hint> {
-    let waiting = WAIT.with(|wait| {
+/// Whether a prefix or the first chord of a sequence was pressed in `window` and the time for the next is not over.
+fn waiting_in(window: AnyWindowHandle) -> bool {
+    WAIT.with(|wait| {
         let wait = wait.borrow();
         wait.window == Some(window) && wait.machine.waiting(widgets::now())
-    });
-    waiting.then(hint_now).flatten()
+    })
+}
+
+/// The chip's words while the wait is on in `window`, else nothing.
+pub fn hint(window: AnyWindowHandle) -> Option<Hint> {
+    waiting_in(window).then(hint_now).flatten()
 }
 
 /// The same, in whichever window the wait was begun, for a script that cannot read a picture.
@@ -339,4 +443,6 @@ fn hint_now() -> Option<Hint> {
 #[cfg(test)]
 pub fn reset() {
     WAIT.with(|wait| *wait.borrow_mut() = Wait::default());
+    MODE.with(|on| *on.borrow_mut() = On::default());
+    LAST.with(|last| last.set(None));
 }

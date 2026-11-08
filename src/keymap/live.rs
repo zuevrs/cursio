@@ -8,6 +8,7 @@ use super::chains::Armed;
 use super::chord::Chord;
 use super::edit::Token;
 use super::layout::Layout;
+use super::modes::Modes;
 use super::table::{row_of, Row};
 use crate::config::KeysConfig;
 use std::cell::RefCell;
@@ -22,6 +23,8 @@ struct Live {
     armed: Armed,
     /// The keyboard layout in use, where the system could be asked; the prefix is compared as it arrives on it.
     layout: Option<Rc<Layout>>,
+    /// The key modes the file defines, as the window works with them (`modes.rs`): none until the file defines one.
+    modes: Rc<Modes>,
 }
 
 thread_local! {
@@ -34,7 +37,13 @@ pub fn remember(keys: &KeysConfig) {
         let mut live = live.borrow_mut();
         live.keys = keys.clone();
         live.armed = Armed::of(keys);
+        live.modes = Rc::new(Modes::of(keys));
     });
+}
+
+/// The key modes the file defines: the mode that is on is looked up here by its name each time, so that a file that no longer has it ends it.
+pub fn modes() -> Rc<Modes> {
+    LIVE.with(|live| live.borrow().modes.clone())
 }
 
 /// What the window listens for besides chords: no prefix, nothing at all, until the file sets one.

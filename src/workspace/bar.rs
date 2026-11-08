@@ -1079,6 +1079,8 @@ impl Workspace {
             .when(draws.project, |this| this.child(self.render_project_chip(cx)))
             // A newer Cursio is out: its mark stands before the buttons, at the right end of the bar.
             .children(self.render_update_mark(window_width, window, cx))
+            // A key mode is on (`keymap::modes`): its name stands there too, quietly, and a press on it turns the mode off.
+            .children(self.render_key_mode_chip(window, cx))
             // The buttons, in two groups with the room of a gap between them and no line: what is done at once (the search, a new task,
             // the board of the agents), then the panel of files and changes and the one menu that has the rest.
             .child(

@@ -143,6 +143,8 @@ actions!(
         SwitchForm,
         // The Cursio menu's Check for Updates...: the look for a newer Cursio at once (`workspace/update_now.rs`, `build135_updates_download`, t1).
         CheckForUpdates,
+        // A `[keys]` entry `key-mode-leave`: the key mode that is on is turned off (`keymap::modes`, `keymap::listen`; k2 of `build184`).
+        KeyModeLeave,
     ]
 );
 
@@ -156,3 +158,9 @@ pub struct SelectTab(pub usize);
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = cursio, no_json)]
 pub struct SendKey(pub String);
+
+/// A `[keys]` entry `key-mode:NAME` (and the palette's line `Key mode: NAME`): the key mode of that name is turned on (`keymap::modes`,
+/// `keymap::listen`; k2 of `build184`).
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = cursio, no_json)]
+pub struct EnterKeyMode(pub String);

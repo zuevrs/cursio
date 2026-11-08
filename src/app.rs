@@ -637,6 +637,9 @@ mod bind_keys_tests;
 mod sequence_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
+mod mode_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
 mod tests {
     use super::*;
     use crate::chat::Event;
