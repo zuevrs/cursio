@@ -2220,7 +2220,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     Ok(ms) => {
                         crate::widgets::advance_clock(Duration::from_millis(ms));
                         // The wait for the next chord of a key sequence that has run out is settled here: a real run has a timer for it, a stepped clock has none.
-                        cx.update(|cx| crate::keymap::listen::settle(cx));
+                        cx.update(crate::keymap::listen::settle);
                         draw_now(&window, cx);
                     }
                     Err(why) => eprintln!("cursio: tick: {why}"),

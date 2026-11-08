@@ -170,7 +170,7 @@ impl Workspace {
         };
         let theme = self.theme;
         let (width, _) = size;
-        let wide = (width - 2.0 * INSET).max(0.0).min(CARD_WIDTH);
+        let wide = (width - 2.0 * INSET).clamp(0.0, CARD_WIDTH);
         let top = self.bar_height() + design::LG;
         let no = probe::named(
             widgets::button("key-run-ask-no", "Not now", widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
