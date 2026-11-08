@@ -349,6 +349,7 @@ mod tests {
         run("selftest", &[b"x".to_vec()], 3, 1, |_| panic!("boom"));
     }
 
+    #[cfg_attr(windows, ignore = "the yardsticks of the CPU time and the memory of a thread read nothing on Windows, so the measure is zero")]
     #[test]
     fn a_busy_loop_over_the_cpu_bound_is_refused_with_its_input_while_one_under_it_and_a_sleep_are_not() {
         // A busy loop a little under the CPU bound passes.

@@ -205,6 +205,7 @@ fn a_program_that_says_the_server_is_there_already_is_told_in_its_words() {
     assert_eq!(mcp_setup::run(&program, &[]), Err("MCP server cursio already exists in user config".to_string()));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_is_not_a_program_is_told_in_words_without_an_os_error_number() {
     let scratch = Scratch::new("agent-files-mcp-not-run");

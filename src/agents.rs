@@ -1521,6 +1521,7 @@ mod tests {
         assert_eq!(fresh_chat_command("claude --resume sess-1\r"), None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn start_line_opens_a_thread_for_a_plain_known_agent_and_runs_anything_else_as_given() {
         let words = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();

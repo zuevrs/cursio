@@ -16,6 +16,7 @@ fn line_of_the_scope(cx: &mut TestAppContext, scene: &Scene) -> Option<String> {
     cx.update(|cx| scene.workspace.read(cx).branch_line_of())
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn under_the_view_the_branch_scope_is_one_hairline_and_one_line_and_not_the_list_of_the_files_again(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("line-panel"), project("line-panel", false));
@@ -46,6 +47,7 @@ fn under_the_view_the_branch_scope_is_one_hairline_and_one_line_and_not_the_list
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_other_two_scopes_keep_their_lists_and_the_branch_scope_that_is_not_told_what_changed_keeps_today_s(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("line-scopes"), project("line-scopes", false));

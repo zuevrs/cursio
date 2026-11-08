@@ -3682,6 +3682,7 @@ mod tests {
     }
 
     /// A shell script that is run in a pane, in a folder of the test's own.
+    #[cfg(unix)]
     fn script_in(name: &str, body: &str) -> (std::path::PathBuf, std::path::PathBuf) {
         let dir = std::env::temp_dir().join(format!("cursio-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -3690,6 +3691,7 @@ mod tests {
         (dir, program)
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_chat_pane_that_a_real_server_started_is_heard_by_its_key_and_a_plain_pane_never_is() {
         // Three conversations are printed by the program in each pane, as the stand-in of `cursio acp` and as a program that merely

@@ -534,6 +534,7 @@ mod tests {
         black_box(sum)
     }
 
+    #[cfg_attr(windows, ignore = "the yardsticks of the CPU time and the memory of a thread read nothing on Windows, so the measure is zero")]
     #[test]
     fn a_loop_has_an_exponent_of_about_one_and_is_linear() {
         let grown = grow("kit/loop", 20_000, |n| move || spin(n as u64 * 50));
@@ -593,6 +594,7 @@ mod tests {
         assert_eq!(grown.slowness, 1.0, "a counted clock has no slow machine: {}", grown.line());
     }
 
+    #[cfg_attr(windows, ignore = "the yardsticks of the CPU time and the memory of a thread read nothing on Windows, so the measure is zero")]
     #[test]
     fn a_counted_clock_is_this_threads_own_and_goes_when_its_guard_does() {
         assert!(STAND_IN_CLOCK.get().is_none());
@@ -614,6 +616,7 @@ mod tests {
         assert_eq!(grown.verdict, Verdict::Linear);
     }
 
+    #[cfg_attr(windows, ignore = "the yardsticks of the CPU time and the memory of a thread read nothing on Windows, so the measure is zero")]
     #[test]
     fn a_first_size_that_costs_less_than_the_noise_is_made_larger_until_it_does_not() {
         let grown = grow("kit/small", 10, |n| move || spin(n as u64 * 400));
@@ -622,6 +625,7 @@ mod tests {
         assert!(grown.cpu[0] >= NOISE / 2, "{}", grown.line());
     }
 
+    #[cfg_attr(windows, ignore = "the yardsticks of the CPU time and the memory of a thread read nothing on Windows, so the measure is zero")]
     #[test]
     fn the_memory_held_at_once_is_counted_for_the_work_and_not_for_its_input() {
         let grown = grow("kit/memory", 50_000, |n| {
@@ -639,6 +643,7 @@ mod tests {
         assert!((0.8..1.2).contains(&grown.memory), "{}", grown.line());
     }
 
+    #[cfg_attr(windows, ignore = "the yardstick of memory reads nothing on Windows, so the size grows until an allocation of 100 GiB fails and the whole test program stops")]
     #[test]
     fn memory_that_grows_by_the_square_is_a_defect_even_when_the_time_is_a_loop() {
         let grown = row("kit/square_memory", 40).grow(|n| move || {
@@ -688,6 +693,7 @@ mod tests {
         assert_eq!(slowness_of(Duration::from_millis(5), Duration::ZERO), 1.0, "no figure for the mini is no scaling, and no division by nothing");
     }
 
+    #[cfg_attr(windows, ignore = "the yardsticks of the CPU time and the memory of a thread read nothing on Windows, so the measure is zero")]
     #[test]
     fn the_yardstick_reads_the_thread_cpu_clock_and_a_row_keeps_the_factor_that_it_was_measured_at() {
         let reading = yardstick();
@@ -723,6 +729,7 @@ mod tests {
         assert_eq!(kept_of(&mut [ms(2)]), ms(2));
     }
 
+    #[cfg_attr(windows, ignore = "the yardsticks of the CPU time and the memory of a thread read nothing on Windows, so the measure is zero")]
     #[test]
     fn the_yardstick_of_files_reads_a_fixed_piece_of_work_over_a_file_and_the_folder_goes_with_the_thread() {
         let reading = yardstick_files();

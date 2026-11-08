@@ -295,6 +295,7 @@ fn an_install_and_an_uninstall_of_dsh_keep_the_turn_of_the_folder_from_the_first
     );
 }
 
+#[cfg_attr(windows, ignore = "the turn of a folder cannot be taken on Windows (a folder is not locked like a file there), so nobody has it and writers go on at once")]
 #[test]
 fn two_completions_installs_at_the_same_moment_add_the_lines_to_the_rc_file_once() {
     let mut doubled = 0;
@@ -321,6 +322,7 @@ fn two_completions_installs_at_the_same_moment_add_the_lines_to_the_rc_file_once
     assert_eq!(doubled, 0, "{doubled} of {rounds} rounds put the lines in the rc file twice");
 }
 
+#[cfg_attr(windows, ignore = "the turn of a folder cannot be taken on Windows (a folder is not locked like a file there), so nobody has it and writers go on at once")]
 #[test]
 fn a_completions_install_waits_for_the_turn_of_the_folder_before_it_adds_to_the_rc_file() {
     let scratch = Scratch::new("agent-files-rc-turn");

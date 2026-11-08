@@ -543,6 +543,7 @@ fn sdk_and_host_protocol_structs_agree_on_every_field_name() {
     assert_wire_roundtrip::<proto::OkReply, sdk::OkReply>(&proto::OkReply { ok: true });
 }
 
+#[cfg(unix)]
 #[test]
 fn every_ctx_host_call_parses_with_host_call_from_rpc() {
     struct AllCallsPlugin;

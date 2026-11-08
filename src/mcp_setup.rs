@@ -709,6 +709,7 @@ mod tests {
         path
     }
 
+    #[cfg_attr(windows, ignore = "reading a folder as a file is answered with access denied (error 5) on Windows, so the words say permission was denied and not that it is a folder")]
     #[test]
     fn an_agents_program_that_is_not_there_is_said_so_and_a_list_that_cannot_be_read_says_why() {
         assert_eq!(run(Path::new("/nonexistent/cursio-agent"), &[]), Err("/nonexistent/cursio-agent was not found".to_string()));
@@ -984,6 +985,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn whether_it_is_this_cursio_that_an_agent_starts_is_told() {
         let dir = folder("standing");

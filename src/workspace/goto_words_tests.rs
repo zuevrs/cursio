@@ -6,6 +6,7 @@ use super::*;
 use crate::session_index::{Refreshed, Who, Words};
 use serde_json::json;
 use std::io::Write as _;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
 fn folder(name: &str) -> PathBuf {
@@ -36,6 +37,7 @@ fn claude_session(homes: &sessions::Homes, root: &str, id: &str, said: &str, ans
     file.set_modified(at).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn the_index_is_made_of_the_sessions_that_are_over_in_every_folder_and_finds_what_was_said_and_not_what_a_tool_printed() {
     let dir = folder("every");

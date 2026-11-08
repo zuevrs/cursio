@@ -534,6 +534,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg_attr(windows, ignore = "git is given a path with the verbatim prefix that canonicalize gives on Windows, and fails on it (it takes it for a remote, or cannot make the folders under it)")]
     #[test]
     fn linked_worktrees_from_cursio_and_from_git_resolve_to_the_main_project_and_list_as_copies() {
         let dir = folder("real-worktrees");
@@ -593,6 +594,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg_attr(windows, ignore = "git is given a path with the verbatim prefix that canonicalize gives on Windows, and fails on it (it takes it for a remote, or cannot make the folders under it)")]
     #[test]
     fn bare_repository_worktrees_resolve_to_one_project_and_list_their_copies() {
         let dir = folder("bare");
@@ -822,6 +824,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn nested_repositories_and_submodules_win_and_symlinks_or_var_paths_match() {
         let dir = folder("nested");
@@ -858,6 +861,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg_attr(windows, ignore = "git is given a path with the verbatim prefix that canonicalize gives on Windows, and fails on it (it takes it for a remote, or cannot make the folders under it)")]
     #[test]
     fn deleted_prunable_copy_and_copy_whose_main_folder_moved_do_not_panic_or_invent_a_project() {
         let dir = folder("broken");
@@ -938,6 +942,7 @@ mod tests {
         assert_eq!(expand_root("", Some(home)), None);
     }
 
+    #[cfg_attr(windows, ignore = "the words name the path with a backslash where the test expects a slash")]
     #[test]
     fn the_projects_of_a_folder_are_its_folders_that_have_a_git_and_are_found_by_name() {
         let dir = folder("scan");

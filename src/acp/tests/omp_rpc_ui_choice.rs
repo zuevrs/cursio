@@ -118,6 +118,7 @@ fn a_line_that_is_not_the_plain_mode_of_a_program_of_the_card_is_left_as_it_is()
 
 // fix209 (item 5): the answer is kept in a FILE now, so that the next process has it (a Thread is a process of its own); this test was `lists_once` with a
 // map in memory, and says the same of the life of what is kept: once for a file, again for another file, never for a help that could not be read.
+#[cfg(unix)]
 #[test]
 fn the_help_of_a_file_is_read_once_and_again_when_the_file_is_not_the_same_or_could_not_be_read() {
     let fact = omp_fact();
@@ -152,6 +153,7 @@ fn the_help_of_a_file_is_read_once_and_again_when_the_file_is_not_the_same_or_co
     assert!(lists_kept(&kept, &missing, &fact, || Some(HELP_WITH.to_string())));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_new_process_is_not_given_omps_help_to_read_again_while_omp_is_the_file_it_was() {
     // Each Thread is a process of its own (`cursio acp`): the second start below has nothing in memory, only the file. Before fix209 it ran `omp --help` too,

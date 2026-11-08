@@ -51,6 +51,7 @@ pub(super) fn git_in(root: &Path, args: &[&str]) {
 /// a repository like another (the names of a repository that was cloned are not the person's), and git reads such a word after `--` as a
 /// pathspec with a pattern or with magic in it: the diff of another file was shown under its name, and a name that git calls a bad
 /// pathspec made the panel say an error for a file that is only called so.
+#[cfg(unix)]
 #[test]
 fn the_diff_of_a_file_is_the_diff_of_that_file_whatever_its_name_looks_like_to_git() {
     let names = ["*.txt", ":(top)a.txt", ":(bogus)x"];
@@ -137,6 +138,7 @@ impl Traps {
 /// Every look that Cursio takes at a project by itself (the Changes panel, the branch chip, the checkpoint of a turn, the state of a task)
 /// asks git for it so that a config of the project cannot run a program of its own then. A person who clones a project does not get its
 /// `.git/config`, but a folder that came as an archive, a copy or a tool's output has one, and a poll must not be what runs it.
+#[cfg(unix)]
 #[test]
 fn the_polls_of_a_project_start_no_program_that_its_own_git_config_names() {
     let Some((_guard, root)) = repo("outbound-config", &[]) else {

@@ -55,6 +55,7 @@ pub(super) struct StandIn {
 }
 
 impl StandIn {
+    #[cfg(unix)]
     pub(super) fn new(name: &str) -> StandIn {
         let dir = std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir()).join(format!("cursio-merge-sheet-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -262,6 +263,7 @@ fn project_with_task(name: &str) -> (PathBuf, PathBuf, PathBuf) {
 
 // ---- the tests ------------------------------------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_press_on_a_card_only_opens_the_sheet_for_the_task_the_tab_is_in_and_the_sheets_confirm_merges_its_own_pull_request(cx: &mut TestAppContext) {
     let (gh, (base, project, task)) = (StandIn::new("press"), project_with_task("press"));
@@ -306,6 +308,7 @@ fn the_press_on_a_card_only_opens_the_sheet_for_the_task_the_tab_is_in_and_the_s
     let _ = fs::remove_dir_all(&base);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_sheet_merges_the_pull_request_it_shows_once_as_one_squash_and_the_card_follows_what_github_says_after(cx: &mut TestAppContext) {
     let (gh, root) = (StandIn::new("ok"), folder("ok"));
@@ -342,6 +345,7 @@ fn the_panel_has_read(cx: &mut TestAppContext, window: &Opened, pr: Pr) {
         .expect("the window is open");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_end_of_a_merge_asks_the_poll_of_the_changes_panel_to_look_again_and_does_not_leave_its_pull_request_open_for_two_minutes(cx: &mut TestAppContext) {
     let (gh, root) = (StandIn::new("poll"), folder("poll"));
@@ -362,6 +366,7 @@ fn the_end_of_a_merge_asks_the_poll_of_the_changes_panel_to_look_again_and_does_
     );
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_merge_that_github_refused_leaves_the_poll_of_the_changes_panel_as_it_was(cx: &mut TestAppContext) {
     let (gh, root) = (StandIn::new("poll-refused"), folder("poll-refused"));
@@ -383,6 +388,7 @@ pub(super) fn panel_says(cx: &mut TestAppContext, window: &Opened) -> Option<PrS
     cx.update(|cx| window.workspace.read(cx).files.card.ship.pr().map(|pr| pr.state))
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_panel_that_is_open_on_the_folder_of_the_task_says_merged_at_the_end_of_the_merge_when_github_says_so(cx: &mut TestAppContext) {
     let (gh, root) = (StandIn::new("panel-line"), folder("panel-line"));
@@ -417,6 +423,7 @@ fn the_panel_that_is_open_on_the_folder_of_the_task_says_merged_at_the_end_of_th
     );
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn nothing_but_the_sheets_own_confirm_merges_and_cancel_escape_a_click_beside_it_and_enter_over_a_held_one_do_not(cx: &mut TestAppContext) {
     let (gh, root) = (StandIn::new("only"), folder("only"));
@@ -453,6 +460,7 @@ fn nothing_but_the_sheets_own_confirm_merges_and_cancel_escape_a_click_beside_it
     assert_eq!(gh.merges().len(), 0);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn enter_is_the_sheets_confirm_and_merges_a_ready_pull_request_once(cx: &mut TestAppContext) {
     let (gh, root) = (StandIn::new("enter"), folder("enter"));
@@ -467,6 +475,7 @@ fn enter_is_the_sheets_confirm_and_merges_a_ready_pull_request_once(cx: &mut Tes
     assert_eq!(gh.merges().len(), 1);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn when_github_refuses_its_own_sentence_is_shown_the_button_stays_and_no_other_way_is_tried(cx: &mut TestAppContext) {
     let (gh, root) = (StandIn::new("refused"), folder("refused"));
@@ -487,6 +496,7 @@ fn when_github_refuses_its_own_sentence_is_shown_the_button_stays_and_no_other_w
     assert!(root.join("kept.txt").exists());
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_pull_request_that_changed_since_the_sheet_looked_is_not_merged_over_and_the_sheet_says_how_it_stands_now(cx: &mut TestAppContext) {
     let (gh, root) = (StandIn::new("changed"), folder("changed"));
@@ -500,6 +510,7 @@ fn a_pull_request_that_changed_since_the_sheet_looked_is_not_merged_over_and_the
     assert!(shown.contains("problem: it is not ready to merge: "), "{shown}");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn only_the_pull_request_of_the_tasks_own_branch_is_merged(cx: &mut TestAppContext) {
     let (gh, root) = (StandIn::new("own"), folder("own"));
@@ -512,6 +523,7 @@ fn only_the_pull_request_of_the_tasks_own_branch_is_merged(cx: &mut TestAppConte
     assert!(shown.contains("#12 is not the pull request of this branch"), "{shown}");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_merge_that_github_only_queued_is_not_said_to_be_done(cx: &mut TestAppContext) {
     let (gh, root) = (StandIn::new("queue"), folder("queue"));
@@ -524,6 +536,7 @@ fn a_merge_that_github_only_queued_is_not_said_to_be_done(cx: &mut TestAppContex
     assert_eq!(sheet.told.borrow().as_slice(), ["GitHub took the merge of #12, but does not say it is merged yet: it may be waiting in a merge queue."]);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_sheet_is_not_put_away_while_github_is_asked(cx: &mut TestAppContext) {
     let (_gh, root) = (StandIn::new("working"), folder("working"));
@@ -577,6 +590,7 @@ fn the_question_of_an_archive_is_calm_for_a_task_whose_pull_request_was_merged(c
     assert!(files.contains("2 uncommitted files will be lost.") && files.contains("button: Archive and remove Worktree anyway"), "{files}");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn commits_after_the_last_push_and_files_not_committed_are_said_in_a_line_each_and_do_not_hold_the_button(cx: &mut TestAppContext) {
     let (gh, (base, _project, task)) = (StandIn::new("warn"), project_with_task("warn"));
@@ -625,6 +639,7 @@ fn commits_after_the_last_push_and_files_not_committed_are_said_in_a_line_each_a
     let _ = fs::remove_dir_all(&base);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn after_the_sheet_merged_it_the_question_of_archiving_that_task_knows_and_is_calm_about_the_commits_only_the_worktree_has(cx: &mut TestAppContext) {
     let (gh, (base, _project, task)) = (StandIn::new("then-archive"), project_with_task("then-archive"));
@@ -672,6 +687,7 @@ fn ready_view_at(number: u64, oid: &str) -> String {
     ready_view(number).replacen("\"headRefName\"", &format!("\"headRefOid\":\"{oid}\",\"headRefName\""), 1)
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_push_after_the_sheet_looked_is_not_merged_under_the_lines_it_showed_and_the_sheet_looks_again_and_merges_the_commit_it_shows_then(cx: &mut TestAppContext) {
     let (gh, (base, _project, task)) = (StandIn::new("head_moved"), project_with_task("head_moved"));
@@ -713,6 +729,7 @@ fn a_push_after_the_sheet_looked_is_not_merged_under_the_lines_it_showed_and_the
     let _ = fs::remove_dir_all(&base);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_pull_request_that_github_has_not_given_a_commit_for_is_merged_as_before_with_no_word_about_a_commit(cx: &mut TestAppContext) {
     let (gh, root) = (StandIn::new("head_none"), folder("head_none"));
@@ -725,6 +742,7 @@ fn a_pull_request_that_github_has_not_given_a_commit_for_is_merged_as_before_wit
     assert!(!is_open(cx, &sheet));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_push_after_the_sheet_looked_asks_the_poll_of_the_changes_panel_to_read_the_pull_request_again(cx: &mut TestAppContext) {
     let (gh, root) = (StandIn::new("head_poll"), folder("head_poll"));

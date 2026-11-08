@@ -28,6 +28,7 @@ pub(super) fn folder(name: &str) -> PathBuf {
 }
 
 /// A `curl` that writes down that it was started and gives the head of a release that has this tag, or ends in this error.
+#[cfg(unix)]
 fn curl(dir: &Path, tag: &str, exit: i32) -> PathBuf {
     let here = dir.display();
     let head = if exit == 0 { format!("HTTP/2 302 \\r\\nlocation: https://github.com/{REPO}/releases/tag/{tag}\\r\\n\\r\\n") } else { String::new() };
@@ -145,6 +146,7 @@ fn both(sentence: &str) -> Vec<String> {
     vec![format!("tell {sentence}"), format!("checked {sentence}")]
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_press_asks_at_once_even_when_the_day_has_its_answer_and_says_what_it_found(cx: &mut TestAppContext) {
     let dir = folder("press");
@@ -161,6 +163,7 @@ fn a_press_asks_at_once_even_when_the_day_has_its_answer_and_says_what_it_found(
     assert_eq!(Record::load(&dir.join("update.json")).newest, "0.1.0-alpha.4", "and it is kept for the next start");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_press_that_finds_no_newer_version_says_it_is_up_to_date_with_the_version_it_asked_about(cx: &mut TestAppContext) {
     let dir = folder("up-to-date");
@@ -174,6 +177,7 @@ fn a_press_that_finds_no_newer_version_says_it_is_up_to_date_with_the_version_it
     assert!(rows(cx, &workspace).is_empty());
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_second_press_within_a_minute_asks_nothing_and_says_the_same_and_a_press_after_it_asks_again(cx: &mut TestAppContext) {
     let dir = folder("minute");
@@ -193,6 +197,7 @@ fn a_second_press_within_a_minute_asks_nothing_and_says_the_same_and_a_press_aft
     assert_eq!(runs(&dir), 2, "the minute is over");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn an_agent_at_work_is_told_so_and_nothing_is_asked_until_it_is_done(cx: &mut TestAppContext) {
     let dir = folder("working");
@@ -218,6 +223,7 @@ fn an_agent_at_work_is_told_so_and_nothing_is_asked_until_it_is_done(cx: &mut Te
     assert_eq!(*said.borrow(), both("0.1.0-alpha.4 is out"));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn with_the_switch_off_a_press_says_updates_are_off_and_asks_nothing(cx: &mut TestAppContext) {
     let dir = folder("off");
@@ -235,6 +241,7 @@ fn with_the_switch_off_a_press_says_updates_are_off_and_asks_nothing(cx: &mut Te
     assert!(rows(cx, &workspace).is_empty());
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_switch_turned_off_while_the_ask_is_out_drops_what_it_found(cx: &mut TestAppContext) {
     let dir = folder("off-while-out");
@@ -249,6 +256,7 @@ fn a_switch_turned_off_while_the_ask_is_out_drops_what_it_found(cx: &mut TestApp
     assert!(rows(cx, &workspace).is_empty());
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_window_with_no_repository_says_this_build_does_not_look_and_starts_nothing(cx: &mut TestAppContext) {
     let dir = folder("no-repo");
@@ -261,6 +269,7 @@ fn a_window_with_no_repository_says_this_build_does_not_look_and_starts_nothing(
     assert_eq!(*said.borrow(), both("This build does not look for updates"));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_look_that_failed_says_why_and_is_not_counted_against_the_days_asks(cx: &mut TestAppContext) {
     let dir = folder("failed");
@@ -276,6 +285,7 @@ fn a_look_that_failed_says_why_and_is_not_counted_against_the_days_asks(cx: &mut
     assert!(rows(cx, &workspace).is_empty());
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_window_of_a_computer_hands_the_press_to_this_macs_window(cx: &mut TestAppContext) {
     let dir = folder("computer");
@@ -294,6 +304,7 @@ fn the_window_of_a_computer_hands_the_press_to_this_macs_window(cx: &mut TestApp
 
 /// A `curl` that writes down the address it was asked for (the last word of its line) and answers as GitHub does: the feed of the releases for
 /// `releases.atom`, the head of a redirect to the release that has this tag for the page of the latest one.
+#[cfg(unix)]
 fn curl_for_both(dir: &Path, tag: &str) -> PathBuf {
     let here = dir.display();
     let feed = format!("<feed><entry><link href=\"https://github.com/{REPO}/releases/tag/{tag}\"/></entry></feed>");
@@ -303,6 +314,7 @@ fn curl_for_both(dir: &Path, tag: &str) -> PathBuf {
 }
 
 /// One press on the channel that the config names: what the program was asked for, and what the window said.
+#[cfg(unix)]
 fn press_on(cx: &mut TestAppContext, name: &str, channel: Option<crate::config::UpdateChannel>) -> (Vec<String>, Vec<String>) {
     let dir = folder(name);
     curl_for_both(&dir, "v0.1.0-alpha.4");
@@ -316,6 +328,7 @@ fn press_on(cx: &mut TestAppContext, name: &str, channel: Option<crate::config::
     (asked, said)
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_press_on_the_stable_channel_asks_for_the_page_of_the_latest_release_and_nothing_else(cx: &mut TestAppContext) {
     let (asked, said) = press_on(cx, "stable", None);
@@ -323,6 +336,7 @@ fn a_press_on_the_stable_channel_asks_for_the_page_of_the_latest_release_and_not
     assert_eq!(said, both("0.1.0-alpha.4 is out"));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_press_on_the_preview_channel_asks_for_the_list_of_the_releases_and_says_the_same_words(cx: &mut TestAppContext) {
     let (asked, said) = press_on(cx, "preview", Some(crate::config::UpdateChannel::Preview));

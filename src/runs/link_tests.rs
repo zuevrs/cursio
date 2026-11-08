@@ -18,6 +18,7 @@ fn run(id: u64) -> Run {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_at_the_history_stays_a_link_when_it_is_written_whole_again() {
     let dir = crate::testkit::scratch::fresh("atomic-runs-links");
@@ -29,6 +30,7 @@ fn a_link_at_the_history_stays_a_link_when_it_is_written_whole_again() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn a_history_that_grew_past_what_it_needs_is_written_again_where_the_link_points_and_still_appended_to() {
     let dir = crate::testkit::scratch::fresh("atomic-runs-links-grown");

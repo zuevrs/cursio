@@ -182,6 +182,7 @@ mod tests {
         serde_json::from_str(text).unwrap()
     }
 
+    #[cfg_attr(windows, ignore = "the folder of the session is written /w/app, which is not a whole path on Windows (no drive), so the listing leaves the session out")]
     #[test]
     fn all_lists_the_sessions_of_codex_of_every_folder_with_what_each_is_called_and_where_it_was() {
         let fixture = Fixture::new("cli-all");
@@ -210,6 +211,7 @@ mod tests {
         assert_eq!(json_of(&said(&fixture, &["--all", "--json", "--within", "4"]).unwrap()).len(), 3);
     }
 
+    #[cfg_attr(windows, ignore = "the folder of the session is written /w/app, which is not a whole path on Windows (no drive), so the listing leaves the session out")]
     #[test]
     fn without_all_it_lists_the_sessions_of_the_project_and_not_the_ones_of_other_folders() {
         let fixture = Fixture::new("cli-project");

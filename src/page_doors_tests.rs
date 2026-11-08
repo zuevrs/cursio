@@ -111,6 +111,7 @@ fn a_window_has_no_client_for_the_network_so_a_picture_in_an_answer_is_never_fet
 mod clicks {
     use std::fs;
 
+    #[cfg(unix)]
     #[test]
     fn a_click_opens_a_web_or_mail_address_and_a_file_that_is_there_and_nothing_else() {
         for refused in [

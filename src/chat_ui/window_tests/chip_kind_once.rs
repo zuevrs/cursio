@@ -10,6 +10,7 @@ use super::*;
 
 /// A file with a name of this test's own, in the folder that the window keeps what it made for messages in (a name that begins with the word
 /// of a kind is how `kind_of_file` knows it), private to the user as `keep_file` makes that folder.
+#[cfg(unix)]
 fn kept(name: &str, bytes: &[u8]) -> String {
     use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
     let dir = context_dir();
@@ -55,6 +56,7 @@ fn the_four_say_what_they_should(boxes: &Boxes, lead: &str, first: usize) {
     assert_eq!(got, want, "what the cards of {lead} say: {:?}", names_with(boxes, lead));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_chip_that_was_sent_says_its_kind_once_then_what_it_weighs_and_nothing_where_its_file_is_gone(cx: &mut TestAppContext) {
     let pid = std::process::id();
@@ -98,6 +100,7 @@ fn a_chip_that_was_sent_says_its_kind_once_then_what_it_weighs_and_nothing_where
     .unwrap();
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_chip_of_the_field_keeps_its_label_and_its_weight_and_one_that_comes_back_called_by_its_kind_says_it_once(cx: &mut TestAppContext) {
     let pid = std::process::id();

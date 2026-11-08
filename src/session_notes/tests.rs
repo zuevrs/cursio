@@ -143,6 +143,7 @@ fn a_file_that_is_not_text_or_is_too_big_shows_no_notes_and_is_kept_too() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_file_is_the_persons_alone() {
     use std::os::unix::fs::PermissionsExt;
@@ -154,6 +155,7 @@ fn the_file_is_the_persons_alone() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_to_the_file_in_a_dotfiles_repository_stays_a_link() {
     let dir = folder("link");

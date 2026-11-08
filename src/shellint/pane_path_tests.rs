@@ -33,6 +33,7 @@ fn every_shell_is_started_with_the_path_that_the_folder_makes_and_it_goes_last()
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn the_files_of_the_integration_that_each_shell_reads_are_the_ones_they_were_and_the_path_is_beside_them_not_in_them() {
     let path = Some("/Users/me/.cursio/bin:/usr/bin".to_string());

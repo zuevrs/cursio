@@ -65,6 +65,7 @@ fn a_word_is_made_a_full_path_from_where_the_command_stands() {
     assert_eq!(full_path("~/x", here, None), PathBuf::from("/work/app/~/x"));
 }
 
+#[cfg(unix)]
 #[test]
 fn what_stands_at_a_path_is_a_folder_or_a_file_or_nothing_said_in_words() {
     let scratch = Scratch::new("open-look");
@@ -338,6 +339,7 @@ fn a_window_that_is_not_there_is_started_once_for_the_tab_and_looked_for_while_i
 
 // ---- `cursio -e` ------------------------------------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[test]
 fn what_is_typed_is_the_line_or_the_shell_becoming_sh_with_the_line_to_wait_for() {
     assert_eq!(typed_for("htop", false), "htop\r");

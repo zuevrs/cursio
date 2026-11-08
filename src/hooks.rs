@@ -1240,6 +1240,7 @@ mod tests {
     use serde_json::json;
     use std::time::{Duration, Instant};
 
+    #[cfg(unix)]
     #[test]
     fn the_command_reaches_a_server_from_outside_a_pane_and_costs_a_test_of_a_file_when_there_is_none() {
         let command = run_for("claude");
@@ -1411,6 +1412,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_hook_that_finds_no_server_says_nothing_and_fails_not() {
         let dir = crate::testkit::scratch::socket_folder("hook-none", "stale.sock");
@@ -1551,6 +1553,7 @@ mod tests {
 
     /// What the agents run does nothing, and succeeds, where there is no Cursio:
     /// the same settings are used on every machine.
+    #[cfg(unix)]
     #[test]
     fn the_hooks_are_harmless_outside_cursio() {
         let settings: Value = serde_json::from_str(&claude_settings()).unwrap();

@@ -106,20 +106,48 @@ case_ "count: a failure with no place counts 0 and no status" 0 "0 0 none" "$che
 
 # --- ratchet.sh -------------------------------------------------------------------------------------------------------------------------
 numbers() { echo "$1" > "$tmp/numbers.txt"; }
-ratchet_() { WIN_ERRORS_FILE="$tmp/numbers.txt" WIN_OUT="$1" "$ratchet" "${@:2}"; }
+ratchet_() { WIN_ERRORS_FILE="$tmp/numbers.txt" WIN_OUT="$1" WIN_SRC="$tmp/src" "$ratchet" "${@:2}"; }
+# The third number is the tests that are ignored on Windows: the lines of the .rs files of the source folder that say `ignore = "..."`.
+# make_src N: a source folder with N of them, a line that says it with no reason, a comment, and a file that is not Rust (not counted).
+make_src() {
+  rm -rf "$tmp/src"
+  mkdir -p "$tmp/src/sub"
+  local i=0
+  while [ "$i" -lt "$1" ]; do
+    echo "    #[cfg_attr(windows, ignore = \"the path has a backslash $i\")]"
+    i=$((i + 1))
+  done > "$tmp/src/a.rs"
+  printf '#[ignore]\n// ignore it\n#[test]\n' > "$tmp/src/sub/b.rs"
+  echo '#[ignore = "this file is not Rust"]' > "$tmp/src/c.txt"
+}
 
+make_src 7
 make_out "$tmp/eq" headless 101 3
 make_out "$tmp/eq" window 101 5
-make_out "$tmp/eq" tests 101 7
+# the test code builds for Windows with no error: cargo's last line says exit 0 and no error
+echo "# windows-check: shape=tests target=x86_64-pc-windows-msvc cargo-exit=0 errors=0 files=0 commit=abc123def456" > "$tmp/eq/windows-tests.txt"
 numbers "3 5 7"
 case_ "ratchet: the numbers as they are pass" 0 "headless: 3 errors (2 files), as the file allows: ok" ratchet_ "$tmp/eq"
 case_ "ratchet: and name the commit they were measured on" 0 "measured on abc123def456" ratchet_ "$tmp/eq"
+case_ "ratchet: the third number is the tests that are ignored, counted in the .rs files" 0 "tests: 7 tests are ignored on Windows, as the file allows: ok" ratchet_ "$tmp/eq"
+case_ "ratchet: and the test code is held at 0 errors" 0 "tests: 0 errors (0 files), as it is held" ratchet_ "$tmp/eq"
 numbers "3 5 6"
-case_ "ratchet: a number that grew fails and says which and by how much" 1 "tests: 7 errors, the file allows 6: it GREW by 1" ratchet_ "$tmp/eq"
+case_ "ratchet: a number that grew fails and says which and by how much" 1 "tests: 7 tests are ignored on Windows, the file allows 6: it GREW by 1" ratchet_ "$tmp/eq"
 case_ "ratchet: the other two are still read" 1 "window: 5 errors (1 files), as the file allows: ok" ratchet_ "$tmp/eq"
+numbers "3 5 7"
+make_src 8
+case_ "ratchet: one more ignored test than the file allows fails" 1 "tests: 8 tests are ignored on Windows, the file allows 7" ratchet_ "$tmp/eq"
+make_src 7
 numbers "9 5 7"
 case_ "ratchet: a number that shrank passes and says lower the file to N" 0 "headless: 3 errors, the file allows 9: lower the file to 3" ratchet_ "$tmp/eq"
 case_ "ratchet: and says what the whole line would read" 0 "would read: 3 5 7" ratchet_ "$tmp/eq"
+numbers "3 5 9"
+case_ "ratchet: fewer tests ignored than the file allows passes and says lower the file to N" 0 "tests: 7 tests are ignored on Windows, the file allows 9: lower the file to 7" ratchet_ "$tmp/eq"
+case_ "ratchet: and says what the whole line would read then" 0 "would read: 3 5 7" ratchet_ "$tmp/eq"
+make_out "$tmp/te" tests 101 2
+numbers "3 5 7"
+case_ "ratchet: an error in the test code fails: it is held at 0, whatever the third number says" 1 "tests: 2 errors in the test code: it has none on Windows and is held at 0" ratchet_ "$tmp/te" tests
+case_ "ratchet: a source folder that is not there is a mistake of the caller" 2 "there is no folder of sources" env WIN_ERRORS_FILE="$tmp/numbers.txt" WIN_OUT="$tmp/eq" WIN_SRC="$tmp/no-src" "$ratchet" tests
 numbers "3 5 7"
 case_ "ratchet: one shape alone" 0 "headless: 3 errors" ratchet_ "$tmp/eq" headless
 numbers "3 5 7"

@@ -3,6 +3,7 @@
 //! `window_tests/paste_chip.rs`.
 
 use super::*;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 use crate::testkit::scratch::Scratch;
 use std::time::Instant;
@@ -128,6 +129,7 @@ fn the_tooltip_in_the_field_says_what_a_press_does_and_the_key_that_pastes_as_te
     assert_eq!(tip_in_field(&path), said);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_chip_that_was_brought_back_or_sent_says_its_first_lines_from_the_file_once() {
     let dir = scratch("preview");
@@ -144,6 +146,7 @@ fn a_chip_that_was_brought_back_or_sent_says_its_first_lines_from_the_file_once(
     assert_eq!(preview(&dir.join("paste-ffffffffffff.txt").to_string_lossy()), None);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_text_is_one_file_whole_that_gives_back_every_byte_and_the_same_text_is_the_same_file() {
     let dir = scratch("whole");
@@ -169,6 +172,7 @@ fn the_text_is_one_file_whole_that_gives_back_every_byte_and_the_same_text_is_th
     assert!(strays.is_empty(), "left behind: {strays:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_write_that_fails_leaves_no_half_of_a_file_under_the_name_and_a_half_that_was_there_is_replaced() {
     let dir = scratch("cut");
@@ -188,6 +192,7 @@ fn a_write_that_fails_leaves_no_half_of_a_file_under_the_name_and_a_half_that_wa
     std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_that_others_can_write_in_is_no_place_for_a_paste() {
     let dir = scratch("open");
@@ -234,6 +239,7 @@ fn a_paste_of_twenty_megabytes_is_a_chip_without_a_wait_and_a_file_that_is_the_t
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn what_the_paste_says_of_its_weight_is_what_the_chip_of_the_sent_message_says_without_reading_the_file() {
     // In the folder of what the window made, as a chip of a message is, and with a text of this run's own so that no other run keeps the file.

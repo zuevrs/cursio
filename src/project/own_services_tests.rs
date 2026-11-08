@@ -97,6 +97,7 @@ fn an_entry_is_for_the_folders_inside_its_project() {
     assert_eq!(got[0].source, ServiceSource::Config);
 }
 
+#[cfg(unix)]
 #[test]
 fn what_the_command_of_the_folder_says_lists_his_commands_first_and_never_runs_one() {
     // `cursio project services` is this merge: his commands first, then the folder's own. A command stands as a word and is not run by listing it.

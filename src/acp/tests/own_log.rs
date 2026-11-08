@@ -173,6 +173,7 @@ fn only_the_newest_files_written_since_the_turn_began_are_read() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_a_folder_and_the_files_past_the_third_are_left_alone() {
     let folder = scratch("hostile");

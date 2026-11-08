@@ -21,6 +21,7 @@ fn manifest_with(build: &str) -> String {
     format!("id = \"demo\"\nname = \"Demo\"\nversion = \"0.1.0\"\ndescription = \"A plugin of a test\"\nprotocol = 1\nrun = [\"sh\", \"run.sh\"]\n{build}")
 }
 
+#[cfg(unix)]
 #[test]
 fn the_build_words_are_the_build_line_or_cargo_build_and_nothing_where_there_is_no_build() {
     let with_cargo = folder("build-words-cargo");

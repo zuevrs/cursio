@@ -128,6 +128,7 @@ fn the_copy_is_beside_the_config_of_the_profile_that_omp_runs_under() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_to_the_config_keeps_the_copy_beside_the_file_it_points_at() {
     let dir = folder("link");

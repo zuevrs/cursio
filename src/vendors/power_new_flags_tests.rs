@@ -25,6 +25,7 @@ fn all_ask(level: Level, lines: &[&str]) {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn codexs_config_override_of_the_sandbox_is_as_wide_as_the_flag_that_sets_the_same_key() {
     // `-c sandbox_mode=danger-full-access` is `-s danger-full-access` by another door: every spelling that the shell can hand over.
@@ -229,6 +230,7 @@ fn codexs_add_dir_and_search_are_named_and_raise_nothing_alone_or_beside_a_word_
     assert_eq!(level(&["codex", "--add-dir", "/work/other"]), Some(Level::Safe));
 }
 
+#[cfg(unix)]
 #[test]
 fn cursor_agents_auto_review_is_the_middle_step_and_beside_force_it_is_full() {
     all_ask(

@@ -94,6 +94,7 @@ fn up_in(told: &[chat::Event], session: &str) -> bool {
     told.iter().any(|event| matches!(event, chat::Event::Hello { ready: true, session: Some(known), .. } if known == session))
 }
 
+#[cfg(unix)]
 #[test]
 fn a_fork_of_an_omp_session_by_its_id_is_a_copy_of_its_file_that_the_program_goes_to_by_the_file() {
     let rig = Rig::new("omp-fork-copy-core", "--private-tmp--", Some(omp_rows(SOURCE)));
@@ -136,6 +137,7 @@ fn a_session_that_is_filed_in_another_folder_is_copied_into_the_folder_the_progr
     assert_eq!(std::fs::read(&rig.original).expect("the original"), rig.bytes);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_session_that_is_being_written_is_copied_to_its_last_whole_row() {
     let mut rows = omp_rows(SOURCE);
@@ -173,6 +175,7 @@ fn a_session_that_is_not_there_is_refused_in_plain_words_and_nothing_is_written(
     assert_eq!(names_in(&rig.own), before, "nothing was written");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_fork_that_omp_will_not_go_to_leaves_no_copy_behind() {
     let rig = Rig::new("omp-fork-copy-cancelled", "--private-tmp--", Some(omp_rows(SOURCE)));
@@ -201,6 +204,7 @@ fn the_fork_of_a_message_of_omp_goes_as_it_did_and_copies_nothing() {
     assert!(rig.copies().is_empty(), "{:?}", names_in(&rig.own));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_side_of_omp_starts_from_the_copy_and_is_held_to_reading_by_a_program_that_has_no_tools() {
     let rig = Rig::new("omp-side-copy", "--private-tmp--", Some(omp_rows(SOURCE)));

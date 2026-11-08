@@ -13,6 +13,7 @@ fn popover_is_open(cx: &mut TestAppContext, scene: &Scene) -> bool {
 
 /// A Thread in a folder with a pull request, in a window of 360 points, and its chip pressed: the popover stands over it. The stand-in for
 /// `gh` and the folder are given back, since they are taken away when they are dropped.
+#[cfg(unix)]
 fn with_the_popover_open(cx: &mut TestAppContext, name: &str) -> (StandIn, PathBuf, Scene) {
     let (gh, repo) = (StandIn::new(name), project(name, false));
     gh.view(&view_of(13, "feature", "MERGEABLE", &[run_of("build", "COMPLETED", "SUCCESS"), run_of("test", "IN_PROGRESS", "")]));
@@ -25,6 +26,7 @@ fn with_the_popover_open(cx: &mut TestAppContext, name: &str) -> (StandIn, PathB
     (gh, repo, scene)
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_press_in_the_thread_beside_the_popover_puts_it_away(cx: &mut TestAppContext) {
     let (_gh, repo, scene) = with_the_popover_open(cx, "press-away");
@@ -35,6 +37,7 @@ fn a_press_in_the_thread_beside_the_popover_puts_it_away(cx: &mut TestAppContext
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_second_press_on_the_chip_puts_the_popover_away_and_it_stays_away(cx: &mut TestAppContext) {
     let (_gh, repo, scene) = with_the_popover_open(cx, "press-chip");
@@ -44,6 +47,7 @@ fn a_second_press_on_the_chip_puts_the_popover_away_and_it_stays_away(cx: &mut T
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_wheel_over_the_thread_leaves_the_popover_open_and_where_it_stands(cx: &mut TestAppContext) {
     let (_gh, repo, scene) = with_the_popover_open(cx, "press-wheel");

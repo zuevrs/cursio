@@ -61,6 +61,7 @@ fn open_view(cx: &mut TestAppContext, window: (f32, f32), repo: &Path, test: u64
     (scene, names)
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn both_switches_are_off_in_the_panel_under_the_checks_and_a_press_turns_one_on_and_a_second_press_turns_it_off(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("loop-panel"), project("loop-panel", false));
@@ -110,6 +111,7 @@ fn both_switches_are_off_in_the_panel_under_the_checks_and_a_press_turns_one_on_
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_popover_has_the_same_two_switches_in_its_card_which_is_as_tall_as_the_plan_says_and_a_press_does_not_shut_it(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("loop-popover"), project("loop-popover", false));
@@ -147,6 +149,7 @@ fn the_popover_has_the_same_two_switches_in_its_card_which_is_as_tall_as_the_pla
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_pull_request_that_is_over_has_no_switches_and_one_that_the_loop_ended_keeps_them_as_they_were_left_and_they_answer_nothing(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("loop-over"), project("loop-over", false));
@@ -181,6 +184,7 @@ fn a_pull_request_that_is_over_has_no_switches_and_one_that_the_loop_ended_keeps
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_pull_request_that_was_merged_before_any_switch_was_turned_has_no_section_at_all(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("loop-merged"), project("loop-merged", false));
@@ -193,6 +197,7 @@ fn a_pull_request_that_was_merged_before_any_switch_was_turned_has_no_section_at
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_loop_asks_the_panels_own_poll_to_look_again_for_it_is_the_panel_that_asks_for_the_folder_it_shows(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("loop-nudge"), project("loop-nudge", false));
@@ -227,6 +232,7 @@ fn keyboard_of(cx: &mut TestAppContext, scene: &Scene) -> (Option<String>, bool)
     cx.update_window(scene.handle, |_, window, cx| (crate::controls::stop_here(window), window.focused(cx).is_some())).expect("the window is open")
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_press_on_a_switch_does_not_move_the_keyboard_from_the_thread_for_the_switch_would_hold_it_and_lose_it_when_a_merge_makes_it_inert(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("loop-keys"), project("loop-keys", false));

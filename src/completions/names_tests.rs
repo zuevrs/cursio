@@ -303,6 +303,7 @@ fn bash_offers_names(typed: &[&str]) -> Option<Vec<String>> {
     Some(String::from_utf8_lossy(&done.stdout).lines().filter(|line| !line.is_empty()).map(str::to_string).collect())
 }
 
+#[cfg(unix)]
 #[test]
 fn bash_offers_the_panes_the_tabs_and_the_machines_where_a_name_goes_and_nothing_else_there() {
     let Some(first) = bash_offers_names(&["cursio", "read", ""]) else {
@@ -338,6 +339,7 @@ fn bash_offers_the_panes_the_tabs_and_the_machines_where_a_name_goes_and_nothing
     assert!(bash_offers_names(&["cursio", "ps", ""]).unwrap().is_empty());
 }
 
+#[cfg(unix)]
 #[test]
 fn bash_offers_a_machine_after_the_flag_and_no_pane_of_this_computer_for_a_line_that_names_another() {
     let Some(machines) = bash_offers_names(&["cursio", "open", "--machine", ""]) else {

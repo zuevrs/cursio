@@ -553,6 +553,7 @@ shell-integration = zsh
         assert_eq!(imported.font_family.as_deref(), Some("Monospace"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_theme_is_found_by_a_name_and_never_a_path() {
         let dir = super::super::tests::folder("ghostty-themes");

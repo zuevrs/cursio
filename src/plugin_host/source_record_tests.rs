@@ -53,6 +53,7 @@ fn a_record_with_nothing_in_it_or_one_that_reads_leaves_no_copy() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_at_the_record_stays_a_link_and_the_file_it_points_at_has_the_record() {
     let dir = kit::folder("source-links");

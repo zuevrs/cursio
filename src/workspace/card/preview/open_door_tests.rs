@@ -40,6 +40,7 @@ fn the_open_button_of_the_viewer_holds_back_a_file_that_runs_and_leaves_the_rest
     }
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_link_with_a_quiet_name_to_a_script_is_not_started_by_the_open_button_either(cx: &mut TestAppContext) {
     let folder = Folder::new("open-door-links");

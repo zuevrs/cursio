@@ -745,6 +745,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
+    #[cfg_attr(windows, ignore = "a symbolic link needs an administrator or Developer Mode on Windows, so the link the test makes is not made")]
     #[test]
     fn install_says_what_it_would_do_does_it_and_takes_it_back() {
         let (home, folders, library) = fixture("give");

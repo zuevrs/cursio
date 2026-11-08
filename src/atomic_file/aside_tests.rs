@@ -103,6 +103,7 @@ fn a_file_is_moved_where_it_can_be_and_a_link_is_copied_and_stays_where_it_is() 
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_most_copies_that_are_asked_for_are_kept_and_none_is_written_over_another() {
     let dir = folder("aside-each");

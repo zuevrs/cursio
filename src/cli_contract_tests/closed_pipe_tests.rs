@@ -9,12 +9,14 @@ fn said_by_std(label: &str, error: std::io::Error) -> String {
     format!("failed printing to {label}: {error}")
 }
 
+#[cfg(unix)]
 #[test]
 fn the_panic_that_a_print_on_a_closed_pipe_makes_is_known_by_its_words() {
     assert!(is_closed_pipe(&said_by_std("stdout", std::io::Error::from_raw_os_error(libc::EPIPE))));
     assert!(is_closed_pipe(&said_by_std("stderr", std::io::Error::from_raw_os_error(libc::EPIPE))));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_print_that_failed_for_another_reason_keeps_its_panic() {
     assert!(!is_closed_pipe(&said_by_std("stdout", std::io::Error::from_raw_os_error(libc::ENOSPC))), "a full disk is a fault to be told");

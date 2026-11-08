@@ -3268,6 +3268,7 @@ mod tests {
         assert!(queue.is_empty());
     }
 
+    #[cfg(unix)]
     #[test]
     fn remote_browser_ports_and_urls_route_through_ssh_local_port_forwards() {
         use crate::config::{ForwardConfig, MachineConfig};
@@ -3496,6 +3497,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     fn stand_in_live() -> Conn {
         let (out_stream, _in_stream) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
         let (tx, _rx) = mpsc::channel();
@@ -3507,6 +3509,7 @@ mod tests {
         })
     }
 
+    #[cfg(unix)]
     #[test]
     fn inspect_state_covers_idle_starting_blank_live_and_on() {
         let empty = At::default();
@@ -3689,6 +3692,7 @@ mod tests {
             })
         }
 
+        #[cfg(unix)]
         #[gpui_kit::test]
         fn without_a_page_inspect_is_dim_with_its_own_tip_and_clicking_it_only_focuses_the_address_bar(cx: &mut TestAppContext) {
             for (conn, at) in [
@@ -3723,6 +3727,7 @@ mod tests {
             }
         }
 
+        #[cfg(unix)]
         #[gpui_kit::test]
         fn with_a_page_clicking_inspect_turns_the_mode_on_and_lights_the_button(cx: &mut TestAppContext) {
             let page = At { tab: 1, url: "http://127.0.0.1:3000/".into(), title: "App".into(), loading: false };
@@ -3758,6 +3763,7 @@ mod tests {
             });
         }
 
+        #[cfg(unix)]
         #[gpui_kit::test]
         fn clicking_area_says_that_the_part_picked_is_added_to_the_prompt(cx: &mut TestAppContext) {
             let page = At { tab: 1, url: "http://127.0.0.1:3000/".into(), title: "App".into(), loading: false };
@@ -3842,6 +3848,7 @@ mod tests {
             }
         }
 
+        #[cfg(unix)]
         #[gpui_kit::test]
         fn inspect_mode_supports_return_to_pick_escape_to_cancel_and_no_agent_clipboard_fallback(cx: &mut TestAppContext) {
             let page = At { tab: 1, url: "http://127.0.0.1:3000/".into(), title: "App".into(), loading: false };
@@ -3919,6 +3926,7 @@ mod tests {
             .expect("window open");
         }
 
+        #[cfg(unix)]
         #[gpui_kit::test]
         fn take_over_and_hand_back_buttons_switch_the_strip_and_send_commands_to_the_host(cx: &mut TestAppContext) {
             let page = At { tab: 1, url: "http://127.0.0.1:3000/".into(), title: "App".into(), loading: false };

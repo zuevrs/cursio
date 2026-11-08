@@ -75,6 +75,7 @@ fn a_folder_that_differs_from_the_threads_by_a_trailing_slash_only_is_this_folde
     assert!(resumed.borrow().is_empty(), "no tab: {:?}", resumed.borrow());
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_session_of_a_folder_that_the_thread_reaches_by_a_link_is_opened_in_this_thread(cx: &mut TestAppContext) {
     // The Thread works in `link`, which is a link to `real`, where the session was made: omp names a folder of sessions by the real path (`way_not_to_open`), so it is

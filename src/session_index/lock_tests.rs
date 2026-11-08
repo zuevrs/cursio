@@ -57,6 +57,7 @@ fn a_lock_that_is_dropped_is_free_for_the_next_taker_though_a_child_forked_meanw
     assert!(again, "the lock was still held after it was dropped: a child that was forked meanwhile has a copy of the file, and the lock stays with the copy");
 }
 
+#[cfg(unix)]
 #[test]
 fn two_refreshes_one_after_the_other_are_never_told_busy_by_the_one_before_it_whoever_forks_between() {
     let scratch = Scratch::new("session-index-lock-refresh");

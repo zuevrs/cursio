@@ -14,6 +14,7 @@ fn pressed(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str, held: &
     .expect("the window is open")
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn tab_in_the_welcome_keeps_the_keyboard_in_the_welcome(cx: &mut TestAppContext) {
     let (home, places) = home_of("tab-held");
@@ -36,6 +37,7 @@ fn tab_in_the_welcome_keeps_the_keyboard_in_the_welcome(cx: &mut TestAppContext)
 
 /// The switch is ONE stop: the library's switch inside the box that takes the keyboard was a stop too, so the first press of Tab went from the
 /// switch to the same switch and seemed to do nothing.
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_switch_of_the_welcome_is_one_stop_of_tab_and_not_two(cx: &mut TestAppContext) {
     let (home, places) = home_of("tab-one-switch");

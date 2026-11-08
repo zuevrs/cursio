@@ -174,6 +174,7 @@ fn values_of(rows: usize, note: Option<&str>) -> OtherControl {
 
 /// The arithmetic of the plan of the mode's menu: the library's air (10), a row of 30 where the value has no note and one of 26 and the lines of its
 /// note (15 each) where it has, two between rows.
+#[cfg(unix)]
 #[test]
 fn the_mode_menu_is_the_air_of_the_library_and_a_row_for_each_value_and_a_note_adds_its_lines() {
     assert_eq!(menus::mode(&mode_of(&[("Default", ""), ("Plan", ""), ("Auto", "")]), None), 10.0 + 3.0 * 30.0 + 2.0 * 2.0);
@@ -193,6 +194,7 @@ fn the_mode_menu_is_the_air_of_the_library_and_a_row_for_each_value_and_a_note_a
 
 /// b973: in a pane under 300 points the menu of a chip is as wide as the pane's room (`model_menu::room_of`), so its notes wrap sooner and the plan counts them in
 /// more lines, at what is left of the room (the room less the padding, the dot and the gap), never at the width of a menu that is not drawn.
+#[cfg(unix)]
 #[test]
 fn a_menu_that_is_as_wide_as_a_narrow_panes_room_counts_its_notes_in_more_lines() {
     let note = "z".repeat(60);
@@ -219,6 +221,7 @@ fn a_menu_that_is_as_wide_as_a_narrow_panes_room_counts_its_notes_in_more_lines(
 
 /// Hostile plans: no rows, a note of nothing, a note of lines, family emoji, a flag, accents and right-to-left words (counted as letters, which
 /// is never fewer than the lines they take), a huge note. None is NaN, none is under the air of the library, none is over what a menu is let be.
+#[cfg(unix)]
 #[test]
 fn a_plan_that_is_empty_or_odd_has_a_height_that_is_a_number_between_the_air_and_the_most_a_menu_is() {
     assert_eq!(menus::mode(&mode_of(&[]), None), 10.0, "no rows: the air alone");
@@ -235,6 +238,7 @@ fn a_plan_that_is_empty_or_odd_has_a_height_that_is_a_number_between_the_air_and
 
 /// Chinese, Japanese, Korean and emoji are as wide as two letters of the small print: a note in them takes more lines than as many letters of
 /// Latin, and never fewer than it takes when it is drawn (one em a letter, about twice the width the count takes a Latin letter to be).
+#[cfg(unix)]
 #[test]
 fn a_note_in_wide_letters_is_counted_in_more_lines_than_the_same_number_of_narrow_ones() {
     let latin = "a".repeat(40);

@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::atomic_file::kit;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
 fn path_of(test: &str) -> String {
@@ -39,6 +40,7 @@ fn hunk(path: &str, before: &str, after: &str) -> ToolHunk {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_hunk_taken_back_is_written_whole_with_the_mode_of_the_file_and_no_piece_beside_it() {
     let dir = kit::folder("hunk-whole");
@@ -54,6 +56,7 @@ fn a_hunk_taken_back_is_written_whole_with_the_mode_of_the_file_and_no_piece_bes
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_hunk_that_a_size_limit_cuts_leaves_the_file_whole_and_says_so_in_words_for_each_way_in() {
     if let Some(dir) = kit::child_folder() {
@@ -91,6 +94,7 @@ fn a_hunk_that_a_size_limit_cuts_leaves_the_file_whole_and_says_so_in_words_for_
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_that_is_read_only_is_refused_in_words_and_is_as_it_was_in_mode_and_bytes() {
     // Root is stopped by no mode.

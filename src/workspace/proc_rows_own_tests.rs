@@ -67,6 +67,7 @@ fn a_thread_at_rest_runs_nothing_whatever_its_agent_keeps_for_itself() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn what_a_tool_or_the_person_ran_is_a_row_beside_the_agents_own_programs() {
     for (who, agent, mut tree) in at_rest() {
@@ -82,6 +83,7 @@ fn what_a_tool_or_the_person_ran_is_a_row_beside_the_agents_own_programs() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn another_agent_that_a_tool_started_is_a_row_and_the_agents_own_binary_is_not() {
     let mut tree = omp_at_rest();

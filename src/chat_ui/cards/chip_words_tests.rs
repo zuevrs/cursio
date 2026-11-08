@@ -9,6 +9,7 @@ fn pill(kind: context::Kind, label: &str) -> context::Pill {
 
 /// A file with a name of this test's own in the folder that the window keeps what it made for messages in (a name that begins with the word
 /// of a kind is how `kind_of_file` knows it), private to the user as `keep_file` makes the folder.
+#[cfg(unix)]
 fn kept(name: &str, bytes: &[u8]) -> String {
     use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
     let dir = context_dir();
@@ -89,6 +90,7 @@ fn the_badge_says_the_lines_when_they_were_counted_else_the_size_and_nothing_whe
     assert_eq!(weight_words(None, None), None);
 }
 
+#[cfg(unix)]
 #[test]
 fn what_a_kept_file_weighs_is_read_once_and_a_file_of_the_project_or_one_that_is_gone_says_nothing() {
     let pid = std::process::id();

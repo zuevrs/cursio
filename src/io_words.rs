@@ -102,6 +102,7 @@ mod tests {
         Error::from_raw_os_error(code)
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_failures_that_come_most_are_told_in_a_few_plain_words() {
         for (error, words) in [
@@ -135,6 +136,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn what_the_system_said_has_no_number_and_no_capital_where_it_has_no_words_here() {
         assert_eq!(why(&os(libc::EMFILE)), "too many open files");
@@ -157,6 +159,7 @@ mod tests {
         assert_eq!(why(&Error::from(ErrorKind::NotFound)), "it is not there");
     }
 
+    #[cfg_attr(windows, ignore = "reading a folder as a file is answered with access denied (error 5) on Windows, so the words say permission was denied and not that it is a folder")]
     #[test]
     fn a_failure_that_the_disk_makes_is_told_for_what_was_asked() {
         let dir = std::env::temp_dir().join(format!("cursio-io-words-ask-{}", std::process::id()));
@@ -171,6 +174,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_program_that_is_not_there_is_not_found_and_one_that_will_not_run_says_why() {
         assert_eq!(not_started("git", &os(libc::ENOENT)), "git was not found");

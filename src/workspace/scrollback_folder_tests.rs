@@ -7,10 +7,12 @@
 
 use super::editor_door::{scrollback_file, scrollback_place};
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use std::os::unix::fs::{symlink, PermissionsExt as _};
 
 const OWN: &str = "the person's own file\n";
 
+#[cfg(unix)]
 #[test]
 fn a_folder_that_someone_made_first_is_not_written_in_and_the_link_that_they_left_in_it_leads_nowhere() {
     let root = Scratch::new("ob-scrollback-open");
@@ -26,6 +28,7 @@ fn a_folder_that_someone_made_first_is_not_written_in_and_the_link_that_they_lef
     assert_eq!(std::fs::read_to_string(&victim).unwrap(), OWN, "the file that the link led to is as it was");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_in_the_place_of_the_folder_is_not_the_folder() {
     let root = Scratch::new("ob-scrollback-link");

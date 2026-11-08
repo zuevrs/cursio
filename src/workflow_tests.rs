@@ -418,6 +418,7 @@ fn runner_scripts() -> Vec<PathBuf> {
     out
 }
 
+#[cfg(unix)]
 #[test]
 fn every_script_of_the_runner_parses_and_passes_shellcheck_when_it_is_installed() {
     let scripts = runner_scripts();

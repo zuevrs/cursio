@@ -23,6 +23,7 @@ fn all_ask(level: Level, lines: &[&str]) {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn claudes_permission_mode_raises_by_its_value_and_a_value_that_does_not_raise_asks_nothing() {
     all_ask(
@@ -213,6 +214,7 @@ fn geminis_approval_mode_raises_by_its_value_and_dash_y_is_the_old_spelling_of_y
     assert_eq!(level(&["gemini", "--approval-mode", "plan"]), Some(Level::Safe));
 }
 
+#[cfg(unix)]
 #[test]
 fn cursor_agents_force_and_yolo_and_a_sandbox_that_is_off_are_full_and_its_approve_mcps_is_edits() {
     all_ask(
@@ -262,6 +264,7 @@ fn cursor_agents_force_and_yolo_and_a_sandbox_that_is_off_are_full_and_its_appro
     assert_eq!(level(&["cursor-agent", "--mode", "plan"]), Some(Level::Safe));
 }
 
+#[cfg(unix)]
 #[test]
 fn opencodes_auto_is_full_and_a_flag_that_looks_like_it_is_not() {
     all_ask(Level::Full, &["opencode --auto", "opencode run --auto 'fix it'", "opencode run --model m --auto 'fix it'", "sh -c 'opencode run --auto x'"]);

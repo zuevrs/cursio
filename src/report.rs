@@ -912,6 +912,7 @@ mod tests {
         }
     }
 
+    #[cfg_attr(windows, ignore = "the files of the report are listed with a backslash where the test expects a slash")]
     #[test]
     fn every_file_of_a_report_is_written_with_the_secrets_out() {
         let out = temp("write");

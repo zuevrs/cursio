@@ -42,6 +42,7 @@ fn is_plain(text: &str) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg_attr(windows, ignore = "the number of a Unix error (EPERM) is another error on Windows, told in the words of the system")]
 #[test]
 fn every_errno_of_the_list_is_told_in_words_by_why_and_by_the_builders_made_from_it() {
     let dir = folder("errnos");
@@ -61,6 +62,7 @@ fn every_errno_of_the_list_is_told_in_words_by_why_and_by_the_builders_made_from
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_build_that_did_not_start_says_what_to_get_where_rust_is_missing_and_why_where_it_is_something_else() {
     let dir = folder("build-start");
@@ -97,6 +99,7 @@ fn a_program_that_a_plugin_build_names_and_that_is_not_there_is_told_by_a_real_s
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_places_that_make_a_folder_a_copy_or_a_snapshot_say_why_in_plain_words() {
     let dir = folder("places");

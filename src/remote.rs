@@ -1776,6 +1776,7 @@ mod tests {
         assert_eq!(quote(""), "''");
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_far_end_is_started_the_same_way_whatever_its_login_shell() {
         let command = remote_command(None);
@@ -1793,6 +1794,7 @@ mod tests {
         assert_eq!(remote_command(Some("  ")), remote_command(None));
     }
 
+    #[cfg(unix)]
     #[test]
     fn what_is_run_there_is_one_word_for_each_word_whatever_is_in_it() {
         // The far end's login shell runs `sh -c` of the script, as it is run

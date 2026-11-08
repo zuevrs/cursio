@@ -15,6 +15,7 @@ fn words(text: &str) -> ClipboardItem {
     ClipboardItem::new_string(text.to_string())
 }
 
+#[cfg(unix)]
 #[test]
 fn a_picture_is_a_plain_file_with_a_picture_ending_and_nothing_else_is() {
     let dir = fresh("paste-files-plain");

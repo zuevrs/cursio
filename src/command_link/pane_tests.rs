@@ -54,6 +54,7 @@ fn target(bin: &Path) -> Option<PathBuf> {
     std::fs::read_link(bin.join(COMMAND)).ok()
 }
 
+#[cfg_attr(windows, ignore = "folders written with a leading slash and no drive are not whole paths on Windows, so the program leaves them out")]
 #[test]
 fn the_folder_is_bin_of_the_home_that_is_said_and_of_dot_cursio_where_none_is() {
     let me = Some(Path::new("/Users/me"));

@@ -2848,6 +2848,7 @@ mod tests {
         assert_eq!(push_args(false, false, "origin", "HEAD:refs/heads/x"), ["push", "--porcelain", "--", "origin", "HEAD:refs/heads/x"]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn what_a_program_says_is_bounded_it_is_not_left_waiting_and_its_words_are_not_a_shell_line() {
         let dir = std::env::temp_dir();
@@ -2949,6 +2950,7 @@ mod tests {
         assert_eq!(pull_ff_only(&repo), Err(Error::Detached));
     }
 
+    #[cfg(unix)]
     #[test]
     fn stage_and_unstage_name_exactly_what_is_asked_and_nothing_a_pattern_could_catch() {
         let Some(place) = Place::new("stage") else { return };

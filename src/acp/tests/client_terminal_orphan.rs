@@ -55,6 +55,7 @@ fn loop_into(file: &Path) -> String {
 /// The program that is killed. Run as a test of its own it does nothing; the test below starts this binary again for it, with `KILLED` set: it makes a Thread
 /// that runs the loop through the terminal of the client, says the number of the loop's group in a file (by a rename, so that it is never read half
 /// written) and then waits, for as long as the test that started it takes to kill it.
+#[cfg(unix)]
 #[test]
 fn the_program_that_is_killed() {
     let Some(folder) = std::env::var_os(KILLED).map(PathBuf::from) else {
@@ -109,6 +110,7 @@ fn a_command_of_the_client_terminal_does_not_outlive_the_program_that_was_killed
     held.group = None;
 }
 
+#[cfg(unix)]
 #[test]
 fn a_command_that_ends_by_itself_leaves_no_guard_in_its_group_and_one_that_is_asked_to_end_ends_with_it() {
     let mut run = Run::new();

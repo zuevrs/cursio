@@ -19,6 +19,7 @@ fn ended_within(session: &Session, handles: usize, wait: Duration) -> bool {
 }
 
 /// A stand-in that is a good far end on its first start and whenever the file `ok` is in its folder, and says `said` and fails otherwise.
+#[cfg(unix)]
 fn good_once(name: &str, said: &str) -> StandIn {
     let far = StandIn::new(
         name,
@@ -55,6 +56,7 @@ fn the_count_of_starts_is_a_number_while_the_script_that_keeps_it_rewrites_it() 
     assert_eq!(count_in(&dir.path().join("not-there")), 0, "a file that is not there is no start yet");
 }
 
+#[cfg(unix)]
 #[test]
 fn what_ssh_says_to_a_window_that_was_up_is_said_once_when_no_waiting_mends_it_and_the_tries_stop_until_asked() {
     let refusals: Vec<&(&str, &str, Option<Needs>)> = super::hostile_banner_tests::REFUSALS.iter().filter(|(.., needs)| needs.is_some()).collect();
@@ -90,6 +92,7 @@ fn what_ssh_says_to_a_window_that_was_up_is_said_once_when_no_waiting_mends_it_a
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn what_ssh_says_that_waiting_may_mend_is_tried_again_with_growing_pauses_and_the_pane_is_told_once() {
     // The second try is after 0.75 s at the least and the third after 1.5 s more (`pause_before`): a call of the window's own thread that
@@ -123,6 +126,7 @@ fn what_ssh_says_that_waiting_may_mend_is_tried_again_with_growing_pauses_and_th
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn a_far_end_that_is_not_ready_when_the_window_lets_go_of_it_is_waited_for_no_longer_than_it_was_given_and_leaves_no_ghost() {
     // The first start is good; the second says nothing for ever. The window lets go of the computer while it waits for the ready line.
@@ -197,6 +201,7 @@ fn a_server_that_hangs_up_as_soon_as_it_has_said_welcome_is_not_called_back_fast
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn a_computer_that_is_dead_does_not_slow_the_one_that_is_not_and_is_not_asked_in_a_tight_loop() {
     // The dead one waits 0.75 s at the least before its second try and 1.5 s before its third: a call on the live window that waited for
@@ -277,6 +282,7 @@ fn counts() -> (usize, usize) {
 }
 
 /// The work of the test below, in a process of its own (`--ignored --exact`): nothing else runs there, so the counts are the work's.
+#[cfg(unix)]
 #[test]
 #[ignore = "run by a_thousand_sessions_leave_no_thread_and_no_descriptor, in a process of its own"]
 fn a_thousand_sessions_child() {

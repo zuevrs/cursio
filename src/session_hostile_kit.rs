@@ -79,6 +79,7 @@ pub(super) fn count_in(path: &Path) -> usize {
 }
 
 /// Whether the process `pid` is still there (`kill` with no signal).
+#[cfg(unix)]
 pub(super) fn alive(pid: i32) -> bool {
     // SAFETY: signal 0 only asks whether the process exists; nothing is sent.
     unsafe { libc::kill(pid, 0) == 0 }
@@ -94,6 +95,7 @@ pub(super) struct StandIn {
 impl StandIn {
     /// The script `body`, run as `sh` runs a file, for a server that has the number `server_id` and runs `panes`. It is given the folder as
     /// `$D` and its own process number is written to `$D/pid` first (a test looks that a ghost of it is not left).
+    #[cfg(unix)]
     pub(super) fn new(name: &str, server_id: u64, panes: Vec<PaneInfo>, body: &str) -> StandIn {
         let dir = Scratch::new(&format!("hostile-{name}"));
         let folder = dir.create().to_path_buf();
@@ -114,6 +116,7 @@ impl StandIn {
     }
 
     /// A stand-in for a far end that says `before` first, and is then the server (see `READY_THEN_WELCOME`).
+    #[cfg(unix)]
     pub(super) fn after(name: &str, before: &str) -> StandIn {
         StandIn::new(name, 7, vec![info(7)], &format!("{before}\n{READY_THEN_WELCOME}"))
     }

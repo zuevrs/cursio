@@ -547,6 +547,7 @@ mod tests {
     }
 
     /// A file where a launcher would be: it is never run.
+    #[cfg(unix)]
     fn stand_in(path: &Path, mode: u32) -> PathBuf {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         crate::testkit::stage::with_mode(path, "#!/bin/sh\n", mode)
@@ -769,6 +770,7 @@ mod tests {
 
     // ---- what is installed -----------------------------------------------------------------------------------------------
 
+    #[cfg(unix)]
     #[test]
     fn an_editor_is_found_by_the_launcher_in_its_app_or_on_the_path_and_they_come_in_the_order_cursor_zed_vs_code() {
         let root = scratch("detect");
@@ -785,6 +787,7 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_app_s_launcher_comes_before_the_one_on_the_path_and_the_first_folder_of_the_path_before_the_next() {
         let root = scratch("order");
@@ -814,6 +817,7 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    #[cfg(unix)]
     #[test]
     fn cursor_s_code_launcher_serves_when_its_cursor_launcher_is_not_there() {
         let root = scratch("cursorcode");
@@ -823,6 +827,7 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_file_that_cannot_run_and_a_folder_of_the_name_are_not_a_launcher_and_nothing_is_nothing() {
         let root = scratch("notrun");

@@ -8,6 +8,7 @@ fn kept(when: u64) -> Cache {
     Cache { agent: "Cursor Agent".into(), root: "/work/app".into(), machine: None, when, sessions: Vec::new() }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_at_the_kept_answer_stays_a_link_and_the_file_it_points_at_has_the_new_answer() {
     let dir = kit::folder("asked-links");
@@ -20,6 +21,7 @@ fn a_link_at_the_kept_answer_stays_a_link_and_the_file_it_points_at_has_the_new_
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn an_answer_that_was_kept_through_a_link_is_read_back_from_where_the_link_points() {
     let dir = kit::folder("asked-links-read");

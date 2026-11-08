@@ -23,6 +23,7 @@ fn folder(name: &str) -> PathBuf {
 }
 
 /// A `curl` that writes down that it was started (a line in `calls`) and gives the head of a release that has this tag.
+#[cfg(unix)]
 fn curl(dir: &Path, tag: &str) -> PathBuf {
     let here = dir.display();
     let head = format!("HTTP/2 302 \\r\\nlocation: https://github.com/{REPO}/releases/tag/{tag}\\r\\n\\r\\n");
@@ -106,6 +107,7 @@ fn what_the_window_showed_is_its_own_and_an_answer_does_not_take_it_away() {
     assert_eq!(notice.record.shown, "0.1.0-alpha.2");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_window_learns_what_the_check_found_and_a_second_start_the_same_day_asks_nothing(cx: &mut TestAppContext) {
     let dir = folder("learns");
@@ -127,6 +129,7 @@ fn the_window_learns_what_the_check_found_and_a_second_start_the_same_day_asks_n
     assert_eq!(runs(&dir), 1, "a second start inside 24 hours starts no curl");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_window_that_is_told_no_repository_never_starts_the_program_and_knows_nothing(cx: &mut TestAppContext) {
     let dir = folder("no-repo");
@@ -143,6 +146,7 @@ fn a_window_that_is_told_no_repository_never_starts_the_program_and_knows_nothin
     assert_eq!(update_check::release_repo(), None);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn with_the_check_off_nothing_is_asked_and_what_an_earlier_start_found_is_let_go(cx: &mut TestAppContext) {
     let dir = folder("off");
@@ -160,6 +164,7 @@ fn with_the_check_off_nothing_is_asked_and_what_an_earlier_start_found_is_let_go
     assert_eq!(Record::load(&path), Record::default(), "what was found is dropped from the file");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn turning_the_switch_off_takes_the_row_and_the_file_at_once_and_an_answer_on_its_way_is_dropped(cx: &mut TestAppContext) {
     let dir = folder("switch");
@@ -213,6 +218,7 @@ fn a_minute(cx: &mut TestAppContext) {
     super::update_now_window_tests::after(cx, update_check::WAIT);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn an_agent_at_work_holds_the_ask_and_it_is_made_at_the_look_after_the_work_ends(cx: &mut TestAppContext) {
     let dir = folder("working");
@@ -231,6 +237,7 @@ fn an_agent_at_work_holds_the_ask_and_it_is_made_at_the_look_after_the_work_ends
     assert_eq!(rows(cx, &workspace).len(), 1);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn an_agent_at_work_for_ten_looks_leaves_the_ask_to_the_next_start(cx: &mut TestAppContext) {
     let dir = folder("giveup");
@@ -248,6 +255,7 @@ fn an_agent_at_work_for_ten_looks_leaves_the_ask_to_the_next_start(cx: &mut Test
     assert!(rows(cx, &workspace).is_empty());
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_switch_turned_off_while_the_window_waits_is_the_end_of_the_wait(cx: &mut TestAppContext) {
     let dir = folder("waiting-off");

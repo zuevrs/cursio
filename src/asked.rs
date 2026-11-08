@@ -1173,6 +1173,7 @@ mod tests {
         assert_eq!(words("agent '$HOME'"), Some(vec!["agent".into(), "$HOME".into()]));
     }
 
+    #[cfg_attr(windows, ignore = "replacing a file that another thread has open or is replacing is refused with access denied on Windows")]
     #[test]
     fn saves_of_one_answer_that_race_each_leave_a_whole_file_and_none_of_them_fails() {
         let dir = std::env::temp_dir().join(format!("cursio-asked-race-{}-{}", std::process::id(), unix_now()));
@@ -1371,6 +1372,7 @@ mod tests {
         command
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_answer_of_a_run_is_the_sessions_it_printed_and_a_reason_is_what_it_said_on_the_error_output() {
         let two = r#"echo '[{"sessionId":"s1","cwd":"/work/app","title":"Fix it","updatedAt":"2025-10-29T14:22:15Z","resume":"session/load"},{"sessionId":"s2","cwd":"/work/app","resume":"session/resume"}]'"#;
@@ -1396,6 +1398,7 @@ mod tests {
         assert_eq!(ask_with(Command::new("/nonexistent/cursio"), Duration::from_secs(20)), Err("cannot run it: it is not there".to_string()));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_run_that_takes_too_long_is_ended_and_what_it_started_with_it() {
         let began = Instant::now();
@@ -1405,6 +1408,7 @@ mod tests {
         assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(60)), "it was waited for: {:?}", began.elapsed());
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_answer_is_kept_and_what_was_kept_stays_when_it_is_not_given() {
         let dir = std::env::temp_dir().join(format!("cursio-asked-refresh-{}-{}", std::process::id(), unix_now()));

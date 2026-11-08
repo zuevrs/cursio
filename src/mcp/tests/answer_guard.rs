@@ -5,6 +5,7 @@
 
 use super::*;
 
+#[cfg(unix)]
 #[test]
 fn every_command_the_mcp_server_runs_says_in_its_environment_that_it_runs_for_an_agent() {
     let spawner = Spawner::of(Path::new("/bin/sh"));

@@ -12,6 +12,7 @@ use crate::gitops;
 use crate::testkit::scratch::Scratch;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 use std::process::Command;
 use std::time::{Duration, UNIX_EPOCH};
@@ -58,6 +59,7 @@ impl Drop for Scene {
 }
 
 /// `days` is the setting; `signed_in` is whether the stand-in `gh` lists the merged pull request or says that nobody is signed in.
+#[cfg(unix)]
 fn scene(cx: &mut TestAppContext, name: &str, days: u32, signed_in: bool) -> Scene {
     let base = Scratch::new(name);
     let root = base.create().canonicalize().expect("the folder of the test");
@@ -153,6 +155,7 @@ impl Scene {
     }
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_merged_task_whose_days_are_over_is_cleaned_away_by_the_window_and_the_line_and_the_history_say_so(cx: &mut TestAppContext) {
     let scene = scene(cx, "auto-clean-cleans", 7, true);
@@ -179,6 +182,7 @@ fn a_merged_task_whose_days_are_over_is_cleaned_away_by_the_window_and_the_line_
     assert_eq!(fs::metadata(scene.history_file()).unwrap().permissions().mode() & 0o777, 0o600, "the history is the person's alone");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn with_the_setting_off_nothing_is_asked_of_github_and_nothing_is_cleaned_or_written(cx: &mut TestAppContext) {
     let scene = scene(cx, "auto-clean-off", 0, true);
@@ -190,6 +194,7 @@ fn with_the_setting_off_nothing_is_asked_of_github_and_nothing_is_cleaned_or_wri
     assert!(!scene.is_out(cx));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_task_whose_days_are_not_over_is_left_alone_and_nothing_is_said(cx: &mut TestAppContext) {
     let scene = scene(cx, "auto-clean-waits", 7, true);
@@ -202,6 +207,7 @@ fn a_task_whose_days_are_not_over_is_left_alone_and_nothing_is_said(cx: &mut Tes
     assert!(!scene.task.exists());
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_look_that_is_out_is_not_started_again_and_the_window_of_a_computer_does_not_look_at_all(cx: &mut TestAppContext) {
     let scene = scene(cx, "auto-clean-one", 7, true);
@@ -222,6 +228,7 @@ fn a_look_that_is_out_is_not_started_again_and_the_window_of_a_computer_does_not
     assert!(there.task.is_dir() && there.calls().is_empty(), "the folders of a Computer are not here: {:?}", there.calls());
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_task_with_a_tab_open_in_it_stays_and_says_so_once_and_is_cleaned_when_the_tab_is_gone(cx: &mut TestAppContext) {
     let scene = scene(cx, "auto-clean-open", 7, true);
@@ -252,6 +259,7 @@ fn a_task_with_a_tab_open_in_it_stays_and_says_so_once_and_is_cleaned_when_the_t
     assert_eq!(scene.history()[1]["event"], "cleaned");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_task_with_a_file_that_is_not_committed_stays_as_it_was_and_says_why(cx: &mut TestAppContext) {
     let scene = scene(cx, "auto-clean-dirty", 7, true);
@@ -263,6 +271,7 @@ fn a_task_with_a_file_that_is_not_committed_stays_as_it_was_and_says_why(cx: &mu
     assert_eq!(scene.history()[0]["why"], "changed");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn when_github_cannot_be_asked_nothing_is_cleaned_or_said_and_the_next_look_asks_again(cx: &mut TestAppContext) {
     let scene = scene(cx, "auto-clean-signed-out", 7, false);
@@ -276,6 +285,7 @@ fn when_github_cannot_be_asked_nothing_is_cleaned_or_said_and_the_next_look_asks
     assert_eq!(scene.calls().len(), 2, "asked again at the next look: {:?}", scene.calls());
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_look_comes_round_by_itself_a_while_after_the_window_starts_and_every_half_hour_after(cx: &mut TestAppContext) {
     let scene = scene(cx, "auto-clean-round", 7, true);
@@ -303,6 +313,7 @@ fn the_look_comes_round_by_itself_a_while_after_the_window_starts_and_every_half
     assert!(scene.task.is_dir(), "the tab is still in it");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_look_is_not_started_in_the_window_of_a_computer(cx: &mut TestAppContext) {
     let scene = scene(cx, "auto-clean-computer", 7, true);

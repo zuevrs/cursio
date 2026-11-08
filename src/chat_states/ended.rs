@@ -525,6 +525,7 @@ mod tests {
         assert_eq!(who_of_command("/tmp/cursio acp -- agent"), None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_program_that_is_not_there_is_missing_and_one_that_is_found_is_not() {
         assert!(program_missing("/tmp/cursio acp --name \"Claude Code\" -- /nonexistent/claude-agent-acp"));

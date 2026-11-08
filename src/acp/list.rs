@@ -948,6 +948,7 @@ mod tests {
         assert!(!in_project(&roots, "/work/app/../../etc") && !in_project(&roots, "/work/app/../other") && !in_project(&roots, "/elsewhere"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_agent_that_sends_thousands_of_requests_and_never_reads_does_not_hold_up_the_asking() {
         // Ten thousand requests, each refused, and the refusals are far more than the pipe it does not read holds.

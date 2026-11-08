@@ -21,6 +21,7 @@ fn path_of(command: &Command) -> Option<OsString> {
     command.get_envs().find(|(name, _)| *name == "PATH").and_then(|(_, value)| value.map(std::ffi::OsStr::to_os_string))
 }
 
+#[cfg_attr(windows, ignore = "folders written with a leading slash and no drive are not whole paths on Windows, so the program leaves them out")]
 #[test]
 fn the_codex_of_the_proxy_is_looked_for_in_folders_named_from_the_root_only() {
     let socket = Path::new("/tmp/s.sock");

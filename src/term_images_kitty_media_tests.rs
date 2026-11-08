@@ -189,6 +189,7 @@ fn a_pipe_that_nobody_writes_to_does_not_hold_the_reader() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_to_a_picture_is_followed_and_a_name_through_dot_dot_is_the_file_it_leads_to() {
     let dir = kit::folder("kitty-links");
@@ -234,6 +235,7 @@ fn a_pane_of_another_computer_reads_no_file_but_takes_a_picture_that_is_sent() {
 // build102 t6: shared memory is taken now (`term_images_shared_tests.rs` holds what it takes and what it refuses). What this line pinned, that a
 // name of shared memory is refused whole, is mended to the new fact: an object that is not there is refused as a file that is not there is, and
 // the reason says that it is shared memory.
+#[cfg_attr(windows, ignore = "a picture sent by shared memory is not available on Windows yet")]
 #[test]
 fn shared_memory_that_is_not_there_and_a_way_that_is_not_known_are_not_taken_and_say_so() {
     let mut store = ImageStore::new();
@@ -247,6 +249,7 @@ fn shared_memory_that_is_not_there_and_a_way_that_is_not_known_are_not_taken_and
     assert_eq!(store.handle_kitty(direct.as_bytes(), 0, 0, 0), Some(3));
 }
 
+#[cfg_attr(windows, ignore = "a picture sent by shared memory is not available on Windows yet")]
 #[test]
 fn a_refusal_is_told_once_until_the_words_are_others_or_a_picture_was_taken() {
     let mut store = ImageStore::new();

@@ -20,6 +20,7 @@ fn arguments(repo: &std::path::Path) -> Vec<String> {
     ["--repo", &repo.to_string_lossy(), "--pane", "4000000000", "--agent", "wide-helper", "wide-task"].iter().map(|word| word.to_string()).collect()
 }
 
+#[cfg(unix)]
 #[test]
 fn a_helper_that_asks_for_more_than_its_manager_has_is_refused_before_anything_is_made() {
     let nowhere = std::env::temp_dir().join(format!("cursio-build30-worktree-{}", std::process::id()));
@@ -72,6 +73,7 @@ fn made_nothing(dir: &std::path::Path, before: usize, what: &str) {
     assert_eq!(fs::read_dir(dir).unwrap().count(), before, "{what} leaves no folder");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_command_exits_5_for_every_refusal_whole_and_2_for_a_wrong_command() {
     let nowhere = std::env::temp_dir().join(format!("cursio-build39-worktree-{}", std::process::id()));

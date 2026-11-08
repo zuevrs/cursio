@@ -59,6 +59,7 @@ mod tests {
         );
     }
 
+    #[cfg_attr(windows, ignore = "a file in the way of a folder is told on Windows with a slash in the path and as not there, not as part of the path is not a folder")]
     #[test]
     fn a_file_is_no_folder_and_neither_is_a_path_that_runs_through_one() {
         let scratch = Scratch::new("start-folder-file");

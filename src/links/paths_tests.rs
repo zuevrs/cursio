@@ -121,6 +121,7 @@ fn project(name: &str) -> Scratch {
     scratch
 }
 
+#[cfg(unix)]
 #[test]
 fn a_path_is_looked_for_in_the_panes_folder_and_then_in_the_project_and_nowhere_else() {
     let scratch = project("paths-resolve");

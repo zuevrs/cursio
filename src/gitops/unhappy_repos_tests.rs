@@ -1652,6 +1652,7 @@ fn the_names(part: usize, parts: usize) {
     matrix.end();
 }
 
+#[cfg(unix)]
 pieces!(
     the_names,
     4,
@@ -1669,6 +1670,7 @@ fn staged_bytes(lab: &Lab, root: &Path, name: &str) -> Vec<u8> {
     lab.raw(root, &["cat-file", "blob", &format!(":0:{name}")]).stdout
 }
 
+#[cfg(unix)]
 #[test]
 fn a_hunk_that_the_cut_of_a_long_diff_ends_in_is_never_applied_in_part() {
     let Some(place) = Place::new("unhappy-cut") else { return };
@@ -1740,6 +1742,7 @@ fn a_hunk_that_the_cut_of_a_long_diff_ends_in_is_never_applied_in_part() {
 /// macOS job of CI, on the Mac mini that also runs the workers (the runner is at nice 10), took more than the three minutes that `stage_all`
 /// is given for 20,000 loose objects (2026-10-30, run 41071561448: 5 s when the Mac is quiet, over 180 s under a load of ten and more). The
 /// bound of the program is the same; the test no longer asks the disk of a busy machine for more than it needs.
+#[cfg(unix)]
 #[test]
 fn many_new_files_in_one_folder_are_looked_at_and_staged_within_their_bounds() {
     let Some(place) = Place::new("unhappy-many") else { return };
@@ -2185,6 +2188,7 @@ fn unstage_all_leaves_a_merge_that_waits_standing_and_does_not_stop_half_way() {
     matrix.end();
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_whose_name_begins_with_a_dash_can_be_discarded_and_have_its_hunks_moved() {
     let Some(place) = Place::new("unhappy-dash") else { return };
@@ -3346,6 +3350,7 @@ fn a_folder_that_git_says_is_of_another_owner_is_met_in_words_by_every_call() {
 
 // ---- a file of a hundred and twenty megabytes ------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[test]
 fn a_file_of_a_hundred_and_twenty_megabytes_is_looked_at_staged_and_left_out_of_a_checkpoint_within_bounds() {
     let Some(place) = Place::new("unhappy-big") else { return };

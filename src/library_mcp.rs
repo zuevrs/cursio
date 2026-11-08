@@ -843,6 +843,7 @@ mod tests {
         items.iter().map(|item| item.to_string()).collect()
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_agents_file_that_cannot_be_read_or_written_says_why_in_plain_words() {
         let dir = home("why");
@@ -925,6 +926,7 @@ mod tests {
         assert_ne!(digest_of(&json!({ "command": "x" })), digest_of(&json!({ "command": "y" })));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_server_goes_into_the_file_of_an_agent_that_has_one_and_leaves_what_else_is_in_it() {
         let (home, folders, library) = fixture("put");
@@ -961,6 +963,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
+    #[cfg(unix)]
     #[test]
     fn taking_the_servers_out_puts_the_file_back_as_it_was_to_the_byte() {
         let (home, folders, library) = fixture("undo");

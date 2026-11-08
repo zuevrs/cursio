@@ -4,6 +4,7 @@
 
 use super::*;
 
+#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn a_hook_keeps_the_files_where_the_project_of_the_folder_says_so_and_stands_aside_where_it_says_no() {
     let wait = Duration::from_secs(60);

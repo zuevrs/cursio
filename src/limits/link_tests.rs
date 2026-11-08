@@ -11,6 +11,7 @@ fn told(used: f32) -> Limits {
     Limits { five_hour: Some(Window { used, resets_at: NOW + 3_600 }), week: None, seen_at: NOW, plan: None }
 }
 
+#[cfg(unix)]
 #[test]
 fn the_file_that_the_status_line_keeps_what_claude_code_told_in_stays_a_link_when_it_is_written_again() {
     let dir = kit::folder("limits-links");
@@ -22,6 +23,7 @@ fn the_file_that_the_status_line_keeps_what_claude_code_told_in_stays_a_link_whe
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_that_is_written_private_stays_a_link_where_it_is_one() {
     let dir = kit::folder("limits-private-links");

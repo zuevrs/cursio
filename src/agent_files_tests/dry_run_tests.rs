@@ -13,6 +13,7 @@ fn says(done: Result<crate::install::Done, String>) -> Option<String> {
     done.err()
 }
 
+#[cfg(unix)]
 #[test]
 fn a_dry_run_of_a_link_to_nowhere_is_refused_in_the_words_of_the_real_run() {
     let scratch = Scratch::new("agent-files-dry-link");
@@ -52,6 +53,7 @@ fn a_dry_run_of_a_read_only_file_is_refused_in_the_words_of_the_real_run_when_th
     assert_eq!(says(change(&file, false, nothing)), None);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_dry_run_of_a_link_into_another_folder_reads_where_the_link_points_and_changes_nothing() {
     let scratch = Scratch::new("agent-files-dry-through");

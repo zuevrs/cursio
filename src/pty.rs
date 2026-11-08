@@ -687,6 +687,7 @@ mod tests {
 
     /// fix217 (b878): a proxy is the person's, not the starter's. A Cursio that was started from a shell that exports one hands it to every pane's
     /// shell, and the shell's own startup files then say what it is in the pane; nothing here may take it out. Only names are looked at.
+    #[cfg(unix)]
     #[test]
     fn a_proxy_that_cursio_began_with_is_not_the_starters_and_a_pane_keeps_it() {
         let names = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy"];
@@ -786,6 +787,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_pane_that_is_started_is_told_to_forget_the_ides_words_and_keeps_the_ones_an_agent_reads() {
         let mut command = Command::new("/usr/bin/env");
@@ -799,6 +801,7 @@ mod tests {
 
     /// b856: a Cursio (or its server) started from the shell of a Claude Code session has that session's names, and no pane may carry them on. The
     /// program is given them in an environment of its own, so the process that runs the test is not changed, and only names are looked at.
+    #[cfg(unix)]
     #[test]
     fn a_pane_started_under_a_claude_code_session_does_not_carry_its_names_on_and_keeps_a_persons_own() {
         let outer = crate::vendors::VendorId::Claude.spec().outer_session_env;
@@ -822,6 +825,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_pane_is_not_made_plain_by_the_tool_that_started_cursio() {
         let mut command = Command::new("/usr/bin/env");
@@ -889,6 +893,7 @@ mod tests {
 
     /// A shell on a pty of its own, and what the server would read of it: `master`. It is the one test that reads the settings of a real pty,
     /// so it is in `.par/pty-tests.txt` (a Mac of macOS 26 does not start programs on a pty).
+    #[cfg(unix)]
     #[test]
     fn a_pty_whose_program_reads_a_line_with_the_echo_off_is_a_password_prompt_and_a_raw_or_an_echoing_one_is_not() {
         use std::io::Write as _;

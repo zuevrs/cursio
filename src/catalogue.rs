@@ -2490,6 +2490,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn version_of_binary_within_waits_out_a_transient_spawn_error() {
         for errno in [libc::ETXTBSY, libc::EMFILE, libc::ENFILE, libc::EAGAIN, libc::ENOMEM, libc::EINTR] {

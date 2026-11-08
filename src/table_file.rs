@@ -727,6 +727,7 @@ mod tests {
         assert_eq!(whole.rows.len(), 3);
     }
 
+    #[cfg_attr(windows, ignore = "reading a folder as a file is answered with access denied (error 5) on Windows, so the words say permission was denied and not that it is a folder")]
     #[test]
     fn a_file_is_read_by_its_head_and_a_pipe_a_folder_and_a_path_out_of_the_folder_are_not_read() {
         let dir = std::env::temp_dir().join(format!("cursio-table-{}", std::process::id()));
@@ -747,6 +748,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg_attr(windows, ignore = "reading a folder as a file is answered with access denied (error 5) on Windows, so the words say permission was denied and not that it is a folder")]
     #[test]
     fn the_bytes_of_a_file_are_read_whatever_they_are_and_by_the_same_rules() {
         let dir = std::env::temp_dir().join(format!("cursio-table-bytes-{}", std::process::id()));

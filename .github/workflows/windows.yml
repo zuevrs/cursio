@@ -6,8 +6,10 @@ name: Windows
 #   needs no Windows machine: `cargo check --target x86_64-pc-windows-msvc` runs on the machine that runs ci.yml's linux job (our own
 #   Mac when the repository variable CI_RUNS_ON says so, GitHub's Ubuntu when it does not), so it costs Linux minutes or nothing and not
 #   Windows minutes. release/windows/check.sh counts the errors in three shapes (headless, window, test code) and
-#   release/windows/ratchet.sh compares them with the three numbers of .github/windows-errors.txt: a number that grows is a red
-#   job, a number that falls is told and the file is lowered. Until the numbers are 0 0 0 the job holds the line; it does not say Windows works.
+#   release/windows/ratchet.sh compares them with the three numbers of .github/windows-errors.txt (the errors of headless and window; the
+#   test code is held at 0 errors, and the third number is how many tests are ignored on Windows, each with its reason): a number that
+#   grows is a red job, a number that falls is told and the file is lowered. Until the numbers are 0 0 0 the job holds the line; it does
+#   not say Windows works.
 # * windows, the build and the check on a real Windows machine. DORMANT: it does not run until the repository variable
 #   CI_WINDOWS_RUNS_ON names a machine, a JSON list of runner labels, for example ["self-hosted","windows","cursio-pc"] (the small
 #   Windows 11 PC, set up by release/windows/setup_pc.ps1, docs/WINDOWS_PC.md) or ["windows-2025"] (GitHub's own, once its billing works).
@@ -140,8 +142,8 @@ jobs:
         if: vars.WINDOWS_CLIPPY == 'true'
         run: cargo clippy --locked --release --all-targets --no-default-features -- -D warnings
       - name: Tests, no window
-        # Only once the tests that need a Unix are marked: until then the test code does not compile here (the third number of
-        # .github/windows-errors.txt is how many errors it still has).
+        # The tests that need a Unix are marked `#[cfg(unix)]`, and the ones that fail here for a cause of the program or of the test are
+        # ignored with their reason (the third number of .github/windows-errors.txt counts them and only goes down).
         if: vars.WINDOWS_TESTS == 'true'
         env:
           # The tests read the settings of whoever runs them: an empty file, as the linux job of ci.yml gives.

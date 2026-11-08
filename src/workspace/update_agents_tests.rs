@@ -26,6 +26,7 @@ fn folder(name: &str) -> PathBuf {
 
 /// A `curl` that writes down that it was started (a line in `calls`, with the address it was asked) and says what the address has in
 /// `answers`: the head of a release for the app's, a page for Claude Code's.
+#[cfg(unix)]
 fn curl(dir: &Path) -> PathBuf {
     let here = dir.display();
     let head = format!("HTTP/2 302 \\r\\nlocation: https://github.com/{REPO}/releases/tag/v0.1.0-alpha.2\\r\\n\\r\\n");
@@ -40,6 +41,7 @@ fn curl(dir: &Path) -> PathBuf {
 }
 
 /// An agent in `bin` that says `line` for `--version` and writes down that it was started.
+#[cfg(unix)]
 fn agent(dir: &Path, name: &str, line: &str) {
     let here = dir.display();
     stage::executable(
@@ -121,6 +123,7 @@ fn set_work(cx: &mut TestAppContext, workspace: &Entity<Workspace>, working: boo
     });
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_window_looks_at_each_installed_agent_once_in_a_day_and_keeps_what_it_found(cx: &mut TestAppContext) {
     let dir = folder("once");
@@ -150,6 +153,7 @@ fn the_window_looks_at_each_installed_agent_once_in_a_day_and_keeps_what_it_foun
     assert_eq!(cx.update(|cx| second.read(cx).update.record.agents.len()), 2, "what was found comes back from the file");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_window_that_is_given_no_place_for_agents_looks_at_none_and_a_test_never_reaches_the_agents_of_the_mac(cx: &mut TestAppContext) {
     let dir = folder("none");
@@ -164,6 +168,7 @@ fn a_window_that_is_given_no_place_for_agents_looks_at_none_and_a_test_never_rea
     assert!(record.agents.is_empty() && record.agents_answered != 0, "nothing to look at is a day's answer, and the next start does not look again");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_window_that_is_told_no_repository_asks_nothing_and_looks_at_no_agent_whatever_places_it_is_given(cx: &mut TestAppContext) {
     let dir = folder("no-repo");
@@ -177,6 +182,7 @@ fn a_window_that_is_told_no_repository_asks_nothing_and_looks_at_no_agent_whatev
     assert!(cx.update(|cx| workspace.read(cx).update.task.is_none()), "no task was started");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn with_the_check_off_no_agent_is_looked_at_and_what_was_found_of_them_is_let_go(cx: &mut TestAppContext) {
     let dir = folder("off");
@@ -195,6 +201,7 @@ fn with_the_check_off_no_agent_is_looked_at_and_what_was_found_of_them_is_let_go
     assert_eq!(Record::load(&path), Record::default(), "what was found of the agents is dropped from the file with the rest");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn an_agent_at_work_holds_the_look_at_the_agents_as_it_holds_the_apps_ask(cx: &mut TestAppContext) {
     let dir = folder("working");
@@ -212,6 +219,7 @@ fn an_agent_at_work_holds_the_look_at_the_agents_as_it_holds_the_apps_ask(cx: &m
     assert_eq!(asked(&dir), [APP_PAGE, CLAUDE_PAGE], "at the next look both are made");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn an_agent_that_starts_work_while_the_one_before_was_looked_at_holds_the_next_look(cx: &mut TestAppContext) {
     let dir = folder("between");
@@ -233,6 +241,7 @@ fn an_agent_that_starts_work_while_the_one_before_was_looked_at_holds_the_next_l
     assert_eq!(record.agents.len(), 2, "and the pass is written once, whole");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn an_agent_at_work_through_all_the_waits_leaves_the_look_to_the_next_start_and_leaves_no_trace(cx: &mut TestAppContext) {
     let dir = folder("giveup");
@@ -255,6 +264,7 @@ fn an_agent_at_work_through_all_the_waits_leaves_the_look_to_the_next_start_and_
     assert_ne!(record.answered, 0, "the app's own answer, which came before the wait, is kept");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_switch_turned_off_while_the_window_waits_between_two_looks_drops_the_rest_of_the_pass(cx: &mut TestAppContext) {
     let dir = folder("waiting-off");
@@ -284,6 +294,7 @@ fn notice_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> (Vec<Str
     })
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_card_waits_for_the_agents_part_of_the_pass_and_is_one_card_for_all_of_it(cx: &mut TestAppContext) {
     let dir = folder("one-card");
@@ -307,6 +318,7 @@ fn the_card_waits_for_the_agents_part_of_the_pass_and_is_one_card_for_all_of_it(
     assert!(record.agents_answered != 0 && record.answered != 0);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_pass_that_gives_up_lets_the_card_come_for_what_it_found_and_leaves_the_rest_to_the_next_start(cx: &mut TestAppContext) {
     let dir = folder("giveup-card");

@@ -588,6 +588,7 @@ mod tests {
         got
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_client_with_the_right_key_is_let_in_and_the_stream_is_the_plain_bytes_of_a_socket() {
         let scratch = Scratch::new("os-socket-right");
@@ -718,6 +719,7 @@ mod tests {
         server.join().unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_clone_a_timeout_and_a_shutdown_work_as_they_do_on_a_unix_socket() {
         let scratch = Scratch::new("os-socket-methods");

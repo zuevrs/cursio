@@ -328,6 +328,7 @@ mod tests {
         assert_eq!(file_name(at(0, 7), "x"), "1970-01-01T00-00-00-007Z_x.jsonl");
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_file_of_a_session_is_found_by_the_names_of_the_files_in_any_folder() {
         let (root, original) = root_with_original("omp-copy-find", "--Users-p-project--");

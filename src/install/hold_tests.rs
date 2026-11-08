@@ -13,6 +13,7 @@ fn folder(name: &str) -> PathBuf {
     dir
 }
 
+#[cfg_attr(windows, ignore = "the turn of a folder cannot be taken on Windows (a folder is not locked like a file there), so nobody has it and writers go on at once")]
 #[test]
 fn a_second_hold_of_a_folder_in_the_thread_that_has_it_does_not_wait_for_itself() {
     let dir = folder("itself");
@@ -31,6 +32,7 @@ fn a_second_hold_of_a_folder_in_the_thread_that_has_it_does_not_wait_for_itself(
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg_attr(windows, ignore = "the turn of a folder cannot be taken on Windows (a folder is not locked like a file there), so nobody has it and writers go on at once")]
 #[test]
 fn another_thread_still_waits_for_the_turn_and_the_second_hold_that_ends_does_not_give_it_up() {
     let dir = folder("others");
@@ -58,6 +60,7 @@ fn another_thread_still_waits_for_the_turn_and_the_second_hold_that_ends_does_no
 /// b959: a writer whose wait for the turn is over goes on with no turn, as it always did, and now says so: one line, in words that name no file and no folder
 /// of a person's. A hold that has the turn says nothing, and neither does one for a folder that is not there (nobody's turn to wait for). The wait is given
 /// short here and the line is what `say` is told, so that the test neither waits for the 5 s of `HOLD_WAIT` nor writes in a log that other tests share.
+#[cfg_attr(windows, ignore = "the turn of a folder cannot be taken on Windows (a folder is not locked like a file there), so nobody has it and writers go on at once")]
 #[test]
 fn a_hold_that_gave_up_waiting_says_so_once_and_one_that_had_the_turn_or_had_none_to_wait_for_says_nothing() {
     let dir = folder("gave-up");
@@ -92,6 +95,7 @@ fn a_hold_that_gave_up_waiting_says_so_once_and_one_that_had_the_turn_or_had_non
 /// b989: the same, through the real way out: `hold_for` with `window_log::note`, which the test above replaces by a closure so that nothing is written. A hold that
 /// gave up writes ONE line into the window's log and one that had the turn writes none. The log is the test home of this process, which every other test writes
 /// into as well, so the lines are counted by their words, and the wait of 0.3 s is one that no other test here gives.
+#[cfg_attr(windows, ignore = "the turn of a folder cannot be taken on Windows (a folder is not locked like a file there), so nobody has it and writers go on at once")]
 #[test]
 fn a_hold_that_gave_up_writes_one_line_into_the_window_log_and_one_that_had_the_turn_writes_none() {
     let dir = folder("log-line");

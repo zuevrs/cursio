@@ -952,6 +952,7 @@ mod tests {
         assert_eq!((asked.file, asked.rc), (PathBuf::from("/tmp/x/_cursio"), None));
     }
 
+    #[cfg_attr(windows, ignore = "the words name the path with a backslash where the test expects a slash")]
     #[test]
     fn bash_and_fish_have_their_usual_places() {
         let home = PathBuf::from("/Users/me");
@@ -1007,6 +1008,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(home);
     }
 
+    #[cfg_attr(windows, ignore = "reading a folder as a file is answered with access denied (error 5) on Windows, so the words say permission was denied and not that it is a folder")]
     #[test]
     fn an_rc_file_that_is_not_utf8_is_added_to_and_never_replaced() {
         let home = temp("latin1");
@@ -1067,6 +1069,7 @@ mod tests {
         Some(String::from_utf8_lossy(&done.stdout).lines().filter(|line| !line.is_empty()).map(str::to_string).collect())
     }
 
+    #[cfg(unix)]
     #[test]
     fn bash_offers_the_verbs_then_the_words_then_the_flags() {
         let Some(verbs) = bash_offers(&["cursio", "ho"]) else {

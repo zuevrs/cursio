@@ -1166,6 +1166,7 @@ mod tests {
         assert_eq!(parse_args(&buffer).unwrap(), args(&["echo", "a", "b"]));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_read_of_arguments_that_the_kernel_refuses_for_a_moment_is_made_again_and_one_it_refuses_for_good_is_not() {
         let mut buffer = 1_i32.to_ne_bytes().to_vec();
@@ -1210,6 +1211,7 @@ mod tests {
         assert_eq!(reads, 4);
     }
 
+    #[cfg_attr(windows, ignore = "the foreground process of a process is not read on Windows")]
     #[test]
     fn the_foreground_process_of_this_process_can_be_read() {
         let args = process_args(std::process::id() as Pid).unwrap();
@@ -1231,6 +1233,7 @@ mod tests {
         assert_eq!(wide.len(), TREE_MOST);
     }
 
+    #[cfg_attr(windows, ignore = "the ports that a process listens on are not read on Windows yet")]
     #[test]
     fn a_port_this_process_listens_on_is_found_and_one_that_it_does_not_is_not() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1256,6 +1259,7 @@ mod tests {
         assert!(listening_ports(0x7fff_fff0).is_empty());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_port_a_child_of_the_pane_listens_on_is_the_panes() {
         // A shell that starts a program that listens, as a dev server does: `nc -l` (or `perl`'s `IO::Socket::INET` where `nc`

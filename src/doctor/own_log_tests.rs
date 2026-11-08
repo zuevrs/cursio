@@ -95,6 +95,7 @@ fn scratch_missing(scratch: &Scratch) -> PathBuf {
     scratch.path().join("not-there")
 }
 
+#[cfg(unix)]
 #[test]
 fn only_the_newest_log_is_read_and_a_file_that_is_no_log_or_is_a_link_is_not() {
     let scratch = Scratch::new("doctor-own-log-newest");

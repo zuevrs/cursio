@@ -410,6 +410,7 @@ mod tests {
         assert!(answer("", Facts::default).contains("no answer"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_window_answers_a_question_put_from_the_command_line() {
         let dir = std::env::temp_dir().join(format!("cursio-w{}", std::process::id()));

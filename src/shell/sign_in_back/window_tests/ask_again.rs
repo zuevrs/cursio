@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 /// A program for `agent` that notes in `ran` that it was run and then takes its time to say its version: what a card that asks the
 /// programs would start. (It is a stand-in of the test's own: no agent of this Mac is run.)
+#[cfg(unix)]
 fn slow_agent(agent: Agent, dir: &std::path::Path) -> Row {
     let ran = dir.join("ran");
     let program =
@@ -20,6 +21,7 @@ fn slow_agent(agent: Agent, dir: &std::path::Path) -> Row {
     Row { program: Some(program), ..signed_out(agent) }
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_card_that_is_asked_again_runs_no_program_and_no_thread_of_it_tells_the_window(cx: &mut TestAppContext) {
     let dir = std::env::temp_dir().join(format!("cursio-sign-in-asked-again-{}", std::process::id()));

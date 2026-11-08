@@ -21,6 +21,7 @@ const THIS: &str = "acp::tests::proxy_env::the_agent_of_a_thread_keeps_every_pro
 /// and `node` tools take as well.
 const PROXY_NAMES: [&str; 8] = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy"];
 
+#[cfg(unix)]
 #[test]
 fn the_agent_of_a_thread_keeps_every_proxy_name_that_cursio_acp_began_with_in_both_spellings() {
     if std::env::var_os(CHILD).is_some() {

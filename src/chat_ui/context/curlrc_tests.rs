@@ -4,6 +4,7 @@
 use super::*;
 use crate::testkit::stage;
 
+#[cfg(unix)]
 #[test]
 fn a_page_is_fetched_by_a_curl_that_reads_no_curlrc_of_the_person_and_sends_no_credential_of_its_own() {
     let dir = crate::testkit::scratch::fresh("context-curl");

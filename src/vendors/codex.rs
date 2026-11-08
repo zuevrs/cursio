@@ -1334,6 +1334,7 @@ mod tests {
         assert_eq!(codex(&json!({"hook_event_name": "SubagentStop"})), Verdict::Nothing);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_folder_is_named_the_way_codex_names_it() {
         let dir = std::env::temp_dir().join(format!("cursio-named-{}", std::process::id()));

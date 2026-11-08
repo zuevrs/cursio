@@ -140,6 +140,7 @@ fn a_line_that_stops_in_the_middle_of_a_snapshot_is_cut_at_the_pace_all_the_same
     far.silent(false);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_first_connection_that_is_refused_once_leaves_nothing_behind_and_the_next_try_comes_up() {
     // What Try again of a Computer that failed makes (`Shell::retry`, which starts `Session::remote` again from nothing): the same connection

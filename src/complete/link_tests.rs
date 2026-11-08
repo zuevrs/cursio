@@ -4,6 +4,7 @@
 use super::*;
 use crate::atomic_file::kit;
 
+#[cfg(unix)]
 #[test]
 fn a_link_at_the_file_of_aliases_stays_a_link_when_the_aliases_are_kept_again() {
     // With this set the aliases are asked of a zsh in a pseudo terminal, which is not what is looked at here (and is not run on this Mac).

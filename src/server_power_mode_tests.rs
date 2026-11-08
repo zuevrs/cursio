@@ -103,6 +103,7 @@ fn refused(server: &Server, line: &str) -> bool {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_manager_started_wide_and_switched_to_plan_is_refused_a_full_helper_and_may_start_a_safe_one() {
     let (server, _kept) = seat(Some(FULL));
@@ -137,6 +138,7 @@ fn a_manager_started_safe_and_switched_up_may_start_a_wider_helper_up_to_that_mo
     assert!(server.check_power(&tab).is_err());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_manager_in_auto_may_start_a_helper_that_edits_and_not_one_that_bypasses() {
     // fix130, g1. Claude Code's `auto` (claude-agent-acp 0.99.0 offers it, read on 2026-10-29) is `Edits` on the card: before that the card had no row for it,
@@ -163,6 +165,7 @@ fn a_manager_in_auto_may_start_a_helper_that_edits_and_not_one_that_bypasses() {
     assert!(refused(&server, EDITS_LINE));
 }
 
+#[cfg(unix)]
 #[test]
 fn the_last_frame_is_the_mode_and_a_frame_with_no_mode_takes_it_away() {
     let (server, _kept) = seat(Some(SAFE));
@@ -184,6 +187,7 @@ fn the_last_frame_is_the_mode_and_a_frame_with_no_mode_takes_it_away() {
     assert_eq!(mode_of(&server, MANAGER), None);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_helper_that_is_running_is_never_changed_by_a_switch_of_its_managers_mode() {
     let (server, mut kept) = seat(Some(FULL));
@@ -273,6 +277,7 @@ fn an_approving_thread_stays_full_and_a_mode_that_no_row_names_is_read_by_the_wo
     assert!(refused(&server, FULL_LINE));
 }
 
+#[cfg(unix)]
 #[test]
 fn only_a_frame_with_the_panes_own_key_and_a_whole_one_sets_the_mode() {
     let (server, _kept) = seat(Some(SAFE));
@@ -324,6 +329,7 @@ fn a_pane_that_is_no_thread_hears_no_mode_whatever_it_prints() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_thread_that_is_over_has_no_mode_and_hears_none_after() {
     let (server, _kept) = seat(Some(FULL));
@@ -388,6 +394,7 @@ fn refusal_in(mode: &str) -> String {
     format!("refused: a helper does not get more power than its Manager: it asked for full access and {MANAGER_NAME} is in {mode} mode, which has less; ask the user to start it")
 }
 
+#[cfg(unix)]
 #[test]
 fn worktree_new_agent_is_judged_by_the_mode_that_the_list_of_panes_gives_its_manager() {
     // The line of an `[[agents]]` entry as `worktree new --agent` has it (`worktree/power_tests.rs` has the same line), asked before the folder is made.
@@ -477,6 +484,7 @@ fn dsh_today() -> Event {
     Event::Settings { items: vec![setting("model", "model", "model-a"), setting("reasoning_effort", "thought_level", "high")] }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_dsh_that_offers_no_mode_is_read_by_its_start_words_and_is_never_refused() {
     // The card of dsh names `agent` and `plan` for the package that sent them; the dsh of today sends none, so no row is reached and what is

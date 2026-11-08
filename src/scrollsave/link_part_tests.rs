@@ -20,6 +20,7 @@ fn piece(folder: &Path, name: &str, age: Duration) -> PathBuf {
     file
 }
 
+#[cfg(unix)]
 #[test]
 fn the_old_pieces_of_a_write_through_a_link_are_cleaned_where_the_link_points_and_nothing_else_is() {
     let dir = kit::folder("scroll-link-parts");
@@ -75,6 +76,7 @@ fn a_piece_beside_a_file_that_is_not_the_target_of_a_link_of_the_state_folder_is
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_pieces_beside_the_files_that_links_point_at_go_when_the_setting_that_keeps_the_files_is_switched_off() {
     let dir = kit::folder("scroll-clear-link-parts");

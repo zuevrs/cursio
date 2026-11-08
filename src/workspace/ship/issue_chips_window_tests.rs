@@ -18,6 +18,7 @@ struct ItemGh {
 }
 
 impl ItemGh {
+    #[cfg(unix)]
     fn new(name: &str) -> ItemGh {
         let dir = temp().join(format!("cursio-issue-gh-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -147,6 +148,7 @@ fn chip_comes(cx: &mut TestAppContext, scene: &Scene, each: &Ref, gh: &ItemGh, t
     panic!("GitHub was heard of {} and no {name} is drawn: {:?}", each.key(), spots(cx, scene.handle, "chat-").keys().collect::<Vec<_>>());
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_link_to_the_projects_own_issue_is_read_away_from_the_window_and_is_a_chip_when_github_answered(cx: &mut TestAppContext) {
     let (gh, repo) = (ItemGh::new("g5-chip"), on_github("g5-chip", "https://github.com/chips-w/widgets.git"));
@@ -171,6 +173,7 @@ fn a_link_to_the_projects_own_issue_is_read_away_from_the_window_and_is_a_chip_w
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_pull_request_is_a_chip_too_and_a_link_that_github_does_not_answer_stays_a_link(cx: &mut TestAppContext) {
     let (gh, repo) = (ItemGh::new("g5-pull"), on_github("g5-pull", "git@github.com:chips-p/widgets.git"));
@@ -191,6 +194,7 @@ fn a_pull_request_is_a_chip_too_and_a_link_that_github_does_not_answer_stays_a_l
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_plain_words_of_the_projects_own_issue_are_a_chip_and_the_same_words_in_code_or_of_a_stranger_are_not(cx: &mut TestAppContext) {
     let (gh, repo) = (ItemGh::new("t4-plain"), on_github("t4-plain", "https://github.com/chips-x/widgets.git"));
@@ -210,6 +214,7 @@ fn the_plain_words_of_the_projects_own_issue_are_a_chip_and_the_same_words_in_co
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_plain_words_of_a_pull_request_are_a_chip_too_when_there_is_no_issue_of_that_number(cx: &mut TestAppContext) {
     let (gh, repo) = (ItemGh::new("t4-plain-pull"), on_github("t4-plain-pull", "https://github.com/chips-y/widgets.git"));
@@ -227,6 +232,7 @@ fn the_plain_words_of_a_pull_request_are_a_chip_too_when_there_is_no_issue_of_th
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_folder_with_no_github_remote_asks_nothing_and_a_link_is_a_link(cx: &mut TestAppContext) {
     let (gh, repo) = (ItemGh::new("g5-none"), dirty("g5-none"));

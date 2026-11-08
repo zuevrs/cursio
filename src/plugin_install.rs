@@ -1957,6 +1957,7 @@ title = "Ping"
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn install_from_local_bare_repo_and_from_folder_writes_source_json_and_keeps_off() {
         let root = make_temp_dir("install_ok");
@@ -1989,6 +1990,7 @@ title = "Ping"
         let _ = fs::remove_dir_all(&root);
     }
 
+    #[cfg_attr(windows, ignore = "a symbolic link needs an administrator or Developer Mode on Windows, so the link the test makes is not made")]
     #[test]
     fn install_refuses_bad_manifest_id_mismatch_dotdot_outward_symlink_too_big_id_exists_and_pane_build() {
         let root = make_temp_dir("install_refusals");
@@ -2137,6 +2139,7 @@ title = "Ping"
         let _ = fs::remove_dir_all(&root);
     }
 
+    #[cfg(unix)]
     #[test]
     fn update_snapshots_rotates_three_outdated_detects_behind_and_rollback_restores() {
         let root = make_temp_dir("update_rotates");
@@ -2190,6 +2193,7 @@ title = "Ping"
         let _ = fs::remove_dir_all(&root);
     }
 
+    #[cfg(unix)]
     #[test]
     fn update_rolls_back_on_build_failure_and_on_startup_failure_within_20s_and_needs_approval_on_manifest_change() {
         use crate::plugin_host::{ApprovalStore, Engine, discover_one, discover_plugins};
@@ -2328,6 +2332,7 @@ title = "New Command"
         let _ = fs::remove_dir_all(&root);
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_update_that_leaves_the_manifest_as_it_was_and_writes_the_program_again_needs_approval_and_one_that_does_not_does_not() {
         use crate::plugin_host::{ApprovalStore, Engine, discover_one, discover_plugins};
@@ -2384,6 +2389,7 @@ title = "New Command"
         let _ = fs::remove_dir_all(&root);
     }
 
+    #[cfg(unix)]
     #[test]
     fn catalog_parsing_search_ranking_and_install_by_bare_name_and_duplicate_refusal() {
         let root = make_temp_dir("catalogs");

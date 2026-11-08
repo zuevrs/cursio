@@ -123,6 +123,7 @@ fn a_path_with_none_of_the_four_places_says_so_and_gives_the_command() {
     assert_eq!((Mac::target(&local), Mac::target(&bin)), (None, None), "nothing was made");
 }
 
+#[cfg_attr(windows, ignore = "the command line joins the folders with a backslash where the test expects a slash")]
 #[test]
 fn the_command_for_the_person_is_quoted_for_a_shell_and_wears_sudo_only_where_it_must() {
     let by = |password| by_hand(Path::new("/Applications/Cursio's/Cursio.app/Contents/MacOS/cursio"), Path::new("/usr/local/bin"), password);
@@ -360,6 +361,7 @@ fn a_cursio_binary_is_told_by_its_four_last_names() {
     }
 }
 
+#[cfg_attr(windows, ignore = "folders written with a leading slash and no drive are not whole paths on Windows, so the program leaves them out")]
 #[test]
 fn the_shells_answer_is_read_from_its_marked_line_and_nothing_else() {
     let dirs = |text: &str| path_from(text).map(|dirs| dirs.iter().map(|dir| dir.display().to_string()).collect::<Vec<_>>());

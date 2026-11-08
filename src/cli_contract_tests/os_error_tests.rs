@@ -34,6 +34,7 @@ impl Write for Closed {
     }
 }
 
+#[cfg_attr(windows, ignore = "reading a folder as a file is answered with access denied (error 5) on Windows, so the words say permission was denied and not that it is a folder")]
 #[test]
 fn a_completions_script_that_cannot_be_put_in_place_says_which_path_and_why_in_words() {
     let dir = folder("completions");
@@ -58,6 +59,7 @@ fn a_completions_script_that_cannot_be_put_in_place_says_which_path_and_why_in_w
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg_attr(windows, ignore = "a write to a pipe that has gone fails with the Windows error, told in the words of the system's language, not as the connection was lost")]
 #[test]
 fn a_completions_script_printed_to_a_pipe_that_has_gone_says_so_in_words() {
     let dir = folder("completions-pipe");
@@ -67,6 +69,7 @@ fn a_completions_script_printed_to_a_pipe_that_has_gone_says_so_in_words() {
 }
 
 #[cfg(feature = "gui")]
+#[cfg(unix)]
 #[test]
 fn an_agent_that_is_not_there_is_told_in_words_by_the_line_that_every_pane_keeps() {
     let args: Vec<String> = ["--cwd", "/tmp", "--", "/nonexistent/agent"].iter().map(|word| word.to_string()).collect();
@@ -88,6 +91,7 @@ fn a_plugin_whose_manifest_cannot_be_read_says_why_in_words() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_two_modes_that_a_window_on_another_computer_runs_over_ssh_say_why_a_stream_failed_in_words() {
     // `cursio --stdio` and `cursio --far` end with the error of their stream: a pipe that closed said `Broken pipe (os error 32)` before.

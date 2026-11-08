@@ -314,6 +314,7 @@ fn a_detached_head_is_the_parent_and_stays_where_it_is() {
     assert_eq!(p.show(&format!("{}:a.txt", made.commit)), b"edited\n");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_submodule_is_kept_as_the_commit_it_is_at_and_its_files_are_not_followed_or_moved_back() {
     let Some(p) = Project::new("submodule") else { return };
@@ -854,6 +855,7 @@ fn a_name_that_windows_would_read_as_another_is_never_written() {
     assert_eq!(safe_path("src/a b/c.rs").unwrap().components().count(), 3, "a path of three names is three folders and files");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_on_the_way_is_not_followed_and_a_link_in_the_place_is_replaced_not_written_through() {
     use crate::os_fs::symlink;
@@ -1631,6 +1633,7 @@ fn the_copy_of_the_index_that_a_snapshot_works_on_is_as_old_as_the_index() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn undo_neighbours_hand_edits_mode_changes_directories_and_renames_in_git_and_shadow() {
     #[cfg(unix)]

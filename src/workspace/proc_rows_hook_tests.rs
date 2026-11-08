@@ -85,6 +85,7 @@ fn the_notify_that_codex_runs_after_a_turn_is_no_row_in_its_thread_or_on_its_own
     assert_eq!(rows[0].members, [300, 600, 601], "Stop ends the agent and what belongs to it");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_line_of_every_hook_that_cursio_writes_is_cursios_whichever_shell_runs_it() {
     for agent in ["claude", "codex", "gemini", "cursor", "opencode", "omp"] {
@@ -98,6 +99,7 @@ fn the_line_of_every_hook_that_cursio_writes_is_cursios_whichever_shell_runs_it(
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn what_an_agent_runs_of_cursios_command_line_is_a_row_but_its_own_helpers_are_not() {
     // `cursio acp` speaks for the Thread, `cursio mcp` hands the agent its tools, and neither is a row; a person's or an agent's `cursio screen`, which

@@ -30,6 +30,7 @@ fn red_again(cx: &mut TestAppContext, scene: &Scene, root: &Path, number: u64, r
     read_red(cx, scene, root, &red, log);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn an_agent_at_rest_in_a_pane_that_would_run_lines_is_asked_with_one_line_that_names_the_checks_and_the_command_and_no_log(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("send_one_line"), project("send_one_line"));
@@ -56,6 +57,7 @@ fn an_agent_at_rest_in_a_pane_that_would_run_lines_is_asked_with_one_line_that_n
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn an_agent_whose_pane_keeps_a_paste_as_one_piece_is_given_the_words_a_thread_gets_in_one_paste(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("send_pasted"), project("send_pasted"));
@@ -81,6 +83,7 @@ fn an_agent_whose_pane_keeps_a_paste_as_one_piece_is_given_the_words_a_thread_ge
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_shell_that_took_the_pane_between_the_look_and_the_send_gets_not_one_byte_and_the_loop_says_the_agent_left(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("send_shell"), project("send_shell"));
@@ -103,6 +106,7 @@ fn a_shell_that_took_the_pane_between_the_look_and_the_send_gets_not_one_byte_an
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn at_the_door_a_question_on_the_screen_words_in_the_box_and_a_key_just_pressed_each_stop_the_send_and_nothing_else_does(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("send_door"), project("send_door"));
@@ -144,6 +148,7 @@ fn at_the_door_a_question_on_the_screen_words_in_the_box_and_a_key_just_pressed_
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn three_sends_are_made_for_three_new_failures_and_a_fourth_never_and_the_loops_own_paste_is_not_a_person_typing(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("send_cap"), project("send_cap"));
@@ -175,6 +180,7 @@ fn three_sends_are_made_for_three_new_failures_and_a_fourth_never_and_the_loops_
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_tries_are_kept_for_the_pull_request_and_a_restart_gives_none_more(cx: &mut TestAppContext) {
     let (_gh, repo) = (StandIn::new("send_kept"), project("send_kept"));
@@ -200,6 +206,7 @@ fn the_tries_are_kept_for_the_pull_request_and_a_restart_gives_none_more(cx: &mu
     let _ = fs::remove_dir_all(&repo);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn new_review_comments_are_asked_in_one_line_that_names_the_command_and_not_what_was_written(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("send_comments"), project("send_comments"));

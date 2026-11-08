@@ -116,6 +116,7 @@ fn what_an_agent_said_is_what_it_is_whatever_the_shell_was_found_to_do_after_the
     assert_eq!(state_of(&server, 4621), None);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_helper_whose_program_ended_before_it_said_a_word_takes_no_place_and_one_that_still_runs_does() {
     // A start is judged by the caps of this computer first; that they are the usual ones is what the numbers below count on.

@@ -6,6 +6,7 @@
 use super::*;
 use crate::atomic_file::kit;
 
+#[cfg(unix)]
 #[test]
 fn a_link_at_the_extension_file_stays_a_link_and_the_file_it_points_at_has_the_extension() {
     for &which in Which::all() {

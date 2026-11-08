@@ -2239,6 +2239,7 @@ mod tests {
         assert_eq!(claude_folder(Path::new("/Users/me/.bb/dev_1/a b")), "-Users-me--bb-dev-1-a-b");
     }
 
+    #[cfg_attr(windows, ignore = "the homes are joined with a backslash where the test expects a slash")]
     #[test]
     fn the_homes_are_where_the_environment_says_and_else_in_the_home_folder() {
         let home = Path::new("/Users/me");
@@ -2345,6 +2346,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_project_that_is_reached_through_a_link_has_the_sessions_that_were_told_by_its_real_path() {
         let dir = folder("link");
@@ -2364,6 +2366,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg_attr(windows, ignore = "the folder of the session is written /w/app, which is not a whole path on Windows (no drive), so the listing leaves the session out")]
     #[test]
     fn the_sessions_of_codex_are_the_ones_of_the_project_that_are_not_being_written_to() {
         let dir = folder("codex");
@@ -2486,6 +2489,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn omp_says_where_it_was_as_it_saw_it_and_names_the_folder_by_the_real_path() {
         let dir = folder("omplink");
@@ -2798,6 +2802,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg_attr(windows, ignore = "the folder of the session is written /w/app, which is not a whole path on Windows (no drive), so the listing leaves the session out")]
     #[test]
     fn all_the_agents_are_listed_together_by_when_they_were_last_at_work() {
         let dir = folder("both");
@@ -3328,6 +3333,7 @@ mod tests {
     /// seconds, and a file system that does too can be set to any of them by hand: `secs + offset` wrapped within `offset` seconds of
     /// `i64::MAX`, and the negation of a time exactly 2^63 seconds before 1970 is no number, so a test build panicked and a release build
     /// counted the session on a day so far off that it was left out. Whatever the time, its day is one that is far away and nothing else.
+    #[cfg_attr(windows, ignore = "a file time at the edge of the clock cannot be set on Windows, whose clock holds fewer seconds")]
     #[test]
     fn a_file_time_at_the_edge_of_the_clock_is_a_far_day_and_neither_a_wrap_nor_a_panic() {
         let day = 86_400u64;
@@ -3790,6 +3796,7 @@ mod tests {
         assert_eq!(Product::Omp.preserve_native_args(&["omp", "--mode", "json"]), ["--mode", "json"]);
     }
 
+    #[cfg_attr(windows, ignore = "the folder of the session is written /w/app, which is not a whole path on Windows (no drive), so the listing leaves the session out")]
     #[test]
     fn earlier_includes_live_and_archived_copies_of_a_project() {
         // The folders of a copy are told as the disk spells them (what an agent's own cwd is), and a temp folder on a Mac is under a link.

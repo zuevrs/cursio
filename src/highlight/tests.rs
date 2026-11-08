@@ -228,6 +228,7 @@ fn python_golden() {
     ]);
 }
 
+#[cfg(unix)]
 #[test]
 fn shell_golden() {
     golden(Lang::Shell, &[

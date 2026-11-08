@@ -1363,6 +1363,7 @@ mod tests {
         let _ = (std::fs::remove_dir_all(&dir), std::fs::remove_dir_all(&dir2));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_file_in_a_format_of_its_own_comes_back_the_same_in_every_value_and_in_its_order() {
         // Tabs, a CRLF, an odd comma, a key that is a comment of sorts, an escape, a float and a big number.

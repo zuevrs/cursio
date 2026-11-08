@@ -49,6 +49,7 @@ fn asked(heard: &Rc<RefCell<Vec<Heard>>>) -> Vec<Heard> {
 }
 
 /// What Continue says when the card has no page after it, for the same agents: the line and the note.
+#[cfg(unix)]
 fn told_without_the_page(cx: &mut TestAppContext, name: &str) -> (Option<String>, bool) {
     let (home, _places, heard) = told_after_continue(cx, vec![ready(Agent::Claude), signed_out(Agent::Codex)], name);
     finish(&home);
@@ -78,6 +79,7 @@ fn ticked(said: &str) -> Option<usize> {
     said.lines().find_map(|line| line.trim().strip_prefix("folder ")?.split_once(':').filter(|(_, rest)| rest.ends_with("[ticked]")).and_then(|(n, _)| n.parse::<usize>().ok()))
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn with_no_history_there_is_no_page_and_continue_ends_the_card_as_it_did(cx: &mut TestAppContext) {
     let scene = first_run(cx, Vec::new(), "folders-none", WIDE);
@@ -90,6 +92,7 @@ fn with_no_history_there_is_no_page_and_continue_ends_the_card_as_it_did(cx: &mu
     finish(&scene.home);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_card_that_was_not_told_to_look_has_no_page_though_there_is_a_history(cx: &mut TestAppContext) {
     // The card that the palette opens, and the one that comes back from a sign-in, never look: only the first run's card is told to.
@@ -104,6 +107,7 @@ fn a_card_that_was_not_told_to_look_has_no_page_though_there_is_a_history(cx: &m
     finish(&home);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn before_the_read_has_ended_the_card_is_as_it_was_and_continue_ends_it(cx: &mut TestAppContext) {
     // The card has been told to look, and the read has not ended: it ends at Continue as it always did.
@@ -117,6 +121,7 @@ fn before_the_read_has_ended_the_card_is_as_it_was_and_continue_ends_it(cx: &mut
     finish(&home);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn continue_with_a_history_shows_the_page_and_ends_nothing_yet(cx: &mut TestAppContext) {
     let scene = first_run(cx, three(), "folders-page", WIDE);
@@ -159,6 +164,7 @@ fn continue_with_a_history_shows_the_page_and_ends_nothing_yet(cx: &mut TestAppC
     finish(&scene.home);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn start_opens_the_ticked_folder_and_says_what_continue_did_as_continue_says_it(cx: &mut TestAppContext) {
     let (told, note) = told_without_the_page(cx, "folders-same-told");
@@ -174,6 +180,7 @@ fn start_opens_the_ticked_folder_and_says_what_continue_did_as_continue_says_it(
     finish(&scene.home);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_click_on_start_that_is_part_of_the_click_on_continue_starts_nothing(cx: &mut TestAppContext) {
     let scene = first_run(cx, three(), "folders-double", WIDE);
@@ -186,6 +193,7 @@ fn a_click_on_start_that_is_part_of_the_click_on_continue_starts_nothing(cx: &mu
     finish(&scene.home);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn skip_escape_and_the_cross_end_the_card_as_continue_does_and_open_no_folder(cx: &mut TestAppContext) {
     let (told, note) = told_without_the_page(cx, "folders-skip-told");
@@ -204,6 +212,7 @@ fn skip_escape_and_the_cross_end_the_card_as_continue_does_and_open_no_folder(cx
     }
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn up_and_down_move_the_tick_and_stop_at_the_ends_and_return_starts_in_the_ticked_folder(cx: &mut TestAppContext) {
     let scene = first_run(cx, three(), "folders-keys", WIDE);
@@ -226,6 +235,7 @@ fn up_and_down_move_the_tick_and_stop_at_the_ends_and_return_starts_in_the_ticke
     finish(&scene.home);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn tab_walks_the_folders_the_last_row_and_the_two_buttons_and_the_tick_goes_where_the_keyboard_does(cx: &mut TestAppContext) {
     let scene = first_run(cx, three(), "folders-tab", WIDE);
@@ -254,6 +264,7 @@ fn tab_walks_the_folders_the_last_row_and_the_two_buttons_and_the_tick_goes_wher
     finish(&scene.home);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn choose_another_folder_asks_the_system_for_one_folder_and_starts_in_the_one_it_gives(cx: &mut TestAppContext) {
     let (told, note) = told_without_the_page(cx, "folders-other-told");
@@ -279,6 +290,7 @@ fn choose_another_folder_asks_the_system_for_one_folder_and_starts_in_the_one_it
     finish(&scene.home);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn in_a_low_window_the_foot_of_the_page_is_in_sight_and_the_folders_scroll(cx: &mut TestAppContext) {
     let scene = first_run(cx, three(), "folders-low", LOW);
@@ -302,6 +314,7 @@ fn hostile() -> Vec<Folder> {
     rows
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_long_name_and_a_long_path_leave_the_page_whole_at_both_sizes(cx: &mut TestAppContext) {
     for size in [WIDE, LOW] {

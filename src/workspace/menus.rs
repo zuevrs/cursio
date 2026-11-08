@@ -1149,6 +1149,7 @@ mod tests {
     /// A file that came with a clone has no quarantine mark, so `open` on a `.command`, a `.terminal`, an app, a workflow, a script, an
     /// installer, a disk image or a jar RUNS it (fix103, L1). `Open` in the menu of a file opens those as text, whatever the capitals and
     /// whatever a link is called, and every other kind as the Mac would.
+    #[cfg(unix)]
     #[test]
     fn open_in_the_files_menu_opens_a_file_that_runs_as_text_and_the_rest_as_the_mac_would() {
         let scratch = crate::testkit::scratch::Scratch::new("menu-open");

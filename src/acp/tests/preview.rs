@@ -91,6 +91,7 @@ fn a_preview_that_is_switched_off_is_not_read_even_for_an_agent_whose_file_is_re
     assert!(preview::begin_unless(&claude, Some(&key), true).is_none(), "CURSIO_NO_PREVIEW=1 is the way the Thread went back before the preview was");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_agent_is_known_by_its_command_or_by_the_name_the_pane_is_given() {
     use crate::sessions::Product;

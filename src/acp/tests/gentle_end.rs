@@ -41,6 +41,7 @@ fn said_in(path: &Path) -> String {
 
 /// An agent that saves what it holds when its input ends, and that dies of the first request it gets, has saved when `end_group` is over: its input
 /// is closed first and it is given the time. Before, the whole group was asked at once and the file was never written.
+#[cfg(unix)]
 #[test]
 fn an_agent_that_saves_when_its_input_ends_has_saved_when_it_is_ended() {
     let saved = scratch("saves", "saved");
@@ -74,6 +75,7 @@ fn an_agent_that_ends_when_its_input_ends_is_not_asked_to_end() {
 /// The agent alone is asked first, and what it started is asked only when the agent is gone: a child that dies of the request is not told while its
 /// agent still needs it. The stand-in ignores its input; its child is told by the file it writes, and the agent says, a moment after it was asked,
 /// whether the child had been asked before it.
+#[cfg(unix)]
 #[test]
 fn the_agent_alone_is_asked_to_end_before_what_it_started() {
     let (up, child_asked, verdict) = (scratch("order", "up"), scratch("order", "child"), scratch("order", "verdict"));
@@ -113,6 +115,7 @@ fn an_agent_that_will_not_end_is_given_four_and_a_half_seconds_at_the_most() {
 /// An agent that ignores its input and every request is given each of the three times in turn and is killed at the end of the last: the group is gone
 /// then, whatever it ignored, and the end took what the three come to and no more. Shorter times than the real ones, which a test of the order of the
 /// steps does not need to wait for.
+#[cfg(unix)]
 #[test]
 fn an_agent_that_ignores_everything_is_given_each_time_in_turn_and_is_gone_after_the_last() {
     let times = cli::EndTimes { alone: Duration::from_millis(300), leader: Duration::from_millis(400), group: Duration::from_millis(300) };

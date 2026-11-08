@@ -43,6 +43,7 @@ fn every_kind_that_runs_is_opened_as_text_whatever_door_asks_for_the_mac_s_own_w
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_that_is_gone_is_judged_by_its_name_and_a_link_by_what_it_leads_to_as_well() {
     let scratch = Scratch::new("open-guard-links");

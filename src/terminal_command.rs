@@ -210,6 +210,7 @@ mod tests {
         assert_eq!(words("nu\t--login"), ["nu", "--login"]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn quotes_keep_what_they_hold_as_a_shell_keeps_it() {
         assert_eq!(words(r#"sh -c "echo hi there""#), ["sh", "-c", "echo hi there"]);

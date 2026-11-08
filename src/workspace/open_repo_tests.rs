@@ -29,6 +29,7 @@ impl Drop for Scene {
 
 /// What the stand-in `gh` does when it is asked to clone: `ends` is the shell that follows the lines of progress it says first, with `$4`
 /// the folder it was asked to make and `$D` the folder of the stand-in (`started` is made there when it begins).
+#[cfg(unix)]
 fn scene(cx: &mut TestAppContext, name: &str, ends: &str) -> Scene {
     // The temp folder of a Mac is a link: the folder is told as the system tells it, as a dialog would.
     let base = std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir()).join(format!("cursio-open-repo-window-{}-{name}", std::process::id()));
@@ -114,6 +115,7 @@ impl Scene {
     }
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_palette_offers_open_repository_on_this_mac_and_not_in_the_window_of_a_computer(cx: &mut TestAppContext) {
     let scene = scene(cx, "offered", MAKES_ONE);
@@ -130,6 +132,7 @@ fn the_palette_offers_open_repository_on_this_mac_and_not_in_the_window_of_a_com
     assert_eq!(scene.palette(cx), "", "no question is asked");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_command_asks_which_repository_and_an_address_that_is_wrong_is_asked_again_with_what_was_typed(cx: &mut TestAppContext) {
     let scene = scene(cx, "address", MAKES_ONE);
@@ -152,6 +155,7 @@ fn the_command_asks_which_repository_and_an_address_that_is_wrong_is_asked_again
     assert_eq!(fs::read_dir(scene.base.join("projects")).unwrap().count(), 0);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_good_address_asks_for_the_folder_offered_under_where_projects_are_kept_and_a_folder_that_is_there_is_never_taken(cx: &mut TestAppContext) {
     let scene = scene(cx, "folder", MAKES_ONE);
@@ -181,6 +185,7 @@ fn a_good_address_asks_for_the_folder_offered_under_where_projects_are_kept_and_
     assert!(!scene.running(cx) && scene.calls().is_empty(), "nothing was started");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_clone_that_ends_opens_the_project_in_a_new_tab_and_says_where_it_went(cx: &mut TestAppContext) {
     let scene = scene(cx, "done", MAKES_ONE);
@@ -207,6 +212,7 @@ fn a_clone_that_ends_opens_the_project_in_a_new_tab_and_says_where_it_went(cx: &
     assert!(line.starts_with("window notice: \"Cloned owner/repo into ") && line.contains("projects/repo") && !line.contains("button"), "{line}");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_line_of_a_clone_changes_its_words_as_git_says_its_steps_and_a_line_that_took_its_place_is_left_alone(cx: &mut TestAppContext) {
     let scene = scene(cx, "steps", MAKES_ONE);
@@ -231,6 +237,7 @@ fn the_line_of_a_clone_changes_its_words_as_git_says_its_steps_and_a_line_that_t
     assert!(!scene.running(cx));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_clone_that_is_stopped_leaves_no_folder_and_says_nothing_was_kept(cx: &mut TestAppContext) {
     // It makes the folder and puts something in it, and then goes on for a long time.
@@ -259,6 +266,7 @@ fn a_clone_that_is_stopped_leaves_no_folder_and_says_nothing_was_kept(cx: &mut T
     assert_eq!(scene.tabs(cx), 1, "no tab was opened");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_clone_that_fails_says_why_in_plain_words_and_leaves_nothing(cx: &mut TestAppContext) {
     let scene = scene(cx, "fails", "echo \"GraphQL: Could not resolve to a Repository with the name 'owner/repo'. (repository)\" >&2; exit 1");

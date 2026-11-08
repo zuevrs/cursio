@@ -819,6 +819,7 @@ fn an_agent_that_prints_a_flood_to_its_error_output_costs_a_few_lines_of_the_end
 
 // ---- asks for what it should not get
 
+#[cfg(unix)]
 #[test]
 fn a_file_or_a_terminal_that_the_agent_asks_for_is_refused_and_nothing_is_read_or_written() {
     let dir = std::env::temp_dir().join(format!("cursio-hostile-agent-{}", std::process::id()));

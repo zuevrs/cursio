@@ -572,6 +572,7 @@ mod tests {
 
     // ---- (a) a first message of two megabytes ----
 
+    #[cfg_attr(windows, ignore = "the folder of the session is written /w/app, which is not a whole path on Windows (no drive), so the listing leaves the session out")]
     #[test]
     fn a_first_message_of_two_megabytes_is_listed_with_the_words_it_begins_with() {
         let fixture = Fixture::new("big");
@@ -581,6 +582,7 @@ mod tests {
         assert!(std::fs::metadata(big.file.as_ref().unwrap()).unwrap().len() > 2_000_000);
     }
 
+    #[cfg_attr(windows, ignore = "the folder of the session is written /w/app, which is not a whole path on Windows (no drive), so the listing leaves the session out")]
     #[test]
     fn the_words_of_a_long_message_are_found_in_either_order_of_the_keys_and_before_or_after_the_pictures() {
         let dir = folder("orders");
@@ -637,6 +639,7 @@ mod tests {
         assert_eq!(long_asked(cut, br#"","type":"response_item"}"#).as_deref(), Some("fix the roof"));
     }
 
+    #[cfg_attr(windows, ignore = "the folder of the session is written /w/app, which is not a whole path on Windows (no drive), so the listing leaves the session out")]
     #[test]
     fn a_session_meta_of_more_than_a_line_is_the_first_line_is_kept_to_a_megabyte() {
         let dir = folder("meta");
@@ -652,6 +655,7 @@ mod tests {
 
     // ---- (b) the folders ----
 
+    #[cfg_attr(windows, ignore = "the folder of the session is written /w/app, which is not a whole path on Windows (no drive), so the listing leaves the session out")]
     #[test]
     fn a_session_in_a_folder_outside_the_project_is_in_the_all_folders_listing_and_not_in_the_projects() {
         let fixture = Fixture::new("folders");
@@ -675,6 +679,7 @@ mod tests {
 
     // ---- (c) the names ----
 
+    #[cfg_attr(windows, ignore = "the folder of the session is written /w/app, which is not a whole path on Windows (no drive), so the listing leaves the session out")]
     #[test]
     fn a_session_is_called_by_the_name_in_the_index_then_the_title_in_the_database_then_what_was_asked() {
         let fixture = Fixture::new("names");
@@ -723,6 +728,7 @@ mod tests {
         assert_eq!(ids(&all_codex(&again.home, 50, None, again.now)), ids(&all));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_program_that_is_not_done_in_time_is_ended_and_one_that_says_too_much_or_fails_says_nothing() {
         let said = run_within(
@@ -786,6 +792,7 @@ mod tests {
 
     // ---- (d) put away, and gone ----
 
+    #[cfg_attr(windows, ignore = "the folder of the session is written /w/app, which is not a whole path on Windows (no drive), so the listing leaves the session out")]
     #[test]
     fn a_session_that_is_put_away_or_has_no_file_is_not_listed_unless_the_listing_asks_for_the_first() {
         let fixture = Fixture::new("put-away");
@@ -934,6 +941,7 @@ mod tests {
 
     // ---- going back, and what is told to another computer ----
 
+    #[cfg_attr(windows, ignore = "the folder of the session is written /w/app, which is not a whole path on Windows (no drive), so the listing leaves the session out")]
     #[test]
     fn a_session_of_another_folder_is_gone_back_to_in_its_own_folder_and_what_is_typed_names_no_folder() {
         let fixture = Fixture::new("resume");

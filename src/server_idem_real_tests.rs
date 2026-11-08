@@ -30,6 +30,7 @@ fn panes(server: &Server) -> usize {
     lock(&server.panes).len()
 }
 
+#[cfg(unix)]
 #[test]
 fn a_real_start_with_a_key_puts_its_pane_in_the_table_and_the_key_hands_it_back_until_it_is_closed() {
     // A start is judged by the caps of this computer first; that they are the usual ones is what this test counts on.

@@ -1775,6 +1775,7 @@ mod tests {
         unsafe { libc::kill(pid, 0) == 0 }
     }
 
+    #[cfg_attr(windows, ignore = "the words name the path with a backslash where the test expects a slash")]
     #[test]
     fn the_socket_has_the_name_that_codex_gave_it() {
         // From the log of a real server: it listened at /private/tmp/codex-daemon-501/7d34..., which is the SHA-256 of
@@ -1785,6 +1786,7 @@ mod tests {
         assert!(named.as_os_str().len() < 104, "it has to fit in a socket's address on a Mac");
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_home_of_codex_is_found_the_way_codex_finds_it() {
         let os = |text: &str| Some(OsString::from(text));

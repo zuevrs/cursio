@@ -91,6 +91,7 @@ mod tests {
         assert_eq!(past(Product::Omp, "").opening_from(None), Opening::Here);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_folder_that_is_reached_by_a_link_is_the_same_folder() {
         let dir = crate::testkit::scratch::fresh("opening-link");

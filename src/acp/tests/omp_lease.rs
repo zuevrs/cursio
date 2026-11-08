@@ -38,6 +38,7 @@ fn a_moment_later(wired: &mut Wired) {
     wired.run();
 }
 
+#[cfg(unix)]
 #[test]
 fn a_session_omp_says_it_holds_is_waited_for_before_the_start() {
     let folder = work_folder("omp-lease-held");
@@ -64,6 +65,7 @@ fn a_session_omp_says_it_holds_is_waited_for_before_the_start() {
     assert_eq!(waiting_notes(&told), 0, "it was said once and not at every try: {told:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_session_that_stays_held_is_given_up_in_words_and_the_thread_stays_as_it_was() {
     let folder = work_folder("omp-lease-given-up");
@@ -86,6 +88,7 @@ fn a_session_that_stays_held_is_given_up_in_words_and_the_thread_stays_as_it_was
     assert!(again.iter().any(|event| matches!(event, chat::Event::Hello { session, .. } if session.as_deref() == Some("fresh-0"))), "{again:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_session_nobody_holds_is_gone_to_after_one_question_and_an_omp_that_does_not_know_it_is_gone_into_as_before() {
     for (name, no_lease) in [("omp-lease-free", false), ("omp-lease-old-omp", true)] {
@@ -110,6 +113,7 @@ fn lease_answer(question: &Value, held: &[&str]) -> String {
     json!({"id": question, "type": "response", "command": "get_session_lease", "success": true, "data": {"held": held, "unknown": []}}).to_string()
 }
 
+#[cfg(unix)]
 #[test]
 fn the_bridge_switches_only_when_the_answer_says_nobody_holds_it_and_never_asks_about_the_session_omp_is_in() {
     let file = format!("/h/.omp/agent/sessions/--w--/2026-11-02T10-00-00-000Z_{THEIRS}.jsonl");
@@ -145,6 +149,7 @@ fn the_bridge_switches_only_when_the_answer_says_nobody_holds_it_and_never_asks_
     assert!(!kinds(&to_omp).iter().any(|kind| kind == "get_session_lease"), "{to_omp:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_name_with_no_id_in_it_is_switched_to_at_once_as_it_was_before() {
     // A file that is not named `<time>_<id>.jsonl` has no id to be asked about: nothing is known of its session, and omp is not asked.

@@ -234,6 +234,7 @@ mod tests {
         crate::testkit::scratch::fresh(&format!("shellint-{name}"))
     }
 
+    #[cfg(unix)]
     #[test]
     fn only_zsh_bash_and_fish_are_covered_and_only_when_it_is_on() {
         let dir = Path::new("/state/shell-integration/abc");
@@ -247,6 +248,7 @@ mod tests {
         assert_eq!(Kind::of("/usr/bin/zsh5"), None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn zsh_is_pointed_at_a_zdotdir_of_ours_and_told_the_persons() {
         let dir = Path::new("/state/shell-integration/abc");
@@ -260,6 +262,7 @@ mod tests {
         assert_eq!(env_of(&theirs, "ZDOTDIR").as_deref(), Some("/state/shell-integration/abc/zsh"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn bash_is_started_with_a_rcfile_of_ours_and_fish_gets_a_data_dir() {
         let dir = Path::new("/state/shell-integration/abc");

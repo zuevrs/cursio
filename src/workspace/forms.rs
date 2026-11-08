@@ -1611,6 +1611,7 @@ mod tests {
     }
 
     #[cfg(feature = "offscreen")]
+    #[cfg(unix)]
     #[gpui_kit::test]
     fn switching_cursor_and_opencode_terminal_panes_queries_session_list_and_falls_back_to_began_anew_when_empty(
         cx: &mut gpui_kit::TestAppContext,

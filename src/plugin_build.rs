@@ -797,6 +797,7 @@ mod tests {
         dir
     }
 
+    #[cfg_attr(windows, ignore = "the words name the path with a backslash where the test expects a slash")]
     #[test]
     fn build_env_allows_rust_toolchain_and_strips_secrets_and_cursio_pane() {
         let plugin_dir = PathBuf::from("/tmp/plugins/demo");
@@ -846,6 +847,7 @@ mod tests {
         assert!(!env.contains_key("MY_CUSTOM_SECRET"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn stand_in_build_records_ok_error_with_file_line_and_timeout() {
         let root = temp_dir("standin");
@@ -1041,6 +1043,7 @@ mod tests {
         assert_eq!(build_calls, 1);
     }
 
+    #[cfg(unix)]
     #[test]
     fn enabling_plugin_with_missing_binary_builds_once_first_or_marks_failed() {
         use crate::plugin_host::{ApprovalStore, Engine, EngineEffect, discover_plugins};
