@@ -177,7 +177,8 @@ fn the_slash_scan_reads_the_places_that_the_cards_name_in_the_order_it_always_di
         .into_iter()
         .map(|read| {
             let (letter, root) = if read.project { ("P", project) } else { ("H", home) };
-            (letter.to_string(), read.path.strip_prefix(root).unwrap().to_string_lossy().into_owned(), read.owner)
+            // A path of Windows is told with a backslash, and the table above is written with the slash of the cards' own words.
+            (letter.to_string(), read.path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/"), read.owner)
         })
         .collect();
     let old: Vec<(String, String, Option<VendorId>)> = OLD_SCAN.iter().map(|(a, b, c)| (a.to_string(), b.to_string(), *c)).collect();
@@ -194,7 +195,7 @@ fn what_a_card_does_not_offer_to_the_slash_menu_is_not_scanned_by_it() {
     // slice and none is a place of the `/` menu.
     let places = slash_places(Some(Path::new("/p")), Path::new("/h"));
     for not_there in [".codex/prompts", "skills-cursor", ".claude/agents", "plugins", "managed-skills", "CLAUDE.local.md"] {
-        assert!(places.iter().all(|read| !read.path.to_string_lossy().contains(not_there)), "{not_there}");
+        assert!(places.iter().all(|read| !read.path.to_string_lossy().replace('\\', "/").contains(not_there)), "{not_there}");
     }
     // But the slice does hold them.
     let codex = spots_of(Some(VendorId::Codex), Kind::Commands);
