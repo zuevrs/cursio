@@ -1,18 +1,25 @@
-//! What the caption row of the window is made of, with no window to draw it in: how high it is and where, the three buttons and their pictures.
+//! What the window's own buttons are made of, with no window to draw them in: how much room they take at the right end of the top row, the three buttons and their pictures.
 //!
 //! A Mac draws the buttons of its windows itself (the traffic lights), and its title bar is the bar of the window. A Windows window of GPUI has no title bar of
-//! the system (it is made without `WS_CAPTION`, whatever the title bar options say), so the buttons and the place that moves the window are the app's to draw.
-
-/// How high the row is, in points: the height of the caption of a Windows window at 100 per cent.
-pub(crate) const HEIGHT: f32 = 32.0;
+//! the system (it is made without `WS_CAPTION`, whatever the title bar options say), so the buttons and the places that move the window are the app's to draw.
+//! They stand at the right end of the bar (`build199_win_one_row_native`, the owner's «один ряд»): the bar IS the caption, one row as in every Windows app, the buttons as
+//! wide as the system's own and as tall as the bar, and the bar keeps clear of them.
 
 /// How wide one button is, in points: the width of the system's own.
 pub(crate) const BUTTON_WIDTH: f32 = 46.0;
 
-/// How high the row is where the window is a Windows one (`windows`) and not in full screen: nothing on a Mac, where the system draws the buttons in the bar, and nothing
-/// in full screen, where the platform has no caption to hit-test.
-pub(crate) fn height(windows: bool, fullscreen: bool) -> f32 {
-    if windows && !fullscreen { HEIGHT } else { 0.0 }
+/// How wide the three are together: what the right end of the top row gives up to them.
+pub(crate) const BUTTONS_WIDTH: f32 = 3.0 * BUTTON_WIDTH;
+
+/// How high the place is that still moves the window while a sheet covers it, in points: the strip that the sheets of a Mac keep along their top (`settings_ui.rs`,
+/// `welcome_ui.rs`), over the sheet. The buttons are over it at the right end, and are taller.
+pub(crate) const COVER_HEIGHT: f32 = 28.0;
+
+/// How much of the right end of the top row the buttons take, in points: nothing on a Mac, where the system draws its buttons at the left end of the bar, and nothing in
+/// full screen, where the platform has no caption to hit-test. What stands in that row (the bar's right side, the head of a list at the right, the bar of a window with no tab)
+/// keeps this much clear.
+pub(crate) fn room(windows: bool, fullscreen: bool) -> f32 {
+    if windows && !fullscreen { BUTTONS_WIDTH } else { 0.0 }
 }
 
 /// The three buttons of a caption, in the order Windows has them.
@@ -52,11 +59,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_window_of_windows_has_a_caption_row_and_a_mac_or_a_window_in_full_screen_has_none() {
-        assert_eq!(height(true, false), HEIGHT, "Windows draws no buttons of its own in the window");
-        assert_eq!(height(false, false), 0.0, "a Mac draws the traffic lights itself, in the bar");
-        assert_eq!(height(false, true), 0.0);
-        assert_eq!(height(true, true), 0.0, "in full screen the platform has no caption to hit-test");
+    fn the_buttons_of_a_window_of_windows_take_the_right_end_of_its_bar_and_a_mac_or_a_window_in_full_screen_keeps_nothing_clear() {
+        // Before build199 this was a row of 32 points of its own over the bar (`HEIGHT`, with the word `Cursio` in it): now the bar is the caption and the three buttons
+        // take 138 points of its right end, as tall as the bar.
+        assert_eq!(room(true, false), BUTTONS_WIDTH, "Windows draws the buttons in the bar's row");
+        assert_eq!(BUTTONS_WIDTH, 138.0, "three buttons of the system's own width");
+        assert_eq!(room(false, false), 0.0, "a Mac draws the traffic lights itself, at the left end of the bar");
+        assert_eq!(room(false, true), 0.0);
+        assert_eq!(room(true, true), 0.0, "in full screen the platform has no caption to hit-test");
     }
 
     #[test]

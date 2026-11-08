@@ -1,7 +1,8 @@
 //! What lies under everything the window draws, where the window is a Windows one (`fix286_win_ground_test_and_pins`; his words of 2026-11-08 about the first Windows build:
 //! «выглядит как-то ужасно, слишком прям прозрачно… Шапки вообще не видно»). A Mac puts a glass behind the window, so the bar of the look is clear and a card keeps three
 //! quarters of its colour (`Theme::bar`, `Theme::card`); a Windows window has no glass, and what was drawn with an alpha let the desktop through, the caption row and the
-//! tab bar altogether. `wrap_as` lays `Theme::ground`, solid, under it.
+//! tab bar altogether. `wrap_as` lays `Theme::ground`, solid, under it. Since `build199_win_one_row_native` there is no caption row of its own: the bar of the content is the top
+//! of the picture, and the three buttons are drawn over it (where they stand is read in `buttons_tests`).
 //!
 //! The test platform draws no picture, so a point of the picture is read from what the window painted (`Window::painted_quads`), laid one over another the way the screen
 //! does it, over nothing: a point that nothing was painted on is clear, and that is what the desktop shows through.
@@ -33,7 +34,7 @@ impl Render for Stage {
             .flex_col()
             .child(div().w_full().h(px(BAR)).bg(theme.bar))
             .child(div().flex_1().p(px(ROOM)).child(div().size_full().bg(theme.card)));
-        wrap_as(self.windows, content, theme, window)
+        wrap_as(self.windows, content, theme, false, window)
     }
 }
 
@@ -120,15 +121,14 @@ fn a_window_of_windows_is_solid_in_the_ground_of_the_look_and_another_window_has
         assert!(theme.card.a < 1.0, "{name}: a card keeps a part of its colour, which the glass behind it fills on a Mac");
         let ground = colour(theme.ground);
 
-        // A Windows window: the corner (the caption row, or the bar of the content in full screen), the room round the card, the bar and the card, as the look lays each on
-        // its ground. Nothing is clear, in a window and in full screen.
+        // A Windows window: the corner (the bar of the content, with no row of the caption's over it), the room round the card, the bar and the card, as the look lays each
+        // on its ground. Nothing is clear, in a window and in full screen.
         for fullscreen in [false, true] {
             let picture = drawn(cx, true, theme, fullscreen);
-            let caption = if fullscreen { 0.0 } else { super::rules::HEIGHT };
             let wanted = [
                 ("the corner", 0.0, 0.0, colour(over(theme.bar, theme.ground))),
                 ("the room round the card", WINDOW.0 - 4.0, WINDOW.1 - 4.0, ground),
-                ("the bar of the content", WINDOW.0 / 2.0, caption + BAR / 2.0, colour(over(theme.bar, theme.ground))),
+                ("the bar of the content", WINDOW.0 / 2.0, BAR / 2.0, colour(over(theme.bar, theme.ground))),
                 ("the card", WINDOW.0 / 2.0, WINDOW.1 / 2.0, colour(over(theme.card, theme.ground))),
             ];
             for (what, x, y, expected) in wanted {

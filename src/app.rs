@@ -969,13 +969,26 @@ mod tests {
 
     #[test]
     fn left_room_gives_the_left_edge_back_in_full_screen_and_keeps_78pt_for_traffic_lights_at_80_percent() {
-        use crate::workspace::{BAR_LEFT, left_room};
+        use crate::workspace::{BAR_LEFT, left_room_for};
+        // The fact of a Mac's window, whatever this build is for: a Windows window keeps no room (`a_windows_window_keeps_no_room_for_the_traffic_lights_it_does_not_have`).
+        let left_room = |fullscreen, scale| left_room_for(false, fullscreen, scale);
         assert_eq!(left_room(true, 1.0), crate::controls::LG);
         assert_eq!(left_room(true, 0.8), crate::controls::LG);
         assert_eq!(left_room(false, 1.0), BAR_LEFT);
         assert!((left_room(false, 0.8) * 0.8) >= 78.0, "at 80% scale real left padding must be >= 78pt");
         assert!((left_room(false, 0.9) * 0.9) >= 78.0, "at 90% scale real left padding must be >= 78pt");
         assert_eq!(left_room(false, 1.2), BAR_LEFT);
+    }
+
+    #[test]
+    fn a_windows_window_keeps_no_room_for_the_traffic_lights_it_does_not_have() {
+        use crate::workspace::{BAR_LEFT, left_room_for};
+        // `build199_win_one_row_native`: the bar is the caption and its three buttons stand at the right end, so what the bar draws starts a margin of 12 points from the left
+        // edge, in a window and in full screen, at any scale; a Mac's 88 would be a hole at the left of a Windows bar (the owner's «выглядит как-то ужасно»).
+        for (fullscreen, scale) in [(false, 1.0), (false, 0.8), (false, 1.5), (true, 1.0), (true, 0.8)] {
+            assert_eq!(left_room_for(true, fullscreen, scale), 12.0, "fullscreen {fullscreen}, scale {scale}");
+        }
+        assert!(BAR_LEFT > 12.0, "and it is the Mac that keeps the room");
     }
 
     #[test]

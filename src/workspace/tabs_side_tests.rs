@@ -373,7 +373,7 @@ fn a_list_at_the_right_stands_at_the_windows_right_edge_and_the_panes_have_the_r
     assert!(layout[0] >= 860.0 - list && layout[0] < hide[0], "and the layout button is before it, towards the panes: {layout:?} {hide:?}");
     // The bar keeps the lights and the Sessions button at its left: both are left of the list.
     let sessions = seen["sessions"];
-    assert!(sessions[0] >= BAR_LEFT - 8.0 && sessions[0] + sessions[2] <= 860.0 - list, "the Sessions button is in the bar, after the lights: {sessions:?}");
+    assert!(sessions[0] >= left_room(false, 1.0) - 8.0 && sessions[0] + sessions[2] <= 860.0 - list, "the Sessions button is in the bar, after the lights: {sessions:?}");
     // The list says where it is for a script, in words only when it is the right.
     let said = cx.update(|cx| workspace.read(cx).describe_sidebar(cx));
     assert!(said.starts_with("sidebar: 240 wide at the right, 0 unread\n"), "{said}");

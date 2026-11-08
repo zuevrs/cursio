@@ -132,7 +132,7 @@ fn the_bar_stays_with_the_buttons_that_have_a_door_and_the_ones_that_have_none_a
     }
     // The window's own buttons have their room first, and the plus is where a person who has tabs finds it: after Sessions.
     let (sessions, plus, search) = (seen["sessions"], seen["new-tab"], seen["palette"]);
-    assert!(sessions[0] >= BAR_LEFT, "clear of the traffic lights: {sessions:?}");
+    assert!(sessions[0] >= left_room(false, 1.0), "clear of the traffic lights where the window has them, a margin from the edge where it has none: {sessions:?}");
     assert!(sessions[0] + sessions[2] <= plus[0], "Sessions, then the plus: {sessions:?} {plus:?}");
     assert!(plus[0] + plus[2] < search[0], "and the search is at the far side, with the free part of the bar to take the window by between: {plus:?} {search:?}");
     let width = f32::from(cx.update_window(handle, |_, window, _| window.viewport_size().width).expect("the window is open"));

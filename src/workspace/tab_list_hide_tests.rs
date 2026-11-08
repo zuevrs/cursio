@@ -7,7 +7,7 @@
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::spots;
-use super::sidebar::head_has_sessions;
+use super::sidebar::{head_has_eye, head_has_sessions};
 use super::*;
 use crate::config::{TabsHide, TabsLayout};
 use crate::controls;
@@ -277,7 +277,8 @@ fn a_window_under_the_least_for_a_column_keeps_its_strip_and_has_no_way_back_to_
 
 #[test]
 fn the_head_has_room_for_the_sessions_button_from_236_points_beside_the_traffic_lights_and_from_164_in_full_screen() {
-    let (windowed, full) = (left_room(false, 1.0), left_room(true, 1.0));
+    // A Mac's window (a Windows window keeps no room for traffic lights: `left_room_for`).
+    let (windowed, full) = (left_room_for(false, false, 1.0), left_room_for(false, true, 1.0));
     assert_eq!((windowed, full), (88.0, controls::LG));
     // Four 28-point buttons (the bar's one height, `design::rhythm::CONTROL`), three gaps of 8 and the 12 points kept clear at the right: 148 from the
     // edge of the traffic lights. Mended to the new fact by `build133` t3 (rule 8): the buttons were 24 points, and it was 220 and 148 in all.
@@ -286,6 +287,17 @@ fn the_head_has_room_for_the_sessions_button_from_236_points_beside_the_traffic_
     // The column at rest has it, the least column has not, and in full screen the least column has.
     assert!(head_has_sessions(crate::sidebar::WIDTH, windowed) && !head_has_sessions(crate::sidebar::LEAST, windowed));
     assert!(head_has_sessions(crate::sidebar::LEAST, full));
+}
+
+#[test]
+fn the_head_of_a_list_at_the_right_keeps_the_eye_only_where_the_windows_buttons_leave_it_room() {
+    // A list at the left keeps the eye at any width, and so does a Mac's list at the right: 12 clear at each side, and the two other buttons, are less than the least column.
+    assert!(head_has_eye(crate::sidebar::LEAST, 88.0, 12.0, false));
+    assert!(head_has_eye(crate::sidebar::LEAST, 12.0, 12.0, true));
+    // A Windows window's three buttons stand over the right end of a list's head (`caption.rs`, 138 points) and the head keeps its own 12 clear beside them: the hide button, the
+    // layout button and the eye are 28 each with two gaps of 8, from 12 at the left: 12 + 100 + 150 = 262. The column at rest, 240, has not, and the head is not drawn wider than it is.
+    assert!(!head_has_eye(261.9, 12.0, 150.0, true) && head_has_eye(262.0, 12.0, 150.0, true));
+    assert!(!head_has_eye(crate::sidebar::WIDTH, 12.0, 150.0, true), "the eye gives way in the column at rest");
 }
 
 /// The body of the first function in `source` that starts with `head`: up to the first line that is a lone closing brace at its indent.

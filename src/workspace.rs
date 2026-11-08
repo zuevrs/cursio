@@ -376,7 +376,8 @@ mod tab_list_chip_tests;
 mod calm_list_head_tests;
 // A list that is put away leaves one row: the bar is not drawn, and the head at the top left wears the corner (`build149`, t2).
 mod one_row;
-#[cfg(all(test, feature = "offscreen"))]
+// A Windows window has no one row (its bar is its caption: `one_row::one_row_allowed`), so what these read is a Mac's and a Linux's.
+#[cfg(all(test, feature = "offscreen", not(windows)))]
 mod one_row_tests;
 // Choosing several tabs at once and closing them together (`build96`, t3).
 mod tab_select;
@@ -824,10 +825,20 @@ pub(crate) const BAR_LEFT: f32 = 88.0;
 const TRAFFIC_LIGHT_ROOM: f32 = 78.0;
 
 /// The left padding (in design points) before the first control in the top bar or sidebar.
-/// In Full Screen macOS hides the traffic lights so `controls::LG` (`12 pt`) is used; when windowed,
+/// In Full Screen macOS hides the traffic lights so `controls::LG` (`16 pt`) is used; when windowed,
 /// the real pixel reserve (`left_room * scale`) is never less than `TRAFFIC_LIGHT_ROOM` (`78 pt`).
+/// A Windows window keeps no room for them at all (`left_room_for`).
 pub(crate) fn left_room(fullscreen: bool, scale: f32) -> f32 {
-    if fullscreen {
+    left_room_for(cfg!(windows), fullscreen, scale)
+}
+
+/// `left_room` for a window that is a Windows one (`windows`) or is not, so that a test reads either whatever it is built for. A Windows window has no traffic lights: its
+/// three buttons stand at the right end of the bar (`caption.rs`, `build199_win_one_row_native`), and what the bar draws starts a margin (`INSET`, 12 points) from the
+/// edge, where the cards do, in a window and in full screen alike.
+pub(crate) fn left_room_for(windows: bool, fullscreen: bool, scale: f32) -> f32 {
+    if windows {
+        INSET
+    } else if fullscreen {
         controls::LG
     } else {
         let scale = scale.max(0.5);
@@ -1993,6 +2004,9 @@ impl Workspace {
     }
 }
 
+/// A press on a free part of the bar that takes the window: the system moves it, and a double press does what a double press on a title bar does. On Windows both calls do
+/// nothing (the window has no title bar of the system's, and the move is the system's own once the hit test says `HTCAPTION`): a free part asks `caption::drags_the_window`,
+/// which says what it is for there and uses this press elsewhere.
 pub(crate) fn drag_window(event: &MouseDownEvent, window: &mut Window, _: &mut gpui_kit::App) {
     if event.click_count >= 2 {
         window.titlebar_double_click();

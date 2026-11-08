@@ -24,13 +24,13 @@ use crate::voice::{Senses, Voice};
 use crate::welcome;
 use crate::welcome_ui::{WelcomeEvent, WelcomeView};
 use crate::workspace::{
-    self, BAR_HEIGHT, BAR_LEFT, Extras, Shown, Workspace, WorkspaceEvent, glyph,
+    self, BAR_HEIGHT, Extras, Shown, Workspace, WorkspaceEvent, glyph,
 };
 use crate::{assets, theme};
 use futures::StreamExt as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FocusHandle, Focusable,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, Render, SharedString, Styled,
+    InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled,
     Subscription, Task, Window, div, px,
 };
 use std::path::PathBuf;
@@ -4025,8 +4025,11 @@ impl Focusable for Shell {
 
 impl Shell {
     /// What the window shows for a machine that is not (yet) there.
-    fn render_status(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+    fn render_status(&self, ix: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.local().read(cx).theme;
+        // The bar of this page starts where the bar of a window starts (`left_room`: clear of a Mac's traffic lights, a margin from the edge on Windows, where the buttons of the window
+        // stand over its right end: `caption.rs`).
+        let pad_left = workspace::left_room(window.is_fullscreen(), crate::scale::factor());
         let machine = &self.list[ix];
         let failure = match &machine.slot {
             Slot::Failed(message) => Some(message.clone()),
@@ -4050,27 +4053,14 @@ impl Shell {
             .left_0()
             .w_full()
             .h(px(BAR_HEIGHT))
-            .pl(px(BAR_LEFT))
-            .pr(px(14.0))
+            .pl(crate::scale::px(pad_left))
+            .pr(px(14.0) + crate::scale::px(crate::caption::room(window)))
             .flex()
             .items_center()
             .gap(px(8.0))
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .w(px(BAR_LEFT - 8.0))
-                    .h_full()
-                    .on_mouse_down(MouseButton::Left, workspace::drag_window),
-            )
+            .child(crate::caption::drags_the_window(div().absolute().top_0().left_0().w(crate::scale::px(pad_left - 8.0)).h_full()))
             .child(machines::chips(&self.machines, theme, &crate::sidebar::this_mac_label(&self.config.this_mac_name), cx))
-            .child(
-                div()
-                    .flex_1()
-                    .h_full()
-                    .on_mouse_down(MouseButton::Left, workspace::drag_window),
-            );
+            .child(crate::caption::drags_the_window(div().flex_1().h_full()));
 
         let heading = div()
             .flex()
@@ -4175,13 +4165,13 @@ impl Render for Shell {
         self.note_window(window, cx);
         let body = match &self.list[self.active].slot {
             Slot::Ready { workspace, .. } => workspace.clone().into_any_element(),
-            _ => self.render_status(self.active, cx),
+            _ => self.render_status(self.active, window, cx),
         };
         // The notice that a newer Cursio is out waits while a sheet is over the window (build33_update_notices): beside the sheet it
         // would show dimmed and cut in half. The window under is told when this changes, and every sheet notifies the shell as it opens
         // and closes.
+        let covered = self.settings.is_some() || self.welcome.is_some() || self.import.is_some() || self.theme_editor.is_some();
         if let Slot::Ready { workspace, .. } = &self.list[self.active].slot {
-            let covered = self.settings.is_some() || self.welcome.is_some() || self.import.is_some() || self.theme_editor.is_some();
             if workspace.read(cx).update_covered() != covered {
                 let workspace = workspace.clone();
                 cx.defer(move |cx| workspace.update(cx, |workspace, cx| workspace.set_update_covered(covered, cx)));
@@ -4230,7 +4220,8 @@ impl Render for Shell {
             .children(self.welcome.clone())
             .children(self.import.clone())
             .children(self.theme_editor.as_ref().map(|open| open.view.clone()));
-        // A Windows window has no buttons of the system's in its bar: its caption row goes over all of this (a Mac's content is what it was).
-        crate::caption::wrap(content, theme, window)
+        // A Windows window has no buttons of the system's in its bar: its three buttons go over all of this, at the right end of the bar, and a strip that moves the window stays
+        // over a sheet that covers it (a Mac's content is what it was).
+        crate::caption::wrap(content, theme, covered, window)
     }
 }
