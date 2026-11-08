@@ -502,8 +502,13 @@ mod tests {
         gitops::File { path: path.to_string(), worktree: Some(gitops::Kind::Modified), ..gitops::File::default() }
     }
 
+    /// A path of these fixtures as a whole path: on Windows a path with no drive is no whole path, so it has the drive of `C:` there.
+    fn whole(path: &str) -> String {
+        if cfg!(windows) && path.starts_with('/') { format!("C:{path}") } else { path.to_string() }
+    }
+
     fn said(root: &str, paths: &[&str]) -> Said {
-        Said::new(Path::new(root), &paths.iter().map(|path| path.to_string()).collect::<Vec<_>>())
+        Said::new(Path::new(&whole(root)), &paths.iter().map(|path| whole(path)).collect::<Vec<_>>())
     }
 
     #[test]
@@ -525,6 +530,7 @@ mod tests {
         assert!(!said(root, &["/work/app/a.rs"]).has(&file("/")), "an empty name is no file");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_project_reached_by_the_link_of_the_temp_folder_is_the_same_project() {
         assert!(said("/var/folders/x/app", &["/private/var/folders/x/app/src/a.rs"]).has(&file("src/a.rs")));
