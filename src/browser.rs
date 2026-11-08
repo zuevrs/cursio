@@ -237,7 +237,7 @@ fn route(value: Value, waiting: &Waiting, listeners: &Listeners) {
 /// Writes a screenshot either to the caller's chosen `out` path or into `default_dir` after checking that `default_dir` is a
 /// directory owned by `uid` with mode `0700`. The file itself is created with `create_new` and mode `0600`.
 fn save_shot_to(out: Option<&str>, default_dir: &Path, uid: u32, stamp: u128, bytes: &[u8]) -> Result<PathBuf, String> {
-    use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+    use crate::os_fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 
     if let Some(given) = out {
         let path = PathBuf::from(given);
@@ -539,7 +539,7 @@ fn launch(browser: &Path, profile: &str, headed: bool) -> std::io::Result<(Child
     std::fs::create_dir_all(&dir)?;
     clean_stale_profile_lock(&dir);
     // What a browser keeps (logins, cookies) is for this user alone.
-    let _ = std::fs::set_permissions(data_for(profile), std::os::unix::fs::PermissionsExt::from_mode(0o700));
+    let _ = crate::os_fs::set_private(&data_for(profile), crate::os_fs::Private::Folder);
     // What is written to it: it reads the one end, and we keep the other.
     let (read_at_browser, write_to_browser) = pipe()?;
     let (read_from_browser, write_at_browser) = pipe()?;

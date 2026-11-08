@@ -7,6 +7,7 @@
 //! pipe) for the test to let it go, so that nothing in these tests is told by how long a thing took.
 
 use super::*;
+use crate::os_fs::PermissionsExt as _;
 use crate::testkit::scratch::Scratch;
 use crate::testkit::stage;
 

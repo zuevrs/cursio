@@ -458,7 +458,7 @@ fn run_git_with(
     timeout: Duration,
 ) -> Result<String, String> {
     let mut env_vars = BTreeMap::new();
-    for key in ["HOME", "USER", "LOGNAME", "TMPDIR", "SSH_AUTH_SOCK", "SYSTEMROOT"] {
+    for key in crate::os_paths::helper_env_names() {
         if let Ok(val) = std::env::var(key) {
             env_vars.insert(key.to_string(), val);
         }
@@ -479,7 +479,7 @@ fn run_git_with(
     cmd.env_clear()
         .envs(&env_vars)
         .arg("-c")
-        .arg("core.hooksPath=/dev/null")
+        .arg(format!("core.hooksPath={}", crate::os_paths::null_device()))
         .arg("-c")
         .arg("core.fsmonitor=false")
         .arg("-c")

@@ -279,8 +279,8 @@ fn stamp_of(meta: &std::fs::Metadata) -> u64 {
 
 /// A file to be read, if it is a regular one: a pipe that is named like a session file is none, and is not waited for.
 fn open_regular(path: &Path) -> Option<File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path).ok()?;
+    use crate::os_fs::OpenOptionsExt;
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(crate::os_fs::O_NONBLOCK).open(path).ok()?;
     file.metadata().ok()?.is_file().then_some(file)
 }
 
@@ -867,7 +867,7 @@ struct Lock {
 impl Lock {
     fn take(dir: &Path) -> Option<Lock> {
         use std::os::fd::AsRawFd as _;
-        use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+        use crate::os_fs::{DirBuilderExt as _, OpenOptionsExt as _};
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).ok()?;
         let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).open(dir.join(LOCK)).ok()?;
         // SAFETY: `flock` is given a descriptor that is open, which `file` keeps so; a place that does not know locks says so and the

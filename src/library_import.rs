@@ -101,7 +101,7 @@ pub fn scan(agent: Agent, folders: &Folders, library: &Library) -> Offer {
 /// Reads a regular file up to `most` bytes without blocking on a pipe or reading a huge file into memory.
 pub fn read_regular_capped(path: &Path, most: u64) -> Result<String, String> {
     use std::io::Read as _;
-    use std::os::unix::fs::OpenOptionsExt as _;
+    use crate::os_fs::OpenOptionsExt as _;
     let io = |error: std::io::Error| crate::io_words::cannot("read", path.display(), &error);
     let meta = std::fs::metadata(path).map_err(io)?;
     if !meta.is_file() {
@@ -110,7 +110,7 @@ pub fn read_regular_capped(path: &Path, most: u64) -> Result<String, String> {
     if meta.len() > most {
         return Err(format!("{} is too large (at most {} KB)", path.display(), most / 1024));
     }
-    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path).map_err(io)?;
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(crate::os_fs::O_NONBLOCK).open(path).map_err(io)?;
     let opened = file.metadata().map_err(io)?;
     if !opened.is_file() {
         return Err(format!("{} is not a regular file", path.display()));

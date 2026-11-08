@@ -35,10 +35,8 @@ use crate::sha256;
 use serde_json::{json, Value};
 use std::ffi::OsString;
 use std::io::{self, BufRead, Read, Write};
-#[cfg(unix)]
-use std::os::unix::ffi::OsStrExt;
-#[cfg(unix)]
-use std::os::unix::fs::{FileTypeExt, MetadataExt};
+use crate::os_fs::OsStrExt;
+use crate::os_fs::{FileTypeExt, MetadataExt};
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
 #[cfg(unix)]

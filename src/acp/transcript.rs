@@ -644,11 +644,10 @@ fn paeth(a: u8, b: u8, c: u8) -> u8 {
 /// and renamed, so that what is there under its name is whole. It is then the newest picture of its folder, which is held to its cap
 /// (`kept_pictures`).
 fn keep_picture(bytes: &[u8], extension: &str, dir: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
-    use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
+    use crate::os_fs::DirBuilderExt as _;
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
     let folder = std::fs::symlink_metadata(dir)?;
-    // SAFETY: geteuid takes nothing and cannot fail.
-    if !folder.is_dir() || folder.uid() != unsafe { libc::geteuid() } || folder.mode() & 0o077 != 0 {
+    if !crate::os_fs::is_own_private_folder(&folder) {
         return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "the folder for pictures is not the user's alone"));
     }
     let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3));

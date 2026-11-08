@@ -298,8 +298,8 @@ pub fn load_counted(kind: Kind, path: &Path) -> std::io::Result<(Vec<String>, Co
 /// The file of a shell's history, when it is a file. A pipe that nobody writes to is not waited for (opening one blocks for ever, and the
 /// one search asks on the thread that draws), and a device that has no end (`/dev/zero`) is not read to it: each is told in words.
 fn open_regular(path: &Path) -> std::io::Result<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt as _;
-    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path)?;
+    use crate::os_fs::OpenOptionsExt as _;
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(crate::os_fs::O_NONBLOCK).open(path)?;
     let kind = file.metadata()?.file_type();
     if kind.is_dir() {
         return Err(std::io::ErrorKind::IsADirectory.into());

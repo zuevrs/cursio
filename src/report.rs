@@ -607,7 +607,7 @@ pub fn gather(unix: u64) -> Parts {
 /// a redaction is a list of what is known to be a secret: the report is the person's to send, and not for the others of the
 /// computer to read where it was made.
 fn private_dir(dir: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::DirBuilderExt as _;
+    use crate::os_fs::DirBuilderExt as _;
     let mode = 0o700;
     std::fs::DirBuilder::new().recursive(true).mode(mode).create(dir)
 }
@@ -615,7 +615,7 @@ fn private_dir(dir: &Path) -> std::io::Result<()> {
 /// A file that only the person can read, from the first byte.
 fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write as _;
-    use std::os::unix::fs::OpenOptionsExt as _;
+    use crate::os_fs::OpenOptionsExt as _;
     let mode = 0o600;
     std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(path)?.write_all(text.as_bytes())
 }
@@ -625,7 +625,7 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
 pub fn write(out: &Path, stem: &str, parts: &Parts, use_zip: bool) -> Result<Report, String> {
     let folder = out.join(stem);
     let _ = std::fs::remove_dir_all(&folder);
-    let home = crate::config::home_of(std::env::var_os("HOME")).to_string_lossy().into_owned();
+    let home = crate::os_paths::home_dir().to_string_lossy().into_owned();
     let mut names = Vec::new();
     for (name, text) in &parts.files {
         let path = folder.join(name);
@@ -651,7 +651,7 @@ pub fn write(out: &Path, stem: &str, parts: &Parts, use_zip: bool) -> Result<Rep
             .is_ok_and(|status| status.success() && archive.exists());
     if zipped {
         let _ = std::fs::remove_dir_all(&folder);
-        let _ = std::fs::set_permissions(&archive, <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o600));
+        let _ = crate::os_fs::set_private(&archive, crate::os_fs::Private::File);
         Ok(Report { path: archive, files: names, zipped: true })
     } else {
         let _ = std::fs::remove_file(&archive);

@@ -1922,8 +1922,8 @@ pub(crate) fn read_small(path: &Path) -> Option<String> {
 /// A file to be read, if it is a regular one. A pipe that is named like a session file is none, and is not waited for: opening
 /// one that nobody writes to blocks for ever, and so would the thread that lists the sessions.
 fn open_regular(path: &Path) -> Option<File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path).ok()?;
+    use crate::os_fs::OpenOptionsExt;
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(crate::os_fs::O_NONBLOCK).open(path).ok()?;
     file.metadata().ok()?.is_file().then_some(file)
 }
 

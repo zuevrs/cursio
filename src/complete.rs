@@ -367,7 +367,7 @@ pub fn available_for(kind: Kind) -> bool {
 /// a window that was started from the Dock has a short path, and the shell
 /// the pane runs adds what the user keeps theirs in.
 fn path() -> String {
-    let home = std::env::var("HOME").unwrap_or_default();
+    let home = crate::os_paths::home_var().and_then(|home| home.into_string().ok()).unwrap_or_default();
     let mut dirs: Vec<String> = crate::agents::path_dirs(&std::env::var_os("PATH").unwrap_or_default()).iter().map(|dir| dir.to_string_lossy().into_owned()).collect();
     for extra in [
         "/opt/homebrew/bin".to_string(),
@@ -442,7 +442,7 @@ fn ask(dir: &Path, line: &str, cache: &Path, aliases: Option<&Path>, home: Optio
     }
     let bytes = output_of(command)?;
     let mut found = arrange(parse(&String::from_utf8_lossy(&bytes)));
-    let own_home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let own_home = crate::os_paths::home_var().map(PathBuf::from).unwrap_or_default();
     mark_folders(dir, home.unwrap_or(&own_home), line, &mut found);
     if let Some(path) = aliases {
         say_what_aliases_are(&read_aliases(path), line, &mut found);
@@ -818,7 +818,7 @@ fn complete_in_process_with(
 
     let own_home = home
         .map(Path::to_path_buf)
-        .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+        .or_else(|| crate::os_paths::home_var().map(PathBuf::from))
         .unwrap_or_default();
     let aliases = aliases_file.map(read_aliases).unwrap_or_default();
 
@@ -1072,7 +1072,7 @@ fn complete_commands(
     }
     // 5. If nothing in commands matched (or for local folders/files), also check `dir`.
     if found.is_empty() {
-        let own_home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+        let own_home = crate::os_paths::home_var().map(PathBuf::from).unwrap_or_default();
         found.extend(complete_paths(dir, &own_home, word, false));
     }
     let mut arranged = arrange(found);
@@ -1764,7 +1764,7 @@ fn keep_aliases(path: &Path, home: Option<&Path>) -> bool {
         let rc_dir = home
             .map(Path::to_path_buf)
             .or_else(|| std::env::var_os("ZDOTDIR").map(PathBuf::from))
-            .or_else(|| std::env::var_os("HOME").map(PathBuf::from));
+            .or_else(|| crate::os_paths::home_var().map(PathBuf::from));
         let Some(rc_dir) = rc_dir else {
             return false;
         };

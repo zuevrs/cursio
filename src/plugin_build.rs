@@ -60,15 +60,17 @@ pub fn build_env(
     if let Some(bin_dir) = cargo_bin {
         let bin_str = bin_dir.to_string_lossy().into_owned();
         let current_path = env.get("PATH").cloned().unwrap_or_default();
+        // The letter between folders is the system's: a colon would cut every Windows folder from its drive.
+        let separator = crate::os_exec::path_separator();
         let mut parts: Vec<String> = current_path
-            .split(':')
+            .split(separator)
             .filter(|s| !s.is_empty())
             .map(str::to_string)
             .collect();
         if !parts.iter().any(|p| p == &bin_str) {
             parts.insert(0, bin_str);
         }
-        env.insert("PATH".to_string(), parts.join(":"));
+        env.insert("PATH".to_string(), parts.join(&separator.to_string()));
     }
 
     env.insert(

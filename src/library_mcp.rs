@@ -20,7 +20,7 @@
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use crate::os_fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -308,7 +308,7 @@ fn replace_file(target: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
         .mode(mode)
         .open(&staging)
         .and_then(|mut file| file.write_all(bytes).and_then(|_| file.sync_all()))
-        .and_then(|_| std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(mode)));
+        .and_then(|_| crate::os_fs::set_mode(&staging, mode));
     if let Err(error) = written {
         let _ = std::fs::remove_file(&staging);
         return Err(io(error));

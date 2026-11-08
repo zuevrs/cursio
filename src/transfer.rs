@@ -14,7 +14,7 @@
 use crate::remote::{Executed, Ssh, quote};
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::unix::fs::OpenOptionsExt as _;
+use crate::os_fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -147,7 +147,7 @@ pub enum Seen {
 
 impl Seen {
     fn of(meta: &std::fs::Metadata) -> Seen {
-        use std::os::unix::fs::MetadataExt as _;
+        use crate::os_fs::MetadataExt as _;
         Seen::Something { kind: meta.mode() & 0o170_000, size: meta.len(), modified: meta.modified().ok() }
     }
 

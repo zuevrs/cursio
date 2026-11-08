@@ -1,0 +1,750 @@
+//! What the file system answers differently on Windows, asked in one place: the mode a file is made with, a link, the exec bit, who
+//! holds a folder, whether two names are one file, the bytes of a name.
+//!
+//! On a Unix this module hands out the system's own traits and calls the system's own functions, so a place that asks it does exactly
+//! what it did when it asked the system. On Windows there are no modes, no owners, no exec bit and no device and inode numbers: the
+//! traits below have twins that keep the same method names and say what a Windows can say (a file made with a mode is made with the
+//! rights of the folder it is in, which for every folder Cursio writes in is the person's own: `%APPDATA%`, `%LOCALAPPDATA%` and
+//! `%TEMP%` are shut to the other accounts by their rights), and the places that need more than that call a function of this file that
+//! says what it does there in its own comment. Nothing here guesses a mode: where Windows has no answer, the answer is the plainest true
+//! one, and a function that cannot work at all says so in words.
+
+use std::io;
+use std::path::{Path, PathBuf};
+
+#[cfg(unix)]
+pub use std::os::unix::ffi::OsStrExt;
+#[cfg(unix)]
+pub use std::os::unix::fs::{DirBuilderExt, FileExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+#[cfg(windows)]
+pub use self::twins::{DirBuilderExt, FileExt, FileTypeExt, MetadataExt, OpenOptionsExt, OsStrExt, PermissionsExt};
+
+/// The flag that opens a file or a pipe without waiting for the other end (a named pipe that no one writes to would hold a plain open
+/// for ever). A Windows has no such flag for a file, and what a person points Cursio at there is a file, so it asks for nothing.
+#[cfg(unix)]
+pub const O_NONBLOCK: i32 = libc::O_NONBLOCK;
+#[cfg(windows)]
+pub const O_NONBLOCK: i32 = 0;
+
+/// What is made private: a file is for its person alone (0600), a folder too (0700).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Private {
+    File,
+    Folder,
+}
+
+impl Private {
+    /// The bits of the Unix mode that say it.
+    #[cfg(unix)]
+    fn bits(self) -> u32 {
+        match self {
+            Private::File => 0o600,
+            Private::Folder => 0o700,
+        }
+    }
+}
+
+/// Shuts `path` to everyone but the person: 0600 for a file, 0700 for a folder. On Windows the file stays where it is, in a folder of the
+/// person's own whose rights keep the other accounts out, and this succeeds with no change: the rights of a Windows file are an access
+/// list that Cursio does not write (a later milestone's, with the rest of what makes a Windows install safe).
+pub fn set_private(path: &Path, kind: Private) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(kind.bits()))
+    }
+    #[cfg(windows)]
+    {
+        let _ = (path, kind);
+        Ok(())
+    }
+}
+
+/// Gives `path` these bits of a Unix mode (`chmod`). On Windows only the read-only attribute follows (it is on when no one may write),
+/// as `Permissions::set_mode` of the twin below does.
+pub fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+    }
+    #[cfg(windows)]
+    {
+        let mut rights = std::fs::metadata(path)?.permissions();
+        rights.set_mode(mode);
+        std::fs::set_permissions(path, rights)
+    }
+}
+
+/// The same for a file that is open (`fchmod`): the mode of a file that was made a moment ago is set before anything is written to it.
+pub fn set_file_mode(file: &std::fs::File, mode: u32) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        file.set_permissions(std::fs::Permissions::from_mode(mode))
+    }
+    #[cfg(windows)]
+    {
+        let mut rights = file.metadata()?.permissions();
+        rights.set_mode(mode);
+        file.set_permissions(rights)
+    }
+}
+
+/// The words of a link that Windows refused for want of the right to make one: a link is made there by an account that is an
+/// administrator or by one that has turned Developer Mode on, and an ordinary account on an ordinary install has neither.
+#[cfg(any(windows, test))]
+const NEEDS_PRIVILEGE: &str = "needs Developer Mode or an administrator on Windows";
+
+/// What Windows calls `ERROR_PRIVILEGE_NOT_HELD`: the number of the refusal that `symlink_file` and `symlink_dir` give.
+#[cfg(any(windows, test))]
+const ERROR_PRIVILEGE_NOT_HELD: i32 = 1314;
+
+/// `error` as a person is told of a link that could not be made: the words above where the system said that the right is not held,
+/// and the system's own failure where it said anything else. A message that a program wrote for itself is kept by `io_words::why`, so
+/// the line that shows it takes no number.
+#[cfg(any(windows, test))]
+fn link_refused(error: io::Error) -> io::Error {
+    if error.raw_os_error() == Some(ERROR_PRIVILEGE_NOT_HELD) {
+        return io::Error::new(io::ErrorKind::PermissionDenied, NEEDS_PRIVILEGE);
+    }
+    error
+}
+
+/// Makes `link` a symbolic link that leads to `original`. A relative `original` is read from the folder of the link, on both systems.
+/// On Windows the kind of link follows what `original` is (a folder or a file), and a refusal for want of the right is told in the
+/// words of `NEEDS_PRIVILEGE`.
+pub fn symlink<P: AsRef<Path>, Q: AsRef<Path>>(original: P, link: Q) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(original, link)
+    }
+    #[cfg(windows)]
+    {
+        let (original, link) = (original.as_ref(), link.as_ref());
+        let there = if original.is_absolute() { original.to_path_buf() } else { link.parent().unwrap_or(Path::new("")).join(original) };
+        let made =
+            if there.is_dir() { std::os::windows::fs::symlink_dir(original, link) } else { std::os::windows::fs::symlink_file(original, link) };
+        made.map_err(link_refused)
+    }
+}
+
+/// The extensions that make a file a program on Windows, in the order a program is looked for by its bare name: what `PATHEXT` says
+/// (lower case, each with its dot) where it says anything, else the ones a Windows install has and a person's tools add.
+#[cfg(any(windows, test))]
+pub fn program_extensions(pathext: Option<&str>) -> Vec<String> {
+    let given: Vec<String> = pathext
+        .unwrap_or("")
+        .split(';')
+        .map(|word| word.trim().to_ascii_lowercase())
+        .filter(|word| word.len() > 1 && word.starts_with('.'))
+        .collect();
+    if given.is_empty() {
+        return [".exe", ".cmd", ".bat", ".com", ".ps1"].iter().map(|word| (*word).to_string()).collect();
+    }
+    given
+}
+
+/// Whether the name of `path` ends in one of `extensions` (each lower case with its dot), whatever the case of its letters.
+#[cfg(any(windows, test))]
+pub fn has_program_extension(path: &Path, extensions: &[String]) -> bool {
+    let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else { return false };
+    let ext = format!(".{}", ext.to_ascii_lowercase());
+    extensions.contains(&ext)
+}
+
+/// Whether `path` is a program that can be run: a file (a link is followed) that a Unix gives an exec bit to, and that a Windows
+/// names with one of the extensions of `PATHEXT` (`program_extensions`). A folder, a file that is not there and a file that cannot be
+/// looked at are not.
+pub fn is_executable(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        std::fs::metadata(path).map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0).unwrap_or(false)
+    }
+    #[cfg(windows)]
+    {
+        std::fs::metadata(path).is_ok_and(|meta| meta.is_file())
+            && has_program_extension(path, &program_extensions(std::env::var("PATHEXT").ok().as_deref()))
+    }
+}
+
+/// Whether this person can make files in `dir` and take them away again: on a Unix the system's own answer (`access`, which weighs the
+/// person's rights and not the mode bits of the folder alone), and with the right to go into the folder too where `enter` is said; on
+/// Windows that the folder is a folder and is not marked read-only, which is all the standard library can read of it (a rule in its
+/// access list shows only when a file is made there). A name that is not a folder, or has a NUL in it, is no place to write.
+pub fn can_write_into(dir: &Path, enter: bool) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt as _;
+        let Ok(path) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
+            return false;
+        };
+        let wanted = if enter { libc::W_OK | libc::X_OK } else { libc::W_OK };
+        // SAFETY: `path` is a NUL-terminated string that lives for the call; `access` only reads it.
+        dir.is_dir() && unsafe { libc::access(path.as_ptr(), wanted) == 0 }
+    }
+    #[cfg(windows)]
+    {
+        let _ = enter;
+        std::fs::metadata(dir).is_ok_and(|meta| meta.is_dir() && !meta.permissions().readonly())
+    }
+}
+
+/// Whether the two names are one file: on a Unix the same device and the same inode, so that a hard link to a file is that file, and on
+/// Windows the same place once the links on the way are followed (a hard link there is not told from another file: the system's
+/// own number for one is not in the standard library yet). A name that is not there is no file. No code of the product asks yet (the two
+/// places that tell folders apart want a number to keep in a set, which is `file_identity`), so only the tests do; the first place that
+/// asks takes the `cfg(test)` off.
+#[cfg(test)]
+pub fn same_file(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        match (std::fs::metadata(a), std::fs::metadata(b)) {
+            (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+            _ => false,
+        }
+    }
+    #[cfg(windows)]
+    {
+        matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+    }
+}
+
+/// What a file or a folder is on the disk whatever it is called: the device and the inode of a Unix, which are the same through a
+/// link, a `..` and a trailing slash. None on Windows, where the standard library has no such number: a place that asks is to go on
+/// with the words of the path alone, as `config::project` does.
+pub fn file_identity(meta: &std::fs::Metadata) -> Option<(u64, u64)> {
+    #[cfg(unix)]
+    {
+        Some((meta.dev(), meta.ino()))
+    }
+    #[cfg(windows)]
+    {
+        let _ = meta;
+        None
+    }
+}
+
+/// Whether a folder that was looked at is for the person alone: a folder of theirs that the group and the others cannot enter. On a Unix
+/// that is its owner and its mode; a Windows has neither, and every folder that Cursio keeps something in there lies under the
+/// person's own `%APPDATA%`, `%LOCALAPPDATA%` or `%TEMP%`, so a folder is taken for theirs when it is a folder and not a link.
+pub fn is_private_folder(meta: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        // SAFETY: getuid cannot fail.
+        let me = unsafe { libc::getuid() };
+        meta.is_dir() && meta.uid() == me && meta.mode() & 0o077 == 0
+    }
+    #[cfg(windows)]
+    {
+        meta.is_dir() && !meta.file_type().is_symlink()
+    }
+}
+
+/// `is_private_folder` for the program's effective user, which is the one that makes new files (`geteuid`): the same on a Unix unless
+/// the program runs with the rights of another account than the one that started it, which Cursio never does, and the same
+/// on Windows.
+pub fn is_own_private_folder(meta: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        // SAFETY: geteuid takes nothing and cannot fail.
+        let me = unsafe { libc::geteuid() };
+        meta.is_dir() && meta.uid() == me && meta.mode() & 0o077 == 0
+    }
+    #[cfg(windows)]
+    {
+        is_private_folder(meta)
+    }
+}
+
+/// The bytes of a name that git (or any program that prints a path) gave, as a name: where a system's names are bytes the bytes are the
+/// name; where they are text (Windows) the bytes are read as UTF-8, which is what git prints there, and a byte that is not UTF-8 is a
+/// replacement character.
+pub fn os_str_from_bytes(bytes: &[u8]) -> std::borrow::Cow<'_, std::ffi::OsStr> {
+    #[cfg(unix)]
+    {
+        std::borrow::Cow::Borrowed(<std::ffi::OsStr as OsStrExt>::from_bytes(bytes))
+    }
+    #[cfg(windows)]
+    {
+        std::borrow::Cow::Owned(std::ffi::OsString::from(String::from_utf8_lossy(bytes).into_owned()))
+    }
+}
+
+/// A path as git printed it, as a path of this machine: on a Unix exactly what was printed. Git on Windows writes `/` between the folders of a
+/// path (`C:/Users/me/repo`) where the machine writes `\`, so what it printed is turned into the machine's own spelling.
+pub fn git_path(printed: &str) -> PathBuf {
+    #[cfg(unix)]
+    {
+        PathBuf::from(printed)
+    }
+    #[cfg(windows)]
+    {
+        PathBuf::from(printed.replace('/', "\\"))
+    }
+}
+
+/// Whether two paths are one place by their words: on a Unix exactly when they are equal, as every caller wrote it; on Windows the spelling is
+/// not told apart (`C:/a` and `c:\A` are one place, and the `\\?\` that `canonicalize` puts in front of a path is no part of it).
+pub fn same_place(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        a == b
+    }
+    #[cfg(windows)]
+    {
+        place_key(&a.to_string_lossy()) == place_key(&b.to_string_lossy())
+    }
+}
+
+/// Whether `path` is `root` or lies under it, by their words: `Path::starts_with` on a Unix, and on Windows after the spelling is made the same
+/// (see `same_place`).
+pub fn is_within(path: &Path, root: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        path.starts_with(root)
+    }
+    #[cfg(windows)]
+    {
+        keys_within(&place_key(&path.to_string_lossy()), &place_key(&root.to_string_lossy()))
+    }
+}
+
+/// The spelling of a path that Windows does not tell apart: `\` between the folders, lower case, no `\\?\` in front of a path that was made whole,
+/// and no `\` at its end unless the path is a drive's root.
+#[cfg(any(windows, test))]
+fn place_key(path: &str) -> String {
+    let path = path.replace('/', "\\");
+    let whole = match path.strip_prefix("\\\\?\\UNC\\") {
+        Some(rest) => format!("\\\\{rest}"),
+        None => path.strip_prefix("\\\\?\\").map(str::to_string).unwrap_or(path),
+    };
+    let trimmed = whole.trim_end_matches('\\');
+    let kept = if trimmed.len() <= 2 && trimmed.ends_with(':') { whole.as_str() } else { trimmed };
+    kept.to_lowercase()
+}
+
+/// Whether `path` is `root` or lies under it, of two keys from `place_key`: a folder is not inside another that only begins as its name does.
+#[cfg(any(windows, test))]
+fn keys_within(path: &str, root: &str) -> bool {
+    let root = root.trim_end_matches('\\');
+    path.trim_end_matches('\\') == root || path.strip_prefix(root).is_some_and(|rest| rest.starts_with('\\'))
+}
+
+/// The twins of the traits that a Unix has and a Windows has not, with the same method names. What each says is in its own comment.
+#[cfg(windows)]
+mod twins {
+    use std::fs::{DirBuilder, File, FileType, Metadata, OpenOptions, Permissions};
+    use std::io;
+
+    /// What `OpenOptionsExt` of a Unix adds: the mode a file is made with (the rights of its folder on Windows) and the flags of `open`
+    /// (the flags of a Windows `CreateFile` mean other things and are not given here).
+    pub trait OpenOptionsExt {
+        fn mode(&mut self, mode: u32) -> &mut Self;
+        fn custom_flags(&mut self, flags: i32) -> &mut Self;
+    }
+
+    impl OpenOptionsExt for OpenOptions {
+        fn mode(&mut self, _mode: u32) -> &mut Self {
+            self
+        }
+        fn custom_flags(&mut self, _flags: i32) -> &mut Self {
+            self
+        }
+    }
+
+    /// The mode a folder is made with: the rights of the folder above it on Windows.
+    pub trait DirBuilderExt {
+        fn mode(&mut self, mode: u32) -> &mut Self;
+    }
+
+    impl DirBuilderExt for DirBuilder {
+        fn mode(&mut self, _mode: u32) -> &mut Self {
+            self
+        }
+    }
+
+    /// The mode of a file as bits: all a Windows file has is the read-only attribute, which is no write bit for anyone (0444), and
+    /// otherwise a write bit for the owner and a read bit for all (0666). There is no exec bit: a program is told by its extension
+    /// (`is_executable`).
+    pub trait PermissionsExt {
+        fn mode(&self) -> u32;
+        fn set_mode(&mut self, mode: u32);
+    }
+
+    impl PermissionsExt for Permissions {
+        fn mode(&self) -> u32 {
+            if self.readonly() { 0o444 } else { 0o666 }
+        }
+        fn set_mode(&mut self, mode: u32) {
+            self.set_readonly(mode & 0o222 == 0);
+        }
+    }
+
+    /// The kind of a file as the bits of a Unix mode say it (`S_IFDIR`, `S_IFLNK`, `S_IFREG`) with the permission bits of
+    /// `PermissionsExt`: what a program that tells a file from a folder by `mode() & 0o170000` reads. The size and the times are the ones
+    /// of the file (there is no time of the last change of the file's own record on Windows: it is the time of the last write), and
+    /// the device and the inode are 0, for the standard library does not give the numbers that Windows has in their place, so a place
+    /// that needs to know whether two names are one file asks `file_identity` or `same_file` and is told none where it cannot know.
+    pub trait MetadataExt {
+        fn mode(&self) -> u32;
+        fn size(&self) -> u64;
+        fn mtime(&self) -> i64;
+        fn mtime_nsec(&self) -> i64;
+        fn ctime(&self) -> i64;
+        fn ctime_nsec(&self) -> i64;
+        fn dev(&self) -> u64;
+        fn ino(&self) -> u64;
+    }
+
+    /// The time as seconds and nanoseconds from the epoch, as a Unix says it: before the epoch the seconds are negative and the
+    /// nanoseconds are what is left over.
+    fn epoch_parts(time: io::Result<std::time::SystemTime>) -> (i64, i64) {
+        match time {
+            Ok(time) => match time.duration_since(std::time::UNIX_EPOCH) {
+                Ok(after) => (after.as_secs() as i64, i64::from(after.subsec_nanos())),
+                Err(before) => {
+                    let before = before.duration();
+                    let nanos = i64::from(before.subsec_nanos());
+                    if nanos == 0 { (-(before.as_secs() as i64), 0) } else { (-(before.as_secs() as i64) - 1, 1_000_000_000 - nanos) }
+                }
+            },
+            Err(_) => (0, 0),
+        }
+    }
+
+    impl MetadataExt for Metadata {
+        fn mode(&self) -> u32 {
+            let kind = if self.file_type().is_symlink() {
+                0o120000
+            } else if self.is_dir() {
+                0o040000
+            } else {
+                0o100000
+            };
+            kind | self.permissions().mode()
+        }
+        fn size(&self) -> u64 {
+            self.len()
+        }
+        fn mtime(&self) -> i64 {
+            epoch_parts(self.modified()).0
+        }
+        fn mtime_nsec(&self) -> i64 {
+            epoch_parts(self.modified()).1
+        }
+        fn ctime(&self) -> i64 {
+            epoch_parts(self.modified()).0
+        }
+        fn ctime_nsec(&self) -> i64 {
+            epoch_parts(self.modified()).1
+        }
+        fn dev(&self) -> u64 {
+            0
+        }
+        fn ino(&self) -> u64 {
+            0
+        }
+    }
+
+    /// The kinds of file that only a Unix has. A Windows file is a file, a folder or a link, so none of these is ever true.
+    pub trait FileTypeExt {
+        fn is_socket(&self) -> bool;
+        fn is_fifo(&self) -> bool;
+        fn is_block_device(&self) -> bool;
+        fn is_char_device(&self) -> bool;
+    }
+
+    impl FileTypeExt for FileType {
+        fn is_socket(&self) -> bool {
+            false
+        }
+        fn is_fifo(&self) -> bool {
+            false
+        }
+        fn is_block_device(&self) -> bool {
+            false
+        }
+        fn is_char_device(&self) -> bool {
+            false
+        }
+    }
+
+    /// A read or a write at a place in the file. On Windows the call moves the file's own position as well (`seek_read` and
+    /// `seek_write` do), which the places that ask it do not mind: they read the end of a file that they then append to.
+    pub trait FileExt {
+        fn read_at(&self, buf: &mut [u8], offset: u64) -> io::Result<usize>;
+        fn write_at(&self, buf: &[u8], offset: u64) -> io::Result<usize>;
+    }
+
+    impl FileExt for File {
+        fn read_at(&self, buf: &mut [u8], offset: u64) -> io::Result<usize> {
+            std::os::windows::fs::FileExt::seek_read(self, buf, offset)
+        }
+        fn write_at(&self, buf: &[u8], offset: u64) -> io::Result<usize> {
+            std::os::windows::fs::FileExt::seek_write(self, buf, offset)
+        }
+    }
+
+    /// A name as bytes. On Windows the bytes are the ones the standard library keeps (UTF-8 for a name that is text), which is
+    /// what a program that hashes a name or counts its bytes needs; they are not a name that can be turned back into one by any
+    /// bytes, so there is no `from_bytes` here (`os_str_from_bytes` is the way back).
+    pub trait OsStrExt {
+        fn as_bytes(&self) -> &[u8];
+    }
+
+    impl OsStrExt for std::ffi::OsStr {
+        fn as_bytes(&self) -> &[u8] {
+            self.as_encoded_bytes()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testkit::scratch::Scratch;
+
+    fn words(list: &[&str]) -> Vec<String> {
+        list.iter().map(|word| (*word).to_string()).collect()
+    }
+
+    #[test]
+    fn a_path_that_git_printed_is_the_path_that_it_printed_on_a_unix_and_two_places_are_one_when_they_are_equal() {
+        #[cfg(unix)]
+        {
+            assert_eq!(git_path("/home/me/repo with space"), PathBuf::from("/home/me/repo with space"));
+            assert_eq!(git_path(""), PathBuf::new());
+            assert!(same_place(Path::new("/a/b"), Path::new("/a/b")));
+            assert!(!same_place(Path::new("/a/b"), Path::new("/a/B")), "a Unix tells the case apart");
+            assert!(same_place(Path::new("/a/b"), Path::new("/a/b/")), "as `==` has it: a slash at the end is no part of the path");
+            assert!(is_within(Path::new("/a/b/c"), Path::new("/a/b")));
+            assert!(!is_within(Path::new("/a/bc"), Path::new("/a/b")), "a folder that only begins as the other's name is not inside it");
+        }
+    }
+
+    #[test]
+    fn a_windows_spelling_of_a_path_is_made_one_whichever_way_it_was_written() {
+        for same in [
+            (r"C:/Users/Me/Repo", r"c:\users\me\repo"),
+            (r"\\?\C:\Users\Me\Repo", r"C:/Users/Me/Repo/"),
+            (r"\\?\UNC\server\share\x", r"//server/share/x"),
+            (r"C:\", r"c:/"),
+        ] {
+            assert_eq!(place_key(same.0), place_key(same.1), "{same:?}");
+        }
+        assert_ne!(place_key(r"C:\a"), place_key(r"D:\a"));
+        assert_eq!(place_key(r"C:\"), r"c:\", "a drive's root keeps its slash, so that it is not the drive's current folder");
+        assert_eq!(place_key(r"C:\Users\"), r"c:\users");
+    }
+
+    #[test]
+    fn a_folder_is_inside_another_only_by_whole_names_on_windows() {
+        let (inside, root) = (place_key(r"C:/Users/Me/repo/src"), place_key(r"c:\users\me\REPO"));
+        assert!(keys_within(&inside, &root));
+        assert!(keys_within(&root, &root), "a folder is within itself");
+        assert!(!keys_within(&place_key(r"C:\Users\Me\repo-worktrees\x"), &root), "a name that only begins as the root's is not inside it");
+        assert!(keys_within(&place_key(r"C:\Users\Me"), &place_key(r"C:\")));
+        assert!(!keys_within(&place_key(r"D:\x"), &place_key(r"C:\")));
+    }
+
+    #[test]
+    fn what_makes_a_file_a_program_on_windows_is_what_pathext_says_and_else_the_usual_five() {
+        let usual = words(&[".exe", ".cmd", ".bat", ".com", ".ps1"]);
+        assert_eq!(program_extensions(None), usual);
+        assert_eq!(program_extensions(Some("")), usual, "an empty PATHEXT says nothing");
+        assert_eq!(program_extensions(Some(";;")), usual, "and so does one with no word in it");
+        assert_eq!(program_extensions(Some(".COM;.EXE;.BAT;.CMD")), words(&[".com", ".exe", ".bat", ".cmd"]), "the order is the person's");
+        assert_eq!(program_extensions(Some(" .Exe ; .CMD;")), words(&[".exe", ".cmd"]), "the case and the spaces do not matter");
+        assert_eq!(program_extensions(Some("EXE;.cmd")), words(&[".cmd"]), "a word with no dot is no extension");
+        assert_eq!(program_extensions(Some(".")), usual, "a lone dot is no extension");
+    }
+
+    #[test]
+    fn a_name_is_a_program_by_its_extension_whatever_the_case_of_its_letters() {
+        let exts = program_extensions(None);
+        for yes in ["claude.exe", "C:\\bin\\Claude.EXE", "x.Cmd", "run.bat", "a.b.ps1", "/usr/bin/tool.com"] {
+            assert!(has_program_extension(Path::new(yes), &exts), "{yes}");
+        }
+        for no in ["claude", "claude.txt", "exe", ".exe.txt", "claude.exe.bak", "dir/"] {
+            assert!(!has_program_extension(Path::new(no), &exts), "{no}");
+        }
+        assert!(!has_program_extension(Path::new("a.exe"), &[]), "no extension is known");
+    }
+
+    #[test]
+    fn a_refused_link_is_told_in_the_words_of_the_developer_mode_and_any_other_failure_as_it_was() {
+        let refused = link_refused(io::Error::from_raw_os_error(ERROR_PRIVILEGE_NOT_HELD));
+        assert_eq!(refused.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(crate::io_words::why(&refused), "needs Developer Mode or an administrator on Windows");
+        let other = link_refused(io::Error::new(io::ErrorKind::NotFound, "gone"));
+        assert_eq!(other.kind(), io::ErrorKind::NotFound);
+        assert_eq!(other.to_string(), "gone");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_is_made_private_by_the_one_call_with_the_modes_it_always_had() {
+        let root = Scratch::new("os-fs-private");
+        let (file, folder) = (root.join("file"), root.join("folder"));
+        root.create();
+        std::fs::write(&file, "x").unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        for path in [&file, &folder] {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o777)).unwrap();
+        }
+        set_private(&file, Private::File).unwrap();
+        set_private(&folder, Private::Folder).unwrap();
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o7777;
+        assert_eq!((mode(&file), mode(&folder)), (0o600, 0o700));
+        set_mode(&file, 0o640).unwrap();
+        assert_eq!(mode(&file), 0o640);
+        let open = std::fs::File::open(&file).unwrap();
+        set_file_mode(&open, 0o444).unwrap();
+        assert_eq!(mode(&file), 0o444);
+        assert!(set_private(&root.join("missing"), Private::File).is_err(), "a name that is not there is an error and not a success");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_is_a_file_with_an_exec_bit_and_a_folder_or_a_missing_name_is_not() {
+        let root = Scratch::new("os-fs-exec");
+        root.create();
+        let (run, text, folder) = (root.join("run"), root.join("text"), root.join("folder"));
+        std::fs::write(&run, "#!/bin/sh\n").unwrap();
+        std::fs::write(&text, "x").unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(&text, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(is_executable(&run));
+        assert!(!is_executable(&text));
+        assert!(!is_executable(&folder), "a folder has an exec bit and is no program");
+        assert!(!is_executable(&root.join("missing")));
+        let only_group = root.join("group");
+        std::fs::write(&only_group, "x").unwrap();
+        std::fs::set_permissions(&only_group, std::fs::Permissions::from_mode(0o610)).unwrap();
+        assert!(is_executable(&only_group), "any exec bit counts, as it always did");
+        let link = root.join("link");
+        symlink(&run, &link).unwrap();
+        assert!(is_executable(&link), "a link is followed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_can_be_written_into_when_the_person_may_make_files_in_it_and_a_file_or_a_missing_name_cannot() {
+        let root = Scratch::new("os-fs-can-write");
+        root.create();
+        let (open, shut, file) = (root.join("open"), root.join("shut"), root.join("file"));
+        std::fs::create_dir(&open).unwrap();
+        std::fs::create_dir(&shut).unwrap();
+        std::fs::write(&file, "x").unwrap();
+        assert!(can_write_into(&open, true) && can_write_into(&open, false));
+        assert!(!can_write_into(&file, false), "a file is no folder");
+        assert!(!can_write_into(&root.join("missing"), true));
+        assert!(!can_write_into(Path::new("a\0b"), false), "a name with a NUL in it is no place");
+        // A folder that may be entered and read but not written to; the system's own word is `access`, which lets the super-user in.
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o555)).unwrap();
+        // SAFETY: `geteuid` takes nothing and cannot fail.
+        if unsafe { libc::geteuid() } != 0 {
+            assert!(!can_write_into(&shut, false) && !can_write_into(&shut, true));
+        }
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o300)).unwrap();
+        // SAFETY: as above.
+        if unsafe { libc::geteuid() } != 0 {
+            assert!(can_write_into(&shut, true), "write and search are both there");
+            std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o200)).unwrap();
+            assert!(can_write_into(&shut, false), "write alone is enough when the folder need not be entered");
+            assert!(!can_write_into(&shut, true), "and is not when it must be");
+        }
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_made_to_what_it_is_given_and_two_names_of_one_file_are_one_file() {
+        let root = Scratch::new("os-fs-link");
+        root.create();
+        let (file, other, hard, soft) = (root.join("file"), root.join("other"), root.join("hard"), root.join("soft"));
+        std::fs::write(&file, "x").unwrap();
+        std::fs::write(&other, "x").unwrap();
+        std::fs::hard_link(&file, &hard).unwrap();
+        symlink("file", &soft).unwrap();
+        assert_eq!(std::fs::read_link(&soft).unwrap(), Path::new("file"), "a relative original stays as it was given");
+        assert!(soft.exists(), "and is read from the folder of the link");
+        assert!(same_file(&file, &hard) && same_file(&file, &soft));
+        assert!(!same_file(&file, &other), "a file with the same text is another file");
+        assert!(!same_file(&file, &root.join("missing")) && !same_file(&root.join("missing"), &root.join("missing")));
+        assert_eq!(symlink("file", &soft).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_is_the_persons_alone_when_it_is_theirs_and_shut_to_the_group_and_the_others() {
+        let root = Scratch::new("os-fs-alone");
+        root.create();
+        let folder = root.join("folder");
+        std::fs::create_dir(&folder).unwrap();
+        for (mode, alone) in [(0o700, true), (0o500, true), (0o750, false), (0o705, false), (0o777, false)] {
+            std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+            let meta = std::fs::symlink_metadata(&folder).unwrap();
+            assert_eq!(is_private_folder(&meta), alone, "{mode:o}");
+            assert_eq!(is_own_private_folder(&meta), alone, "{mode:o}: the effective user is the real one here");
+        }
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let file = root.join("file");
+        std::fs::write(&file, "x").unwrap();
+        assert!(!is_private_folder(&std::fs::metadata(&file).unwrap()), "a file is no folder");
+        let link = root.join("link");
+        symlink(&folder, &link).unwrap();
+        assert!(!is_private_folder(&std::fs::symlink_metadata(&link).unwrap()), "a link to a good folder is a link, not the folder");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_is_known_by_its_device_and_inode_through_every_name_it_has() {
+        let root = Scratch::new("os-fs-identity");
+        root.create();
+        let (file, hard, other) = (root.join("file"), root.join("hard"), root.join("other"));
+        std::fs::write(&file, "x").unwrap();
+        std::fs::write(&other, "x").unwrap();
+        std::fs::hard_link(&file, &hard).unwrap();
+        let id = |path: &Path| file_identity(&std::fs::metadata(path).unwrap());
+        assert!(id(&file).is_some());
+        assert_eq!(id(&file), id(&hard));
+        assert_ne!(id(&file), id(&other));
+        assert_eq!(id(&root.join(".").join("file")), id(&file), "a dot in the way is the same file");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_bytes_of_a_name_are_the_name_where_names_are_bytes() {
+        let odd: &[u8] = b"caf\xe9/\xff.rs";
+        let name = os_str_from_bytes(odd);
+        assert!(matches!(name, std::borrow::Cow::Borrowed(_)), "nothing is copied");
+        assert_eq!(<std::ffi::OsStr as OsStrExt>::as_bytes(&name), odd, "and nothing is lost");
+        assert_eq!(&*os_str_from_bytes(b"a/b"), std::ffi::OsStr::new("a/b"));
+    }
+
+    /// What the twins say on Windows. They are compiled on Windows only, so this runs on the real PC and not on the Mac that wrote it.
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_a_file_made_private_stays_where_it_is_and_the_call_succeeds_with_no_change() {
+        let root = Scratch::new("os-fs-windows");
+        root.create();
+        let file = root.join("file");
+        std::fs::write(&file, "x").unwrap();
+        let before = std::fs::metadata(&file).unwrap().permissions().readonly();
+        set_private(&file, Private::File).unwrap();
+        set_private(root.path(), Private::Folder).unwrap();
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().readonly(), before, "no change");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "x");
+        set_mode(&file, 0o444).unwrap();
+        assert!(std::fs::metadata(&file).unwrap().permissions().readonly(), "only the read-only attribute follows a mode");
+        set_mode(&file, 0o644).unwrap();
+        assert!(!std::fs::metadata(&file).unwrap().permissions().readonly());
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode(), 0o666);
+        assert!(is_private_folder(&std::fs::symlink_metadata(root.path()).unwrap()));
+        assert!(!is_executable(&file), "a file with no program extension is no program");
+        let program = root.join("tool.exe");
+        std::fs::write(&program, "x").unwrap();
+        assert!(is_executable(&program));
+        assert!(same_file(&file, &root.join(".").join("file")));
+    }
+}

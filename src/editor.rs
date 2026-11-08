@@ -89,7 +89,7 @@ impl Roots {
         #[cfg(not(feature = "offscreen"))]
         let apps = {
             let mut apps = vec![PathBuf::from("/Applications")];
-            if let Some(home) = std::env::var_os("HOME") {
+            if let Some(home) = crate::os_paths::home_var() {
                 apps.push(PathBuf::from(home).join("Applications"));
             }
             apps

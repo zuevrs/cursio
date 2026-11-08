@@ -432,15 +432,11 @@ pub fn is_ours(command: &str) -> bool {
 /// it was.
 fn run_original(command: &str, input: &[u8]) -> Option<Vec<u8>> {
     // (It is told that it is inside Cursio's: see `statusline_command`.)
-    let mut child = Command::new("/bin/sh")
-        .arg("-c")
-        .arg(command)
-        .env(INSIDE, "1")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+    let shell = crate::os_shell::plain_shell();
+    let mut original = Command::new(&shell);
+    original.args(crate::os_shell::command_args(&shell));
+    crate::os_shell::push_line(&mut original, &shell, command);
+    let mut child = original.env(INSIDE, "1").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let mut stdin = child.stdin.take()?;
     let input = input.to_vec();
     // A thread gives it what it is to read, so that a command that prints before it has read all of it does not wait on us.

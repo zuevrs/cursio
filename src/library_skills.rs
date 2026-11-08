@@ -205,7 +205,7 @@ pub fn apply(plan: &Plan) -> Vec<Line> {
                     .ensure_builtin_skill(skill)
                     .map_err(std::io::Error::other)
                     .and_then(|()| link.parent().map_or(Ok(()), std::fs::create_dir_all))
-                    .and_then(|_| std::os::unix::fs::symlink(target, link));
+                    .and_then(|_| crate::os_fs::symlink(target, link));
                 out.push(match made {
                     Ok(()) => Line::said(format!("{title}: linked {} -> {}", shown(link), shown(target))),
                     Err(error) => Line::failed(format!("{title}: {skill}: {}", crate::io_words::cannot("link", shown(link), &error))),

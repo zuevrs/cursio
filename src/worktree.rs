@@ -32,6 +32,8 @@ mod disk_failure_tests;
 mod origin_base_tests;
 #[cfg(test)]
 mod same_name_tests;
+#[cfg(test)]
+mod windows_names_tests;
 /// The name of a task from what it was asked to do: the window asks for it, and so does a start that gives a helper a Worktree of its own
 /// (`helper_worktree.rs`, which is in the build without a window too).
 mod name;
@@ -55,7 +57,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use crate::os_fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
@@ -250,7 +252,19 @@ pub fn tidy_name(name: &str) -> Result<String, String> {
     if let Some(bad) = name.chars().find(|ch| ch.is_control() || crate::graphemes::is_unseen(*ch) || matches!(ch, '~' | '^' | ':' | '?' | '*' | '[' | '@' | '{' | '}' | '"' | '\'' | '`' | '$' | '&' | '|' | ';' | '<' | '>' | '(' | ')' | '!' | '#' | '%' | '=' | '+' | ',')) {
         return Err(format!("a name has no {} in it", if bad.is_control() || crate::graphemes::is_unseen(bad) { "control character".to_string() } else { bad.to_string() }));
     }
+    if cfg!(windows) && reserved_on_windows(&name) {
+        return Err(format!("{name} is a name that Windows keeps for a device"));
+    }
     Ok(name)
+}
+
+/// Whether Windows keeps the name for a device (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`), whatever the case and whatever
+/// comes after a dot: a folder of that name cannot be made there. (A name has no `:`, `\`, `<`, `>`, `|`, `?` or `*` in it, which are the characters
+/// that Windows refuses in any name, on any machine: `tidy_name` has always said so.)
+fn reserved_on_windows(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).trim_end().to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && matches!(stem.as_bytes()[3], b'1'..=b'9'))
 }
 
 /// A path with `~` expanded to the home folder.
@@ -471,7 +485,7 @@ pub fn look(dir: &Path) -> Result<Project, String> {
             format!("git cannot look at {}: {error}", shown(dir, home.as_deref()))
         }
     })?;
-    let top = PathBuf::from(top);
+    let top = crate::os_fs::git_path(&top);
     let entries = list(&top)?;
     let main = entries.first().map(|entry| entry.path.clone()).unwrap_or_else(|| top.clone());
     let branch = ask(&top, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok().filter(|branch| !branch.is_empty());
@@ -818,9 +832,9 @@ fn carry_one(top: &Path, new: &Path, relative: &Path, cow: bool) -> Result<(), S
     if fs::symlink_metadata(&to).is_ok() {
         return Err("it is there already".to_string());
     }
-    let mode = fs::Permissions::from_mode(meta.permissions().mode() & 0o7777);
+    let mode = meta.permissions().mode() & 0o7777;
     if cow && matches!(try_clonefile(&from, &to), Ok(CowOutcome::Cloned)) {
-        if let Err(error) = fs::set_permissions(&to, mode) {
+        if let Err(error) = crate::os_fs::set_mode(&to, mode) {
             let _ = fs::remove_file(&to);
             return Err(crate::io_words::why(&error));
         }
@@ -834,7 +848,7 @@ fn carry_one(top: &Path, new: &Path, relative: &Path, cow: bool) -> Result<(), S
     };
     let copied = std::io::copy(&mut source, &mut target)
         .map_err(|error| crate::io_words::why(&error))
-        .and_then(|_| fs::set_permissions(&to, mode).map_err(|error| crate::io_words::why(&error)));
+        .and_then(|_| crate::os_fs::set_mode(&to, mode).map_err(|error| crate::io_words::why(&error)));
     if let Err(error) = copied {
         let _ = fs::remove_file(&to);
         return Err(error);
@@ -966,12 +980,19 @@ fn setup_shell() -> (PathBuf, Vec<&'static str>) {
     if TEST_SHELL.with(|shell| shell.borrow().is_some()) {
         return (PathBuf::from("/bin/sh"), vec!["-c"]);
     }
-    let own = std::env::var_os("SHELL").map(PathBuf::from).filter(|shell| {
+    let own = crate::os_paths::login_shell_path().filter(|shell| {
         shell.is_absolute() && matches!(shell.file_name().and_then(|name| name.to_str()), Some("zsh" | "bash"))
     });
     match own {
-        Some(shell) => (shell, vec!["-l", "-i", "-c"]),
-        None => (PathBuf::from("/bin/sh"), vec!["-c"]),
+        Some(shell) => {
+            let flags = crate::os_shell::login_args(&shell);
+            (shell, flags)
+        }
+        None => {
+            let shell = crate::os_shell::plain_shell();
+            let flags = crate::os_shell::command_args(&shell);
+            (shell, flags)
+        }
     }
 }
 
@@ -1026,9 +1047,9 @@ fn run_setup(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str, c
         return failed("cannot keep its words".to_string());
     };
     let mut process = Command::new(shell);
+    process.args(flags);
+    crate::os_shell::push_line(&mut process, shell, command);
     process
-        .args(flags)
-        .arg(command)
         .current_dir(new)
         .env("CURSIO_WORKTREE", new)
         .env("CURSIO_ROOT", top)
@@ -1253,7 +1274,7 @@ fn raw_of<'a>(lines: impl Iterator<Item = &'a str>) -> Option<Raw> {
         let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
         match word {
             "worktree" => {
-                raw.path = PathBuf::from(rest);
+                raw.path = crate::os_fs::git_path(rest);
                 any = true;
             }
             "HEAD" => raw.head = rest.to_string(),
@@ -1550,7 +1571,7 @@ fn put_back_copies(aside: &[Aside]) {
     use std::io::Write as _;
     for copy in aside {
         let Ok(mut file) = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&copy.path) else { continue };
-        if file.write_all(&copy.bytes).and_then(|()| fs::set_permissions(&copy.path, fs::Permissions::from_mode(copy.mode))).is_err() {
+        if file.write_all(&copy.bytes).and_then(|()| crate::os_fs::set_mode(&copy.path, copy.mode)).is_err() {
             let _ = fs::remove_file(&copy.path);
         }
     }
@@ -2018,7 +2039,7 @@ fn list_tasks(rest: &[String]) -> Result<i32, String> {
     // A pane is in the worktree whose folder is the deepest one that holds the pane's own.
     let owner = |pane: &crate::wire::PaneInfo| {
         let cwd = Path::new(pane.cwd.as_deref()?);
-        let deepest = entries.iter().enumerate().filter(|(_, entry)| cwd.starts_with(&entry.path));
+        let deepest = entries.iter().enumerate().filter(|(_, entry)| crate::os_fs::is_within(cwd, &entry.path));
         deepest.max_by_key(|(_, entry)| entry.path.components().count()).map(|(at, _)| at)
     };
     let mut all = Vec::new();
@@ -2110,7 +2131,7 @@ fn archive_task(rest: &[String]) -> Result<i32, String> {
 /// this finds): the error names each folder.
 fn find_made<'a>(entries: &'a [Entry], name: &str) -> Result<&'a Entry, String> {
     let made: Vec<&Entry> = entries.iter().filter(|entry| entry.origin.made()).collect();
-    if let Some(by_folder) = made.iter().copied().find(|entry| entry.path == Path::new(name)) {
+    if let Some(by_folder) = made.iter().copied().find(|entry| crate::os_fs::same_place(&entry.path, Path::new(name))) {
         return Ok(by_folder);
     }
     let said: Vec<&Entry> = made.iter().copied().filter(|entry| entry.name == name || entry.branch.as_deref() == Some(name)).collect();
@@ -2196,8 +2217,8 @@ mod tests {
             .arg(dir)
             .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "init.defaultBranch=main"])
             .args(args)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", crate::os_paths::null_device())
+            .env("GIT_CONFIG_SYSTEM", crate::os_paths::null_device())
             .output()
             .unwrap()
     }

@@ -177,7 +177,7 @@ impl Quarantine {
             let name = format!("cursio-probe-{}-{}-{nanos}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed));
             let path = std::env::temp_dir().join(name);
             let mut folder = std::fs::DirBuilder::new();
-            std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
+            crate::os_fs::DirBuilderExt::mode(&mut folder, 0o700);
             match folder.create(&path) {
                 Ok(()) => return Some(Quarantine(path)),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -404,7 +404,7 @@ fn ask(program: &Path, root: &Path, base: &str, patience: Duration) -> Result<Pr
     if !is_oid(head) || !is_oid(tip) {
         return Err(Stop::Unknown);
     }
-    let top = PathBuf::from(top);
+    let top = crate::os_fs::git_path(top);
     let asking = Asking { root: &top, ..asking };
     let quarantine = Quarantine::make().ok_or(Stop::Unknown)?;
     let folder = quarantine.0.to_str().ok_or(Stop::Unknown)?;

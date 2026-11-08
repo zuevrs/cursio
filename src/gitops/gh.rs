@@ -25,13 +25,8 @@ const FIELDS: &str = "number,state,url,title,isDraft,mergeable,reviewDecision,st
 /// A program by its name: the first of the folders of `path` (a list as a PATH is) that has it, and then of `more`.
 /// What is first on the path is the one that is run, as for the person's own shell.
 pub fn find_program(name: &str, path: &str, more: &[String]) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    crate::agents::path_dirs(std::ffi::OsStr::new(path))
-        .into_iter()
-        .chain(more.iter().map(PathBuf::from))
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(name))
-        .find(|candidate| candidate.metadata().is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0))
+    let dirs: Vec<PathBuf> = crate::agents::path_dirs(std::ffi::OsStr::new(path)).into_iter().chain(more.iter().map(PathBuf::from)).collect();
+    crate::os_exec::find_in(name, &dirs)
 }
 
 /// The places a window that was started from the Dock, with the bare path of one, still finds such tools in.
@@ -41,24 +36,34 @@ fn usual_places() -> Vec<String> {
     if let Some(chosen) = super::tests::places() {
         return chosen;
     }
-    let home = std::env::var("HOME").unwrap_or_default();
-    ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
-        .iter()
-        .map(|dir| dir.to_string())
-        .chain([format!("{home}/.local/bin"), format!("{home}/.nix-profile/bin")])
-        .collect()
+    // A program that is started from the Start menu has the person's whole PATH, so a Windows has no usual places to add.
+    #[cfg(windows)]
+    {
+        Vec::new()
+    }
+    #[cfg(not(windows))]
+    {
+        let home = crate::os_paths::home_var().and_then(|home| home.into_string().ok()).unwrap_or_default();
+        ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+            .iter()
+            .map(|dir| dir.to_string())
+            .chain([format!("{home}/.local/bin"), format!("{home}/.nix-profile/bin")])
+            .collect()
+    }
 }
 
 /// A path, as `PATH` is: the person's own folders as they stand and in their order (an empty one is no folder), and then each of `places` that
 /// they do not have already. The places come AFTER what the person has, never before: a tool that they put first on their path is the one that runs.
 pub(super) fn path_with(own: &str, places: &[String]) -> String {
-    let mut all: Vec<&str> = own.split(':').filter(|dir| !dir.is_empty()).collect();
+    // The folders of a PATH are cut at the letter the system uses: a colon cuts a Windows drive (`C:\`) from its folder.
+    let separator = crate::os_exec::path_separator();
+    let mut all: Vec<&str> = own.split(separator).filter(|dir| !dir.is_empty()).collect();
     for place in places {
         if !all.contains(&place.as_str()) {
             all.push(place);
         }
     }
-    all.join(":")
+    all.join(&separator.to_string())
 }
 
 /// `own`, a path, with the usual places after it. It is what `gh` is run with, and git too (`b224`): a hook that runs `npx` or `cargo`, a filter

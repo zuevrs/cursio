@@ -208,7 +208,7 @@ fn is_home(root: &Path, home: Option<PathBuf>) -> bool {
 /// refuses, or there is no such folder) is the reason in words, and the caller goes on looking on a timer, as it did.
 pub fn start(root: &Path) -> Result<(Watch, UnboundedReceiver<()>), String> {
     let root = root.canonicalize().map_err(|why| why.to_string())?;
-    if is_home(&root, std::env::var_os("HOME").map(PathBuf::from)) {
+    if is_home(&root, crate::os_paths::home_var().map(PathBuf::from)) {
         return Err("it is the home folder".to_string());
     }
     let git = git_dir(&root).ok_or("it is not a clone")?;

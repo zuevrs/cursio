@@ -19,9 +19,11 @@
 
 #[cfg(test)]
 use std::cell::Cell;
-use std::fs::{DirBuilder, File, OpenOptions, Permissions};
+use std::fs::{DirBuilder, File, OpenOptions};
+#[cfg(test)]
+use std::fs::Permissions;
 use std::io::{Error, ErrorKind, Read as _, Result, Write as _};
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
+use crate::os_fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
 #[cfg(test)]
@@ -265,7 +267,7 @@ fn new_file(path: &Path, mode: Mode) -> Result<File> {
     let file = options.open(path)?;
     if let Mode::Exact(bits) = mode {
         // The mask of the process takes bits off the mode that a file is made with; the bits that were asked for are what this one has.
-        file.set_permissions(Permissions::from_mode(bits))?;
+        crate::os_fs::set_file_mode(&file, bits)?;
     }
     Ok(file)
 }

@@ -36,7 +36,7 @@ use std::cell::Cell;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use crate::os_fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -205,14 +205,10 @@ impl From<io::Error> for Failed {
 // ---------------------------------------------------------------------------------------------------------------------------------
 // Where a program is, and what a folder holds.
 
-fn is_program(path: &Path) -> bool {
-    fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-}
-
 /// The first place of `path` that has a program of this name. Only the folders named from the root are looked in (`agents::path_dirs`,
 /// fix102 s7): `node` is never taken from the folder a project's own file adds relative to the process.
 pub fn find_in(path: &OsStr, name: &str) -> Option<PathBuf> {
-    crate::agents::path_dirs(path).into_iter().map(|dir| dir.join(name)).find(|candidate| is_program(candidate))
+    crate::os_exec::find_program(name, path)
 }
 
 /// The node and the npm that the `npx` of these places belongs to. An npm is the one that stands in the same folder as the `npx` that
@@ -227,11 +223,10 @@ pub struct Tools {
 pub fn tools_in(path: &OsStr) -> Result<Tools, Failed> {
     let npx = find_in(path, "npx").ok_or_else(|| Failed("npx was not found".into()))?;
     let dir = npx.parent().ok_or_else(|| Failed("npx has no folder".into()))?;
-    let npm = dir.join("npm");
-    if !is_program(&npm) {
+    let Some(npm) = crate::os_exec::program_in(dir, "npm") else {
         return Err(Failed("npm was not found beside npx".into()));
-    }
-    let node = Some(dir.join("node")).filter(|node| is_program(node)).or_else(|| find_in(path, "node")).ok_or_else(|| Failed("node was not found".into()))?;
+    };
+    let node = crate::os_exec::program_in(dir, "node").or_else(|| find_in(path, "node")).ok_or_else(|| Failed("node was not found".into()))?;
     Ok(Tools { node, npm })
 }
 
@@ -656,7 +651,7 @@ pub(crate) fn native_program_in(home: &Path, folder: &str, adapter: &Adapter, os
         return None;
     }
     let program = home.join(folder).join("node_modules").join(relative);
-    is_program(&program).then_some(program)
+    crate::os_fs::is_executable(&program).then_some(program)
 }
 
 /// Decides that the first run of `folder`'s native program is to be done, and says so on the disk at once (`NAME.warmed`), so that it is done once

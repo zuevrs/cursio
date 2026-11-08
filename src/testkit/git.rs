@@ -8,8 +8,8 @@ use std::process::Command;
 /// (`-c user.name=...`), as it always was.
 pub fn hermetic(command: &mut Command) -> &mut Command {
     command
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::os_paths::null_device())
+        .env("GIT_CONFIG_SYSTEM", crate::os_paths::null_device())
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_COUNT", "1")
         .env("GIT_CONFIG_KEY_0", "commit.gpgsign")

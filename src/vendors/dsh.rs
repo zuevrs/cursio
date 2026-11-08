@@ -235,7 +235,7 @@ pub(crate) fn has_screen() -> bool {
     if let Some(home) = HOME_IN_TEST.with(|home| home.borrow().clone()) {
         return has_screen_in(&home);
     }
-    let given = (std::env::var_os("DSH_HOME"), std::env::var_os("HOME"));
+    let given = (std::env::var_os("DSH_HOME"), crate::os_paths::home_var());
     let mut slot = SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     kept_or_look(&mut slot, given, Instant::now(), || has_screen_in(&plugins::dsh::folder()))
 }
