@@ -105,16 +105,13 @@ pub(super) fn words(list: &[&str]) -> Vec<String> {
 #[gpui_kit::test]
 fn every_command_of_the_table_is_a_row_with_a_cap_for_each_of_its_keys_and_a_button_for_one_more(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &Config::default());
+    // What is drawn at rest is read for EVERY command from the one frame taken here: the page is hundreds of rows and a frame of it is what this
+    // test costs (a hover and a frame for each command took about 100 s alone, over the gate's cap of 120 s), and none of these parts moves with the pointer.
     let boxes = drawn(cx, handle);
     for row in ROWS.iter() {
         let id = row.id;
         assert!(boxes.has(&format!("key-row-{id}")), "{id} is not a row of the page");
         assert!(boxes.has(&format!("settings-row-{}", crate::probe::slug(row.words, || "row".to_string()))), "{id}: the row has its name {:?}", row.words);
-        // The `+` is drawn for the row that the pointer is on (`shortcuts_calm` says it is not drawn at rest): put on a row, it is there for a command
-        // that can be changed and for no other.
-        point_at(cx, handle, &view, &format!("key-row-{id}"));
-        let boxes = drawn(cx, handle);
-        assert_eq!(boxes.has(&format!("key-record-{id}")), row.rebindable, "{id}: only a command that can be changed has the button that adds a key");
         let caps = crate::keymap::edit::tokens_of(row, &Default::default()).len();
         for at in 0..caps {
             assert_eq!(boxes.has(&format!("key-chord-{id}-{at}")), row.rebindable, "{id}: the cap of its key {at}");
@@ -123,6 +120,28 @@ fn every_command_of_the_table_is_a_row_with_a_cap_for_each_of_its_keys_and_a_but
         assert!(!boxes.has(&format!("key-reset-{id}")), "{id}: nothing is changed, so nothing is put back");
     }
     assert!(!boxes.has("key-restore-all"), "a window with the keys as they were given has nothing to restore");
+    // The `+` is drawn for the row that the pointer is on (`shortcuts_calm` says it is not drawn at rest): put on a row, it is there for a command
+    // that can be changed and for no other. That needs a hover and a frame for each row, so it is read for a sample: the two ends of the table, the
+    // first command that cannot be changed, the first with two keys, and New tab.
+    let mut sample: Vec<&crate::keymap::table::Row> = Vec::new();
+    let picks = [
+        ROWS.first(),
+        ROWS.last(),
+        ROWS.iter().find(|row| !row.rebindable),
+        ROWS.iter().find(|row| crate::keymap::edit::tokens_of(row, &Default::default()).len() >= 2),
+        row_of("new-tab"),
+    ];
+    for row in picks.into_iter().flatten() {
+        if !sample.iter().any(|seen| seen.id == row.id) {
+            sample.push(row);
+        }
+    }
+    assert!(sample.len() <= 8, "the sample stays small, each of its rows is a hover and a frame of the whole page: {}", sample.len());
+    for row in sample {
+        let id = row.id;
+        point_at(cx, handle, &view, &format!("key-row-{id}"));
+        assert_eq!(drawn(cx, handle).has(&format!("key-record-{id}")), row.rebindable, "{id}: only a command that can be changed has the button that adds a key");
+    }
 }
 
 #[gpui_kit::test]
