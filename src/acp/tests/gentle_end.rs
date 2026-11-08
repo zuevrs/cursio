@@ -58,6 +58,7 @@ fn an_agent_that_saves_when_its_input_ends_has_saved_when_it_is_ended() {
 
 /// An agent that ends when its input ends is never asked to: the request is a way to end one that does not, and the stand-in writes a file if it
 /// ever meets one.
+#[cfg(unix)]
 #[test]
 fn an_agent_that_ends_when_its_input_ends_is_not_asked_to_end() {
     let asked = scratch("not-asked", "asked");

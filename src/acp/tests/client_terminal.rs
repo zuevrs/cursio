@@ -5,6 +5,7 @@
 //! their own and no agent: the agent's side is lines that the test hears. The pure parts (the tail that is kept, the cut at a letter) are tested in the module.
 
 use super::*;
+#[cfg(unix)]
 use crate::os_process;
 use crate::testkit::scratch::Scratch;
 use std::sync::mpsc::{self, Receiver};
@@ -121,6 +122,7 @@ fn the_agent_is_told_that_the_client_runs_commands_only_when_the_thread_was_begu
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_command_is_run_in_the_threads_folder_and_what_it_printed_and_how_it_ended_are_what_the_agent_asks_for() {
     let mut run = Run::new();
@@ -141,6 +143,7 @@ fn a_command_is_run_in_the_threads_folder_and_what_it_printed_and_how_it_ended_a
     assert_eq!(after["error"]["code"], json!(-32602), "{after}");
 }
 
+#[cfg(unix)]
 #[test]
 fn what_it_has_printed_can_be_read_while_it_runs_and_the_wait_is_answered_when_it_ends() {
     let mut run = Run::new();
@@ -177,6 +180,7 @@ fn a_killed_command_says_the_signal_stays_readable_and_is_gone_with_its_group() 
     assert_eq!(run.call("terminal/release", json!({"terminalId": terminal}))["result"], json!({}));
 }
 
+#[cfg(unix)]
 #[test]
 fn the_output_that_is_kept_is_the_end_of_it_within_the_limit_and_says_that_it_was_cut() {
     let mut run = Run::new();
@@ -195,6 +199,7 @@ fn the_output_that_is_kept_is_the_end_of_it_within_the_limit_and_says_that_it_wa
     assert_eq!((said["result"]["output"].as_str(), said["result"]["truncated"].as_bool()), (Some("short\n"), Some(false)), "{said}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_cut_never_lands_inside_a_letter_even_when_that_leaves_less_than_the_limit() {
     let mut run = Run::new();
@@ -239,6 +244,7 @@ fn a_program_that_is_not_there_and_a_folder_that_is_not_absolute_are_told_and_ru
     assert!(run.talk.engine.terminal_groups().is_empty());
 }
 
+#[cfg(unix)]
 #[test]
 fn the_variables_and_the_folder_of_the_request_are_used() {
     // That the key of the pane is not handed on is looked at in the script (`client_terminal_gui.sh`), where a pane has one.
@@ -252,6 +258,7 @@ fn the_variables_and_the_folder_of_the_request_are_used() {
     assert!(output.contains("/sub\n") && output.contains("FOO=bar\n"), "{output:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_wait_that_is_held_when_its_terminal_is_released_is_answered_with_an_error_and_the_command_is_ended() {
     let mut run = Run::new();
@@ -281,6 +288,7 @@ fn a_thread_that_ends_with_a_command_running_leaves_nothing_behind() {
     drop(folder);
 }
 
+#[cfg(unix)]
 #[test]
 fn an_agent_that_is_gone_takes_the_commands_it_asked_for_with_it_and_nothing_waits_for_them() {
     let mut run = Run::new();
@@ -310,6 +318,7 @@ fn a_thread_that_did_not_say_it_runs_commands_refuses_the_calls_as_it_ever_did_a
     assert!(talk.engine.terminal_groups().is_empty());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_tool_call_that_shows_a_terminal_is_a_row_and_nothing_breaks() {
     // What the Thread shows for `{"type":"terminal","terminalId":...}` in the content of a call is its title and its state and NO lines: `details_of`
