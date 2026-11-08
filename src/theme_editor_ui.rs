@@ -50,6 +50,9 @@ const SWATCH: f32 = 28.0;
 /// The line under a row keeps its height when it has nothing to say, so that the card does not move as a colour is typed.
 const NOTE_HEIGHT: f32 = 16.0;
 
+/// The line over the buttons keeps its height too.
+const LINE_HEIGHT: f32 = 22.0;
+
 pub struct ThemeEditorView {
     focus: FocusHandle,
     theme: Theme,
@@ -191,22 +194,43 @@ impl ThemeEditorView {
             if let Some(trouble) = self.draft.trouble(well) {
                 out.push_str(&format!("    says: {trouble}\n"));
             }
+            if let Some(worry) = self.draft.worry(well) {
+                out.push_str(&format!("    worry: {worry}\n"));
+            }
         }
+        out.push_str(&format!("  hard to read: {}\n", if self.draft.hard_to_read() { "yes" } else { "no" }));
         out.push_str(&format!("  changed: {}\n", if self.draft.changed() { "yes" } else { "no" }));
         out
     }
 
     // ---- drawing --------------------------------------------------------------------------------------------------------------
 
-    /// A line under a row, of its own: it says what is wrong, and when nothing is wrong it is as tall and empty.
-    fn note(&self, said: Option<SharedString>) -> Div {
+    /// A line under a row, of its own: it says what is wrong (in the colour of a refusal) or what is hard to read (in the colour of a warning), and when
+    /// nothing is wrong it is as tall and empty. The `bool` is whether it is a refusal.
+    fn note(&self, said: Option<(SharedString, bool)>) -> Div {
+        let tone = if said.as_ref().is_some_and(|(_, refused)| *refused) { self.theme.danger } else { self.theme.warn };
         div()
             .h(px(NOTE_HEIGHT))
             .flex_none()
             .pl(px(LABEL + controls::MD))
             .text_size(px(11.5))
-            .text_color(self.theme.danger)
-            .when_some(said, |note, said| note.child(said))
+            .text_color(tone)
+            .when_some(said, |note, (said, _)| note.child(said))
+    }
+
+    /// The line over the buttons: that some text is hard to read. It keeps its height when it has nothing to say, so that the buttons do not move as a colour
+    /// is typed.
+    fn footer_line(&self) -> Div {
+        div()
+            .h(px(LINE_HEIGHT))
+            .flex_none()
+            .px(px(24.0))
+            .flex()
+            .items_center()
+            .justify_end()
+            .text_size(px(12.0))
+            .text_color(self.theme.warn)
+            .when(self.draft.hard_to_read(), |line| line.child(edit::HARD_TO_READ))
     }
 
     /// A field in its well: a click puts the keyboard in it, and the keyboard being there is seen.
@@ -255,7 +279,7 @@ impl ThemeEditorView {
                     .child(div().w(px(LABEL)).flex_none().text_size(px(12.5)).text_color(theme.text).child("Name"))
                     .child(field),
             )
-            .child(self.note(trouble))
+            .child(self.note(trouble.map(|said| (said, true))))
     }
 
     /// The row of a colour: its words, a swatch of what the window wears for it, and the field of its `#rrggbb`.
@@ -264,6 +288,8 @@ impl ThemeEditorView {
         let colour = to_hsla(self.draft.tokens().get(well));
         let trouble = self.draft.trouble(well).map(SharedString::from);
         let field = self.well_of(format!("theme-editor-{}-hex", well.word()).into(), &self.hex[at], trouble.is_some(), window, cx);
+        // A colour that is not whole is a refusal and is told first; a whole one that is hard to read is only told.
+        let said = trouble.map(|said| (said, true)).or_else(|| self.draft.worry(well).map(|said| (SharedString::from(said), false)));
         let swatch_name = format!("theme-editor-{}-swatch", well.word());
         div()
             .flex_none()
@@ -288,7 +314,7 @@ impl ThemeEditorView {
                     ))
                     .child(field),
             )
-            .child(self.note(trouble))
+            .child(self.note(said))
     }
 
     fn body(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -400,6 +426,7 @@ impl Render for ThemeEditorView {
                     .child(div().h(px(1.0)).flex_none().bg(theme.overlay_border))
                     .child(widgets::scrolling(body, &self.scroll))
                     .child(div().h(px(1.0)).flex_none().bg(theme.overlay_border))
+                    .child(self.footer_line())
                     .child(
                         div()
                             .h(px(56.0))
