@@ -140,7 +140,7 @@ fn find_tailscale_binary() -> Option<PathBuf> {
 
 #[cfg(unix)]
 fn is_executable(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt as _;
+    use crate::os_fs::PermissionsExt as _;
     std::fs::metadata(path)
         .map(|meta| meta.is_file() && (meta.permissions().mode() & 0o111) != 0)
         .unwrap_or(false)

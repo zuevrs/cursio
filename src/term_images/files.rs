@@ -8,7 +8,7 @@
 use super::MAX_BYTES;
 use std::io::{Read as _, Seek as _, SeekFrom};
 use std::os::fd::{AsRawFd as _, FromRawFd as _};
-use std::os::unix::fs::{FileTypeExt as _, OpenOptionsExt as _};
+use crate::os_fs::{FileTypeExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 
 /// What a program must put in the name of a file that it wants the terminal to remove (`t=t`), as the protocol says: with the rule that
@@ -38,7 +38,7 @@ pub fn read(name: &[u8], offset: u64, size: Option<u64>) -> Result<Taken, String
     }
     // A pipe that nobody writes to would hold an open for ever, and a device is read for ever: the file is opened without waiting and
     // looked at once it is open, so that it is the thing that was looked at and not what the name has led to since.
-    let mut file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(&path).map_err(|error| unreadable(&error))?;
+    let mut file = std::fs::OpenOptions::new().read(true).custom_flags(crate::os_fs::O_NONBLOCK).open(&path).map_err(|error| unreadable(&error))?;
     let meta = file.metadata().map_err(|error| unreadable(&error))?;
     if !meta.is_file() {
         return Err("it is not a regular file".into());

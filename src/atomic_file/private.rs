@@ -8,7 +8,7 @@
 
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::{Error, ErrorKind, Result};
-use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
+use crate::os_fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -21,9 +21,7 @@ const MOST_TRIES: u32 = 1000;
 pub fn private_folder(dir: &Path) -> Result<()> {
     DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
     let seen = std::fs::symlink_metadata(dir)?;
-    // SAFETY: getuid cannot fail.
-    let me = unsafe { libc::getuid() };
-    if seen.is_dir() && seen.uid() == me && seen.mode() & 0o077 == 0 {
+    if crate::os_fs::is_private_folder(&seen) {
         return Ok(());
     }
     Err(Error::new(ErrorKind::PermissionDenied, "the folder is not the user's alone"))

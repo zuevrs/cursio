@@ -624,7 +624,7 @@ const PATIENCE: Duration = Duration::from_secs(8);
 /// offers to install the developer tools when they are not there, and it is
 /// not run then.
 pub fn git() -> Option<PathBuf> {
-    let home = std::env::var("HOME").unwrap_or_default();
+    let home = crate::os_paths::home_var().and_then(|home| home.into_string().ok()).unwrap_or_default();
     git_in(&std::env::var("PATH").unwrap_or_default(), &home)
 }
 
@@ -674,6 +674,7 @@ pub(crate) fn ask_git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    crate::os_exec::quiet(&mut command);
     let mut child = command.spawn().map_err(|problem| problem.to_string())?;
     let mut out = child.stdout.take().ok_or("no output")?;
     let reader = std::thread::spawn(move || {
@@ -796,8 +797,8 @@ pub fn counts(root: &Path, changes: &[Change]) -> HashMap<String, crate::diff::C
 /// background task that asked. `O_NONBLOCK` brings the open back at once (a regular file takes no notice of it); the caller
 /// looks at what it got (`is_file`), so a pipe, also behind a symlink, is not read.
 fn open_nowait(path: &Path) -> std::io::Result<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path)
+    use crate::os_fs::OpenOptionsExt;
+    std::fs::OpenOptions::new().read(true).custom_flags(crate::os_fs::O_NONBLOCK).open(path)
 }
 
 /// A file that git does not know yet, as text: the first `most` bytes of it, and
@@ -1177,8 +1178,8 @@ mod tests {
             .args(args)
             .current_dir(dir)
             .env("HOME", dir)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", crate::os_paths::null_device())
+            .env("GIT_CONFIG_SYSTEM", crate::os_paths::null_device())
             .env("GIT_AUTHOR_NAME", "t")
             .env("GIT_AUTHOR_EMAIL", "t@example.com")
             .env("GIT_COMMITTER_NAME", "t")

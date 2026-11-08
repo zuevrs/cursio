@@ -12,7 +12,7 @@ pub fn home() -> Option<PathBuf> {
     if let Some(pinned) = TEST_HOME.with(|slot| slot.borrow().clone()) {
         return Some(pinned);
     }
-    std::env::var_os("HOME").map(PathBuf::from)
+    crate::os_paths::home_var().map(PathBuf::from)
 }
 
 #[cfg(test)]

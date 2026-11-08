@@ -318,12 +318,11 @@ pub(crate) fn hold(file: &Path) -> Held {
 /// the order that it was asked for), and nothing said that it had: `say` is told it, once, in words that name no file and no folder of a person's. A fair
 /// queue for the turn is a larger change, and is not made here.
 fn hold_for(file: &Path, wait: std::time::Duration, say: impl FnOnce(&str)) -> Held {
-    use std::os::unix::fs::MetadataExt as _;
     let Some(folder) = file.parent() else {
         return Held::made(None, None, false);
     };
     // The folder as the system knows it, so that two names of one folder (a link) are one turn.
-    let id = std::fs::metadata(folder).ok().map(|meta| (meta.dev(), meta.ino()));
+    let id = std::fs::metadata(folder).ok().and_then(|meta| crate::os_fs::file_identity(&meta));
     if id.is_some_and(|id| HELD_HERE.with(|held| held.borrow().contains(&id))) {
         return Held::made(None, None, true);
     }
@@ -398,7 +397,7 @@ fn hold_within(folder: &Path, wait: std::time::Duration) -> Option<std::fs::File
 /// the default mode and given the old one after the writing is readable by others for as long as the writing takes, and that
 /// is a config with a token in it. What a crash left at `staging` is taken away, not written into.
 pub(crate) fn staging_file(staging: &Path, target: &Path) -> std::io::Result<std::fs::File> {
-    use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+    use crate::os_fs::{OpenOptionsExt as _, PermissionsExt as _};
     let mode = std::fs::metadata(target).ok().map(|metadata| metadata.permissions().mode() & 0o7777);
     let _ = std::fs::remove_file(staging);
     let mut options = std::fs::OpenOptions::new();
@@ -409,7 +408,7 @@ pub(crate) fn staging_file(staging: &Path, target: &Path) -> std::io::Result<std
     let file = options.open(staging)?;
     // The mask of the process takes bits off the mode that a file is made with; the old file's own are what this one has.
     if let Some(mode) = mode {
-        file.set_permissions(std::fs::Permissions::from_mode(mode))?;
+        crate::os_fs::set_file_mode(&file, mode)?;
     }
     Ok(file)
 }

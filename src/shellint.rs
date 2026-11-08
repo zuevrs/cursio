@@ -34,13 +34,22 @@ pub enum Kind {
 impl Kind {
     pub const ALL: [Kind; 3] = [Kind::Zsh, Kind::Bash, Kind::Fish];
 
-    /// The shell that a path, or a name (`-zsh`, as a login shell is called), is.
+    /// The shell that a path, or a name (`-zsh`, as a login shell is called), is. On Windows none is: PowerShell and `cmd` have no scripts
+    /// here yet, so a shell there is started as it always was, whatever its path.
     pub fn of(shell: &str) -> Option<Kind> {
-        match shell.rsplit('/').next()?.trim_start_matches('-') {
-            "zsh" => Some(Kind::Zsh),
-            "bash" => Some(Kind::Bash),
-            "fish" => Some(Kind::Fish),
-            _ => None,
+        #[cfg(windows)]
+        {
+            let _ = shell;
+            None
+        }
+        #[cfg(not(windows))]
+        {
+            match shell.rsplit('/').next()?.trim_start_matches('-') {
+                "zsh" => Some(Kind::Zsh),
+                "bash" => Some(Kind::Bash),
+                "fish" => Some(Kind::Fish),
+                _ => None,
+            }
         }
     }
 

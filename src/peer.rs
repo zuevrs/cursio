@@ -10,8 +10,7 @@
 use std::io;
 #[cfg(unix)]
 use std::os::fd::AsRawFd as _;
-#[cfg(unix)]
-use std::os::unix::fs::{DirBuilderExt as _, FileTypeExt as _, MetadataExt as _, PermissionsExt as _};
+use crate::os_fs::{DirBuilderExt as _, FileTypeExt as _, MetadataExt as _, PermissionsExt as _};
 #[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;

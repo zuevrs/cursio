@@ -16,7 +16,7 @@ use crate::diff;
 use crate::disk;
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::PermissionsExt;
+use crate::os_fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 #[cfg(any(windows, test))]
@@ -2311,7 +2311,7 @@ mod tests {
                 told("GIT_CONFIG_GLOBAL", &home.join("gitconfig")),
                 told("XDG_CONFIG_HOME", &home.join("xdg")),
                 told("GH_CONFIG_DIR", &home.join("gh")),
-                ("GIT_CONFIG_SYSTEM".to_string(), Some("/dev/null".to_string())),
+                ("GIT_CONFIG_SYSTEM".to_string(), Some(crate::os_paths::null_device().to_string())),
                 ("GIT_CONFIG_NOSYSTEM".to_string(), Some("1".to_string())),
             ];
             for name in [

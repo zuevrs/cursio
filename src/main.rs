@@ -62,6 +62,10 @@ mod io_words;
 mod error_line;
 #[cfg(test)]
 mod error_line_tests;
+mod os_paths;
+mod os_fs;
+mod os_shell;
+mod os_exec;
 mod kept_pictures;
 mod log_tidy;
 #[cfg(test)]

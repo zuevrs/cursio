@@ -1031,7 +1031,7 @@ const MOST_SLUG: usize = 48;
 /// briefs there. Where it is.
 pub fn save(dir: &Path, from: &str, to: &str, markdown: &str, now: u64) -> std::io::Result<PathBuf> {
     use std::io::Write;
-    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    use crate::os_fs::{DirBuilderExt, OpenOptionsExt};
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
     let stem = format!("{}-{}-to-{}", crate::report::stamp(now), slug(from), slug(to));
     let mut tries = 0;
@@ -1132,8 +1132,8 @@ pub(crate) fn strings_in<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
 /// A file to be read, if it is a regular one: a pipe that is named like a session file is none, and is not waited for (opening one that
 /// nobody writes to blocks for ever).
 fn open_regular(path: &Path) -> Option<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path).ok()?;
+    use crate::os_fs::OpenOptionsExt;
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(crate::os_fs::O_NONBLOCK).open(path).ok()?;
     file.metadata().ok()?.is_file().then_some(file)
 }
 

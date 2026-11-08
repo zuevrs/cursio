@@ -669,11 +669,7 @@ pub fn plan(
 
 /// Whether the folder can be written to by this person.
 fn can_write(dir: &Path) -> bool {
-    use std::os::unix::ffi::OsStrExt;
-    let Ok(path) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
-        return false;
-    };
-    dir.is_dir() && unsafe { libc::access(path.as_ptr(), libc::W_OK) == 0 }
+    crate::os_fs::can_write_into(dir, false)
 }
 
 /// The folders of zsh's `fpath` as this person's zsh has them (its rc files are read: that is where they add to it).

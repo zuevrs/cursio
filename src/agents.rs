@@ -8,7 +8,6 @@
 use crate::config::{ChatTools, Config};
 use std::collections::HashSet;
 use std::io::Read;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -638,7 +637,7 @@ pub fn available(candidates: &[Agent], found: &HashSet<String>, local: bool) -> 
 /// run as soon as a window looked at it. A person's own shell may do what it likes with its own PATH; Cursio's lookups never search there
 /// (every one of them takes its folders from here, and `inbound_doors_tests` fails for a new place that splits a PATH by itself).
 pub fn path_dirs(path: &std::ffi::OsStr) -> Vec<PathBuf> {
-    std::env::split_paths(path).filter(|dir| dir.is_absolute()).collect()
+    crate::os_exec::split_search_path(path).into_iter().filter(|dir| dir.is_absolute()).collect()
 }
 
 /// A program by its bare name, as the path that is run: the first of the folders of `search_dirs` that has it. The name is never left to
@@ -659,7 +658,7 @@ pub fn search_dirs() -> Vec<PathBuf> {
     if std::env::var_os("CURSIO_PATH_ONLY").is_some_and(|value| !value.is_empty()) {
         return dirs;
     }
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from).filter(|home| home.is_absolute()) {
+    if let Some(home) = crate::os_paths::home_var().map(PathBuf::from).filter(|home| home.is_absolute()) {
         for sub in [
             ".local/bin",
             ".cargo/bin",
@@ -677,25 +676,18 @@ pub fn search_dirs() -> Vec<PathBuf> {
             dirs.push(home.join(sub));
         }
     }
+    // The folders of a Mac and of Linux. Where a Windows keeps the programs of an agent is not guessed here: the PATH is all it has.
+    #[cfg(unix)]
     for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
         dirs.push(PathBuf::from(dir));
     }
     dirs
 }
 
-pub(crate) fn is_executable(path: &Path) -> bool {
-    std::fs::metadata(path)
-        .map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-        .unwrap_or(false)
-}
-
 /// Where a program is, in the first of the directories that has it. A directory that is not named from the root is no place (`path_dirs`):
 /// what a caller hands in is held to it too, so that the rule does not depend on every caller having kept it.
 pub fn find(binary: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
-    if binary.is_empty() || binary.contains('/') {
-        return None;
-    }
-    dirs.iter().filter(|dir| dir.is_absolute()).map(|dir| dir.join(binary)).find(|path| is_executable(path))
+    crate::os_exec::find_in(binary, dirs)
 }
 
 /// The program to run for `program`, as a way from the root, or none (fix114 q1). A name with a slash is the caller's own: a setting or a
@@ -704,7 +696,7 @@ pub fn find(binary: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
 /// `env`, a pane's), and a relative entry of that in the folder that the child starts in, a project's. The doors that start a program that
 /// a file or a setting names, and that have no better place to ask, go through here.
 pub fn way_to(program: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
-    if program.contains('/') { Some(PathBuf::from(program)) } else { find(program, dirs) }
+    if crate::os_exec::has_separator(program) { Some(PathBuf::from(program)) } else { find(program, dirs) }
 }
 
 /// Which of these programs are in one of the directories. Quick: a few
@@ -713,7 +705,7 @@ pub fn installed(binaries: &[&str], dirs: &[PathBuf]) -> HashSet<String> {
     binaries
         .iter()
         .filter(|binary| {
-            !binary.contains('/') && dirs.iter().any(|dir| dir.is_absolute() && is_executable(&dir.join(binary)))
+            !crate::os_exec::has_separator(binary) && dirs.iter().any(|dir| dir.is_absolute() && crate::os_exec::program_in(dir, binary).is_some())
         })
         .map(|binary| (*binary).to_string())
         .collect()
@@ -723,7 +715,7 @@ pub fn installed(binaries: &[&str], dirs: &[PathBuf]) -> HashSet<String> {
 /// version managers and profile scripts are applied there and nowhere else.
 /// Slow (it starts a login shell), so it runs off the main thread.
 pub fn ask_login_shell(binaries: &[String]) -> HashSet<String> {
-    let Some(shell) = std::env::var_os("SHELL").map(PathBuf::from) else {
+    let Some(shell) = crate::os_paths::login_shell_path() else {
         return HashSet::new();
     };
     ask_shell(&shell, binaries)
@@ -781,7 +773,7 @@ fn ways_to(text: &str, names: &[&str]) -> HashSet<String> {
         .filter(|word| word.starts_with('/') && !word.ends_with('/'))
         .filter_map(|word| {
             let name = Path::new(word).file_name()?.to_str()?;
-            (names.contains(&name) && is_executable(Path::new(word))).then(|| name.to_string())
+            (names.contains(&name) && crate::os_fs::is_executable(Path::new(word))).then(|| name.to_string())
         })
         .collect()
 }
@@ -789,7 +781,7 @@ fn ways_to(text: &str, names: &[&str]) -> HashSet<String> {
 /// What a script prints when the user's own login shell runs it, as a
 /// terminal's would be started; nothing if it is not done in time.
 pub(crate) fn login_shell_output(shell: &Path, script: &str, wait: Duration) -> String {
-    shell_output(shell, &["-l", "-i", "-c"], script, wait)
+    shell_output(shell, &crate::os_shell::login_args(shell), script, wait)
 }
 
 /// What a script prints when `shell` runs it with `flags` before it (the last of them is the one that takes the script, `-c`); nothing if

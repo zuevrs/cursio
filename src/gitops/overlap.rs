@@ -18,8 +18,6 @@
 
 use super::*;
 use std::collections::BTreeSet;
-use std::ffi::OsStr;
-use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 
 /// How long the whole question has, whatever the number of calls to git and of files to compare (`probe::DEADLINE`'s).
@@ -263,8 +261,8 @@ pub(super) fn find_with(program: &Path, folders: &[PathBuf], patience: Duration)
                 let (Some(a), Some(b)) = (a, b) else { continue };
                 let mut paths = Vec::new();
                 for path in a.paths.intersection(&b.paths) {
-                    let name = OsStr::from_bytes(path);
-                    match same_file(&calls, &trees[low].0.join(name), &trees[high].0.join(name)) {
+                    let name = crate::os_fs::os_str_from_bytes(path);
+                    match same_file(&calls, &trees[low].0.join(&name), &trees[high].0.join(&name)) {
                         Ok(true) => {}
                         Ok(false) => paths.push(shown(path)),
                         Err(Unknown) => return None,

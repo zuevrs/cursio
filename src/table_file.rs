@@ -440,7 +440,7 @@ pub fn read_head(root: &Path, rel: &str, most: u64) -> Result<(u64, Option<Vec<u
 /// The file is opened so that a pipe that nobody writes to does not hold the reader for ever, and what is not a plain file is not read.
 /// `rel` is a path down from `root`, as `disk::glance` has it; nothing that goes up or out of the folder is read.
 pub fn read_bytes(root: &Path, rel: &str, most: u64) -> Result<(u64, Vec<u8>), String> {
-    use std::os::unix::fs::OpenOptionsExt;
+    use crate::os_fs::OpenOptionsExt;
     let path: PathBuf = {
         use std::path::Component;
         let rel = Path::new(rel);
@@ -450,7 +450,7 @@ pub fn read_bytes(root: &Path, rel: &str, most: u64) -> Result<(u64, Vec<u8>), S
         root.join(rel)
     };
     let said = |why: &std::io::Error| format!("It cannot be read: {}.", crate::io_words::why(why));
-    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(&path).map_err(|why| said(&why))?;
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(crate::os_fs::O_NONBLOCK).open(&path).map_err(|why| said(&why))?;
     let meta = file.metadata().map_err(|why| said(&why))?;
     if !meta.is_file() {
         return Err("It is not a file.".to_string());

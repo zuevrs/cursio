@@ -35,8 +35,7 @@ pub(super) fn claim(path: &Path) -> std::io::Result<Claim> {
 /// `claim` with the time to wait for a turn that another has and nobody answers for: the turn comes to this server when the other ends, and
 /// `Theirs` is what it gets when the other answers, or has gone on holding the turn for the whole of `wait`.
 pub(super) fn claim_within(path: &Path, wait: Duration) -> std::io::Result<Claim> {
-    #[cfg(unix)]
-    use std::os::unix::fs::OpenOptionsExt as _;
+    use crate::os_fs::OpenOptionsExt as _;
     if let Some(problem) = config::socket_path_problem(path) {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, problem));
     }

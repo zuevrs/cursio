@@ -1262,8 +1262,8 @@ mod tests {
                 .arg(&root)
                 .args(["-c", "user.name=T", "-c", "user.email=t@example.com"])
                 .args(args)
-                .env("GIT_CONFIG_GLOBAL", "/dev/null")
-                .env("GIT_CONFIG_SYSTEM", "/dev/null")
+                .env("GIT_CONFIG_GLOBAL", crate::os_paths::null_device())
+                .env("GIT_CONFIG_SYSTEM", crate::os_paths::null_device())
                 .output()
                 .unwrap();
             assert!(said.status.success(), "{args:?}: {}", String::from_utf8_lossy(&said.stderr));

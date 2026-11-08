@@ -22,10 +22,11 @@
 
 use crate::config::Config;
 use std::collections::{BTreeMap, HashMap};
+#[cfg(test)]
 use std::ffi::OsStr;
 use std::io::Write as _;
-use std::os::unix::ffi::OsStrExt as _;
-use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+use crate::os_fs::OsStrExt as _;
+use crate::os_fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -568,7 +569,7 @@ impl Repo {
         let mut lines = text.lines();
         match (lines.next(), lines.next()) {
             (Some(top), Some(git_dir)) => {
-                Ok(Repo { top: PathBuf::from(top), git_dir: PathBuf::from(git_dir), limits: limits.clone(), shadow: false, recreated: false })
+                Ok(Repo { top: crate::os_fs::git_path(top), git_dir: crate::os_fs::git_path(git_dir), limits: limits.clone(), shadow: false, recreated: false })
             }
             _ => Err(Error::Git("rev-parse said nothing".to_string())),
         }
@@ -750,7 +751,7 @@ fn survey(repo: &Repo) -> Result<Survey> {
     paths.dedup();
     let own = agents_own(repo);
     if !own.is_empty() {
-        paths.retain(|path| !own.iter().any(|place| Path::new(OsStr::from_bytes(path)).starts_with(place)));
+        paths.retain(|path| !own.iter().any(|place| Path::new(&*crate::os_fs::os_str_from_bytes(path)).starts_with(place)));
     }
     if repo.shadow && !paths.is_empty() {
         let ignored = repo.git().ask(&["ls-files", "-z", "--cached", "-i", "--exclude-standard"])?;
@@ -768,7 +769,7 @@ fn survey(repo: &Repo) -> Result<Survey> {
     let mut left_out = Vec::new();
     for path in &paths {
         // A repository inside this one is listed as a folder, and kept as the commit it is at.
-        let Ok(meta) = std::fs::symlink_metadata(repo.top.join(OsStr::from_bytes(path))) else { continue };
+        let Ok(meta) = std::fs::symlink_metadata(repo.top.join(crate::os_fs::os_str_from_bytes(path))) else { continue };
         if meta.is_file() && meta.len() > limits.max_file {
             left_out.push(path.to_vec());
         } else if !meta.is_dir() {
@@ -1344,7 +1345,7 @@ fn put(top: &Path, rel: &Path, mode: u32, content: &[u8]) -> std::io::Result<()>
     }
     let temporary = full.with_file_name(format!(".cursio-undo-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
     let made = if mode == 0o120000 {
-        std::os::unix::fs::symlink(OsStr::from_bytes(content), &temporary)
+        crate::os_fs::symlink(crate::os_fs::os_str_from_bytes(content), &temporary)
     } else {
         let executable = mode & 0o111 != 0;
         // Only a file that is a file: a link that is in the way has no permissions that are anyone's.
@@ -1358,7 +1359,7 @@ fn put(top: &Path, rel: &Path, mode: u32, content: &[u8]) -> std::io::Result<()>
             .and_then(|mut file| file.write_all(content))
             .and_then(|()| match kept {
                 // The executable bit goes where the read bit is, as git's own 644 and 755 do.
-                Some(bits) => std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(bits | if executable { (bits & 0o444) >> 2 } else { 0 })),
+                Some(bits) => crate::os_fs::set_mode(&temporary, bits | if executable { (bits & 0o444) >> 2 } else { 0 }),
                 None => Ok(()),
             })
     };
@@ -1721,7 +1722,8 @@ pub fn prune_shadows_in(shadows: &Path) -> usize {
             continue;
         }
         let Ok(bytes) = std::fs::read(path.join("cursio-root")) else { continue };
-        let root = Path::new(OsStr::from_bytes(&bytes));
+        let root = crate::os_fs::os_str_from_bytes(&bytes);
+        let root = Path::new(&*root);
         if !root.exists() && std::fs::remove_dir_all(&path).is_ok() {
             removed += 1;
         }

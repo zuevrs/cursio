@@ -45,21 +45,40 @@ fn tidy_stars(stars: std::collections::BTreeMap<String, Vec<String>>) -> std::co
 
 // ---- paths ---------------------------------------------------------------
 
-fn home() -> PathBuf {
-    home_of(std::env::var_os("HOME"))
-}
-
 /// `var` (the `HOME` of the environment) when it is set and not empty, else the home that the password file gives this user, else a
 /// folder that nobody can write in. It was `/tmp` once, which is anyone's: a program that is started with no `HOME` (cron, a harness
 /// that clears the environment) then read its configuration, which names the programs that Cursio starts, from `/tmp/.config/cursio`
 /// and kept its socket and its state in `/tmp`, places that another account can fill. An empty `HOME` was the folder that the program
 /// ran in, which for an agent's tool is a cloned project.
 pub(crate) fn home_of(var: Option<std::ffi::OsString>) -> PathBuf {
-    var.filter(|home| !home.is_empty()).map(PathBuf::from).or_else(passwd_home).unwrap_or_else(|| PathBuf::from("/var/empty"))
+    var.filter(|home| !home.is_empty()).map(PathBuf::from).or_else(passwd_home).unwrap_or_else(unwritable_home)
+}
+
+/// The folder that is taken for a home when the system names none: one that no ordinary account can write in.
+#[cfg(unix)]
+fn unwritable_home() -> PathBuf {
+    PathBuf::from("/var/empty")
+}
+
+/// The same on Windows: the profile that new accounts are copied from, which only an administrator may change.
+#[cfg(windows)]
+fn unwritable_home() -> PathBuf {
+    PathBuf::from("C:\\Users\\Default")
+}
+
+/// The home of this account where the system keeps one for it, which on Windows is the drive and the path that the logon set: the
+/// place that `USERPROFILE` names is asked first and this is for a program that was started with an environment that left it out.
+#[cfg(windows)]
+fn passwd_home() -> Option<PathBuf> {
+    let (drive, path) = (std::env::var_os("HOMEDRIVE")?, std::env::var_os("HOMEPATH")?);
+    let mut home = drive;
+    home.push(path);
+    (!home.is_empty()).then(|| PathBuf::from(home))
 }
 
 /// The home of this user in the password file, when it has one. `getpwuid_r` with a buffer of its own: `getpwuid` answers from one
 /// buffer that every thread shares on Linux, and this is asked from any thread.
+#[cfg(unix)]
 fn passwd_home() -> Option<PathBuf> {
     // SAFETY: `passwd` is a C struct of integers and pointers, for which all zero bytes is a valid value; `getpwuid_r` fills it with text
     // that lives in `buf`, which outlives the use of the name below, and says through `found` whether there was an entry.
@@ -98,19 +117,14 @@ pub fn data_dir() -> PathBuf {
         .clone()
     }
     #[cfg(not(test))]
-    if cfg!(target_os = "macos") {
-        home().join("Library/Application Support/Cursio")
-    } else {
-        std::env::var_os("XDG_STATE_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home().join(".local/state"))
-            .join("cursio")
+    {
+        crate::os_paths::data_dir()
     }
 }
 
 #[cfg(unix)]
 pub fn socket_path() -> PathBuf {
-    data_dir().join("cursio.sock")
+    crate::os_paths::runtime_dir().join("cursio.sock")
 }
 
 /// Windows: the name of the socket is the file that holds the port and the key of the server (`os_socket`), and this is its name.
@@ -180,10 +194,7 @@ pub fn config_path() -> PathBuf {
     if let Some(path) = std::env::var_os("CURSIO_CONFIG") {
         return PathBuf::from(path);
     }
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home().join(".config"))
-        .join("cursio/config.toml")
+    crate::os_paths::config_dir().join("cursio").join("config.toml")
 }
 
 /// The path of the settings file as one line of text, whole, as a person pastes it (`Copy settings path`, and the button of the About page): what
@@ -5944,7 +5955,7 @@ fn write_state_file(
     state: &State,
     write_bytes: &mut dyn FnMut(&mut std::fs::File, &[u8]) -> std::io::Result<()>,
 ) -> std::io::Result<()> {
-    use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
+    use crate::os_fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
     // A tab split so many times over that its file could not be read back is written as a shallower tree of the same panes (`MOST_SPLITS_DEEP`).

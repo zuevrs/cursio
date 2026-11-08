@@ -52,9 +52,10 @@ fn only_the_folders_named_from_the_root_are_kept_of_a_path() {
     }
 }
 
-/// The lines of the code (not the tests) that say a PATH is split by a place of its own: `std::env::split_paths` is only in `path_dirs`,
-/// and a string that is a PATH is not cut at its colons where it is read (`"PATH"` and `.split(':')` on one line, or a name that ends in
-/// `path` and is cut so).
+/// The lines of the code (not the tests) that say a PATH is split by a place of its own: `std::env::split_paths` is only in
+/// `os_exec::split_search_path` (since build111 t5: the one place that knows where a PATH is cut, a colon or a semicolon, and
+/// `agents::path_dirs` takes from it only the folders named from the root), and a string that is a PATH is not cut at its colons where it
+/// is read (`"PATH"` and `.split(':')` on one line, or a name that ends in `path` and is cut so).
 fn splitters() -> Vec<String> {
     let mut found = Vec::new();
     for (rel, lines) in code() {
@@ -71,9 +72,9 @@ fn splitters() -> Vec<String> {
 #[test]
 fn a_path_is_split_in_one_place_and_only_the_folders_named_from_the_root_are_searched() {
     let found = splitters();
-    let own: Vec<&String> = found.iter().filter(|line| line.starts_with("src/agents.rs:")).collect();
-    assert_eq!(own.len(), 1, "`agents::path_dirs` is the one place that splits a PATH, and it does it once: {own:?}");
-    let others: Vec<&String> = found.iter().filter(|line| !line.starts_with("src/agents.rs:")).collect();
+    let own: Vec<&String> = found.iter().filter(|line| line.starts_with("src/os_exec.rs:")).collect();
+    assert_eq!(own.len(), 1, "`os_exec::split_search_path` is the one place that splits a PATH, and it does it once: {own:?}");
+    let others: Vec<&String> = found.iter().filter(|line| !line.starts_with("src/os_exec.rs:")).collect();
     assert!(
         others.is_empty(),
         "these cut a PATH into folders themselves, and so search an empty or relative one (the folder the process, or a project, is in); \

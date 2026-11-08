@@ -133,17 +133,12 @@ impl Entry {
     /// Where its program is, if anywhere: a path as it is, a name in the places programs are looked for.
     pub fn program_in(&self, dirs: &[PathBuf]) -> Option<PathBuf> {
         let word = self.needs.as_str();
-        if word.contains('/') {
+        if crate::os_exec::has_separator(word) {
             let path = expand_home(word);
-            return is_executable(&path).then_some(path);
+            return crate::os_fs::is_executable(&path).then_some(path);
         }
         agents::find(word, dirs)
     }
-}
-
-fn is_executable(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(path).map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0).unwrap_or(false)
 }
 
 // ---- first-class ACP presets --------------------------------------------------------------------------------------------
@@ -1001,20 +996,19 @@ impl Launch {
 
 /// How the agent is to be run for the handshake.
 pub fn launch_of(entry: &Entry, dirs: &[PathBuf], by_shell: &HashSet<String>) -> Result<Launch, String> {
-    let cwd = crate::procinfo::home().filter(|home| home.is_dir()).unwrap_or_else(std::env::temp_dir);
+    let cwd = crate::procinfo::home().filter(|home| home.is_dir()).unwrap_or_else(crate::os_paths::temp_dir);
     let rest: Vec<String> = entry.command.iter().skip(1).cloned().collect();
     let first = entry.command.first().cloned().unwrap_or_default();
     let launcher = crate::asked::fetches(&first).then(|| first.clone());
     // The program of the command, which is not always the one that has to be installed (`npx` runs an adapter).
-    let own = if first.contains('/') { is_executable(&expand_home(&first)).then(|| expand_home(&first)) } else { agents::find(&first, dirs) };
+    let own = if crate::os_exec::has_separator(&first) { crate::os_fs::is_executable(&expand_home(&first)).then(|| expand_home(&first)) } else { agents::find(&first, dirs) };
     if let Some(program) = own {
         return Ok(Launch { program, args: rest, cwd, launcher });
     }
-    if by_shell.contains(&first) && let Some(shell) = std::env::var_os("SHELL").map(PathBuf::from) {
+    if by_shell.contains(&first) && let Some(shell) = crate::os_paths::login_shell_path() {
         let posix = shell.file_name().and_then(|name| name.to_str()).is_some_and(|name| matches!(name, "zsh" | "bash" | "sh" | "ksh" | "dash"));
         if posix {
-            let mut args = vec!["-l".to_string(), "-i".to_string(), "-c".to_string(), "exec \"$0\" \"$@\"".to_string(), first];
-            args.extend(rest);
+            let args = crate::os_shell::command_line(&shell, &first, &rest);
             return Ok(Launch { program: shell, args, cwd, launcher });
         }
     }
@@ -1606,7 +1600,7 @@ pub(crate) fn known_bad_in(spec: &crate::vendors::VendorSpec) -> Option<&'static
 /// said of its version is kept in Cursio's folder (see `versions`), so that the next list does not start it again while it is the same file.
 pub fn agent_roster(config: &Config) -> Vec<RosterEntry> {
     let dirs = crate::agents::search_dirs();
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = crate::os_paths::home_var().map(PathBuf::from);
     agent_roster_with(config, &dirs, home.as_deref(), VERSION_WITHIN, Some(&versions::file()))
 }
 
@@ -1739,7 +1733,7 @@ fn rows_after_the_nine(candidates: &[Agent], found: &HashSet<String>, nine: &[Ro
             name: agents::plain(&agent.name).to_string(),
             command: agent.command.clone(),
             // A program that the entry names by a path is not looked for on the folders (`agents::installed` leaves a name with a slash out): it is there when the file is.
-            installed: agent.needs().is_some_and(|program| found.contains(program) || (program.contains('/') && agents::is_executable(Path::new(program)))),
+            installed: agent.needs().is_some_and(|program| found.contains(program) || (program.contains('/') && crate::os_fs::is_executable(Path::new(program)))),
             version: None,
             opens: if agents::form_of(&agent.command) == Form::Chat { "Thread" } else { "Terminal" },
             signed_in: "unknown",

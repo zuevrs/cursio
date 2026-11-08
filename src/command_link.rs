@@ -93,19 +93,11 @@ impl Disk for RealDisk {
     }
 
     fn writable(&self, dir: &Path) -> bool {
-        use std::os::unix::ffi::OsStrExt as _;
-        if !dir.is_dir() {
-            return false;
-        }
-        let Ok(path) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
-            return false;
-        };
-        // SAFETY: `path` is a NUL-terminated string that lives for the call; `access` only reads it.
-        unsafe { libc::access(path.as_ptr(), libc::W_OK | libc::X_OK) == 0 }
+        crate::os_fs::can_write_into(dir, true)
     }
 
     fn link(&self, to: &Path, at: &Path) -> io::Result<()> {
-        use std::os::unix::fs::symlink;
+        use crate::os_fs::symlink;
         use std::sync::atomic::{AtomicU64, Ordering};
         /// What makes the name beside the link unique to this call: two panes of one program start side by side.
         static MADE: AtomicU64 = AtomicU64::new(0);

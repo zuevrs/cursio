@@ -688,7 +688,7 @@ fn outside_socket() -> Option<PathBuf> {
 }
 
 fn socket_at(socket: PathBuf) -> Option<PathBuf> {
-    use std::os::unix::fs::FileTypeExt as _;
+    use crate::os_fs::FileTypeExt as _;
     std::fs::metadata(&socket).ok().filter(|meta| meta.file_type().is_socket()).map(|_| socket)
 }
 
@@ -696,6 +696,7 @@ fn socket_at(socket: PathBuf) -> Option<PathBuf> {
 /// processes above the hook (the hook is run by a shell it started), and its session, or failing that its terminal
 /// and process, tells which agent it is. Never anything for a helper of the agent, and never a fault: the agent is not
 /// to be held up by a server that is slow or old.
+#[cfg(unix)]
 fn tell_outside(agent: &str, socket: &std::path::Path, report: &Value, verdict: Verdict) -> std::io::Result<()> {
     let told = match with_session(verdict, report) {
         Verdict::Say(told) if told.subagent.is_none() => told,
@@ -721,6 +722,13 @@ fn tell_outside(agent: &str, socket: &std::path::Path, report: &Value, verdict: 
         pid: Some(pid),
     };
     server::tell_within(socket, &request, OUTSIDE_WITHIN)
+}
+
+/// Where an agent runs outside a pane, the hook finds it among the processes above it (`outside::find_agent`, which reads what `ps` prints), and
+/// a Windows has no such table to read yet: the agent is not told to the server there, and the hook says so in words and goes on.
+#[cfg(windows)]
+fn tell_outside(_agent: &str, _socket: &std::path::Path, _report: &Value, _verdict: Verdict) -> std::io::Result<()> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "an agent outside a Cursio pane is not told to the server on Windows yet"))
 }
 
 /// What a program that runs in a pane says about itself when it is the one
@@ -917,6 +925,7 @@ pub fn hook_command(args: &[String]) -> i32 {
 /// tell the server of an agent that runs outside a pane: the program that does it, and the socket. None when either
 /// has a character in it that could not be quoted; the settings are then as they were before this was. A test is
 /// never given the program it runs as (it would be run as a hook, with the names of tests for its arguments).
+#[cfg(unix)]
 fn outside_paths() -> Option<(String, String)> {
     #[cfg(test)]
     let bin = Some("/nonexistent/cursio".to_string());
@@ -942,6 +951,7 @@ pub(crate) fn run_without_server(agent: &str) -> String {
 /// a server is listening (a socket there, which is a test of one file), this very program does, for the agent that
 /// was started in iTerm. With no server, and no Cursio, it does nothing at all and succeeds, so that the same
 /// settings can be used everywhere. `agent` is the key of a card that runs `cursio hook`.
+#[cfg(unix)]
 pub fn run_for(agent: &str) -> String {
     let Some((bin, socket)) = outside_paths() else {
         return run_without_server(agent);
@@ -951,6 +961,14 @@ pub fn run_for(agent: &str) -> String {
     format!(
         r#"if [ -n "$CURSIO_BIN" ]; then "$CURSIO_BIN" hook {agent}; elif [ -S '{socket}' ] && [ -x '{bin}' ]; then '{bin}' hook {agent};{otherwise} fi"#
     )
+}
+
+/// What an agent is set to run on Windows: one PowerShell line (`os_shell::hook_line`), which `cmd`, PowerShell and a Git Bash all read the same.
+/// It does nothing, and succeeds, where `CURSIO_BIN` is not set, as the line of a Unix does; the line that tells an agent outside a pane to a
+/// server there is not written (the hook has no way to find that agent yet, see `tell_outside`).
+#[cfg(windows)]
+pub fn run_for(agent: &str) -> String {
+    crate::os_shell::hook_line(agent)
 }
 
 pub(crate) fn pretty_json(value: &Value) -> String {
@@ -1032,11 +1050,37 @@ fn piped_hook_report() -> Option<String> {
     text.trim_start().starts_with('{').then_some(text)
 }
 
-/// A pipe on standard input cannot be waited on for 20 ms with the standard library on Windows (`PeekNamedPipe` asks it: M4), and a read that is not
-/// asked first would hold up an agent whose hook was given nothing, so until then a report that is piped is not read there: the hook says nothing.
+/// The same on a Windows, where a pipe cannot be asked whether it has anything in it yet without system calls that the standard library does not
+/// wrap: a thread reads it, and the first byte is waited for as long as the Unix way waits for it.
 #[cfg(windows)]
 fn piped_hook_report() -> Option<String> {
-    None
+    use std::io::IsTerminal as _;
+    if std::io::stdin().is_terminal() {
+        return None;
+    }
+    let text = report_when_it_comes(std::io::stdin(), std::time::Duration::from_millis(20))?;
+    text.trim_start().starts_with('{').then_some(text)
+}
+
+/// What `source` says, when its first byte comes within `wait`: none if it is at its end first, or fails, or says nothing in time (the thread that
+/// waits for it is left to it and ends with the process). Once the first byte is there the rest is waited for as long as it takes, up to what
+/// `read_report` takes.
+#[cfg(any(windows, test))]
+fn report_when_it_comes(source: impl std::io::Read + Send + 'static, wait: std::time::Duration) -> Option<String> {
+    use std::io::Read as _;
+    let (first_came, first) = std::sync::mpsc::channel();
+    let (report_came, report) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut source = source;
+        let mut byte = [0u8; 1];
+        if !matches!(source.read(&mut byte), Ok(1)) {
+            return;
+        }
+        let _ = first_came.send(());
+        let _ = report_came.send(read_report(byte.as_slice().chain(source)));
+    });
+    first.recv_timeout(wait).ok()?;
+    report.recv().ok()
 }
 
 /// What an agent's hook is told on standard input, as text: no more than 1 MiB of it (a report that is longer is cut, and a cut report is
@@ -1184,6 +1228,9 @@ mod hostile_tests;
 mod doors_tests;
 #[cfg(test)]
 mod hostile_more_tests;
+/// Reading a report from a pipe that cannot be polled, the way a Windows does (plain threads, so it is tried everywhere).
+#[cfg(test)]
+mod stdin_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
