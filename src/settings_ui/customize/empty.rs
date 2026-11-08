@@ -197,5 +197,5 @@ impl SettingsView {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 mod tests;

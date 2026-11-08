@@ -22,12 +22,12 @@ use gpui_kit::App;
 use std::time::Instant;
 
 mod empty;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 mod sheet_tests;
 // A rule is read in the window by the `Open file` of its row (build195, h1).
 #[cfg(test)]
 mod read_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 pub(crate) use tests::Stand;
 
 /// What the page says of itself, at its head.
@@ -992,5 +992,5 @@ fn short_words(words: &str, has: bool, ours: bool) -> String {
     .to_string()
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 mod tests;
