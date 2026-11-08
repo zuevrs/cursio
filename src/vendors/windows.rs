@@ -8,6 +8,7 @@
 
 use super::VendorSpec;
 use super::first_hour::InstallWay;
+#[cfg(any(windows, test))]
 use std::path::{Path, PathBuf};
 
 /// How an agent is had on Windows.
@@ -75,13 +76,15 @@ pub fn install_here(spec: &VendorSpec) -> &'static [InstallWay] {
 }
 
 /// A place of a card (`.local\bin`, written as Windows writes it) under `home`: each part is joined on its own, so the path is the same
-/// whichever system reads it.
+/// whichever system reads it. Only Windows asks for it and the tests, which read it on every system: a Mac's build has no use for it.
+#[cfg(any(windows, test))]
 pub fn under(home: &Path, rel: &str) -> PathBuf {
     rel.split('\\').filter(|part| !part.is_empty()).fold(home.to_path_buf(), |path, part| path.join(part))
 }
 
 /// The folders of `program_dirs` of the cards given, under `home`, in the order of the cards and without a folder twice: the places an
-/// installer of an agent puts its program in, on a Windows account.
+/// installer of an agent puts its program in, on a Windows account (`agents::search_dirs` asks for them there only).
+#[cfg(any(windows, test))]
 pub fn program_dirs_under(home: &Path, cards: &[&VendorSpec]) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     for card in cards {
