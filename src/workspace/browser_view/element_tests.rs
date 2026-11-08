@@ -88,8 +88,8 @@ fn a_picked_element_goes_to_the_thread_in_front_as_a_chip_and_a_chip_for_its_pic
         assert_eq!(chat.draft(cx), "", "nothing is written in the field");
         let kept = chat.attached();
         assert_eq!(kept.len(), 2, "{kept:?}");
-        assert!(kept[0].contains("cursio-context/element-") && kept[0].ends_with(".md"), "{kept:?}");
-        assert!(kept[1].contains("cursio-context/shot-") && kept[1].ends_with(".png"), "{kept:?}");
+        assert!(crate::os_paths::with_slashes(&kept[0]).contains("cursio-context/element-") && kept[0].ends_with(".md"), "{kept:?}");
+        assert!(crate::os_paths::with_slashes(&kept[1]).contains("cursio-context/shot-") && kept[1].ends_with(".png"), "{kept:?}");
         // The first chip holds the words of the element, all of them, and says which file its picture is.
         let words = std::fs::read_to_string(&kept[0]).unwrap();
         let picture_name = std::path::Path::new(&kept[1]).file_name().unwrap().to_string_lossy().into_owned();
