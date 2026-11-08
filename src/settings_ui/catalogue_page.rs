@@ -169,6 +169,7 @@ impl SettingsView {
         self.catalogue.copied = None;
         self.catalogue_ask_shell(cx);
         self.catalogue_ask_bad(cx);
+        self.heard_ask(cx);
         let signing: Vec<String> = SIGNING.lock().map(|mut signing| std::mem::take(&mut *signing)).unwrap_or_default();
         for id in signing {
             self.catalogue_check(&id, cx);

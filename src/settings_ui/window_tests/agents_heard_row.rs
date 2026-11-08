@@ -1,0 +1,68 @@
+//! The Agents page says of each agent that is here whether Cursio has heard a pane of it tell how it stands (`build195_customize_heard_and_read`, h4): one
+//! quiet word at the end of the name's line. An agent that has no pane the server knows of is `Not heard yet`, never a claim about the past;
+//! what the server says is asked when the page is opened (`SetUp::heard`), and a window test asks nothing: it says what the server would.
+
+use super::agent_list::entries_named;
+use super::agents_update::the_page;
+use super::*;
+use crate::vendors::VendorId;
+use crate::welcome::stand::Stand;
+use std::collections::HashMap;
+use std::time::Duration;
+
+/// What the height of an agent's row is, now that the name's line ends with the heard word: the height of a row of one line (within `tolerance`) where
+/// the word is on the name's line, or the row has none (an agent that is not one of the first screen's); and where the word has gone under the name for
+/// want of room beside it, as the notice of an update does, the row of the name's line and one line more, holding the word, and no more. This is the
+/// one place that says it, for the pins of the rows that counted one line (`one_size_rows`, `agents_update`, `agents_calm`: mended to this fact).
+pub(super) fn row_is_one_line_or_holds_the_heard_word_under(context: &str, boxes: &Drawn, id: &str, one_line: f32, tolerance: f32) {
+    let (row, name) = (boxes.at(&format!("catalogue-row-{id}")), boxes.at(&format!("catalogue-name-{id}")));
+    let heard = format!("catalogue-heard-{id}");
+    if !boxes.has(&heard) || boxes.at(&heard).y < name.bottom() - 0.5 {
+        assert!((row.h - one_line).abs() <= tolerance, "{context}: {id}: the heard word is on the name's line and gives the row no more height: {row:?}");
+    } else {
+        let under = boxes.at(&heard);
+        assert!(
+            row.h >= one_line - tolerance && row.bottom() >= under.bottom() - 0.5 && row.h <= one_line + name.h + tolerance,
+            "{context}: {id}: the heard word is under the name, in a row of the name's line and one line more: {row:?} {under:?}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn an_agent_with_no_pane_says_not_heard_yet_and_one_that_was_heard_says_how_long_ago(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = the_page(cx, "agents-heard", &["Claude Code", "Codex"], Vec::new());
+    let boxes = drawn(cx, handle);
+    let seen = said(cx, &view);
+    assert!(seen.contains("  heard claude-code: Not heard yet\n") && seen.contains("  heard codex: Not heard yet\n"), "{seen}");
+    // It is drawn on the name's line, after how the agent stands, and a row that has it is as high as a row was.
+    for id in ["claude-code", "codex"] {
+        let (state, heard, row) = (format!("catalogue-state-{id}"), format!("catalogue-heard-{id}"), format!("catalogue-row-{id}"));
+        assert!(boxes.has(&heard), "{id}: {:?}", boxes.0.keys().collect::<Vec<_>>());
+        assert!(boxes.at(&heard).x >= boxes.at(&state).right() - 0.5, "{id}: after how it stands: {:?} {:?}", boxes.at(&state), boxes.at(&heard));
+        assert!((boxes.at(&heard).y - boxes.at(&state).y).abs() < 0.05, "{id}: on the line of how it stands: {:?} {:?}", boxes.at(&state), boxes.at(&heard));
+        assert!((boxes.at(&row).h - 44.0).abs() < 0.5, "{id}: the quiet word gives the row no more height: {:?}", boxes.at(&row));
+    }
+
+    // The server says that a pane of Claude Code spoke 3 hours ago: its row says so, and Codex, with no pane, has still not been heard.
+    cx.update(|cx| {
+        view.update(cx, |view, cx| {
+            view.heard_stand_in(HashMap::from([(VendorId::Claude, Duration::from_secs(3 * 3600))]));
+            cx.notify();
+        })
+    });
+    let seen = said(cx, &view);
+    assert!(seen.contains("  heard claude-code: Heard 3h ago\n"), "{seen}");
+    assert!(seen.contains("  heard codex: Not heard yet\n"), "{seen}");
+}
+
+#[gpui_kit::test]
+fn nothing_is_said_of_an_agent_that_is_not_here_or_of_one_of_the_persons_own(cx: &mut TestAppContext) {
+    let (_guard, _handle, view) = the_page(cx, "agents-heard-silent", &["Claude Code"], Vec::new());
+    let entry = entries_named(&["Claude Code"]).remove(0);
+    let word = |cx: &mut TestAppContext, entry: &crate::catalogue::Entry, stand| cx.update(|cx| view.read(cx).agent_heard(entry, stand));
+    assert_eq!(word(cx, &entry, Stand::Ready), Some("Not heard yet".to_string()));
+    assert_eq!(word(cx, &entry, Stand::NotInstalled), None, "an agent that is not here has no pane to hear");
+    // A program of the person's own that goes by the name of an agent is not that agent.
+    let own = crate::catalogue::Entry { own: true, ..entry.clone() };
+    assert_eq!(word(cx, &own, Stand::Ready), None);
+}

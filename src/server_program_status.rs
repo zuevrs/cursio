@@ -30,6 +30,19 @@ impl PaneInner {
         let ago = self.last_status_at.map_or(Duration::MAX, |at| now.saturating_duration_since(at));
         Rail { gist, source, ago }
     }
+
+    /// How long ago the program in this pane last told the server how it stands in its own voice (a hook, or a report on the terminal's own
+    /// channel), for the Agents page (`Heard 2m ago`, `Not heard yet`: `build195` h4). None when no word of it stands now (the shell came back),
+    /// and when the word that stands was made by the server from the screen (`"screen"`) or is a helper's note on its Manager (`"subagent"`):
+    /// neither is the program telling how it stands, so a pane whose last word is one of those is not claimed as heard until its program
+    /// says one of its own. The newest word is the only one the server keeps, which is why that can show for a moment after a key.
+    pub(super) fn heard_ago(&self, now: Instant) -> Option<Duration> {
+        self.status.as_ref()?;
+        match self.last_status_source {
+            Some("hook" | "osc" | SOURCE) => self.last_status_at.map(|at| now.saturating_duration_since(at)),
+            _ => None,
+        }
+    }
 }
 
 impl PaneInner {

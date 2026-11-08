@@ -5,6 +5,7 @@
 
 use super::agent_list::{entries_named, found, home_of, open_again, put_in, scrolled_to, the_list};
 use super::agents::NOT_PRESSED;
+use super::agents_heard_row::row_is_one_line_or_holds_the_heard_word_under;
 use super::rows_keyboard::{keyboard_is, tab_to, tap};
 use super::*;
 use crate::catalogue::State;
@@ -62,8 +63,19 @@ fn controls_of(boxes: &Drawn) -> Vec<&str> {
     // `agents-profiles-about` is the line under `Profiles` (build170, p2), named for the test that says it is one line: words, not a control.
     const WORDS: [&str; 3] = ["agents-not-installed", "agents-other-computers", "agents-profiles-about"];
     const WINDOW: [&str; 7] = ["search", "settings-search", "settings-close", "open-config", "settings-body", "settings-back", "settings-forward"];
-    const PREFIXES: [&str; 8] =
-        ["page-", "settings-card-", "settings-header-", "settings-row-", "catalogue-state-", "catalogue-name-", "catalogue-newer-", "catalogue-why-"];
+    // MENDED to the new fact (build195, h4): `catalogue-heard-` is the quiet word `Heard 2m ago` / `Not heard yet` that every row that is here has, inside
+    // the row that takes the press: words, as `catalogue-newer-` is. The numbers that the doc above counts are what they were; no control is added.
+    const PREFIXES: [&str; 9] = [
+        "page-",
+        "settings-card-",
+        "settings-header-",
+        "settings-row-",
+        "catalogue-state-",
+        "catalogue-name-",
+        "catalogue-newer-",
+        "catalogue-heard-",
+        "catalogue-why-",
+    ];
     boxes
         .0
         .keys()
@@ -479,8 +491,10 @@ fn at_560_wide_every_row_is_whole_with_its_word_its_button_and_its_chevron_insid
     assert!(body.right() <= 560.0 + 1.0, "the page is inside the window: {body:?}");
     for (id, button) in [("claude-code", Some("setup-claude-code")), ("codex", Some("catalogue-signin-codex")), ("omp", None), ("aider", None), ("crush", None)] {
         let (row, word, chevron) = (boxes.at(&format!("catalogue-row-{id}")), boxes.at(&format!("catalogue-state-{id}")), boxes.at(&format!("agent-more-{id}")));
-        // One line: not wrapped into two, and not taller than a row of the list.
-        assert!(row.h <= 48.0, "{id}: the row is one line: {row:?}");
+        // One line: not wrapped into two, and not taller than a row of the list. MENDED to the new fact (build195, h4): where the heard word that ends the
+        // name's line has no room beside the name (the longer words of how a row stands, with its button, at 560 points), it is under the name and the row
+        // holds that line too: two lines, and no more.
+        row_is_one_line_or_holds_the_heard_word_under("at 560 points", &boxes, id, 44.0, 4.0);
         assert!(row.x >= body.x - 1.0 && chevron.right() <= body.right() + 1.0, "{id}: inside the page: {row:?} {chevron:?} {body:?}");
         assert!(word.x >= row.x && word.right() <= row.right() + 1.0, "{id}: the word is inside the row's own box: {row:?} {word:?}");
         assert!(chevron.x >= row.right() - 1.0 && same(chevron.middle(), row.middle()), "{id}: the chevron ends the line: {row:?} {chevron:?}");

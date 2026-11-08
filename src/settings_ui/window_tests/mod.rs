@@ -384,3 +384,5 @@ mod keyboard_extras;
 mod scheme_editor_row;
 // The choice `Tab list side`: Left or Right, in the group of the list (`tabs_side`, build187, b673).
 mod tabs_side_row;
+// The quiet word of a row of the Agents page, `Heard 2m ago` or `Not heard yet` (build195, h4).
+mod agents_heard_row;

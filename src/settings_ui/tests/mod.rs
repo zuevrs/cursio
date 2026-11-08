@@ -33,3 +33,5 @@ mod rex_words;
 mod rex_computers_words;
 // The chips of the form of an Automation: the agents that are here, in the order of the `+` menu (build140, t2).
 mod schedule_agents;
+// What a row of the Agents page says of whether Cursio has heard the agent: the words for how long ago, and which agent a heard pane is (build195, h4).
+mod agents_heard;
