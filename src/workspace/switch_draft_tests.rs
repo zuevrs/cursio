@@ -41,9 +41,11 @@ fn homes_in(dir: &Path) -> Homes {
 }
 
 /// What the Thread of `product` is configured to be in these tests: a stand-in, never the agent's own adapter. It is a program that is there
-/// (`/bin/sh`: nothing is run in a stand-in pane), because the band of a Thread whose program is not there has no way to the screen.
+/// (`/bin/sh` on a Unix and `cmd` on Windows, which has no `/bin/sh`: nothing is run in a stand-in pane), because the band of a Thread whose
+/// program is not there has no way to the screen.
 fn stand_in(product: Product) -> String {
-    format!("\"$CURSIO_BIN\" acp --name \"{}\" -- /bin/sh", product.name())
+    let program = if cfg!(windows) { "cmd" } else { "/bin/sh" };
+    format!("\"$CURSIO_BIN\" acp --name \"{}\" -- {program}", product.name())
 }
 
 /// The session that the `n`-th Thread of `product` is in: an agent mints an id for each of its conversations.
@@ -58,7 +60,7 @@ fn notes(root: &Path) -> String {
 
 /// The file that Claude Code has written for `session` once a message was said in it (it writes one with the first message).
 fn claude_wrote(homes: &Homes, root: &Path, session: &str) {
-    let cwd = root.to_str().unwrap();
+    let cwd = super::switch_unwritten_tests::json_in(root.to_str().unwrap());
     let lines = [
         format!(r#"{{"type":"user","cwd":"{cwd}","message":{{"role":"user","content":"question"}}}}"#),
         format!(r#"{{"type":"assistant","cwd":"{cwd}","message":{{"role":"assistant","content":"answer"}}}}"#),

@@ -64,9 +64,17 @@ pub(super) fn session_of(product: Product) -> String {
 }
 
 /// What the Thread of `product` is configured to be in these tests: a stand-in, never the agent's own adapter. It is a program that is there
-/// (`/bin/sh`: nothing is run in a stand-in pane), because the band of a Thread whose program is not there has no way to the screen.
+/// (`/bin/sh` on a Unix and `cmd` on Windows, which has no `/bin/sh`: nothing is run in a stand-in pane), because the band of a Thread whose
+/// program is not there has no way to the screen.
 pub(super) fn stand_in(product: Product) -> String {
-    format!("\"$CURSIO_BIN\" acp --name \"{}\" -- /bin/sh", product.name())
+    let program = if cfg!(windows) { "cmd" } else { "/bin/sh" };
+    format!("\"$CURSIO_BIN\" acp --name \"{}\" -- {program}", product.name())
+}
+
+/// `text` as it stands inside the quotes of a JSON string: the folder of a Windows has backslashes, which JSON reads as the start of an escape.
+pub(super) fn json_in(text: &str) -> String {
+    let quoted = serde_json::to_string(text).unwrap();
+    quoted[1..quoted.len() - 1].to_string()
 }
 
 /// A folder for one run of one test, which is gone before it is made.
@@ -92,7 +100,7 @@ pub(super) fn stand_in_wrote(homes: &Homes, root: &Path, product: Product, sessi
     if messages == 0 {
         return;
     }
-    let cwd = root.to_str().unwrap();
+    let cwd = json_in(root.to_str().unwrap());
     let mut lines = Vec::new();
     match product {
         Product::Claude => {
