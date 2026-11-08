@@ -295,6 +295,8 @@ mod railstatus;
 #[cfg(feature = "gui")]
 mod open_paths;
 #[cfg(feature = "gui")]
+mod recent_paths;
+#[cfg(feature = "gui")]
 mod region;
 #[cfg(feature = "gui")]
 mod region_ui;

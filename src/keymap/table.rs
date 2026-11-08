@@ -213,6 +213,9 @@ pub static ROWS: &[Row] = &[
     row("find-next", "Find next", Group::Find, || Box::new(FindNext), &[at(WORKSPACE, &["cmd-g"])]),
     row("find-previous", "Find previous", Group::Find, || Box::new(FindPrevious), &[at(WORKSPACE, &["cmd-shift-g"])]),
     Row { quiet: false, ..row("command-history", "Command history", Group::GoTo, || Box::new(OpenHistory), &[at(WORKSPACE, &["cmd-r"])]) },
+    // A place for a key and no key (`build186`, l2): a chord that Cursio took by itself would be one that a program in a pane could have wanted. A person
+    // gives it one on the Keyboard page or with `Change keybinding...`; it is a list as the history is, so it takes the place of the list that is open.
+    Row { quiet: false, ..row("insert-recent-path", "Insert recent path", Group::GoTo, || Box::new(InsertRecentPath), &[at(WORKSPACE, &[])]) },
     row("toggle-files", "Show or hide files", Group::GoTo, || Box::new(ToggleFiles), &[at(WORKSPACE, &["cmd-b"])]),
     row("find-file", "Find a file", Group::Find, || Box::new(FindFile), &[at(WORKSPACE, &["cmd-shift-b"])]),
     Row { quiet: false, ..row("go-to-project", "Go to a project", Group::GoTo, || Box::new(OpenProjects), &[at(WORKSPACE, &["cmd-o"])]) },

@@ -31,6 +31,7 @@ mod open_from_outside;
 mod auto_clean;
 mod open_repo;
 mod prompts;
+mod recent_path_list;
 mod tab_facts;
 mod rail_agents;
 mod rail_menus;
@@ -697,6 +698,9 @@ mod key_run_tests;
 mod key_mode_palette_tests;
 // The window as the editor of a colour scheme sees it: the preview and the way back (`build185_rex_theme_editor`).
 mod look_editor;
+// `Insert recent path...` (`build186`, l2): the list, the typing of the path that is picked, and the key that a person gives it.
+#[cfg(all(test, feature = "offscreen"))]
+mod recent_paths_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2306,6 +2310,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_customize_view))
             .on_action(cx.listener(Self::on_context_menu))
             .on_action(cx.listener(Self::on_ask_on_the_side))
+            .on_action(cx.listener(Self::on_insert_recent_path))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 this.drag_divider(event, cx);
                 this.drag_float(event, window, cx);

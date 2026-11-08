@@ -145,6 +145,8 @@ actions!(
         CheckForUpdates,
         // A `[keys]` entry `key-mode-leave`: the key mode that is on is turned off (`keymap::modes`, `keymap::listen`; k2 of `build184`).
         KeyModeLeave,
+        // The list of the recent paths (`build186`, l2). It has no default key: it is the key a person gives it on the Keyboard page.
+        InsertRecentPath,
     ]
 );
 

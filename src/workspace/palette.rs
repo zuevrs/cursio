@@ -519,6 +519,9 @@ impl Workspace {
                     Command::OpenRepository => self.machine.is_none(),
                     // The link goes into this Mac's folders: a computer's window has no PATH of this Mac to put it on.
                     Command::InstallCommandLine => self.machine.is_none(),
+                    // The paths are this Mac's, and the one that is picked is typed into the pane that has the keyboard: a window of another computer lists
+                    // none, and a window with no tab has no pane to type into.
+                    Command::InsertRecentPath => self.machine.is_none() && front.is_some(),
                     // A pane to put away is the one with the keyboard; the cards are fanned when there are some.
                     Command::ParkPane => front.is_some(),
                     Command::ParkedPanes => !self.parked_panes.is_empty(),
@@ -770,6 +773,7 @@ impl Workspace {
             // A switch of the Terminal or Notifications page, set to what the row said.
             Choice::Setting { id, to } => self.run_setting(&id, to, cx),
             Choice::Prompt(name) => self.use_prompt(&name, window, cx),
+            Choice::RecentPath(path) => self.insert_recent_path(&path, window, cx),
             Choice::Rebind(command) => self.rebind_picked(command, cx),
             Choice::PluginCommand { plugin, command } => self.run_plugin_command(&plugin, &command),
             // The mode is turned on in this window, as its key does (`keymap::listen`).

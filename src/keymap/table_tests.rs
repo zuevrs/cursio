@@ -8,6 +8,10 @@ use crate::config::KeysConfig;
 use gpui_kit::KeyBinding;
 use std::collections::HashSet;
 
+/// The rows that are a place for a key and have none until a person gives one (`build186`, l2: `Insert recent path...`). Every other row has a chord in each of
+/// its contexts; a row is added here with the reason, never to excuse one that lost its chord by a slip.
+const WITHOUT_A_KEY: &[&str] = &["insert-recent-path"];
+
 /// The bindings as `chord TAB action TAB context` lines.
 fn lines(all: &[KeyBinding]) -> Vec<String> {
     all.iter()
@@ -42,9 +46,12 @@ fn every_row_has_its_own_id_in_the_words_a_config_key_can_have() {
 fn every_chord_of_the_table_is_a_chord_that_is_written_as_gpui_writes_it() {
     for row in ROWS {
         assert!(!row.binds.is_empty(), "{} has no place for a key", row.id);
-        assert!(row.hint < row.default_chords().len(), "{}: the hint is the chord that is not there", row.id);
+        // A row that is made to have no key (`WITHOUT_A_KEY`) has no chord, and so no hint to choose among them.
+        let keyless = WITHOUT_A_KEY.contains(&row.id);
+        assert!(!keyless || row.default_chords().is_empty(), "{} is listed as having no key and has one", row.id);
+        assert!(keyless || row.hint < row.default_chords().len(), "{}: the hint is the chord that is not there", row.id);
         for bind in row.binds {
-            assert!(!bind.chords.is_empty(), "{} has a context with no chord", row.id);
+            assert!(keyless || !bind.chords.is_empty(), "{} has a context with no chord", row.id);
             for text in bind.chords {
                 let chord = Chord::parse(text).unwrap_or_else(|| panic!("{}: {text} is not a chord", row.id));
                 assert_eq!(chord.unparse(), *text, "{}: the table writes {text} as GPUI does not", row.id);
