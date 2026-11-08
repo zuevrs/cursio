@@ -191,3 +191,33 @@ fn a_look_of_the_persons_own_is_saved_where_it_stands_and_what_was_there_is_kept
     assert_eq!(schemes::all().len(), schemes::all().iter().filter(|look| look.id != "mine-test").count() + 1, "one look and not two");
     drop(own);
 }
+
+#[gpui_kit::test]
+fn the_field_that_a_script_names_is_the_one_typed_into_and_a_word_that_is_no_field_is_told_and_types_nowhere(cx: &mut TestAppContext) {
+    // build185_rex_theme_editor, e4: the harness step `themeeditor WORD TEXT` is `type_field`, so a script types into the sheet as a person does, field by field.
+    let sheet = sheet_over(cx, nord(), false);
+    let found = Rc::new(RefCell::new(Vec::<bool>::new()));
+    let typings = [
+        ("name", "Harbour"),
+        ("background", "#14232e"),
+        ("text", "#d7e0e8"),
+        ("accent", "#f2a65a"),
+        ("cursor", "#f2a65a"),
+        ("selection", "#2a3f52"),
+        ("sepia", "#000000"),
+    ];
+    for (which, text) in typings {
+        let seen = found.clone();
+        ask(cx, &sheet, |view, window, cx| seen.borrow_mut().push(view.type_field(which, text, window, cx)));
+    }
+    assert_eq!(*found.borrow(), [true, true, true, true, true, true, false], "every field of the sheet takes the typing and a word that is none does not");
+    let said = says(cx, &sheet);
+    for line in ["name: Harbour", "background: #14232e", "text: #d7e0e8", "accent: #f2a65a", "cursor: #f2a65a", "selection: #2a3f52"] {
+        assert!(said.contains(line), "{line} in\n{said}");
+    }
+    assert!(!said.contains("#000000"), "a word that is no field types nowhere:\n{said}");
+    // Empty text clears the field: the colour is then not finished, and the sheet says so.
+    ask(cx, &sheet, |view, window, cx| assert!(view.type_field("accent", "", window, cx)));
+    let said = says(cx, &sheet);
+    assert!(said.contains("says: Write it as #rrggbb, six digits"), "{said}");
+}

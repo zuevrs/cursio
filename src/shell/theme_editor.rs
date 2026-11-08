@@ -90,6 +90,11 @@ impl Shell {
         open.view.update(cx, |view, cx| view.set_theme(theme, cx));
     }
 
+    /// The sheet, while it is open, for a script (`themeeditor`) and for tests.
+    pub fn theme_editor_view(&self) -> Option<Entity<ThemeEditorView>> {
+        self.theme_editor.as_ref().map(|open| open.view.clone())
+    }
+
     /// What the sheet says of itself, for a script, when it is open.
     pub(super) fn describe_theme_editor(&self, cx: &App) -> String {
         self.theme_editor.as_ref().map(|open| open.view.read(cx).describe()).unwrap_or_default()
