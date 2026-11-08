@@ -190,7 +190,8 @@
 //!                     file DIR/chunk-0001.txt, runs its lines, writes DIR/chunk-0001.done, waits for chunk-0002.txt and so on, so that the one who
 //!                     feeds it reads what the window shows (`describe`, `controls ... fresh`) before it writes the next chunk. No chunk for
 //!                     IDLE_MS (60000 when left out) and the app ends. `serve.rs`
-//! tick 50             step the virtual motion clock (`widgets::advance_clock`) by 50 ms and draw one frame (`CURSIO_MOTION=step`)
+//! tick 50             step the virtual motion clock (`widgets::advance_clock`) by 50 ms and draw one frame (`CURSIO_MOTION=step`); a wait for the next chord of a key sequence
+//!                     whose 1.5 s are over is settled here (the chords go back to the window), as a timer does it in a real run
 //! motionstrip /tmp/m 0 50 100 150   step the virtual clock through non-decreasing offsets from its start, render
 //!                     `/tmp/m-<t>.png` at each offset, stitch `/tmp/m.png` with 2 px `#2a2d36` separators, and write
 //!                     `/tmp/m.txt` (`t=<t>ms clock=<clock>ms`)
@@ -2218,6 +2219,8 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 "tick" => match parse_tick(rest) {
                     Ok(ms) => {
                         crate::widgets::advance_clock(Duration::from_millis(ms));
+                        // The wait for the next chord of a key sequence that has run out is settled here: a real run has a timer for it, a stepped clock has none.
+                        cx.update(|cx| crate::keymap::listen::settle(cx));
                         draw_now(&window, cx);
                     }
                     Err(why) => eprintln!("cursio: tick: {why}"),

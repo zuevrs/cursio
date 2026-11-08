@@ -6,6 +6,7 @@
 use super::bindings::given;
 use super::chains::Armed;
 use super::chord::Chord;
+use super::edit::Token;
 use super::layout::Layout;
 use super::table::{row_of, Row};
 use crate::config::KeysConfig;
@@ -74,11 +75,20 @@ fn shown_chord(row: &Row, keys: &KeysConfig) -> Option<String> {
     }
 }
 
-/// The keys of command `id`, as a menu or the palette says them (`⇧⌘]`). None for a command that has none, or that the table does not know.
+/// The keys of command `id`, as a menu or the palette says them (`⇧⌘]`). None for a command that has none, or that the table does not know. A
+/// command that the file gave only keys that are more than one chord shows the first sequence (`⌘K ⌘S`).
 pub fn hint(id: &str) -> Option<&'static str> {
     let row = row_of(id)?;
-    let chord = LIVE.with(|live| shown_chord(row, &live.borrow().keys))?;
-    Some(kept(Chord::parse(&chord)?.glyphs()))
+    let shown = LIVE.with(|live| {
+        let live = live.borrow();
+        match shown_chord(row, &live.keys) {
+            Some(chord) => Chord::parse(&chord).map(|chord| chord.glyphs()),
+            None => given(row, &live.keys)
+                .and_then(|list| list.iter().find_map(|word| Token::parse(word).filter(Token::is_sequence)))
+                .map(|token| token.glyphs()),
+        }
+    })?;
+    Some(kept(shown))
 }
 
 /// `hint`, with an empty text for a command that has no key: what the lines of the menus carry.
