@@ -24,3 +24,11 @@ pub use slack::{slack, slack_below, slack_for};
 /// Windows, which has no `sh` of its own.
 #[cfg(feature = "gui")]
 pub const PROGRAM_HERE: &str = if cfg!(windows) { "cmd" } else { "sh" };
+
+/// The address of a file as the engine writes it: `file://` and the path. A Windows path is told with `/` after three slashes, the drive being the first
+/// part of the path of the address (`file:///C:/Users/me/a.png`); a Unix path begins with the slash that the third one is.
+#[cfg(feature = "gui")]
+pub fn file_address(path: &std::path::Path) -> String {
+    let text = path.display().to_string();
+    if cfg!(windows) { format!("file:///{}", text.replace('\\', "/")) } else { format!("file://{text}") }
+}

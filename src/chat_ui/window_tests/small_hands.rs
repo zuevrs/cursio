@@ -152,7 +152,7 @@ fn picture_file(name: &str, width: u32, height: u32) -> PathBuf {
 
 /// An answer with the picture on a line of its own, between two paragraphs, as an agent writes it.
 fn picture_words(path: &Path, alt: &str) -> String {
-    format!("The page:\n\n![{alt}](file://{})\n\nThat is all.", path.display())
+    format!("The page:\n\n![{alt}]({})\n\nThat is all.", crate::testkit::file_address(path))
 }
 
 fn clipboard_image(cx: &mut TestAppContext) -> Option<gpui_kit::Image> {

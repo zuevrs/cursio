@@ -20,7 +20,7 @@ fn picture_file(name: &str, width: u32, height: u32) -> PathBuf {
 
 /// The address of a file as the engine writes it into the card of a tool (`![image](file:///...)`).
 fn line_of(path: &Path) -> Detail {
-    Detail::Output(format!("![image](file://{})", path.display()))
+    Detail::Output(format!("![image]({})", crate::testkit::file_address(path)))
 }
 
 /// A call of a server's tool that went well, in the order of the Thread, and what it printed.

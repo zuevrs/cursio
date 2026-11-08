@@ -597,7 +597,7 @@ mod tests {
     fn picture_file(dir: &Path, name: &str) -> (PathBuf, String) {
         let path = dir.join(name);
         std::fs::write(&path, crate::region::placeholder()).unwrap();
-        let uri = format!("file://{}", path.display());
+        let uri = crate::testkit::file_address(&path);
         (path, uri)
     }
 
@@ -691,13 +691,13 @@ mod tests {
         let (_, uri) = picture_file(&dir, "real.png");
         let text = dir.join("text.png");
         std::fs::write(&text, b"these words are no picture").unwrap();
-        let text_uri = format!("file://{}", text.display());
+        let text_uri = crate::testkit::file_address(&text);
         let gone = "file:///no/such/place/gone.png";
         let bytes = format!("data:image/png;base64,{}", crate::mcp::base64(&crate::region::placeholder()));
         assert!(is_drawable(&picture(&uri, None)), "a file that says how big its picture is");
         assert!(is_drawable(&picture(&uri, Some("data:text/plain;base64,AAAA"))), "the file is the source, whatever came with it");
         assert!(!is_drawable(&picture(&text_uri, None)), "a file that is no picture says nothing of its size");
-        assert!(!is_drawable(&picture(&format!("file://{}", dir.display()), None)), "a folder is no picture");
+        assert!(!is_drawable(&picture(&crate::testkit::file_address(&dir), None)), "a folder is no picture");
         assert!(!is_drawable(&picture(gone, None)), "a file that is gone, and no bytes");
         assert!(is_drawable(&picture(gone, Some(&bytes))), "a file that is gone, whose bytes came");
         assert!(!is_drawable(&picture(gone, Some("data:text/plain;base64,AAAA"))), "bytes that are not an image's");
@@ -726,21 +726,21 @@ mod tests {
         }
         // A path with a space in it, as `file:` addresses write it.
         let (path, _) = picture_file(&dir, "with space.png");
-        assert_eq!(prose_of(&format!("file://{}", path.display().to_string().replace(' ', "%20"))), Prose::File(path));
+        assert_eq!(prose_of(&crate::testkit::file_address(&path).replace(' ', "%20")), Prose::File(path));
         // What is refused: a file that is not there, one that is not a picture, a folder with the name of one, one that is too big.
-        assert_eq!(prose_of(&format!("file://{}/missing.png", dir.display())), Prose::Refused, "a missing file");
+        assert_eq!(prose_of(&crate::testkit::file_address(&dir.join("missing.png"))), Prose::Refused, "a missing file");
         for name in ["notes.txt", "vector.svg", "page.pdf", "script.sh", "noextension", "tricky.png.exe"] {
             let (_, uri) = picture_file(&dir, name);
             assert_eq!(prose_of(&uri), Prose::Refused, "{name} is no picture");
         }
         std::fs::create_dir_all(dir.join("folder.png")).unwrap();
-        assert_eq!(prose_of(&format!("file://{}/folder.png", dir.display())), Prose::Refused, "a folder is not a file");
+        assert_eq!(prose_of(&crate::testkit::file_address(&dir.join("folder.png"))), Prose::Refused, "a folder is not a file");
         let big = dir.join("big.png");
         let file = std::fs::File::create(&big).unwrap();
         file.set_len(10 * 1024 * 1024).unwrap();
-        assert!(matches!(prose_of(&format!("file://{}", big.display())), Prose::File(_)), "10 MiB is the most there is");
+        assert!(matches!(prose_of(&crate::testkit::file_address(&big)), Prose::File(_)), "10 MiB is the most there is");
         file.set_len(10 * 1024 * 1024 + 1).unwrap();
-        assert_eq!(prose_of(&format!("file://{}", big.display())), Prose::Refused, "one byte more is too much");
+        assert_eq!(prose_of(&crate::testkit::file_address(&big)), Prose::Refused, "one byte more is too much");
         // A file of another computer, by the host in its address.
         let (_, uri) = picture_file(&dir, "far.png");
         assert_eq!(prose_of(&uri.replacen("file://", "file://some-other-computer.example", 1)), Prose::Refused);
@@ -997,8 +997,8 @@ mod in_a_window {
     fn a_picture_on_a_line_of_its_own_in_the_threads_words_is_drawn_at_most_360_points_high_and_what_is_not_there_is_quiet_words(cx: &mut TestAppContext) {
         let tall = picture_file("tall.png", 400, 1200);
         let said = format!(
-            "The page:\n\n![the page](file://{})\n\nOne that is gone:\n\n![gone](file:///no/such/picture.png)\n\nOne on the network:\n\n![net](https://example.com/a.png)\n\nThat is all.",
-            tall.display()
+            "The page:\n\n![the page]({})\n\nOne that is gone:\n\n![gone](file:///no/such/picture.png)\n\nOne on the network:\n\n![net](https://example.com/a.png)\n\nThat is all.",
+            crate::testkit::file_address(&tall)
         );
         let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![Event::Said { text: said, fresh: true }]);
         let look = |cx: &mut TestAppContext| {
@@ -1027,10 +1027,10 @@ mod in_a_window {
         let tall = picture_file("tall-again.png", 400, 1200);
         let small = picture_file("small.png", 160, 100);
         let said = format!(
-            "Wide:\n\n![banner](file://{})\n\nTall:\n\n![tall](file://{})\n\nSmall:\n\n![small](file://{})\n\nThat is all.",
-            banner.display(),
-            tall.display(),
-            small.display()
+            "Wide:\n\n![banner]({})\n\nTall:\n\n![tall]({})\n\nSmall:\n\n![small]({})\n\nThat is all.",
+            crate::testkit::file_address(&banner),
+            crate::testkit::file_address(&tall),
+            crate::testkit::file_address(&small)
         );
         let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![Event::Said { text: said, fresh: true }]);
         let look = |cx: &mut TestAppContext| {
