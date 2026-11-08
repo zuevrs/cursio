@@ -161,7 +161,7 @@ fn a_thread_that_goes_to_its_screen_is_held_until_its_conversation_is_in_the_scr
     assert_eq!(fs::read_to_string(chat_dir(&place).join("store.db-wal")).unwrap(), "wal");
     let meta = meta_of(&chat_dir(&place));
     assert_eq!(meta["hasConversation"], true, "{meta}");
-    assert_eq!(meta["cwd"], serde_json::json!(place.root.canonicalize().unwrap().to_string_lossy()), "{meta}");
+    assert_eq!(meta["cwd"], serde_json::json!(crate::os_fs::canonical(&place.root).unwrap().to_string_lossy()), "{meta}");
     assert_eq!(fs::read_to_string(thread_dir(&place).join("store.db")).unwrap(), MARKER, "the Thread keeps what it had");
 }
 
