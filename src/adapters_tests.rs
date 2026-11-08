@@ -48,6 +48,7 @@ struct Machine {
 }
 
 impl Machine {
+    #[cfg(unix)]
     fn new(name: &str) -> Machine {
         let root = Scratch::new(name);
         root.create();
@@ -155,6 +156,7 @@ fn an_npx_line_is_taken_apart_and_anything_else_is_left_alone() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn the_first_start_installs_once_into_a_folder_of_its_own_and_starts_node_directly() {
     let machine = Machine::new("adapters_layout");
@@ -188,6 +190,7 @@ fn the_first_start_installs_once_into_a_folder_of_its_own_and_starts_node_direct
     assert!(left.iter().all(|name| !name.contains("installing") && !name.starts_with(".npm-")), "{left:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_file_to_start_is_the_one_the_package_names_whatever_its_form() {
     let machine = Machine::new("adapters_bin_forms");
@@ -208,6 +211,7 @@ fn the_file_to_start_is_the_one_the_package_names_whatever_its_form() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_half_finished_install_is_never_used() {
     let machine = Machine::new("adapters_half");
@@ -232,6 +236,7 @@ fn a_half_finished_install_is_never_used() {
     assert!(matches!(start_in(&w, &line), Start::Direct { .. }));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_newer_adapter_waits_beside_the_old_and_is_taken_on_the_next_start() {
     let machine = Machine::new("adapters_flip");
@@ -268,6 +273,7 @@ fn a_newer_adapter_waits_beside_the_old_and_is_taken_on_the_next_start() {
     assert_eq!(fs::read_to_string(w.home.join("codex.current")).unwrap().trim(), "codex-1.0.0");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_failed_update_leaves_the_old_adapter_working_and_what_did_not_start_is_not_installed_again() {
     let machine = Machine::new("adapters_failed_update");
@@ -300,6 +306,7 @@ fn a_failed_update_leaves_the_old_adapter_working_and_what_did_not_start_is_not_
     assert!(!w.home.join("codex.skip").exists(), "a version that works clears what was said of the one before");
 }
 
+#[cfg(unix)]
 #[test]
 fn an_adapter_that_ended_before_it_answered_and_has_no_older_one_leaves_the_npx_line() {
     let machine = Machine::new("adapters_no_older");
@@ -322,6 +329,7 @@ fn an_adapter_that_ended_before_it_answered_and_has_no_older_one_leaves_the_npx_
     distrust(&w, &codex, "../codex-0.9.1");
 }
 
+#[cfg(unix)]
 #[test]
 fn what_cannot_be_done_leaves_the_npx_line_and_the_person_chooses_their_own() {
     let line = words("npx -y @agentclientprotocol/codex-acp");
@@ -361,6 +369,7 @@ fn what_cannot_be_done_leaves_the_npx_line_and_the_person_chooses_their_own() {
     assert!(off_by(Some("npx")) && off_by(Some(" NPX ")) && !off_by(Some("direct")) && !off_by(Some("")) && !off_by(None));
 }
 
+#[cfg(unix)]
 #[test]
 fn two_windows_installing_at_once_install_once() {
     let machine = Machine::new("adapters_two_windows");
@@ -381,6 +390,7 @@ fn two_windows_installing_at_once_install_once() {
     assert!(!told.lock().unwrap().is_empty(), "the one that waits is told how long, as the one that installs is");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_lock_of_a_process_that_is_gone_or_that_took_too_long_is_taken_over() {
     let machine = Machine::new("adapters_stale_lock");
@@ -402,6 +412,7 @@ fn a_lock_of_a_process_that_is_gone_or_that_took_too_long_is_taken_over() {
     assert!(!Lock::is_stale(&path));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_newer_one_is_looked_for_once_a_day() {
     let machine = Machine::new("adapters_daily");
@@ -426,6 +437,7 @@ fn a_newer_one_is_looked_for_once_a_day() {
     assert!(matches!(update(&w, &codex, failed_at, true, &mut nothing()), Err(Failed(words)) if words.contains("not one")));
 }
 
+#[cfg(unix)]
 #[test]
 fn the_time_that_npm_takes_is_told_while_it_works() {
     let machine = Machine::new("adapters_progress");
@@ -446,6 +458,7 @@ fn the_time_that_npm_takes_is_told_while_it_works() {
     assert!(told.last().unwrap() <= &took, "the last report says {:?} of a call that took {took:?}: {told:?}", told.last().unwrap());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_start_that_makes_the_adapter_ready_says_how_it_will_start() {
     let machine = Machine::new("adapters_make_ready");
@@ -472,6 +485,7 @@ fn a_start_that_makes_the_adapter_ready_says_how_it_will_start() {
     assert_eq!(make_ready_in(&machine.w(), &words("omp acp"), &mut |_, _| {}).how(), None);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_reason_is_said_once() {
     let machine = Machine::new("adapters_said_once");
@@ -485,6 +499,7 @@ fn a_reason_is_said_once() {
     assert!(said_once(&w, &codex, "Codex starts through npx: node was not found"));
 }
 
+#[cfg(unix)]
 #[test]
 fn the_listing_says_what_is_there_in_a_table_and_as_data() {
     let machine = Machine::new("adapters_listing");
@@ -531,6 +546,7 @@ fn cached(home: &Path, name: &str, bytes: usize, age: Duration, now: SystemTime)
     file
 }
 
+#[cfg(unix)]
 #[test]
 fn a_direct_start_gets_the_compile_cache_and_the_npx_line_does_not() {
     let machine = Machine::new("adapters_compile_cache_env");
@@ -560,6 +576,7 @@ fn a_direct_start_gets_the_compile_cache_and_the_npx_line_does_not() {
     assert!(!machine.bin.join("node-ran").exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn the_compile_cache_is_kept_for_a_day_and_never_over_its_size() {
     let machine = Machine::new("adapters_compile_cache_tidy");
@@ -585,6 +602,7 @@ fn the_compile_cache_is_kept_for_a_day_and_never_over_its_size() {
     assert_eq!(compile_cache_size(&w.home), 0);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_compile_cache_tidy_never_follows_a_link_out_of_the_cache() {
     let machine = Machine::new("adapters_compile_cache_link");
@@ -594,11 +612,11 @@ fn the_compile_cache_tidy_never_follows_a_link_out_of_the_cache() {
     fs::write(&outside, "not the cache's").unwrap();
     let folder = compile_cache_in(&w.home).join("v22.12.0-arm64-1f");
     fs::create_dir_all(&folder).unwrap();
-    std::os::unix::fs::symlink(&outside, folder.join("link")).unwrap();
+    crate::os_fs::symlink(&outside, folder.join("link")).unwrap();
     let elsewhere = machine.root.join("elsewhere");
     fs::create_dir_all(&elsewhere).unwrap();
     fs::write(elsewhere.join("kept"), "x").unwrap();
-    std::os::unix::fs::symlink(&elsewhere, compile_cache_in(&w.home).join("dir-link")).unwrap();
+    crate::os_fs::symlink(&elsewhere, compile_cache_in(&w.home).join("dir-link")).unwrap();
     tidy_cache_at(&w.home, now + KEEP_OLD_FOR * 3, 0);
     assert!(outside.is_file() && elsewhere.join("kept").is_file(), "a link is not followed, and nothing it points at is touched");
     // A cache that is not there is not an error.
@@ -606,6 +624,7 @@ fn the_compile_cache_tidy_never_follows_a_link_out_of_the_cache() {
     assert_eq!(compile_cache_size(&machine.root.join("none")), 0);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_listing_says_how_much_the_compile_cache_holds() {
     let machine = Machine::new("adapters_compile_cache_listing");
@@ -626,6 +645,7 @@ fn ahead(w: &Where, has: &[&str]) -> Vec<&'static str> {
     wanted_ahead(w, &|adapter| has.contains(&adapter.name)).into_iter().map(|adapter| adapter.name).collect()
 }
 
+#[cfg(unix)]
 #[test]
 fn an_agent_the_person_has_and_that_has_no_adapter_yet_is_put_on_the_computer_ahead_and_the_first_thread_finds_it() {
     let machine = Machine::new("adapters_ahead_first");
@@ -643,6 +663,7 @@ fn an_agent_the_person_has_and_that_has_no_adapter_yet_is_put_on_the_computer_ah
     assert_eq!(ahead(&w, &["codex", "claude"]), ["claude"], "an agent that has its adapter is not wanted again");
 }
 
+#[cfg(unix)]
 #[test]
 fn an_adapter_that_was_installed_and_did_not_start_is_not_put_on_the_computer_again_behind_the_persons_back() {
     let machine = Machine::new("adapters_ahead_skip");
@@ -652,6 +673,7 @@ fn an_adapter_that_was_installed_and_did_not_start_is_not_put_on_the_computer_ag
     assert_eq!(ahead(&w, &["pi", "claude"]), ["claude"], "what did not start waits for the look of the day, which tries a newer one");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_install_ahead_is_made_once_a_day_even_when_npm_cannot_be_reached() {
     let machine = Machine::new("adapters_ahead_daily");
@@ -666,6 +688,7 @@ fn the_install_ahead_is_made_once_a_day_even_when_npm_cannot_be_reached() {
     assert_eq!(ensure(&w, &claude, &mut nothing()), Ok("claude-0.9.1".to_string()), "a Thread that finds none installs it");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_thread_that_starts_while_the_install_ahead_goes_on_joins_it_and_is_told_how_long_it_waits() {
     let machine = Machine::new("adapters_ahead_joined");
@@ -693,6 +716,7 @@ fn a_thread_that_starts_while_the_install_ahead_goes_on_joins_it_and_is_told_how
     assert!(!told.lock().unwrap().is_empty(), "the Thread that waited was told, as the one that installs is (`Getting Codex ready`)");
 }
 
+#[cfg(unix)]
 #[test]
 fn an_install_that_waited_for_the_lock_finds_the_work_done_and_does_not_do_it_again() {
     // A look of the day that took the lock after a Thread's own install: the adapter is there, and npm is not asked to put it there again.
@@ -716,12 +740,14 @@ fn an_install_that_waited_for_the_lock_finds_the_work_done_and_does_not_do_it_ag
 
 /// The priority of a process (`nice`), read from outside it; none for a process that is no longer there (`getpriority` says -1 for that, and a
 /// program that nobody made special never has a nice of -1).
+#[cfg(unix)]
 fn nice_of(pid: libc::id_t) -> Option<i32> {
     // SAFETY: only reads the priority of a process.
     let nice = unsafe { libc::getpriority(libc::PRIO_PROCESS, pid) };
     (nice != -1).then_some(nice)
 }
 
+#[cfg(unix)]
 #[test]
 fn an_install_that_nobody_waits_for_runs_at_a_lower_priority_than_one_a_thread_waits_for() {
     // The stand-in npm says its own process number as an install begins and then waits (`delay`): the test reads the priority that the window gave
@@ -773,4 +799,25 @@ fn an_install_that_nobody_waits_for_runs_at_a_lower_priority_than_one_a_thread_w
     assert_eq!(ahead, (own_then + NICE_AHEAD).min(19), "the install ahead is nicer than the window by NICE_AHEAD, as far as 19 allows");
     assert_eq!(thread, own_now, "the install that a Thread waits for runs as the window does");
     LOWER.with(|lower| assert!(!lower.get(), "the thread is not left at a low priority"));
+}
+
+/// The old folder of an adapter is kept a day for what still runs from it, and the day is counted from the start that proved the new one, not
+/// from the day the old one was installed. A folder's time is set through the right to write its attributes: a handle that was opened to read
+/// cannot set it on Windows, and the old folder was then tidied away a day after it was installed.
+#[test]
+fn the_old_folder_of_an_adapter_has_the_day_of_the_start_that_proved_the_new_one() {
+    let root = Scratch::new("adapters_old_folder_day");
+    root.create();
+    let w = Where { home: root.join("adapters"), path: OsString::new() };
+    let codex = adapter("codex");
+    whole(&w.home, "codex-0.9.1", &codex.package, "0.9.1");
+    whole(&w.home, "codex-1.0.0", &codex.package, "1.0.0");
+    write_pointer(&w.home, "codex", "current", "codex-0.9.1").unwrap();
+    write_pointer(&w.home, "codex", "next", "codex-1.0.0").unwrap();
+    let installed = SystemTime::now() - KEEP_OLD_FOR * 3;
+    crate::os_fs::set_modified(&w.home.join("codex-0.9.1"), installed).unwrap();
+    proved(&w, &codex, "codex-1.0.0");
+    assert_eq!(read_folder(&w.home, "codex", "current").as_deref(), Some("codex-1.0.0"));
+    let counted_from = fs::metadata(w.home.join("codex-0.9.1")).unwrap().modified().unwrap();
+    assert!(counted_from > installed + KEEP_OLD_FOR * 2, "the folder says the day of the proof, and not the day it was installed");
 }

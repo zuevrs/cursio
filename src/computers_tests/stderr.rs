@@ -5,6 +5,7 @@
 use super::*;
 use crate::remote::{MOST_EXEC_ERR, MOST_EXEC_OUT};
 
+#[cfg(unix)]
 #[test]
 fn a_line_the_far_cursio_prints_on_its_error_output_is_printed_here_and_its_exit_code_is_kept() {
     let stand = Stand::new("stderr-line");
@@ -16,6 +17,7 @@ fn a_line_the_far_cursio_prints_on_its_error_output_is_printed_here_and_its_exit
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn what_the_far_cursio_prints_on_both_outputs_stays_on_its_own_one() {
     let stand = Stand::new("stderr-both");
@@ -26,6 +28,7 @@ fn what_the_far_cursio_prints_on_both_outputs_stays_on_its_own_one() {
     assert_eq!(err, "cursio: and this on its error output\n", "the far output is not mixed into the error output");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_far_cursio_that_prints_its_error_in_several_lines_has_every_line_printed_in_its_order() {
     let stand = Stand::new("stderr-lines");
@@ -35,6 +38,7 @@ fn a_far_cursio_that_prints_its_error_in_several_lines_has_every_line_printed_in
     assert_eq!(err, "cursio: first\n  second, indented\n\nlast, no newline", "as it came");
 }
 
+#[cfg(unix)]
 #[test]
 fn an_error_output_past_its_limit_is_told_in_words_and_never_cut_without_a_word() {
     let stand = Stand::new("stderr-flood");
@@ -48,6 +52,7 @@ fn an_error_output_past_its_limit_is_told_in_words_and_never_cut_without_a_word(
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn an_output_past_its_limit_names_the_output_and_its_own_limit() {
     let stand = Stand::new("stderr-flood-out");
@@ -56,6 +61,7 @@ fn an_output_past_its_limit_names_the_output_and_its_own_limit() {
     assert_eq!(error.to_string(), format!("me@devbox.example.com said more than {MOST_EXEC_OUT} bytes, which no answer is: it was ended"));
 }
 
+#[cfg(unix)]
 #[test]
 fn an_end_that_was_ssh_own_is_told_in_its_words_with_what_to_do_and_the_exit_is_1() {
     let stand = Stand::new("stderr-ssh-own");
@@ -67,6 +73,7 @@ fn an_end_that_was_ssh_own_is_told_in_its_words_with_what_to_do_and_the_exit_is_
     assert_eq!(err.matches("Permission denied").count(), 1, "ssh's words once, inside the explanation and not printed again: {err}");
 }
 
+#[cfg(unix)]
 #[test]
 fn an_end_with_255_and_no_words_at_all_says_that_the_computer_closed_the_connection() {
     let stand = Stand::new("stderr-255-silent");
@@ -76,6 +83,7 @@ fn an_end_with_255_and_no_words_at_all_says_that_the_computer_closed_the_connect
     assert_eq!(err, "cursio: devbox: me@devbox.example.com closed the connection without saying why\n");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_far_cursio_that_ends_well_prints_what_it_said_on_its_error_output_too() {
     // A warning is not a failure: what a command prints there as it goes is what a person here sees as it ends.
@@ -86,6 +94,7 @@ fn a_far_cursio_that_ends_well_prints_what_it_said_on_its_error_output_too() {
     assert_eq!(err, "cursio: a note, not a failure\n");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_computer_nobody_named_and_a_flag_without_its_name_are_told_by_this_program_and_end_with_2() {
     let stand = Stand::new("stderr-named");

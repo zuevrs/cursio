@@ -58,7 +58,7 @@ fn wait_timeout_carries_the_pane_current_state_and_message_in_words_and_json() {
 
 #[test]
 fn a_start_that_cannot_work_answers_at_once_closes_the_dead_pane_and_max_children_names_pane_close() {
-    use std::os::unix::net::UnixStream;
+    use crate::os_socket::Stream as UnixStream;
 
     for sample in [
         "zsh: command not found: nonexistent\n",

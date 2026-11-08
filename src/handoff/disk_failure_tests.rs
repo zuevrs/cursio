@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::atomic_file::kit;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
 fn names_in(dir: &Path) -> Vec<String> {
@@ -13,6 +14,7 @@ fn names_in(dir: &Path) -> Vec<String> {
     names
 }
 
+#[cfg(unix)]
 #[test]
 fn an_agent_with_a_very_long_name_or_none_that_a_file_can_hold_still_gets_its_brief_whole_and_for_the_person_alone() {
     let dir = kit::folder("handoff-names");
@@ -37,6 +39,7 @@ fn an_agent_with_a_very_long_name_or_none_that_a_file_can_hold_still_gets_its_br
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_brief_that_a_size_limit_cuts_is_not_left_half_written_and_the_briefs_before_it_are_as_they_were() {
     if let Some(dir) = kit::child_folder() {

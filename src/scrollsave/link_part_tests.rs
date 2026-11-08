@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::atomic_file::kit;
-use std::os::unix::fs::symlink;
+use crate::os_fs::symlink;
 
 const DAY: Duration = Duration::from_secs(24 * 3_600);
 

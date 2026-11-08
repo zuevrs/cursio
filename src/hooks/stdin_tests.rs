@@ -41,7 +41,7 @@ fn a_report_whose_rest_comes_after_its_first_byte_is_waited_for_to_its_end() {
 fn nothing_in_time_is_no_report() {
     let begun = Instant::now();
     assert_eq!(report_when_it_comes(parts(&[(600, "{}")]), Duration::from_millis(30)), None, "a program that says nothing is not waited for");
-    assert!(begun.elapsed() < Duration::from_millis(400), "and the hook is not held up by it");
+    assert!(begun.elapsed() < crate::testkit::slack_below(Duration::from_millis(400), Duration::from_millis(600)), "and the hook is not held up by it");
 }
 
 #[test]

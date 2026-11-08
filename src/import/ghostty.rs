@@ -569,7 +569,7 @@ shell-integration = zsh
         assert!(places[0].ends_with(".config/ghostty/themes"));
         let outside = super::super::tests::folder("ghostty-outside");
         std::fs::write(outside.join("out"), NORD).unwrap();
-        std::os::unix::fs::symlink(outside.join("out"), dir.join("link")).unwrap();
+        crate::os_fs::symlink(outside.join("out"), dir.join("link")).unwrap();
         assert!(find_theme(&[dir], "link").is_none());
     }
 

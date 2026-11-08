@@ -32,6 +32,7 @@ fn pixels(count: usize) -> Vec<u8> {
 
 /// An object of shared memory of its own: `length` bytes long, holding `bytes` at its start, with the permissions `mode`. Its name, or none where
 /// no object can be made here (a name is short, as macOS allows 31 bytes).
+#[cfg(unix)]
 fn make(bytes: &[u8], length: usize, mode: u32) -> Option<String> {
     static CALLS: AtomicUsize = AtomicUsize::new(0);
     let name = format!("/cursio6-{}-{}", std::process::id(), CALLS.fetch_add(1, Ordering::Relaxed));
@@ -67,6 +68,7 @@ fn make(bytes: &[u8], length: usize, mode: u32) -> Option<String> {
 }
 
 /// Takes the object away, if it is there: what a test that did not hand it over leaves behind.
+#[cfg(unix)]
 fn remove(name: &str) {
     let c_name = std::ffi::CString::new(name).unwrap();
     // SAFETY: a valid name; this only removes the name.
@@ -74,6 +76,7 @@ fn remove(name: &str) {
 }
 
 /// Whether the object can still be opened.
+#[cfg(unix)]
 fn is_there(name: &str) -> bool {
     let c_name = std::ffi::CString::new(name).unwrap();
     // SAFETY: a valid name; the object is opened for reading, and closed at once.
@@ -99,6 +102,7 @@ macro_rules! object {
 
 // ---- what is taken --------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[test]
 fn a_picture_in_shared_memory_is_taken_as_that_picture_and_the_object_is_taken_away() {
     let held = pixels(4 * 2 * 4);
@@ -114,6 +118,7 @@ fn a_picture_in_shared_memory_is_taken_as_that_picture_and_the_object_is_taken_a
     assert!(!is_there(&name), "the protocol gives the object to the terminal, which takes it away once it has read it");
 }
 
+#[cfg(unix)]
 #[test]
 fn an_object_that_a_system_rounds_up_to_whole_pages_gives_the_pixels_that_s_and_v_say() {
     // The object is longer than the picture (a whole page or more): what s and v ask for is taken, and nothing of the rest.
@@ -125,6 +130,7 @@ fn an_object_that_a_system_rounds_up_to_whole_pages_gives_the_pixels_that_s_and_
     assert_eq!(store.total_bytes(), held.len(), "only the pixels are charged to the store");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_part_of_an_object_that_o_and_s_name_is_the_picture_and_a_png_is_known_by_its_header() {
     let picture = png(2, 2);
@@ -137,6 +143,7 @@ fn the_part_of_an_object_that_o_and_s_name_is_the_picture_and_a_png_is_known_by_
     assert_eq!(store.get(1).map(|image| (image.width, image.height)), Some((2, 2)));
 }
 
+#[cfg(unix)]
 #[test]
 fn the_name_is_taken_with_or_without_the_slash_that_the_system_asks_for() {
     let held = pixels(2 * 2 * 4);
@@ -181,6 +188,7 @@ fn an_object_that_is_not_there_is_refused_in_words() {
     assert!(store.refusal().is_some_and(|why| why.contains("shared memory cannot be read") && why.contains("not there")), "{:?}", store.refusal());
 }
 
+#[cfg(unix)]
 #[test]
 fn shared_memory_is_opened_for_reading_only_so_an_object_that_may_not_be_read_is_not_read() {
     // Written to and never read, by its owner's own permission: the terminal asks to read it, and is told no.
@@ -192,6 +200,7 @@ fn shared_memory_is_opened_for_reading_only_so_an_object_that_may_not_be_read_is
     remove(&name);
 }
 
+#[cfg(unix)]
 #[test]
 fn an_object_larger_than_the_store_keeps_is_refused_before_it_is_mapped_and_a_part_of_it_is_still_a_part() {
     let name = object!(&[], MAX_BYTES + 4 * 1024 * 1024, 0o600);
@@ -204,6 +213,7 @@ fn an_object_larger_than_the_store_keeps_is_refused_before_it_is_mapped_and_a_pa
     assert_eq!(part, pixels(512));
 }
 
+#[cfg(unix)]
 #[test]
 fn an_offset_past_the_end_or_a_size_of_nothing_holds_nothing() {
     let name = object!(&pixels(64), 64, 0o600);
@@ -212,6 +222,7 @@ fn an_offset_past_the_end_or_a_size_of_nothing_holds_nothing() {
     assert_eq!(super::files::read_shared(name.as_bytes(), 0, Some(0)), Ok(Vec::new()));
 }
 
+#[cfg(unix)]
 #[test]
 fn pixels_that_are_not_the_size_that_s_and_v_say_are_no_picture_for_a_file_or_for_shared_memory() {
     // Shared memory that holds fewer pixels than s and v say (200 by 200 is 160,000 bytes, and the object holds 64 or a page or two).
@@ -247,6 +258,7 @@ fn pixels_that_are_not_the_size_that_s_and_v_say_are_no_picture_for_a_file_or_fo
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_or_an_object_that_holds_no_picture_is_refused_for_a_png_and_the_reason_is_kept() {
     // `f=100` says a PNG: a text file, an empty file or the half of a PNG is no picture whatever its name says, and none is kept as a sliver.
@@ -282,6 +294,7 @@ fn a_file_or_an_object_that_holds_no_picture_is_refused_for_a_png_and_the_reason
     assert_eq!(store.refusal(), Some("the shared memory does not hold a picture"));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_size_that_no_store_could_hold_costs_no_read_at_all() {
     // The file is named with the name that the protocol asks of a file that the terminal removes: it is not removed, because it is not read.
@@ -312,6 +325,7 @@ fn a_size_that_no_store_could_hold_costs_no_read_at_all() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_to_dev_zero_and_a_file_that_has_gone_are_refused_at_once() {
     let dir = kit::folder("t6-zero");
@@ -334,6 +348,7 @@ fn a_link_to_dev_zero_and_a_file_that_has_gone_are_refused_at_once() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_that_is_a_picture_with_a_pipe_put_in_its_place_is_not_waited_for() {
     // The name that was a picture a moment ago is a pipe now: the file is opened without waiting and looked at once it is open.
@@ -356,6 +371,7 @@ fn a_file_that_is_a_picture_with_a_pipe_put_in_its_place_is_not_waited_for() {
 
 // ---- a pane that nobody can see -------------------------------------------------------------
 
+#[cfg(unix)]
 #[test]
 fn a_pane_that_is_not_in_view_reads_nothing_and_a_picture_that_is_sent_is_taken_as_ever() {
     let dir = kit::folder("t6-unseen");
@@ -390,6 +406,7 @@ fn a_pane_that_is_not_in_view_reads_nothing_and_a_picture_that_is_sent_is_taken_
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_pane_of_another_computer_opens_no_shared_memory_either() {
     let name = object!(&pixels(16), 16, 0o600);

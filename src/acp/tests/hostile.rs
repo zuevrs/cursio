@@ -827,7 +827,7 @@ fn a_file_or_a_terminal_that_the_agent_asks_for_is_refused_and_nothing_is_read_o
     std::fs::write(&secret, "THE-SECRET-OF-THE-FILE").unwrap();
     let link = dir.join("link-out.txt");
     let _ = std::fs::remove_file(&link);
-    std::os::unix::fs::symlink(&secret, &link).unwrap();
+    crate::os_fs::symlink(&secret, &link).unwrap();
     let must_not_be_made = dir.join("made-by-the-agent.txt");
     let _ = std::fs::remove_file(&must_not_be_made);
     let asks = [

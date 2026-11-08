@@ -109,6 +109,7 @@ fn shown_after_typing(shell: &str, home: &Path, path: &str, line: &str) -> Strin
     String::from_utf8_lossy(&said).into_owned()
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_typed_into_the_shell_of_a_pane_finds_cursio_through_the_folder_of_the_panes() {
     let Some(zsh) = ["/bin/zsh", "/usr/bin/zsh", "/opt/homebrew/bin/zsh", "/usr/local/bin/zsh"].iter().find(|path| Path::new(path).exists()) else {

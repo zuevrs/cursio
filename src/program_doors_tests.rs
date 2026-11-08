@@ -18,6 +18,7 @@ pub(crate) fn from_here(target: &Path) -> PathBuf {
     way.join(target.strip_prefix("/").unwrap())
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_that_is_not_named_from_the_root_is_no_place_to_look_for_a_program() {
     let scratch = Scratch::new("program-doors-relative");

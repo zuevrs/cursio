@@ -20,6 +20,7 @@ const NOW: u64 = 1_800_000_000;
 /// A `curl` that stands for GitHub: its first answer (`--head`) is a redirect to the asset host, or what a file `head-sum` or `head-dmg` of the test's own says;
 /// the file is `sum.bin` or `dmg.bin`, appended to a `.part` that is there when it is told to resume (`-C`), and what `exit-sum`, `exit-dmg` say it ends with
 /// and `sleep-dmg` says it waits first. Each start is written down: the arguments, a line for each, then `--end`.
+#[cfg(unix)]
 fn stand_in(dir: &Path) -> PathBuf {
     let here = dir.display();
     stage::executable(
@@ -71,6 +72,7 @@ struct Net {
 }
 
 impl Net {
+    #[cfg(unix)]
     fn new(name: &str) -> Net {
         let dir = crate::testkit::scratch::fresh(&format!("update-download-{name}"));
         assert!(!dir.to_string_lossy().contains('\''), "the script quotes the folder in single quotes");
@@ -296,6 +298,7 @@ fn the_words_of_a_failed_download_are_read_back_as_one_clean_line() {
 
 // ---- what is run, on a stand-in for curl ------------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[test]
 fn a_download_comes_whole_under_its_name_with_its_sum_and_the_folder_keeps_it_alone() {
     let net = Net::new("happy");
@@ -327,6 +330,7 @@ fn a_download_comes_whole_under_its_name_with_its_sum_and_the_folder_keeps_it_al
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn curl_is_told_https_only_nothing_followed_the_size_capped_and_nothing_about_us() {
     let net = Net::new("words");
@@ -365,6 +369,7 @@ fn curl_is_told_https_only_nothing_followed_the_size_capped_and_nothing_about_us
     assert!(!every_word.concat().contains(env!("CARGO_PKG_VERSION")), "no version of this app is in a request");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_whose_sum_is_not_the_checksums_is_removed_with_its_half_made_files_and_says_so() {
     let net = Net::new("wrong-sum");
@@ -377,6 +382,7 @@ fn a_file_whose_sum_is_not_the_checksums_is_removed_with_its_half_made_files_and
     assert!(matches!(net.fetch(), Outcome::Whole(_)));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_that_came_to_nothing_or_is_short_ends_in_one_state_with_words() {
     let net = Net::new("short");
@@ -388,6 +394,7 @@ fn a_file_that_came_to_nothing_or_is_short_ends_in_one_state_with_words() {
     assert_eq!(names(&net.tag_dir()), Vec::<String>::new());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_over_the_cap_is_refused_by_curl_and_again_by_its_size() {
     let net = Net::new("cap");
@@ -401,6 +408,7 @@ fn a_file_over_the_cap_is_refused_by_curl_and_again_by_its_size() {
     assert_eq!(names(&net.tag_dir()), Vec::<String>::new());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_release_with_no_file_is_gone_and_a_missing_checksum_asks_nothing_of_the_big_file() {
     let net = Net::new("gone");
@@ -413,6 +421,7 @@ fn a_release_with_no_file_is_gone_and_a_missing_checksum_asks_nothing_of_the_big
     assert_eq!(names(&net.tag_dir()), Vec::<String>::new(), "the checksum that came is not kept");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_checksum_that_is_not_a_sum_of_this_file_stops_the_download_before_the_file() {
     let net = Net::new("bad-sum");
@@ -430,6 +439,7 @@ fn a_checksum_that_is_not_a_sum_of_this_file_stops_the_download_before_the_file(
     assert_eq!(net.fetch(), Outcome::Failed(Failure::BadSum), "a checksum that is not the size of a line");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_redirect_to_a_host_that_is_not_github_is_not_followed_and_the_host_is_never_asked() {
     let net = Net::new("foreign");
@@ -446,6 +456,7 @@ fn a_redirect_to_a_host_that_is_not_github_is_not_followed_and_the_host_is_never
     assert_eq!(names(&net.tag_dir()), Vec::<String>::new());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_redirect_with_no_place_and_an_answer_that_is_neither_are_trouble_with_words() {
     let net = Net::new("trouble");
@@ -460,6 +471,7 @@ fn a_redirect_with_no_place_and_an_answer_that_is_neither_are_trouble_with_words
     assert!(matches!(net.fetch(), Outcome::Whole(_)));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_that_drops_and_a_program_that_is_not_there_end_in_words_and_leave_no_part() {
     let net = Net::new("drops");
@@ -474,6 +486,7 @@ fn a_link_that_drops_and_a_program_that_is_not_there_end_in_words_and_leave_no_p
     assert_eq!(missing, Outcome::Failed(Failure::Net("curl was not found".into())));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_version_that_is_no_safe_name_is_refused_and_nothing_is_started() {
     let net = Net::new("refused");
@@ -486,6 +499,7 @@ fn a_version_that_is_no_safe_name_is_refused_and_nothing_is_started() {
     assert!(!updates_dir(&net.root).exists(), "and no folder was made");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_disk_that_cannot_take_the_file_says_why_in_the_systems_words() {
     let net = Net::new("disk");
@@ -517,6 +531,7 @@ fn outcome_words(outcome: &Outcome) -> String {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_missing_shasum_removes_the_file_it_could_not_check() {
     let net = Net::new("no-shasum");
@@ -525,6 +540,7 @@ fn a_missing_shasum_removes_the_file_it_could_not_check() {
     assert_eq!(names(&net.tag_dir()), Vec::<String>::new(), "a file that was not checked is not kept");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_part_that_a_killed_download_left_is_resumed_once_and_checked_as_a_whole_file_is() {
     let net = Net::new("resume");
@@ -538,6 +554,7 @@ fn a_part_that_a_killed_download_left_is_resumed_once_and_checked_as_a_whole_fil
     assert_eq!(gets[1].windows(2).filter(|pair| *pair == ["-C", "-"]).count(), 1, "the file goes on from where it stopped, once");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_part_that_is_not_what_the_release_serves_is_never_trusted_and_is_not_resumed_again() {
     let net = Net::new("garbage-part");
@@ -550,6 +567,7 @@ fn a_part_that_is_not_what_the_release_serves_is_never_trusted_and_is_not_resume
     assert!(net.gets().iter().all(|run| !run.windows(2).any(|pair| pair == ["-C", "-"])), "and goes on from nothing: there was no `.part` to resume");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_that_is_whole_already_asks_nothing_and_one_that_the_disk_changed_is_fetched_again() {
     let net = Net::new("had");
@@ -564,6 +582,7 @@ fn a_file_that_is_whole_already_asks_nothing_and_one_that_the_disk_changed_is_fe
     assert_eq!(net.gets().len(), 2);
 }
 
+#[cfg(unix)]
 #[test]
 fn two_windows_at_once_make_one_download_and_the_second_is_told_busy() {
     let net = Net::new("two-windows");
@@ -588,6 +607,7 @@ fn two_windows_at_once_make_one_download_and_the_second_is_told_busy() {
     assert!(matches!(net.fetch(), Outcome::Had(_)));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_lock_that_a_dead_process_or_an_old_day_left_is_let_go_of_and_a_lock_of_a_live_one_is_not() {
     let net = Net::new("lock");

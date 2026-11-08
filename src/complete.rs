@@ -1862,6 +1862,7 @@ mod tests {
     /// Whether the system refuses this program a pseudo terminal ("Operation not permitted", as
     /// the sandbox of an agent says it). The zsh that completes runs in one, and where it cannot
     /// have one it says nothing: this asks the system what zsh asked, once nothing has come back.
+    #[cfg(unix)]
     fn pty_refused() -> bool {
         let (mut master, mut slave) = (0, 0);
         // SAFETY: the out-pointers are valid; no name, modes or size are asked for.
@@ -1893,6 +1894,7 @@ mod tests {
     /// `ask`, for a line that zsh has something to offer for: asked again while the answer is
     /// nothing, until `CEILING` is up, or the system is seen to refuse zsh its pseudo terminal
     /// (asking again would then only be waiting).
+    #[cfg(unix)]
     fn ask_patiently(work: &Path, line: &str, cache: &Path, aliases: Option<&Path>, home: &Path) -> Vec<Candidate> {
         let deadline = Instant::now() + CEILING;
         loop {
@@ -2071,6 +2073,7 @@ mod tests {
 
     /// What zsh offers in a folder with a few things in it: it needs a zsh, and
     /// is left out where there is none.
+    #[cfg(unix)]
     #[test]
     fn zsh_is_asked_what_it_would_offer() {
         if !available() {
@@ -2209,6 +2212,7 @@ mod tests {
     /// The aliases that a user's own zsh has are known to the shell that is asked, so that
     /// `go ` is completed as `cd ` is. It runs zsh, in a home of its own with a `.zshrc`
     /// that is only for this: nothing of the user's is read or written.
+    #[cfg(unix)]
     #[test]
     fn the_aliases_of_a_zshrc_are_what_completes_a_line() {
         if !available() {
@@ -2343,6 +2347,7 @@ mod tests {
         clear_in_band_cache();
     }
 
+    #[cfg(unix)]
     #[test]
     fn in_process_completes_paths_executables_git_and_aliases_under_5ms() {
         static NEXT_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);

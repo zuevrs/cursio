@@ -5,6 +5,7 @@
 use super::*;
 
 /// A browser with one page that says `words` when its text is asked for. Every call it is given is kept.
+#[cfg(unix)]
 fn page_saying(calls: Calls, words: &'static str) -> Arc<Cdp> {
     let (cdp, _thread) = crate::browser::tests::pretend_browser(move |asked| {
         lock(&calls).push(asked.clone());
@@ -38,6 +39,7 @@ fn passkeys(messages: &mpsc::Receiver<Message>, for_how_long: Duration) -> Vec<S
     told
 }
 
+#[cfg(unix)]
 #[test]
 fn a_page_that_stood_for_five_seconds_and_speaks_of_a_passkey_beside_a_way_to_sign_in_is_told_to_the_window_once() {
     let calls: Calls = Arc::default();
@@ -55,6 +57,7 @@ fn a_page_that_stood_for_five_seconds_and_speaks_of_a_passkey_beside_a_way_to_si
     assert!(asked[0]["params"]["expression"].as_str().is_some_and(|js| js.contains("innerText") && js.contains("40000")), "{asked:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_page_that_does_not_speak_of_a_key_is_read_once_and_nothing_is_told() {
     let calls: Calls = Arc::default();
@@ -67,6 +70,7 @@ fn a_page_that_does_not_speak_of_a_key_is_read_once_and_nothing_is_told() {
     assert_eq!(calls_of(&calls, "Runtime.evaluate").len(), 1);
 }
 
+#[cfg(unix)]
 #[test]
 fn what_is_not_a_web_page_is_never_read() {
     let calls: Calls = Arc::default();
@@ -81,6 +85,7 @@ fn what_is_not_a_web_page_is_never_read() {
     assert!(calls_of(&calls, "Runtime.evaluate").is_empty(), "nothing was asked of a page that is not a web page");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_page_that_cannot_be_read_is_told_of_to_nobody() {
     let (cdp, _thread) = crate::browser::tests::pretend_browser(|asked| {

@@ -9,6 +9,7 @@ use std::time::Duration;
 
 /// The list as the verb says it, in words and in JSON, where the programs in `staged` are on the folders that are looked in and the person's `[[agents]]`
 /// are `entries`. No program runs for a version except the nine cards' own, which are stand-ins that print nothing.
+#[cfg(unix)]
 fn said(tag: &str, entries: &[(&str, &str)], staged: &[&str]) -> (String, Vec<Value>) {
     let root = std::env::temp_dir().join(format!("cursio-roster-own-words-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -31,6 +32,7 @@ fn named<'a>(rows: &'a [Value], name: &str) -> Vec<&'a Value> {
     rows.iter().filter(|row| row["name"].as_str() == Some(name)).collect()
 }
 
+#[cfg(unix)]
 #[test]
 fn r1_the_list_says_an_entry_that_runs_a_cards_program_under_its_own_name_once_with_the_line_that_starts_it() {
     let (words, rows) = said("r1", &[("Fast Codex", "codex --profile fast")], &["codex"]);
@@ -44,6 +46,7 @@ fn r1_the_list_says_an_entry_that_runs_a_cards_program_under_its_own_name_once_w
     assert_eq!(named(&rows, "Codex").len(), 1, "the card's own row is still there, once: {rows:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn r2_the_list_does_not_say_an_entry_with_a_cards_own_name_again() {
     let (words, rows) = said("r2", &[("Claude Code", "claude --my-flags"), ("codex", "codex --fast")], &["claude", "codex"]);
@@ -51,6 +54,7 @@ fn r2_the_list_does_not_say_an_entry_with_a_cards_own_name_again() {
     assert!(!words.contains("--my-flags") && !words.contains("--fast"), "the card's row says the card's program, as it did: {words}");
 }
 
+#[cfg(unix)]
 #[test]
 fn r3_the_list_says_each_of_two_entries_of_one_program_and_one_name_twice_once() {
     let (words, rows) = said("r3", &[("Fast Codex", "codex --fast"), ("Deep Codex", "codex --deep"), ("deep codex", "codex --deeper")], &["codex"]);
@@ -60,6 +64,7 @@ fn r3_the_list_says_each_of_two_entries_of_one_program_and_one_name_twice_once()
     assert_eq!(rows[10]["command"], "codex --deeper");
 }
 
+#[cfg(unix)]
 #[test]
 fn r4_the_list_says_an_entry_of_a_missing_cards_program_as_not_installed_and_still_says_it() {
     let (words, rows) = said("r4", &[("Work Codex", "codex --work")], &[]);

@@ -47,6 +47,7 @@ struct Case {
     ask: Ask,
 }
 
+#[cfg(unix)]
 fn json_case(kind: Kind) -> Case {
     let trusts = kind.key == "codex";
     Case {
@@ -121,6 +122,7 @@ fn mcp_case() -> Case {
     }
 }
 
+#[cfg(unix)]
 fn cases() -> Vec<Case> {
     let mut all: Vec<Case> = json_kinds().into_iter().map(json_case).collect();
     all.push(extension_case(Which::Pi));
@@ -191,6 +193,7 @@ fn round_of(case: &Case, verbs: (&str, &str)) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(unix)]
 #[test]
 fn two_installs_at_the_same_moment_leave_what_one_install_leaves() {
     let mut faults = Vec::new();
@@ -209,6 +212,7 @@ fn two_installs_at_the_same_moment_leave_what_one_install_leaves() {
     assert!(faults.is_empty(), "{faults:#?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn an_install_and_an_uninstall_at_the_same_moment_leave_a_whole_file_in_one_state_or_the_other() {
     let mut faults = Vec::new();
@@ -233,7 +237,9 @@ fn an_install_and_an_uninstall_at_the_same_moment_leave_a_whole_file_in_one_stat
 /// Watches the two files of dsh from a thread of its own while `work` runs, and counts the moments in which it could take the turn of the
 /// folder and found one of the two files there and not the other: a moment in which a second Cursio would have been let in between the
 /// two steps. The state is read again under the turn, which nobody else can change then, so a file that was only on its way is not counted.
+#[cfg(unix)]
 fn half_moments(place: &Place, work: impl FnOnce()) -> usize {
+    #[cfg(unix)]
     use std::os::fd::AsRawFd as _;
     use std::sync::atomic::{AtomicBool, Ordering};
     let (patch, plugin) = (place.files[0].clone(), place.files[1].clone());
@@ -264,6 +270,7 @@ fn half_moments(place: &Place, work: impl FnOnce()) -> usize {
     })
 }
 
+#[cfg(unix)]
 #[test]
 fn an_install_and_an_uninstall_of_dsh_keep_the_turn_of_the_folder_from_the_first_of_the_two_files_to_the_last() {
     // dsh does not start with a plugin it cannot load, and `dsh_install` puts the plugin in first for that. Each file was changed under the

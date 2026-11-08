@@ -4,7 +4,9 @@
 //! no line of words repeats the person's file.
 
 use std::collections::BTreeMap;
-use std::os::unix::fs::{PermissionsExt as _, symlink};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt as _;
+use crate::os_fs::symlink;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize as _;
@@ -288,6 +290,7 @@ pub struct Setup {
 }
 
 /// Makes `state` of `kind` in the temporary home `home` (which is there already).
+#[cfg(unix)]
 pub fn build(state: State, kind: &Kind, home: &Path) -> Setup {
     let folder = home.join(kind.folder);
     let path = folder.join(kind.file);

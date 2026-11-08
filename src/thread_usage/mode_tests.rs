@@ -1,8 +1,10 @@
 //! What was used by each Thread is kept for the person alone.
 
 use super::*;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
+#[cfg(unix)]
 #[test]
 fn the_usage_of_the_threads_is_kept_for_the_person_alone() {
     let dir = crate::atomic_file::kit::folder("usage-mode");

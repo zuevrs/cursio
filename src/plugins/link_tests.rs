@@ -18,8 +18,10 @@ fn a_link_at_the_extension_file_stays_a_link_and_the_file_it_points_at_has_the_e
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_that_is_not_there_is_made_with_the_usual_mode_and_the_folder_it_needs() {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
     let dir = kit::folder("plugins-plain");
     let file = Which::Pi.file_in(&dir);

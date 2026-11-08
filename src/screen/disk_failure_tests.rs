@@ -4,6 +4,7 @@
 
 use super::{LOG_GROWS_TO, LOG_KEEPS, trim_log};
 use crate::atomic_file::kit;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
@@ -24,6 +25,7 @@ fn names_in(dir: &Path) -> Vec<String> {
     names
 }
 
+#[cfg(unix)]
 #[test]
 fn a_log_that_has_grown_is_cut_to_its_last_lines_whole_for_the_person_alone_and_one_that_has_not_is_left() {
     let dir = kit::folder("screen-log-cut");
@@ -51,6 +53,7 @@ fn a_log_that_has_grown_is_cut_to_its_last_lines_whole_for_the_person_alone_and_
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_cut_that_a_size_limit_stops_leaves_the_whole_log_and_no_piece() {
     if let Some(dir) = kit::child_folder() {

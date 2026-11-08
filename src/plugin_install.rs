@@ -249,19 +249,22 @@ pub fn is_strict_install_id(id: &str) -> bool {
         .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
 }
 
+/// What tells a folder of an address or a path from the one before it: `/` in a git address and on every system, and `\` too in a path of Windows.
+const FOLDER_SEPARATORS: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
+
 /// Extracts the expected plugin folder/id stem from a git URL or filesystem path.
 pub fn source_folder_stem(raw: &str) -> Option<String> {
     let trimmed = raw
         .trim()
-        .trim_end_matches('/')
+        .trim_end_matches(FOLDER_SEPARATORS)
         .trim_end_matches(".git")
-        .trim_end_matches('/');
+        .trim_end_matches(FOLDER_SEPARATORS);
     let after_colon = if trimmed.starts_with("git@") {
         trimmed.split_once(':').map(|(_, p)| p).unwrap_or(trimmed)
     } else {
         trimmed
     };
-    let stem = after_colon.rsplit('/').next()?.trim();
+    let stem = after_colon.rsplit(FOLDER_SEPARATORS).next()?.trim();
     if stem.is_empty() {
         None
     } else {
@@ -364,7 +367,7 @@ fn resolve_source(raw: &str, opts: &InstallOptions) -> Result<ResolvedSource, St
         if !expanded.exists() {
             return Err("That folder does not exist".to_string());
         }
-        let canon = fs::canonicalize(&expanded).unwrap_or(expanded);
+        let canon = crate::os_fs::canonical(&expanded).unwrap_or(expanded);
         let expected_id = source_folder_stem(s).or_else(|| {
             canon
                 .file_name()
@@ -663,9 +666,9 @@ fn tree_too_big(total_bytes: u64, max_total_bytes: u64) -> String {
 /// inside it (Cursio's own data folder is inside a home folder, and a copy of a folder into itself goes on until the path is too long), and
 /// that the caps are counted as the copy is made.
 pub(crate) fn copy_source_tree(src: &Path, dst: &Path, limits: CopyLimits) -> Result<(), String> {
-    let from = fs::canonicalize(src).map_err(|e| format!("resolve {}: {}", src.display(), crate::io_words::why(&e)))?;
+    let from = crate::os_fs::canonical(src).map_err(|e| format!("resolve {}: {}", src.display(), crate::io_words::why(&e)))?;
     if let (Some(parent), Some(name)) = (dst.parent(), dst.file_name())
-        && let Ok(parent) = fs::canonicalize(parent)
+        && let Ok(parent) = crate::os_fs::canonical(parent)
         && parent.join(name).starts_with(&from)
     {
         return Err("refused: that folder holds the place where Cursio keeps its plugins and their data: give the folder of the plugin itself".to_string());
@@ -745,7 +748,7 @@ pub fn validate_staged_plugin(
     max_total_bytes: u64,
     max_file_bytes: u64,
 ) -> Result<PluginManifest, String> {
-    let canon_root = fs::canonicalize(staging_dir)
+    let canon_root = crate::os_fs::canonical(staging_dir)
         .map_err(|e| format!("resolve staging folder {}: {}", staging_dir.display(), crate::io_words::why(&e)))?;
 
     let mut total_bytes: u64 = 0;
@@ -832,7 +835,7 @@ fn validate_tree_walk(
                     ));
                 }
             }
-            if let Ok(canon_target) = fs::canonicalize(&path)
+            if let Ok(canon_target) = crate::os_fs::canonical(&path)
                 && !canon_target.starts_with(root)
             {
                 return Err(format!(
@@ -1765,7 +1768,7 @@ fn load_one_catalog(
 
     let url = if is_git_url(s) || expanded.exists() {
         if expanded.exists() {
-            fs::canonicalize(&expanded)
+            crate::os_fs::canonical(&expanded)
                 .unwrap_or(expanded)
                 .to_string_lossy()
                 .into_owned()
@@ -2108,6 +2111,7 @@ title = "Ping"
         let _ = fs::remove_dir_all(&root);
     }
 
+    #[cfg(unix)]
     #[test]
     fn repository_git_hooks_never_run_during_install() {
         let root = make_temp_dir("no_hooks");

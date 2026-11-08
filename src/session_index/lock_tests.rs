@@ -8,13 +8,16 @@
 
 use super::*;
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use std::os::fd::AsRawFd as _;
+#[cfg(unix)]
 use std::os::unix::process::CommandExt as _;
 use std::process::{Command, Stdio};
 
 /// A child of this process that has a copy of `fd` and keeps it for as long as it lives, started by a thread of its own: what any program
 /// started at that moment holds until its `exec` (here the flag that closes the copy at the `exec` is taken off, so that the child holds
 /// it for as long as the test wants and the test does not depend on how long a fork takes).
+#[cfg(unix)]
 fn forked_holding(fd: i32) -> std::process::Child {
     std::thread::spawn(move || {
         let mut command = Command::new("sleep");
@@ -32,6 +35,7 @@ fn forked_holding(fd: i32) -> std::process::Child {
     .expect("the thread that forks ended")
 }
 
+#[cfg(unix)]
 #[test]
 fn a_lock_that_is_dropped_is_free_for_the_next_taker_though_a_child_forked_meanwhile_holds_a_copy_of_the_file() {
     let scratch = Scratch::new("session-index-lock");

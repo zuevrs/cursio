@@ -37,7 +37,7 @@ impl Home {
         let dir = work_folder(name);
         let link = dir.with_file_name(format!("{}-link", dir.file_name().and_then(|name| name.to_str()).unwrap_or("home")));
         let _ = std::fs::remove_file(&link);
-        std::os::unix::fs::symlink(&dir, &link).expect("a link to the home folder");
+        crate::os_fs::symlink(&dir, &link).expect("a link to the home folder");
         Home::called(dir, link)
     }
 

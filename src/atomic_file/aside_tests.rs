@@ -4,7 +4,7 @@
 use super::kit::{folder, synced_here};
 use super::*;
 use std::collections::BTreeMap;
-use std::os::unix::fs::symlink;
+use crate::os_fs::symlink;
 
 fn mode_of(path: &Path) -> u32 {
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
@@ -20,6 +20,7 @@ fn text(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap()
 }
 
+#[cfg(unix)]
 #[test]
 fn a_copy_is_made_as_name_bad_for_the_person_alone_and_is_on_the_disk_before_it_is_told() {
     let dir = folder("aside-copy");
@@ -74,6 +75,7 @@ fn a_later_file_takes_the_place_of_the_copy_whole_and_a_copy_that_cannot_be_made
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_is_moved_where_it_can_be_and_a_link_is_copied_and_stays_where_it_is() {
     let dir = folder("aside-move");

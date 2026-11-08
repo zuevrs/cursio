@@ -281,6 +281,7 @@ exit 3
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_install_that_takes_long_is_told_on_the_error_output_and_ends_in_one_line() {
         let root = Scratch::new("quiet-install");

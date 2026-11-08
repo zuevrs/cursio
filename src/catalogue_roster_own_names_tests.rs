@@ -31,11 +31,13 @@ fn place(name: &str) -> (PathBuf, PathBuf, PathBuf) {
 }
 
 /// A program that does nothing.
+#[cfg(unix)]
 fn stand_in(dir: &Path, name: &str) {
     crate::testkit::stage::executable(&dir.join(name), "#!/bin/sh\nexit 0\n");
 }
 
 /// A program that says in `marker` that it was run, and does nothing else.
+#[cfg(unix)]
 fn marked(dir: &Path, name: &str, marker: &Path) {
     crate::testkit::stage::executable(&dir.join(name), format!("#!/bin/sh\necho ran >> '{}'\n", marker.display()));
 }
@@ -55,6 +57,7 @@ fn row_of(entry: &RosterEntry) -> (String, String, String) {
     (entry.id.to_string(), entry.name.to_string(), entry.command.to_string())
 }
 
+#[cfg(unix)]
 #[test]
 fn r1_an_entry_that_runs_a_cards_program_under_a_name_of_its_own_is_listed_once_under_that_name() {
     let (root, bin, home) = place("r1");
@@ -76,6 +79,7 @@ fn r1_an_entry_that_runs_a_cards_program_under_a_name_of_its_own_is_listed_once_
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[cfg(unix)]
 #[test]
 fn r1_the_command_of_a_card_exactly_under_another_name_is_a_row_of_its_own_and_the_card_keeps_its_row() {
     let (root, bin, home) = place("r1-exact");
@@ -89,6 +93,7 @@ fn r1_the_command_of_a_card_exactly_under_another_name_is_a_row_of_its_own_and_t
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[cfg(unix)]
 #[test]
 fn r2_an_entry_with_a_cards_own_name_is_the_cards_row_and_no_other() {
     let (root, bin, home) = place("r2");
@@ -103,6 +108,7 @@ fn r2_an_entry_with_a_cards_own_name_is_the_cards_row_and_no_other() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[cfg(unix)]
 #[test]
 fn r3_two_entries_that_run_one_program_are_a_row_each_and_one_name_twice_is_one_row() {
     let (root, bin, home) = place("r3");
@@ -127,6 +133,7 @@ fn r3_two_entries_that_run_one_program_are_a_row_each_and_one_name_twice_is_one_
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[cfg(unix)]
 #[test]
 fn r4_a_cards_program_that_is_missing_is_not_installed_for_the_card_and_the_entry_is_listed_by_its_own_program() {
     let (root, bin, home) = place("r4");

@@ -75,6 +75,7 @@ fn program_text(kind: Program, runs: &Path, gate: &Path) -> String {
     }
 }
 
+#[cfg(unix)]
 fn make_gate(path: &Path) {
     let name = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
     // SAFETY: a name that was just made, and a mode.
@@ -84,6 +85,7 @@ fn make_gate(path: &Path) {
 
 /// Lets the program at the gate go on. The gate is opened for writing without waiting: it opens only when the program is there to read it, so a
 /// program that has not come to it yet is tried again until it has (the test never waits on the pipe itself, which would hang for good).
+#[cfg(unix)]
 fn let_go(gate: &Path, within: Duration) -> bool {
     let until = Instant::now() + crate::testkit::slack_for(within);
     loop {
@@ -95,11 +97,13 @@ fn let_go(gate: &Path, within: Duration) -> bool {
     }
 }
 
+#[cfg(unix)]
 fn alive(pid: i32) -> bool {
     // SAFETY: signal 0 only asks whether the process is there.
     unsafe { libc::kill(pid, 0) == 0 }
 }
 
+#[cfg(unix)]
 fn nice_of(pid: libc::id_t) -> Option<i32> {
     // SAFETY: only reads the priority of a process; -1 is what a process that is gone gives, and nothing here has a nice of -1.
     let nice = unsafe { libc::getpriority(libc::PRIO_PROCESS, pid) };
@@ -132,6 +136,7 @@ struct Machine {
 }
 
 impl Machine {
+    #[cfg(unix)]
     fn new(name: &str, kind: Program) -> Machine {
         let root = Scratch::new(name);
         root.create();
@@ -182,8 +187,10 @@ impl Machine {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Machine {
     /// A test that fails while the program waits at the gate does not leave it there for good: one that began and did not end is let go.
+    #[cfg(unix)]
     fn drop(&mut self) {
         let said = |word: &str| self.lines().iter().filter(|line| line.split_whitespace().next() == Some(word)).count();
         if self.gated && said("start") > said("end") {
@@ -238,6 +245,7 @@ fn the_card_names_one_file_of_the_package_for_each_machine_and_pi_names_none() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn only_the_file_the_card_names_is_taken_of_a_folder_that_holds_other_programs_too() {
     let machine = Machine::new("adapters_warm_only_one", Program::Quick);
@@ -252,7 +260,7 @@ fn only_the_file_the_card_names_is_taken_of_a_folder_that_holds_other_programs_t
     let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
     assert_eq!(native_program_in(&w.home, folder, &codex, os, arch), Some(bin.join("codex")), "the one the card names, and no other of the folder");
     // A file that is there and cannot be run is none, and so is the one that is not there.
-    fs::set_permissions(bin.join("codex"), fs::Permissions::from_mode(0o644)).unwrap();
+    crate::os_fs::set_mode(&bin.join("codex"), 0o644).unwrap();
     assert_eq!(native_program_in(&w.home, folder, &codex, os, arch), None, "not a program");
     fs::remove_file(bin.join("codex")).unwrap();
     assert_eq!(native_program_in(&w.home, folder, &codex, os, arch), None, "the hosts beside it are never taken in its place");
@@ -260,6 +268,7 @@ fn only_the_file_the_card_names_is_taken_of_a_folder_that_holds_other_programs_t
     assert_eq!(native_program_in(&w.home, "pi-1.0.0", &adapter("pi"), os, arch), None);
 }
 
+#[cfg(unix)]
 #[test]
 fn an_install_that_puts_a_new_folder_in_place_runs_its_native_program_once_with_version_after_it_and_does_not_wait_for_it() {
     let machine = Machine::new("adapters_warm_background", Program::Gated).with_program_of("codex");
@@ -286,6 +295,7 @@ fn an_install_that_puts_a_new_folder_in_place_runs_its_native_program_once_with_
     assert_eq!(machine.asked("install"), 1);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_look_of_the_day_that_installs_a_newer_folder_runs_its_program_too_and_the_old_mark_is_replaced() {
     let machine = Machine::new("adapters_warm_update", Program::Quick).with_program_of("claude");
@@ -304,6 +314,7 @@ fn the_look_of_the_day_that_installs_a_newer_folder_runs_its_program_too_and_the
     assert_eq!(fs::read_to_string(w.home.join("claude.warmed")).unwrap().trim(), "claude-0.9.2", "the mark names the newer version, once for each version");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_says_a_great_deal_is_not_held_by_what_it_says() {
     // Its words go nowhere: a pipe that nobody reads would hold it at its first 64 KB for good, and the thread that waits for it would wait for the clock.
@@ -318,6 +329,7 @@ fn a_program_that_says_a_great_deal_is_not_held_by_what_it_says() {
     assert_eq!(machine.lines().iter().filter(|line| line.starts_with("end")).count(), 2);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_never_ends_is_ended_when_the_clock_runs_out_and_nothing_of_it_is_left() {
     let machine = Machine::new("adapters_warm_hung", Program::Hung).with_program_of("codex");
@@ -338,6 +350,7 @@ fn a_program_that_never_ends_is_ended_when_the_clock_runs_out_and_nothing_of_it_
     unsafe { libc::kill(-pid_of(&first), libc::SIGKILL) };
 }
 
+#[cfg(unix)]
 #[test]
 fn nothing_is_run_when_the_direct_start_is_off_or_the_file_is_not_there_or_the_card_names_none_and_nothing_is_marked() {
     let machine = Machine::new("adapters_warm_nothing", Program::Quick).with_program_of("codex");
@@ -357,6 +370,7 @@ fn nothing_is_run_when_the_direct_start_is_off_or_the_file_is_not_there_or_the_c
     assert!(machine.lines().is_empty(), "claiming runs nothing: {:?}", machine.lines());
 }
 
+#[cfg(unix)]
 #[test]
 fn it_is_done_once_for_each_version_whoever_asks_again_after_a_restart_too() {
     let machine = Machine::new("adapters_warm_once", Program::Quick).with_program_of("codex");
@@ -379,6 +393,7 @@ fn it_is_done_once_for_each_version_whoever_asks_again_after_a_restart_too() {
     assert_eq!(claim_warm(&again, &codex, newer, os, arch, false), Some(next));
 }
 
+#[cfg(unix)]
 #[test]
 fn an_install_that_failed_or_a_folder_that_was_already_chosen_runs_nothing_and_marks_nothing() {
     let machine = Machine::new("adapters_warm_failed", Program::Quick).with_program_of("codex");
@@ -399,6 +414,7 @@ fn an_install_that_failed_or_a_folder_that_was_already_chosen_runs_nothing_and_m
     assert_eq!(machine.lines().iter().filter(|line| line.starts_with("start")).count(), 1, "and its program was run the once: {:?}", machine.lines());
 }
 
+#[cfg(unix)]
 #[test]
 fn the_mark_of_a_folder_that_is_gone_is_taken_away_with_it_and_the_folder_put_in_place_again_is_run_again() {
     let machine = Machine::new("adapters_warm_tidy", Program::Quick).with_program_of("codex");

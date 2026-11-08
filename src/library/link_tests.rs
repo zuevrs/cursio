@@ -16,8 +16,10 @@ fn a_link_at_a_file_of_the_library_stays_a_link_whether_the_file_is_private_or_n
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_that_the_library_writes_again_through_a_link_has_the_mode_that_was_asked_for() {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
     let dir = kit::folder("library-links-mode");
     let theirs = dir.join("dotfiles").join("mcp.toml");

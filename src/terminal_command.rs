@@ -288,6 +288,7 @@ mod tests {
     }
 
     impl Place {
+        #[cfg(unix)]
         fn new(name: &str) -> Place {
             let root = std::env::temp_dir().join(format!("cursio-terminal-command-{}-{name}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);
@@ -314,6 +315,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_bare_name_is_found_in_the_folders_that_are_looked_in_and_only_there() {
         let place = Place::new("bare");
@@ -326,6 +328,7 @@ mod tests {
         assert!(matches!(resolve("standin", None, &[PathBuf::from("relative/bin")]), Err(Why::NotFound(_))), "a folder that is not from the root is no place");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_path_is_the_file_it_says_and_a_folder_or_a_file_that_cannot_run_is_not_a_program() {
         let place = Place::new("path");
@@ -341,6 +344,7 @@ mod tests {
         assert!(matches!(resolve("bin/standin", None, &[]), Err(Why::NotFound(_))), "with no folder it is from wherever this program is, which has none");
     }
 
+    #[cfg(unix)]
     #[test]
     fn prepare_gives_the_found_program_first_and_its_words_after_it() {
         let place = Place::new("prepare");

@@ -5,7 +5,7 @@
 use super::*;
 use crate::wire::{VERSION, control, read_raw};
 use std::io::Write as _;
-use std::os::unix::net::UnixStream;
+use crate::os_socket::Stream as UnixStream;
 
 #[test]
 fn the_json_has_the_new_number_as_pane_and_the_old_one_beside_it() {

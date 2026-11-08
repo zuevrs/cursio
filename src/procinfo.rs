@@ -12,7 +12,22 @@ pub fn home() -> Option<PathBuf> {
     if let Some(pinned) = TEST_HOME.with(|slot| slot.borrow().clone()) {
         return Some(pinned);
     }
-    crate::os_paths::home_var().map(PathBuf::from)
+    home_from(crate::os_paths::home_var())
+}
+
+/// `home` with what the environment says given. A Unix says what `HOME` says, none where it is not set. A Windows account that has no
+/// `USERPROFILE` is given what `os_paths::home_dir` gives (the folder that the logon set, else one that no one can write in), so that the
+/// folders of the agents and of Cursio's hooks are not made as a bare `.claude` in whatever folder the program was started in, and the
+/// sessions that are listed are not none for want of a home.
+pub(crate) fn home_from(var: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        Some(crate::config::home_of(var))
+    }
+    #[cfg(not(windows))]
+    {
+        var.map(PathBuf::from)
+    }
 }
 
 #[cfg(test)]

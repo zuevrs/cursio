@@ -59,6 +59,7 @@ fn real_shell() -> Option<&'static str> {
 /// it, with its echo on, and the shell in front of it), and then is a real interactive shell. Its first lines let it end at once when it is not run
 /// on a terminal, which is how `first_run` pays the system's first look at a new program (macOS holds it back for 0.2 s) before the test starts
 /// its clock.
+#[cfg(unix)]
 pub(super) fn slow_shell(name: &str, seconds: u64) -> Option<String> {
     let shell = real_shell()?;
     let dir = scratch::fresh(&format!("slow-shell-{name}"));
@@ -174,6 +175,7 @@ fn a_helper_whose_shell_was_found_in_front_but_not_idle_takes_its_place_and_one_
     assert_eq!(judged(&server, SEATED_IDLE_MANAGER), Ok(()));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_helper_whose_shell_is_slow_to_start_is_at_work_until_its_line_has_run_and_a_line_that_fails_frees_its_place_then() {
     // A start is judged by the caps of this computer first; that they are the usual ones is what the numbers below count on.
@@ -232,6 +234,7 @@ fn a_helper_whose_shell_is_slow_to_start_is_at_work_until_its_line_has_run_and_a
 /// external program (`sleep`) and then waits inside the shell (`zselect`), and before the prompt is drawn the terminal's echo is on, however long that
 /// takes, so the shell is in front but is not found idle; at the prompt the echo is off and it is. Whether a program was found in front during the
 /// startup is printed: it is what a rule that waited for a program to be seen would have read as the line's own.
+#[cfg(unix)]
 #[test]
 fn a_real_shell_that_reads_a_slow_startup_file_is_found_in_front_but_not_idle_until_its_prompt() {
     if !Path::new("/bin/zsh").exists() {

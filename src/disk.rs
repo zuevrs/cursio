@@ -449,7 +449,7 @@ pub fn index_up_to(root: &Path, cap: usize) -> Vec<String> {
             continue;
         }
         if let Ok(path) = entry.path().strip_prefix(root) {
-            found.push(path.to_string_lossy().into_owned());
+            found.push(crate::os_fs::git_name(path));
             if found.len() >= cap {
                 break;
             }
@@ -639,7 +639,9 @@ fn git_in(path: &str, home: &str) -> Option<PathBuf> {
         }
     }
     dirs.push(format!("{home}/.nix-profile/bin"));
-    dirs.into_iter().map(|dir| Path::new(&dir).join("git")).filter(|path| path.is_absolute()).find(|path| {
+    // A program has the file name that the system runs: `git` on a Unix, `git.exe` and the other endings of PATHEXT on Windows.
+    let files = crate::os_exec::program_names("git");
+    dirs.into_iter().flat_map(|dir| files.iter().map(move |file| Path::new(&dir).join(file))).filter(|path| path.is_absolute()).find(|path| {
         path.is_file()
             && (!cfg!(target_os = "macos")
                 || path != Path::new("/usr/bin/git")
@@ -983,8 +985,10 @@ mod tests {
         assert_eq!(listing.more, 0);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_folders_in_a_folder_are_listed_and_not_opened() {
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt;
         // A folder that cannot be opened is in the list all the same: it is not opened to list the one it is in.
         // (A Mac makes the user let Cursio into Desktop, Documents and Downloads when they are opened, and
@@ -1220,9 +1224,11 @@ mod tests {
         true
     }
 
+    #[cfg(unix)]
     #[test]
     fn git_is_told_from_a_place_that_refuses_it_its_hooks_folder_by_what_it_says() {
         let output = |code: i32, said: &str| {
+            #[cfg(unix)]
             use std::os::unix::process::ExitStatusExt;
             Some(std::process::Output { status: std::process::ExitStatus::from_raw(code << 8), stdout: Vec::new(), stderr: said.as_bytes().to_vec() })
         };
@@ -1494,6 +1500,7 @@ mod glance_tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_named_pipe_is_not_read_and_is_not_waited_for() {
         let dir = folder("fifo");

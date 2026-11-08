@@ -1,5 +1,6 @@
 use super::*;
 
+#[cfg(unix)]
 #[test]
 fn servers_for_session_includes_library_mcp_servers_after_cursio_mcp_and_skips_unstartable_without_secrets() {
     let dir = crate::testkit::scratch::fresh("acp-lib-servers");
@@ -184,6 +185,7 @@ fn pi_thread_does_not_say_no_tools_when_pi_acp_refuses_mcp_servers() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn pi_extension_registers_cursio_tools_for_active_level_and_keeps_self_pane_refusal() {
     let Some(node) = ["node", "/opt/homebrew/bin/node", "/usr/local/bin/node"]

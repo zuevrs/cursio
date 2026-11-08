@@ -181,7 +181,7 @@ fn a_link_a_folder_and_the_files_past_the_third_are_left_alone() {
     let elsewhere = scratch("elsewhere");
     let target = write(&elsewhere, "real.log", &format!("{failure}\n"));
     // A link to a file that holds the failure, and a folder whose name ends the way a log's does, are not read.
-    std::os::unix::fs::symlink(&target, folder.join("linked.log")).unwrap();
+    crate::os_fs::symlink(&target, folder.join("linked.log")).unwrap();
     std::fs::create_dir(folder.join("dir.log")).unwrap();
     assert_eq!(failure_since(facts(), std::slice::from_ref(&folder), "ses_a", since), None);
     // Three newer files without it hide an older one that has it: no more than the newest three are read.

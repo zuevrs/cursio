@@ -996,7 +996,7 @@ mod tests {
         assert!(matches!(standing(yes(&exe, &["mcp", "--all"]), &exe), Standing::Current(serve) if serve == ["--all"]));
         // The same file by another way to it is the same.
         let linked = dir.join("link");
-        std::os::unix::fs::symlink(&exe, &linked).unwrap();
+        crate::os_fs::symlink(&exe, &linked).unwrap();
         assert!(matches!(standing(yes(&linked, &["mcp"]), &exe), Standing::Current(_)));
         // Another program, there or gone.
         let other = dir.join("other");

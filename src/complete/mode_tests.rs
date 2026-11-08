@@ -2,8 +2,10 @@
 
 use super::*;
 use crate::atomic_file::kit;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
+#[cfg(unix)]
 #[test]
 fn the_aliases_of_the_persons_zsh_are_kept_for_the_person_alone() {
     // With this set the aliases are asked of a zsh in a pseudo terminal, which is not what is looked at here (and is not run on this Mac).

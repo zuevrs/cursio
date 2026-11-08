@@ -146,8 +146,10 @@ fn the_file_keeps_the_last_fifty_and_lets_go_of_a_line_it_cannot_read() {
     assert_eq!(newest[0].way, Way::NewThread, "the newest is first");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_file_is_private_and_holds_no_words_of_a_conversation_or_a_path() {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
     let home = Scratch::new("timeline_private");
     let file = home.join("switch-timeline.jsonl");

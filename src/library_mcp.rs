@@ -964,7 +964,7 @@ mod tests {
         let (home, folders, library) = fixture("undo");
         let original = "{\"mcpServers\":{\"mine\":{\"command\":\"mine\"}},\n \"theme\" :   \"dark\"}"; // odd spacing, no newline at the end
         std::fs::write(folders.cursor.join("mcp.json"), original).unwrap();
-        std::fs::set_permissions(folders.cursor.join("mcp.json"), std::fs::Permissions::from_mode(0o644)).unwrap();
+        crate::os_fs::set_mode(&folders.cursor.join("mcp.json"), 0o644).unwrap();
         change(&library, &folders, Agent::Cursor, &names(&["docs"]), false, false);
         assert_eq!(std::fs::metadata(folders.cursor.join("mcp.json")).unwrap().permissions().mode() & 0o777, 0o600);
         assert_ne!(read(&folders.cursor.join("mcp.json")), original);

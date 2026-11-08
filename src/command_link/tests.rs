@@ -4,7 +4,9 @@
 use super::*;
 use crate::testkit::scratch::Scratch;
 use crate::testkit::stage;
-use std::os::unix::fs::{PermissionsExt, symlink};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+use crate::os_fs::symlink;
 
 /// A scratch home with Cursio in its `Applications` folder, and folders to put the link in.
 struct Mac {
@@ -14,6 +16,7 @@ struct Mac {
 }
 
 impl Mac {
+    #[cfg(unix)]
     fn new(name: &str) -> Mac {
         let root = Scratch::new(name);
         // The home is the path with its links followed, as the program of an app is, so that what the tests compare is one spelling.
@@ -41,11 +44,13 @@ impl Mac {
     }
 }
 
+#[cfg(unix)]
 fn is_root() -> bool {
     // SAFETY: `geteuid` cannot fail.
     unsafe { libc::geteuid() == 0 }
 }
 
+#[cfg(unix)]
 #[test]
 fn the_first_place_that_the_shell_searches_and_cursio_can_write_to_gets_the_link() {
     let mac = Mac::new("link-first");
@@ -59,6 +64,7 @@ fn the_first_place_that_the_shell_searches_and_cursio_can_write_to_gets_the_link
     assert_eq!(state(&mac.know(&path), &RealDisk), State::Linked { at: local.join(COMMAND) });
 }
 
+#[cfg(unix)]
 #[test]
 fn a_place_that_the_shell_does_not_search_is_skipped() {
     let mac = Mac::new("link-not-searched");
@@ -68,6 +74,7 @@ fn a_place_that_the_shell_does_not_search_is_skipped() {
     assert_eq!(Mac::target(&local), None);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_that_does_not_exist_is_not_made() {
     let mac = Mac::new("link-not-made");
@@ -78,6 +85,7 @@ fn a_folder_that_does_not_exist_is_not_made() {
     assert!(!local.exists(), "the folder that was not there is still not there");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_that_cannot_be_written_is_skipped_and_no_password_is_asked() {
     if is_root() {
@@ -101,6 +109,7 @@ fn a_folder_that_cannot_be_written_is_skipped_and_no_password_is_asked() {
     std::fs::set_permissions(&local, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn a_path_with_none_of_the_four_places_says_so_and_gives_the_command() {
     let mac = Mac::new("link-no-place");
@@ -121,6 +130,7 @@ fn the_command_for_the_person_is_quoted_for_a_shell_and_wears_sudo_only_where_it
     assert_eq!(by(false), "ln -sf '/Applications/Cursio'\\''s/Cursio.app/Contents/MacOS/cursio' '/usr/local/bin/cursio'");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_that_is_already_right_is_left_alone() {
     let mac = Mac::new("link-already");
@@ -133,6 +143,7 @@ fn a_link_that_is_already_right_is_left_alone() {
     assert_eq!(names.len(), 1, "nothing else was made beside it: {names:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_that_goes_through_another_name_of_the_same_app_is_right_too() {
     let mac = Mac::new("link-other-name");
@@ -144,6 +155,7 @@ fn a_link_that_goes_through_another_name_of_the_same_app_is_right_too() {
     assert_eq!(state(&mac.know(std::slice::from_ref(&local)), &RealDisk), State::Linked { at: local.join(COMMAND) });
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_of_cursios_to_an_app_that_is_gone_is_mended_whole() {
     let mac = Mac::new("link-gone");
@@ -159,6 +171,7 @@ fn a_link_of_cursios_to_an_app_that_is_gone_is_mended_whole() {
     assert_eq!(state(&mac.know(&path), &RealDisk), State::Linked { at: local.join(COMMAND) });
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_to_another_copy_of_cursio_is_stale_and_is_mended_to_this_one() {
     let mac = Mac::new("link-other-copy");
@@ -174,6 +187,7 @@ fn a_link_to_another_copy_of_cursio_is_stale_and_is_mended_to_this_one() {
     assert!(other.exists(), "the other copy is not touched");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_that_is_not_cursios_is_never_replaced() {
     let mac = Mac::new("link-file");
@@ -190,6 +204,7 @@ fn a_file_that_is_not_cursios_is_never_replaced() {
     assert!(local.join(COMMAND).is_file());
 }
 
+#[cfg(unix)]
 #[test]
 fn somebody_elses_link_that_works_is_never_replaced() {
     let mac = Mac::new("link-theirs");
@@ -202,6 +217,7 @@ fn somebody_elses_link_that_works_is_never_replaced() {
     assert_eq!(Mac::target(&local), Some(theirs));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_dangling_link_that_is_not_cursios_is_not_what_the_shell_finds_and_is_not_written_over() {
     let mac = Mac::new("link-dangling");
@@ -215,6 +231,7 @@ fn a_dangling_link_that_is_not_cursios_is_not_what_the_shell_finds_and_is_not_wr
     assert_eq!(Mac::target(&local), Some(nowhere), "it is as it was");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_dangling_link_alone_leaves_no_place() {
     let mac = Mac::new("link-dangling-alone");
@@ -225,6 +242,7 @@ fn a_dangling_link_alone_leaves_no_place() {
     assert!(install(&mac.know(&path), &RealDisk).is_err());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_relative_link_is_read_from_the_folder_it_is_in() {
     let mac = Mac::new("link-relative");
@@ -233,6 +251,7 @@ fn a_relative_link_is_read_from_the_folder_it_is_in() {
     assert_eq!(state(&mac.know(std::slice::from_ref(&local)), &RealDisk), State::Linked { at: local.join(COMMAND) });
 }
 
+#[cfg(unix)]
 #[test]
 fn the_shell_finds_the_first_cursio_in_its_own_order() {
     let mac = Mac::new("link-order");
@@ -244,6 +263,7 @@ fn the_shell_finds_the_first_cursio_in_its_own_order() {
     assert_eq!(state(&mac.know(&[bin.clone(), local.clone()]), &RealDisk), State::Elsewhere { at: bin.join(COMMAND) });
 }
 
+#[cfg(unix)]
 #[test]
 fn remove_takes_the_links_of_cursios_and_nothing_else() {
     let mac = Mac::new("link-remove");
@@ -263,6 +283,7 @@ fn remove_takes_the_links_of_cursios_and_nothing_else() {
     assert_eq!(state(&mac.know(&path), &RealDisk), State::Elsewhere { at: usr.join(COMMAND) });
 }
 
+#[cfg(unix)]
 #[test]
 fn remove_works_when_the_shell_could_not_be_asked() {
     let mac = Mac::new("link-remove-unknown");
@@ -272,6 +293,7 @@ fn remove_works_when_the_shell_could_not_be_asked() {
     assert_eq!(remove(&know, &RealDisk), Ok(vec![local.join(COMMAND)]));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_is_not_in_applications_is_not_linked() {
     let mac = Mac::new("link-outside");
@@ -303,6 +325,7 @@ fn a_program_that_is_not_in_applications_is_not_linked() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_shell_that_could_not_be_asked_means_nothing_is_done() {
     let mac = Mac::new("link-unknown");
@@ -367,10 +390,12 @@ fn only_the_shells_whose_words_are_known_are_asked_and_only_for_the_path() {
 }
 
 /// A shell of the test's own: it ignores what it is given and runs `body`.
+#[cfg(unix)]
 fn stand_in_shell(mac: &Mac, body: &str) -> PathBuf {
     stage::executable(&mac.home.join("shell"), format!("#!/bin/sh\n{body}\n"))
 }
 
+#[cfg(unix)]
 #[test]
 fn what_a_login_shell_prints_is_read_for_the_path_alone() {
     let mac = Mac::new("link-shell-answers");
@@ -381,6 +406,7 @@ fn what_a_login_shell_prints_is_read_for_the_path_alone() {
     assert!(!kept.contains("SECRET"), "{kept}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_shell_that_does_not_answer_in_time_is_left_alone() {
     let mac = Mac::new("link-shell-hangs");

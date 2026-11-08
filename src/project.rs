@@ -1170,8 +1170,8 @@ mod tests {
         let root = top.join("app");
         write(&root, "src/main.rs", "fn main() {}\n");
         write(&top, "secret.txt", "not the project's\n");
-        std::os::unix::fs::symlink(top.join("secret.txt"), root.join("link.txt")).unwrap();
-        std::os::unix::fs::symlink(&top, root.join("up")).unwrap();
+        crate::os_fs::symlink(top.join("secret.txt"), root.join("link.txt")).unwrap();
+        crate::os_fs::symlink(&top, root.join("up")).unwrap();
         assert_eq!(inside(&root, "src/main.rs").unwrap(), root.join("src/main.rs"));
         assert_eq!(inside(&root, &root.join("src/main.rs").to_string_lossy()).unwrap(), root.join("src/main.rs"));
         for refused in ["../secret.txt", "src/../../secret.txt", "src/..", "link.txt", "up/secret.txt", "up"] {

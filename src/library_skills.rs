@@ -365,7 +365,7 @@ mod tests {
         // A link of the person's to somewhere else.
         let elsewhere = home.join("dotfiles/notes");
         std::fs::create_dir_all(&elsewhere).unwrap();
-        std::os::unix::fs::symlink(&elsewhere, dir.join("notes")).unwrap();
+        crate::os_fs::symlink(&elsewhere, dir.join("notes")).unwrap();
 
         assert!(matches!(state_in(&library, &dir, "pdf"), State::Different(why) if why.contains("folder of its own")));
         assert!(matches!(state_in(&library, &dir, "notes"), State::Different(why) if why.contains("somewhere else")));
@@ -451,11 +451,11 @@ mod tests {
         let dir = folders.skills_dir(Agent::Claude).unwrap();
         std::fs::create_dir_all(&dir).unwrap();
         let relative = PathBuf::from("../../lib/skills/pdf");
-        std::os::unix::fs::symlink(&relative, dir.join("pdf")).unwrap();
+        crate::os_fs::symlink(&relative, dir.join("pdf")).unwrap();
         assert!(library.is_our_link(&dir.join("pdf")));
         assert_eq!(state_in(&library, &dir, "pdf"), State::Installed);
         // One that escapes by `..` is not.
-        std::os::unix::fs::symlink("../../lib/skills/../../outside", dir.join("sneaky")).unwrap();
+        crate::os_fs::symlink("../../lib/skills/../../outside", dir.join("sneaky")).unwrap();
         assert!(!library.is_our_link(&dir.join("sneaky")));
         let _ = std::fs::remove_dir_all(&home);
     }

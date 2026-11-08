@@ -1186,7 +1186,7 @@ mod compile_cache_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::net::UnixListener;
+    use crate::os_socket::Listener as UnixListener;
 
     /// A link made with the program's own time for the daemon to answer the upgrade.
     fn connect(reader: impl Read + Send + 'static, writer: impl Write + Send + 'static, framing: Framing, proxy: Proxy) -> Result<Link, String> {
@@ -1675,7 +1675,9 @@ mod tests {
         }
 
         /// The folder for it, made with the permissions asked for (Codex makes it for this user alone).
+        #[cfg(unix)]
         fn folder(&self, mode: u32) {
+            #[cfg(unix)]
             use std::os::unix::fs::PermissionsExt;
             let folder = self.socket().parent().unwrap().to_path_buf();
             std::fs::create_dir_all(&folder).unwrap();
@@ -1716,6 +1718,7 @@ mod tests {
     /// A `codex` that is not one. It adds what it was run with to `started` and its process id to `pids`, and when it is
     /// run as `app-server proxy --sock PATH` it carries bytes between its input and output and that socket, as the real
     /// proxy does (it is written in perl, which every computer these tests run on has, with sockets in it).
+    #[cfg(unix)]
     fn stand_in_codex(place: &Place) -> bool {
         let perl = "my $s = IO::Socket::UNIX->new(Peer => $ARGV[0]) or exit 3; binmode STDIN; binmode STDOUT; binmode $s; $| = 1; \
                     my $sel = IO::Select->new(\\*STDIN, $s); \
@@ -1734,6 +1737,7 @@ mod tests {
 
     /// Listens where Codex would make the socket, in a folder with these permissions. Where the place the tests run in
     /// does not let a program listen on a socket there is none to try: that is said, as `SKIPPED`, and the answer is `None`.
+    #[cfg(unix)]
     fn listen(place: &Place, mode: u32) -> Option<UnixListener> {
         place.folder(mode);
         match UnixListener::bind(place.socket()) {
@@ -1765,6 +1769,7 @@ mod tests {
     }
 
     /// Whether a process of this id is still there (one that has ended and been waited for is not).
+    #[cfg(unix)]
     fn alive(pid: i32) -> bool {
         // SAFETY: signal 0 only asks.
         unsafe { libc::kill(pid, 0) == 0 }
@@ -1790,10 +1795,11 @@ mod tests {
         // A home that is a link is given as it is and as it resolves.
         let Some(place) = Place::new() else { return };
         std::fs::create_dir(place.0.join("real")).unwrap();
-        std::os::unix::fs::symlink(place.0.join("real"), place.0.join("link")).unwrap();
+        crate::os_fs::symlink(place.0.join("real"), place.0.join("link")).unwrap();
         assert_eq!(homes(Some(place.0.join("link").into()), None), [place.0.join("link"), std::fs::canonicalize(place.0.join("real")).unwrap()]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn with_no_socket_there_is_nothing_to_ask_and_codex_is_not_run() {
         let Some(place) = Place::new() else { return };
@@ -1811,6 +1817,7 @@ mod tests {
         assert!(place.started().is_empty(), "codex was run: {:?}", place.started());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_file_that_was_left_in_the_place_of_the_socket_is_not_one() {
         let Some(place) = Place::new() else { return };
@@ -1822,6 +1829,7 @@ mod tests {
         assert!(place.started().is_empty(), "codex was run: {:?}", place.started());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_socket_that_nothing_listens_on_any_more_refuses_and_codex_is_not_run() {
         let Some(place) = Place::new() else { return };
@@ -1848,6 +1856,7 @@ mod tests {
         assert!(place.started().is_empty(), "codex was run: {:?}", place.started());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_socket_in_a_folder_that_others_can_write_in_is_not_spoken_to() {
         let Some(place) = Place::new() else { return };
@@ -1859,6 +1868,7 @@ mod tests {
         assert!(place.started().is_empty(), "codex was run: {:?}", place.started());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_socket_that_takes_a_connection_and_drops_it_is_found_and_is_given_to_the_proxy_by_its_path() {
         let Some(place) = Place::new() else { return };
@@ -1875,6 +1885,7 @@ mod tests {
         assert_eq!(place.started(), [format!("app-server proxy --sock {}", socket.display())], "asking said: {why}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_socket_that_answers_is_asked_through_the_proxy_and_nothing_is_left_running() {
         let Some(place) = Place::new() else { return };
@@ -1895,6 +1906,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_time_to_answer_is_the_programs_own_unless_a_target_says_another() {
         let here = Target::here();
@@ -1925,6 +1937,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_proxy_that_is_let_go_of_is_gone() {
         // One that does not end by itself is killed and waited for.

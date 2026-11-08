@@ -6,12 +6,15 @@ use crate::testkit::scratch::Scratch;
 use crate::testkit::stage;
 use crate::wire::{PaneStatus, pane_info_for_test};
 use std::collections::VecDeque;
-use std::os::unix::fs::{PermissionsExt, symlink};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+use crate::os_fs::symlink;
 
 fn words(list: &[&str]) -> Vec<String> {
     list.iter().map(|word| word.to_string()).collect()
 }
 
+#[cfg(unix)]
 fn is_root() -> bool {
     // SAFETY: `geteuid` cannot fail.
     unsafe { libc::geteuid() == 0 }
@@ -82,6 +85,7 @@ fn what_stands_at_a_path_is_a_folder_or_a_file_or_nothing_said_in_words() {
     assert_eq!(look_at(&file.join("inside"), "notes.md/inside"), Err("notes.md/inside: part of the path is not a folder".to_string()));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_that_cannot_be_read_is_said_so_and_not_opened() {
     if is_root() {
@@ -116,6 +120,7 @@ fn one_folder_or_file_at_a_time_and_a_computers_folder_is_written_in_full() {
 
 // ---- the app around the program ---------------------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 #[test]
 fn the_app_around_a_program_is_found_through_the_links_that_lead_to_it() {
     let scratch = Scratch::new("open-app");

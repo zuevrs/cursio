@@ -209,7 +209,7 @@ fn the_notes_and_the_skill_say_that_five_is_a_refusal_for_power_too_and_what_to_
 
 #[test]
 fn a_helper_the_server_refuses_ends_the_command_with_5_and_a_wrong_command_with_2() {
-    use std::os::unix::net::UnixStream;
+    use crate::os_socket::Stream as UnixStream;
     // The `launch` that `agent start`, `spawn` and `tab new` send their request by, to a server of this process whose Manager is an agent that
     // no process can be read for (it counts as Safe), and the request that `agent start` builds from a Full line.
     let server = crate::server::Server::new_test_server();

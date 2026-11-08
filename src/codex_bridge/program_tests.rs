@@ -8,10 +8,12 @@ use crate::testkit::scratch::Scratch;
 use crate::testkit::stage;
 
 /// A program called `codex` that leaves a file named `started` beside it.
+#[cfg(unix)]
 fn planted_codex(folder: &Path) -> PathBuf {
     stage::executable(&folder.join("codex"), format!("#!/bin/sh\necho started > '{}'\n", folder.join("started").display()))
 }
 
+#[cfg(unix)]
 #[test]
 fn a_codex_that_a_place_has_is_run_by_its_way_from_that_place() {
     let scratch = Scratch::new("codex-door-found");
@@ -23,6 +25,7 @@ fn a_codex_that_a_place_has_is_run_by_its_way_from_that_place() {
     assert_eq!(words, ["app-server", "--listen", "stdio://"], "what follows is what the adapter gave");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_codex_that_no_place_has_is_not_started_by_its_name_on_a_path_that_names_one() {
     let scratch = Scratch::new("codex-door-none");
@@ -37,6 +40,7 @@ fn a_codex_that_no_place_has_is_not_started_by_its_name_on_a_path_that_names_one
     assert!(local_server_command("codex", &[], &[]).is_err(), "it is told that no codex is there");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_that_is_not_named_from_the_root_is_no_place_for_it() {
     let scratch = Scratch::new("codex-door-relative");

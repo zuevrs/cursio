@@ -22,9 +22,8 @@ pub(super) struct Key(String);
 impl Key {
     /// A new key from the system's random numbers, or none where the system gives none: a door that cannot have a key is not opened.
     pub(super) fn make() -> Option<Key> {
-        use std::io::Read as _;
         let mut bytes = [0_u8; BYTES];
-        std::fs::File::open("/dev/urandom").ok()?.read_exact(&mut bytes).ok()?;
+        crate::os_fs::random_bytes(&mut bytes)?;
         Some(Key::of(bytes))
     }
 

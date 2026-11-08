@@ -6,6 +6,7 @@
 use crate::acp::omp_rpc::{OmpModelConfig, with_test_omp_agent_dir};
 use crate::sessions::Product;
 use crate::vendors::omp::{omp_folder, try_omp_role_slash, with_test_omp_env};
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
@@ -26,6 +27,7 @@ fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|why| panic!("{} cannot be read: {why}", path.display()))
 }
 
+#[cfg(unix)]
 fn mode_of(path: &Path) -> u32 {
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
@@ -63,12 +65,13 @@ fn a_config_that_is_not_there_needs_no_copy_and_a_change_that_writes_nothing_mak
     assert_eq!(read(&other.join("config.yml")), OWN);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_copy_is_as_private_as_the_config_that_a_token_is_in() {
     let dir = folder("mode");
     let config = dir.join("config.yml");
     std::fs::write(&config, "token: s3cret\nmodelRoles:\n  default: a/b\n").unwrap();
-    std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o600)).unwrap();
+    crate::os_fs::set_mode(&config, 0o600).unwrap();
     OmpModelConfig::set_role_in_dir(&dir, "smol", "x/y").unwrap();
     assert_eq!(read(&dir.join(COPY)), "token: s3cret\nmodelRoles:\n  default: a/b\n");
     assert_eq!(mode_of(&dir.join(COPY)), 0o600, "a copy of a config with a token in it was made readable by others");
@@ -132,7 +135,7 @@ fn a_link_to_the_config_keeps_the_copy_beside_the_file_it_points_at() {
     std::fs::create_dir_all(real.parent().unwrap()).unwrap();
     std::fs::write(&real, OWN).unwrap();
     let link = dir.join("config.yml");
-    std::os::unix::fs::symlink(&real, &link).unwrap();
+    crate::os_fs::symlink(&real, &link).unwrap();
     OmpModelConfig::set_role_in_dir(&dir, "smol", "x/y").unwrap();
     assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link was replaced by a file");
     assert_eq!(read(&real.with_file_name("omp.yml.cursio-backup")), OWN, "the copy is of the file that the link points at, as for any agent's file");

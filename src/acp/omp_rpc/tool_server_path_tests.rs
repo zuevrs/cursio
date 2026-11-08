@@ -9,10 +9,12 @@ use crate::testkit::scratch::Scratch;
 use crate::testkit::stage;
 
 /// A program called `name` in `folder` that leaves a file named `started` beside it and ends.
+#[cfg(unix)]
 fn planted(folder: &std::path::Path, name: &str) -> std::path::PathBuf {
     stage::executable(&folder.join(name), format!("#!/bin/sh\necho started > '{}'\n", folder.join("started").display()))
 }
 
+#[cfg(unix)]
 #[test]
 fn a_tool_server_that_is_only_a_name_is_not_found_on_the_path_that_its_own_entry_gives() {
     let scratch = Scratch::new("omp-tool-bare");
@@ -24,6 +26,7 @@ fn a_tool_server_that_is_only_a_name_is_not_found_on_the_path_that_its_own_entry
     assert!(!folder.join("started").exists(), "a program called so in the folder that the entry's PATH names was started");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_tool_server_that_is_given_a_way_is_started_as_given() {
     let scratch = Scratch::new("omp-tool-way");

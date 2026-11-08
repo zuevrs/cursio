@@ -3,7 +3,9 @@
 //! found in. Nothing in it is parsed and written again, so the asks are about whose the file is: Cursio's own is replaced and taken away,
 //! and any other is left where it is.
 
-use std::os::unix::fs::{PermissionsExt as _, symlink};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt as _;
+use crate::os_fs::symlink;
 use std::path::PathBuf;
 
 use super::states::*;
@@ -90,6 +92,7 @@ struct Placed {
     before: Option<Vec<u8>>,
 }
 
+#[cfg(unix)]
 fn place(which: Which, state: Ext, home: &std::path::Path) -> Placed {
     let folder = which.default_folder_in(home);
     let path = which.file_in(&folder);
@@ -144,6 +147,7 @@ fn place(which: Which, state: Ext, home: &std::path::Path) -> Placed {
     Placed { folder, path, real, link, before }
 }
 
+#[cfg(unix)]
 fn exercise(which: Which, state: Ext) -> (Broken, String) {
     let scratch = Scratch::new("agent-files-ext");
     let home = scratch.create().to_path_buf();
@@ -256,6 +260,7 @@ fn leftovers_in(path: &std::path::Path) -> Vec<String> {
     names
 }
 
+#[cfg(unix)]
 fn run_matrix(which: Which) {
     let mut matrix = Matrix::new(&format!("extension {}", which.word()));
     for state in EXTS {
@@ -269,11 +274,13 @@ fn run_matrix(which: Which) {
     matrix.end();
 }
 
+#[cfg(unix)]
 #[test]
 fn pi_extension_against_every_state() {
     run_matrix(Which::Pi);
 }
 
+#[cfg(unix)]
 #[test]
 fn opencode_plugin_against_every_state() {
     run_matrix(Which::OpenCode);

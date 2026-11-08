@@ -2,10 +2,12 @@ use super::*;
 
 /// Stages an executable script with `testkit::stage`: it is whole under its name, and no other thread's `fork` holds it open for
 /// writing (`ETXTBSY`) when this returns.
+#[cfg(unix)]
 fn write_stand_in(dir: &std::path::Path, name: &str, body: &str) -> std::path::PathBuf {
     crate::testkit::stage::executable(&dir.join(name), body)
 }
 
+#[cfg(unix)]
 #[test]
 fn three_omp_rpc_agent_start_host_tool_calls_in_one_turn_complete_without_hanging() {
     let dir = std::env::temp_dir().join(format!(
@@ -202,6 +204,7 @@ while True:
     assert!(turn_finished, "the Manager turn must finish instead of hanging on the first host_tool_call");
 }
 
+#[cfg(unix)]
 #[test]
 fn parallel_and_cancelled_host_tool_calls_do_not_wedge_the_rpc_stream() {
     let dir = std::env::temp_dir().join(format!(

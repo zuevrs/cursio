@@ -29,6 +29,7 @@ fn deep_folder(length: usize) -> PathBuf {
     dir
 }
 
+#[cfg(unix)]
 #[test]
 fn a_socket_path_that_does_not_fit_is_told_in_one_plain_line_and_one_that_fits_is_bound() {
     // The data folder's own length, and the socket in it takes 12 more (`/cursio.sock`): 90 bytes of folder is a socket path of 102.
@@ -65,6 +66,7 @@ fn the_socket_of_a_folder_that_is_short_is_where_it_always_was() {
     assert_eq!(config::socket_path(), config::data_dir().join("cursio.sock"));
 }
 
+#[cfg(unix)]
 #[test]
 fn the_room_of_a_socket_path_is_what_the_system_takes_and_nothing_less() {
     // The numbers of the system itself: a path of this many bytes binds, one byte more is the "path must be shorter than SUN_LEN" of `bind`.

@@ -3,6 +3,7 @@
 use super::gh::find_program;
 use crate::testkit::scratch::Scratch;
 
+#[cfg(unix)]
 #[test]
 fn a_gh_in_a_folder_that_is_not_named_from_the_root_is_not_the_gh_that_runs() {
     let scratch = Scratch::new("gh-relative");

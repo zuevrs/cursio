@@ -32,6 +32,7 @@ fn sh(script: &str) -> String {
 
 /// What an update of a Computer does to its folder of builds: the file of `build` comes, `current` is switched to it and the builds
 /// beyond the newest three are taken away, by the scripts that the update runs there (`look_script`, `switch_script`).
+#[cfg(unix)]
 fn update(bin: &Path, build: &str) {
     std::fs::create_dir_all(bin).unwrap();
     let dir = quote(&bin.display().to_string());
@@ -57,6 +58,7 @@ fn command_of_line(settings: &Path) -> String {
     value["statusLine"]["command"].as_str().unwrap().to_string()
 }
 
+#[cfg(unix)]
 #[test]
 fn the_status_line_of_a_computer_names_the_link_that_every_update_keeps_and_not_the_file_that_one_takes_away() {
     let home = folder("updates");
@@ -144,6 +146,7 @@ fn only_the_link_of_an_update_is_known_as_the_link_and_a_program_that_is_called_
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn the_program_of_a_mac_computer_is_the_link_already_and_is_written_as_it_is() {
     // `current_exe` says the link that a Computer's Cursio was run through on a Mac (Linux says the file it points at), so there
@@ -154,13 +157,14 @@ fn the_program_of_a_mac_computer_is_the_link_already_and_is_written_as_it_is() {
     std::fs::create_dir_all(&bin).unwrap();
     let build = file_of(BUILDS[0]).unwrap();
     stage::executable(&bin.join(&build), "#!/bin/sh\necho x\n");
-    std::os::unix::fs::symlink(&build, bin.join("current")).unwrap();
+    crate::os_fs::symlink(&build, bin.join("current")).unwrap();
     let link = bin.join("current");
     assert_eq!(stable_program(&link), link);
     assert!(limits::is_ours(&format!("{} statusline", stable_program(&link).display())));
     let _ = std::fs::remove_dir_all(&home);
 }
 
+#[cfg(unix)]
 #[test]
 fn what_is_not_the_file_of_a_build_that_the_link_names_is_written_as_it_is_today() {
     let home = folder("as-is");
@@ -169,7 +173,7 @@ fn what_is_not_the_file_of_a_build_that_the_link_names_is_written_as_it_is_today
     let link = |dir: &Path, target: &str| {
         std::fs::create_dir_all(dir).unwrap();
         let _ = std::fs::remove_file(dir.join("current"));
-        std::os::unix::fs::symlink(target, dir.join("current")).unwrap();
+        crate::os_fs::symlink(target, dir.join("current")).unwrap();
     };
     let at = |dir: &Path, name: &str| {
         std::fs::create_dir_all(dir).unwrap();

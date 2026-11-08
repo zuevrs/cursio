@@ -6257,8 +6257,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_state_file_keeps_its_mode_when_it_is_saved() {
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt as _;
         let dir = state_folder("mode");
         let path = dir.join("state.json");

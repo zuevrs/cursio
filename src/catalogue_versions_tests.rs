@@ -17,6 +17,7 @@ fn folder(name: &str) -> PathBuf {
 }
 
 /// A stand-in that says `said` for `--version` and writes a line to `count` each time that it is run.
+#[cfg(unix)]
 fn counting(dir: &Path, name: &str, said: &str, count: &Path) -> PathBuf {
     crate::testkit::stage::executable(
         &dir.join("bin").join(name),
@@ -41,6 +42,7 @@ fn set_changed(program: &Path, to: SystemTime) {
     std::fs::File::options().write(true).open(program).unwrap().set_modified(to).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn the_second_list_does_not_start_a_program_that_is_the_file_it_was() {
     let dir = folder("second");
@@ -56,6 +58,7 @@ fn the_second_list_does_not_start_a_program_that_is_the_file_it_was() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn an_upgraded_program_is_asked_again_by_its_size_and_by_its_time() {
     let dir = folder("upgrade");
@@ -77,6 +80,7 @@ fn an_upgraded_program_is_asked_again_by_its_size_and_by_its_time() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_did_not_answer_in_time_is_not_kept_and_is_asked_at_the_next_list() {
     let dir = folder("silent");
@@ -95,7 +99,9 @@ fn a_program_that_did_not_answer_in_time_is_not_kept_and_is_asked_at_the_next_li
 }
 
 /// The file as `save` writes it, for a program that said `version` at `asked_at` while it was the file that it is now.
+#[cfg(unix)]
 fn written_for(program: &Path, version: &str, asked_at: u64) -> String {
+    #[cfg(unix)]
     use std::os::unix::fs::MetadataExt as _;
     let meta = std::fs::metadata(program).unwrap();
     let changed = u128::try_from(meta.mtime()).unwrap() * 1_000_000_000 + u128::try_from(meta.mtime_nsec()).unwrap();
@@ -110,6 +116,7 @@ fn seconds_now() -> u64 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs()
 }
 
+#[cfg(unix)]
 #[test]
 fn a_kept_answer_is_trusted_for_a_day_and_not_longer() {
     let dir = folder("a-day");
@@ -125,6 +132,7 @@ fn a_kept_answer_is_trusted_for_a_day_and_not_longer() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_that_cannot_be_read_or_written_is_no_error_and_the_list_is_the_one_that_was_asked_for() {
     let dir = folder("broken");
@@ -151,6 +159,7 @@ fn a_file_that_cannot_be_read_or_written_is_no_error_and_the_list_is_the_one_tha
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn two_programs_that_each_wait_a_second_are_listed_together_in_under_a_second_and_a_half() {
     let dir = folder("together");

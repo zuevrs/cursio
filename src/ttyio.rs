@@ -828,6 +828,7 @@ mod tests {
     }
 
     /// A pseudo-terminal of the test's own: its two descriptors, the master first.
+    #[cfg(unix)]
     fn pseudo_terminal() -> (i32, i32) {
         let (mut master, mut slave) = (0, 0);
         // SAFETY: openpty fills in two descriptors, which the test closes.
@@ -836,6 +837,7 @@ mod tests {
         (master, slave)
     }
 
+    #[cfg(unix)]
     fn is_canonical(fd: i32) -> bool {
         // SAFETY: reads the settings of an open terminal into a value of our own.
         unsafe {
@@ -845,6 +847,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_terminal_is_put_back_unless_it_is_gone() {
         // Both halves are in one test: what is gone stays gone for the whole process.

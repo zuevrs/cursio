@@ -42,7 +42,9 @@ fn zsh() -> Option<String> {
 }
 
 /// `script` run by `zsh -f -i -c` with the arguments `args` (`$1` on), in an environment of five names and no terminal.
+#[cfg(unix)]
 fn run_zsh(zsh: &str, integration: &Path, home: &Path, script: &str, args: &[&str]) -> Heard {
+    #[cfg(unix)]
     use std::os::unix::process::CommandExt as _;
     let mut command = Command::new(zsh);
     command
@@ -100,6 +102,7 @@ fn without_marks(out: &[u8]) -> (Vec<String>, Vec<u8>) {
     (marks, rest)
 }
 
+#[cfg(unix)]
 #[test]
 fn the_hooks_leave_what_zsh_says_of_sudo_v_and_a_bare_env_as_the_plain_shell_says_it() {
     let Some(zsh) = zsh() else {
@@ -131,6 +134,7 @@ fn the_hooks_leave_what_zsh_says_of_sudo_v_and_a_bare_env_as_the_plain_shell_say
 }
 
 /// What the script adds to a shell: the names of its functions before and after, and the hook lists a person had begun with.
+#[cfg(unix)]
 #[test]
 fn the_script_defines_only_its_own_functions_and_puts_its_hooks_around_the_persons_and_wraps_nothing() {
     let Some(zsh) = zsh() else {

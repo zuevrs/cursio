@@ -190,7 +190,7 @@ fn a_link_in_the_agents_folder_is_left_alone_and_so_is_what_it_points_at() {
     let moved = dir.join("elsewhere").join("real.jsonl");
     std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
     std::fs::rename(&file, &moved).unwrap();
-    std::os::unix::fs::symlink(&moved, &file).unwrap();
+    crate::os_fs::symlink(&moved, &file).unwrap();
     let gone = sweep(&folder, &homes, SystemTime::now() - Duration::from_secs(600));
     assert!(gone.is_empty(), "{gone:?}");
     assert!(moved.exists(), "what the link points at stays");

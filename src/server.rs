@@ -38,7 +38,6 @@ use std::path::PathBuf;
 // Where the standard library has no Unix socket the same two names are the loopback socket with a key (`os_socket`).
 #[cfg(windows)]
 use crate::os_socket::{Listener as UnixListener, Stream as UnixStream};
-use std::process::Child;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -51,6 +50,18 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 type Frame = Arc<Vec<u8>>;
+
+/// What a test seats in a pane as its master when no program runs in it: the null device on a Unix (a read ends at once, a write goes
+/// nowhere), and on Windows a handle with no console behind it (`WinPtyHandle::none`), which does the same.
+#[cfg(all(test, unix))]
+fn test_master() -> pty::Master {
+    File::open("/dev/null").unwrap()
+}
+
+#[cfg(all(test, windows))]
+fn test_master() -> pty::Master {
+    crate::os_pty::WinPtyHandle::none()
+}
 
 // ---- one window's connection ---------------------------------------------
 
@@ -2449,7 +2460,7 @@ impl Server {
                 stop_clock: None,
                 asks: sizes::Asks::default(),
             }),
-            master: File::open("/dev/null").unwrap(),
+            master: test_master(),
             input: Mutex::new(input_tx),
             drained: AtomicBool::new(false),
             chat: chat.is_some().then(crate::chat::Token::make).flatten(),
@@ -5756,7 +5767,7 @@ fn write_pane(mut file: pty::Master, input: Receiver<Vec<u8>>) {
 
 /// Notices when the shell has ended and tells the windows, after the last of
 /// its output, and the feed of the pane that started it, and the plugins that listen.
-fn wait_pane(server: Arc<Server>, pane: Arc<Pane>, mut child: Child) {
+fn wait_pane(server: Arc<Server>, pane: Arc<Pane>, mut child: pty::Process) {
     let status = child.wait();
     let code = status.map(pty::exit_code).unwrap_or(-1);
     // What it printed last is still in the pipe; let it through first.
@@ -8480,7 +8491,7 @@ sleep 6
                 stop_clock: None,
                 asks: sizes::Asks::default(),
             }),
-            master: File::open("/dev/null").unwrap(),
+            master: test_master(),
             input: Mutex::new(input_tx),
             drained: AtomicBool::new(false),
             chat,
@@ -8504,6 +8515,7 @@ sleep 6
         assert_eq!(plugins_told_of_cwd(&mut none_yet, Some("/w")), Some("/w".to_string()));
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_folder_that_a_shell_says_it_went_to_is_not_taken_for_the_one_the_windows_were_told() {
         // `PaneInner::cwd` is what the windows were last told: `watch_panes` compares the folder it finds with it and tells them when
@@ -8525,6 +8537,7 @@ sleep 6
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn after_input_checks_the_screen_on_output_and_trailing_timer_not_while_silent() {
         let dir = folder("stop-watch-read-pane");
@@ -8571,6 +8584,7 @@ sleep 6
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn read_pane_disarms_the_stop_watch_when_an_osc_report_in_the_same_stream_updates_the_status() {
         let dir = folder("stop-watch-osc-disarm");

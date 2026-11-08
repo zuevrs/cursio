@@ -29,6 +29,7 @@ fn is_restyled(state: State) -> bool {
 }
 
 /// One cell: `kind` against `state`; what each ask found wrong, and one word for what the writer did.
+#[cfg(unix)]
 fn exercise(kind: &Kind, state: State) -> (Broken, String) {
     let scratch = Scratch::new("agent-files-json");
     let home = scratch.create().to_path_buf();
@@ -217,6 +218,7 @@ fn exercise(kind: &Kind, state: State) -> (Broken, String) {
     (broken, outcome)
 }
 
+#[cfg(unix)]
 fn run_matrix(kind: &Kind) {
     let mut matrix = Matrix::new(&format!("hooks-json {}", kind.key));
     for state in STATES {
@@ -231,26 +233,31 @@ fn run_matrix(kind: &Kind) {
     matrix.end();
 }
 
+#[cfg(unix)]
 #[test]
 fn claude_settings_json_against_every_state() {
     run_matrix(&json_kinds()[0]);
 }
 
+#[cfg(unix)]
 #[test]
 fn codex_hooks_json_against_every_state() {
     run_matrix(&json_kinds()[1]);
 }
 
+#[cfg(unix)]
 #[test]
 fn gemini_settings_json_against_every_state() {
     run_matrix(&json_kinds()[2]);
 }
 
+#[cfg(unix)]
 #[test]
 fn cursor_hooks_json_against_every_state() {
     run_matrix(&json_kinds()[3]);
 }
 
+#[cfg(unix)]
 #[test]
 fn grok_cursio_json_against_every_state() {
     run_matrix(&json_kinds()[4]);

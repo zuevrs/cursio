@@ -373,6 +373,171 @@ fn keys_within(path: &str, root: &str) -> bool {
     path.trim_end_matches('\\') == root || path.strip_prefix(root).is_some_and(|rest| rest.starts_with('\\'))
 }
 
+/// The real path of a place, as `fs::canonicalize` says it: the links followed, the `.` and `..` gone. Windows says it in the long spelling
+/// (`\\?\C:\Users\me`), which git does not take as the place of a folder, which a program cannot be started in, and which nobody reads; the
+/// spelling that people and programs write (`C:\Users\me`) is given instead, and the long one stays only where the short one cannot name the
+/// place (see `plain_spelling`). A Unix says what it always said.
+pub fn canonical(path: &Path) -> io::Result<PathBuf> {
+    let real = std::fs::canonicalize(path)?;
+    #[cfg(unix)]
+    {
+        Ok(real)
+    }
+    #[cfg(windows)]
+    {
+        Ok(real.to_str().and_then(plain_spelling).map(PathBuf::from).unwrap_or(real))
+    }
+}
+
+/// The words of a real path of Windows without the `\\?\` that `canonicalize` puts in front of them: `\\?\C:\a` is `C:\a`, and
+/// `\\?\UNC\host\share\a` is `\\host\share\a`. None where the short spelling would not name the same place: a path that is of no drive and no
+/// share (a device, a volume by its number), one that has 248 letters or more, which a file cannot be made in by the short spelling, and
+/// one with a part that the short spelling reads otherwise (it ends in a dot or a space, or is a name that Windows keeps for a device).
+#[cfg(any(windows, test))]
+fn plain_spelling(real: &str) -> Option<String> {
+    let plain = match real.strip_prefix(r"\\?\UNC\") {
+        Some(rest) => format!(r"\\{rest}"),
+        None => {
+            let rest = real.strip_prefix(r"\\?\")?;
+            let drive = rest.as_bytes();
+            if !(drive.len() >= 2 && drive[0].is_ascii_alphabetic() && drive[1] == b':' && (drive.len() == 2 || drive[2] == b'\\')) {
+                return None;
+            }
+            rest.to_string()
+        }
+    };
+    // The first part is the drive (or nothing, before the name of a host), and is no name to be looked at.
+    let says_the_same = plain.chars().count() < 248 && plain.split('\\').skip(1).all(is_a_name_the_short_spelling_keeps);
+    says_the_same.then_some(plain)
+}
+
+/// Whether the short spelling of a path reads one part of it as it was made: not a name that Windows keeps for a device (`con`, `nul`, `com1`,
+/// also with an extension), and not one that it takes the last dot or space off.
+#[cfg(any(windows, test))]
+fn is_a_name_the_short_spelling_keeps(part: &str) -> bool {
+    let stem = part.split('.').next().unwrap_or_default().to_ascii_lowercase();
+    let numbered = stem.len() == 4 && (stem.starts_with("com") || stem.starts_with("lpt")) && matches!(stem.as_bytes()[3], b'1'..=b'9');
+    !(numbered || matches!(stem.as_str(), "con" | "prn" | "aux" | "nul") || part.ends_with('.') || part.ends_with(' '))
+}
+
+/// A relative path as git spells a name: `/` between the folders on every system, where Windows writes `\`. It is the spelling of what git
+/// prints (`ls-files`, `status`) and of what a project's own files name, so a name that is looked for in them is told this way. A Unix says
+/// the words of the path.
+pub fn git_name(path: &Path) -> String {
+    #[cfg(unix)]
+    {
+        path.to_string_lossy().into_owned()
+    }
+    #[cfg(windows)]
+    {
+        path.to_string_lossy().replace('\\', "/")
+    }
+}
+
+/// Fills `bytes` with the random numbers that the system gives to programs, or says that it has none to give: a key that is made of less
+/// is a key that can be guessed, so the one who asked makes no key. A Unix reads them from `/dev/urandom`, as the places that make a key
+/// always did, and Windows is asked for its own generator (`BCryptGenRandom`). A buffer with nothing in it is filled at once.
+pub fn random_bytes(bytes: &mut [u8]) -> Option<()> {
+    #[cfg(unix)]
+    {
+        use std::io::Read as _;
+        std::fs::File::open("/dev/urandom").ok()?.read_exact(bytes).ok()
+    }
+    #[cfg(windows)]
+    {
+        system_random::fill(bytes)
+    }
+}
+
+/// The generator of random numbers of Windows, called by hand as the other calls of the system that no crate of the tree has.
+#[cfg(windows)]
+mod system_random {
+    #[link(name = "bcrypt")]
+    unsafe extern "system" {
+        fn BCryptGenRandom(algorithm: *mut std::ffi::c_void, buffer: *mut u8, count: u32, flags: u32) -> i32;
+    }
+
+    /// `BCRYPT_USE_SYSTEM_PREFERRED_RNG`: the generator that the system itself prefers, which needs no handle to be asked.
+    const SYSTEM_PREFERRED: u32 = 0x0000_0002;
+
+    /// Fills the buffer, a part at a time for a buffer that is longer than a call can say. The status is not below zero when it worked.
+    pub fn fill(bytes: &mut [u8]) -> Option<()> {
+        for part in bytes.chunks_mut(u32::MAX as usize) {
+            // SAFETY: `part` can be written for the length that is given, and with the flag above no handle is asked for.
+            let status = unsafe { BCryptGenRandom(std::ptr::null_mut(), part.as_mut_ptr(), part.len() as u32, SYSTEM_PREFERRED) };
+            if status < 0 {
+                return None;
+            }
+        }
+        Some(())
+    }
+}
+
+/// Sets the time at which a file or a folder was last written. A Unix does it through a handle that was opened to read, as the code always
+/// did; Windows needs the right to write the attributes (which a file that is read-only gives all the same), and a folder is opened with
+/// the flag that lets a folder be opened at all.
+pub fn set_modified(path: &Path, when: std::time::SystemTime) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::fs::File::open(path)?.set_modified(when)
+    }
+    #[cfg(windows)]
+    {
+        const FILE_WRITE_ATTRIBUTES: u32 = 0x0000_0100;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        // The traits of the system are named whole: the twin of `OpenOptionsExt` above has a `custom_flags` of its own.
+        let mut options = std::fs::OpenOptions::new();
+        std::os::windows::fs::OpenOptionsExt::access_mode(&mut options, FILE_WRITE_ATTRIBUTES);
+        std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, FILE_FLAG_BACKUP_SEMANTICS);
+        options.open(path)?.set_modified(when)
+    }
+}
+
+/// Puts the file at `from` in the place of the file at `to` in one step (`std::fs::rename`), so that a reader sees the old file or the whole
+/// new one and never half. A Windows refuses it for a moment when another writer is putting a file over the same one, or a program that
+/// reads the file (a virus scanner, a search index) holds it without letting it be replaced: the answer is `access denied` or `in use`, and
+/// the same rename a moment later goes through. So there it is tried again, for a second at most, before the refusal is told. A Unix says
+/// what its rename says.
+pub fn rename_over(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::fs::rename(from, to)
+    }
+    #[cfg(windows)]
+    {
+        windows_rename::over(from, to)
+    }
+}
+
+/// The rename that is tried again where Windows refuses it for a moment.
+#[cfg(windows)]
+mod windows_rename {
+    use std::io;
+    use std::path::Path;
+    use std::time::{Duration, Instant};
+
+    /// How long a refusal is tried again: far longer than a writer or a scanner holds a file, and short enough for a refusal that does not go
+    /// away (a file that is read-only) to be told while the person still waits.
+    const PATIENCE: Duration = Duration::from_secs(1);
+    /// `ERROR_SHARING_VIOLATION` and `ERROR_LOCK_VIOLATION`: the file is in use by another program.
+    const IN_USE: [i32; 2] = [32, 33];
+
+    /// Whether the refusal is one that a moment mends: access denied (which is also what a file that is read-only says), or in use.
+    fn for_the_moment(error: &io::Error) -> bool {
+        error.kind() == io::ErrorKind::PermissionDenied || error.raw_os_error().is_some_and(|code| IN_USE.contains(&code))
+    }
+
+    pub fn over(from: &Path, to: &Path) -> io::Result<()> {
+        let began = Instant::now();
+        loop {
+            match std::fs::rename(from, to) {
+                Err(error) if for_the_moment(&error) && began.elapsed() < PATIENCE => std::thread::sleep(Duration::from_millis(5)),
+                done => return done,
+            }
+        }
+    }
+}
+
 /// The twins of the traits that a Unix has and a Windows has not, with the same method names. What each says is in its own comment.
 #[cfg(windows)]
 mod twins {
@@ -848,5 +1013,122 @@ mod tests {
         assert_eq!(&*name, std::ffi::OsStr::new(text));
         assert_eq!(<std::ffi::OsStr as OsStrExt>::as_bytes(&name), text.as_bytes(), "the bytes that a name gave come back as it");
         assert_eq!(&*os_str_from_bytes(b"caf\xe9"), std::ffi::OsStr::new("caf\u{fffd}"));
+    }
+
+    #[test]
+    fn the_system_gives_random_bytes_that_are_not_the_same_twice_and_a_buffer_with_nothing_in_it_is_filled_at_once() {
+        let (mut first, mut second) = ([0_u8; 32], [0_u8; 32]);
+        assert_eq!(random_bytes(&mut first), Some(()));
+        assert_eq!(random_bytes(&mut second), Some(()));
+        assert_ne!(first, [0_u8; 32], "a key of 256 bits that is all zeros was not drawn");
+        assert_ne!(first, second, "two draws of 256 bits were the same");
+        assert_eq!(random_bytes(&mut []), Some(()));
+    }
+
+    #[test]
+    fn a_file_and_a_folder_can_be_made_old_by_the_time_that_is_given() {
+        let root = Scratch::new("os-fs-set-modified");
+        root.create();
+        let file = root.join("file");
+        std::fs::write(&file, "x").unwrap();
+        let folder = root.join("folder");
+        std::fs::create_dir(&folder).unwrap();
+        let long_ago = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        for path in [&file, &folder] {
+            set_modified(path, long_ago).unwrap();
+            assert_eq!(std::fs::metadata(path).unwrap().modified().unwrap(), long_ago, "{path:?}");
+        }
+        assert!(set_modified(&root.join("not-there"), long_ago).is_err(), "a place that is not there has no time to set");
+    }
+
+    #[test]
+    fn the_long_spelling_of_a_real_path_is_the_short_one_where_the_short_one_names_the_same_place() {
+        for (long, short) in [
+            (r"\\?\C:\Users\me\repo", Some(r"C:\Users\me\repo")),
+            (r"\\?\c:\", Some(r"c:\")),
+            (r"\\?\c:", Some("c:")),
+            (r"\\?\UNC\server\share\x", Some(r"\\server\share\x")),
+            (r"\\?\C:\.git\hooks", Some(r"C:\.git\hooks")),
+            (r"\\?\C:\a\com0\x", Some(r"C:\a\com0\x")),
+            (r"\\?\C:\a\console\x", Some(r"C:\a\console\x")),
+            (r"C:\Users\me", None),
+            (r"\\?\Volume{0a1b2c3d}\x", None),
+            (r"\\?\GLOBALROOT\Device\x", None),
+            (r"\\?\C:\a\con", None),
+            (r"\\?\C:\a\NUL.txt\x", None),
+            (r"\\?\C:\a\lpt1", None),
+            (r"\\?\C:\a\folder.\x", None),
+            (r"\\?\C:\a\folder \x", None),
+        ] {
+            assert_eq!(plain_spelling(long).as_deref(), short, "{long}");
+        }
+        let far = format!(r"\\?\C:\{}", ["a-folder-of-twenty-letters"; 10].join(r"\"));
+        assert!(far.chars().count() >= 248, "{far}");
+        assert_eq!(plain_spelling(&far), None, "a path that the short spelling cannot make a file in stays in the long one");
+    }
+
+    #[test]
+    fn a_real_path_is_the_place_that_was_asked_for_and_a_windows_one_is_spelled_as_a_person_writes_it() {
+        let root = Scratch::new("os-fs-canonical");
+        root.create();
+        let folder = root.join("a folder").join("inside");
+        std::fs::create_dir_all(&folder).unwrap();
+        let real = canonical(&folder.join("..").join("inside")).unwrap();
+        assert!(real.is_dir() && real.ends_with("inside"), "{real:?}");
+        assert!(same_place(&real, &std::fs::canonicalize(&folder).unwrap()), "{real:?} is not the place {folder:?}");
+        #[cfg(unix)]
+        assert_eq!(real, std::fs::canonicalize(&folder).unwrap(), "a Unix says what it always said");
+        #[cfg(windows)]
+        assert!(!real.to_string_lossy().starts_with(r"\\?\"), "git, and a program that is started in it, cannot take {real:?}");
+        assert!(canonical(&root.join("not-there")).is_err(), "a place that is not there has no real path");
+    }
+
+    #[test]
+    fn a_relative_path_is_named_as_git_names_it() {
+        assert_eq!(git_name(Path::new(".env")), ".env");
+        let inside: PathBuf = [".claude", "settings.local.json"].iter().collect();
+        assert_eq!(git_name(&inside), ".claude/settings.local.json", "`/` between the folders, whatever the system writes there");
+        assert_eq!(git_name(Path::new("")), "");
+    }
+
+    #[test]
+    fn files_that_threads_put_over_one_file_at_the_same_moment_are_each_put_and_none_is_refused() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let root = Scratch::new("os-fs-rename-over");
+        root.create();
+        let target = root.join("shared.json");
+        std::fs::write(&target, b"first").unwrap();
+        let done = AtomicBool::new(false);
+        let refused: Vec<String> = std::thread::scope(|scope| {
+            let writers: Vec<_> = (0..3u8)
+                .map(|number| {
+                    let (root, target) = (&root, &target);
+                    scope.spawn(move || {
+                        let mut refused = Vec::new();
+                        for round in 0..100 {
+                            let staging = root.join(format!("staging-{number}-{round}"));
+                            std::fs::write(&staging, vec![b'a' + number; 4096]).unwrap();
+                            if let Err(error) = rename_over(&staging, target) {
+                                refused.push(format!("writer {number}, round {round}: {error}"));
+                            }
+                        }
+                        refused
+                    })
+                })
+                .collect();
+            // A reader that opens the file all the time: it is what makes a Windows refuse a rename.
+            let reader = scope.spawn(|| {
+                while !done.load(Ordering::Relaxed) {
+                    let _ = std::fs::read(&target);
+                }
+            });
+            let ended: Vec<_> = writers.into_iter().map(|writer| writer.join()).collect();
+            done.store(true, Ordering::Relaxed);
+            reader.join().unwrap();
+            ended.into_iter().flat_map(|refused| refused.unwrap()).collect()
+        });
+        assert!(refused.is_empty(), "a rename was refused although a moment later it goes through: {refused:?}");
+        let left = std::fs::read(&target).unwrap();
+        assert!(left.len() == 4096 && left.iter().all(|byte| *byte == left[0]), "the file is one whole write: {} bytes", left.len());
     }
 }

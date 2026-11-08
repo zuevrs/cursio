@@ -4,8 +4,9 @@
 
 use super::*;
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
-use std::os::unix::net::UnixListener;
+use crate::os_socket::Listener as UnixListener;
 
 /// What the daemon was told, as it would read it on the proxy's input.
 #[derive(Clone, Default)]
@@ -99,6 +100,7 @@ fn steer_line(id: u64) -> String {
         .to_string()
 }
 
+#[cfg(unix)]
 #[test]
 fn the_steering_socket_of_a_thread_is_made_in_a_folder_of_the_users_alone() {
     let socket = steer_socket_for_child();
@@ -126,6 +128,7 @@ fn the_socket_that_the_relay_listens_on_is_for_the_user_alone() {
     assert_eq!(mode, 0o600, "mode {mode:o}: whatever the umask says, the file is shut to the others");
 }
 
+#[cfg(unix)]
 #[test]
 fn what_a_person_typed_is_not_sent_to_a_socket_in_a_folder_that_others_can_enter() {
     let scratch = Scratch::new("steer-open");

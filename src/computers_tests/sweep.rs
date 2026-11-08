@@ -81,6 +81,7 @@ const SHAPES: &[Shape] = &[
     shape("omp-config", &["list", "--profile", "/nonexistent"], 1, "cursio: omp-config: /nonexistent: it is not there"),
 ];
 
+#[cfg(unix)]
 #[test]
 fn every_failing_shape_of_every_verb_prints_what_the_far_cursio_said_and_ends_as_it_did() {
     let stand = Stand::new("sweep-shapes");
@@ -200,6 +201,7 @@ const UNREACHED: &[(&str, &str, &[&str])] = &[
     ("a host that is not known", "echo 'ssh: Could not resolve hostname devbox.example.com: Name or service not known' >&2; exit 255", &["not known"]),
 ];
 
+#[cfg(unix)]
 #[test]
 fn a_command_that_works_panes_names_the_computer_and_says_why_when_it_cannot_be_reached() {
     let stand = Stand::new("sweep-panes-unreached");

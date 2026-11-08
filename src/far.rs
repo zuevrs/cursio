@@ -975,7 +975,7 @@ pub fn text_of(path: &Path) -> String {
 mod tests {
     use super::*;
     use std::fs;
-    use std::os::unix::net::UnixStream;
+    use crate::os_socket::Stream as UnixStream;
     use std::path::PathBuf;
 
     fn folder(name: &str) -> PathBuf {
@@ -1012,6 +1012,7 @@ mod tests {
     /// Whether the system refuses this program a pseudo terminal ("Operation not permitted", as
     /// the sandbox of an agent says it). The zsh that completes runs in one, and where it cannot
     /// have one it says nothing: this asks the system what zsh asked, once nothing has come back.
+    #[cfg(unix)]
     fn pty_refused() -> bool {
         let (mut master, mut slave) = (0, 0);
         // SAFETY: the out-pointers are valid; no name, modes or size are asked for.
@@ -1424,6 +1425,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn what_tab_offers_comes_from_the_zsh_there() {
         if !complete::available() {
@@ -1708,6 +1710,7 @@ mod tests {
         assert!(old.askers.is_empty() && old.listed.is_empty());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_window_asks_a_computer_which_agents_it_can_ask_and_what_they_listed_and_keeps_it_as_that_computers() {
         let folder = std::env::temp_dir().canonicalize().unwrap();

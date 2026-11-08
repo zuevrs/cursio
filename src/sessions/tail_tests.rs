@@ -180,6 +180,7 @@ fn a_file_with_nothing_said_in_it_is_no_preview_and_no_error() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_pipe_that_is_named_like_a_session_file_is_not_waited_for() {
     let scratch = Scratch::new("tail-pipe");

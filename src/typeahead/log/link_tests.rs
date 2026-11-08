@@ -21,8 +21,10 @@ fn a_link_at_the_record_stays_a_link_when_it_is_made_smaller() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_record_that_is_made_smaller_is_as_private_as_the_rows_that_are_added_to_it() {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
     let dir = kit::folder("runs-log-mode");
     let file = dir.join(FILE);

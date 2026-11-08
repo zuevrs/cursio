@@ -63,11 +63,11 @@ impl Scratch {
         Scratch::new_in(Path::new("/tmp"), "t")
     }
 
-    /// The folder, made, and the user's alone.
+    /// The folder, made, and the user's alone (`os_fs::set_private`: 0700 on a Unix, and on Windows the person's own rights, which every folder
+    /// under `%TEMP%` has).
     pub fn create(&self) -> &Path {
-        use std::os::unix::fs::PermissionsExt as _;
         std::fs::create_dir_all(&self.path).unwrap();
-        std::fs::set_permissions(&self.path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        crate::os_fs::set_private(&self.path, crate::os_fs::Private::Folder).unwrap();
         &self.path
     }
 
@@ -100,12 +100,11 @@ impl Drop for Scratch {
 
 /// A folder and all in it, whatever its permissions have become (a test may have shut it or opened it), or a file.
 fn remove(path: &Path) {
-    use std::os::unix::fs::PermissionsExt as _;
     if std::fs::symlink_metadata(path).is_ok_and(|meta| !meta.is_dir()) {
         let _ = std::fs::remove_file(path);
         return;
     }
-    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700));
+    let _ = crate::os_fs::set_private(path, crate::os_fs::Private::Folder);
     let _ = std::fs::remove_dir_all(path);
 }
 
@@ -190,11 +189,10 @@ pub fn process_dir(name: &str) -> PathBuf {
     static ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     let root = ROOT.get_or_init(|| {
         let root = std::env::temp_dir().join(format!("cursio-tests-{}", std::process::id()));
-        use std::os::unix::fs::PermissionsExt as _;
         let _ = std::fs::remove_dir_all(&root);
         remove_at_exit(&root);
         std::fs::create_dir_all(&root).unwrap();
-        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+        crate::os_fs::set_private(&root, crate::os_fs::Private::Folder).unwrap();
         root
     });
     root.join(name)

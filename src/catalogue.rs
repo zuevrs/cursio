@@ -1803,6 +1803,7 @@ mod tests {
 
     /// A program of a test's own: a shell script, never an agent. Staged by `testkit::stage`, which says how it is whole under
     /// its name and why no other thread's `fork` holds it open for writing when this returns.
+    #[cfg(unix)]
     fn stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
         crate::testkit::stage::executable(&dir.join(name), format!("#!/bin/sh\n{body}\n"))
     }
@@ -2018,6 +2019,7 @@ mod tests {
         assert!(Config::default().own_acp.is_empty() && Config::default().default_chat_agent.is_none());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_program_is_here_when_a_file_says_so_or_the_persons_shell_does() {
         let dir = temp("probe");
@@ -2125,6 +2127,7 @@ mod tests {
         assert_eq!(agents::form_of(&line), Form::Chat);
     }
 
+    #[cfg(unix)]
     #[test]
     fn check_asks_only_an_agent_that_is_here_and_speaks_acp_and_says_what_it_learned() {
         let dir = temp("check");
@@ -2178,6 +2181,7 @@ mod tests {
         Launch { program: program.to_path_buf(), args: args.iter().map(|word| word.to_string()).collect(), cwd: std::env::temp_dir(), launcher: None }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_stand_in_that_answers_initialize_is_asked_once_and_ended() {
         let dir = temp("talk");
@@ -2207,6 +2211,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_agent_that_can_say_whether_it_is_signed_in_is_asked_that_and_nothing_else() {
         let dir = temp("status");
@@ -2230,6 +2235,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_agent_that_refuses_to_say_hello_for_want_of_a_sign_in_needs_one() {
         let dir = temp("refuse");
@@ -2248,6 +2254,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn what_is_not_an_agent_ends_a_check_in_a_failure_that_says_why() {
         let dir = temp("notacp");
@@ -2275,6 +2282,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_program_that_hangs_leaves_nothing_behind() {
         let dir = temp("hang");
@@ -2377,6 +2385,7 @@ mod tests {
         assert!(is_default(merged.entries.iter().find(|entry| entry.id == "mine").unwrap(), Some(" MINE ")));
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_edited_agent_does_not_keep_the_checked_state_of_its_old_launch() {
         let dir = temp("learned-edit");
@@ -2397,6 +2406,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_grandchild_that_outlives_an_agent_is_ended_before_reap() {
         let dir = temp("grandchild");
@@ -2422,6 +2432,7 @@ mod tests {
         assert!(gone, "grandchild {pid} outlived talk_within");
     }
 
+    #[cfg(unix)]
     #[test]
     fn first_class_acp_presets_for_gemini_qwen_kimi_and_goose_have_commands_auth_hints_binary_detection_and_version_check() {
         let entries = builtin();
@@ -2483,6 +2494,7 @@ mod tests {
         assert!(!spawn_is_transient(&std::io::Error::from_raw_os_error(libc::EACCES)));
     }
 
+    #[cfg(unix)]
     #[test]
     fn punctuation_only_names_are_rejected_and_version_check_times_out_and_skips_failed_handshake() {
         for bad in [".", "...", "()", "+++", "_._", " - . + "] {

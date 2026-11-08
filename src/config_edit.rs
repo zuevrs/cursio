@@ -2175,7 +2175,7 @@ mod tests {
         std::fs::create_dir_all(real.parent().unwrap()).unwrap();
         std::fs::write(&real, SAMPLE).unwrap();
         let link = dir.join("config.toml");
-        std::os::unix::fs::symlink(&real, &link).unwrap();
+        crate::os_fs::symlink(&real, &link).unwrap();
         save_in(&link, &[set_bool("terminal", "copy_on_select", false)]).unwrap();
         assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link is still a link");
         assert!(std::fs::read_to_string(&real).unwrap().contains("copy_on_select = false"));

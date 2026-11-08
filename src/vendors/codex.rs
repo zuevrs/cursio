@@ -1338,7 +1338,7 @@ mod tests {
         let real = dir.join("real");
         std::fs::create_dir_all(&real).unwrap();
         let link = dir.join("link");
-        std::os::unix::fs::symlink(&real, &link).unwrap();
+        crate::os_fs::symlink(&real, &link).unwrap();
         let resolved = std::fs::canonicalize(&real).unwrap();
         // Given in CODEX_HOME: followed to where it is.
         assert_eq!(named_folder(link.clone(), true), resolved);

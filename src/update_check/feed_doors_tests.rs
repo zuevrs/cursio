@@ -16,6 +16,7 @@ use std::time::Duration;
 
 const NOW: u64 = 1_800_000_000;
 
+#[cfg(unix)]
 #[test]
 fn the_look_at_the_agents_starts_a_program_in_a_folder_named_from_the_root_and_never_one_named_from_where_the_process_is() {
     let scratch = Scratch::new("feed-doors-probe");

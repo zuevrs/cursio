@@ -99,7 +99,7 @@ fn a_file_that_was_the_persons_keeps_the_copy_of_its_first_change_through_the_la
     let (file, backup) = (folders.cursor.join("mcp.json"), folders.cursor.join("mcp.json.cursio-backup"));
     let original = "{\"mcpServers\":{\"mine\":{\"command\":\"mine\"}},\n \"theme\" :   \"dark\"}"; // odd spacing, no newline at the end
     std::fs::write(&file, original).unwrap();
-    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o640)).unwrap();
+    crate::os_fs::set_mode(&file, 0o640).unwrap();
 
     // The first change is the one that keeps the person's file, and the dry run says so.
     let first = servers_plan(&library, &folders, Agent::Cursor, &["docs".to_string()], false).unwrap();

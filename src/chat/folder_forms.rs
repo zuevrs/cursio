@@ -197,7 +197,7 @@ mod tests {
         let base = Scratch::new("folder-forms");
         let path = base.create().to_path_buf();
         std::fs::create_dir_all(path.join("real/proj/src")).unwrap();
-        std::os::unix::fs::symlink(path.join("real"), path.join("link")).unwrap();
+        crate::os_fs::symlink(path.join("real"), path.join("link")).unwrap();
         let said = path.join("link/proj");
         let real = path.join("real/proj").canonicalize().unwrap();
         let forms = Forms::of_disk("", &[&said]);
@@ -210,7 +210,7 @@ mod tests {
     fn a_link_that_points_nowhere_and_a_folder_that_is_not_there_are_no_trouble_to_the_disk() {
         let base = Scratch::new("folder-forms-gone");
         let path = base.create().to_path_buf();
-        std::os::unix::fs::symlink(path.join("nowhere"), path.join("dangling")).unwrap();
+        crate::os_fs::symlink(path.join("nowhere"), path.join("dangling")).unwrap();
         let dangling = path.join("dangling");
         let forms = Forms::of_disk("", &[&dangling, &path.join("not-made/at-all")]);
         assert_eq!(forms.texts.len(), 2, "the two texts that were said, and no real form for either: {forms:?}");

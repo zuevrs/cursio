@@ -27,7 +27,7 @@ fn what_was_recorded_through_a_link_is_read_back_and_the_next_record_adds_to_it(
     let dir = kit::folder("usage-links-read");
     let theirs = dir.join("dotfiles").join("usage.json");
     std::fs::create_dir_all(theirs.parent().unwrap()).unwrap();
-    std::os::unix::fs::symlink(&theirs, store_path(&dir)).unwrap();
+    crate::os_fs::symlink(&theirs, store_path(&dir)).unwrap();
     record(&dir, "first");
     record(&dir, "second");
     let text = fs::read_to_string(&theirs).unwrap();

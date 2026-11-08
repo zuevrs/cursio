@@ -553,7 +553,7 @@ action = "CreateNewWindow"
         assert!(read_import(&home, "~/.config/alacritty/themes/none.toml").is_none());
         let outside = super::super::tests::folder("alacritty-outside");
         std::fs::write(outside.join("out.toml"), NORD).unwrap();
-        std::os::unix::fs::symlink(outside.join("out.toml"), home.join(".config/alacritty/themes/link.toml")).unwrap();
+        crate::os_fs::symlink(outside.join("out.toml"), home.join(".config/alacritty/themes/link.toml")).unwrap();
         assert!(read_import(&home, "~/.config/alacritty/themes/link.toml").is_none());
     }
 

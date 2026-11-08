@@ -9,19 +9,31 @@ use std::fs;
 #[test]
 fn the_places_come_after_the_persons_own_folders_and_only_once() {
     let places: Vec<String> = ["/opt/homebrew/bin", "/usr/bin", "/home/me/.local/bin"].iter().map(|place| place.to_string()).collect();
-    assert_eq!(gh::path_with("/usr/bin:/bin", &places), "/usr/bin:/bin:/opt/homebrew/bin:/home/me/.local/bin");
-    assert_eq!(gh::path_with("", &places), "/opt/homebrew/bin:/usr/bin:/home/me/.local/bin", "a path that is not set is the places");
-    assert_eq!(gh::path_with("/mine/bin::/usr/bin:", &places), "/mine/bin:/usr/bin:/opt/homebrew/bin:/home/me/.local/bin", "an empty entry is no folder");
-    assert_eq!(gh::path_with("/opt/homebrew/bin:/mine", &places), "/opt/homebrew/bin:/mine:/usr/bin:/home/me/.local/bin", "a place that the person has is where they have it");
-    assert_eq!(gh::path_with("/a:/b", &[]), "/a:/b");
+    // The folders of a path are told apart by what the system puts between them: `:` on a Unix and `;` on Windows.
+    let path = |folders: &[&str]| std::env::join_paths(folders).unwrap().to_string_lossy().into_owned();
+    assert_eq!(gh::path_with(&path(&["/usr/bin", "/bin"]), &places), path(&["/usr/bin", "/bin", "/opt/homebrew/bin", "/home/me/.local/bin"]));
+    assert_eq!(gh::path_with("", &places), path(&["/opt/homebrew/bin", "/usr/bin", "/home/me/.local/bin"]), "a path that is not set is the places");
+    assert_eq!(
+        gh::path_with(&path(&["/mine/bin", "", "/usr/bin", ""]), &places),
+        path(&["/mine/bin", "/usr/bin", "/opt/homebrew/bin", "/home/me/.local/bin"]),
+        "an empty entry is no folder"
+    );
+    assert_eq!(
+        gh::path_with(&path(&["/opt/homebrew/bin", "/mine"]), &places),
+        path(&["/opt/homebrew/bin", "/mine", "/usr/bin", "/home/me/.local/bin"]),
+        "a place that the person has is where they have it"
+    );
+    assert_eq!(gh::path_with(&path(&["/a", "/b"]), &[]), path(&["/a", "/b"]));
 }
 
 /// A program of this name that says `word` in the file that it is given, in a folder of the test's own.
+#[cfg(unix)]
 fn tool_in(folder: &Path, word: &str) {
     fs::create_dir_all(folder).unwrap();
     crate::testkit::stage::executable(&folder.join("lint-tool"), format!("#!/bin/sh\necho {word} >> \"$1\"\n"));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_hook_finds_a_program_in_a_usual_place_though_the_window_has_a_bare_path() {
     let Some(place) = Place::new("bare-path") else { return };
@@ -40,6 +52,7 @@ fn a_hook_finds_a_program_in_a_usual_place_though_the_window_has_a_bare_path() {
     assert_eq!(fs::read_to_string(&marker).unwrap(), "linted\n", "and it ran, once");
 }
 
+#[cfg(unix)]
 #[test]
 fn what_is_first_on_the_persons_own_path_runs_before_what_is_in_a_usual_place() {
     let Some(place) = Place::new("own-path-first") else { return };

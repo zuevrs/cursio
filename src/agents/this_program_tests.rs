@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::vendors::power::{Level, level_by};
-use std::os::unix::fs::symlink;
+use crate::os_fs::symlink;
 
 /// The path of the program that runs these tests, which cargo names `cursio-<16 digits of a hash>`: the one name that the rule of names refuses
 /// on purpose and that is nevertheless the program that runs.

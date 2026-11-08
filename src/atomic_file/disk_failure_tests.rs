@@ -7,6 +7,7 @@
 
 use super::kit::{self, RENAME_FAILS, folder, synced_here};
 use super::*;
+#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt as _;
 
 /// The whole path of the test that runs again in a child process of its own (`kit::run_child`).
@@ -29,6 +30,7 @@ fn why(error: &Error) -> String {
 }
 
 /// Root is stopped by none of the modes below, so a test that needs one to stop a write has nothing to show.
+#[cfg(unix)]
 fn is_root() -> bool {
     // SAFETY: geteuid takes nothing and cannot fail.
     unsafe { libc::geteuid() == 0 }
@@ -60,6 +62,7 @@ impl std::ops::Deref for Place {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Place {
     fn drop(&mut self) {
         let_go(&self.0);
@@ -67,6 +70,7 @@ impl Drop for Place {
     }
 }
 
+#[cfg(unix)]
 fn let_go(at: &Path) {
     #[cfg(target_os = "macos")]
     let _ = set_flags(at, 0);
@@ -80,6 +84,7 @@ fn let_go(at: &Path) {
 
 const OLD: &[u8] = b"{\"the\": \"old file, whole\"}\n";
 
+#[cfg(unix)]
 #[test]
 fn a_folder_that_cannot_be_written_in_refuses_every_write_and_leaves_the_file_and_the_folder_as_they_were() {
     if is_root() {
@@ -115,6 +120,7 @@ fn a_folder_that_cannot_be_written_in_refuses_every_write_and_leaves_the_file_an
     assert_eq!(synced_here() - before, 0, "a write that was refused waited for nothing");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_that_is_read_only_in_a_folder_that_can_be_written_in_is_replaced_by_the_rename_and_made_as_the_writer_says() {
     // What `atomic_file` does today, written down because it is a question for the person who owns the product (the report's `For him`):
@@ -186,7 +192,7 @@ fn a_folder_that_is_a_link_to_nowhere_is_told_as_not_there_and_nothing_is_made_w
     let dir = Place::new("dangling-folder");
     let gone = dir.join("dotfiles").join("cursio");
     let link = dir.join("state");
-    std::os::unix::fs::symlink(&gone, &link).unwrap();
+    crate::os_fs::symlink(&gone, &link).unwrap();
     for (how, path) in [("a file in the folder", link.join("state.json")), ("a file below it", link.join("a").join("state.json"))] {
         for result in [write(&path, b"x", PRIVATE), write_quick(&path, b"x", PRIVATE)] {
             let error = result.expect_err(how);
@@ -227,6 +233,7 @@ fn a_name_of_255_bytes_is_written_and_one_of_1024_is_told_in_words_and_nothing_i
     assert!(names_in(&dir).iter().all(|name| !name.ends_with(".part")), "no piece is left: {:?}", names_in(&dir));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_name_with_a_nul_byte_is_refused_and_is_neither_a_panic_nor_a_file() {
     let dir = Place::new("nul");
@@ -307,6 +314,7 @@ fn a_rename_that_the_system_refuses_across_two_volumes_leaves_the_old_file_whole
     assert_eq!(std::fs::read(&path).unwrap(), b"new\n");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_piece_that_a_crash_left_is_never_the_file_and_never_bigger_than_the_write_and_the_next_start_takes_it_away() {
     if let Some(dir) = kit::child_folder() {
@@ -384,6 +392,7 @@ fn a_quick_write_does_not_hold_the_thread_that_asks_for_it_longer_than_fifty_mil
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_failures_that_a_disk_gives_a_write_have_plain_words() {
     // `io_words` has words of its own for the first ones (`exact`); for the others the system's words are what a person gets, without
@@ -429,6 +438,7 @@ fn a_name_that_is_too_long_for_its_piece_keeps_the_head_of_the_name_at_a_whole_l
 
 // ---- a size limit cuts the write: a child process ---------------------------------------------------------------------
 
+#[cfg(unix)]
 #[test]
 fn a_size_limit_cuts_a_write_and_leaves_the_old_file_whole_with_no_piece_and_a_small_one_after_it_is_written() {
     if let Some(dir) = kit::child_folder() {
@@ -550,7 +560,7 @@ fn a_real_volume_that_is_full_or_read_only_or_the_other_side_of_a_link_leaves_th
     let real = volume.at.join("state.json");
     std::fs::write(&real, OLD).unwrap();
     let link = state.join("state.json");
-    std::os::unix::fs::symlink(&real, &link).unwrap();
+    crate::os_fs::symlink(&real, &link).unwrap();
     write(&link, b"new, over the link\n", PRIVATE).unwrap();
     assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link is still a link");
     assert_eq!(std::fs::read(&real).unwrap(), b"new, over the link\n");

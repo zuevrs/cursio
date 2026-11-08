@@ -23,7 +23,7 @@ fn a_thread_and_a_tsp_pane_are_stopped_by_one_write_whatever_agent_is_in_them_an
 
 #[test]
 fn agent_stop_on_an_opencode_pane_writes_two_escapes_a_gap_apart_and_answers_as_it_always_did() {
-    use std::os::unix::net::UnixStream;
+    use crate::os_socket::Stream as UnixStream;
     use std::time::Instant;
 
     let server = crate::server::Server::new_test_server();

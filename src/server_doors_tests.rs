@@ -7,6 +7,7 @@
 use super::claim::{Claim, claim_within};
 use super::*;
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _};
 
 /// The claim at `path`, or none where the place does not let a program listen on a socket (said as `SKIPPED`).
@@ -22,6 +23,7 @@ fn claimed(path: &std::path::Path) -> Option<(UnixListener, Option<std::fs::File
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn the_socket_and_the_turn_of_a_session_server_are_the_users_alone() {
     let scratch = Scratch::new("claim-mode");
@@ -34,8 +36,10 @@ fn the_socket_and_the_turn_of_a_session_server_are_the_users_alone() {
     assert_eq!(turn.mode() & 0o777, 0o600, "the file of the turn: mode {:o}", turn.mode() & 0o777);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_put_at_the_name_of_the_socket_is_replaced_and_never_followed() {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
     let scratch = Scratch::new("claim-link");
     let dir = scratch.create();

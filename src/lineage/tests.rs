@@ -27,7 +27,9 @@ fn folder() -> PathBuf {
     scratch::fresh("lineage")
 }
 
+#[cfg(unix)]
 fn mode_of(path: &Path) -> u32 {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
@@ -244,6 +246,7 @@ fn with_some_of_everything() -> Lineage {
     lineage
 }
 
+#[cfg(unix)]
 #[test]
 fn the_memory_goes_through_the_file_and_comes_back() {
     let dir = folder();

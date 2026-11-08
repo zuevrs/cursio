@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::acp::traffic::{Traffic, Way};
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 
@@ -16,6 +17,7 @@ fn lines_of(path: &Path) -> Vec<Value> {
     std::fs::read_to_string(path).unwrap().lines().map(|line| serde_json::from_str(line).expect("a line of JSON")).collect()
 }
 
+#[cfg(unix)]
 fn mode_of(path: &Path) -> u32 {
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
@@ -42,6 +44,7 @@ fn each_line_is_one_json_object_in_the_shape_of_the_tap_and_in_the_order_it_went
     assert!(lines[1]["t"].as_f64() >= lines[0]["t"].as_f64() && lines[2]["t"].as_f64() >= lines[1]["t"].as_f64(), "{lines:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_file_is_private_to_its_owner_and_so_is_one_that_was_there_before_and_what_it_held_stays() {
     let fresh = record_path("traffic-private");
@@ -49,7 +52,7 @@ fn the_file_is_private_to_its_owner_and_so_is_one_that_was_there_before_and_what
     assert_eq!(mode_of(&fresh), 0o600);
     let old = record_path("traffic-private-old");
     std::fs::write(&old, "an old line\n").unwrap();
-    std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o644)).unwrap();
+    crate::os_fs::set_mode(&old, 0o644).unwrap();
     let traffic = Traffic::open(&old).unwrap();
     traffic.line(Way::To, "a new one");
     assert_eq!(mode_of(&old), 0o600, "it was open to others, and what is written into it is not");

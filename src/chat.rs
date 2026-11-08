@@ -42,9 +42,8 @@ impl Token {
     /// A new key from the system's random numbers. None where the system gives none: the pane is then started with
     /// no key, which is a pane that is never heard as a chat, and not one whose key could be guessed.
     pub fn make() -> Option<Token> {
-        use std::io::Read as _;
         let mut bytes = [0_u8; Token::DIGITS / 2];
-        std::fs::File::open("/dev/urandom").ok()?.read_exact(&mut bytes).ok()?;
+        crate::os_fs::random_bytes(&mut bytes)?;
         Some(Token(bytes.iter().map(|byte| format!("{byte:02x}")).collect()))
     }
 

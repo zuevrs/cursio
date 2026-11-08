@@ -193,7 +193,7 @@ fn the_strict_code_is_named_in_no_build_but_the_tests_and_the_scripted_app() {
     rust_files(&root.join("src"), &mut files);
     let mut found = Vec::new();
     for path in files {
-        let relative = path.strip_prefix(root).unwrap().to_string_lossy().to_string();
+        let relative = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
         let tests = relative.contains("/tests/") || relative.contains("/window_tests/") || relative.ends_with("tests.rs") || relative.contains("_tests");
         if tests || relative.starts_with("src/acp/strict") {
             continue;

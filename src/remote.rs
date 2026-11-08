@@ -1464,6 +1464,7 @@ mod tests {
         assert!(!crate::BUILD.contains(char::is_whitespace), "{}", crate::BUILD);
     }
 
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
 
     thread_local! {
@@ -1485,6 +1486,7 @@ mod tests {
     struct Fake(std::path::PathBuf);
 
     impl Fake {
+        #[cfg(unix)]
         fn new(name: &str, script: &str) -> Fake {
             let dir = std::env::temp_dir().join(format!("cursio-remote-test-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
@@ -1505,6 +1507,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_history_of_another_computer_is_what_its_shell_kept_after_whatever_a_login_says() {
         let home = std::env::temp_dir().join(format!("cursio-remote-history-{}", std::process::id()));
@@ -1546,6 +1549,7 @@ mod tests {
         std::fs::remove_dir_all(&home).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_far_end_that_stays_connected_and_never_answers_is_ended_at_the_time_a_question_has() {
         // What a disk that stopped answering is to ssh: the connection is well, and the program there does not end. (The stand-in
@@ -1579,12 +1583,14 @@ mod tests {
 
     /// A stand-in for ssh that says its pid in a file of the folder first, then runs `flood`, then stays an hour: nothing but the
     /// call that ends it lets it go, and the pid says afterwards whether that call did.
+    #[cfg(unix)]
     fn stays(folder: &Path, name: &str, flood: &str) -> (Fake, std::path::PathBuf) {
         let pid_file = folder.join(format!("{name}.pid"));
         (Fake::new(name, &format!("echo $$ > '{}'; {flood}; exec sleep 3600", pid_file.display())), pid_file)
     }
 
     /// Whether the stand-in whose pid is in `pid_file` is gone, and not only ended (a call that ended it has taken it too).
+    #[cfg(unix)]
     fn gone(pid_file: &Path) -> bool {
         let pid: i32 = std::fs::read_to_string(pid_file).unwrap().trim().parse().unwrap();
         unsafe { libc::kill(pid, 0) != 0 }
@@ -1592,6 +1598,7 @@ mod tests {
 
     /// What `call` gives back, waited for at most `ENDS_WITHIN`: a call that is still holding the stand-in then is let go of
     /// (the stand-in is ended, so that the call and the test can end) and told as a failure.
+    #[cfg(unix)]
     fn comes_back<T: Send>(pid_file: &Path, call: impl FnOnce() -> T + Send) -> T {
         std::thread::scope(|scope| {
             let (said, back) = mpsc::channel::<()>();
@@ -1611,6 +1618,7 @@ mod tests {
         })
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_far_end_that_prints_more_than_an_answer_can_be_is_ended_and_not_held() {
         // Some megabytes of text, and then it stays for an hour: what waits for its end waits for that. So the test is told by the
@@ -1657,6 +1665,7 @@ mod tests {
         print_of(child, most, MOST_EXEC_ERR, &NEVER, None).unwrap()
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_far_end_that_prints_a_little_more_than_the_limit_and_ends_at_once_is_told_as_too_much_and_not_as_nothing() {
         let most = 1000;
@@ -1725,6 +1734,7 @@ mod tests {
     /// gives its own the name it is called by: tests that run side by side
     /// must not write over, or remove, each other's (a half-written program
     /// ends with a code that has nothing to do with what the test is for).
+    #[cfg(unix)]
     fn here_called(name: &str) -> Fake {
         Fake::new(name, "for last; do :; done; exec sh -c \"$last\"")
     }
@@ -1733,6 +1743,7 @@ mod tests {
         MachineConfig { command: Some(command.into()), ..machine() }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_command_run_on_a_machine_says_what_it_printed_and_how_it_ended() {
         let fake = here_called("ssh-here-printed");
@@ -1748,6 +1759,7 @@ mod tests {
         assert_eq!(done.stderr, "oops\n");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_connection_that_failed_is_an_error_with_what_to_do_not_a_command_that_failed() {
         let fake = Fake::new("ssh-no", "echo 'me@devbox: Permission denied (publickey).' >&2; exit 255");
@@ -1795,6 +1807,7 @@ mod tests {
         assert!(!text.contains("line 5\n"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_login_banner_is_skipped_and_the_connection_works() {
         let fake = Fake::new(
@@ -1810,6 +1823,7 @@ mod tests {
         drop(socket);
     }
 
+    #[cfg(unix)]
     #[test]
     fn bytes_that_follow_the_ready_line_at_once_are_not_lost() {
         let fake = Fake::new(
@@ -1822,6 +1836,7 @@ mod tests {
         assert_eq!(&back, b"HELLO");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_refusal_is_reported_in_ssh_s_own_words() {
         let fake = Fake::new(
@@ -1834,6 +1849,7 @@ mod tests {
         assert!(text.contains("ssh-copy-id"), "{text}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_machine_that_never_answers_is_given_up_on() {
         let fake = Fake::new("ssh-silent", "sleep 30");
@@ -1852,6 +1868,7 @@ mod tests {
         assert!(error.to_string().contains("cannot run /nonexistent/ssh: it is not there"), "{error}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_login_that_prints_forever_is_not_waited_for() {
         let fake = Fake::new("ssh-chatty", "yes 'blah blah blah blah blah blah'");
@@ -1865,6 +1882,7 @@ mod tests {
         assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(20), Duration::from_secs(30)), "it was waited for {:?}", started.elapsed());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_login_that_prints_one_line_for_ever_is_given_up_on_and_not_waited_for_until_the_time_is_out() {
         // 2 MB and not one newline, and then it hangs, as a login that is stuck does. The stand-in notes when it began (a
@@ -1894,6 +1912,7 @@ mod tests {
     }
 
     impl Place {
+        #[cfg(unix)]
         fn new(name: &str, says: &str) -> Place {
             let root = std::env::temp_dir().join(format!("cursio-install-test-{}-{name}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);
@@ -1919,6 +1938,7 @@ mod tests {
         assert_eq!(own_platform(), String::from_utf8_lossy(&said.stdout).trim());
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_program_is_put_where_cursio_is_looked_for_and_found_to_be_the_right_one() {
         let fake = here_called("ssh-here-copy");
@@ -1935,6 +1955,7 @@ mod tests {
         assert_eq!(std::fs::read(&there).unwrap(), std::fs::read(&newer.exe).unwrap());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_computer_of_another_kind_is_not_given_a_program_that_would_not_run() {
         let fake = Fake::new(
@@ -1948,6 +1969,7 @@ mod tests {
         assert!(!std::path::Path::new(&place.bin()).exists(), "nothing was written there");
     }
 
+    #[cfg(unix)]
     #[test]
     fn what_was_put_there_must_say_it_is_this_version() {
         let fake = here_called("ssh-here-version");
@@ -1961,6 +1983,7 @@ mod tests {
         assert!(!bin.join(".cursio-new").exists(), "and not left beside");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_program_that_does_not_run_there_does_not_replace_the_one_that_did() {
         let fake = here_called("ssh-here-replace");
@@ -1979,6 +2002,7 @@ mod tests {
 
     /// A stand-in for ssh on a computer that says `platform` to `uname -sm`,
     /// and runs the rest here.
+    #[cfg(unix)]
     fn said_to_be(name: &str, platform: &str) -> Fake {
         Fake::new(
             name,
@@ -1994,6 +2018,7 @@ mod tests {
     }
 
     /// A folder with a program for each kind of Linux, each saying which it is.
+    #[cfg(unix)]
     fn helpers_in(place: &Place) -> std::path::PathBuf {
         let dir = place.root.join("helpers");
         std::fs::create_dir_all(&dir).unwrap();
@@ -2020,6 +2045,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_program_for_a_kind_of_computer_is_the_one_made_for_it() {
         let place = Place::new("kinds", "cursio 9.9.9");
@@ -2044,6 +2070,7 @@ mod tests {
         assert!(dirs.contains(&std::path::PathBuf::from("/Applications/Cursio.app/Contents/MacOS/remote")));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_linux_computer_is_given_the_program_made_for_it_and_not_this_one() {
         let platform = another_kind();
@@ -2060,6 +2087,7 @@ mod tests {
         assert_ne!(std::fs::metadata(&there).unwrap().permissions().mode() & 0o111, 0, "it runs");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_linux_computer_is_told_how_to_have_the_program_made_for_it_put_in() {
         let fake = said_to_be("ssh-linux-none", another_kind());
@@ -2069,6 +2097,7 @@ mod tests {
         assert!(!std::path::Path::new(&place.bin()).exists(), "nothing was written there");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_machine_that_cannot_be_reached_is_told_as_when_it_is_connected_to() {
         let fake = Fake::new("ssh-closed", "echo 'me@devbox: Permission denied (publickey).' >&2; exit 255");
@@ -2209,6 +2238,7 @@ mod tests {
         assert!(how.is_none());
     }
 
+    #[cfg(unix)]
     #[test]
     fn remote_gitops_commands_quote_every_word_and_guard_leading_dashes_in_paths_and_branches() {
         assert_eq!(safe_git_path("src/main.rs"), "src/main.rs");

@@ -7,7 +7,7 @@ use crate::control::server_words;
 use crate::server::ask_at;
 use crate::wire::{Reply, Request};
 use std::io::{Error, ErrorKind, Write as _};
-use std::os::unix::net::UnixListener;
+use crate::os_socket::Listener as UnixListener;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -49,6 +49,7 @@ fn folder(name: &str) -> PathBuf {
 }
 
 /// A server that reads the greeting and does as `then` says; `None` where the sandbox refuses a socket (a worker's own fence does).
+#[cfg(unix)]
 fn fake_server(
     dir: &std::path::Path,
     then: impl FnOnce(std::os::unix::net::UnixStream) + Send + 'static,
@@ -71,6 +72,7 @@ fn fake_server(
     Some((path, handle))
 }
 
+#[cfg(unix)]
 #[test]
 fn a_server_of_another_build_that_refuses_the_greeting_is_told_and_not_taken_for_no_server() {
     let dir = folder("refuse");
@@ -86,6 +88,7 @@ fn a_server_of_another_build_that_refuses_the_greeting_is_told_and_not_taken_for
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_server_that_never_answers_is_given_up_on_and_told_so() {
     let dir = folder("silent");

@@ -125,6 +125,7 @@ fn a_file_that_the_program_made_for_the_terminal_is_removed_after_it_was_read_an
 }
 
 /// Each name that the store must not read, with a word that the reason holds: nothing is stored and the reason is kept.
+#[cfg(unix)]
 #[test]
 fn what_a_program_names_that_is_not_a_regular_file_of_its_own_is_refused_and_the_reason_is_kept() {
     let dir = kit::folder("kitty-refused");
@@ -168,6 +169,7 @@ fn what_a_program_names_that_is_not_a_regular_file_of_its_own_is_refused_and_the
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_pipe_that_nobody_writes_to_does_not_hold_the_reader() {
     // A name that is a pipe would hold an open for ever: the answer must come at once.
@@ -193,7 +195,7 @@ fn a_link_to_a_picture_is_followed_and_a_name_through_dot_dot_is_the_file_it_lea
     std::fs::create_dir_all(dir.join("inner")).unwrap();
     let png = sample_png(2, 2);
     std::fs::write(dir.join("real.png"), &png).unwrap();
-    std::os::unix::fs::symlink(dir.join("real.png"), dir.join("link.png")).unwrap();
+    crate::os_fs::symlink(dir.join("real.png"), dir.join("link.png")).unwrap();
     let mut store = ImageStore::new();
     assert_eq!(store.handle_kitty(&naming("a=t,f=100,t=f,i=1", &dir.join("link.png")), 0, 0, 0), Some(1));
     assert_eq!(store.handle_kitty(&naming("a=t,f=100,t=f,i=2", &dir.join("inner/../real.png")), 0, 0, 0), Some(2));

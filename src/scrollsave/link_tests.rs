@@ -21,7 +21,7 @@ fn the_list_of_panes_and_a_pane_s_scrollback_are_written_through_a_link_and_read
     let theirs = dir.join("dotfiles").join("7.scroll");
     fs::create_dir_all(theirs.parent().unwrap()).unwrap();
     fs::create_dir_all(dir.join("panes")).unwrap();
-    std::os::unix::fs::symlink(&theirs, path(&dir, 7)).unwrap();
+    crate::os_fs::symlink(&theirs, path(&dir, 7)).unwrap();
     let saved = Saved { cols: 80, rows: 24, saved_at: 1_700_000_000, lines: 1, text: b"hello\r\n".to_vec() };
     write(&dir, 7, &saved).unwrap();
     assert_eq!(fs::read_link(path(&dir, 7)).unwrap(), theirs, "the link was replaced by a file");

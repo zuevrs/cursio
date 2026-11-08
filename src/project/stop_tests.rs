@@ -3,11 +3,13 @@
 //! waits for its connections to close does.
 
 use super::{is_running, pane_process_stats, stop_processes};
+#[cfg(unix)]
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// A program that runs for ten minutes unless it is ended. `ignores_term`: one that does not go when it is asked to.
+#[cfg(unix)]
 fn a_program(ignores_term: bool) -> Child {
     let mut command = Command::new("sleep");
     command.arg("600").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
@@ -43,6 +45,7 @@ fn end(mut programs: Vec<Child>) {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_is_told_to_stop_goes() {
     let mut child = a_program(false);
@@ -56,6 +59,7 @@ fn a_program_that_is_told_to_stop_goes() {
     assert!(!is_running(child.id()), "and it is gone");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_ignores_the_ask_goes_only_when_it_is_forced() {
     let mut child = a_program(true);
@@ -73,6 +77,7 @@ fn a_program_that_ignores_the_ask_goes_only_when_it_is_forced() {
     assert!(!is_running(child.id()));
 }
 
+#[cfg(unix)]
 #[test]
 fn the_panes_own_shell_and_what_is_not_under_it_are_not_touched() {
     let child = a_program(false);

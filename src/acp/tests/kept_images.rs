@@ -37,13 +37,16 @@ fn a_picture_that_the_agent_says_is_kept_in_the_folder_of_cursios_data_and_not_a
 /// umask says (0755) and `keep_picture` refuses such a folder, so every test of the same process that kept a picture after this one was told `[image]`: the
 /// two tests of `tools.rs` that keep one, in the shards of the gate that were dealt this test and one of them together (fix161 t5, b574, and
 /// `kept_images_order.rs`, which starts the two orders of them in a process of its own).
+#[cfg(unix)]
 fn private_folder(dir: &std::path::Path) {
+    #[cfg(unix)]
     use std::os::unix::fs::DirBuilderExt as _;
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).unwrap();
 }
 
 /// What a question may take in as a picture of the agent's own: a file of the folder of the pictures, and one of the folder that held them before the move
 /// (an old message may still point at it), and none that lies somewhere else among the temporary files.
+#[cfg(unix)]
 #[test]
 fn a_question_takes_in_a_picture_of_the_folder_of_the_data_and_of_the_old_folder_and_none_from_anywhere_else() {
     let cwd = crate::testkit::scratch::fresh("kept-images-cwd");

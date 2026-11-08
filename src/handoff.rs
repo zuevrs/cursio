@@ -1523,8 +1523,10 @@ mod tests {
         dir
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_brief_is_written_privately_under_a_name_with_the_time_and_the_agents_and_the_oldest_of_fifty_go() {
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt;
         let dir = scratch("save").join("handoffs");
         let path = save(&dir, "Claude Code", "Codex", "# brief\n", 1_791_900_000).unwrap();

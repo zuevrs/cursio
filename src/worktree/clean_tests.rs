@@ -127,7 +127,7 @@ fn project(name: &str) -> Option<(PathBuf, PathBuf)> {
     }
     git_ok(&top, &["add", "."]);
     git_ok(&top, &["commit", "-q", "-m", "first"]);
-    Some((dir.canonicalize().unwrap(), top.canonicalize().unwrap()))
+    Some((crate::os_fs::canonical(&dir).unwrap(), crate::os_fs::canonical(&top).unwrap()))
 }
 
 /// A Task: a worktree of `top` on the branch `cursio/NAME`, next to the project as `app-worktrees/NAME`, with one commit of its own on it. Its
@@ -136,7 +136,7 @@ fn task(top: &Path, name: &str) -> (PathBuf, String) {
     let folder = top.parent().unwrap().join("app-worktrees").join(name);
     fs::create_dir_all(folder.parent().unwrap()).unwrap();
     git_ok(top, &["worktree", "add", "-q", "-b", &format!("cursio/{name}"), &folder.display().to_string()]);
-    let folder = folder.canonicalize().unwrap();
+    let folder = crate::os_fs::canonical(&folder).unwrap();
     let tip = commit(&folder, &format!("work-{name}"));
     (folder, tip)
 }
@@ -211,7 +211,7 @@ fn a_task_that_is_not_due_has_no_pull_request_or_was_not_made_by_cursio_is_left_
     // A worktree of the person's own, on a branch that is not Cursio's and with no mark: not a Task.
     let own = top.parent().unwrap().join("own-folder");
     git_ok(&top, &["worktree", "add", "-q", "-b", "feature/own", &own.display().to_string()]);
-    let own_tip = commit(&own.canonicalize().unwrap(), "own-work");
+    let own_tip = commit(&crate::os_fs::canonical(&own).unwrap(), "own-work");
     let merged = [merged_as("soon", &soon_tip, 3), Merged { head: "feature/own".to_string(), head_sha: own_tip, ..merged_as("own", "abc1234", 30) }];
     let found = clean_project(&top, &merged, &ask_at(NOW)).unwrap();
     assert!(found.is_empty(), "nothing to say of any of them: {found:?}");
@@ -375,7 +375,7 @@ fn a_pass_asks_github_once_for_each_project_that_has_tasks_and_cleans_what_it_sa
             {{"number":13,"headRefName":"cursio/waiting","headRefOid":"{waiting_tip}","baseRefName":"main","mergedAt":"2026-11-10T00:00:00Z"}}]"#
     );
     crate::gitops::use_gh_in_tests(Some(stand_in_gh(&dir, &json)));
-    let report = pass(&[top.clone(), plain.canonicalize().unwrap()], &Ask { now, days: 7, open: Vec::new() });
+    let report = pass(&[top.clone(), crate::os_fs::canonical(&plain).unwrap()], &Ask { now, days: 7, open: Vec::new() });
     crate::gitops::forget_gh_in_tests();
     assert!(report.trouble.is_empty(), "{:?}", report.trouble);
     assert_eq!(report.outcomes.len(), 1, "{:?}", report.outcomes);

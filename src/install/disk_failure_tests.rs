@@ -20,6 +20,7 @@ fn padded(letter: &str, bytes: usize) -> String {
     format!("{{\"padding\": \"{}\"}}\n", letter.repeat(bytes))
 }
 
+#[cfg(unix)]
 #[test]
 fn a_size_limit_that_cuts_the_new_file_leaves_the_settings_whole_and_says_nothing_was_changed() {
     if let Some(dir) = kit::child_folder() {
@@ -47,6 +48,7 @@ fn a_size_limit_that_cuts_the_new_file_leaves_the_settings_whole_and_says_nothin
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_copy_that_a_size_limit_cuts_stops_the_change_and_leaves_the_settings_and_the_folder_as_they_were() {
     if let Some(dir) = kit::child_folder() {
@@ -126,7 +128,7 @@ fn a_folder_that_is_a_file_or_a_link_to_nowhere_is_told_as_that_and_nothing_is_m
     // The agent's folder is a link to a folder that is gone (a dotfiles repository that was taken away): nothing is made where it points.
     let nowhere = dir.join("dotfiles").join("agent");
     let link = dir.join("agent-link");
-    std::os::unix::fs::symlink(&nowhere, &link).unwrap();
+    crate::os_fs::symlink(&nowhere, &link).unwrap();
     let inside = link.join("settings.json");
     let said = rewrite(&inside, |_| Ok(Some("{}\n".to_string()))).unwrap_err();
     assert_eq!(said, format!("cannot write {}: it is not there; nothing was changed", inside.display()));

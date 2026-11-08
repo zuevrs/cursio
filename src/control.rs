@@ -4752,7 +4752,7 @@ mod tests {
 
     #[test]
     fn wait_and_agent_start_and_prompt_with_wait_and_gap_before_pane_wait_do_not_wake_manager_again() {
-        use std::os::unix::net::UnixStream;
+        use crate::os_socket::Stream as UnixStream;
 
         fn count_manager_turns(run_case: impl FnOnce(&std::sync::Arc<crate::server::Server>, &mut Line)) -> usize {
             let server = crate::server::Server::new_test_server();

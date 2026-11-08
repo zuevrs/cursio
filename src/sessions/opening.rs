@@ -97,7 +97,7 @@ mod tests {
         let real = dir.join("real");
         std::fs::create_dir_all(&real).unwrap();
         let link = dir.join("link");
-        std::os::unix::fs::symlink(&real, &link).unwrap();
+        crate::os_fs::symlink(&real, &link).unwrap();
         let by_link = past(Product::Omp, &link.display().to_string());
         assert_eq!(by_link.opening_from(Some(&real)), Opening::Here, "the session says the link, the Thread the real folder");
         let by_real = past(Product::Omp, &real.display().to_string());

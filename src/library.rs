@@ -1857,6 +1857,7 @@ mod older_skill_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
 
     fn folder(name: &str) -> PathBuf {
@@ -1986,6 +1987,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_skill_is_written_here_or_taken_from_a_folder_and_marked_as_cursios() {
         let dir = folder("skills");
@@ -2062,6 +2064,7 @@ mod tests {
         assert_eq!(skill_text_named("# Title\nDo it\n", "new", ""), "---\nname: new\ndescription: Title\n---\n# Title\nDo it\n");
     }
 
+    #[cfg(unix)]
     #[test]
     fn servers_are_kept_in_a_private_file_and_never_shown_with_what_is_secret() {
         let dir = folder("servers");
@@ -2230,8 +2233,8 @@ mod tests {
         let real_dedup = dir.join("shared-source/dedup-skill");
         std::fs::create_dir_all(&real_dedup).unwrap();
         std::fs::write(real_dedup.join("SKILL.md"), "---\nname: dedup-skill\ndescription: Deduplicated symlink skill\n---\nOnce only.").unwrap();
-        std::os::unix::fs::symlink(&real_dedup, home.join(".codex/skills/dedup-skill")).unwrap();
-        std::os::unix::fs::symlink(&real_dedup, home.join(".agents/skills/dedup-skill")).unwrap();
+        crate::os_fs::symlink(&real_dedup, home.join(".codex/skills/dedup-skill")).unwrap();
+        crate::os_fs::symlink(&real_dedup, home.join(".agents/skills/dedup-skill")).unwrap();
 
         let found = discover_native(Some(&proj), &home);
         let by_name = |name: &str| found.iter().find(|item| item.name == name).unwrap_or_else(|| panic!("missing {name} in {found:?}"));

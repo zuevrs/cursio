@@ -67,6 +67,7 @@ fn due_again_only_after_a_whole_grace(pane: &Pane, started: Instant, what: &str)
 
 /// What the program prints, through the reader thread's own function: the bytes are written from a thread, as a pair of sockets holds
 /// only a few thousand of them, and the function returns when the writing end is closed.
+#[cfg(unix)]
 fn print(server: &Arc<Server>, pane: &Arc<Pane>, bytes: &[u8]) {
     let (reading, mut writing) = UnixStream::pair().expect("a pair of sockets");
     let bytes = bytes.to_vec();
@@ -217,6 +218,7 @@ fn a_resize_of_a_pane_that_is_whole_counts_as_the_window_being_at_work_in_it() {
     due_again_only_after_a_whole_grace(&pane, started, "a resize of a pane that was whole");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_first_byte_that_a_quiet_pane_with_a_window_attached_prints_brings_it_back_and_the_window_is_sent_it_as_ever() {
     let t = twins(9_000, 37);
@@ -231,6 +233,7 @@ fn the_first_byte_that_a_quiet_pane_with_a_window_attached_prints_brings_it_back
     due_again_only_after_a_whole_grace(&t.light, started, "output");
 }
 
+#[cfg(unix)]
 #[test]
 fn an_update_of_the_screen_that_never_ended_is_cut_in_a_whole_pane() {
     let server = Server::new_test_server();

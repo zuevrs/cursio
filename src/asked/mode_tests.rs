@@ -1,8 +1,10 @@
 //! What an agent said it has in a project is kept for the person alone: the titles of its sessions are what the person first asked.
 
 use super::*;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
+#[cfg(unix)]
 #[test]
 fn what_agents_said_they_have_is_kept_for_the_person_alone() {
     let dir = crate::atomic_file::kit::folder("asked-mode");

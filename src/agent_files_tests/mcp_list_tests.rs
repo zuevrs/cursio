@@ -3,7 +3,9 @@
 //! the states a file can be found in, and the same asks of every cell as for the hooks files (`json_hooks_tests`). `mcp_setup::listed_in`
 //! is what the window and `cursio mcp status` read these files with, so it is asked too: it must not say less of a file than install does.
 
-use std::os::unix::fs::{PermissionsExt as _, symlink};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt as _;
+use crate::os_fs::symlink;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
@@ -168,6 +170,7 @@ fn indented(value: &Value, indent: &[u8]) -> String {
     text
 }
 
+#[cfg(unix)]
 fn make(agent: Agent, state: Doc, home: &Path) -> Made {
     let folder = folder_of(agent, home);
     let path = agent.spec().mcp_file_in_folder(&folder).expect("the agent's list is a file");
@@ -291,6 +294,7 @@ fn servers_of(agent: Agent, value: &Value) -> Map<String, Value> {
     value.get(agent.spec().mcp_top_key()).and_then(Value::as_object).cloned().unwrap_or_default()
 }
 
+#[cfg(unix)]
 fn exercise(agent: Agent, state: Doc) -> (Broken, String) {
     let scratch = Scratch::new("agent-files-mcp-list");
     let home = scratch.create().to_path_buf();
@@ -448,6 +452,7 @@ fn exercise(agent: Agent, state: Doc) -> (Broken, String) {
     (broken, outcome)
 }
 
+#[cfg(unix)]
 fn run_matrix(agent: Agent) {
     let mut matrix = Matrix::new(&format!("mcp list {}", agent.word()));
     for state in DOCS {
@@ -461,16 +466,19 @@ fn run_matrix(agent: Agent) {
     matrix.end();
 }
 
+#[cfg(unix)]
 #[test]
 fn cursors_mcp_json_against_every_state() {
     run_matrix(Agent::Cursor);
 }
 
+#[cfg(unix)]
 #[test]
 fn omps_mcp_json_against_every_state() {
     run_matrix(Agent::Omp);
 }
 
+#[cfg(unix)]
 #[test]
 fn opencodes_json_against_every_state() {
     run_matrix(Agent::OpenCode);

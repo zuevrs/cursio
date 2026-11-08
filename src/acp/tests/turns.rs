@@ -1208,7 +1208,7 @@ fn manager_wait_start_wait_prompt_wait_and_gap_before_pane_wait_start_one_turn()
     use crate::control::{Goal, Wait, WaitState, agent_start_prompt_from, prompt_agent_from, wait_for_from, wait_rich_from};
     use crate::server::{Line, Server};
     use crate::wire::AgentState;
-    use std::os::unix::net::UnixStream;
+    use crate::os_socket::Stream as UnixStream;
 
     let run_case = |step: &dyn Fn(&std::sync::Arc<Server>, &mut Line)| -> Vec<String> {
         let server = Server::new_test_server();

@@ -382,6 +382,7 @@ mod tests {
 
     /// A program of this test's own: a shell script, never an agent. Staged by `testkit::stage`, which says how it is whole
     /// under its name and why no other thread's `fork` holds it open for writing when this returns.
+    #[cfg(unix)]
     fn stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
         crate::testkit::stage::executable(&dir.join(name), format!("#!/bin/sh\n{body}\n"))
     }
@@ -444,6 +445,7 @@ mod tests {
         assert!(Agent::all().iter().filter(|agent| install_line(**agent).is_none()).count() <= 2);
     }
 
+    #[cfg(unix)]
     #[test]
     fn what_a_program_says_is_its_first_line_and_how_it_ended() {
         let dir = temp("run");
@@ -457,6 +459,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_program_that_hangs_is_given_up_on_with_what_it_left_behind() {
         let dir = temp("hang");
@@ -480,6 +483,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_program_that_leaves_a_process_of_its_own_on_its_output_is_not_waited_for() {
         // The one above leaves its child in its own group, which is ended with it. This one leaves one that made a session of its
@@ -500,6 +504,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_probe_asks_the_version_and_for_the_agents_that_can_say_it_whether_they_are_signed_in() {
         let dir = temp("probe");
@@ -536,6 +541,7 @@ mod tests {
         std::fs::write(path, bytes).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_file_of_fewer_than_three_bytes_is_not_a_sign_in() {
         assert_eq!(A_SIGN_IN.len(), 40);
@@ -607,6 +613,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn what_is_asked_in_the_background_is_told_as_it_comes_and_ends_with_done() {
         let dir = temp("background");
@@ -624,6 +631,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(home);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_background_looks_for_a_sign_in_file_under_the_home_it_is_given_and_nowhere_else() {
         let dir = temp("background-given");
@@ -687,6 +695,7 @@ mod tests {
         assert!(lines.iter().all(|(agent, _)| !matches!(*agent, Agent::Grok | Agent::Dsh)), "{lines:?}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_grandchild_that_outlives_a_firstrun_probe_is_ended_before_reap() {
         let dir = temp("grandchild");

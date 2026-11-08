@@ -94,7 +94,7 @@ impl TestHome {
         let mut paths = Vec::new();
         collect(&home.dir, &mut paths);
         for path in paths {
-            std::fs::File::open(&path).unwrap().set_modified(long_ago()).unwrap();
+            crate::os_fs::set_modified(&path, long_ago()).unwrap();
         }
         home
     }

@@ -3,8 +3,10 @@
 
 use crate::cli_words;
 use std::ffi::OsString;
+#[cfg(unix)]
 use std::os::unix::ffi::OsStringExt;
 
+#[cfg(unix)]
 fn os(bytes: &[u8]) -> OsString {
     OsString::from_vec(bytes.to_vec())
 }
@@ -16,6 +18,7 @@ fn a_command_line_of_text_is_read_as_it_was_written() {
     assert_eq!(cli_words(std::iter::empty()).unwrap(), Vec::<String>::new());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_word_that_is_not_utf8_is_told_with_its_place_and_does_not_panic() {
     // `\xff` is no byte of UTF-8; a name from another system's disk comes out of a shell's glob like this.
@@ -30,6 +33,7 @@ fn a_word_that_is_not_utf8_is_told_with_its_place_and_does_not_panic() {
     assert!(!said.contains("os error") && !said.contains("panicked"), "{said}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_word_that_is_not_text_and_a_megabyte_long_is_told_in_a_few_words() {
     let mut huge = vec![b'a'; 1 << 20];

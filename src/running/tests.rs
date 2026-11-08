@@ -3,6 +3,7 @@
 
 use super::*;
 use std::io::{BufRead, BufReader};
+#[cfg(unix)]
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Child, Command, Stdio};
 
@@ -289,6 +290,7 @@ fn a_scan_finds_the_children_of_a_program_with_their_folder_and_the_end_of_their
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_scan_finds_what_stayed_in_the_group_after_its_parent_went() {
     // The shell starts a job, says its number and ends: the job has no parent that is there, and stays in the group of the shell.
@@ -312,6 +314,7 @@ fn a_scan_finds_what_stayed_in_the_group_after_its_parent_went() {
     assert!(found.iter().any(|seen| seen.pid == job), "the job is in the group of the shell that started it: {found:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_stop_ends_the_program_that_was_listed_and_not_its_neighbour() {
     let mut one = standin("exec sleep 600");
@@ -340,6 +343,7 @@ fn a_stop_never_touches_a_number_that_belongs_to_another_program_now() {
     assert!(Standin::alive(&program), "a program that is not the listed one is left alone, even for a hard stop");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_that_will_not_be_asked_is_ended_by_the_second_kind_of_stop() {
     let mut stubborn = waits_for_the_words("trap '' TERM; echo ready; exec sleep 600");

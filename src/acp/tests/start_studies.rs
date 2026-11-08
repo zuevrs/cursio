@@ -10,7 +10,7 @@ use super::*;
 use crate::control::{agent_start_prompt_from, prompt_agent_from};
 use crate::server::{Line, Server};
 use crate::wire::{PaneInfo, Reply, Request};
-use std::os::unix::net::UnixStream;
+use crate::os_socket::Stream as UnixStream;
 use std::sync::atomic::AtomicBool;
 
 /// What the oldest server says of a pane: the nine words that every build has said from the first, and nothing more. `more` is
@@ -236,6 +236,7 @@ fn start_times(times: usize) -> Vec<Duration> {
     took
 }
 
+#[cfg(unix)]
 fn load_averages() -> String {
     let mut load = [0.0_f64; 3];
     // SAFETY: fills the three numbers that it is given room for.
@@ -243,6 +244,7 @@ fn load_averages() -> String {
     format!("{:?}", &load[..count.max(0) as usize])
 }
 
+#[cfg(unix)]
 #[test]
 #[ignore = "measures for the report of fix53 (b74): starts 24 stand-in programs, one at a time, and prints the times; run it by hand with --nocapture"]
 fn how_long_a_thread_is_silent_in_its_own_process_before_its_first_byte() {

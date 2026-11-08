@@ -37,6 +37,7 @@ fn ready(number: u64) -> String {
 /// from then on: the pull request after it was merged), and anything else is refused. Every call is kept, as `Place::gh_args` reads
 /// them. It starts from the place's own stand-in (which is what makes `program()` find it) and replaces it by a rename, as `fake_gh`
 /// does (`testkit::stage`), so that no one runs a half-written file.
+#[cfg(unix)]
 fn verbs(place: &Place, view: &str, merge_err: &str, merge_code: i32) {
     place.fake_gh();
     let script = [
@@ -102,6 +103,7 @@ fn json_in(root: &Path, words: &[&str]) -> (i32, Value) {
     (code, serde_json::from_str(&out).unwrap())
 }
 
+#[cfg(unix)]
 #[test]
 fn a_pull_request_that_nothing_holds_back_is_merged_as_one_squashed_commit_and_gh_is_given_no_other_word() {
     let Some(place) = Place::new("merge_ok") else { return };
@@ -117,6 +119,7 @@ fn a_pull_request_that_nothing_holds_back_is_merged_as_one_squashed_commit_and_g
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn when_github_refuses_the_squash_its_own_words_are_given_back_and_no_other_way_of_merging_is_tried() {
     let Some(place) = Place::new("merge_refused") else { return };
@@ -139,6 +142,7 @@ fn when_github_refuses_the_squash_its_own_words_are_given_back_and_no_other_way_
     assert_eq!(pr_merge(&repo, 12, None), Err(Error::GhMissing));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_pull_request_that_something_holds_back_is_refused_before_gh_is_asked_to_merge_it() {
     let Some(place) = Place::new("merge_held") else { return };
@@ -188,6 +192,7 @@ fn a_pull_request_with_no_checks_at_all_is_not_held_back_for_that_and_one_that_i
     assert_eq!(gh::parse_pr(&skipped).unwrap().holds(), []);
 }
 
+#[cfg(unix)]
 #[test]
 fn only_the_pull_request_of_the_branch_is_merged_a_number_that_is_another_one_is_refused_and_so_is_a_branch_with_none() {
     let Some(place) = Place::new("merge_own") else { return };
@@ -204,6 +209,7 @@ fn only_the_pull_request_of_the_branch_is_merged_a_number_that_is_another_one_is
     assert!(merges(&place).is_empty(), "{:?}", calls(&place));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_merge_from_the_command_line_is_not_made_without_a_yes_and_is_not_even_looked_at() {
     let Some(place) = Place::new("merge_cli_yes") else { return };
@@ -223,6 +229,7 @@ fn a_merge_from_the_command_line_is_not_made_without_a_yes_and_is_not_even_looke
     assert!(cli::answer(&["--help".to_string()]).1.contains("pr merge NUMBER --yes"));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_merge_from_the_command_line_says_what_github_says_after_it_and_refuses_what_pr_merge_refuses() {
     let Some(place) = Place::new("merge_cli_go") else { return };
@@ -268,6 +275,7 @@ fn a_test_that_names_no_gh_is_never_given_the_real_one_to_merge_with() {
 /// stands for the place where the machine's own `gh` is (the places of a thread, which a test may name): a `gh` in it that would write a
 /// marker when it is run is found, and is refused, on a thread that the test started and on the test's own. A call is refused before anything
 /// is started, which the marker not being there says.
+#[cfg(unix)]
 #[test]
 fn a_thread_that_names_no_gh_is_refused_the_gh_that_the_machine_has_and_none_is_run() {
     let folder = crate::testkit::scratch::fresh("gh-refused-in-a-test");
@@ -307,6 +315,7 @@ fn ready_at(number: u64, oid: &str) -> String {
 
 /// b857: a merge that is given the commit the person was shown asks GitHub to match that commit (`--match-head-commit`), with the whole of
 /// its name even where only the start was given; one that is given none is the merge it always was.
+#[cfg(unix)]
 #[test]
 fn a_merge_that_is_given_the_commit_that_was_looked_at_asks_github_for_that_commit_and_no_other() {
     let Some(place) = Place::new("merge_head_ok") else { return };
@@ -325,6 +334,7 @@ fn a_merge_that_is_given_the_commit_that_was_looked_at_asks_github_for_that_comm
     assert_eq!(merges(&place), ["pr merge 12 --squash"], "{:?}", calls(&place));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_pull_request_that_has_a_newer_commit_than_the_one_looked_at_is_refused_and_gh_is_never_told_to_merge_it() {
     let Some(place) = Place::new("merge_head_moved") else { return };
@@ -345,6 +355,7 @@ fn a_pull_request_that_has_a_newer_commit_than_the_one_looked_at_is_refused_and_
     assert!(merges(&place).is_empty(), "{:?}", calls(&place));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_push_between_the_look_and_the_merge_is_refused_by_github_and_told_in_the_same_words() {
     let Some(place) = Place::new("merge_head_race") else { return };
@@ -358,6 +369,7 @@ fn a_push_between_the_look_and_the_merge_is_refused_by_github_and_told_in_the_sa
     assert!(matches!(other, Error::GhFailed { code: Some(1), .. }), "{other:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_reading_that_has_no_commit_in_it_is_merged_on_the_commit_the_person_was_shown_and_github_matches_it() {
     let Some(place) = Place::new("merge_head_none") else { return };
@@ -382,6 +394,7 @@ fn what_gh_prints_of_the_commit_is_kept_in_the_pull_request_and_a_reading_withou
     assert_eq!(serde_json::to_value(&pr).unwrap()["head_sha"], SEEN);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_command_line_takes_the_commit_that_was_looked_at_and_refuses_what_is_not_one_before_anything_is_asked() {
     let Some(place) = Place::new("merge_cli_head") else { return };

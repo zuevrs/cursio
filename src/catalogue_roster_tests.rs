@@ -14,10 +14,12 @@ fn temp_roster_dir(name: &str) -> PathBuf {
     dir
 }
 
+#[cfg(unix)]
 fn write_exec(dir: &Path, name: &str, body: &str) -> PathBuf {
     crate::testkit::stage::executable(&dir.join(name), format!("#!/bin/sh\n{body}\n"))
 }
 
+#[cfg(unix)]
 #[test]
 fn agent_roster_lists_all_nine_agents_with_version_form_sign_in_and_models() {
     let root = temp_roster_dir("full");

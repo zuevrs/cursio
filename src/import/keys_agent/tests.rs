@@ -138,8 +138,10 @@ fn a_short_brief_is_typed_as_it_is_and_the_brief_of_the_dialog_goes_by_a_file() 
     assert!(typed.len() > crate::handoff::MOST_TYPED_LINE, "the brief of the dialog is too long to be typed: {} bytes", typed.len());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_long_brief_is_written_whole_where_only_its_owner_reads_it_and_the_line_reads_and_removes_that_file() {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     let home = Scratch::new("keys_brief_file");
     let briefs = home.path().join("briefs");

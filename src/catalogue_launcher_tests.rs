@@ -16,6 +16,7 @@ fn temp(name: &str) -> PathBuf {
 }
 
 /// A program of a test's own: a shell script, never an agent, staged by an atomic rename (`testkit::stage`).
+#[cfg(unix)]
 fn program(dir: &Path, name: &str, body: &str) -> PathBuf {
     crate::testkit::stage::executable(&dir.join(name), format!("#!/bin/sh\n{body}\n"))
 }
@@ -39,6 +40,7 @@ fn held_up(name: &str, registry: &str) -> String {
     )
 }
 
+#[cfg(unix)]
 #[test]
 fn a_launcher_has_the_wait_of_a_session_and_any_other_program_has_fifteen_seconds() {
     let dir = temp("within");
@@ -84,6 +86,7 @@ fn a_launcher_that_only_the_persons_shell_finds_is_run_by_the_shell_and_has_the_
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_launcher_that_said_nothing_is_told_by_what_usually_holds_it_up_and_a_program_that_is_not_one_as_before() {
     let dir = temp("words");
@@ -116,6 +119,7 @@ fn a_launcher_that_said_nothing_is_told_by_what_usually_holds_it_up_and_a_progra
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn what_else_a_launcher_does_is_worded_as_it_was() {
     let dir = temp("else");
@@ -135,6 +139,7 @@ fn what_else_a_launcher_does_is_worded_as_it_was() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_launcher_that_hangs_is_given_up_on_at_the_limit_it_is_given_and_the_check_says_what_held_it_up() {
     let dir = temp("hang");

@@ -82,11 +82,13 @@ fn a_name_is_cut_whole_and_a_line_break_in_it_is_one_space() {
 }
 
 /// The answer of a Computer whose ssh is `script`, in the time a stand-in is given.
+#[cfg(unix)]
 fn asked(stand: &Stand, name: &str, script: &str) -> Answer {
     let ssh = stand.ssh(name, script);
     probe_with(&ssh, &computer(None), Duration::from_secs(20))
 }
 
+#[cfg(unix)]
 #[test]
 fn a_cursio_that_answers_is_ready_and_each_way_that_it_does_not_has_its_own_words() {
     let stand = Stand::new("machine-list-answers");
@@ -112,6 +114,7 @@ fn a_cursio_that_answers_is_ready_and_each_way_that_it_does_not_has_its_own_word
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn what_the_far_end_said_is_never_in_what_is_told() {
     let stand = Stand::new("machine-list-never-said");
@@ -131,6 +134,7 @@ fn what_the_far_end_said_is_never_in_what_is_told() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_computer_that_does_not_answer_is_ended_when_the_patience_is_over_and_says_so() {
     let stand = Stand::new("machine-list-silent");
@@ -141,6 +145,7 @@ fn a_computer_that_does_not_answer_is_ended_when_the_patience_is_over_and_says_s
     assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(20), Duration::from_secs(60)), "it was waited for {:?}", began.elapsed());
 }
 
+#[cfg(unix)]
 #[test]
 fn the_computers_are_asked_at_the_same_time_not_one_after_the_other() {
     // Each stand-in says it is there and waits until the other one has said so: asked one after the other, the first would wait out its patience
@@ -162,6 +167,7 @@ fn the_computers_are_asked_at_the_same_time_not_one_after_the_other() {
     assert_eq!(answers, vec![Answer::ready(), Answer::ready()]);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_question_is_one_that_starts_nothing_and_goes_without_a_password() {
     let stand = Stand::new("machine-list-question");
@@ -175,6 +181,7 @@ fn the_question_is_one_that_starts_nothing_and_goes_without_a_password() {
     assert!(!said.contains("agent") && !said.contains("spawn"), "{said}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_host_that_ssh_would_read_as_an_option_is_never_given_to_it() {
     let stand = Stand::new("machine-list-option");
@@ -186,6 +193,7 @@ fn a_host_that_ssh_would_read_as_an_option_is_never_given_to_it() {
     assert!(!std::path::Path::new(&ssh).with_file_name("ran").exists(), "ssh was started for a host that is no place");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_answers_are_in_the_order_of_the_list_and_only_the_first_few_are_asked() {
     let stand = Stand::new("machine-list-many");

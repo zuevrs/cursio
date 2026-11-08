@@ -823,6 +823,7 @@ mod tests {
 
     // ---- (e) what is hostile ----
 
+    #[cfg(unix)]
     #[test]
     fn a_corrupt_line_a_cut_file_a_pipe_a_link_loop_and_a_sparse_file_hang_nothing_and_panic_at_nothing() {
         let dir = folder("hostile");

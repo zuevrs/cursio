@@ -281,6 +281,7 @@ mod link_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
 
     fn run(id: u64, schedule: &str, status: Status, started: i64) -> Run {
@@ -327,6 +328,7 @@ mod tests {
         assert_eq!(load(&path).len(), 1);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_file_is_the_users_alone() {
         let path = file("mode");

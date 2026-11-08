@@ -12,6 +12,7 @@ use crate::testkit::stage;
 /// know `command -v` (an error in nu and in elvish) and it knows `which NAME`, which prints, for a program that it has, what the shell code `show`
 /// prints (`$name` and `$path` are the two) and for one that it has not, `NAME: Command not found.` as tcsh does. A flag in `refuses` is one that
 /// it fails on, as elvish fails on `-l`. The script it is asked is the last word it is given, after `-l -i -c` or after `-c` alone.
+#[cfg(unix)]
 fn stand_in(dir: &Path, name: &str, show: &str, refuses: Option<&str>) -> PathBuf {
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -43,6 +44,7 @@ fn asked(shell: &Path) -> Vec<String> {
 /// How nu shows what `which` found: a row of a table.
 const TABLE_ROW: &str = "printf '\u{2502} 0 \u{2502} %s \u{2502} %s \u{2502} external \u{2502}\\n' \"$name\" \"$path\"";
 
+#[cfg(unix)]
 #[test]
 fn a_login_shell_that_is_not_sh_zsh_or_fish_is_asked_with_which_and_its_agents_are_found() {
     let scratch = Scratch::new("other-shell-which");
@@ -53,6 +55,7 @@ fn a_login_shell_that_is_not_sh_zsh_or_fish_is_asked_with_which_and_its_agents_a
     assert_eq!(asked(&tcsh), ["agent-one", "agent-two"], "tcsh prints the way, and a line that says a program is not there is not one");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_shell_that_has_no_flag_for_a_login_is_asked_without_it() {
     let scratch = Scratch::new("other-shell-flags");
@@ -62,6 +65,7 @@ fn a_shell_that_has_no_flag_for_a_login_is_asked_without_it() {
     assert_eq!(asked(&elvish), ["agent-one", "agent-two"]);
 }
 
+#[cfg(unix)]
 #[test]
 fn what_a_shell_says_that_is_not_a_way_to_an_agent_finds_nothing() {
     let scratch = Scratch::new("other-shell-junk");
@@ -76,6 +80,7 @@ fn what_a_shell_says_that_is_not_a_way_to_an_agent_finds_nothing() {
     assert_eq!(asked(&dir.join("not-there")), Vec::<String>::new());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_shell_whose_words_are_known_is_still_asked_with_command_v() {
     let scratch = Scratch::new("other-shell-zsh");

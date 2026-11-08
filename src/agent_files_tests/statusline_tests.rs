@@ -2,7 +2,9 @@
 //! and sets the person's own aside in a file of Cursio's, to put it back at `uninstall`, against the states that the settings and the set-aside
 //! file can be in; and the wrapper that runs the person's line inside it (`limits::statusline`) against the programs that a person has.
 
-use std::os::unix::fs::{PermissionsExt as _, symlink};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt as _;
+use crate::os_fs::symlink;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
@@ -122,6 +124,7 @@ struct Placed {
     wanted: Option<String>,
 }
 
+#[cfg(unix)]
 fn place(state: Line, home: &Path) -> Placed {
     let folder = home.join(".claude");
     let path = folder.join("settings.json");
@@ -238,6 +241,7 @@ fn place(state: Line, home: &Path) -> Placed {
     Placed { path, real, aside, link, wanted }
 }
 
+#[cfg(unix)]
 fn exercise(state: Line) -> Broken {
     let scratch = Scratch::new("agent-files-line");
     let home = scratch.create().to_path_buf();
@@ -353,6 +357,7 @@ fn leftovers(placed: &Placed) -> Vec<String> {
     names
 }
 
+#[cfg(unix)]
 #[test]
 fn claude_status_line_against_every_state() {
     let mut matrix = Matrix::new("statusline claude");

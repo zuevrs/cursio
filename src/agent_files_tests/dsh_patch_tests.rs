@@ -2,7 +2,9 @@
 //! YAML list of the person's own rows) and half in a file of Cursio's (`cursio-status.mjs`), against the states that the patch file can be
 //! found in. The block is what makes the way back exact, so the ask of the cell is byte for byte where the file is a plain list.
 
-use std::os::unix::fs::{PermissionsExt as _, symlink};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt as _;
+use crate::os_fs::symlink;
 use std::path::PathBuf;
 
 use super::states::*;
@@ -136,6 +138,7 @@ struct Dsh {
     wanted: Option<String>,
 }
 
+#[cfg(unix)]
 fn place(state: Patch, home: &std::path::Path) -> Dsh {
     let folder = home.join(".dsh");
     let patch = folder.join(PATCH_FILE);
@@ -282,6 +285,7 @@ fn place(state: Patch, home: &std::path::Path) -> Dsh {
     Dsh { folder, patch, real, link, wanted }
 }
 
+#[cfg(unix)]
 fn exercise(state: Patch) -> (Broken, String) {
     let scratch = Scratch::new("agent-files-dsh");
     let home = scratch.create().to_path_buf();
@@ -420,6 +424,7 @@ fn leftovers(folder: &std::path::Path, real: &std::path::Path) -> Vec<String> {
     names
 }
 
+#[cfg(unix)]
 #[test]
 fn dsh_patch_file_and_plugin_against_every_state() {
     let mut matrix = Matrix::new("dsh patch");
@@ -434,6 +439,7 @@ fn dsh_patch_file_and_plugin_against_every_state() {
     matrix.end();
 }
 
+#[cfg(unix)]
 #[test]
 fn an_install_that_cannot_write_the_patch_file_puts_no_plugin_in_either() {
     // The plugin file goes in first so that the patch never names a file that is not there, and the doc of `dsh_install` says that nothing is

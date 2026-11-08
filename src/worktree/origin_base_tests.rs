@@ -47,7 +47,7 @@ fn repository(name: &str) -> Option<(PathBuf, PathBuf)> {
     }
     git_ok(&top, &["add", "."]);
     git_ok(&top, &["commit", "-q", "-m", "first"]);
-    Some((dir.canonicalize().unwrap(), top.canonicalize().unwrap()))
+    Some((crate::os_fs::canonical(&dir).unwrap(), crate::os_fs::canonical(&top).unwrap()))
 }
 
 /// A commit on top of where `HEAD` is, with a file named after `word`; its hash.

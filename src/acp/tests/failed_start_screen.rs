@@ -7,7 +7,7 @@ use super::start_studies::screen_of;
 use super::*;
 use crate::control::{shell_start_error, wait_until_up_from};
 use crate::server::{Line, Server};
-use std::os::unix::net::UnixStream;
+use crate::os_socket::Stream as UnixStream;
 
 /// What `cursio acp` puts out when `program` is not there, for a pane with the key `key` (none: where a person typed it by hand), as the
 /// technical line and the bytes of stdout and of stderr.

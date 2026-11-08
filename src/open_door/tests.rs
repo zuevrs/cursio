@@ -2,6 +2,7 @@
 
 use super::*;
 
+#[cfg(unix)]
 fn path_of(bytes: &[u8]) -> PathBuf {
     PathBuf::from(OsString::from_vec(bytes.to_vec()))
 }
@@ -21,6 +22,7 @@ fn a_name_with_a_space_a_newline_or_a_percent_is_one_word_on_one_line() {
     assert_eq!(decode(&word), Some(PathBuf::from("/tmp/My App\nnew%20")));
 }
 
+#[cfg(unix)]
 #[test]
 fn every_byte_that_a_name_may_hold_comes_back_as_it_went() {
     for byte in 1..=255u8 {
@@ -31,6 +33,7 @@ fn every_byte_that_a_name_may_hold_comes_back_as_it_went() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_name_that_is_not_utf8_comes_back_as_it_went() {
     let path = path_of(b"/tmp/caf\xe9/\xff\xfe");
@@ -38,6 +41,7 @@ fn a_name_that_is_not_utf8_comes_back_as_it_went() {
     assert_eq!(decode("/tmp/caf%E9/%FF%FE"), Some(path));
 }
 
+#[cfg(unix)]
 #[test]
 fn the_question_is_one_line_and_what_it_asks_is_read_back() {
     for asked in [
@@ -90,7 +94,7 @@ fn socket(name: &str) -> PathBuf {
 
 /// A listener that takes one question and gives back what `answer` says of it (nothing, when it says none), as the window does on its door.
 fn listens(path: &Path, answer: impl Fn(&str) -> Option<String> + Send + 'static) -> std::thread::JoinHandle<()> {
-    let listener = std::os::unix::net::UnixListener::bind(path).unwrap();
+    let listener = crate::os_socket::Listener::bind(path).unwrap();
     std::thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
         let mut line = String::new();

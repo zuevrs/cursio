@@ -1168,6 +1168,7 @@ fn a_held_session_in_waiting_or_failed_recovers_on_try_again_or_continues_in_a_c
     assert_eq!(refused.sent[3]["params"]["sessionId"], "sess-replay");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_stand_in_that_starts_a_grandchild_in_its_own_session_leaves_nothing_of_the_old_agent_alive_when_ended() {
     let lock_file = std::env::temp_dir().join(format!("cursio-setsid-holder-{}", std::process::id()));

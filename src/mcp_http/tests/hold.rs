@@ -76,7 +76,7 @@ fn one_function_reads_the_variable_that_lowers_the_hold_and_nothing_else_does() 
     let readers: Vec<String> = sources()
         .into_iter()
         .filter(|(_, text)| text.contains(read))
-        .map(|(path, _)| path.strip_prefix(env!("CARGO_MANIFEST_DIR")).unwrap().display().to_string())
+        .map(|(path, _)| path.strip_prefix(env!("CARGO_MANIFEST_DIR")).unwrap().display().to_string().replace('\\', "/"))
         .collect();
     assert_eq!(readers, ["src/mcp_http/door.rs"], "the one reader of the variable, as `server_light::light_after` is of its own");
 }

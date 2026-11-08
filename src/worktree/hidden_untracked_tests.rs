@@ -46,9 +46,12 @@ fn repository(name: &str) -> Option<(PathBuf, PathBuf)> {
         }
         panic!("init: {said}");
     }
+    // The files of the task are written by the git that Cursio runs, with whatever `core.autocrlf` the machine has (Git for Windows sets it on): it
+    // is put off in the repository, so that the file that is checked out is the file that was committed and what is looked at is the new file.
+    git_ok(&top, &["config", "core.autocrlf", "false"]);
     git_ok(&top, &["add", "."]);
     git_ok(&top, &["commit", "-q", "-m", "first"]);
-    Some((dir.canonicalize().unwrap(), top.canonicalize().unwrap()))
+    Some((crate::os_fs::canonical(&dir).unwrap(), crate::os_fs::canonical(&top).unwrap()))
 }
 
 #[test]

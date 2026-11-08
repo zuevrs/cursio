@@ -18,8 +18,11 @@ use crate::testkit::matrix::Matrix;
 use crate::testkit::scratch::Scratch;
 use std::ffi::CString;
 use std::io::Write as _;
+#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt as _;
-use std::os::unix::fs::{PermissionsExt as _, symlink};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt as _;
+use crate::os_fs::symlink;
 
 const ROOT: &str = "/w/app";
 /// The two sessions that are good in every cell, and must be seen whatever is beside them.
@@ -82,11 +85,13 @@ fn ids_of(listed: &[Past]) -> Vec<&str> {
     listed.iter().map(|past| past.id.as_str()).collect()
 }
 
+#[cfg(unix)]
 fn cstring(path: &Path) -> CString {
     CString::new(path.as_os_str().as_bytes()).unwrap()
 }
 
 /// Gives a file, a folder, a link or a pipe the time it was last written, without opening it (a pipe that nobody reads would block).
+#[cfg(unix)]
 fn set_age(path: &Path, now: SystemTime, ago: Duration) {
     let since = now.checked_sub(ago).unwrap().duration_since(UNIX_EPOCH).unwrap();
     let stamp = libc::timespec { tv_sec: since.as_secs() as libc::time_t, tv_nsec: since.subsec_nanos() as _ };
@@ -157,6 +162,7 @@ impl Lab {
     }
 
     /// The file `id` of `product` with `bytes` in it, last written `ago` before now.
+    #[cfg(unix)]
     fn put(&self, product: Product, id: &str, bytes: &[u8], ago: Duration) -> PathBuf {
         let path = self.path_of(product, id);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -166,6 +172,7 @@ impl Lab {
     }
 
     /// The two good sessions, one on each side of the damaged one in time.
+    #[cfg(unix)]
     fn put_good(&self, product: Product) {
         for (id, ago) in GOOD.iter().zip([HOUR, 3 * HOUR]) {
             self.put(product, id, &text_of(&lines_of(product, id, &asked_of(id))), ago);
@@ -173,6 +180,7 @@ impl Lab {
     }
 
     /// The damaged file `bad` of `product`: `bytes` in it, and a time that no cell used before.
+    #[cfg(unix)]
     fn put_bad(&mut self, product: Product, bytes: &[u8]) -> PathBuf {
         self.tick += 1;
         self.put(product, "bad", bytes, 2 * HOUR + Duration::from_secs(self.tick))
@@ -314,6 +322,7 @@ fn latin1(utf8: &[u8]) -> Vec<u8> {
     std::str::from_utf8(utf8).unwrap().chars().map(|c| if (c as u32) < 0x100 { c as u32 as u8 } else { b'?' }).collect()
 }
 
+#[cfg(unix)]
 fn byte_matrix(product: Product) {
     let mut matrix = Matrix::new(product.key());
     for (damage, bytes) in byte_damages(product) {
@@ -338,21 +347,25 @@ fn byte_matrix(product: Product) {
     matrix.end();
 }
 
+#[cfg(unix)]
 #[test]
 fn claude_code_files_with_every_damage_of_bytes() {
     byte_matrix(Product::Claude);
 }
 
+#[cfg(unix)]
 #[test]
 fn codex_files_with_every_damage_of_bytes() {
     byte_matrix(Product::Codex);
 }
 
+#[cfg(unix)]
 #[test]
 fn omp_files_with_every_damage_of_bytes() {
     byte_matrix(Product::Omp);
 }
 
+#[cfg(unix)]
 #[test]
 fn pi_files_with_every_damage_of_bytes() {
     byte_matrix(Product::Pi);
@@ -415,6 +428,7 @@ fn with_line(product: Product, id: &str, at: usize, damage: &[u8]) -> Vec<u8> {
     text
 }
 
+#[cfg(unix)]
 fn line_matrix(product: Product) {
     let mut matrix = Matrix::new(&format!("{} lines", product.key()));
     let lab = Lab::new("hostile-lines");
@@ -457,21 +471,25 @@ fn line_matrix(product: Product) {
     matrix.end();
 }
 
+#[cfg(unix)]
 #[test]
 fn a_hostile_line_among_the_lines_of_claude_code_is_skipped_and_the_rest_counts() {
     line_matrix(Product::Claude);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_hostile_line_among_the_lines_of_codex_is_skipped_and_the_rest_counts() {
     line_matrix(Product::Codex);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_hostile_line_among_the_lines_of_omp_is_skipped_and_the_rest_counts() {
     line_matrix(Product::Omp);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_hostile_line_among_the_lines_of_pi_is_skipped_and_the_rest_counts() {
     line_matrix(Product::Pi);
@@ -534,6 +552,7 @@ fn put_at(value: &mut Value, way: &[String], new: Value) {
     }
 }
 
+#[cfg(unix)]
 fn shape_matrix(product: Product) {
     let mut matrix = Matrix::new(&format!("{} shapes", product.key()));
     let mut lab = Lab::new("hostile-shapes");
@@ -562,27 +581,32 @@ fn shape_matrix(product: Product) {
     matrix.end();
 }
 
+#[cfg(unix)]
 #[test]
 fn claude_code_lines_of_every_wrong_shape() {
     shape_matrix(Product::Claude);
 }
 
+#[cfg(unix)]
 #[test]
 fn codex_lines_of_every_wrong_shape() {
     shape_matrix(Product::Codex);
 }
 
+#[cfg(unix)]
 #[test]
 fn omp_lines_of_every_wrong_shape() {
     shape_matrix(Product::Omp);
 }
 
+#[cfg(unix)]
 #[test]
 fn pi_lines_of_every_wrong_shape() {
     shape_matrix(Product::Pi);
 }
 
 /// A file cut at every byte of it, as a crash or a copy in progress cuts it: whichever byte it is, what is whole before it is read.
+#[cfg(unix)]
 fn cut_matrix(product: Product) {
     let mut matrix = Matrix::new(&format!("{} cuts", product.key()));
     let whole = text_of(&lines_with_letters(product));
@@ -604,21 +628,25 @@ fn cut_matrix(product: Product) {
     matrix.end();
 }
 
+#[cfg(unix)]
 #[test]
 fn claude_code_file_cut_at_every_byte() {
     cut_matrix(Product::Claude);
 }
 
+#[cfg(unix)]
 #[test]
 fn codex_file_cut_at_every_byte() {
     cut_matrix(Product::Codex);
 }
 
+#[cfg(unix)]
 #[test]
 fn omp_file_cut_at_every_byte() {
     cut_matrix(Product::Omp);
 }
 
+#[cfg(unix)]
 #[test]
 fn pi_file_cut_at_every_byte() {
     cut_matrix(Product::Pi);
@@ -626,6 +654,7 @@ fn pi_file_cut_at_every_byte() {
 
 // ---- what is in the folder in the place of a file, and what the folder is ------------------------------------------------------
 
+#[cfg(unix)]
 fn fs_matrix(product: Product) {
     let mut matrix = Matrix::new(&format!("{} files", product.key()));
     let good = text_of(&lines_of(product, "bad", &asked_of("bad")));
@@ -746,21 +775,25 @@ fn fs_matrix(product: Product) {
     matrix.end();
 }
 
+#[cfg(unix)]
 #[test]
 fn claude_code_with_every_damage_of_the_file_system() {
     fs_matrix(Product::Claude);
 }
 
+#[cfg(unix)]
 #[test]
 fn codex_with_every_damage_of_the_file_system() {
     fs_matrix(Product::Codex);
 }
 
+#[cfg(unix)]
 #[test]
 fn omp_with_every_damage_of_the_file_system() {
     fs_matrix(Product::Omp);
 }
 
+#[cfg(unix)]
 #[test]
 fn pi_with_every_damage_of_the_file_system() {
     fs_matrix(Product::Pi);
@@ -770,6 +803,7 @@ fn pi_with_every_damage_of_the_file_system() {
 
 /// A folder with 100,000 files in it that are no sessions, older than the good ones (the newest files are the ones that are looked
 /// into, so older ones are not in the way, and the cost of a folder that size is what is measured).
+#[cfg(unix)]
 fn crowd_matrix(product: Product) {
     let mut matrix = Matrix::new(&format!("{} crowd", product.key()));
     let lab = Lab::new("hostile-crowd");
@@ -793,21 +827,25 @@ fn crowd_matrix(product: Product) {
     matrix.end();
 }
 
+#[cfg(unix)]
 #[test]
 fn claude_code_in_a_folder_of_100000_files() {
     crowd_matrix(Product::Claude);
 }
 
+#[cfg(unix)]
 #[test]
 fn codex_in_a_folder_of_100000_files() {
     crowd_matrix(Product::Codex);
 }
 
+#[cfg(unix)]
 #[test]
 fn pi_in_a_folder_of_100000_files() {
     crowd_matrix(Product::Pi);
 }
 
+#[cfg(unix)]
 #[test]
 fn omp_in_a_folder_of_100000_files() {
     crowd_matrix(Product::Omp);
@@ -815,6 +853,7 @@ fn omp_in_a_folder_of_100000_files() {
 
 /// What an agent that is writing its file as it is read leaves: whole lines and the half of one, again and again. The usage that is
 /// read never goes down, and nothing panics or waits.
+#[cfg(unix)]
 fn grow_matrix(product: Product) {
     let mut matrix = Matrix::new(&format!("{} grows", product.key()));
     matrix.cell("a file that grows while it is read", 1 << 20, || {
@@ -863,21 +902,25 @@ fn grow_matrix(product: Product) {
     matrix.end();
 }
 
+#[cfg(unix)]
 #[test]
 fn claude_code_file_that_grows_while_it_is_read() {
     grow_matrix(Product::Claude);
 }
 
+#[cfg(unix)]
 #[test]
 fn codex_file_that_grows_while_it_is_read() {
     grow_matrix(Product::Codex);
 }
 
+#[cfg(unix)]
 #[test]
 fn omp_file_that_grows_while_it_is_read() {
     grow_matrix(Product::Omp);
 }
 
+#[cfg(unix)]
 #[test]
 fn pi_file_that_grows_while_it_is_read() {
     grow_matrix(Product::Pi);
@@ -914,6 +957,7 @@ fn marker_damages() -> Vec<(String, Vec<u8>)> {
     all
 }
 
+#[cfg(unix)]
 #[test]
 fn the_markers_of_running_sessions_are_read_whatever_the_files_beside_the_good_one_hold() {
     let mut matrix = Matrix::new("claude markers");
@@ -957,6 +1001,7 @@ fn unlisted_words() -> Vec<String> {
     UNLISTED.with(|said| said.borrow().clone())
 }
 
+#[cfg(unix)]
 #[test]
 fn a_home_that_cannot_be_listed_says_why_in_words_and_does_not_pass_for_having_no_sessions() {
     let mut matrix = Matrix::new("homes");

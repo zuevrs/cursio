@@ -14,10 +14,12 @@ const WITHIN: Duration = Duration::from_secs(30);
 
 /// A program called `git` that leaves a file named `mark` behind it and prints the PATH it was given, or `none` where it was given
 /// none (`printenv` by its way, since a shell makes up a PATH of its own for itself when it has none).
+#[cfg(unix)]
 fn stand_in_git(folder: &Path, mark: &Path) -> PathBuf {
     stage::executable(&folder.join("git"), format!("#!/bin/sh\necho started > '{}'\n/usr/bin/printenv PATH || printf none\n", mark.display()))
 }
 
+#[cfg(unix)]
 #[test]
 fn when_no_git_is_found_nothing_is_started_and_a_git_of_the_path_is_not_looked_for() {
     let scratch = Scratch::new("git-door-none");
@@ -30,6 +32,7 @@ fn when_no_git_is_found_nothing_is_started_and_a_git_of_the_path_is_not_looked_f
     assert!(!mark.exists(), "a program called git on the PATH was started although no git was found");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_git_in_the_folder_it_runs_in_is_not_found_by_a_dot_in_the_path() {
     let scratch = Scratch::new("git-door-dot");
@@ -42,6 +45,7 @@ fn a_git_in_the_folder_it_runs_in_is_not_found_by_a_dot_in_the_path() {
     assert!(!mark.exists(), "the program in the project's own folder was started through a relative entry of the PATH");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_git_that_was_found_is_run_by_its_way_whatever_the_path_holds() {
     let scratch = Scratch::new("git-door-found");
@@ -57,6 +61,7 @@ fn the_git_that_was_found_is_run_by_its_way_whatever_the_path_holds() {
     assert!(!planted_mark.exists(), "a git of the PATH ran in its place");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_path_that_git_is_given_has_the_folders_named_from_the_root_only() {
     let scratch = Scratch::new("git-door-path");
@@ -67,6 +72,7 @@ fn the_path_that_git_is_given_has_the_folders_named_from_the_root_only() {
     assert_eq!(told.trim(), "/usr/bin:/opt/homebrew/bin", "git starts programs by name (ssh, a helper) and a relative folder is the project's own");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_process_with_no_path_gives_git_no_path_made_up() {
     let scratch = Scratch::new("git-door-nopath");

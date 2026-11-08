@@ -32,10 +32,12 @@ use crate::vendors::gemini::gemini_command_at;
 use crate::vendors::grok::grok_command_at;
 
 pub(crate) fn agent_folder(variable: &str, default: &str) -> PathBuf {
-    std::env::var_os(variable)
-        .filter(|path| !path.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| procinfo::home().unwrap_or_default().join(default))
+    agent_folder_in(std::env::var_os(variable), procinfo::home(), default)
+}
+
+/// `agent_folder` with the environment given: what the variable says (none, or empty, is no word), and the home.
+pub(crate) fn agent_folder_in(variable: Option<std::ffi::OsString>, home: Option<PathBuf>, default: &str) -> PathBuf {
+    variable.filter(|path| !path.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.unwrap_or_default().join(default))
 }
 
 /// Whether a hook command is Cursio's.
@@ -501,14 +503,9 @@ fn rewrite_with(
 
 // ---- the commands ------------------------------------------------------------------------
 
+/// A place as a person reads it: with the home written as `~` on a Mac or Linux, and named by its folder (`%USERPROFILE%`) on Windows.
 pub(crate) fn shown(path: &Path) -> String {
-    match procinfo::home() {
-        Some(home) => match path.strip_prefix(&home) {
-            Ok(rest) => format!("~/{}", rest.display()),
-            Err(_) => path.display().to_string(),
-        },
-        None => path.display().to_string(),
-    }
+    crate::os_paths::shown(path)
 }
 
 /// What was done to a file, in words.
@@ -1115,8 +1112,10 @@ mod tests {
         dir
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_new_file_has_the_mode_of_the_old_one_from_its_first_moment() {
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt as _;
         let dir = folder("staging");
         let mode_of = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o7777;
@@ -1147,9 +1146,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_file_is_kept_beside_the_new_one_and_a_link_is_followed() {
-        use std::os::unix::fs::{PermissionsExt as _, symlink};
+        #[cfg(unix)]
+        use std::os::unix::fs::PermissionsExt as _;
+        use crate::os_fs::symlink;
         let dir = folder("files");
         // A new file: nothing to keep.
         let fresh = dir.join("fresh/settings.json");
@@ -1303,8 +1305,10 @@ mod tests {
         value.as_object().unwrap().keys().map(String::as_str).collect()
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_status_line_of_the_user_is_set_aside_and_put_back_byte_for_byte() {
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt as _;
         let before = "{\n  \"model\": \"opus\",\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"~/.claude/statusline.sh\",\n    \"padding\": 0\n  },\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ls:*)\"\n    ]\n  }\n}\n";
         let (dir, settings, original) = claude_copy("usage-own", Some(before));

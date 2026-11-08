@@ -10,6 +10,7 @@ use crate::wire::{pane_info_for_test, AgentState, PaneInfo, PaneStatus};
 const NO_PANE: &str = "cursio: on another computer a project is named by its pane: cursio project root --pane PANE --machine NAME\n";
 
 /// An ssh that writes a line in a file of the test when it is run, and ends well: the way to it, and to the file.
+#[cfg(unix)]
 fn noting(stand: &Stand, name: &str) -> (String, String) {
     let ran = stand.file(&format!("{name}.ran"), "");
     let ssh = stand.ssh(name, &format!("echo ran >> '{ran}'; exit 0"));
@@ -20,6 +21,7 @@ fn was_run(ran: &str) -> bool {
     !std::fs::read_to_string(ran).unwrap().is_empty()
 }
 
+#[cfg(unix)]
 #[test]
 fn a_project_asked_of_another_computer_with_no_pane_is_told_what_names_one_and_nothing_is_sent() {
     let stand = Stand::new("words-project-no-pane");
@@ -42,6 +44,7 @@ fn a_project_asked_of_another_computer_with_no_pane_is_told_what_names_one_and_n
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_word_after_the_two_dashes_that_looks_like_the_pane_is_text_and_names_none() {
     let stand = Stand::new("words-project-dashes");
@@ -57,6 +60,7 @@ fn a_word_after_the_two_dashes_that_looks_like_the_pane_is_text_and_names_none()
     assert!(!was_run(&ran));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_project_that_names_its_pane_is_sent_as_before_in_either_way_of_saying_it() {
     let stand = Stand::new("words-project-pane");
@@ -72,6 +76,7 @@ fn a_project_that_names_its_pane_is_sent_as_before_in_either_way_of_saying_it() 
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_request_for_the_usage_is_not_refused_for_having_no_pane() {
     let stand = Stand::new("words-project-help");
@@ -83,6 +88,7 @@ fn a_request_for_the_usage_is_not_refused_for_having_no_pane() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn only_a_project_is_asked_for_a_pane_and_only_when_a_computer_is_named() {
     let stand = Stand::new("words-project-only");

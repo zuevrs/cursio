@@ -20,6 +20,7 @@ fn place(name: &str) -> (PathBuf, PathBuf, PathBuf) {
 }
 
 /// A program that says in `marker` that it was run, and does nothing else.
+#[cfg(unix)]
 fn stand_in(bin: &Path, name: &str, marker: &Path) {
     crate::testkit::stage::executable(&bin.join(name), format!("#!/bin/sh\necho ran >> '{}'\n", marker.display()));
 }
@@ -34,6 +35,7 @@ fn ids_of(roster: &[RosterEntry]) -> Vec<String> {
 
 const THE_NINE: [&str; 9] = ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh"];
 
+#[cfg(unix)]
 #[test]
 fn an_agent_of_the_persons_own_comes_after_the_nine_in_the_same_row_and_its_program_is_never_run() {
     let (root, bin, home) = place("own");
@@ -67,6 +69,7 @@ fn an_agent_of_the_persons_own_whose_program_is_not_there_is_listed_as_not_insta
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_row_of_the_table_is_listed_when_its_program_is_found_and_not_when_it_is_not() {
     let (root, bin, home) = place("plain");
@@ -83,6 +86,7 @@ fn a_row_of_the_table_is_listed_when_its_program_is_found_and_not_when_it_is_not
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[cfg(unix)]
 #[test]
 fn no_agent_is_listed_twice_and_a_card_is_not_listed_again_under_its_own_name_with_flags() {
     let (root, bin, home) = place("twice");

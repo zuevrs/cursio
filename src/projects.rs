@@ -844,7 +844,7 @@ mod tests {
 
         // A symlink to the repository and the repository itself resolve to the same `Project.root`.
         let link = dir.join("outer-link");
-        std::os::unix::fs::symlink(&outer, &link).unwrap();
+        crate::os_fs::symlink(&outer, &link).unwrap();
         assert_eq!(find(&link, None).unwrap().root, outer);
 
         // Uncanonicalized `temp_dir` (`/var/folders/...` on macOS) and canonical (`/private/var/folders/...`) match.

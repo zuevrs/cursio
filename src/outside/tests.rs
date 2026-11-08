@@ -144,6 +144,7 @@ fn a_cursio_that_a_mac_computer_runs_through_its_link_is_a_launcher_by_the_name_
     assert_eq!(find_agent(300, walk_over("current")), Some((250, "ttys003".to_string())));
 }
 
+#[cfg(unix)]
 #[test]
 fn this_process_is_found_by_the_system_and_by_ps() {
     let me = proc_of(std::process::id()).expect("the system knows this process");

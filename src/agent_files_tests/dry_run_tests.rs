@@ -2,7 +2,9 @@
 //! "would change" of a file that the real run refuses (a link to nowhere, a file that its owner made read only), and a person who had
 //! looked at what would happen was then refused by the very command that they had looked at.
 
-use std::os::unix::fs::{PermissionsExt as _, symlink};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt as _;
+use crate::os_fs::symlink;
 
 use crate::install::change;
 use crate::testkit::scratch::Scratch;
@@ -27,6 +29,7 @@ fn a_dry_run_of_a_link_to_nowhere_is_refused_in_the_words_of_the_real_run() {
     assert!(!nowhere.exists(), "something was made where the link points");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_dry_run_of_a_read_only_file_is_refused_in_the_words_of_the_real_run_when_there_is_something_to_change_and_not_when_there_is_not() {
     let scratch = Scratch::new("agent-files-dry-readonly");

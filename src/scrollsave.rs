@@ -793,8 +793,10 @@ mod tests {
         assert_eq!(decode(&encode(&long, 1024)).unwrap().text.len(), 300 * 1024);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_files_are_private_and_written_whole() {
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt as _;
         let state = folder_for("private");
         write(&state, 7, &saved(lines(0, 50))).unwrap();
@@ -889,8 +891,10 @@ mod tests {
         let _ = fs::remove_dir_all(&state);
     }
 
+    #[cfg(unix)]
     #[test]
     fn composer_drafts_and_chat_queues_round_trip_with_private_modes_and_caps() {
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt as _;
         let state = folder_for("drafts-queues");
         let keys = vec!["chat-session::s-1".to_string(), "chat-cwd::Claude:~/proj".to_string()];

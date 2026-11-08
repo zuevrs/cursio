@@ -8,7 +8,9 @@ use super::*;
 use crate::testkit::hostile;
 use crate::testkit::scratch::Scratch;
 use crate::testkit::stage;
-use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _, symlink};
+#[cfg(unix)]
+use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+use crate::os_fs::symlink;
 
 /// A scratch home with, in it, a program of Cursio's: a script that says who it is, under a name with spaces and an emoji in it.
 struct Home {
@@ -18,6 +20,7 @@ struct Home {
 }
 
 impl Home {
+    #[cfg(unix)]
     fn new(name: &str) -> Home {
         let root = Scratch::new(name);
         let home = std::fs::canonicalize(root.create()).unwrap();
@@ -33,6 +36,7 @@ impl Home {
     }
 
     /// Another program of Cursio's, as an older build or a lane's copy would be.
+    #[cfg(unix)]
     fn another(&self, name: &str) -> PathBuf {
         let program = self.home.join(name);
         stage::executable(&program, "#!/bin/sh\nprintf 'another\\n'\n");
@@ -40,6 +44,7 @@ impl Home {
     }
 }
 
+#[cfg(unix)]
 fn is_root() -> bool {
     // SAFETY: `geteuid` cannot fail.
     unsafe { libc::geteuid() == 0 }
@@ -107,6 +112,7 @@ fn what_is_a_program_of_cursios_is_told_by_the_names_that_cursio_gives_its_progr
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn the_link_is_made_where_there_is_none_and_the_folder_with_it_for_a_program_whose_name_has_spaces_and_an_emoji() {
     let home = Home::new("pane-made");
@@ -118,6 +124,7 @@ fn the_link_is_made_where_there_is_none_and_the_folder_with_it_for_a_program_who
     assert_eq!(standing(&home.home.join("nowhere"), &home.exe, &RealDisk), Standing::NotYet);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_that_goes_to_this_program_is_left_as_it_is_and_nothing_is_written() {
     let home = Home::new("pane-fresh");
@@ -130,6 +137,7 @@ fn a_link_that_goes_to_this_program_is_left_as_it_is_and_nothing_is_written() {
     assert_eq!(std::fs::symlink_metadata(bin.join(COMMAND)).unwrap().ino(), before, "the same link: it was not made again");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_left_by_an_older_build_or_by_an_app_that_is_gone_is_put_over_whole() {
     let home = Home::new("pane-mended");
@@ -153,6 +161,7 @@ fn a_link_left_by_an_older_build_or_by_an_app_that_is_gone_is_put_over_whole() {
 /// programs (so never a half-made link, a scratch name, or a file); the kernel's own sliver, that `stat` through a link that is being replaced
 /// says `EINVAL` for a hair on APFS (about one look in a hundred of a spinning reader on macOS 15.6, none for a file that is replaced), is
 /// counted apart and bounded, because no program can close it and a person's shell that starts in that hair finds the command at the next prompt.
+#[cfg(unix)]
 #[test]
 fn a_reader_that_looks_while_the_link_is_put_over_never_finds_the_name_gone_or_a_link_that_is_not_one_of_the_two() {
     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -200,6 +209,7 @@ fn a_reader_that_looks_while_the_link_is_put_over_never_finds_the_name_gone_or_a
     assert!(std::fs::metadata(&at).is_ok(), "and at rest it works");
 }
 
+#[cfg(unix)]
 #[test]
 fn two_windows_that_start_a_pane_at_once_leave_one_link_that_works_and_nothing_beside_it() {
     let home = Home::new("pane-twice");
@@ -228,6 +238,7 @@ fn two_windows_that_start_a_pane_at_once_leave_one_link_that_works_and_nothing_b
     assert_eq!(names, [COMMAND], "no scratch link is left beside it: {names:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_cursio_that_is_not_a_link_of_cursios_own_is_never_replaced_moved_or_removed() {
     let home = Home::new("pane-stranger");
@@ -252,6 +263,7 @@ fn a_cursio_that_is_not_a_link_of_cursios_own_is_never_replaced_moved_or_removed
     assert_eq!(standing(&bin, &home.exe, &RealDisk), Standing::Elsewhere(PathBuf::from("/usr/bin/true")));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_home_that_cannot_be_written_gets_no_link_and_no_error_and_the_pane_starts_as_it_always_did() {
     if is_root() {
@@ -278,6 +290,7 @@ fn a_home_that_cannot_be_written_gets_no_link_and_no_error_and_the_pane_starts_a
     std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn a_home_of_another_user_is_not_written_to() {
     let disk = world::MemoryDisk::default().folder("/Users/other/.cursio/bin", true);
@@ -288,6 +301,7 @@ fn a_home_of_another_user_is_not_written_to() {
     assert!(!RealDisk.mine(Path::new("/usr/bin")) || is_root(), "the folder of the system is not the user's");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_test_binary_makes_no_link_and_touches_no_disk() {
     let home = Home::new("pane-test-binary");
@@ -300,6 +314,7 @@ fn a_test_binary_makes_no_link_and_touches_no_disk() {
     assert_eq!(path_of_panes(), None, "this binary is a test binary: the real home of whoever runs the tests is never looked at");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_that_cannot_stand_on_a_path_is_given_none() {
     let home = Home::new("pane-colon");
@@ -309,6 +324,7 @@ fn a_folder_that_cannot_stand_on_a_path_is_given_none() {
     assert!(!home.home.join("a:b").exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn the_folder_goes_in_front_of_the_path_once_and_a_path_that_cannot_be_put_in_front_of_is_left() {
     let bin = Path::new("/Users/me/.cursio/bin");
@@ -319,6 +335,7 @@ fn the_folder_goes_in_front_of_the_path_once_and_a_path_that_cannot_be_put_in_fr
     assert_eq!(in_front(bin, Some(OsStr::new(""))), None);
     let spaced = Path::new("/Users/my name/\u{1f642} home/.cursio/bin");
     assert_eq!(in_front(spaced, Some(OsStr::new("/bin"))).as_deref(), Some("/Users/my name/\u{1f642} home/.cursio/bin:/bin"));
+    #[cfg(unix)]
     use std::os::unix::ffi::OsStrExt as _;
     assert_eq!(in_front(bin, Some(OsStr::from_bytes(b"/usr/bin:/\xff\xfe"))), None, "a PATH that is not text is not rewritten");
 }
@@ -338,6 +355,7 @@ fn asked_of(shell: &str, path: &str, line: &str) -> (Vec<PathBuf>, Option<String
     (on, found)
 }
 
+#[cfg(unix)]
 #[test]
 fn a_login_shell_of_each_kind_that_the_mac_has_finds_the_command_through_the_folder_even_with_a_name_that_has_spaces_and_an_emoji() {
     let home = Home::new("pane-shells");

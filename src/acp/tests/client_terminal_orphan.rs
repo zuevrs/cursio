@@ -69,6 +69,7 @@ fn the_program_that_is_killed() {
     std::thread::sleep(Duration::from_secs(120));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_command_of_the_client_terminal_does_not_outlive_the_program_that_was_killed_outright_and_the_file_stops_growing() {
     let folder = Scratch::new("client-terminal-killed");

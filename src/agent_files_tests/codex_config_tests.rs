@@ -2,7 +2,9 @@
 //! `trusted_hash`) so that Codex runs them, against the states a config can be found in. It is a TOML file that a person keeps by hand, with
 //! comments and tables in an order of their own, and what Cursio does to it is to put lines at its end and take them away again.
 
-use std::os::unix::fs::{PermissionsExt as _, symlink};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt as _;
+use crate::os_fs::symlink;
 use std::path::{Path, PathBuf};
 
 use super::states::*;
@@ -134,6 +136,7 @@ fn is_tidied(state: Toml) -> bool {
     matches!(state, Toml::Spaces | Toml::NoFinalNewline | Toml::BlankTail)
 }
 
+#[cfg(unix)]
 fn build(state: Toml, home: &Path) -> Config {
     let codex = &json_kinds()[1];
     // hooks.json: the person's own, with a hook of another tool in it: what the install adds Cursio's to.
@@ -268,6 +271,7 @@ fn leftovers_of(config: &Config) -> Vec<String> {
     names
 }
 
+#[cfg(unix)]
 fn exercise(state: Toml) -> (Broken, String) {
     let scratch = Scratch::new("agent-files-toml");
     let home = scratch.create().to_path_buf();
@@ -379,6 +383,7 @@ fn exercise(state: Toml) -> (Broken, String) {
     (broken, outcome)
 }
 
+#[cfg(unix)]
 #[test]
 fn codex_config_toml_against_every_state() {
     let mut matrix = Matrix::new("hooks-toml codex");
@@ -419,6 +424,7 @@ fn a_config_with_lf_line_breaks_keeps_them_and_gets_no_cr() {
     assert_eq!(crate::codex_hooks::forget(Some(&trusted), &keys).unwrap().unwrap(), person);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_trust_tables_of_hooks_that_moved_after_the_install_stay_in_a_config_that_is_still_whole_toml() {
     // Codex names a hook by its place in hooks.json (`<path>:<event>:<entry>:<hook>`). A person who puts a hook of their own in front of

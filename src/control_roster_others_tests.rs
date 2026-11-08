@@ -6,6 +6,7 @@ use crate::config::AgentConfig;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
+#[cfg(unix)]
 #[test]
 fn the_agent_list_says_the_same_rows_in_words_and_in_json_and_a_row_of_the_persons_own_has_the_keys_of_the_nine() {
     let root = std::env::temp_dir().join(format!("cursio-roster-words-{}", std::process::id()));

@@ -6,8 +6,9 @@
 //! folder, which is anyone's where `TMPDIR` names `/tmp`, is used in the places that were looked at and in no other.
 
 use std::io::{BufRead as _, BufReader, Write as _};
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
-use std::os::unix::net::UnixListener;
+use crate::os_socket::Listener as UnixListener;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -20,7 +21,9 @@ use crate::testkit::scratch::Scratch;
 struct Short(PathBuf);
 
 impl Short {
+    #[cfg(unix)]
     fn new(tag: &str) -> Short {
+        #[cfg(unix)]
         use std::os::unix::fs::DirBuilderExt as _;
         static MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let path = PathBuf::from("/tmp").join(format!("ob{tag}-{}-{}", std::process::id(), MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
@@ -43,6 +46,7 @@ impl Drop for Short {
     }
 }
 
+#[cfg(unix)]
 fn mode_of(path: &Path) -> u32 {
     std::fs::symlink_metadata(path).unwrap().permissions().mode() & 0o7777
 }
@@ -76,6 +80,7 @@ const LINE: &str = r#"{"jsonrpc":"2.0","id":9,"method":"turn/steer","params":{"i
 /// The side channel of a relay carries what the person types to steer the agent. Its name is the number of a process and a count: anyone
 /// can work it out, and `/tmp` is anyone's, so a socket that another account made first, in a place that they can write in, must not be
 /// the one that the line goes to.
+#[cfg(unix)]
 #[test]
 fn a_steering_line_is_not_sent_to_a_socket_in_a_folder_that_others_can_write_in() {
     let root = Short::new("a");
@@ -89,6 +94,7 @@ fn a_steering_line_is_not_sent_to_a_socket_in_a_folder_that_others_can_write_in(
     assert_eq!(listener.join().unwrap(), None, "and nothing was told to whoever listens there");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_steering_line_goes_to_a_socket_that_is_the_persons_own_in_a_folder_that_is_theirs_alone() {
     let root = Short::new("b");
@@ -196,6 +202,7 @@ fn the_folder_for_the_ignore_files_of_a_checkpoint_is_made_new_and_never_taken_b
 /// A folder that is no repository gets a bare store of its own under the data folder, and the store holds a copy of what the person has in the
 /// folder. Its own folder is made for the person alone, so that the store is not open to the other accounts when the folders above it are
 /// (a command made the data folder before the server, which makes it 0700, did).
+#[cfg(unix)]
 #[test]
 fn the_shadow_store_of_a_folder_that_is_no_repository_is_the_persons_alone_whatever_is_above_it() {
     use crate::checkpoint::{shadow_git_dir_in, Limits, Repo};
@@ -211,13 +218,14 @@ fn the_shadow_store_of_a_folder_that_is_no_repository_is_the_persons_alone_whate
     // The folders above the store as a command that ran first would make them: open to everyone.
     let shadows = root.join("shadows");
     std::fs::create_dir(&shadows).unwrap();
-    std::fs::set_permissions(&shadows, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::os_fs::set_mode(&shadows, 0o755).unwrap();
     Repo::open_or_shadow_in(&project, &shadows, &Limits::default()).expect("a store is made for a folder that is no repository");
     let store = shadow_git_dir_in(&shadows, &project.canonicalize().unwrap());
     assert!(store.join("objects").is_dir(), "the store is there");
     assert_eq!(mode_of(&store), 0o700, "and its own folder is shut to the other accounts");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_folder_of_the_server_is_made_for_the_user_alone_and_a_wider_one_is_tightened() {
     let root = Scratch::new("server-folder");
@@ -230,7 +238,7 @@ fn the_folder_of_the_server_is_made_for_the_user_alone_and_a_wider_one_is_tighte
     // There already, wider: a command that came first (a plugin, a worktree) made it with the usual mode.
     let wide = root.join("wide");
     std::fs::create_dir(&wide).expect("made wide");
-    std::fs::set_permissions(&wide, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    crate::os_fs::set_mode(&wide, 0o755).expect("chmod");
     crate::server::make_data_dir(&wide).expect("tightened");
     assert_eq!(mode_of(&wide), 0o700, "what a command that came first left open is closed when the server starts");
 }

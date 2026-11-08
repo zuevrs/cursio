@@ -34,6 +34,7 @@ fn a_marker_is_written_whole_read_back_whole_and_replaced_by_the_next_one_with_n
     let _ = fs::remove_dir_all(&admin);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_marker_that_a_size_limit_cuts_leaves_the_one_that_was_there_so_the_task_is_still_a_task() {
     if let Some(admin) = kit::child_folder() {
