@@ -560,7 +560,7 @@ fn a_direct_start_gets_the_compile_cache_and_the_npx_line_does_not() {
     let says = machine.bin.join("says_env");
     stage::executable(&says, "#!/bin/sh\nprintf '%s' \"${NODE_COMPILE_CACHE-none}\"\n");
     let said = |env: Vec<(&'static str, PathBuf)>| {
-        let out = Command::new(&says).env_remove(COMPILE_CACHE_VAR).envs(env).output().unwrap();
+        let out = crate::os_exec::command(&says).env_remove(COMPILE_CACHE_VAR).envs(env).output().unwrap();
         String::from_utf8(out.stdout).unwrap()
     };
     let nobody = |_: &str| false;
