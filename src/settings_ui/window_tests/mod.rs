@@ -378,3 +378,5 @@ mod shortcuts_calm;
 mod terminal_calm;
 // What the Keyboard page says of sequences, key modes and the programs that keys run (k4 of build184).
 mod keyboard_extras;
+// The row `Scheme editor` of Appearance: two buttons that ask the window for the sheet that edits a colour scheme (build185).
+mod scheme_editor_row;

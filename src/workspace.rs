@@ -693,9 +693,10 @@ mod key_mode_chip_tests;
 // A key that runs a program of the person's own: the question of the first run, the run, the notice of a failure (k3 of build184).
 #[cfg(all(test, feature = "offscreen"))]
 mod key_run_tests;
-
 #[cfg(all(test, feature = "offscreen"))]
 mod key_mode_palette_tests;
+// The window as the editor of a colour scheme sees it: the preview and the way back (`build185_rex_theme_editor`).
+mod look_editor;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

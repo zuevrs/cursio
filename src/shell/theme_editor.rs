@@ -1,0 +1,79 @@
+//! The sheet that edits a colour scheme, as the shell holds it (`build185_rex_theme_editor`, e1). Settings, Appearance, asks for it (`Edit this scheme...`,
+//! `New scheme...`), and it is the shell's because it is put over the window like the import is, and because the colours it makes are worn by the
+//! window in front: the sheet hands each whole colour up as it is typed (`ThemeEditorEvent::Preview`) and the shell has that workspace wear it, the way
+//! the picker of schemes has it try one on (`workspace/look_editor.rs`). Closing puts the window back in the look it wore. Nothing is written by this
+//! file: what keeps a scheme comes after (`theme::custom::save`).
+
+use super::*;
+use crate::theme::Scheme;
+use crate::theme::custom::edit;
+use crate::theme_editor_ui::{ThemeEditorEvent, ThemeEditorView};
+
+/// The sheet while it is open: the view, the window it makes the preview in, and what it is listened to by. The workspace is kept because the
+/// front machine can be another one by the time the sheet is closed, and the colours were tried on the one that was in front when it opened.
+pub(super) struct OpenEditor {
+    pub(super) view: Entity<ThemeEditorView>,
+    pub(super) on: Entity<Workspace>,
+    _events: Subscription,
+}
+
+impl Shell {
+    /// Opens the sheet over the window in front, on the look that window keeps: `Edit this scheme` is that look where it stands when it is the
+    /// person's own, and a copy of it when it is a built-in one or came from another terminal (no press of a button changes those), and `New scheme`
+    /// is always a copy. With the sheet open already the keyboard comes back to it.
+    pub(super) fn open_theme_editor(&mut self, new: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(open) = &self.theme_editor {
+            open.view.update(cx, |view, cx| view.take_keyboard(window, cx));
+            return;
+        }
+        let Some(workspace) = self.workspace() else { return };
+        let (theme, base) = {
+            let workspace = workspace.read(cx);
+            (workspace.theme, workspace.kept_look())
+        };
+        let in_place = !new && edit::editable(base.id);
+        let view = cx.new(|cx| ThemeEditorView::new(base, in_place, theme, window, cx));
+        let events = cx.subscribe_in(&view, window, Self::on_theme_editor);
+        self.theme_editor = Some(OpenEditor { view, on: workspace, _events: events });
+        cx.notify();
+    }
+
+    /// The sheet is put away, and the window it made the preview in goes back to the look it wore before the first colour was tried.
+    pub(super) fn close_theme_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.theme_editor.take() else { return };
+        open.on.update(cx, |workspace, cx| {
+            workspace.put_colours_back(window, cx);
+            workspace.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    fn on_theme_editor(&mut self, _: &Entity<ThemeEditorView>, event: &ThemeEditorEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            ThemeEditorEvent::Close => self.close_theme_editor(window, cx),
+            ThemeEditorEvent::Preview(scheme) => self.wear_colours(scheme, window, cx),
+        }
+    }
+
+    /// The window the sheet is for wears these colours, and the sheet, which is drawn in the window's colours, is told what they came to.
+    fn wear_colours(&mut self, scheme: &Scheme, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = &self.theme_editor else { return };
+        let theme = open.on.update(cx, |workspace, cx| {
+            workspace.try_colours(scheme, window, cx);
+            workspace.theme
+        });
+        open.view.update(cx, |view, cx| view.set_theme(theme, cx));
+    }
+
+    /// The window's colours are what they are now (the config was taken up, the glass changed): the sheet is drawn in them.
+    pub(super) fn sync_theme_editor(&mut self, cx: &mut Context<Self>) {
+        let Some(open) = &self.theme_editor else { return };
+        let theme = open.on.read(cx).theme;
+        open.view.update(cx, |view, cx| view.set_theme(theme, cx));
+    }
+
+    /// What the sheet says of itself, for a script, when it is open.
+    pub(super) fn describe_theme_editor(&self, cx: &App) -> String {
+        self.theme_editor.as_ref().map(|open| open.view.read(cx).describe()).unwrap_or_default()
+    }
+}
