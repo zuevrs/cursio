@@ -1,6 +1,7 @@
 use super::overview::{Alerts, Door};
 use super::*;
 use crate::chrome_buttons::{self, Hidden, Slot};
+use crate::keymap::live::tip_keys;
 use crate::widgets::TipBeside as _;
 use crate::design::{self, Surface, Tone};
 
@@ -1005,7 +1006,7 @@ impl Workspace {
                 this.when(new_tab_drawn, |this| this.child(probe::named(
                     controls::bar_button("new-tab", assets::PLUS, theme)
                         .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {
-                            btn.tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), Some("\u{2318}T".to_string()), theme))
+                            btn.tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), tip_keys("new-tab", "\u{2318}T"), theme))
                         })
                         // A Thread, or a plain shell where `new_tab` says so (`agent_switch.rs`): what the key of New Tab does.
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_tab(window, cx)))
@@ -1121,7 +1122,7 @@ impl Workspace {
                                 .when(draws.palette, |this| {
                                     this.child(probe::named(
                                         controls::bar_button("palette", assets::SEARCH, theme)
-                                            .tooltip(widgets::tip("Search", None, Some("\u{2318}P".to_string()), theme))
+                                            .tooltip(widgets::tip("Search", None, tip_keys("command-palette", "\u{2318}P"), theme))
                                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                                                 this.toggle_palette(window, cx);
                                             }))
@@ -1141,7 +1142,7 @@ impl Workspace {
                                 this.child(probe::named(
                                     controls::bar_button("files", assets::PANEL_RIGHT, theme)
                                         .selected(self.files.open)
-                                        .tooltip(widgets::tip("Files and changes", None, Some("\u{2318}B".to_string()), theme))
+                                        .tooltip(widgets::tip("Files and changes", None, tip_keys("toggle-files", "\u{2318}B"), theme))
                                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx)))
                                         .on_mouse_down(MouseButton::Right, self.hide_on_right_press("files", cx)),
                                     || "files".to_string(),
@@ -1487,7 +1488,7 @@ impl Workspace {
                 .tooltip(widgets::tip(
                     "Projects",
                     Some("Go to another project"),
-                    Some("\u{2318}O".to_string()),
+                    tip_keys("go-to-project", "\u{2318}O"),
                     theme,
                 ))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
