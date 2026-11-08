@@ -28,7 +28,7 @@ use toml::Spanned;
 use toml::de::{DeTable, DeValue};
 
 /// The most files of looks that are read: a folder with a thousand files is not a list of looks.
-const MOST_FILES: usize = 64;
+pub(super) const MOST_FILES: usize = 64;
 /// The most a file may be: a look is a few lines.
 const MOST_BYTES: u64 = 16 * 1024;
 /// How much of the selection's place a derived one takes from the text: as `cursio import` makes one.
@@ -251,7 +251,7 @@ pub(super) fn made_of(id: &'static str, name: &'static str, hand: &Hand, base: &
 }
 
 /// Whether a word is already one of the looks of Cursio's own, or of the system: a file of that name could never be chosen.
-fn reserved(id: &str) -> bool {
+pub(super) fn reserved(id: &str) -> bool {
     builtin::find(id).is_some() || id == "auto"
 }
 
@@ -271,7 +271,7 @@ fn read_one(stem: &str, path: &Path) -> Result<Hand, String> {
 
 /// The files of looks in `dir`, by name: what is not a look's file is left out (an editor's dot files, what does not end in `.toml`,
 /// the files of looks that came from another terminal, which have their own reader), and no more than `MOST_FILES` are taken.
-fn files_in(dir: &Path) -> Vec<(String, PathBuf)> {
+pub(super) fn files_in(dir: &Path) -> Vec<(String, PathBuf)> {
     let mut files: Vec<(String, PathBuf)> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()

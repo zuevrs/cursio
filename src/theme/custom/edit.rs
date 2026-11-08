@@ -208,6 +208,12 @@ impl Draft {
         self.in_place.is_some()
     }
 
+    /// The id of the look that is changed where it stands, when it is: the name of its file, which a new name does not change, so that `theme = "..."`
+    /// still says it.
+    pub fn in_place_id(&self) -> Option<&'static str> {
+        self.in_place
+    }
+
     pub fn set_name(&mut self, text: &str) {
         self.name = text.to_string();
     }

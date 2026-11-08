@@ -3754,6 +3754,21 @@ impl ListDelegate for Rows {
                     .gap(px(controls::MD))
                     .text_size(px(12.0))
                     .text_color(quiet)
+                    // A look of the folder of looks (made in the scheme editor, written by hand or imported) is the person's own, and says so (build185, e3).
+                    .when_some(*custom, |cell, id| {
+                        cell.child(probe::named(
+                            div()
+                                .h(px(18.0))
+                                .px(px(6.0))
+                                .flex()
+                                .items_center()
+                                .rounded(px(design::R_SMALL))
+                                .bg(cap_fill)
+                                .text_size(px(11.0))
+                                .child("Yours"),
+                            move || format!("theme-yours-{id}"),
+                        ))
+                    })
                     .child(*family)
                     // The tick has its place whether it is shown or not, so that the family words line up.
                     .child(div().size(px(controls::ICON)).flex().items_center().justify_center().when(*current, |tick| {

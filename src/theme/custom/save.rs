@@ -1,0 +1,306 @@
+//! Keeping a look that was made in the scheme editor (build185, e3): the id its name gives it, what is refused and in which words, the text of its
+//! file, and the writing of it. A look that is kept is one file of the folder of looks, `schemes/ID.toml`: the same reader reads it at the next start
+//! as reads a look that a person wrote by hand (`by_hand.rs`), the same bin of the picker takes it away (`delete.rs`), and the same watcher of the
+//! folder (`shell/schemes_heard.rs`) tells the window that it is there. There is no second store for it. The file says every colour, so that it stands
+//! on no look that may be changed or taken away later.
+//!
+//! Nothing here touches the list that the window holds: the caller reads the folder again (`theme::custom::reload`) after `write`.
+
+use super::edit::{Draft, Tokens, Well, clean_name, hex};
+use super::{Appearance, Scheme, builtin, by_hand};
+use crate::atomic_file::{self, Mode};
+use crate::{import, io_words};
+use std::path::{Path, PathBuf};
+
+/// The most letters of an id that a name gives. The id is the name of the file, and `import::hand_id_ok` allows 48.
+const MOST_ID: usize = 40;
+
+/// What the name of a look gives as its id and as the name of its file: its letters and digits in lower case and one dash for each run of anything
+/// else (`My Midnight!` is `my-midnight`). A name with no such letter in it (a name in another alphabet) gets `look-` and a number made of the name,
+/// so that one name is always the same id and two names are not. No id has a slash or a dot in it, so no name reaches outside the folder.
+pub fn id_of(name: &str) -> String {
+    let mut id = String::new();
+    let mut gap = false;
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() {
+            if gap && !id.is_empty() {
+                id.push('-');
+            }
+            gap = false;
+            id.push(ch.to_ascii_lowercase());
+        } else {
+            gap = true;
+        }
+    }
+    // Only ASCII is in it, so the cut cannot fall inside a letter.
+    id.truncate(MOST_ID);
+    while id.ends_with('-') {
+        id.pop();
+    }
+    if id.is_empty() {
+        id = format!("look-{:08x}", number_of(name));
+    }
+    // A file that begins so is read as a look that came from another terminal, by the reader of those.
+    if id.starts_with(import::ID_PREFIX) {
+        id = format!("my-{id}");
+    }
+    id
+}
+
+/// A number that a name makes (FNV-1a over its letters in lower case, as `same_name` reads them): the same for the same name, and not for another.
+fn number_of(name: &str) -> u32 {
+    clean_name(name).to_lowercase().bytes().fold(0x811c_9dc5_u32, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193))
+}
+
+/// What `Save` is going to write.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plan {
+    /// The id of the look, which is the name of its file without `.toml`.
+    pub id: String,
+    /// The name as the picker will show it.
+    pub name: String,
+    /// A file of this id is there already, and is made over: the look of the person's own that the sheet changed where it stood.
+    pub replaces: bool,
+    /// The words of the file.
+    pub text: String,
+}
+
+/// What would be written for this sheet in `dir`, or why not, in a sentence for the sheet to say. Nothing is written.
+pub fn plan(draft: &Draft, dir: &Path) -> Result<Plan, String> {
+    if let Some(trouble) = draft.name_trouble(&super::edit::looks_there_are()) {
+        return Err(trouble);
+    }
+    if let Some(well) = Well::ALL.into_iter().find(|well| draft.trouble(*well).is_some()) {
+        return Err(format!("The {} colour is not finished: write it as #rrggbb", well.label().to_lowercase()));
+    }
+    let name = clean_name(draft.name());
+    // A look that is changed where it stands keeps the name of its file, and so the word that `theme = "..."` holds for it.
+    let id = draft.in_place_id().map_or_else(|| id_of(&name), str::to_string);
+    if by_hand::reserved(&id) {
+        return Err(format!("{name} is a name that Cursio keeps for a scheme of its own; add a word to it"));
+    }
+    if draft.in_place_id().is_none() && super::find(&id).is_some() {
+        return Err(format!("There is already a scheme with the file name {id}; change a word of the name"));
+    }
+    let there = dir.join(format!("{id}.toml")).exists();
+    if !there && by_hand::files_in(dir).len() >= by_hand::MOST_FILES {
+        return Err(format!("Cursio reads {} schemes of your own, and there are that many; delete one first", by_hand::MOST_FILES));
+    }
+    let Some(kept_id) = import::register_hand_id(&id) else {
+        return Err("Cursio keeps no more schemes of your own while it runs; delete one, or start it again".to_string());
+    };
+    let look = draft.look(kept_id, super::interned_name(&name));
+    Ok(Plan { id, name, replaces: there, text: file_text(&look) })
+}
+
+/// The words of the file of a look: every colour of it, so that it stands on no other look. What `by_hand::parse` reads back is this look.
+pub fn file_text(look: &Scheme) -> String {
+    let tokens = Tokens::of(look);
+    let family = match look.family {
+        Appearance::Light => "light",
+        Appearance::Dark => "dark",
+    };
+    let name = look.name.replace('\\', "\\\\").replace('"', "\\\"");
+    let colour = |well: Well| format!("\"{}\"", hex(tokens.get(well)));
+    let ansi: Vec<String> = look.term.ansi.iter().map(|colour| format!("\"{}\"", hex(*colour))).collect();
+    format!(
+        "# A scheme made in the scheme editor of Cursio's settings. Edit it here or there; delete the file to take the scheme away.\n\
+         # The keys are name, extends, family, background, foreground, cursor, selection, accent and ansi.\n\
+         name = \"{name}\"\n\
+         family = \"{family}\"\n\
+         background = {}\n\
+         foreground = {}\n\
+         cursor = {}\n\
+         selection = {}\n\
+         accent = {}\n\
+         ansi = [\n    {},\n    {},\n]\n",
+        colour(Well::Background),
+        colour(Well::Text),
+        colour(Well::Cursor),
+        colour(Well::Selection),
+        colour(Well::Accent),
+        ansi[..8].join(", "),
+        ansi[8..].join(", "),
+    )
+}
+
+/// Writes the file of a plan, whole or not at all. A file that was there is kept beside it as `ID.toml.old` first (the reader takes no file
+/// that does not end in `.toml`), because a look that the person wrote by hand has words that this file does not (`extends`, a comment).
+pub fn write(dir: &Path, plan: &Plan) -> Result<PathBuf, String> {
+    let file = dir.join(format!("{}.toml", plan.id));
+    if let Ok(old) = std::fs::read(&file)
+        && old != plan.text.as_bytes()
+    {
+        let copy = dir.join(format!("{}.toml.old", plan.id));
+        atomic_file::keep_copy(&file, &copy, &old).map_err(|error| io_words::cannot("keep", copy.display(), &error))?;
+    }
+    atomic_file::write(&file, plan.text.as_bytes(), Mode::Usual).map_err(|error| io_words::cannot("save", file.display(), &error))?;
+    Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::OwnList;
+    use super::*;
+    use crate::theme::schemes;
+
+    fn nord() -> Scheme {
+        *schemes::find("nord").expect("Nord is built in")
+    }
+
+    /// A sheet over Nord with these colours typed and this name.
+    fn sheet(name: &str, colours: &[(Well, &str)]) -> Draft {
+        let mut draft = Draft::new(&nord(), false, &super::super::edit::looks_there_are());
+        draft.set_name(name);
+        for (well, text) in colours {
+            draft.set_text(*well, text);
+        }
+        draft
+    }
+
+    fn colours() -> [(Well, &'static str); 5] {
+        [
+            (Well::Background, "#101820"),
+            (Well::Text, "#e0e8f0"),
+            (Well::Accent, "#ff8040"),
+            (Well::Cursor, "#80ff40"),
+            (Well::Selection, "#304050"),
+        ]
+    }
+
+    #[test]
+    fn a_name_gives_an_id_that_is_a_file_name_and_nothing_else() {
+        assert_eq!(id_of("My Midnight!"), "my-midnight");
+        assert_eq!(id_of("  Nord  Dark--2 "), "nord-dark-2");
+        assert_eq!(id_of("../../etc/passwd"), "etc-passwd");
+        assert_eq!(id_of("Imported Foo"), "my-imported-foo", "an id that begins `imported-` is read by the reader of another terminal's looks");
+        let other_alphabet = id_of("\u{41f}\u{43e}\u{43b}\u{43d}\u{43e}\u{447}\u{44c}");
+        assert!(other_alphabet.starts_with("look-") && other_alphabet.len() == 13, "{other_alphabet}");
+        assert_eq!(other_alphabet, id_of(" \u{41f}\u{43e}\u{43b}\u{43d}\u{43e}\u{447}\u{44c} "), "one name is one id");
+        assert_ne!(other_alphabet, id_of("\u{420}\u{430}\u{441}\u{441}\u{432}\u{435}\u{442}"), "two names are two ids");
+        let (dashes, long) = ("a-".repeat(100), "z".repeat(1000));
+        for hostile in ["", " ", "\0", "\u{1f980}", dashes.as_str(), long.as_str(), "-", "--a--", "A\u{301}", "con\u{200b}text", "imported-"] {
+            let id = id_of(hostile);
+            assert!(import::hand_id_ok(&id), "{hostile:?} gave {id:?}");
+            assert!(!id.starts_with('-') && !id.ends_with('-') && !id.contains("--"), "{hostile:?} gave {id:?}");
+            assert!(id.len() <= 43, "{hostile:?} gave {id:?}");
+        }
+    }
+
+    #[test]
+    fn what_is_saved_is_read_back_as_the_look_that_was_typed_and_nothing_built_in_moves() {
+        let dir = import::tests_folder("save-round-trip");
+        let own = OwnList::begin();
+        let draft = sheet("My Midnight", &colours());
+        let plan = plan(&draft, &dir).expect("a name and five colours");
+        assert_eq!((plan.id.as_str(), plan.name.as_str(), plan.replaces), ("my-midnight", "My Midnight", false));
+        let file = write(&dir, &plan).expect("the folder is ours");
+        assert_eq!(file, dir.join("my-midnight.toml"));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), plan.text);
+
+        assert!(own.reload(&dir).is_empty(), "a file of the editor is no mistake");
+        let found = *schemes::find("my-midnight").expect("the look is in the list after the built-in ones");
+        assert_eq!(found, draft.look(found.id, found.name), "read back, it is what was typed");
+        assert_eq!(Tokens::of(&found), draft.tokens());
+        let all = schemes::all();
+        // build118 t2 made Cursio's own looks 25; the one that was kept stands after them.
+        assert_eq!(builtin::all().len(), 25);
+        assert_eq!(all.len(), 26);
+        assert_eq!(all[25].id, "my-midnight", "it comes after the 25 built-in ones");
+        assert_eq!(format!("{:?}", &all[..25]), format!("{:?}", builtin::all()), "the built-in looks are the same, byte for byte");
+        drop(own);
+    }
+
+    #[test]
+    fn a_name_that_is_written_with_a_quote_and_a_slash_is_read_back_whole() {
+        let dir = import::tests_folder("save-name-escapes");
+        let own = OwnList::begin();
+        let name = "My \"Q\" \\ look";
+        let plan = plan(&sheet(name, &colours()), &dir).expect("a name with a quote in it");
+        write(&dir, &plan).unwrap();
+        assert!(own.reload(&dir).is_empty(), "{}", plan.text);
+        assert_eq!(schemes::find(&plan.id).map(|look| look.name), Some(name));
+        drop(own);
+    }
+
+    #[test]
+    fn an_id_that_a_built_in_look_has_is_refused_in_words_and_nothing_is_written() {
+        let dir = import::tests_folder("save-built-in");
+        let _own = OwnList::begin();
+        for name in ["Dark", "light", "Cursio-Dark", "AUTO", "Nord!"] {
+            let said = plan(&sheet(name, &[]), &dir).expect_err(name);
+            assert!(said.contains(name.trim_end_matches('!')) && said.contains("keeps for a scheme of its own"), "{said}");
+        }
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "a refusal writes nothing");
+        // The name of a built-in look as its own name is refused by the name's own rule, first.
+        assert_eq!(plan(&sheet("Nord", &[]), &dir).unwrap_err(), "There is already a scheme called Nord");
+    }
+
+    #[test]
+    fn a_second_look_of_the_same_id_is_refused_and_the_first_is_untouched() {
+        let dir = import::tests_folder("save-duplicate");
+        let own = OwnList::begin();
+        let first = plan(&sheet("My Midnight", &colours()), &dir).unwrap();
+        write(&dir, &first).unwrap();
+        assert!(own.reload(&dir).is_empty());
+        // Another name for the same file.
+        let said = plan(&sheet("my-midnight", &[(Well::Accent, "#ff0000")]), &dir).expect_err("the same id");
+        assert!(said.contains("my-midnight") && said.contains("already"), "{said}");
+        // The same name, in other letters.
+        let said = plan(&sheet(" MY  midnight ", &[]), &dir).expect_err("the same name");
+        assert_eq!(said, "There is already a scheme called My Midnight");
+        assert_eq!(std::fs::read_to_string(dir.join("my-midnight.toml")).unwrap(), first.text);
+        drop(own);
+    }
+
+    #[test]
+    fn a_look_that_is_changed_where_it_stands_keeps_its_file_and_the_old_words_are_kept_beside_it() {
+        let dir = import::tests_folder("save-in-place");
+        // A look that a person wrote by hand: a few words, a comment, and what it extends.
+        let hand_made = "# mine\nname = \"Mine A\"\nextends = \"nord\"\naccent = \"#ff8040\"\n";
+        std::fs::write(dir.join("mine-a.toml"), hand_made).unwrap();
+        let own = OwnList::begin();
+        assert!(own.reload(&dir).is_empty());
+        let mine = *schemes::find("mine-a").expect("the look of the file");
+        let mut draft = Draft::new(&mine, true, &super::super::edit::looks_there_are());
+        draft.set_name("Mine B");
+        draft.set_text(Well::Cursor, "#00ff00");
+        let plan = plan(&draft, &dir).expect("its own name and a colour");
+        assert_eq!((plan.id.as_str(), plan.replaces), ("mine-a", true), "the file keeps its name when the look is given another");
+        write(&dir, &plan).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("mine-a.toml.old")).unwrap(), hand_made, "the words that were there are not lost");
+        assert!(own.reload(&dir).is_empty());
+        let changed = schemes::find("mine-a").expect("the same id");
+        assert_eq!(changed.name, "Mine B");
+        assert_eq!(Tokens::of(changed).get(Well::Cursor), super::super::edit::read_hex("#00ff00").unwrap());
+        assert_eq!(Tokens::of(changed).get(Well::Accent), super::super::edit::read_hex("#ff8040").unwrap(), "what was not typed is what the look had");
+        assert_eq!(schemes::all().len(), 26, "one look, not two");
+        drop(own);
+    }
+
+    #[test]
+    fn a_colour_that_is_not_finished_is_refused_and_so_is_a_folder_that_is_full() {
+        let dir = import::tests_folder("save-refusals");
+        let _own = OwnList::begin();
+        let said = plan(&sheet("Half", &[(Well::Cursor, "#80ff4")]), &dir).expect_err("half a colour");
+        assert_eq!(said, "The cursor colour is not finished: write it as #rrggbb");
+        for at in 0..by_hand::MOST_FILES {
+            std::fs::write(dir.join(format!("filler-{at:02}.toml")), "name = \"Filler\"\n").unwrap();
+        }
+        let said = plan(&sheet("One More", &[]), &dir).expect_err("the folder is full");
+        assert!(said.contains("64") && said.contains("delete one"), "{said}");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), by_hand::MOST_FILES);
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_written_says_why_in_words() {
+        let dir = import::tests_folder("save-not-writable");
+        let _own = OwnList::begin();
+        let plan = plan(&sheet("Nowhere", &colours()), &dir).unwrap();
+        // A file where the folder should be: the write cannot make the file's place.
+        let blocked = dir.join("blocked");
+        std::fs::write(&blocked, "a file").unwrap();
+        let said = write(&blocked, &plan).expect_err("a file is no folder");
+        assert!(said.starts_with("cannot save ") && !said.contains("os error"), "{said}");
+    }
+}

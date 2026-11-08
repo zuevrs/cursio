@@ -12,8 +12,10 @@ use crate::assets;
 use crate::controls;
 use crate::design::{self, Surface as _};
 use crate::field::{Field, FieldEvent};
+use crate::import;
 use crate::probe::{self, named};
 use crate::theme::custom::edit::{self, Draft, Well};
+use crate::theme::custom::save;
 use crate::theme::{Scheme, Theme, to_hsla};
 use crate::widgets::{self, Kind};
 use crate::workspace::{BAR_HEIGHT, round_button};
@@ -31,6 +33,8 @@ pub enum ThemeEditorEvent {
     Preview(Scheme),
     /// The sheet is to be put away, and the window put back in the look it wore.
     Close,
+    /// The look was written as a file of the folder of looks, under this id. The window is to read the folder, keep the look as its own and put the sheet away.
+    Saved(String),
 }
 
 impl EventEmitter<ThemeEditorEvent> for ThemeEditorView {}
@@ -64,6 +68,8 @@ pub struct ThemeEditorView {
     hex: Vec<Entity<Field>>,
     /// What the window was last asked to wear, so that a keystroke that changes no colour asks for nothing.
     shown: Scheme,
+    /// Why the last press of Save wrote nothing, in words; what is typed takes it away.
+    refusal: Option<SharedString>,
     scroll: ScrollHandle,
     _typing: Vec<Subscription>,
 }
@@ -92,6 +98,7 @@ impl ThemeEditorView {
             focus: cx.focus_handle(),
             theme,
             shown: draft.preview(),
+            refusal: None,
             draft,
             others,
             name,
@@ -121,6 +128,7 @@ impl ThemeEditorView {
 
     /// Something was typed in a field: the draft reads every field again, and the window is asked to wear the colours when they are different.
     fn typed(&mut self, cx: &mut Context<Self>) {
+        self.refusal = None;
         let name = self.name.read(cx).text().to_string();
         if name != self.draft.name() {
             self.draft.set_name(&name);
@@ -145,6 +153,7 @@ impl ThemeEditorView {
 
     /// Everything is put back as the sheet found it: the fields, the name, and the window.
     fn revert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.refusal = None;
         self.draft.revert();
         let name = self.draft.name().to_string();
         self.name.update(cx, |field, cx| field.preset(&name, window, cx));
@@ -154,6 +163,35 @@ impl ThemeEditorView {
         }
         self.ask_for_preview(cx);
         cx.notify();
+    }
+
+    /// Save was pressed: the look is written as a file of the folder of looks and the window is told its id, or the reason that nothing was written is
+    /// said over the buttons. A pair of colours that is hard to read is no reason: it is told (`Some text is hard to read`) and saved.
+    fn save(&mut self, cx: &mut Context<Self>) {
+        let dir = import::schemes_dir();
+        match save::plan(&self.draft, &dir).and_then(|plan| save::write(&dir, &plan).map(|_| plan.id)) {
+            Ok(id) => cx.emit(ThemeEditorEvent::Saved(id)),
+            Err(said) => {
+                self.refusal = Some(said.into());
+                cx.notify();
+            }
+        }
+    }
+
+    /// A person typing a name, as a test does it: what the field held is selected and replaced.
+    #[cfg(test)]
+    pub(crate) fn type_name(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let field = self.name.clone();
+        field.update(cx, |field, cx| {
+            field.select_all(window, cx);
+            field.type_text(text, window, cx);
+        });
+    }
+
+    /// A press of Save, as a test does it.
+    #[cfg(test)]
+    pub(crate) fn press_save(&mut self, cx: &mut Context<Self>) {
+        self.save(cx);
     }
 
     /// A person typing a colour into the field of a well, as a test does it: what the field held is selected and replaced.
@@ -200,6 +238,9 @@ impl ThemeEditorView {
         }
         out.push_str(&format!("  hard to read: {}\n", if self.draft.hard_to_read() { "yes" } else { "no" }));
         out.push_str(&format!("  changed: {}\n", if self.draft.changed() { "yes" } else { "no" }));
+        if let Some(refusal) = &self.refusal {
+            out.push_str(&format!("  save says: {refusal}\n"));
+        }
         out
     }
 
@@ -218,19 +259,24 @@ impl ThemeEditorView {
             .when_some(said, |note, (said, _)| note.child(said))
     }
 
-    /// The line over the buttons: that some text is hard to read. It keeps its height when it has nothing to say, so that the buttons do not move as a colour
-    /// is typed.
+    /// The line over the buttons: why Save wrote nothing (in the colour of a refusal), or else that some text is hard to read (in the colour of a warning,
+    /// and Save still saves). It keeps its height when it has nothing to say, so that the buttons do not move as a colour is typed, and a refusal that
+    /// needs two lines makes it taller.
     fn footer_line(&self) -> Div {
+        let (said, tone) = match &self.refusal {
+            Some(refusal) => (Some(refusal.clone()), self.theme.danger),
+            None if self.draft.hard_to_read() => (Some(SharedString::from(edit::HARD_TO_READ)), self.theme.warn),
+            None => (None, self.theme.warn),
+        };
         div()
-            .h(px(LINE_HEIGHT))
+            .min_h(px(LINE_HEIGHT))
             .flex_none()
             .px(px(24.0))
-            .flex()
-            .items_center()
-            .justify_end()
+            .py(px(2.0))
+            .text_right()
             .text_size(px(12.0))
-            .text_color(self.theme.warn)
-            .when(self.draft.hard_to_read(), |line| line.child(edit::HARD_TO_READ))
+            .text_color(tone)
+            .when_some(said, |line, said| line.child(said))
     }
 
     /// A field in its well: a click puts the keyboard in it, and the keyboard being there is seen.
@@ -443,11 +489,19 @@ impl Render for ThemeEditorView {
                                 || "theme-editor-revert".to_string(),
                             ))
                             .child(named(
-                                widgets::button("theme-editor-close", "Close", Kind::Primary, theme)
+                                widgets::button("theme-editor-close", "Close", Kind::Secondary, theme)
                                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ThemeEditorEvent::Close))),
                                 || "theme-editor-close".to_string(),
+                            ))
+                            .child(named(
+                                widgets::button("theme-editor-save", "Save", Kind::Primary, theme)
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save(cx))),
+                                || "theme-editor-save".to_string(),
                             )),
                     ),
             )
     }
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+mod window_tests;
