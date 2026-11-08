@@ -7,8 +7,12 @@ use super::*;
 use crate::config::project::Key;
 use std::path::PathBuf;
 
-/// The project that the front tab is in: a folder that is no folder of this Mac, for a table speaks for it by its name alone.
-pub(super) const FOLDER: &str = "/projects/alpha";
+/// The project that the front tab is in: a folder that is no folder of this Mac, for a table speaks for it by its name alone. On Windows a folder is a whole path
+/// with a drive (`config::project` looks for no table of one that has none), so the one of the test has `C:`, and `/` between its parts as the file may write it.
+pub(super) const FOLDER: &str = if cfg!(windows) { "C:/projects/alpha" } else { "/projects/alpha" };
+
+/// A folder above `FOLDER`, for the table that speaks for the project from above.
+const ABOVE: &str = if cfg!(windows) { "C:/projects" } else { "/projects" };
 
 /// What the window asked of the shell: a general setting, one of the project of `FOLDER` (or of the folder that the table is under), or the
 /// way back of one.
@@ -171,14 +175,14 @@ fn a_row_that_cannot_differ_is_dimmed_and_says_so_in_this_project_and_is_as_it_w
 #[gpui_kit::test]
 fn the_table_that_speaks_for_the_project_is_the_one_that_is_written_whatever_folder_it_is_under(cx: &mut TestAppContext) {
     // A table of a folder above the project speaks for it (the nearest table does): a pick is written in that table, not in a second one.
-    let above = Config::parse("[notifications]\nenabled = true\nbell = true\n[projects.\"/projects\".notifications]\nbell = false\n").expect("a config");
+    let above = Config::parse(&format!("[notifications]\nenabled = true\nbell = true\n[projects.\"{ABOVE}\".notifications]\nbell = false\n")).expect("a config");
     let (_guard, handle, view) = settings_window(cx, Page::Notifications, &above);
     front(cx, handle, &view, true);
     let (heard, _listening) = hear(cx, &view);
     click(cx, handle, "settings-scope-this");
     drawn(cx, handle);
     click(cx, handle, "told-bell");
-    assert_eq!(*heard.borrow(), [Heard::Project("/projects".to_string(), Pick::NotifyBell(true))]);
+    assert_eq!(*heard.borrow(), [Heard::Project(ABOVE.to_string(), Pick::NotifyBell(true))]);
     // No table speaks for it: the pick is written under the project's own folder.
     show(cx, handle, &view, &Config::parse("[notifications]\nenabled = true\nbell = true\n").expect("a config"));
     drawn(cx, handle);
