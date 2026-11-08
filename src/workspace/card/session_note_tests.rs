@@ -158,7 +158,8 @@ fn the_menu_has_a_line_that_writes_the_note_and_for_a_noted_session_one_that_tak
 
 /// A file of notes in a folder of this test, with `text` on the session of `agent` and `id`.
 fn notes_with(agent_key: &str, text: &str) -> Notes {
-    let dir = std::env::temp_dir().join(format!("cursio-note-arrange-{}-{agent_key}", std::process::id()));
+    // The key of a session is `agent:id`, and a folder of Windows has no `:` in its name.
+    let dir = std::env::temp_dir().join(format!("cursio-note-arrange-{}-{}", std::process::id(), agent_key.replace(':', "-")));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let (notes, saved) = session_notes::edit(&dir.join(session_notes::FILE), None, agent_key, Some(text), 1);
