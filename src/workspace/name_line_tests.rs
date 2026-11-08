@@ -81,9 +81,18 @@ fn a_row_of_the_sidebar_says_its_title_and_its_place_on_one_top(cx: &mut TestApp
 #[gpui_kit::test]
 fn the_tab_in_front_that_the_bar_names_says_its_name_and_its_folder_on_one_top(cx: &mut TestAppContext) {
     // With the eye on the list has no row for a shell, and the bar names the tab in front instead (`sidebar::top`). Since design22_one_row_chrome the head of a pane stands in the
-    // bar's row while the list is on the screen and says the name there (`head_row_tests`), so the bar names the tab only where the list is not drawn: in a window under 480 points,
-    // which is where the name and its folder are read on one top now (it was read at 1100 points, with the list drawn).
-    let _opened = twin_tabs(cx, true, true, (470.0, 700.0));
+    // bar's row while the list is on the screen and says the name there (`head_row_tests`), so the bar names the tab only where the list is not drawn: here a list that hides
+    // itself (`tabs_hide`), where the name and its folder are read on one top now (they were read with the list drawn).
+    let (_guard, handle, view) = twin_tabs(cx, true, true, (1100.0, 700.0));
+    view.update(cx, |ws, cx| {
+        ws.config.tabs_hide = crate::config::TabsHide::Auto;
+        cx.notify();
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
     assert!(probe::drawn_of("side-tab-0").is_none(), "no list is drawn, so no row of it:\n{}", probe::all());
     on_one_line("side-front-name-0", "side-front-rest-0");
 }
