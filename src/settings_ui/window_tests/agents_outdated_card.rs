@@ -50,7 +50,7 @@ fn told_by_the_look(cx: &mut TestAppContext, view: &Entity<SettingsView>) {
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn a_pi_whose_version_does_not_work_says_needs_an_update_and_its_update_types_the_cards_line_and_a_pi_that_works_says_ready(cx: &mut TestAppContext) {
+fn a_pi_whose_version_does_not_work_says_needs_an_update_and_its_update_types_the_cards_line_and_a_pi_that_works_stands_as_it_did(cx: &mut TestAppContext) {
     let scratch = Scratch::new("outdated-card");
     let dir = scratch.create().to_path_buf();
     let _searching = Searching::in_folder(&dir);
@@ -66,12 +66,15 @@ fn a_pi_whose_version_does_not_work_says_needs_an_update_and_its_update_types_th
         })
     });
 
-    // A pi at 1.3.0 starts at once: nothing is known against it, so its row stands Ready with no button, as it always did.
+    // A pi at 1.3.0 starts at once: nothing is known against it, so its row stands as it always did and says nothing of an update. In a test's own home
+    // that is `Needs one step`, not `Ready` (mended in r221, the first draft asked for Ready): the extension of pi can only be written where the real
+    // folder is (`Places::under`), so Set up is always left for pi there, and the word of that is the old one.
     pi_that_says(&dir, "1.3.0");
     told_by_the_look(cx, &view);
     let boxes = drawn(cx, handle);
     let seen = said(cx, &view);
-    assert!(seen.contains("  stand pi: Ready [no button]\n"), "{seen}");
+    assert!(seen.contains("  stand pi: Needs one step [Set up]\n"), "{seen}");
+    assert!(!seen.contains("Needs an update"), "{seen}");
     assert!(!boxes.has("catalogue-bad-pi") && !boxes.has("catalogue-update-pi"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
 
     // The old pi of the old npm name, 0.73.1, is inside the window of its card: the headline no longer promises what the line under it denies.
