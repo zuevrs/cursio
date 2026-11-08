@@ -68,11 +68,11 @@ fn what_the_page_says_is_in_sentence_case_with_thread_and_terminal_keeping_their
     .into_iter()
     .map(str::to_string)
     .collect();
-    for stand in [Stand::Ready, Stand::OneStep, Stand::SignIn, Stand::NotInstalled, Stand::Failed] {
+    for stand in [Stand::Ready, Stand::OneStep, Stand::SignIn, Stand::NotInstalled, Stand::Failed, Stand::Update] {
         said.push(stand.word().to_string());
         said.extend(stand.action().map(str::to_string));
     }
-    for step in [rows::Step::SetUp(welcome::Agent::Claude), rows::Step::SignIn, rows::Step::OpenInTab, rows::Step::Install, rows::Step::Check] {
+    for step in [rows::Step::SetUp(welcome::Agent::Claude), rows::Step::SignIn, rows::Step::OpenInTab, rows::Step::Install, rows::Step::Check, rows::Step::Update("a line")] {
         said.push(step.label().to_string());
     }
     let wrong: Vec<String> = said.iter().filter_map(|text| sentence_case(text).err()).collect();

@@ -124,6 +124,9 @@ pub const SPEC: VendorSpec = VendorSpec {
         from: "0.0.0",
         before: "1.0.0",
         words: "This pi may be too old to start. Replace it: npm uninstall -g @mariozechner/pi-coding-agent, then npm install -g @earendil-works/pi-coding-agent.",
+        // The two steps of the words on one line, for the Update of the Agents page to type: the person presses Return, and `&&` keeps the new pi from
+        // being put on when the old one could not be taken off.
+        fix_line: "npm uninstall -g @mariozechner/pi-coding-agent && npm install -g @earendil-works/pi-coding-agent",
     }],
     first_screen: super::first_hour::FirstScreen {
         signed_in: super::first_hour::SignedIn { files: &[".pi/agent/auth.json"], ..super::first_hour::SignedIn::NOTHING },
