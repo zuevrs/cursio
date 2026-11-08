@@ -114,7 +114,92 @@ const RENAME: Table = Table {
     ],
 };
 
-const TABLES: [&Table; 8] = [&HOME, &COMMAND, &TMP, &SLASH_JOIN, &SLASH_LAST, &SHELL_VAR, &PATH_JOIN, &RENAME];
+const MAC_KEYS: Table = Table {
+    what: "a string with a Mac's key glyphs in it (\u{2318} \u{2325} \u{21e7} \u{2303}) that a person wrote by hand",
+    why: "a Windows window has no such keys, and says Ctrl+Shift+T where a Mac says \u{21e7}\u{2318}T; ask the key map for the keys of the command (`keymap::live::keys_or`, or `tip_keys` for a tooltip), which says the Mac's words as they were on a Mac and what the window binds on a PC, and for a place that is a Mac's alone say so in the row",
+    places: mac_key_glyphs,
+    rows: &[
+        ("src/chat_ui/agent_list.rs", 2, "`TERMINAL_KEYS` says the Mac's keys of New Terminal in the list of agents, and a line tells the person to hold Option for a new tab"),
+        ("src/chat_ui/ask_card.rs", 1, "`SHUT_KEY` writes the key that shuts an ask card as a Mac's Option and H"),
+        ("src/chat_ui/omp_sheets/resume.rs", 1, "the New tab action of the resume sheet says the Mac's Command and Return, which a PC reads as the Windows key"),
+        ("src/chat_ui/paste_chip.rs", 1, "`HINT` says that the Mac's Shift and Command and V pastes as text"),
+        ("src/chat_ui/rich.rs", 1, "the tooltip of the Plan button says the Mac's Option and Command and P"),
+        ("src/chat_ui/rows.rs", 1, "the tip of the send button says its two keys in the Mac's glyphs, and the key of a new line has the Shift glyph in it"),
+        ("src/chat_ui/selection.rs", 2, "`QUOTE_KEYS` and `COPY_KEYS` say the Mac's Command and L, and Command and C, for the buttons of the bar of a selection"),
+        ("src/chat_ui/send_ways.rs", 2, "`COMMAND_RETURN` and `SHIFT_RETURN` say the Mac's keys of sending in the tip of the send button"),
+        ("src/design/gallery.rs", 5, "the gallery is a picture book of the Mac's menus and says their keys as a Mac does, and no person reads it"),
+        ("src/hotkey.rs", 2, "the keys that work from any program are a Mac's alone, and the refusal of one with no modifier tells the person to hold the Mac's Control or Command"),
+        ("src/keymap/edit.rs", 3, "the refusal of a plain key on the Keyboard page tells the person to hold the Mac's Command, Control or Option"),
+        ("src/keymap/taps.rs", 4, "`Tap::glyph` is how a Mac draws a modifier that is tapped twice to set a key"),
+        ("src/palette.rs", 6, "the foot of the palette (`keys`, `WITH_COMMAND`, copy and delete) and the Mac side of the tab rows say the Mac's Command, Option and Shift with Return, which the key handler of the list reads as the Windows key"),
+        ("src/quick_entry.rs", 1, "Quick Entry is a Mac's alone, and its refusal tells the person to answer in the Thread with the Mac's Command and Return"),
+        ("src/quick_entry_ui.rs", 1, "Quick Entry is a Mac's alone, and its foot says the Mac's Command and Return"),
+        ("src/settings_ui.rs", 2, "the search copy of the Menu bar icon row and of the typeahead row say the Mac's Option"),
+        ("src/settings_ui/keyboard_page.rs", 8, "`RECORDING_NEW` and `RECORDING_OVER` tell the person to tap the Mac's four modifier glyphs twice"),
+        ("src/settings_ui/new_tab_row.rs", 2, "the line under the row of the new tab says the Mac's Option and Command and T, and N"),
+        ("src/settings_ui/rail_page.rs", 1, "the line of the rail says to hold the Mac's Command to see the numbers of the tabs"),
+        ("src/settings_ui/roots.rs", 1, "`WHAT_IT_IS` says that the Mac's Command and O opens a project"),
+        ("src/settings_ui/terminal_page.rs", 2, "the Menu bar icon row and the typeahead row say the Mac's Option"),
+        ("src/settings_ui/visits.rs", 2, "the tips of Back and Forward say the Mac's Command and the brackets"),
+        ("src/terminal.rs", 1, "`OPEN_SESSIONS_HINT` says the Mac's Command and Shift and S"),
+        ("src/tsp_view.rs", 4, "`key_name` writes the modifiers of a `kbd` node, in a screen that an agent draws, as the Mac's marks"),
+        ("src/typeahead/words.rs", 1, "the keys of the typeahead offer say the Mac's Option and the arrow for one word"),
+        ("src/workspace/browser_view.rs", 4, "the browser says the Mac's Command and V, and Command and the full stop, in a note, a tip and a line"),
+        ("src/workspace/card/ship_view.rs", 2, "the tips of the commit button say the Mac's Command and Return"),
+        ("src/workspace/files_choice.rs", 1, "the tip of the button that puts file names on the line of the agent says to hold the Mac's Command to pick more"),
+        ("src/workspace/goto.rs", 1, "the line of a project's commands says they are listed with the Mac's Command and R"),
+        ("src/workspace/park/mod.rs", 1, "the note of no parked panes says the Mac's Control and Shift and the arrow"),
+        ("src/workspace/ship.rs", 1, "the placeholder of the commit message says the Mac's Command and Return commits"),
+        ("src/workspace/tasks/sheet.rs", 1, "the cap in the new task sheet says the Mac's Command and Return"),
+    ],
+};
+
+const TABLES: [&Table; 9] = [&HOME, &COMMAND, &TMP, &SLASH_JOIN, &SLASH_LAST, &SHELL_VAR, &PATH_JOIN, &RENAME, &MAC_KEYS];
+
+/// The width in bytes of the Mac modifier glyph that starts `rest`, as itself or as the escape `\u{2318}` in program text, or 0 when none does.
+fn mac_glyph_at(rest: &str) -> usize {
+    const ESCAPED: [&str; 4] = ["2318", "2325", "21e7", "2303"];
+    if let Some(inner) = rest.strip_prefix("\\u{") {
+        let named = inner.get(..4).is_some_and(|hex| ESCAPED.iter().any(|escaped| hex.eq_ignore_ascii_case(escaped)));
+        return if named && inner.get(4..5) == Some("}") { "\\u{".len() + 4 + 1 } else { 0 };
+    }
+    match rest.chars().next() {
+        Some(glyph @ ('\u{2318}' | '\u{2325}' | '\u{21e7}' | '\u{2303}')) => glyph.len_utf8(),
+        _ => 0,
+    }
+}
+
+/// Whether the text at byte `at` of a line is inside a string: the blanked copy of the line keeps the quotes of a string and blanks what is inside it, so an odd number of quotes
+/// before `at` says that a string is open there (a comment has none of its own, and a character is no quote). A string that goes on from the line before is not seen.
+fn in_a_string(code: &str, at: usize) -> bool {
+    code.as_bytes().iter().take(at).filter(|&&byte| byte == b'"').count() % 2 == 1
+}
+
+/// Whether the text at byte `at` of a line is the Mac's words given to a call that asks the key map (`keys_or("find", "\u{2318}F")`): the call is the place that asks, and the
+/// glyphs are what it says on a Mac.
+fn asked_of_the_key_map(line: &str, at: usize) -> bool {
+    let before = &line[..at];
+    ["keys_or(", "tip_keys("].iter().any(|call| before.rfind(call).is_some_and(|open| !before[open..].contains(')')))
+}
+
+/// How many runs of a Mac's modifier glyphs a line has inside a string, the glyphs of one key being one run (`\u{21e7}\u{2318}W`), and not the Mac's words of a call that asks the
+/// key map.
+fn mac_key_glyphs(line: &str, code: &str) -> usize {
+    let (mut places, mut at, mut in_run) = (0, 0, false);
+    while at < line.len() {
+        let width = mac_glyph_at(&line[at..]);
+        if width == 0 {
+            in_run = false;
+            at += line[at..].chars().next().map_or(1, char::len_utf8);
+            continue;
+        }
+        if !in_run && in_a_string(code, at) && !asked_of_the_key_map(line, at) {
+            places += 1;
+        }
+        (in_run, at) = (true, at + width);
+    }
+    places
+}
 
 /// How many times a line gives `join(` a literal that has a `/` between names (`"a/b"`, `"../x"`), and not one that is a separator
 /// for a list of words (`" / "`) or has the `/` only at its ends (`"/etc"`, `"src/"`).
@@ -996,4 +1081,43 @@ fn a_rename_of_the_standard_library_is_a_place_and_the_same_words_in_a_comment_o
         "}\n",
     );
     assert_eq!(found_in("src/a.rs", text, &RENAME), vec![2, 3, 3], "{:?}", blanked(text).0);
+}
+
+#[test]
+fn a_string_with_a_macs_key_glyphs_is_a_place_and_the_words_given_to_keys_or_a_comment_and_a_character_are_not() {
+    let text = concat!(
+        "fn f() {\n",
+        "    let a = \"Close \\u{21e7}\\u{2318}W\";\n",
+        "    let b = \"Find \u{2318}F, \u{2325}\u{2318}N\";\n",
+        "    let c = keys_or(\"find\", \"\\u{2318}F\");\n",
+        "    // \"\\u{2318}T\" in a comment\n",
+        "    let d = '\\u{2318}';\n",
+        "    let e = tip_keys(\"x\", \"\\u{21e7}\\u{2318}P\"); let f = \"\\u{2303}\\u{2318}P\";\n",
+        "    let g = \"\\u{2192} takes it\";\n",
+        "}\n",
+    );
+    assert_eq!(found_in("src/a.rs", text, &MAC_KEYS), vec![2, 3, 3, 7], "{:?}", blanked(text).0);
+}
+
+/// A call that asks the key map for a command that the key table does not have says nothing on a PC (and the Mac's words on a Mac), and nothing else would tell.
+#[cfg(feature = "gui")]
+#[test]
+fn every_command_that_a_place_asks_the_key_map_for_is_a_row_of_the_key_table() {
+    let mut unknown = Vec::new();
+    for source in program_sources(root()) {
+        for (at, (line, code)) in source.text.lines().zip(source.code.lines()).enumerate() {
+            if source.kept.get(at) != Some(&true) {
+                continue;
+            }
+            for call in ["keys_or(\"", "tip_keys(\""] {
+                for (found, _) in line.match_indices(call) {
+                    let id = line[found + call.len()..].split('"').next().unwrap_or_default();
+                    if code.as_bytes().get(found) == line.as_bytes().get(found) && crate::keymap::table::row_of(id).is_none() {
+                        unknown.push(format!("{}:{}: `{id}` is no command of the key table (src/keymap/table.rs)", source.name, at + 1));
+                    }
+                }
+            }
+        }
+    }
+    assert!(unknown.is_empty(), "a call that asks the key map for a command it does not have gets no keys:\n{}", unknown.join("\n"));
 }

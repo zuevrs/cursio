@@ -1,5 +1,5 @@
 //! What the compiler cannot say about Windows. `release/windows/check.sh` counts what does not build there (the numbers in
-//! `.github/windows-errors.txt`, which only go down); this module counts what builds and is then wrong without a word. Eight kinds of
+//! `.github/windows-errors.txt`, which only go down); this module counts what builds and is then wrong without a word. Nine kinds of
 //! place in the program (not in the tests), each a table of files, how many places, and a few words on what the place does:
 //! - `HOME`: a read of the variable. A Mac has it for every program; Windows has `USERPROFILE`, and `HOME` only under Git Bash.
 //! - `Command::new(`: a child program. From a program with no console of its own (a window on Windows) every child opens a console
@@ -11,6 +11,10 @@
 //! - `.join(":")`: a list joined with a colon. A PATH is cut and joined with a semicolon on Windows, where a colon ends a drive.
 //! - `fs::rename(`: a file or a folder put over another. Windows refuses it for a moment while another program holds the file, so
 //!   Cursio's own places ask `os_fs::rename_over`, which tries again.
+//! - a Mac's key glyphs (the marks of Command, Option, Shift and Control) written in a string. A Windows window binds Ctrl and Alt keys
+//!   and has no such marks, so the text of a command's keys asks the key map (`keymap::live::keys_or`, `tip_keys`), which says the Mac's
+//!   words on a Mac and the window's own keys on a PC. This kind is read in the strings, which no other kind is: a run of the marks
+//!   inside a string is one place, and the Mac's words that are given to those two calls are not.
 //!
 //! A table only shrinks. A file that has MORE places than its row, or has a place and no row, fails the test and names the file and the
 //! line, so that a new place is mended (the helpers of the Windows work, `docs/WINDOWS.md` says which) or, if it has to stay, given a
