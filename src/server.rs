@@ -4181,6 +4181,10 @@ impl Server {
         }
         if self.standalone {
             let _ = std::fs::remove_file(config::socket_path());
+            // The pid file goes with the key file, as it does where the server ends itself for having nothing left to keep (`run_daemon`): a
+            // pid that is left names a process that is gone, or one that took its number, and `cursio doctor` would show it as the server.
+            #[cfg(windows)]
+            let _ = std::fs::remove_file(config::data_dir().join(PID_FILE));
             std::process::exit(0);
         }
     }
@@ -6622,11 +6626,15 @@ mod late_error_tests;
 #[path = "server_maker_tests.rs"]
 mod maker_tests;
 
+/// The standalone server as Windows runs it: started with no console, one at a time, answering and ended by the command line, and what a
+/// killed one left cleared by the next (build182 t1).
+#[cfg(all(test, windows))]
+#[path = "server_windows_tests.rs"]
+mod windows_tests;
+
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]
     use std::os::unix::process::CommandExt as _;
-    #[cfg(windows)]
-    use std::os::windows::process::CommandExt as _;
     use std::process::{Command, Stdio};
     let dir = config::data_dir();
     make_data_dir(&dir)?;
@@ -6661,11 +6669,7 @@ fn start_daemon() -> std::io::Result<()> {
     // console that the window was started from does not reach the server; and no console at all, so that closing that console does not end it.
     // The server writes its own pid beside its key file once it holds the socket (`note_pid`).
     #[cfg(windows)]
-    {
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        command.creation_flags(CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS);
-    }
+    crate::os_process::detached(&mut command);
     command.spawn()?;
     Ok(())
 }

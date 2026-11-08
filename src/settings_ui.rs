@@ -1948,7 +1948,7 @@ impl SettingsView {
                     let answer = remote::reach(&machine);
                     // Which build is there is asked of a computer that answered, and which ones it keeps.
                     let build = if answer.is_ok() { remote::build_there(&machine) } else { None };
-                    let kept = if answer.is_ok() { crate::remote_update::look(&crate::remote_update::Job { ssh: &remote::over(&machine), host: &machine.host, dir: crate::remote_update::HOME_DIR }).ok() } else { None };
+                    let kept = if answer.is_ok() { crate::remote_update::look(&crate::remote_update::Job { ssh: &remote::over(&machine), host: &machine.host, dir: crate::remote_update::home_dir_of(&machine) }).ok() } else { None };
                     (answer, build, kept)
                 })
                 .await;

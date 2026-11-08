@@ -238,12 +238,15 @@ impl Told {
     /// What a folder has, as the tree of the files takes it: the paths are the
     /// folder's with the name. What is not a name of one thing in it (a far end can say any) is left out.
     pub fn listing(&self, dir: &Path) -> disk::Listing {
+        // The folder is on the computer that was asked, whatever system the window is of: a name is put in it as that computer writes it, and one that its
+        // disk cannot have (a Windows one with a `\` or a `:` in it is a way out of the folder) is not a thing of it.
+        let style = crate::far_path::style_of_dir(dir);
         disk::Listing {
             entries: self
                 .items
                 .iter()
-                .filter(|item| is_plain_name(&item.name))
-                .map(|item| disk::Entry { path: dir.join(&item.name), name: item.name.clone(), dir: item.dir })
+                .filter(|item| is_plain_name(&item.name) && style.keeps(&item.name))
+                .map(|item| disk::Entry { path: crate::far_path::join(dir, &item.name), name: item.name.clone(), dir: item.dir })
                 .collect(),
             more: self.more,
         }
@@ -255,11 +258,19 @@ impl Told {
     fn tidy(&mut self) {
         self.items.retain(|item| is_plain_name(&item.name));
         self.files.retain(|path| is_path_down(path));
-        self.earlier.retain(|session| {
-            is_plain_name(&session.id)
-                && session.cwd.starts_with('/')
-                && session.cwd[1..].split('/').all(|part| part.is_empty() || is_plain_name(part))
-        });
+        self.earlier.retain(|session| is_plain_name(&session.id) && is_full_path(&session.cwd));
+    }
+}
+
+/// Whether what a far end gave is a full path of a folder, as its own system writes one, made of plain names: a Mac's or a Linux's from `/`, and Windows's
+/// from a drive (`C:\work`) or a share (`\\box\share`), cut at either separator. A `..` or a control character in it is not one (see `is_plain_name`).
+fn is_full_path(path: &str) -> bool {
+    use crate::far_path::Style;
+    let plain = |part: &str| part.is_empty() || is_plain_name(part);
+    match Style::of(path) {
+        Some(Style::Posix) => path[1..].split('/').all(plain),
+        Some(Style::Windows) => path.split(['/', '\\']).all(plain),
+        None => false,
     }
 }
 
@@ -1144,6 +1155,66 @@ mod tests {
         let names: Vec<&str> = listing.entries.iter().map(|entry| entry.name.as_str()).collect();
         assert_eq!(names, ["ok.txt", "fine dir"]);
         assert!(listing.entries.iter().all(|entry| entry.path.parent() == Some(Path::new("/work/app"))), "{listing:?}");
+    }
+
+    #[test]
+    fn what_a_far_end_lists_is_put_in_its_folder_in_the_words_of_the_computer_the_folder_is_on() {
+        let item = |name: &str, dir: bool| Item { name: name.into(), dir };
+        let told = Told { items: vec![item("src", true), item("main.rs", false)], ..Told::default() };
+        let paths = |dir: &str| -> Vec<String> { told.listing(Path::new(dir)).entries.iter().map(|entry| text_of(&entry.path)).collect() };
+        // A Mac or a Linux reads a `/`, and takes a `\` for a letter: its names are put in its folders with a `/`, in a window of any system.
+        assert_eq!(paths("/Users/x/proj"), ["/Users/x/proj/src", "/Users/x/proj/main.rs"]);
+        assert_eq!(paths("/"), ["/src", "/main.rs"]);
+        // Windows reads either: what a window makes of the folder and the name (`C:\Users\x\proj\src` in its own, `C:\Users\x\proj/src` in the others).
+        let windows = |name: &str| text_of(&Path::new(r"C:\Users\x\proj").join(name));
+        assert_eq!(paths(r"C:\Users\x\proj"), [windows("src"), windows("main.rs")]);
+        // A folder that says nothing is this window's own.
+        assert_eq!(paths("src"), [text_of(&Path::new("src").join("src")), text_of(&Path::new("src").join("main.rs"))]);
+    }
+
+    #[test]
+    fn a_name_that_cuts_a_way_out_of_a_folder_is_not_a_thing_of_it_by_the_rules_of_the_computer_it_is_on() {
+        let item = |name: &str| Item { name: name.into(), dir: false };
+        let told = Told { items: ["ok.txt", r"..\..\x", r"a\b", "C:x", "a:b", "fine dir"].map(item).to_vec(), ..Told::default() };
+        let names = |dir: &str| -> Vec<String> { told.listing(Path::new(dir)).entries.into_iter().map(|entry| entry.name).collect() };
+        // A Windows disk has no name with a `\` or a `:` in it: there `..\..\x` is the way up and out.
+        assert_eq!(names(r"C:\Users\x\proj"), ["ok.txt", "fine dir"]);
+        // A Mac or a Linux has them as names, but for the `\` in a window whose own paths it cuts (Windows).
+        let kept: &[&str] = if cfg!(windows) { &["ok.txt", "C:x", "a:b", "fine dir"] } else { &["ok.txt", r"..\..\x", r"a\b", "C:x", "a:b", "fine dir"] };
+        assert_eq!(names("/Users/x/proj"), kept);
+    }
+
+    #[test]
+    fn the_sessions_of_a_windows_computer_are_kept_by_the_full_path_of_its_own_kind_and_tidied_of_dots_and_controls_as_any() {
+        let session = |id: &str, cwd: &str| crate::sessions::Told {
+            product: crate::sessions::Product::Claude,
+            id: id.into(),
+            title: "t".into(),
+            cwd: cwd.into(),
+            secs_ago: 5,
+            archived: false,
+            named: false,
+        };
+        let mut told = Told {
+            earlier: vec![
+                session("win-1", r"C:\work\app"),
+                session("win-2", r"C:\work\app\src\"),
+                session("win-3", "C:/work/app"),
+                session("win-4", r"\\box\share\app"),
+                session("win-5", r"D:\"),
+                session("mac-1", "/work/app"),
+                session("bad-1", r"C:\work\..\..\x"),
+                session("bad-2", r"C:\work\.\x"),
+                session("bad-3", "C:\\work\\\u{1b}[2Japp"),
+                session("bad-4", "C:work"),
+                session("bad-5", r"work\app"),
+                session("..", r"C:\work\app"),
+            ],
+            ..Told::default()
+        };
+        told.tidy();
+        let ids: Vec<&str> = told.earlier.iter().map(|session| session.id.as_str()).collect();
+        assert_eq!(ids, ["win-1", "win-2", "win-3", "win-4", "win-5", "mac-1"]);
     }
 
     #[test]

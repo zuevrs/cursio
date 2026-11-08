@@ -100,7 +100,7 @@ impl Tree {
 
     /// Which line of the tree a path is on, when it is shown.
     pub fn line_of(&self, path: &Path) -> Option<usize> {
-        self.rows().iter().position(|row| matches!(row, Row::Item { entry, .. } if entry.path == path))
+        self.rows().iter().position(|row| matches!(row, Row::Item { entry, .. } if crate::far_path::same(&entry.path, path)))
     }
 
     /// Whether a folder is open.
@@ -133,6 +133,19 @@ impl Tree {
 
     /// Opens every folder from the root down to a path, so that it is seen.
     pub fn reveal(&mut self, path: &Path) {
+        // On a computer of another kind than this window's own the folders down to the path are told as that computer writes them (`far_path`).
+        if self.far
+            && let Some(folders) = crate::far_path::folders_down(&self.root, path)
+        {
+            let mut changed = false;
+            for dir in folders {
+                changed |= self.open.insert(dir);
+            }
+            if changed {
+                self.bump();
+            }
+            return;
+        }
         let Ok(inside) = path.strip_prefix(&self.root) else { return };
         let mut at = self.root.clone();
         let mut changed = false;
@@ -286,7 +299,12 @@ impl Tree {
             .list()
             .iter()
             .map(|change| Row::Item {
-                entry: Entry { path: self.root.join(change.path.trim_end_matches('/')), name: change.path.clone(), dir: false },
+                // As git says it, put in the root as the computer of the project writes it (`far_path`).
+                entry: Entry {
+                    path: crate::far_path::join_git(&self.root, change.path.trim_end_matches('/')),
+                    name: change.path.clone(),
+                    dir: false,
+                },
                 depth: 0,
                 open: false,
             })
@@ -615,7 +633,13 @@ fn relative_to(path: &Path, base: &Path) -> Option<PathBuf> {
 /// (the whole path where that is far from it), as an agent is mentioned a file
 /// by `@`, and as a shell is told one, quoted when it has to be.
 pub fn mention(path: &Path, base: &Path, for_agent: bool) -> String {
-    let shown = relative_to(path, base).unwrap_or_else(|| path.to_path_buf());
+    // A file of a computer of another kind than this window's own is reached in the words of that computer, not of this system (`far_path`).
+    let shown = if crate::far_path::is_foreign(path) {
+        crate::far_path::relative(base, path).map(PathBuf::from)
+    } else {
+        relative_to(path, base)
+    };
+    let shown = shown.unwrap_or_else(|| path.to_path_buf());
     // A control character in a name would reach the pane as a key (a line break sends the line, Ctrl-C or Esc cuts it, and
     // quotes do not stop a line editor from seeing it): it is put as U+FFFD, as `to_string_lossy` puts what is not text.
     let text: String = shown.to_string_lossy().chars().map(|ch| if ch.is_control() { '\u{fffd}' } else { ch }).collect();
@@ -843,9 +867,80 @@ mod tests {
         let mut tree = Tree::far(root.clone());
         tree.reveal(&root.join("a/b"));
         assert_eq!(tree.wanted(), [root.clone(), root.join("a"), root.join("a/b")]);
+        // Each is asked for as that computer writes it, with a `/`, in a window of any system (to a Mac a `\` is a letter of a name).
+        let asked: Vec<String> = tree.wanted().iter().map(|dir| crate::far::text_of(dir)).collect();
+        assert_eq!(asked, ["/cursio/far/away/app", "/cursio/far/away/app/a", "/cursio/far/away/app/a/b"]);
         // Not under the root: nothing happens.
         tree.reveal(Path::new("/etc"));
         assert_eq!(tree.wanted().len(), 3);
+    }
+
+    /// The root of a project on a computer of the other kind than this window's own (a Mac or a Linux in a Windows window, Windows in the others),
+    /// as that computer writes it, and the separator it writes a way down with.
+    fn far_root() -> (&'static str, &'static str) {
+        if cfg!(windows) { ("/Users/x/proj", "/") } else { (r"C:\Users\x\proj", r"\") }
+    }
+
+    /// What a far end says a folder has (a `/` after a name is a folder), as the tree takes it.
+    fn told_listing(names: &[&str], at: &Path) -> Listing {
+        let items = names
+            .iter()
+            .map(|name| match name.strip_suffix('/') {
+                Some(folder) => crate::far::Item { name: folder.into(), dir: true },
+                None => crate::far::Item { name: name.to_string(), dir: false },
+            })
+            .collect();
+        crate::far::Told { items, ..crate::far::Told::default() }.listing(at)
+    }
+
+    /// The path of the line that has this name.
+    fn path_of(tree: &Tree, name: &str) -> PathBuf {
+        let found = tree.rows().into_iter().find_map(|row| match row {
+            Row::Item { entry, .. } if entry.name == name => Some(entry.path),
+            _ => None,
+        });
+        found.unwrap_or_else(|| panic!("no line named {name}"))
+    }
+
+    #[test]
+    fn the_files_of_a_computer_of_the_other_kind_are_asked_and_named_in_the_words_of_that_computer() {
+        let (root_text, sep) = far_root();
+        // A path as the computer says it (`C:\Users\x\proj\src\ui`), and as the tree writes one below the root (`C:\Users\x\proj/src/ui`).
+        let said = |below: &str| PathBuf::from(format!("{root_text}{sep}{}", below.replace('/', sep)));
+        let written = |below: &str| format!("{root_text}/{below}");
+        let asked = |tree: &Tree| -> Vec<String> { tree.wanted().iter().map(|dir| crate::far::text_of(dir)).collect() };
+        let root = PathBuf::from(root_text);
+        let mut tree = Tree::far(root.clone());
+        // Its pane is two folders down, as it says: each folder down to it is open, and asked for as that computer writes it.
+        let cwd = said("src/ui");
+        tree.reveal(&cwd);
+        assert_eq!(asked(&tree), [root_text.to_string(), written("src"), written("src/ui")]);
+        // What each of them has is under it, by the very paths that are open.
+        assert!(tree.fill(&root, told_listing(&["src/", "a.rs"], &root)));
+        let src = path_of(&tree, "src");
+        assert_eq!(crate::far::text_of(&src), written("src"));
+        assert!(tree.fill(&src, told_listing(&["ui/", "lib.rs"], &src)));
+        let ui = path_of(&tree, "ui");
+        assert!(tree.fill(&ui, told_listing(&["view.rs"], &ui)));
+        assert_eq!(names(&tree.rows()), ["src/-", "  ui/-", "    view.rs", "  lib.rs", "a.rs"]);
+        assert_eq!(asked(&tree).len(), 3, "nothing was opened twice");
+        // The file that git says changed is the line of the file, and so is the path as the computer says it.
+        assert!(tree.set_changes(vec![Change { path: "src/ui/view.rs".into(), mark: Mark::Modified }]));
+        let changed = match tree.changed_rows().as_slice() {
+            [Row::Item { entry, .. }] => entry.path.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(crate::far::text_of(&changed), written("src/ui/view.rs"));
+        assert_eq!(tree.line_of(&changed), Some(2));
+        assert_eq!(tree.line_of(&said("src/ui/view.rs")), Some(2));
+        assert_eq!(tree.mark_of(&changed), Some(Mark::Modified));
+        // What is put on the line for it is its path from the pane's folder in that computer's words, or the whole one where it is not near.
+        let file = said("src/ui/view.rs");
+        assert_eq!(mention(&file, &cwd, true), "@view.rs");
+        assert_eq!(mention(&file, &root, true), format!("@src{sep}ui{sep}view.rs"));
+        assert_eq!(mention(&said("README.md"), &cwd, true), format!("@..{sep}..{sep}README.md"));
+        let elsewhere = if cfg!(windows) { "/etc/hosts" } else { r"C:\Windows\hosts" };
+        assert_eq!(mention(Path::new(elsewhere), &cwd, true), format!("@{elsewhere}"));
     }
 
     #[test]

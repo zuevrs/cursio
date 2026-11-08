@@ -610,7 +610,7 @@ impl SettingsView {
         let name = name.to_string();
         // How it goes, and the offers to reconnect or go back, are under the line: it is pressed open for them.
         self.computers.unfolded.insert(name.clone());
-        if let Some(command) = machine.command.as_deref().map(str::trim).filter(|command| !command.is_empty()) {
+        if let Some(command) = remote_update::runs_own_program(&machine) {
             let said = format!(
                 "{name} runs Cursio from {command}, as its entry in the file says: a build put in ~/.cursio/bin would never be \
                  used there. Take `command` out of the entry, or bring that program up to date yourself."
@@ -626,7 +626,7 @@ impl SettingsView {
         cx.background_executor()
             .spawn(async move {
                 let ssh = remote::over(&machine);
-                let job = remote_update::Job { ssh: &ssh, host: &machine.host, dir: remote_update::HOME_DIR };
+                let job = remote_update::Job { ssh: &ssh, host: &machine.host, dir: remote_update::home_dir_of(&machine) };
                 let steps = tx.clone();
                 let mut tell = move |step| {
                     let _ = steps.unbounded_send(Progress::Step(step));

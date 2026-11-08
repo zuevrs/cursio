@@ -13,7 +13,13 @@ use std::sync::Barrier;
 
 /// A folder of the test's own. Short on purpose: a socket's path is cut at 104 bytes on a Mac (`server_socket_path_tests.rs` is for those that are not).
 fn folder(name: &str) -> PathBuf {
-    let dir = PathBuf::from(format!("/tmp/cursio-claim-{}-{name}", std::process::id()));
+    // On Windows `/tmp` is the root of the drive that the test runs on, which is nobody's folder to write in: the temporary folder is the place
+    // that a run that must not touch the drive points elsewhere, and there is no path that is too long for a key file.
+    #[cfg(windows)]
+    let root = std::env::temp_dir();
+    #[cfg(not(windows))]
+    let root = PathBuf::from("/tmp");
+    let dir = root.join(format!("cursio-claim-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir

@@ -92,14 +92,36 @@ pub fn quote(text: &str) -> String {
 /// csh included), and it adds to the PATH the places such tools are put in:
 /// the PATH of a command run over ssh is bare.
 pub fn remote_command(command: Option<&str>) -> String {
-    remote_script(command, " --stdio")
+    match windows_command(command) {
+        Some(command) => crate::remote_windows::start(command, &["--stdio".to_string()]),
+        None => remote_script(command, " --stdio"),
+    }
 }
 
 /// Cursio on the other computer, run with these words (each of them one word
 /// there, whatever is in it).
 pub fn remote_command_with(command: Option<&str>, args: &[String]) -> String {
+    if let Some(command) = windows_command(command) {
+        return crate::remote_windows::start(command, args);
+    }
     let words: String = args.iter().map(|arg| format!(" {}", quote(arg))).collect();
     remote_script(command, &words)
+}
+
+/// The `command` of a Computer that is a Windows one: a program as Windows writes one (`cursio.exe`, `C:\...\cursio.cmd`). Such a computer has no `sh`
+/// (the ssh of Windows gives what it is sent to `cmd`), so it is started in PowerShell (`remote_windows`), and not as the other computers are.
+fn windows_command(command: Option<&str>) -> Option<&str> {
+    command.map(str::trim).filter(|command| crate::remote_windows::is_windows_command(command))
+}
+
+/// What ssh is given to run `script` on the other computer: a script for a Windows computer (it begins with `remote_windows::MARK`) as the line of
+/// `powershell` that carries it, any other as the argument of `sh -c`.
+fn remote_line(script: &str) -> String {
+    if script.starts_with(crate::remote_windows::MARK) {
+        crate::remote_windows::encoded(script)
+    } else {
+        format!("sh -c {}", quote(script))
+    }
 }
 
 fn remote_script(command: Option<&str>, words: &str) -> String {
@@ -213,6 +235,22 @@ pub(crate) fn exec_gitops_with(program: &str, machine: &MachineConfig, root: &Pa
 }
 
 fn ssh_args_to_run(machine: &MachineConfig, remote: String) -> Vec<String> {
+    ssh_args_for(machine, remote, cfg!(windows))
+}
+
+/// What the ssh of Windows is told besides what every ssh is. `ssh -G` of `ssh.exe` (OpenSSH_for_Windows_9.5p2, looked at on a laptop) reads the
+/// `ControlMaster auto` and the `ControlPath ~/.ssh/cm-%r@%h:%p` of a config that was copied from a Mac or a Linux, and means them: it says
+/// `controlmaster auto`, and a path in which `%r` is the account's own name, `DOMAIN\name` on a PC of a domain, which is no name for a file.
+/// Cursio runs one command, or holds one conversation of its protocol, to a connection (a forward says the same, `forward::args`), so it
+/// shares none: with these two the same `ssh -G` says `controlmaster false` and no `controlpath`. They come after the `ssh_args` of the
+/// Computer, as the others do, so that what a person says there wins (`ssh -G` with `ControlMaster=auto` and then `=no` says `auto`: it
+/// keeps the first of an option given twice). The other systems keep what they always did.
+fn windows_options(windows: bool) -> &'static [&'static str] {
+    if windows { &["ControlMaster=no", "ControlPath=none"] } else { &[] }
+}
+
+/// `ssh_args_to_run` for the ssh of Windows (`windows`) or of another system.
+fn ssh_args_for(machine: &MachineConfig, remote: String, windows: bool) -> Vec<String> {
     let mut args = machine.ssh_args.clone();
     for option in [
         // Nobody is there to type a password or to say yes to a new host:
@@ -228,6 +266,10 @@ fn ssh_args_to_run(machine: &MachineConfig, remote: String) -> Vec<String> {
     ] {
         args.push("-o".to_string());
         args.push(option.to_string());
+    }
+    for option in windows_options(windows) {
+        args.push("-o".to_string());
+        args.push((*option).to_string());
     }
     // No terminal: the connection carries bytes of a protocol.
     args.push("-T".to_string());
@@ -365,6 +407,8 @@ pub fn needs_of(said: &str) -> Option<Needs> {
     } else if lower.contains("command not found")
         || lower.contains("not found") && lower.contains("cursio")
         || lower.contains("no such file") && lower.contains("cursio")
+        // A Windows computer that is asked in `sh` (it has no `command`, which is what says that it is one): there is no `sh` there.
+        || crate::remote_windows::lacks_sh(&lower)
     {
         Some(Needs::Cursio)
     } else {
@@ -372,16 +416,41 @@ pub fn needs_of(said: &str) -> Option<Needs> {
     }
 }
 
+/// What a person is to do about a login that is refused, at a PC of `windows` or at another. The ssh of Windows differs in three things that
+/// were looked at on a laptop (OpenSSH_for_Windows_9.5p2, read only): there is no `ssh-copy-id` there (`Get-Command` finds `ssh-keygen`, `ssh-add`
+/// and `scp`, and no more); its agent is the service `ssh-agent`, which is `Disabled` until an administrator turns it on, so `ssh-add` has
+/// nothing to talk to and a key with a passphrase cannot be used by an ssh that never asks (`BatchMode`); and, with no `user@` in front of the
+/// name and no `User` line, it signs in as the account itself, which `ssh -G` says is `DOMAIN\name` on a PC of a domain (a name that no Mac
+/// has). What is said for the other systems is what it always was, and the Windows words come after it.
+fn login_hint(host: &str, windows: bool) -> String {
+    let said = format!(
+        "Cursio logs in without asking for anything, so a password is never given. Set up a key for {host} (ssh-copy-id), \
+         have the agent hold it (ssh-add), or name the key in the `Host` entry of ~/.ssh/config (`IdentityFile`), \
+         and try `ssh {host}` in a terminal once."
+    );
+    if !windows {
+        return said;
+    }
+    let account = if host.contains('@') {
+        ""
+    } else {
+        " With no `user@` in front of the name and no `User` line in the `Host` entry, ssh signs in as your Windows account (`DOMAIN\\name`), \
+         which is not a name on most other computers."
+    };
+    format!(
+        "{said} On Windows ssh has no `ssh-copy-id`: `ssh-keygen -t ed25519` makes the key, and the line of its `.pub` file goes into \
+         `~/.ssh/authorized_keys` on {host}. The ssh agent of Windows is a service that is off until an administrator turns it on \
+         (`Set-Service ssh-agent -StartupType Manual`, then `Start-Service ssh-agent`); without it a key that has a passphrase cannot be \
+         used, as Cursio never asks for one.{account}"
+    )
+}
+
 impl Needs {
     /// What a person is to do, in words.
     pub fn hint(self, host: &str) -> String {
         let bare = host.rsplit('@').next().unwrap_or(host);
         match self {
-            Needs::Login => format!(
-                "Cursio logs in without asking for anything, so a password is never given. Set up a key for {host} (ssh-copy-id), \
-                 have the agent hold it (ssh-add), or name the key in the `Host` entry of ~/.ssh/config (`IdentityFile`), \
-                 and try `ssh {host}` in a terminal once."
-            ),
+            Needs::Login => login_hint(host, cfg!(windows)),
             Needs::HostKey { changed: false } => {
                 format!("ssh does not trust {host} yet. Connect to it from a terminal once, and say yes.")
             }
@@ -675,6 +744,8 @@ pub fn own_platform() -> String {
     let os = match std::env::consts::OS {
         "macos" => "Darwin",
         "linux" => "Linux",
+        // As a Windows computer says it of itself to an update (`remote_windows::look_script`), so that a Windows window and a Windows Computer are one kind.
+        "windows" => "Windows",
         other => other,
     };
     let arch = match std::env::consts::ARCH {
@@ -1111,7 +1182,8 @@ pub(crate) fn exec_with(program: &str, machine: &MachineConfig, args: &[String],
 
 /// What is asked of another computer by what puts a file there, brings one here, and keeps Cursio up to date on it: one
 /// small thing, so that a test answers in the computer's place and says what it was asked. Each call is a connection of
-/// its own, and runs a small `sh` script there (see `quote` for what goes in one).
+/// its own, and runs a small `sh` script there (see `quote` for what goes in one), or a PowerShell one on a Windows
+/// computer (a script that begins with `remote_windows::MARK`, which `remote_line` sends as `powershell`).
 pub trait Ssh {
     /// Runs the script, and says what it printed and how it ended. An `Err` is a connection that could not be made or
     /// kept, in the words of `explain`; a script that ends with a code of its own is an `Ok`.
@@ -1144,7 +1216,7 @@ impl Over {
 
 impl Over {
     fn start(&self, script: &str, pipe_in: bool) -> Result<Child, String> {
-        let mut command = ssh_command(&self.program, ssh_args_to_run(&self.machine, format!("sh -c {}", quote(script))));
+        let mut command = ssh_command(&self.program, ssh_args_to_run(&self.machine, remote_line(script)));
         let deadline = std::time::Instant::now() + Duration::from_secs(2);
         loop {
             command
@@ -1444,6 +1516,8 @@ mod tests {
     use std::io::Write as _;
 
     mod hostile_cuts;
+    mod windows_computer;
+    mod windows_ssh;
 
     #[test]
     fn a_computer_is_told_from_the_build_it_says_it_is() {
@@ -1936,6 +2010,8 @@ mod tests {
         }
     }
 
+    // A PC of Windows has no `uname`: what it says of itself is what a Windows computer says to an update (`windows_computer`).
+    #[cfg(unix)]
     #[test]
     fn this_computer_is_named_as_uname_names_it() {
         let said = Command::new("uname").arg("-sm").output().unwrap();

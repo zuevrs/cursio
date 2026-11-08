@@ -45,6 +45,7 @@ mod elapsed;
 mod elicit;
 mod facts;
 mod far;
+mod far_path;
 mod firstrun;
 mod fold;
 mod font_cells;
@@ -106,6 +107,9 @@ mod pty;
 mod remote;
 mod report;
 mod remote_update;
+mod remote_windows;
+#[cfg(test)]
+mod win_install;
 mod transfer;
 mod running;
 mod runs;
