@@ -77,7 +77,9 @@ fn a_pc_is_told_there_is_no_file_for_it_in_the_words_of_a_pc() {
     assert_eq!(System::Mac.computer(), "Mac");
     assert_eq!(System::Windows.computer(), "PC");
     let words = Failure::Gone.words();
-    assert!(words.starts_with("This release has no download for this "), "{words}");
+    // MENDED to the new fact (b904): the sentence of a missing file is the short one, `No download for this Mac`, so that it takes one line of the About page;
+    // the name of the computer still ends it, which is what this test is for.
+    assert!(words.starts_with("No download for this "), "{words}");
     assert!(words.ends_with(if cfg!(windows) { "this PC" } else { "this Mac" }), "{words}");
 }
 
