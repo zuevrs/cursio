@@ -31,7 +31,7 @@ fn asked_with_one_picture(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHan
                 head: Some("Need input".into()),
                 free: Some("Other\u{2026}".into()),
                 kept: true,
-                pictures: vec![chat::AskPicture { uri: format!("file://{}", path.display()), alt: "The login page as it is now".into(), data_uri: None }],
+                pictures: vec![chat::AskPicture { uri: crate::testkit::file_address(&path), alt: "The login page as it is now".into(), data_uri: None }],
                 ..Default::default()
             },
         },
