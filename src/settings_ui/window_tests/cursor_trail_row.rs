@@ -50,3 +50,18 @@ fn a_search_for_the_trail_finds_its_row_on_the_terminal_page(cx: &mut TestAppCon
         assert!(hits.iter().any(|(page, found, _)| *page == Page::Terminal && *found == "Cursor trail"), "searching for {query:?} finds `Cursor trail` on Terminal: {hits:?}");
     }
 }
+
+#[gpui_kit::test]
+fn the_page_says_the_three_new_rows_in_words_for_a_script(cx: &mut TestAppContext) {
+    crate::links::apps::reset();
+    let (guard, _handle, view) = settings_window(cx, Page::Terminal, &Config::default());
+    let line = said(cx, &view);
+    assert!(line.contains("cursor: shape auto, blink off, fade on (dimmed: the blink is off), trail off"), "the trail is said last, off to begin with: {line}");
+    assert!(line.contains("links: open apps ask, trusted none"), "the setting of the links that open apps and the list of the trusted kinds: {line}");
+    drop(guard);
+    let turned = Config::parse("[terminal]\ncursor_trail = true\napp_links = \"never\"\n").unwrap();
+    let (_guard, _handle, view) = settings_window(cx, Page::Terminal, &turned);
+    let line = said(cx, &view);
+    assert!(line.contains("fade on (dimmed: the blink is off), trail on"), "{line}");
+    assert!(line.contains("links: open apps never"), "{line}");
+}

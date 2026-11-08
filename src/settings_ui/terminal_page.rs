@@ -818,15 +818,17 @@ impl SettingsView {
         self.config.terminal.cursor_blink != config::CursorBlink::Off
     }
 
-    /// What the cursor rows say, for tests and scripts: what is chosen, and whether the fade row has the look of what does nothing.
+    /// What the cursor rows say, for tests and scripts: what is chosen, and whether the fade row has the look of what does nothing. The trail is
+    /// said last, so that every older reading of the line (`fade on`, `(dimmed: the blink is off)`) is still in it as it was (`build186`, l4).
     pub(super) fn describe_cursor(&self) -> String {
         let terminal = &self.config.terminal;
         format!(
-            "  cursor: shape {}, blink {}, fade {}{}\n",
+            "  cursor: shape {}, blink {}, fade {}{}, trail {}\n",
             terminal.cursor_shape.word(),
             terminal.cursor_blink.word(),
             if terminal.cursor_fade { "on" } else { "off" },
             if self.fade_matters() { "" } else { " (dimmed: the blink is off)" },
+            if terminal.cursor_trail { "on" } else { "off" },
         )
     }
 
