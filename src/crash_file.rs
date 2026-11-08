@@ -62,7 +62,7 @@ pub fn keep(panic_words: &str) {
     }
     let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64);
     let build = crate::graphemes::head(crate::BUILD, 18);
-    keep_once(&KEPT, &crate::config::logs_dir(), panic_words, unix, std::process::id(), env!("CARGO_PKG_VERSION"), &build);
+    keep_once(&KEPT, &crate::config::logs_dir(), panic_words, unix, std::process::id(), env!("CARGO_PKG_VERSION"), build);
 }
 
 #[cfg(test)]

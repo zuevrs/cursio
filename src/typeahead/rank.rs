@@ -147,7 +147,7 @@ fn destroys(line: &str) -> bool {
     let command = line
         .split_whitespace()
         .find(|word| !BEFORE_A_COMMAND.contains(word) && !word.contains('='))
-        .map(|word| crate::os_paths::last_part(word));
+        .map(crate::os_paths::last_part);
     command.is_some_and(|command| DESTROYS.contains(&command))
 }
 

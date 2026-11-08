@@ -142,7 +142,8 @@ pub(crate) fn environment_block(variables: &[(Vec<u16>, Vec<u16>)]) -> Vec<u16> 
     fn folded(name: &[u16]) -> String {
         String::from_utf16_lossy(name).to_uppercase()
     }
-    let mut kept: Vec<(String, &(Vec<u16>, Vec<u16>))> = Vec::new();
+    type Variable = (Vec<u16>, Vec<u16>);
+    let mut kept: Vec<(String, &Variable)> = Vec::new();
     for pair in variables {
         let key = folded(&pair.0);
         match kept.iter_mut().find(|(have, _)| *have == key) {
