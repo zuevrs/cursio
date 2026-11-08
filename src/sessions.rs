@@ -445,9 +445,21 @@ impl Product {
     /// flags are the program's own and come before its `resume`). A pick that the card has no flag for, one that is the agent's own choice (`default`), and a value that is not
     /// one of the card's words never reach the line, and every word is quoted for the shell: an agent whose help names no flag is started as `terminal` says.
     pub fn terminal_with(self, session: Option<&str>, picks: &[crate::chat::Setting]) -> Option<String> {
+        self.terminal_with_in(session, picks, None)
+    }
+
+    /// `terminal_with` for a screen that begins in `cwd` on THIS computer (`build196_claude_pick_beats_forced`, e4): where the person's own settings force a level of effort the
+    /// card's flag for the level is beaten by them and says nothing, so the pick goes the way that outranks them (`vendors::forced_effort::ForcedEffort::settings_flag`). None (a
+    /// screen on another computer, whose files are not read here) and any other case give `terminal_with`'s line exactly.
+    pub fn terminal_with_in(self, session: Option<&str>, picks: &[crate::chat::Setting], cwd: Option<&str>) -> Option<String> {
         let line = self.terminal(session)?;
         let spec = self.spec();
-        let words = spec.terminal_picks.words(spec.terminal_model_flag, picks);
+        // Where the person's settings force a level there, the pick goes in a settings document of the line (a shell of Windows is quoted another way: its pane keeps the flag).
+        let through = cwd
+            .filter(|_| !cfg!(windows))
+            .and_then(|cwd| crate::vendors::forced_effort::forced_effort_in(spec, cwd))
+            .and_then(|_| spec.forced_effort.and_then(|card| card.settings_flag.map(|flag| (flag, card.key))));
+        let words = spec.terminal_picks.words_in(spec.terminal_model_flag, picks, through);
         if words.is_empty() {
             return Some(line);
         }
