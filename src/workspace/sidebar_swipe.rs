@@ -74,7 +74,7 @@ impl Workspace {
             }
         };
         // What the list would be if it were shown: nothing in a window under `WINDOW_LEAST`, where no gesture begins either.
-        let room = model::width(window_width, true, self.sidebar.width);
+        let room = self.list_room(window_width);
         // A list that hides itself is "shown" while its drawer is up: the gesture puts the drawer away and brings it (`sidebar_hide.rs`).
         let hides = self.list_hides(window_width);
         let rules = Rules {
@@ -84,7 +84,14 @@ impl Workspace {
             here: room > 0.0 && !self.something_is_over() && !self.program_has_the_mouse(event.position, cx),
         };
         let design = crate::scale::design;
-        let hand = Hand { phase, precise, dx: design(dx), dy: design(dy), x: design(f32::from(event.position.x)), alt: event.modifiers.alt };
+        // The reader is written for a list at the left: for one at the right the fingers are seen in a mirror (`sidebar::from_edge`), so a swipe from the
+        // right edge towards the left is the swipe that shows the list and one across it towards the right puts it away.
+        let side = self.tabs_side();
+        let (dx, x) = match side {
+            TabsSide::Left => (design(dx), design(f32::from(event.position.x))),
+            TabsSide::Right => (-design(dx), model::from_edge(side, window_width, design(f32::from(event.position.x)))),
+        };
+        let hand = Hand { phase, precise, dx, dy: design(dy), x, alt: event.modifiers.alt };
         let Some(ask) = self.sidebar.swipe.hear(hand, rules) else { return };
         if hides {
             match ask {
@@ -124,7 +131,7 @@ impl Workspace {
     /// Whether the list is away as the window sees it now: put away by its button, the palette or a swipe, in a window wide enough to have had it
     /// (`model::width`), and not one that hides itself (that one has its drawer and its own way back). The bar draws what it draws for it.
     pub(super) fn list_put_away(&self, window_width: f32) -> bool {
-        self.vertical() && self.sidebar.away && !self.list_hides(window_width) && model::width(window_width, true, self.sidebar.width) > 0.0
+        self.vertical() && self.sidebar.away && !self.list_hides(window_width) && self.list_room(window_width) > 0.0
     }
 
     /// The whole list is put away: the button of the head, the palette's command and the View menu's line all come here. The file's `tabs` key and the

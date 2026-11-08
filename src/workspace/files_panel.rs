@@ -881,14 +881,15 @@ impl Workspace {
             cx.notify();
             return;
         }
-        // The sidebar, when there is one, is what the panel at the left is measured from.
-        let left = self.side_width(window_width);
-        let avail = window_width - left;
+        // The sidebar, when there is one, is what the panel beside it is measured from: at the left, the sessions' panel is measured from its edge, and at
+        // the right (`tabs_side`) the files' panel is, so the list stands between the panel and the window's edge.
+        let edges = self.list_edges(window_width);
+        let avail = window_width - edges.list();
         let (sessions, files) = self.docks(avail);
         let pointer = crate::scale::design(f32::from(event.position.x));
         match side {
-            Side::Left => self.files.sessions.width = Some(dragged_width(pointer - left - INSET, avail, files, Side::Left)),
-            Side::Right => self.files.width = Some(dragged_width(window_width - INSET - pointer, avail, sessions, Side::Right)),
+            Side::Left => self.files.sessions.width = Some(dragged_width(pointer - edges.left - INSET, avail, files, Side::Left)),
+            Side::Right => self.files.width = Some(dragged_width(window_width - edges.right - INSET - pointer, avail, sessions, Side::Right)),
         }
         cx.notify();
     }

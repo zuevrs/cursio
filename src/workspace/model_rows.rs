@@ -22,7 +22,7 @@ impl Workspace {
         if !self.config.list_rows.shows_model() || self.sidebar.activity || !model::each_of(row).is_empty() {
             return None;
         }
-        let room = super::tab_facts::room_for(self.sidebar.width.map_or(model::WIDTH, model::clamp_width));
+        let room = super::tab_facts::room_for(self.list_chosen().map_or(model::WIDTH, model::clamp_width));
         if !crate::facts::line(&row.facts, self.config.list_facts(), room).is_empty() {
             return None;
         }

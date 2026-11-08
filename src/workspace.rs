@@ -705,6 +705,11 @@ mod recent_paths_window_tests;
 mod head_row;
 #[cfg(all(test, feature = "offscreen"))]
 mod head_row_tests;
+// The list of the vertical tabs at the right edge as well as the left (`tabs_side`, `build187`, b673): where it stands, from one place, and what a change of the side lets go of.
+mod tabs_side;
+// Where the cards stand for a list at either edge, and a window with the list at the right (`tabs_side`, `build187`, b673).
+#[cfg(all(test, feature = "offscreen"))]
+mod tabs_side_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2156,29 +2161,24 @@ impl Render for Workspace {
         // What GitHub and git say of the branch of each folder that a Thread is shown in (the chip over the field).
         self.branch_follow(window, cx);
         self.sync_window_title(window, cx);
-        // The sidebar, when the tabs are in it, takes the left of the window from top to bottom.
-        let left = self.side_width(f32::from(viewport.width));
-        // A list that hides is not in the layout (`left` is 0); its drawer, when it is up, lies over the panes (`sidebar_hide.rs`).
+        // The sidebar, when the tabs are in it, takes the left or the right of the window from top to bottom (`tabs_side`): `edges` says how much at each,
+        // and everything beside it is laid out from them (`tabs_side::room`). `left` is what is taken at the left, which is the whole list at the left.
+        let edges = self.list_edges(f32::from(viewport.width));
+        let left = edges.left;
+        // A list that hides is not in the layout (`edges` are 0); its drawer, when it is up, lies over the panes (`sidebar_hide.rs`).
         let drawer = self.hide_frame(window, cx);
         // The sessions take the left of what is left (beside the sidebar when there is one), the files and the changes
-        // its right, and the panes what is between them: a panel that is open and has no room is not drawn (see `fit_docks`).
-        let (sessions_width, files_width) = self.docks(f32::from(viewport.width) - left);
+        // its right (beside the sidebar when it is at the right: from the window's edge, the list, then the panel), and the panes what is between them:
+        // a panel that is open and has no room is not drawn (see `fit_docks`).
+        let (sessions_width, files_width) = self.docks(f32::from(viewport.width) - edges.list());
         self.files.drawn.set((sessions_width, files_width));
-        let (beside_left, beside_right) = (
-            if sessions_width > 0.0 { sessions_width + GAP } else { 0.0 },
-            if files_width > 0.0 { files_width + GAP } else { 0.0 },
-        );
         let bar_h = self.bar_height();
         // A list that is put away leaves one row: the bar is not drawn and the cards (the panes and the panels beside them) begin the rim's `INSET` below the
         // window's top edge, as they keep it at the other three, so the heads of the panes are the row (`one_row.rs`).
         let one_row = self.one_row(f32::from(viewport.width));
         let top = self.cards_top(f32::from(viewport.width));
-        let area = Rect::new(
-            left + INSET + beside_left,
-            top,
-            (f32::from(viewport.width) - left - 2.0 * INSET - beside_left - beside_right).max(0.0),
-            (f32::from(viewport.height) - top - INSET).max(0.0),
-        );
+        let cards = tabs_side::room((f32::from(viewport.width), f32::from(viewport.height)), edges, top, (sessions_width, files_width));
+        let area = cards.panes;
         self.know_panes_for_autobalance();
         if self.sync_focus(window, cx) {
             self.touch(cx);
@@ -2327,7 +2327,7 @@ impl Render for Workspace {
                 this.drag_divider(event, cx);
                 this.drag_float(event, window, cx);
                 this.drag_docks(event, f32::from(crate::scale::viewport(window).width), cx);
-                this.drag_sidebar(event, cx);
+                this.drag_sidebar(event, f32::from(crate::scale::viewport(window).width), cx);
                 this.browser_drag(event);
             }))
             .on_mouse_up(
@@ -2349,23 +2349,20 @@ impl Render for Workspace {
             )
             // Over glass the bar has a fill of its own, under what is drawn in it: its colour is the cards'. A row with no bar has none.
             .when(self.theme.glass && !one_row, |root| {
-                root.child(div().absolute().top_0().left(px(left)).right_0().h(px(bar_h)).bg(self.theme.bar))
+                root.child(div().absolute().top_0().left(px(left)).right(px(edges.right)).h(px(bar_h)).bg(self.theme.bar))
             })
             // The ear of the swipe that puts the list of the tabs away (`sidebar_swipe.rs`): a layer that paints nothing, and none while the gesture is off.
             .children(self.swipe_ears(cx))
-            // The ear of the drawer (`sidebar_hide.rs`): the pointer at the left edge, a press, the pointer leaving; none while the list does not hide.
+            // The ear of the drawer (`sidebar_hide.rs`): the pointer at the list's edge, a press, the pointer leaving; none while the list does not hide.
             .children(self.hide_ears(cx));
         // The bar, the panels and the panes are one layer: it slides when the sidebar comes or goes.
-        self.follow_sidebar(left, cx);
-        let mut layer: Vec<gpui_kit::AnyElement> = if one_row { Vec::new() } else { vec![self.render_bar(left, window, cx).into_any_element()] };
-        let tall = (f32::from(viewport.height) - top - INSET).max(0.0);
-        if sessions_width > 0.0 {
-            let rect = Rect::new(left + INSET, top, sessions_width, tall);
+        self.follow_sidebar(edges.list(), cx);
+        let mut layer: Vec<gpui_kit::AnyElement> = if one_row { Vec::new() } else { vec![self.render_bar(edges, window, cx).into_any_element()] };
+        if let Some(rect) = cards.sessions {
             layer.push(self.render_sessions(rect, window, cx).into_any_element());
             layer.push(self.render_dock_edge(files_panel::Side::Left, rect, cx).into_any_element());
         }
-        if files_width > 0.0 {
-            let rect = Rect::new(f32::from(viewport.width) - INSET - files_width, top, files_width, tall);
+        if let Some(rect) = cards.files {
             // The panel is painted before the panes, and Tab goes by what was painted first: its stops would come between the tab strip and
             // the head of the pane (from the far right back to the middle). A group of its own, one step later than the rest, puts them
             // where the panel is on the screen, after the panes, and paints nothing differently.
@@ -2392,8 +2389,8 @@ impl Render for Workspace {
         root = self.slide_layer(root, layer, (f32::from(viewport.width), f32::from(viewport.height)));
         // The sidebar is over the layer, so that it can be reached while the panes still slide over where it is.
         let leaving = self.sidebar_leaving();
-        if left > 0.0 || leaving.is_some() {
-            root = root.child(self.render_sidebar(leaving.unwrap_or(left), window, cx));
+        if edges.list() > 0.0 || leaving.is_some() {
+            root = root.child(self.render_sidebar(leaving.unwrap_or(edges.list()), window, cx));
         } else if let Some((out, width)) = drawer {
             // The list that hides: its drawer is over the panes, which do not move for it.
             root = root.child(self.render_drawer(width, out, window, cx));

@@ -1,12 +1,15 @@
 use super::*;
 
+/// How wide the menu that marks a pane is, in points: where it is put beside a list at the right (`tab_menu_do`) needs it too.
+pub(super) const MARK_MENU_WIDTH: f32 = 280.0;
+
 impl Workspace {
     /// The menu to mark a pane with, under the bar: a colour and a picture to
     /// tell its agent by. Until one is chosen each is what it is without a
     /// mark: the colour of the kind, and the initials. A click anywhere else
     /// closes it.
     pub(super) fn render_mark_menu(&self, menu: &MarkMenu, window_width: f32, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        const WIDTH: f32 = 280.0;
+        const WIDTH: f32 = MARK_MENU_WIDTH;
         let theme = self.theme;
         let id = menu.pane;
         let mark = self.panes.get(&id)?.mark;
