@@ -283,8 +283,14 @@ impl Row {
     }
 
     /// The chords it has before a person says otherwise, as the page shows them: the ones it has in its home context (`cmd-k` is the palette's
-    /// key in a Thread and in the palette itself too, and the page does not list that).
+    /// key in a Thread and in the palette itself too, and the page does not list that). On a PC they are the ones that the window binds there
+    /// (`windows.rs`), so that what the palette, the menus and the page say is what a press does.
     pub fn default_chords(&self) -> &'static [&'static str] {
-        self.binds.first().map_or(&[], |bind| bind.chords)
+        self.default_chords_as(super::windows::windows_keys())
+    }
+
+    /// `default_chords` for a window of a PC (`pc`) or not: the system is a parameter so that one test says both.
+    pub(super) fn default_chords_as(&self, pc: bool) -> &'static [&'static str] {
+        if pc { super::windows::home_chords(self.id) } else { self.binds.first().map_or(&[], |bind| bind.chords) }
     }
 }
