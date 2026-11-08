@@ -337,7 +337,7 @@ impl Workspace {
             Command::PreviousComputer => window.dispatch_action(Box::new(PreviousMachine), cx),
             Command::OpenConfigFile => {
                 if let Err(error) = crate::config::open_settings() {
-                    cx.emit(WorkspaceEvent::Tell(format!("Could not open the settings file: {error}.")));
+                    cx.emit(WorkspaceEvent::Tell(format!("The settings file could not be opened: {}", crate::io_words::why(&error))));
                 }
             }
         }
