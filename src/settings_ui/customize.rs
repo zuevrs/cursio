@@ -292,7 +292,8 @@ impl SettingsView {
     }
 
     /// Escape on the page puts away what is nearest first: the words in the search, the menu of places, the form, the open row. False when
-    /// there is nothing of the page to put away, and the settings are for it.
+    /// there is nothing of the page to put away, and the settings are for it: also with the keyboard in the empty search, where the sheet
+    /// opens it (fix269), so that ONE Escape puts the sheet away, as it does from the settings' own search while that is empty.
     pub(super) fn customize_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.page != Page::Customize {
             return false;
@@ -306,8 +307,6 @@ impl SettingsView {
             self.customize.adding = false;
         } else if self.customize.open.is_some() {
             self.customize.open = None;
-        } else if search.read(cx).focus.is_focused(window) {
-            window.focus(&self.focus, cx);
         } else {
             return false;
         }

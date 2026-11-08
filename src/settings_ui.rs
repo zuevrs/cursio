@@ -1428,15 +1428,20 @@ impl SettingsView {
         }
     }
 
+    /// The settings take the keyboard on themselves. The sheet of Customize takes it in its own search, which is the one field it draws: the first
+    /// letters are taken and Escape with the field empty puts the sheet away (`customize_escape`), as `/` already did (fix261).
     pub fn take_keyboard(&self, window: &mut Window, cx: &mut gpui_kit::App) {
-        window.focus(&self.focus, cx);
+        let focus = if self.sheet { self.customize_search_focus(cx) } else { self.focus.clone() };
+        window.focus(&focus, cx);
     }
 
-    /// Makes this view the sheet of Customize (`Shell::open_customize`): the one page, on a pill and narrowed to an agent where they are asked for.
+    /// Makes this view the sheet of Customize (`Shell::open_customize`): the one page, on a pill and narrowed to an agent where they are asked for,
+    /// with the keyboard in its search.
     pub fn show_customize(&mut self, sort: Option<crate::vendors::customize::Kind>, agent: Option<crate::vendors::VendorId>, window: &mut Window, cx: &mut Context<Self>) {
         self.sheet = true;
         self.go(Page::Customize, window, cx);
         self.customize_show(sort.map(|sort| sort.slug()), agent.map(|id| id.spec().key), cx);
+        self.take_keyboard(window, cx);
     }
 
     /// Whether this view is the sheet of Customize and not the settings.
