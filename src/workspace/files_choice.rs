@@ -549,6 +549,7 @@ mod tests {
         names.iter().map(|name| PathBuf::from(format!("/work/app/{name}"))).collect()
     }
 
+    #[cfg_attr(windows, ignore = "a name that is too long is told on Windows in the sentence of the system's own language (error 123), where this test reads the English words of a Unix")]
     #[test]
     fn a_file_or_folder_that_the_disk_will_not_make_says_why_in_plain_words() {
         let root = std::env::temp_dir().join(format!("cursio-make-entry-{}", std::process::id()));
