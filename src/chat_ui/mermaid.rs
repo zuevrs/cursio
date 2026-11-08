@@ -2233,7 +2233,7 @@ mod tests {
             let size = image.size(0);
             let (width, height) = size_of(&drawing);
             assert!((size.width.0 as f32 - width * 2.0).abs() <= 2.0 && (size.height.0 as f32 - height * 2.0).abs() <= 2.0, "{size:?} is twice {width}x{height}");
-            let ink = image.as_bytes(0).expect("a frame").chunks_exact(4).filter(|pixel| pixel[3] > 0).count();
+            let ink = image.as_bytes(0).expect("a frame").as_chunks::<4>().0.iter().filter(|pixel| pixel[3] > 0).count();
             assert!(ink > 2_000, "{ink} pixels of ink in\n{source}");
         }
     }
