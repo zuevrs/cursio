@@ -3551,10 +3551,13 @@ impl Render for TerminalView {
             window.focus(&self.focus, cx);
         }
         let tsp_cards = self.tsp_cards_view(cx);
+        // A pane whose program is not a shell at its prompt says so (`Raw`): it is typed to as an agent is, and a key mode's keys are not heard in it
+        // unless the mode asks for them (`keymap::modes`).
+        let context = if self.at_prompt(cx) { "Terminal" } else { "Terminal Raw" };
         let root = div()
             .size_full()
             .relative()
-            .key_context("Terminal")
+            .key_context(context)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))
             .on_key_up(cx.listener(Self::key_up))

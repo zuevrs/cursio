@@ -136,14 +136,19 @@ pub enum Change {
     /// file that does not say it is left as it is, so that the default of the key is what answers. The row `Dock badge counts` moves the
     /// two cells that a file says along with it this way.
     SetIfWritten { table: &'static str, key: &'static str, value: Setting },
-    /// Takes every key out of `[table]` except the ones whose name begins with `keep`, with the comment that stands over each; a table that
-    /// has nothing left goes with it. The row `Restore all defaults` takes `[keys]` out this way and leaves the entries that type a key.
-    ClearExcept { table: &'static str, keep: &'static str },
+    /// Takes every key out of `[table]` except the ones whose name begins with one of `keep`, with the comment that stands over each; a table that
+    /// has nothing left goes with it. The row `Restore all defaults` takes `[keys]` out this way and leaves the entries that type a key and the
+    /// ones that turn a key mode on or off.
+    ClearExcept { table: &'static str, keep: &'static [&'static str] },
 }
 
 /// What the id of an entry of `[keys]` that types a key begins with (`keymap::send`): it names a key and no command, so putting every command's keys
 /// back leaves it as it is.
 pub const SEND_PREFIX: &str = "send-";
+
+/// What the id of an entry of `[keys]` that turns a key mode on or off begins with (`keymap::modes`): `key-mode:NAME` and `key-mode-leave`. They name
+/// no command either, and the modes they reach are in `[[key_mode]]`, which putting the keys back does not touch, so they stay too.
+pub const KEY_MODE_PREFIX: &str = "key-mode";
 
 /// The shortcuts that work from anywhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -780,7 +785,7 @@ impl Pick {
                     None => Change::Unset { table: "keys", key: id },
                 })
                 .collect(),
-            Pick::KeysRestore => vec![Change::ClearExcept { table: "keys", keep: SEND_PREFIX }],
+            Pick::KeysRestore => vec![Change::ClearExcept { table: "keys", keep: &[SEND_PREFIX, KEY_MODE_PREFIX] }],
             Pick::KeymapPrefix(Some(key)) => one("", "keymap_prefix", Setting::Text(key.clone())),
             Pick::KeymapPrefix(None) => vec![Change::Unset { table: "", key: "keymap_prefix" }],
             Pick::AgentsNameTabs(on) => one("", "agents_name_tabs", Setting::Bool(*on)),
@@ -1584,7 +1589,7 @@ pub fn apply(text: &str, changes: &[Change]) -> Result<String, String> {
                     .as_table()
                     .get(table)
                     .and_then(Item::as_table_like)
-                    .map(|inner| inner.iter().map(|(key, _)| key.to_string()).filter(|key| !key.starts_with(keep)).collect());
+                    .map(|inner| inner.iter().map(|(key, _)| key.to_string()).filter(|key| !keep.iter().any(|kept| key.starts_with(kept))).collect());
                 match gone {
                     // Not there, or not a table (`keys = 3`): there is nothing in it to keep, and what is there goes whole.
                     None => {

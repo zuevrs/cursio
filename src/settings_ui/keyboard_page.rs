@@ -314,9 +314,9 @@ impl SettingsView {
             }
         }
         items.push(Item::Break);
-        // An entry that types a key is no command's key and Restore leaves it, so it is not something to restore.
+        // An entry that types a key or turns a key mode on or off is no command's key and Restore leaves it, so it is not something to restore.
         let changed = ROWS.iter().any(|row| edit::is_changed(row, &self.config.keys))
-            || self.config.keys.rows.keys().any(|id| !id.starts_with(crate::keymap::send::PREFIX))
+            || self.config.keys.rows.keys().any(|id| !id.starts_with(crate::keymap::send::PREFIX) && !id.starts_with(crate::config_edit::KEY_MODE_PREFIX))
             || self.config.keys.prefix.is_some();
         items.push(self.row(
             RESTORE_TITLE,

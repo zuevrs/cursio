@@ -62,6 +62,7 @@ mod omp_door;
 mod git_asks;
 mod pill;
 mod chain_hint;
+mod key_mode_chip;
 mod notice;
 mod tab_drop;
 mod tab_hook;
@@ -685,6 +686,9 @@ mod float_minimize_tests;
 // The strip of chips is drawn from one place, in one row, clear of the floats and the pile, with a `+N` chip for what has no room (b681).
 #[cfg(all(test, feature = "offscreen"))]
 mod float_strip_tests;
+// The chip in the bar that says a key mode is on, and the press on it that leaves the mode (k2 of build184).
+#[cfg(all(test, feature = "offscreen"))]
+mod key_mode_chip_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

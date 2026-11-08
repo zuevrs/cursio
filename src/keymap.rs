@@ -8,6 +8,7 @@
 //! `layout` is what a keyboard layout types and the rule for the key that stands for a chord on it (`system` reads the layout in use from the
 //! system). The window binds the result beside the chords themselves (`app/layout_keys.rs`), so a shortcut works on a French, German, Turkish,
 //! Russian, Dvorak or Colemak keyboard as it does on a US one. What the terminal receives is `keys.rs` and is not here.
+//! `modes` are the key modes of the file (`[[key_mode]]`, k2 of `build184`): sets of keys that are on for a while, which `listen` hears before all the rest.
 
 pub mod bindings;
 pub mod chains;
@@ -16,6 +17,7 @@ pub mod edit;
 pub mod layout;
 pub mod listen;
 pub mod live;
+pub mod modes;
 pub mod presets;
 pub mod send;
 pub mod system;
@@ -48,3 +50,5 @@ mod send_tests;
 mod switch_key_tests;
 #[cfg(test)]
 mod sequences_tests;
+#[cfg(test)]
+mod modes_tests;

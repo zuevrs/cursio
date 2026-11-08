@@ -60,5 +60,7 @@ pub fn bindings(keys: &KeysConfig) -> Vec<KeyBinding> {
     }
     // The entries that type a key come last, so that a chord that a person gave one is not taken by a command's default of an older context.
     all.extend(super::send::bindings(keys));
+    // So do the entries that turn a key mode on or off (`modes.rs`), for the same reason.
+    all.extend(super::modes::bindings(keys));
     all
 }

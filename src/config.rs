@@ -2736,6 +2736,8 @@ pub struct KeysConfig {
     pub rows: std::collections::BTreeMap<String, Vec<String>>,
     /// The key that opens a chain (`ctrl-b`, as tmux's), none when chains are off.
     pub prefix: Option<String>,
+    /// The key modes the file defines, `[[key_mode]]` (`config/key_modes.rs`): the words only, kept whole; the window judges them (`keymap::modes`).
+    pub modes: key_modes::KeyModes,
     /// What is wrong with the table, a line each.
     pub problems: Vec<String>,
 }
@@ -3979,6 +3981,8 @@ impl Config {
             let mut projects = project::Projects::read(table.get("projects"), crate::procinfo::home().as_deref());
             projects.settle(&config);
             config.projects = projects;
+            // `[[key_mode]]` is read as text too, a table at a time, and judged by the window (`keymap::modes`).
+            config.keys.modes = key_modes::KeyModes::read(table.get("key_mode"));
         }
         config
     }
@@ -7892,3 +7896,6 @@ mod limit_go_on_tests;
 
 #[cfg(test)]
 mod file_icons_tests;
+
+// Key modes, `[[key_mode]]` (build184, k2): a named set of keys that is on for a while. The words only; `keymap::modes` is what judges them.
+pub mod key_modes;

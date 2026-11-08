@@ -10,6 +10,7 @@ fn keys_of(rows: &[(&str, &[&str])], prefix: Option<&str>) -> KeysConfig {
         rows: rows.iter().map(|(id, words)| (id.to_string(), words.iter().map(|word| word.to_string()).collect())).collect(),
         prefix: prefix.map(str::to_string),
         problems: Vec::new(),
+        ..KeysConfig::default()
     }
 }
 
