@@ -149,19 +149,46 @@ pub(super) const INTERFACE_STYLE_WORDS: &str = "interface style glass classic tr
 pub(super) const SIDEBAR_SWIPE_WORDS: &str =
     "sidebar swipe gesture two fingers trackpad horizontal scroll left right edge tab list vertical tabs show hide put away bring back open close toggle option alt always off";
 /// What the row says under its title: what the gesture does where there is a list to swipe, and why it does nothing where there is none.
+/// This is the sentence for a list at the left, which the tests of the row pin; the page asks `sidebar_swipe_words_on`.
+#[cfg(test)]
 pub(super) fn sidebar_swipe_words(vertical: bool) -> &'static str {
-    if vertical { "Swipe from the left edge to show the list, across it to hide it" } else { "Does nothing while Tabs is Horizontal: there is no list" }
+    sidebar_swipe_words_on(vertical, config::TabsSide::Left)
+}
+/// The same for the edge the list stands at (`tabs_side`, build187): the gesture comes from that edge.
+pub(super) fn sidebar_swipe_words_on(vertical: bool, side: config::TabsSide) -> &'static str {
+    match (vertical, side) {
+        (true, config::TabsSide::Left) => "Swipe from the left edge to show the list, across it to hide it",
+        (true, config::TabsSide::Right) => "Swipe from the right edge to show the list, across it to hide it",
+        (false, _) => "Does nothing while Tabs is Horizontal: there is no list",
+    }
 }
 /// What the search is matched against for the row `Hide the tab list` (`tabs_hide`, build124 t2), beside its title.
 pub(super) const TABS_HIDE_WORDS: &str =
     "hide the tab list autohide auto hide sidebar side column vertical tabs left edge hot edge drawer hover pointer mouse reveal show comes back slide away room space panes wide never";
 /// What the row says under its title: where the list comes back, and why the switch does nothing where there is no list.
+/// This is the sentence for a list at the left, which the tests of the row pin; the page asks `tabs_hide_words_on`.
+#[cfg(test)]
 pub(super) fn tabs_hide_words(vertical: bool) -> &'static str {
-    if vertical { "It comes back when the pointer is at the left edge" } else { "Does nothing while Tabs is Horizontal: there is no list" }
+    tabs_hide_words_on(vertical, config::TabsSide::Left)
+}
+/// The same for the edge the list stands at (`tabs_side`, build187): it comes back at that edge.
+pub(super) fn tabs_hide_words_on(vertical: bool, side: config::TabsSide) -> &'static str {
+    match (vertical, side) {
+        (true, config::TabsSide::Left) => "It comes back when the pointer is at the left edge",
+        (true, config::TabsSide::Right) => "It comes back when the pointer is at the right edge",
+        (false, _) => "Does nothing while Tabs is Horizontal: there is no list",
+    }
 }
 /// The word of the file that a press on the switch of the row `Hide the tab list` writes: on is `auto`, off is `never`.
 fn tabs_hide_pick(on: bool) -> Pick {
     Pick::TabsHide(if on { config::TabsHide::Auto } else { config::TabsHide::Never })
+}
+/// What the search is matched against for the row `Tab list side` (`tabs_side`, build187), beside its title.
+pub(super) const TABS_SIDE_WORDS: &str =
+    "tab list side left right sidebar side column vertical tabs mirror flip move put place position where edge window other side of the window traffic lights drawer swipe";
+/// What the row says under its title: which edge, and why the choice does nothing where there is no list.
+pub(super) fn tabs_side_words(vertical: bool) -> &'static str {
+    if vertical { "The edge of the window the list stands at" } else { "Does nothing while Tabs is Horizontal: there is no list" }
 }
 /// What the search is matched against for the row `Model under Threads` (`list_rows`, build138 t3), beside its title.
 pub(super) const MODEL_ROWS_WORDS: &str =
@@ -276,6 +303,14 @@ impl SettingsView {
             cx,
         );
         let hide_list = self.switch("hide-tab-list", config.tabs_hide == config::TabsHide::Auto, tabs_hide_pick, cx);
+        // Which edge of the window the list of the vertical tabs stands at (`tabs_side`, build187): a choice of two, as the layout is.
+        let tabs_side = self.segments(
+            "tabs-side",
+            &[("Left", config::TabsSide::Left), ("Right", config::TabsSide::Right)],
+            config.tabs_side,
+            Pick::TabsSide,
+            cx,
+        );
         let model_rows = self.switch("model-under-threads", config.list_rows.shows_model(), model_rows_pick, cx);
         let keep_awake = self.segments(
             "keep-awake",
@@ -362,14 +397,17 @@ impl SettingsView {
             // The gesture of the list of the tabs, after what a tab says of itself: it does nothing with the tabs along the top, and the row says so.
             self.row(
                 "Sidebar swipe",
-                sidebar_swipe_words(config.tabs == config::TabsLayout::Vertical),
+                sidebar_swipe_words_on(config.tabs == config::TabsLayout::Vertical, config.tabs_side),
                 SIDEBAR_SWIPE_WORDS,
                 swipe,
             ),
+            // The edge the list stands at, with the rows about the list and not straight under the `Tabs` pictures (a row there pushes Interface size and
+            // Density down past what the scripts click without scrolling): it is a choice of two beside the layout's two, a row after the gesture.
+            self.row("Tab list side", tabs_side_words(config.tabs == config::TabsLayout::Vertical), TABS_SIDE_WORDS, tabs_side),
             // The other way the list is shown, after the gesture and not straight under the `Tabs` pictures: a row there would push Interface size and
             // Density down past what the scripts of the suite click without scrolling (`what_the_scripts_click_on_the_appearance_page_...`). With the
             // list at the side it may hide until the pointer is at the left edge (`tabs_hide`); with the tabs along the top the row says it has nothing to hide.
-            self.row("Hide the tab list", tabs_hide_words(config.tabs == config::TabsLayout::Vertical), TABS_HIDE_WORDS, hide_list),
+            self.row("Hide the tab list", tabs_hide_words_on(config.tabs == config::TabsLayout::Vertical, config.tabs_side), TABS_HIDE_WORDS, hide_list),
             // The line under a Thread's name, in the tab list and in Sessions: after the rows about the list (`list_rows`).
             self.row("Model under Threads", MODEL_ROWS_ABOUT, MODEL_ROWS_WORDS, model_rows),
             // What Cursio does when the Mac starts it or while it runs, as three rows of their own and no longer among the icons of the tabs.
@@ -420,6 +458,12 @@ impl SettingsView {
     /// What the row `Model under Threads` says, for a script: the word the file has.
     pub(super) fn describe_model_rows(&self) -> String {
         format!("  list rows: {}\n", self.config.list_rows.word())
+    }
+
+    /// What the row `Tab list side` says, for a script: the word the file has and, with the tabs along the top, that there is no list to put on a side.
+    pub(super) fn describe_tabs_side(&self) -> String {
+        let idle = if self.config.tabs == config::TabsLayout::Vertical { "" } else { " (the tabs are along the top: no list to put on a side)" };
+        format!("  tabs side: {}{idle}\n", self.config.tabs_side.word())
     }
 
     /// What the row `Hide the tab list` says, for a script: the word the file has and, with the tabs along the top, that there is no list to hide.

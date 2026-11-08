@@ -455,6 +455,10 @@ pub enum Command {
     /// The folders and files that the last commands of this Mac's panes were about, as a list: the one that is picked is typed into the pane that has the
     /// keyboard, whole and quoted for its shell (`build186`, l2). It has a row in the table of keys and NO key until a person gives it one.
     InsertRecentPath,
+    /// The list of the vertical tabs goes to the other side of the window (`tabs_side`, build187, b673): `Put the tab list on the right` while it
+    /// stands at the left, `Put the tab list on the left` while it stands at the right (`title_while_on`, the same way as the other switches). Listed
+    /// while the tabs are vertical. It has no key of its own, and it is the same write as the choice `Tab list side` of Settings, Appearance.
+    TabsSide,
 }
 
 impl Command {
@@ -638,6 +642,7 @@ impl Command {
         Command::ToggleActivity,
         Command::MinimizeFloatingPane,
         Command::MinimizeAllFloatingPanes,
+        Command::TabsSide,
     ];
 
     pub fn title(self) -> &'static str {
@@ -821,6 +826,7 @@ impl Command {
             Command::ToggleActivity => "Show only what the agents do in the tab list",
             Command::MinimizeFloatingPane => "Minimize floating pane",
             Command::MinimizeAllFloatingPanes => "Minimize all floating panes",
+            Command::TabsSide => "Put the tab list on the right",
         }
     }
 
@@ -838,6 +844,7 @@ impl Command {
             Command::ToggleListModel => "Hide model under Threads",
             Command::ToggleFileIcons => "Use calm file icons",
             Command::ToggleActivity => "Show every tab in the tab list",
+            Command::TabsSide => "Put the tab list on the left",
             Command::TogglePromptBar => "Disable prompt bar",
             Command::ToggleSecureKeyboardEntry => "Disable secure keyboard entry",
             _ => return None,
@@ -1045,6 +1052,7 @@ impl Command {
             | Command::ToggleActivity
             | Command::MinimizeFloatingPane
             | Command::MinimizeAllFloatingPanes
+            | Command::TabsSide
             | Command::RestartShell => return None,
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
             Command::PopOutPane | Command::ReturnPaneToSplit => "pop-out-pane",
@@ -1284,6 +1292,7 @@ impl Command {
             Command::ToggleActivity => "toggle activity eye only what the agents do every tab all tabs vertical tabs list filter agents working busy running show hide sidebar side",
             Command::MinimizeFloatingPane => "minimize floating pane float picture in picture pip put away hide shrink chip strip dock taskbar tuck out of the way small",
             Command::MinimizeAllFloatingPanes => "minimize all floating panes floats picture in picture pip put away hide every chips strip dock taskbar tuck out of the way clear the screen",
+            Command::TabsSide => "put move tab tabs list sidebar side column vertical right left other side of the window mirror flip swap switch edge position place where",
         }
     }
 }
@@ -5580,3 +5589,6 @@ mod small_words_tests;
 // `Insert recent path...` (`build186`, l2): the command's words, its row in the table of keys with no key, and the rows of its list.
 #[cfg(test)]
 mod recent_paths_command_tests;
+// The command that puts the list of the vertical tabs at the other edge (`tabs_side`, build187): its two titles, its words, and that it has no key.
+#[cfg(test)]
+mod tabs_side_tests;

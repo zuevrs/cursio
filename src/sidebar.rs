@@ -1,6 +1,7 @@
 //! The sidebar of vertical tabs, with no window in it: what a row says, which rows are listed, and under which
 //! headings and in what order. The window draws it (`workspace/sidebar.rs`).
 
+use crate::config::TabsSide;
 use crate::rail::Look;
 use crate::widgets::Face;
 use std::path::PathBuf;
@@ -62,10 +63,52 @@ pub struct Top {
 /// Where the sessions button and the name of the tab in front stand. `drawn` is whether the sidebar is on screen, and
 /// `front_listed` whether its list has the tab in front.
 pub fn top(vertical: bool, drawn: bool, front_listed: bool) -> Top {
+    top_on(TabsSide::Left, vertical, drawn, front_listed)
+}
+
+/// `top` for a list that stands on `side` (`tabs_side`, build187): the Sessions panel opens at the LEFT of the window, so a list at the right does not
+/// have its button; it stays in the bar, in the left group after the traffic lights, where a window with the tabs along the top has it. The name of the
+/// tab in front is the bar's by the same rule as at the left.
+pub fn top_on(side: TabsSide, vertical: bool, drawn: bool, front_listed: bool) -> Top {
     match (vertical, drawn) {
         (false, _) => Top { sessions_in_sidebar: false, front_in_bar: false },
-        (true, true) => Top { sessions_in_sidebar: true, front_in_bar: !front_listed },
+        (true, true) => Top { sessions_in_sidebar: side == TabsSide::Left, front_in_bar: !front_listed },
         (true, false) => Top { sessions_in_sidebar: false, front_in_bar: true },
+    }
+}
+
+/// How much of the window's width the list takes at each of its edges (`tabs_side`, build187): the whole of it at the left or at the right, and never
+/// at both. Everything that is laid out beside the list (the bar, the panels, the panes, the focus ring, the edges that are dragged) begins at `left` and
+/// ends `right` short of the window's other edge, so the window has ONE place that says where the list is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Edges {
+    pub left: f32,
+    pub right: f32,
+}
+
+impl Edges {
+    /// The room the list takes, from whichever edge it stands at.
+    pub fn list(self) -> f32 {
+        self.left + self.right
+    }
+}
+
+/// The edges for a list `list` wide that stands on `side`: nothing where there is no list (`list` is 0: the tabs are along the top, the list is put
+/// away, or it hides in a drawer).
+pub fn edges(list: f32, side: TabsSide) -> Edges {
+    match side {
+        TabsSide::Left => Edges { left: list, right: 0.0 },
+        TabsSide::Right => Edges { left: 0.0, right: list },
+    }
+}
+
+/// How far a point `x` of a window `window_width` wide is from the edge the list stands at: `x` itself at the left, the distance to the right edge at the
+/// right. The drawer's rule, the swipe's reader and the drag of the list's own edge are all written for a list at the left, and are fed this, so a
+/// list at the right is the same rules seen in a mirror and no rule is written twice.
+pub fn from_edge(side: TabsSide, window_width: f32, x: f32) -> f32 {
+    match side {
+        TabsSide::Left => x,
+        TabsSide::Right => window_width - x,
     }
 }
 

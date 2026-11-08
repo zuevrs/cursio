@@ -171,8 +171,10 @@ pub(super) enum TabDo {
 
 /// What the window keeps of the sidebar.
 pub(super) struct SidebarState {
-    /// How wide it was made, once its edge was taken.
+    /// How wide it was made at the LEFT, once its edge was taken. The width for the side the list stands on is `chosen`.
     pub(super) width: Option<f32>,
+    /// How wide it was made at the RIGHT (`tabs_side = "right"`, build187): each side keeps its own, so a list put back finds the width it had there.
+    pub(super) width_right: Option<f32>,
     /// Only the tabs with an agent in them are listed, two lines each.
     pub(super) activity: bool,
     /// Its edge is being dragged.
@@ -260,6 +262,7 @@ impl SidebarState {
     pub(super) fn new(width: Option<f32>, activity: bool) -> Self {
         SidebarState {
             width,
+            width_right: None,
             activity,
             resizing: false,
             menu: None,
@@ -293,6 +296,38 @@ impl SidebarState {
     pub(super) fn with_earlier(mut self, open: bool) -> Self {
         self.earlier_open = open;
         self
+    }
+
+    /// With the width the list was given at the right, as the layout kept it.
+    pub(super) fn with_right_width(mut self, width: Option<f32>) -> Self {
+        self.width_right = width;
+        self
+    }
+
+    /// The width that its edge was taken to on `side`: none where it never was.
+    pub(super) fn chosen(&self, side: TabsSide) -> Option<f32> {
+        match side {
+            TabsSide::Left => self.width,
+            TabsSide::Right => self.width_right,
+        }
+    }
+
+    /// The edge of the list on `side` was taken to `width`: the other side keeps what it had.
+    pub(super) fn choose(&mut self, side: TabsSide, width: f32) {
+        match side {
+            TabsSide::Left => self.width = Some(width),
+            TabsSide::Right => self.width_right = Some(width),
+        }
+    }
+
+    /// The list changed its side: what belonged to the old edge is let go (the drawer that came with the pointer there, a swipe under way, the menu
+    /// of a tab, the drag of the edge, the slide that was under way), so that nothing of the old side is drawn or heard at the new one.
+    pub(super) fn side_changed(&mut self) {
+        self.hiding.forget();
+        self.swipe.forget();
+        self.menu = None;
+        self.resizing = false;
+        self.sway = None;
     }
 }
 
