@@ -319,11 +319,10 @@ impl Typed for PowerShell {
 
 /// `cmd`: a word in `"`, the only quote it has. A text with a `"` in it has no spelling (a Windows name never has one), and a `%name%` that names a
 /// variable is read by `cmd` even between quotes, which no spelling of a typed line stops, so it is left as it is.
-#[cfg(any(feature = "gui", test))]
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(any(all(windows, feature = "gui"), test))]
 pub(crate) struct Cmd;
 
-#[cfg(any(feature = "gui", test))]
+#[cfg(any(all(windows, feature = "gui"), test))]
 impl Typed for Cmd {
     fn quote(&self, text: &str) -> Option<String> {
         if text.chars().any(|ch| ch.is_ascii_control() || ch == '"') {
@@ -347,9 +346,9 @@ impl Typed for Cmd {
     }
 }
 
-/// The spelling of the shell that `shell` is.
-#[cfg(any(feature = "gui", test))]
-#[cfg_attr(not(windows), allow(dead_code))]
+/// The spelling of the shell that `shell` is. Only the window of a Windows asks (`typed_form`) and the tests, which try every shell on every system: a Unix
+/// types into the POSIX shell always, so `Cmd` and this stand behind that `cfg` and not behind `allow(dead_code)` (`dead_rules`).
+#[cfg(any(all(windows, feature = "gui"), test))]
 pub(crate) fn form_of(shell: &Path) -> &'static dyn Typed {
     match dialect_of(shell) {
         Dialect::Posix => &Posix,

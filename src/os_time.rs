@@ -258,12 +258,12 @@ pub fn posix_rule(rule: &ClockRule) -> String {
 #[cfg(windows)]
 pub fn system_zone() -> Option<(String, ClockRule)> {
     /// A `SYSTEMTIME`: a date and a time of day in eight 16-bit parts. In the rule of a zone it is the day of a change.
-    // A part that is not read is still part of the layout that Windows fills in.
-    #[allow(dead_code)]
+    // The year is not read (a rule of a zone names the day of a change by month, week and weekday) and is still part of the layout that Windows fills in:
+    // its name begins with `_`, so that no `allow(dead_code)` is wanted (`dead_rules`).
     #[repr(C)]
     #[derive(Clone, Copy)]
     struct SystemTime {
-        year: u16,
+        _year: u16,
         month: u16,
         weekday: u16,
         day: u16,
@@ -275,15 +275,14 @@ pub fn system_zone() -> Option<(String, ClockRule)> {
 
     /// A `DYNAMIC_TIME_ZONE_INFORMATION`: what `TIME_ZONE_INFORMATION` has, with the name of the key of the zone and whether the person turned the
     /// summer time off.
-    // The two names of the zone in the language of the person are not read, and are part of the layout.
-    #[allow(dead_code)]
+    // The two names of the zone in the language of the person are not read, and are part of the layout (a name that begins with `_` is how that is said).
     #[repr(C)]
     struct Dynamic {
         bias: i32,
-        standard_name: [u16; 32],
+        _standard_name: [u16; 32],
         standard_date: SystemTime,
         standard_bias: i32,
-        daylight_name: [u16; 32],
+        _daylight_name: [u16; 32],
         daylight_date: SystemTime,
         daylight_bias: i32,
         key_name: [u16; 128],

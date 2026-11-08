@@ -18,22 +18,36 @@ pub enum Target {
 
 /// The families of one target. A list that is empty names none, and the text system's own is used.
 pub struct Fonts {
-    /// The words of the window. A Mac names none: the kit draws them in the system's own family (`.SystemUIFont`).
-    #[allow(dead_code)]
+    /// The words of the window. A Mac names none: the kit draws them in the system's own family (`.SystemUIFont`). Nothing in the window reads this list
+    /// yet, only this file's test, so it stands behind `cfg(test)` (`dead_rules`) until the window asks for it, and the `cfg` goes then.
+    #[cfg(test)]
     pub ui: &'static [&'static str],
     /// The text of a pane and the code of a Thread.
     pub mono: &'static [&'static str],
-    /// The family that draws the pictures that stand for letters. A Mac names none: its text system finds Apple Color Emoji by itself.
-    #[allow(dead_code)]
+    /// The family that draws the pictures that stand for letters. A Mac names none: its text system finds Apple Color Emoji by itself. Read by the test
+    /// only, as `ui` is.
+    #[cfg(test)]
     pub emoji: &'static [&'static str],
 }
 
 /// What the window has always asked for on a Mac: SF Mono where the Mac has it, and Menlo, which every Mac has, where it has not.
-static MAC: Fonts = Fonts { ui: &[], mono: &["SF Mono", "Menlo"], emoji: &[] };
+static MAC: Fonts = Fonts {
+    #[cfg(test)]
+    ui: &[],
+    mono: &["SF Mono", "Menlo"],
+    #[cfg(test)]
+    emoji: &[],
+};
 
 /// What Windows is drawn in: Windows 11's own family for the words, where the system lists it, and Windows Terminal's families for the text of a pane
 /// (Cascadia Mono comes with Windows 11, and Consolas with every Windows).
-static WINDOWS: Fonts = Fonts { ui: &["Segoe UI Variable", "Segoe UI"], mono: &["Cascadia Mono", "Consolas"], emoji: &["Segoe UI Emoji"] };
+static WINDOWS: Fonts = Fonts {
+    #[cfg(test)]
+    ui: &["Segoe UI Variable", "Segoe UI"],
+    mono: &["Cascadia Mono", "Consolas"],
+    #[cfg(test)]
+    emoji: &["Segoe UI Emoji"],
+};
 
 /// The families of a target.
 pub fn table(target: Target) -> &'static Fonts {

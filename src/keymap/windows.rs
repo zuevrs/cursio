@@ -30,9 +30,9 @@ use gpui_kit::KeyBinding;
 pub enum Plan {
     /// The chords it has there, in the same contexts as the Mac's and in the Mac's order, so that the hint a row names is the same place in both.
     Keys(&'static [Bind]),
-    /// It has no key on Windows, and the sentence says why. A person can still give it one in the file. Only the audit reads the sentence.
-    #[allow(dead_code)]
-    NoKey(&'static str),
+    /// It has no key on Windows, and the sentence says why. A person can still give it one in the file. Only the audit reads the sentence, so a build of
+    /// the program does not carry it (`dead_rules`: what only a test reads stands behind `cfg(test)`, and is not left to `allow(dead_code)`).
+    NoKey(#[cfg(test)] &'static str),
 }
 
 /// A command of the table and what Windows does with it.
@@ -54,7 +54,8 @@ const fn keys(id: &'static str, binds: &'static [Bind]) -> Entry {
 }
 
 const fn no_key(id: &'static str, why: &'static str) -> Entry {
-    Entry { id, plan: Plan::NoKey(why) }
+    let _ = why;
+    Entry { id, plan: Plan::NoKey(#[cfg(test)] why) }
 }
 
 /// The commands, in the order of the table.

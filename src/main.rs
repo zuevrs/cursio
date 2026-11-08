@@ -685,9 +685,9 @@ fn main() {
     }
     let verb = args.first().map(String::as_str).map(verb_of);
     // Windows: a verb that is not there yet says so once and leaves with 3, not 1 or 2 (which are what a verb that ran and failed or was misused
-    // says); a script that must tell the two apart reads the number.
-    #[cfg(windows)]
-    if let Some(shown) = args.first().filter(|shown| windows_not_yet(verb_of(shown))) {
+    // says); a script that must tell the two apart reads the number. The table is compiled and read on every system (a build of a Mac has no field
+    // of it that nothing reads), and it refuses where this is Windows only.
+    if let Some(shown) = args.first().filter(|shown| cfg!(windows) && windows_not_yet(verb_of(shown))) {
         eprintln!("cursio {shown} is not available on Windows yet");
         std::process::exit(3);
     }
@@ -770,7 +770,6 @@ fn main() {
 /// cannot connect to there yet, and `browser` hands Chrome its debugging pipe as the descriptors 3 and 4, a Unix way that has no twin in the standard
 /// library. Every other verb is files, text or the socket of the server, and is run. They are the verbs of `doctor::windows::NOT_YET`, so that what
 /// is refused here and what `cursio doctor` lists as not working yet are the same list.
-#[cfg(windows)]
 fn windows_not_yet(verb: &str) -> bool {
     doctor::windows::NOT_YET.iter().any(|row| row.verb == Some(verb))
 }
