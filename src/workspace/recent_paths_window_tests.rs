@@ -28,7 +28,7 @@ struct Place {
 
 fn place(name: &str) -> Place {
     let scratch = Scratch::new(name);
-    let root = std::fs::canonicalize(scratch.create()).expect("the folder is there");
+    let root = crate::os_fs::canonical(scratch.create()).expect("the folder is there");
     let (work, plain) = (root.join("work app"), root.join("plain"));
     std::fs::create_dir_all(&work).expect("a folder");
     std::fs::create_dir_all(&plain).expect("a folder");
