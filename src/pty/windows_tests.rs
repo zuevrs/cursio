@@ -72,12 +72,12 @@ fn each_shell_that_this_windows_has_starts_as_a_pane_starts_it_and_ends_with_the
             let mut keyboard = &spawned.master;
             keyboard.write_all(format!("exit {code}\r").as_bytes()).expect("the keys go in");
         }
-        let started = Instant::now();
+        let deadline = Instant::now() + patience();
         let status = loop {
             if let Some(status) = spawned.child.try_wait().expect("the shell can be asked") {
                 break status;
             }
-            assert!(started.elapsed() < patience(), "{name} did not end after `exit {code}`");
+            assert!(Instant::now() < deadline, "{name} did not end after `exit {code}`");
             std::thread::sleep(Duration::from_millis(20));
         };
         assert_eq!(exit_code(status), code, "{name} ends with the code it was told to exit with");
