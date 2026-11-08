@@ -7,7 +7,7 @@ use super::rules::{BUTTON_WIDTH, BUTTONS_WIDTH, Button, COVER_HEIGHT};
 use super::wrap_as;
 use crate::theme::{Appearance, Theme};
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AppContext as _, Bounds, Context, IntoElement, ParentElement as _, Render, Styled as _, TestAppContext, Window, WindowBounds, WindowOptions, div, point, px, size};
+use gpui_kit::{AppContext as _, Bounds, Context, IntoElement, Render, Styled as _, TestAppContext, Window, WindowBounds, WindowOptions, div, point, px, size};
 
 /// The window, in points.
 const WINDOW: (f32, f32) = (640.0, 400.0);
