@@ -1290,8 +1290,13 @@ impl SettingsView {
         Item::Advanced(Advanced { id, open, header: header.into_any_element(), items })
     }
 
-    /// Types into the search, as an input method would.
+    /// Types into the search, as an input method would: the settings' own, or in the sheet of Customize (which draws none of it) the search of
+    /// its page.
     pub fn type_search(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sheet {
+            self.customize_type_search(text, window, cx);
+            return;
+        }
         self.search.update(cx, |field, cx| field.type_text(text, window, cx));
     }
 
@@ -2361,7 +2366,9 @@ impl SettingsView {
     }
 
     fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let focus = self.search.read(cx).focus.clone();
+        // The sheet of Customize draws none of the settings' own search: the keyboard goes to the page's, never to a field that is not on the
+        // screen (it was lost there: a letter went nowhere and Escape no longer put the sheet away).
+        let focus = if self.sheet { self.customize_search_focus(cx) } else { self.search.read(cx).focus.clone() };
         window.focus(&focus, cx);
         cx.notify();
         cx.stop_propagation();

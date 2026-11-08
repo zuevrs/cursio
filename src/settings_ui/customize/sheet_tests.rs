@@ -88,6 +88,51 @@ fn the_sheet_has_no_nav_and_no_arrows_and_escape_puts_it_away(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
+fn what_a_script_types_for_the_search_in_the_sheet_reaches_the_search_of_its_page(cx: &mut TestAppContext) {
+    // fix261: the sheet draws none of the settings' own search, and no step of a script reached the page's, so `customize_gui.sh` typed into nothing.
+    let stand = Stand::new("sheet-typed");
+    stand.skill(".claude", "review", "Reads a change");
+    stand.skill(".claude", "ship", "Cuts a release");
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    become_the_sheet(cx, handle, &view, None, None);
+    drawn(cx, handle);
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_search("shi", window, cx))).expect("the window is open");
+    let seen = said(cx, &view);
+    assert!(seen.contains("customize search: \"shi\""), "the word is in the search of the page: {seen}");
+    assert!(seen.contains("customize skills: 1 (ship"), "and the list is what it leaves: {seen}");
+    assert!(!seen.contains("\n  search:"), "and none of it is in the settings' own search, which the sheet does not draw: {seen}");
+}
+
+#[gpui_kit::test]
+fn the_keys_that_look_for_something_put_the_keyboard_in_the_search_that_the_sheet_draws(cx: &mut TestAppContext) {
+    // fix261 (the REAL fault of the Customize pack): `/` and Cmd-F sent the keyboard to the settings' own search, which the sheet does not draw. The keyboard was then
+    // in no field that is seen: letters went nowhere and Escape no longer put the sheet away (the e2e probe saw `contexts:` empty and the sheet still open).
+    let stand = Stand::new("sheet-slash");
+    stand.skill(".claude", "review", "Reads a change");
+    stand.skill(".claude", "ship", "Cuts a release");
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let (heard, _listening) = heard_of(cx, &view);
+    become_the_sheet(cx, handle, &view, None, None);
+    drawn(cx, handle);
+    let in_search = |cx: &mut TestAppContext| cx.update_window(handle, |_, window, cx| view.read(cx).customize_has_keyboard(window, cx)).expect("the window is open");
+    assert!(!in_search(cx), "the keyboard is on the sheet itself when it opens");
+    for keys in ["/", "cmd-f"] {
+        cx.simulate_keystrokes(handle, keys);
+        drawn(cx, handle);
+        assert!(in_search(cx), "{keys} puts the keyboard in the search of the page");
+        cx.simulate_keystrokes(handle, "s h i");
+        assert!(said(cx, &view).contains("customize search: \"shi\""), "a letter after {keys} is typed in it: {}", said(cx, &view));
+        // The words go first, then the keyboard is back on the sheet; the sheet itself is still there.
+        cx.simulate_keystrokes(handle, "escape escape");
+        assert!(!in_search(cx), "after {keys} two Escapes give the keyboard back to the sheet");
+        assert!(heard.borrow().is_empty(), "the sheet is not put away by them: {:?}", heard.borrow());
+    }
+    cx.simulate_keystrokes(handle, "escape");
+    cx.background_executor.run_until_parked();
+    assert_eq!(*heard.borrow(), ["close"], "and nothing is nearer than the sheet again");
+}
+
+#[gpui_kit::test]
 fn the_doors_of_a_row_that_lead_to_a_page_go_there_in_the_frame_and_ask_the_window_from_the_sheet(cx: &mut TestAppContext) {
     let stand = Stand::new("sheet-doors");
     stand.skill(".claude", "review", "Reads a change");
