@@ -694,6 +694,9 @@ mod key_mode_chip_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod key_run_tests;
 
+#[cfg(all(test, feature = "offscreen"))]
+mod key_mode_palette_tests;
+
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
 use crate::agents::{self, Agent, Form};

@@ -542,6 +542,82 @@ pub fn path_glyphs(path: &[Chord]) -> String {
     path.iter().map(Chord::glyphs).collect::<Vec<_>>().join(" ")
 }
 
+/// A key that waits for a longer one (k4 of `build184`): `short` is a command whose whole key, one chord or a shorter sequence, is also the start of a
+/// sequence of `long`, so pressing it runs the command only when the time for the next chord is over, or another key shows that the sequence was not
+/// meant (`chains::Machine`). It is no fault and the file is not told off for it (`problems`); the Keyboard page says it under both rows (`wait_words`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Wait {
+    pub short: &'static Row,
+    pub short_path: Vec<Chord>,
+    pub long: &'static Row,
+    pub long_path: Vec<Chord>,
+}
+
+/// Every key that waits for a longer one, each pair once, in the order of the table. The table gives no command a sequence, so a file with no `>` in it
+/// has no wait and the page of a person who wrote none is asked nothing.
+pub fn waits(keys: &KeysConfig) -> Vec<Wait> {
+    if keys.rows.values().flatten().all(|word| !word.contains(SEQUENCE_JOIN)) {
+        return Vec::new();
+    }
+    let prefix = super::chains::prefix_of(keys);
+    let mut longs: Vec<(&'static Row, Vec<Chord>)> = Vec::new();
+    for row in ROWS.iter().filter(|row| row.rebindable) {
+        for token in tokens_of(row, keys).iter().filter(|token| token.is_sequence()) {
+            if let Some(path) = path_of(token, prefix.as_ref()) {
+                longs.push((row, path));
+            }
+        }
+    }
+    let mut found: Vec<Wait> = Vec::new();
+    for short in ROWS.iter().filter(|row| row.rebindable) {
+        for token in tokens_of(short, keys) {
+            let whole = match &token {
+                Token::Chord(chord) => Some(vec![same_key(chord)]),
+                other => path_of(other, prefix.as_ref()),
+            };
+            let Some(whole) = whole else { continue };
+            for (long, path) in &longs {
+                let goes_on = path.len() > whole.len() && path[..whole.len()] == whole[..];
+                let known = found.iter().any(|held| held.short.id == short.id && held.short_path == whole && held.long.id == long.id && held.long_path == *path);
+                if goes_on && !known {
+                    found.push(Wait { short, short_path: whole.clone(), long: *long, long_path: path.clone() });
+                }
+            }
+        }
+    }
+    found
+}
+
+/// What a row says under its name when its key waits for a longer one, or is the longer one that another command's key waits for: one sentence, and a
+/// count of the others when there are more. None when nothing of its waits.
+pub fn wait_words(row: &Row, keys: &KeysConfig) -> Option<String> {
+    let mut told: Vec<String> = Vec::new();
+    for wait in waits(keys) {
+        if wait.short.id == row.id {
+            told.push(format!(
+                "{} is also the start of {} ({}): Cursio waits a moment for the next key, and this runs when none comes",
+                path_glyphs(&wait.short_path),
+                path_glyphs(&wait.long_path),
+                wait.long.words
+            ));
+        } else if wait.long.id == row.id {
+            told.push(format!(
+                "{} starts like the key of {}, which now waits a moment for another key before it runs",
+                path_glyphs(&wait.long_path),
+                wait.short.words
+            ));
+        }
+    }
+    let first = told.first()?.clone();
+    Some(if told.len() == 1 { first } else { format!("{first}. {} more like it", told.len() - 1) })
+}
+
+/// What a row says under its name when one of its keys is a sequence: how it is pressed, in words. None for a row that has none.
+pub fn sequence_words(row: &Row, keys: &KeysConfig) -> Option<String> {
+    let token = tokens_of(row, keys).into_iter().find(Token::is_sequence)?;
+    Some(format!("{}: press the keys one after another, with no more than a second and a half between them", token.glyphs()))
+}
+
 /// Two commands that have the same key after the prefix: the pair and the key.
 pub fn chain_clashes(keys: &KeysConfig) -> Vec<(&'static Row, &'static Row, Chord)> {
     let mut found: Vec<(&'static Row, &'static Row, Chord)> = Vec::new();

@@ -628,6 +628,8 @@ impl Workspace {
         entries.extend(self.family_entries(cx));
         // What the plugins that are running offer, among the commands.
         entries.extend(self.plugin_rows());
+        // The key modes of the file: `Key mode: panes` turns one on without its key.
+        entries.extend(self.key_mode_rows());
         // The switches of the Terminal and Notifications pages: `set bell`.
         entries.extend(self.setting_rows());
         let machines = self.machines.read(cx);
@@ -770,6 +772,10 @@ impl Workspace {
             Choice::Prompt(name) => self.use_prompt(&name, window, cx),
             Choice::Rebind(command) => self.rebind_picked(command, cx),
             Choice::PluginCommand { plugin, command } => self.run_plugin_command(&plugin, &command),
+            // The mode is turned on in this window, as its key does (`keymap::listen`).
+            Choice::KeyMode(name) => {
+                crate::keymap::listen::enter_mode(window.window_handle(), &name, cx);
+            }
             Choice::PluginPanel { plugin, panel } => self.plugin_panel_open(&plugin, &panel, window, cx),
             // What `/settings` does in the field of the Thread: the sheet of the agent's settings opens (or goes away) over it.
             Choice::ThreadSettings => {
