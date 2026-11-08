@@ -1,7 +1,8 @@
-//! The five words that say how an agent stands, and the one step each of them asks for.
+//! The six words that say how an agent stands, and the one step each of them asks for.
 //!
 //! The first screen says three of them under an agent's mark (a green, an amber or a grey dot: `plan::Dot`), and Settings, Agents says
-//! all five in rows that wear the same marks, with a button only where a step is left. They are here, once, so that the two cannot drift
+//! all six (the sixth, `Needs an update`, is the page's alone: it comes from a look at the agent's own version, which the first screen does
+//! not make) in rows that wear the same marks, with a button only where a step is left. They are here, once, so that the two cannot drift
 //! apart: a word that is changed here is changed on both. Nothing here knows of a window; the colours and the layout are each
 //! window's own, and so is the question of how a row of the page comes to stand where it does (that reads the catalogue).
 
@@ -21,6 +22,9 @@ pub enum Stand {
     NotInstalled,
     /// The last Check could not talk to it.
     Failed,
+    /// It is here, but the version of its program is one that its card knows not to work with Cursio (`first_hour::KnownBad`): the page asks for
+    /// the update that mends it. Only the page's row says this (`when_known_bad`); the first screen has no look at the version.
+    Update,
 }
 
 impl Stand {
@@ -36,6 +40,16 @@ impl Stand {
         }
     }
 
+    /// How an agent stands once the look at its program found a version that its card knows not to work: it needs an update, whatever else is
+    /// left (a program that does not start cannot be set up, signed in to or asked, and a green word over it would be false), and an agent that is
+    /// not here is not here whatever a version said once.
+    pub fn when_known_bad(self) -> Stand {
+        match self {
+            Stand::NotInstalled => self,
+            _ => Stand::Update,
+        }
+    }
+
     /// The word, as a row or a button says it.
     pub fn word(self) -> &'static str {
         match self {
@@ -44,6 +58,7 @@ impl Stand {
             Stand::SignIn => "Needs sign-in",
             Stand::NotInstalled => "Not installed",
             Stand::Failed => "Check failed",
+            Stand::Update => "Needs an update",
         }
     }
 
@@ -61,12 +76,13 @@ impl Stand {
             Stand::SignIn => Some("Sign in"),
             Stand::NotInstalled => Some("Install\u{2026}"),
             Stand::Failed => Some("Check"),
+            Stand::Update => Some("Update"),
         }
     }
 }
 
 impl Dot {
-    /// The word that goes with a dot of the first screen: the first screen has three of the five (`Found` is ready there, because most
+    /// The word that goes with a dot of the first screen: the first screen has three of the six (`Found` is ready there, because most
     /// programs cannot say whether they are signed in, and what is written for them does not depend on it).
     pub fn stand(self) -> Stand {
         match self {
@@ -81,11 +97,12 @@ impl Dot {
 mod tests {
     use super::*;
 
-    const ALL: [Stand; 5] = [Stand::Ready, Stand::OneStep, Stand::SignIn, Stand::NotInstalled, Stand::Failed];
+    const ALL: [Stand; 6] = [Stand::Ready, Stand::OneStep, Stand::SignIn, Stand::NotInstalled, Stand::Failed, Stand::Update];
 
-    /// The five words and the one step of each: the page and the first screen read these, and nothing else says them.
+    /// The six words and the one step of each (mended to the new fact: the sixth is fix292's): the page and the first screen read these, and
+    /// nothing else says them.
     #[test]
-    fn each_of_the_five_words_has_its_one_action() {
+    fn each_of_the_words_has_its_one_action() {
         let said: Vec<(&str, Option<&str>)> = ALL.iter().map(|stand| (stand.word(), stand.action())).collect();
         assert_eq!(
             said,
@@ -95,6 +112,7 @@ mod tests {
                 ("Needs sign-in", Some("Sign in")),
                 ("Not installed", Some("Install\u{2026}")),
                 ("Check failed", Some("Check")),
+                ("Needs an update", Some("Update")),
             ]
         );
         assert_eq!(ALL.iter().filter(|stand| stand.action().is_none()).count(), 1, "only a ready agent has nothing to press");
@@ -130,10 +148,10 @@ mod tests {
         }
     }
 
-    /// The first screen has three dots, and each is one of the five words: the page's row for the same agent says the same word
+    /// The first screen has three dots, and each is one of the words: the page's row for the same agent says the same word
     /// where the two stand alike.
     #[test]
-    fn the_dots_of_the_first_screen_are_three_of_the_five_words() {
+    fn the_dots_of_the_first_screen_are_three_of_the_words() {
         assert_eq!(Dot::Ready.stand(), Stand::Ready);
         assert_eq!(Dot::NeedsSignIn.stand(), Stand::SignIn);
         assert_eq!(Dot::NotInstalled.stand(), Stand::NotInstalled);
@@ -143,14 +161,14 @@ mod tests {
     /// word is a change of this file (the lines of a dump for the scripts, which are in the words of `agents_page`, are the only
     /// others, and the tests of the window say what they check).
     #[test]
-    fn the_five_words_are_spelled_out_in_this_file_alone() {
+    fn the_words_are_spelled_out_in_this_file_alone() {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut files = vec![src.join("welcome_ui.rs"), src.join("welcome/plan.rs"), src.join("settings_ui/catalogue_page.rs")];
         let page = src.join("settings_ui/catalogue_page");
         if let Ok(read) = std::fs::read_dir(&page) {
             files.extend(read.map(|entry| entry.unwrap().path()).filter(|file| file.extension().is_some_and(|ext| ext == "rs")));
         }
-        let words = [Stand::OneStep, Stand::SignIn, Stand::NotInstalled, Stand::Failed];
+        let words = [Stand::OneStep, Stand::SignIn, Stand::NotInstalled, Stand::Failed, Stand::Update];
         let mut seen = 0;
         for file in files {
             let Ok(text) = std::fs::read_to_string(&file) else { continue };
@@ -164,5 +182,15 @@ mod tests {
             }
         }
         assert!(seen >= 2, "the files that draw the words are found");
+    }
+
+    /// A version that is known not to work outranks every state but not being here (fix292): a program that does not start is not made ready by
+    /// Set up, nor signed in to, nor asked.
+    #[test]
+    fn a_known_bad_version_makes_every_installed_agent_need_an_update_and_a_missing_one_stays_missing() {
+        for stand in ALL.into_iter().filter(|stand| *stand != Stand::NotInstalled) {
+            assert_eq!(stand.when_known_bad(), Stand::Update, "{stand:?}");
+        }
+        assert_eq!(Stand::NotInstalled.when_known_bad(), Stand::NotInstalled);
     }
 }

@@ -1,4 +1,4 @@
-//! The one list of the Agents page: the agents Cursio can work with, how each stands on this computer (one of five words, `welcome::stand`),
+//! The one list of the Agents page: the agents Cursio can work with, how each stands on this computer (one of six words, `welcome::stand`),
 //! how it opens (a Thread or the Terminal), whether it is set up (`agents_page`), and what can be done about it: set it up, sign in, see how
 //! to install it, ask the agent (Check), start a thread, make it the one a new thread starts, add one of your own. The rows are `rows`,
 //! the fold at the end of the page is `more`.

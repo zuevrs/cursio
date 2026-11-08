@@ -22,6 +22,9 @@ pub struct KnownBad {
     pub before: &'static str,
     /// What is wrong and what to do, in one sentence on one line.
     pub words: &'static str,
+    /// The line that mends it, on ONE line with no Return at its end, or none (`""`). The Agents page types it into a new tab for the person to
+    /// send, as the line of an install is typed, and Cursio never runs it (`fix292_pi_card_honest`).
+    pub fix_line: &'static str,
 }
 
 impl KnownBad {

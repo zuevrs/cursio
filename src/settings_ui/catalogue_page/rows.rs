@@ -1,5 +1,5 @@
 //! The rows of the list of agents, as the calm Agents page draws them (`build6_settings_agents`, the owner's way A): one sentence, and one
-//! card of one-line rows. A row is the mark of the agent with its dot, its name, how it stands in one of five words (`welcome::stand`),
+//! card of one-line rows. A row is the mark of the agent with its dot, its name, how it stands in one of six words (`welcome::stand`),
 //! the ONE button that goes with the word (only where a step is left) and a chevron. A press on the row opens its panel under it: the
 //! rest of what a row used to carry (Start Thread, Check, the account, taking Cursio out again, how it opens, where it lives). Nothing
 //! here knows more of an agent than the page already did: the catalogue's look, what Check learned, and how far Cursio is set up.
@@ -47,6 +47,8 @@ pub(in crate::settings_ui) enum Step {
     Install,
     /// Ask the agent again.
     Check,
+    /// Mend a version that the agent's card knows not to work: the line of the card's row, typed into a new tab for the person to send.
+    Update(&'static str),
 }
 
 impl Step {
@@ -58,6 +60,7 @@ impl Step {
             Step::OpenInTab => Some("Open in a tab"),
             Step::Install => Stand::NotInstalled.action(),
             Step::Check => Stand::Failed.action(),
+            Step::Update(_) => Stand::Update.action(),
         };
         word.unwrap_or_default()
     }
@@ -79,6 +82,8 @@ pub(in crate::settings_ui) fn step_of(entry: &Entry, line: &Line, stand: Stand) 
         Stand::SignIn => Some(Step::OpenInTab),
         Stand::NotInstalled => (!entry.how_to_install.is_empty()).then_some(Step::Install),
         Stand::Failed => chat.then_some(Step::Check),
+        // The line that mends it is the card's, which this table has not got: `SettingsView::row_step` finds it.
+        Stand::Update => None,
     }
 }
 
@@ -98,11 +103,11 @@ pub(in crate::settings_ui) fn word_of(stand: Stand, working: Option<&'static str
 }
 
 /// The tone of the word: the dot of the mark carries the colour, so a ready agent's word is quiet.
-fn tone_of(stand: Stand, working: bool, theme: &Theme) -> Hsla {
+pub(in crate::settings_ui) fn tone_of(stand: Stand, working: bool, theme: &Theme) -> Hsla {
     match stand {
         _ if working => theme.text_dim,
         Stand::Ready => theme.text_dim,
-        Stand::OneStep | Stand::SignIn => theme.warn,
+        Stand::OneStep | Stand::SignIn | Stand::Update => theme.warn,
         Stand::NotInstalled => theme.text_faint,
         Stand::Failed => theme.danger,
     }
@@ -127,9 +132,29 @@ impl SettingsView {
         working_of(self.catalogue_busy(&entry.id), line.follows.and_then(|agent| self.setup_busy(agent)))
     }
 
-    /// The one button the row has now, or none: nothing is left to do, or it is at work.
+    /// How the row stands: what `stand_of` says of its program, unless the look at the program found a version that its card knows not to work, and
+    /// then it needs an update, in the headline and in the dot, and not the green word that the line under the row denies (`fix292_pi_card_honest`).
+    pub(super) fn row_stand(&self, entry: &Entry, state: &State, line: &Line) -> Stand {
+        let stand = stand_of(state, line);
+        if self.catalogue.bad.contains_key(&entry.id) { stand.when_known_bad() } else { stand }
+    }
+
+    /// The line that mends the version that the look found not to work: the `fix_line` of the card's row that said the words, where it has one (the
+    /// file of known bad versions has no lines, so a row of it is told and has no button).
+    fn fix_line(&self, entry: &Entry) -> Option<&'static str> {
+        let words = self.catalogue.bad.get(&entry.id)?;
+        let card = crate::vendors::by_name(&entry.name)?.spec();
+        card.known_bad.iter().find(|row| row.words == *words).map(|row| row.fix_line).filter(|line| !line.is_empty())
+    }
+
+    /// The one button the row has now, or none: nothing is left to do, or it is at work. A version that is known not to work has the card's own line
+    /// to type, as its Update.
     pub(super) fn row_step(&self, entry: &Entry, line: &Line, stand: Stand, working: bool) -> Option<Step> {
-        if working { None } else { step_of(entry, line, stand) }
+        match (working, stand) {
+            (true, _) => None,
+            (false, Stand::Update) => self.fix_line(entry).map(Step::Update),
+            (false, _) => step_of(entry, line, stand),
+        }
     }
 
     /// The list: its card of rows, and the two lines under it.
@@ -161,7 +186,7 @@ impl SettingsView {
         let theme = self.theme;
         let id = entry.id.clone();
         let working = self.row_working(entry, line);
-        let stand = stand_of(state, line);
+        let stand = self.row_stand(entry, state, line);
         let open = self.catalogue.open.as_deref() == Some(id.as_str());
         let default = self.catalogue_is_default(entry);
         // A newer version of the agent is out (the check found it): one quiet line after the name and how it stands, which goes to a second
@@ -240,7 +265,7 @@ impl SettingsView {
             .child(press)
             .child(div().flex_none().flex().items_center().gap(px(controls::SM)).children(update).children(step).child(self.chevron(&id, open, cx)));
         // A version that the agent's card knows not to work: one dim line under the row, in the room that the name has, for the person to read and
-        // act on (`known_bad`, A3). It is no button and no mark; the row's own step stays what it was.
+        // act on (`known_bad`, A3). The headline says it too (`row_stand`: `Needs an update`), and the row's one button is the card's line to type.
         let bad = self.catalogue.bad.get(&id).copied();
         div()
             .flex_none()
@@ -297,6 +322,14 @@ impl SettingsView {
             Step::OpenInTab => self.catalogue_button("catalogue-start", id, step.label(), Kind::Secondary, cx, |this, id, _, cx| this.catalogue_start(id, cx)),
             Step::Install => self.catalogue_button("catalogue-install", id, step.label(), Kind::Secondary, cx, |this, id, _, cx| this.catalogue_toggle_install(id, cx)),
             Step::Check => self.check_button(id, Kind::Secondary, cx),
+            Step::Update(line) => {
+                // The notice's own Update (`update_button`) is drawn only where a row has no step, so the two never stand together and share the name.
+                // The line is TYPED into a new tab and not run, as an install's is (`SettingsEvent::TypeInNewTab`): the Return is the person's.
+                let name = format!("catalogue-update-{id}");
+                let button = widgets::button(SharedString::from(name.clone()), step.label(), Kind::Secondary, theme)
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::TypeInNewTab(line.to_string()))));
+                named(button, move || name).into_any_element()
+            }
         }
     }
 
@@ -325,7 +358,7 @@ impl SettingsView {
     /// Cursio out of it again, and what the row used to say under its name (the command, how it signs in, where it lives).
     fn agent_panel(&self, entry: &Entry, state: &State, line: &Line, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
-        let stand = stand_of(state, line);
+        let stand = self.row_stand(entry, state, line);
         let working = self.row_working(entry, line).is_some();
         let id = entry.id.clone();
         let chat = entry.kind == catalogue::Kind::Acp;
@@ -503,13 +536,13 @@ impl SettingsView {
 const MARK: f32 = 28.0;
 
 impl SettingsView {
-    /// What the rows say, for the scripts and for the tests: one line for each row that is listed, with the word it shows (one of five,
+    /// What the rows say, for the scripts and for the tests: one line for each row that is listed, with the word it shows (one of six,
     /// `welcome::stand`, or what it is doing now), the one button it has at rest, and whether its panel is open.
     pub(super) fn agents_stands(&self) -> String {
         let mut out = String::new();
         for (entry, state, line) in self.agent_lines() {
             let working = self.row_working(entry, &line);
-            let stand = stand_of(&state, &line);
+            let stand = self.row_stand(entry, &state, &line);
             let step = self.row_step(entry, &line, stand, working.is_some()).map_or("no button", Step::label);
             let open = if self.catalogue.open.as_deref() == Some(entry.id.as_str()) { ", open" } else { "" };
             out.push_str(&format!("  stand {}: {} [{step}]{open}\n", entry.id, word_of(stand, working)));

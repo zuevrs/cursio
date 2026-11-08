@@ -129,7 +129,7 @@ const FOOT_LEADING: f32 = 14.5;
 const MARK: f32 = 36.0;
 
 /// The mark of one agent, `size` points square, as the first screen draws it and as the rows of Settings, Agents do: its logo on a tile of
-/// its own colour, and one dot at the corner that says how it stands (green when it is ready, amber for one step or a sign-in, red when
+/// its own colour, and one dot at the corner that says how it stands (green when it is ready, amber for one step, a sign-in or an update, red when
 /// its Check failed). An agent that is not installed is a quiet tile with its logo faint and a grey dot. `None` is no dot yet: the
 /// programs are still being asked.
 pub(crate) fn agent_tile(theme: Theme, title: &str, size: f32, stand: Option<Stand>) -> Div {
@@ -157,7 +157,7 @@ pub(crate) fn agent_tile(theme: Theme, title: &str, size: f32, stand: Option<Sta
     }
     let ring = match stand {
         Some(Stand::Ready) => Some(theme.ok),
-        Some(Stand::OneStep | Stand::SignIn) => Some(theme.warn),
+        Some(Stand::OneStep | Stand::SignIn | Stand::Update) => Some(theme.warn),
         Some(Stand::Failed) => Some(theme.danger),
         Some(Stand::NotInstalled) | None => None,
     };
