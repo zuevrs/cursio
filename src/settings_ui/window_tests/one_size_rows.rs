@@ -3,6 +3,7 @@
 //! `baseline_tests`). Now every piece of a line is of one size, so the boxes of one line have ONE top and ONE height, which is what is read
 //! here, at the width of a window and at a narrow one; and the quiet words, larger than they were, give a row no more height than it had.
 
+use super::agents_heard_row::row_is_one_line_or_holds_the_heard_word_under;
 use super::agents_update::{newer, the_page};
 use super::tools_calm::tools_window;
 use super::welcome_settings::narrow;
@@ -29,10 +30,12 @@ fn the_name_how_it_stands_and_the_newer_version_of_an_agent_are_one_size_on_one_
     let (_guard, handle, _view) = the_page(cx, "agents-one-size", &["Claude Code", "Codex"], vec![newer(VendorId::Claude, "2.1.2", "2.1.9")]);
     let wide = drawn(cx, handle);
     for id in ["claude-code", "codex"] {
-        let (name, word, row) = (format!("catalogue-name-{id}"), format!("catalogue-state-{id}"), format!("catalogue-row-{id}"));
+        let (name, word) = (format!("catalogue-name-{id}"), format!("catalogue-state-{id}"));
         one_top_and_height(id, &[(&name, wide.at(&name)), (&word, wide.at(&word))]);
         assert!(wide.at(&word).x >= wide.at(&name).right() - 0.5, "{id}: how it stands comes after the name along the line");
-        assert!((wide.at(&row).h - ROW).abs() < 0.5, "{id}: the quiet words at the size of the name give the row no more height: {:?}", wide.at(&row));
+        // MENDED to the new fact (build195, h4): the name's line now ends with the heard word (`Not heard yet`), which gives a row no more height where
+        // it is on the line (Codex), and goes under the name where the notice of a newer version has the room beside it (Claude Code): two lines.
+        row_is_one_line_or_holds_the_heard_word_under("in the window", &wide, id, ROW, 0.5);
     }
     // The agent that has a newer version has it on the same line, in the same size.
     let (name, word, line) = (wide.at("catalogue-name-claude-code"), wide.at("catalogue-state-claude-code"), wide.at("catalogue-newer-claude-code"));
@@ -51,7 +54,9 @@ fn the_name_how_it_stands_and_the_newer_version_of_an_agent_are_one_size_on_one_
     assert!((word.h - name.h).abs() < 0.05 && lines >= 1.0 && (lines - lines.round()).abs() < 0.01, "at 360 points every piece is of the size of the name: {name:?} {word:?} {line:?}");
     assert!(line.y >= name.bottom() - 0.5 && line.y >= word.bottom() - 0.5, "at 360 points the sentence is on a line under both: {name:?} {word:?} {line:?}");
     assert!(row.bottom() >= line.bottom() - 0.5, "and the row has room for it: {row:?} {line:?}");
-    assert!(same(boxes.at("catalogue-row-codex").h, ROW), "a row with nothing newer is as high at 360 points as it is wide: {:?}", boxes.at("catalogue-row-codex"));
+    // MENDED to the new fact (build195, h4): a row with nothing newer is as high at 360 points as it is wide, unless the heard word has no room beside the
+    // name there: then it is under it, and the row holds that line too.
+    row_is_one_line_or_holds_the_heard_word_under("at 360 points", &boxes, "codex", ROW, 2.0);
 }
 
 #[gpui_kit::test]

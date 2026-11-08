@@ -1483,6 +1483,7 @@ impl Pane {
             mode: inner.mode.clone(),
             floating: self.floating.load(Ordering::Acquire),
             restarted_from: None,
+            heard_secs: inner.heard_ago(Instant::now()).map(|ago| ago.as_secs()),
         }
     }
 
@@ -6593,6 +6594,12 @@ mod program_voice_pace_tests;
 #[cfg(test)]
 #[path = "server_program_status_probe_tests.rs"]
 mod program_voice_probe_tests;
+
+/// Whether the program in a pane has been heard, and how long ago: a hook and its own report are its voice, a word made from the screen is not
+/// (`PaneInner::heard_ago`, what the Agents page says as `Heard 2m ago`; build195, h4).
+#[cfg(test)]
+#[path = "server_program_status_heard_tests.rs"]
+mod program_voice_heard_tests;
 
 /// A failure that a program reports after its done replaces the done on the rail: the one-end rule is for one end told twice (b919).
 #[cfg(test)]

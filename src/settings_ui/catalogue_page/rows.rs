@@ -167,6 +167,9 @@ impl SettingsView {
         // A newer version of the agent is out (the check found it): one quiet line after the name and how it stands, which goes to a second
         // line where there is no room for it beside them, and never takes the room of the name.
         let newer = self.agent_newer(entry, stand).cloned();
+        // Whether Cursio has heard a pane of this agent tell how it stands (`Heard 2m ago`, `Not heard yet`: build195, h4): the last quiet piece of the
+        // name's line, in the row's own quiet ink, which goes under the name where there is no room beside it (as the notice of an update does).
+        let heard = self.agent_heard(entry, stand);
         // What the window says of this agent's update when it follows one (b918): the words of the notice's list, in place of the versions.
         let said = self.agent_said(entry).cloned();
         // The line is ONE size (b42, way A): a name at 13.5 and the words after it at 12 and 11.5 on `items_baseline()` stood half a point off
@@ -178,7 +181,7 @@ impl SettingsView {
             .text_size(px(13.5))
             .gap(px(controls::SM))
             .min_w_0()
-            .when(newer.is_some() || said.is_some(), |line| line.flex_wrap().gap_y(px(2.0)))
+            .when(newer.is_some() || said.is_some() || heard.is_some(), |line| line.flex_wrap().gap_y(px(2.0)))
             .child(named(
                 div()
                     .min_w_0()
@@ -203,6 +206,13 @@ impl SettingsView {
                 line.child(named(div().min_w_0().text_color(theme.text_dim).child(SharedString::from(words)), {
                     let id = id.clone();
                     move || format!("catalogue-newer-{id}")
+                }))
+            })
+            // Last, so that where the line has no room it is the heard word that goes under the name and the notice of an update keeps its place.
+            .when_some(heard, |line, words| {
+                line.child(named(div().flex_none().text_color(theme.text_dim).child(SharedString::from(words)), {
+                    let id = id.clone();
+                    move || format!("catalogue-heard-{id}")
                 }))
             });
         let own = id.clone();
@@ -503,6 +513,10 @@ impl SettingsView {
             let step = self.row_step(entry, &line, stand, working.is_some()).map_or("no button", Step::label);
             let open = if self.catalogue.open.as_deref() == Some(entry.id.as_str()) { ", open" } else { "" };
             out.push_str(&format!("  stand {}: {} [{step}]{open}\n", entry.id, word_of(stand, working)));
+            // Whether Cursio has heard a pane of the agent tell how it stands, as the row says it (build195, h4).
+            if let Some(words) = self.agent_heard(entry, stand) {
+                out.push_str(&format!("  heard {}: {words}\n", entry.id));
+            }
             // What the window says of the agent's update, when it follows one (b918): the words that stand in place of the versions and the button the
             // row has (none: the list has none for that stage, a step is left, or the card has no line). Else a newer version, when one is out: what the
             // line says and the button it has (none: no step is left and the card has a line).

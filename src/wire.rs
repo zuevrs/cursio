@@ -973,6 +973,12 @@ pub struct PaneInfo {
     /// pane, so that a window puts it where the old one stood. A pane that is listed afterwards says none. A server from before says none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restarted_from: Option<u32>,
+    /// How many whole seconds ago the program in the pane last told the server how it stands in its own voice (a hook, or a report on the
+    /// terminal's own channel), while a word of it stands: none when it has not, when the word that stands was made from the screen or is a
+    /// helper's note (`PaneInner::heard_ago`). The Agents page says it (`Heard 2m ago`). A server from before says none, and a reader from
+    /// before ignores the key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heard_secs: Option<u64>,
 }
 
 /// What a test says of a pane when it is not what the test is about: a shell with the process id 1, 80 by 24 with a scrollback of 100,
@@ -1002,6 +1008,7 @@ pub(crate) fn pane_info_for_test(id: u32) -> PaneInfo {
         mode: None,
         floating: false,
         restarted_from: None,
+        heard_secs: None,
     }
 }
 

@@ -6,6 +6,7 @@
 //! the page as the About tests set theirs: nothing is read from the data folder, nothing is run, and a tab that is asked for is only heard.
 
 use super::agent_list::{entries_named, found, home_of, the_list};
+use super::agents_heard_row::row_is_one_line_or_holds_the_heard_word_under;
 use super::welcome_settings::narrow;
 use super::*;
 use crate::catalogue::State;
@@ -178,7 +179,9 @@ fn at_360_points_the_name_keeps_its_whole_width_the_line_goes_to_a_second_line_a
     assert!(same(button.middle(), row.middle()) && same(chevron.middle(), row.middle()), "{button:?} {chevron:?} {row:?}");
     // The row has room for the second line (it is not clipped to the height it had) and the other row did not change.
     assert!(row.h >= one_line - 0.5 && line.bottom() <= row.bottom() + 0.5, "the row has room for it: {row:?} {line:?} against {one_line}");
-    assert!(same(boxes.at("catalogue-row-codex").h, codex_at_rest.h), "a row that has nothing newer keeps its height");
+    // MENDED to the new fact (build195, h4): a row that has nothing newer keeps its height, unless the heard word that ends its line has no room beside
+    // the name at 360 points: then it is under the name and the row holds that line too.
+    row_is_one_line_or_holds_the_heard_word_under("at 360 points", &boxes, "codex", codex_at_rest.h, 2.0);
     // Nothing of this row reaches over the edge of the window.
     for (named, spot) in boxes.0.iter().filter(|(named, _)| named.contains("claude-code")) {
         assert!(spot.right() <= 360.5, "{named} reaches over the right edge: {spot:?}");

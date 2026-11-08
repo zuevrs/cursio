@@ -15,9 +15,13 @@ use super::teach_page::{SKILL, teach_apply};
 use super::*;
 use crate::catalogue::{Entry, State};
 use crate::library::{Agent as Who, Folders, Library, State as Has};
+use crate::vendors::VendorId;
 use crate::welcome::Standing as Hooks;
+use crate::welcome::stand::Stand;
+use crate::wire::PaneInfo;
 use crate::{library_skills, plugins};
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 /// What Cursio can put into an agent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -291,11 +295,48 @@ pub(super) fn failed_lines(agent: welcome::Agent, remove: bool, trouble: Vec<Str
     said
 }
 
+/// What a row says of whether Cursio has heard the agent (`build195` h4): whether a pane of it has told Cursio how it stands, by a hook or by its
+/// own report, and how long ago. `Heard just now`, `Heard 2m ago`, `Heard 3h ago`, `Heard yesterday`, or `Not heard yet` where no pane of the
+/// agent has: never a claim about the past that no pane stands behind. The time is `elapsed::ago`, the one spelling of a time that the window has
+/// (`2m` and `3h`, never `2 min` and never `3 h`: `words_test::spelled_time`).
+pub(super) fn heard_word(ago: Option<Duration>) -> String {
+    match ago {
+        Some(ago) => format!("Heard {}", crate::elapsed::ago(ago.as_secs())),
+        None => "Not heard yet".to_string(),
+    }
+}
+
+/// How long ago each agent was last heard, from the panes that the session server lists: a pane counts for the agent that it says it is in its
+/// own words (the program in the pane may be only the one that talks to it), or else the agent whose program runs in it, and the newest word of
+/// an agent's panes is the one that stands. A pane that has not been heard (`PaneInfo::heard_secs`) and a program that is no agent count for none.
+pub(super) fn heard_by_agent(panes: &[PaneInfo]) -> HashMap<VendorId, Duration> {
+    let mut heard: HashMap<VendorId, Duration> = HashMap::new();
+    for pane in panes {
+        let Some(secs) = pane.heard_secs else { continue };
+        let named = pane.status.as_ref().and_then(|status| status.agent.as_deref()).and_then(crate::vendors::by_name);
+        let Some(agent) = named.or_else(|| crate::vendors::by_binary(&pane.process)) else { continue };
+        let ago = Duration::from_secs(secs);
+        heard.entry(agent).and_modify(|newest| *newest = (*newest).min(ago)).or_insert(ago);
+    }
+    heard
+}
+
+/// The panes of this computer's session server, as `cursio ps` lists them: none where no server answers, and the rows then say `Not heard yet`,
+/// which is all that this window knows.
+fn heard_panes() -> Vec<PaneInfo> {
+    crate::control::connect_to(None, false).and_then(|mut line| crate::control::panes_of(&mut line)).unwrap_or_default()
+}
+
 /// What the steps of the list remember between frames.
 #[derive(Default)]
 pub(super) struct SetUp {
     /// Test override: where the files are, so that a window test never touches this person's home.
     pub(super) places: Option<Places>,
+    /// How long ago each agent was last heard when the server was last asked (`heard_ask`), and when it answered: the word on a row grows older
+    /// with the page, and only a page that is opened again asks the server again.
+    heard: HashMap<VendorId, Duration>,
+    heard_at: Option<Instant>,
+    _heard: Option<Task<()>>,
     /// The agent whose files are being changed, and what it is being changed to: its row says so until the change is over, and no other
     /// press is heard meanwhile.
     busy: Option<(welcome::Agent, bool)>,
@@ -430,6 +471,41 @@ impl SettingsView {
     /// What went wrong the last time this agent was set up or taken out, for its panel.
     pub(super) fn setup_said(&self, agent: welcome::Agent) -> &[String] {
         self.setup.said.get(&agent).map_or(&[], Vec::as_slice)
+    }
+
+    /// The page is opened: this computer's session server is asked, off this thread, which panes have told it how they stand and how long ago
+    /// (`heard_by_agent`). A window test asks nothing and says what the server would (`heard_stand_in`).
+    pub(super) fn heard_ask(&mut self, cx: &mut Context<Self>) {
+        if cfg!(test) {
+            return;
+        }
+        self.setup._heard = Some(cx.spawn(async move |this, cx| {
+            let panes = cx.background_executor().spawn(async move { heard_panes() }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.setup.heard = heard_by_agent(&panes);
+                this.setup.heard_at = Some(Instant::now());
+                cx.notify();
+            });
+        }));
+    }
+
+    /// What the row of this agent says of whether Cursio has heard it: the agent is the row's by its name (as the page knows which of the first
+    /// screen's agents a row is), never one of the person's own and never one that is not here. The age is what the server said when it was
+    /// asked and the time since: a row that stays open does not say `just now` for ever.
+    pub(super) fn agent_heard(&self, entry: &Entry, stand: Stand) -> Option<String> {
+        if entry.own || stand == Stand::NotInstalled {
+            return None;
+        }
+        let agent = VendorId::from(follows(entry)?);
+        let since = self.setup.heard_at.map_or(Duration::ZERO, |at| at.elapsed());
+        Some(heard_word(self.setup.heard.get(&agent).map(|ago| *ago + since)))
+    }
+
+    /// A test's answer of the server: who was heard and how long ago, as `heard_ask` would have set it a moment ago.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(super) fn heard_stand_in(&mut self, heard: HashMap<VendorId, Duration>) {
+        self.setup.heard = heard;
+        self.setup.heard_at = Some(Instant::now());
     }
 
     /// What the rows of the list say, for the scripts: the agents that are listed, how each opens, and how far each is set up.
