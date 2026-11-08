@@ -8,9 +8,8 @@
 use super::*;
 use crate::theme::{Appearance, Scheme};
 
-/// What each row says under its title, and the words a search for it goes by: the page and its search read the same ones.
-const LIGHT_ABOUT: &str = "Worn while your Mac is light";
-const DARK_ABOUT: &str = "Worn while your Mac is dark";
+/// The words a search for each row goes by: the page and its search read the same ones. What each says under its title is `page_words::worn_while`, which names the system
+/// the window runs on.
 const LIGHT_WORDS: &str = "theme light look scheme while the system is light day auto follows mac appearance pair solarized gruvbox catppuccin latte";
 const DARK_WORDS: &str =
     "theme dark look scheme while the system is dark night auto follows mac appearance pair nord dracula tokyo catppuccin mocha one rose pine everforest kanagawa ayu monokai github slate dawn day lotus";
@@ -115,14 +114,15 @@ impl SettingsView {
         if self.chosen != ThemeChoice::Auto {
             return Vec::new();
         }
-        vec![("Light", LIGHT_ABOUT.to_string(), LIGHT_WORDS, None), ("Dark", DARK_ABOUT.to_string(), DARK_WORDS, None)]
+        vec![("Light", page_words::worn_while(true).to_string(), LIGHT_WORDS, None), ("Dark", page_words::worn_while(false).to_string(), DARK_WORDS, None)]
     }
 
     /// One of the two rows: its title, what it says under it and the words the search finds it by come with the side, and its select is named
     /// for it, `scheme-light` or `scheme-dark` (a row of its list `scheme-light-nord`). The swatch of each look leads its row and the chip.
     fn theme_side_row(&self, family: Appearance, side: ThemeChoice, cx: &mut Context<Self>) -> Item {
         let light = family == Appearance::Light;
-        let (title, detail, words, name) = if light { ("Light", LIGHT_ABOUT, LIGHT_WORDS, "scheme-light") } else { ("Dark", DARK_ABOUT, DARK_WORDS, "scheme-dark") };
+        let (title, detail, words, name) =
+            if light { ("Light", page_words::worn_while(true), LIGHT_WORDS, "scheme-light") } else { ("Dark", page_words::worn_while(false), DARK_WORDS, "scheme-dark") };
         let shown = choices(family, side);
         let chosen = shown.iter().position(|choice| choice.chosen);
         let labels: Vec<SharedString> = shown.iter().map(|choice| SharedString::from(choice.label.clone())).collect();
