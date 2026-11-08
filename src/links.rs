@@ -2,11 +2,13 @@
 //! program marked as links (the `OSC 8` escape that `ls --hyperlink` and many
 //! tools use).
 //!
-//! Only a few kinds are ever opened. What a program prints is not to be
-//! trusted to pick what starts on the machine, so a link to anything else
-//! (an application's own scheme) is left as plain text. A `file:` link to
-//! something that is there on this Mac is shown in Finder and never opened:
-//! it may be an app or a script, and opening it would run it.
+//! Only the web is opened with no question. What a program prints is not to be
+//! trusted to pick what starts on the machine, so a link to another program
+//! (an application's own scheme: `vscode://`, `slack://`, `ssh://`, and mail)
+//! is found here and answered by `apps`: ask first, which is usual, or open at
+//! once, or leave as text; and a few schemes are never opened at all. A `file:`
+//! link to something that is there on this Mac is shown in Finder and never
+//! opened: it may be an app or a script, and opening it would run it.
 
 use crate::lines::{self, Logical};
 use crate::search::Match;
@@ -17,6 +19,9 @@ use alacritty_terminal::term::Term;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
+pub mod apps;
+#[cfg(test)]
+mod apps_tests;
 pub mod paths;
 #[cfg(test)]
 mod paths_tests;
@@ -203,7 +208,8 @@ pub fn link_at<T: EventListener>(term: &Term<T>, point: Point) -> Option<Link> {
 
     // A link the program marked: the cells around that carry the same one.
     if let Some(marked) = grid[logical.glyphs[index].first].hyperlink() {
-        if !allowed(marked.uri()) && local_file(marked.uri()).is_none() {
+        // The web, a file that is there, and a link to another program (which `view` answers by the setting `app_links`: `apps::door`).
+        if !allowed(marked.uri()) && local_file(marked.uri()).is_none() && !apps::is_link(marked.uri()) {
             return None;
         }
         let same = |at: usize| {
@@ -366,16 +372,20 @@ mod tests {
         assert!(link_at(&term, at(0, 16)).is_none());
     }
 
+    // MENDED to the new fact (build186, l1): a marked link to another program is FOUND now (`x-evil://go`), and the pane answers it by the setting
+    // `Links that open apps` (`apps::door`: it asks first); what stays no link is a file that is not there and the schemes that are never opened.
     #[test]
-    fn a_marked_link_to_something_else_is_not_clickable() {
+    fn a_marked_link_to_a_file_that_is_gone_or_a_scheme_never_opened_is_not_clickable_and_one_to_a_program_is_found() {
         let mut term = terminal(60, 3);
         feed(
             &mut term,
             "\x1b]8;;file:///no/such/Calculator.app\x1b\\open me\x1b]8;;\x1b\\ \
-             \x1b]8;;x-evil://go\x1b\\or me\x1b]8;;\x1b\\\r\n",
+             \x1b]8;;x-evil://go\x1b\\or me\x1b]8;;\x1b\\ \
+             \x1b]8;;javascript:alert(1)\x1b\\not me\x1b]8;;\x1b\\\r\n",
         );
-        assert!(link_at(&term, at(0, 2)).is_none());
-        assert!(link_at(&term, at(0, 12)).is_none());
+        assert!(link_at(&term, at(0, 2)).is_none(), "a file that is not there");
+        assert_eq!(link_at(&term, at(0, 12)).map(|link| link.uri), Some("x-evil://go".to_string()), "another program's scheme is found, to be asked about");
+        assert!(link_at(&term, at(0, 16)).is_none(), "javascript: is never a link");
     }
 
     #[test]

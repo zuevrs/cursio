@@ -1441,6 +1441,8 @@ impl Shell {
                 self.close_settings(window, cx);
                 self.open_path_handed_over(path, window, cx);
             }
+            // The kinds of link that are trusted are this Mac's: its window writes the layout file with the list as it is.
+            SettingsEvent::TrustedLinksChanged => self.local().update(cx, |workspace, cx| workspace.links_changed(cx)),
             SettingsEvent::Import => self.open_import(None, window, cx),
             SettingsEvent::EditLook { new } => {
                 // The window is the preview, so the settings are put away to let it be seen.

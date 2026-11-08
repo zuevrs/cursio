@@ -99,6 +99,10 @@ impl Workspace {
         let history = history::Cache::new(history_place(&config, machine.as_deref()));
         let far = far_of(&config, machine.as_deref());
         let this_mac = machine.is_none();
+        // The kinds of link that the person said `Always open this kind` for are this Mac's, and the first window that opens gives them (`links::apps`).
+        if this_mac && persist {
+            crate::links::apps::restore(&state.trusted_link_schemes);
+        }
         let mut workspace = Workspace {
             theme,
             tabs: Vec::new(),
@@ -651,6 +655,7 @@ impl Workspace {
         let padding = crate::config::padding_of(self.config.terminal.padding);
         let lenses = crate::config::LensDoors::of(&self.config.terminal);
         let scrollbar = self.config.terminal.scrollbar;
+        let app_links = self.config.terminal.app_links;
         let view = cx.new(|cx| TerminalView::new(terminal.clone(), theme, font_size, window, cx));
         let mono = SharedString::from(self.config.font.family.clone());
         let tsp = cx.new(|cx| crate::tsp_view::TspView::new(view.clone(), terminal.clone(), theme, mono, cx));
@@ -668,6 +673,7 @@ impl Workspace {
             view.padding = padding;
             view.lenses = lenses;
             view.scrollbar = scrollbar;
+            view.app_links = app_links;
             view.remote_echo = remote_echo;
             view.cursor.keys = cursor_keys;
             view.ground.keys = ground_keys;
@@ -773,6 +779,8 @@ impl Workspace {
                     TerminalViewEvent::Ground => cx.notify(),
                     // A paste with a picture and no words: the window knows what runs here (b858).
                     TerminalViewEvent::PictureOnly => this.paste_picture_into_agent(id, cx),
+                    // `Always open this kind` on a pane's card: the layout file keeps the list (`links::apps`).
+                    TerminalViewEvent::LinkTrusted(_) => this.touch(cx),
                 }
             }),
         ];

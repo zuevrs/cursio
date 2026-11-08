@@ -568,6 +568,49 @@ impl<'de> Deserialize<'de> for ScrollbarSetting {
     }
 }
 
+/// What a click on a link that opens another program (`vscode://`, `slack://`, `ssh://`, `mailto:`) does in a pane, as `[terminal] app_links` says it:
+/// `ask` (the usual) names the kind and the address on a card and lets the person answer, `always` opens it at once, `never` leaves it as text. The
+/// web and files are not in it: they never ask (`links::apps::door`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AppLinks {
+    #[default]
+    Ask,
+    Always,
+    Never,
+}
+
+impl AppLinks {
+    /// The setting a word names, in any case; what is not one is none.
+    pub fn from_word(word: &str) -> Option<AppLinks> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "ask" => Some(AppLinks::Ask),
+            "always" => Some(AppLinks::Always),
+            "never" => Some(AppLinks::Never),
+            _ => None,
+        }
+    }
+
+    /// How the file says it.
+    pub fn word(self) -> &'static str {
+        match self {
+            AppLinks::Ask => "ask",
+            AppLinks::Always => "always",
+            AppLinks::Never => "never",
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for AppLinks {
+    /// A word that is no setting, or a value that is no word, is `ask` with a note: the safest answer, and a link is not a reason to refuse the whole file.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = toml::Value::deserialize(deserializer)?;
+        Ok(value.as_str().and_then(AppLinks::from_word).unwrap_or_else(|| {
+            note!("config: terminal.app_links {value} is not ask, always or never; ask is used");
+            AppLinks::Ask
+        }))
+    }
+}
+
 /// Whether a pane's cursor blinks, as `[terminal] cursor_blink` says it. `off` (the usual) never does, as the panes have always been; `on` always
 /// does; `auto` does when the program asks for a blinking cursor (`printf '\e[1 q'`, which a shell's own setting may also say).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1113,6 +1156,9 @@ pub struct TerminalConfig {
     pub cursor_blink_interval: u32,
     /// Whether the cells that were copied light up for a moment (`copy_flash`: on unless the file says not). The `Copied` note is said either way.
     pub copy_flash: bool,
+    /// What a click on a link that opens another program does (`app_links`: `ask` unless the file says otherwise): the card that asks, the open at once, or
+    /// the link left as text. The kinds that were answered `Always open this kind` are not here but in the layout file (`State::trusted_link_schemes`).
+    pub app_links: AppLinks,
     /// What a tab and the head of a pane are called while a program sets a title of its own: that title (`shell`, as it has always been) or the
     /// running program and its folder (`generated`). A name that was typed, and one that an agent gave, win over both.
     pub tab_title: TabTitle,
@@ -1239,6 +1285,7 @@ impl Default for TerminalConfig {
             cursor_blink_speed: CursorBlinkSpeed::Normal,
             cursor_blink_interval: BLINK_USUAL_MS,
             copy_flash: true,
+            app_links: AppLinks::Ask,
             tab_title: TabTitle::Shell,
             force_palette: false,
             extended_palette: false,
@@ -4257,6 +4304,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether the cells that were copied light up for a moment, in the look's accent, so that a copy is seen to have been done. It does nothing
 # where the system is asked for less motion.
 # copy_flash = true
+# What a click on a link in a pane does when the link opens another program (vscode://, slack://, ssh://, mailto: ...): "ask" shows a card with the
+# kind and the address and you answer Open, Always open this kind, or Cancel; "always" opens it at once; "never" leaves it as text. Web links and
+# files never ask, and javascript: is never opened. The kinds you answered Always for are kept in the layout file, not here, and Settings, Terminal,
+# Trusted links lists them with a Remove on each.
+# app_links = "ask"
 # What a tab and the head of a pane are called while a program in it sets a title of its own (a shell's prompt, ssh, vim and the agents do):
 # "shell" shows that title, as it always has; "generated" shows the running program and the folder it is in instead. A name you typed for a
 # tab, and one that an agent gave it (`cursio name`), win over both.
@@ -5470,6 +5522,12 @@ pub struct State {
     /// the answer is kept for the text of the line, here and never in the config file. A layout from before the keys that run programs has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub key_runs_allowed: Vec<String>,
+    /// The kinds of link that open another program without asking (`vscode`, `slack`, `ssh` ...), each the scheme in lower case, in the order they were
+    /// trusted. A person adds one with `Always open this kind` on the card that a click on such a link brings up, and takes one away in Settings,
+    /// Terminal, Trusted links (`links/apps.rs`). It is the person's memory and not a layout, so it is none of `LAYOUT_KEYS` and a save keeps the
+    /// file's list unless this process changed it; a layout from before it has none, and an empty list writes no key.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trusted_link_schemes: Vec<String>,
     /// Whether the file had to be put right for it to be read (it was cut short, and what was whole in it was taken): set by the reading and never
     /// written; the window that restores the layout says it once, with what it had to put right itself (`mend`, b490).
     #[serde(skip)]
@@ -7199,6 +7257,7 @@ mod tests {
             project_colours: [("/Users/me/code/app".to_string(), "teal".to_string())].into(),
             muted: vec![1, 3],
             key_runs_allowed: vec!["~/bin/thing".into()],
+            trusted_link_schemes: vec!["vscode".into(), "slack".into()],
             mended: Default::default(),
         };
         let text = serde_json::to_string(&state).unwrap();
@@ -7838,6 +7897,10 @@ mod lens_doors_tests;
 
 #[cfg(test)]
 mod scrollbar_tests;
+
+// The key `app_links` and the kinds of link that are trusted (build186, l1).
+#[cfg(test)]
+mod app_links_tests;
 
 // The keys of the look of a pane's ground and selection (build108): what an empty file says, what the file's words give, the mistakes and the template.
 #[cfg(test)]

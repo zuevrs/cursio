@@ -464,6 +464,8 @@ pub enum Pick {
     SwitchCarries(config::SwitchCarries),
     /// Whether colours 16 to 255 are made from the look (`terminal.extended_palette`: off unless the file says on).
     ExtendedPalette(bool),
+    /// What a click on a link that opens another program does (`terminal.app_links`: `ask` unless the file says otherwise).
+    AppLinks(config::AppLinks),
     /// When a swipe of two fingers puts the list of the vertical tabs away and brings it back (`sidebar_swipe`).
     SidebarSwipe(config::SidebarSwipe),
     /// Whether the list of what goes on also keeps a tab with a program that is no agent running in it, and one whose program ended
@@ -848,6 +850,7 @@ impl Pick {
             Pick::ThreadCalls(calls) => one("", "thread_calls", Setting::Text(calls.word().to_string())),
             Pick::SwitchCarries(carries) => one("", "switch_carries", Setting::Text(carries.word().to_string())),
             Pick::ExtendedPalette(on) => one("terminal", "extended_palette", Setting::Bool(*on)),
+            Pick::AppLinks(how) => one("terminal", "app_links", Setting::Text(how.word().to_string())),
             Pick::SidebarSwipe(mode) => one("", "sidebar_swipe", Setting::Text(mode.word().to_string())),
             Pick::ActivityIdle(on) => one("", "activity_idle", Setting::Bool(*on)),
             Pick::ActivityEachProcess(on) => one("", "activity_each_process", Setting::Bool(*on)),

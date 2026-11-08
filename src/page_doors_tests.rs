@@ -59,7 +59,13 @@ const OPEN_DOORS: [(&str, usize, &str); 15] = [
         "the `Documentation` button of an empty list of subagents or plugins: one of two fixed https addresses of the program's own (`DOCS_SUBAGENTS`, `DOCS_PLUGINS`)",
     ),
     ("src/settings_ui/tools_page.rs", 1, "a pane of System Settings: a fixed address"),
-    ("src/view.rs", 1, "the link under the click in a terminal: `links::link_at` finds only `links::allowed` ones and files"),
+    // Mended to the new fact (build186, l1): the press on a link of a terminal moved from `src/view.rs` to `src/view/app_link.rs`, which gives the address to `links::open` in
+    // two places, and `links::link_at` also finds a link to another program: `links::apps::door` says whether it opens, asks (the card) or is left alone.
+    (
+        "src/view/app_link.rs",
+        2,
+        "the link under the click in a terminal: `links::apps::door` lets the web and a file that is there through, asks about a program's scheme (or opens it when the setting says Always or the kind is trusted) and refuses `javascript:` and the rest that are never opened",
+    ),
     ("src/workspace/browser_view.rs", 1, "`Open this page in your browser`: the page that the block shows, and only an address that `external_page` takes (https:// or http:// with a host)"),
     ("src/workspace/ship.rs", 1, "`ship_open_url`: only an address that begins with https:// or http://"),
     ("src/workspace/tab_facts.rs", 1, "`http://localhost:` and a port number that the program listens on"),
