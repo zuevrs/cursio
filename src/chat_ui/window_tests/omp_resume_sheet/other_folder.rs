@@ -26,7 +26,8 @@ fn home_with_a_session_of(name: &str, cwd: &Path) -> PathBuf {
     std::fs::create_dir_all(&dir).unwrap();
     let lines = [
         r#"{"type":"title","title":"Mend the link"}"#.to_string(),
-        format!(r#"{{"type":"session","id":"eeee5555","cwd":"{}"}}"#, cwd.display()),
+        // The folder goes into the text of a JSON line through the library, where the `\` of a Windows path would start an escape.
+        format!(r#"{{"type":"session","id":"eeee5555","cwd":{}}}"#, serde_json::to_string(&cwd.display().to_string()).unwrap()),
         r#"{"type":"message","message":{"role":"user","content":"Mend the link, please"}}"#.to_string(),
         r#"{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"Done."}]}}"#.to_string(),
     ];

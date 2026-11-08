@@ -24,7 +24,8 @@ fn omp_thread(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<
 
 /// What omp wrote for a session: its title record, its header (with `parentSession` for a copy) and one message.
 fn omp_file(path: &Path, id: &str, parent: Option<&Path>) {
-    let parent = parent.map(|parent| format!(r#","parentSession":"{}""#, parent.display())).unwrap_or_default();
+    // The path goes into the text of a JSON line through the library, where the `\` of a Windows path would start an escape.
+    let parent = parent.map(|parent| format!(r#","parentSession":{}"#, serde_json::to_string(&parent.display().to_string()).unwrap())).unwrap_or_default();
     let lines = [
         r#"{"type":"title","v":1,"title":"","source":"auto"}"#.to_string(),
         format!(r#"{{"type":"session","version":3,"id":"{id}","timestamp":"2026-11-02T20:00:00.000Z","cwd":"/tmp"{parent}}}"#),
