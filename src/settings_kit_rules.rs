@@ -75,7 +75,8 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     ("Shortcuts", "Tabs", 23, KEYS_TO_SCAN),
     ("Shortcuts", "Panes", 23, KEYS_TO_SCAN),
     ("Shortcuts", "Terminal", 10, KEYS_TO_SCAN),
-    ("Shortcuts", "Go to", 19, KEYS_TO_SCAN),
+    // Mended in fix265 to the new fact: build186 (l2) put the command `Insert recent path` (`keymap/table.rs`, no key by default, a person gives it one) into this group, so the list of its keys has one row more: 19 -> 20.
+    ("Shortcuts", "Go to", 20, KEYS_TO_SCAN),
     ("Shortcuts", "Cursio", 9, KEYS_TO_SCAN),
     ("Shortcuts", "no head, from Restore all defaults", 1, "the act after the last group of keys, alone and with no word over it: the Shortcuts page's own item"),
     ("Terminal", "Selection", 1, "one row and a block of colours under its head: the Terminal page's own item"),
