@@ -342,3 +342,35 @@ fn a_read_only_folder_keeps_the_file_and_the_window_says_why_after_asking_twice_
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::remove_file(dir.join("probe")).ok();
 }
+
+/// The window drawn afresh, so that the controls it names are the ones of this frame and none that an earlier frame had.
+fn draw(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+}
+
+#[gpui_kit::test]
+fn a_look_of_the_folder_of_looks_wears_the_mark_yours_in_the_picker_and_a_look_of_cursios_own_does_not(cx: &mut TestAppContext) {
+    // build185_rex_theme_editor, e3: a look that a person made in the scheme editor, wrote by hand or imported is theirs, and the row says so.
+    let own = OwnList::begin();
+    let (dir, _bin) = folders("yours", &[("test-del-midnight.toml", MIDNIGHT)]);
+    own.reload(&dir);
+    let (_guard, handle, view) = open(cx);
+    open_picker(cx, handle, &view);
+    // The looks of the folder stand after Cursio's own, so a word of the name brings the row to the top, where it is drawn.
+    press(cx, handle, "m i d n i g h t");
+    draw(cx, handle);
+    let drawn = crate::probe::all();
+    assert!(drawn.contains("theme-yours-test-del-midnight"), "the mark is on the row of the look of the folder:\n{drawn}");
+    assert!(drawn.contains("theme-delete-test-del-midnight"), "and the bin is beside it, as it was:\n{drawn}");
+    press(cx, handle, "cmd-backspace");
+    press(cx, handle, "n o r d");
+    draw(cx, handle);
+    let drawn = crate::probe::all();
+    assert!(words(cx, &view).contains("> Nord"), "{}", words(cx, &view));
+    assert!(!drawn.contains("theme-yours-"), "a look of Cursio's own is nobody's own:\n{drawn}");
+}

@@ -1,8 +1,8 @@
 //! The sheet that edits a colour scheme, as the shell holds it (`build185_rex_theme_editor`, e1). Settings, Appearance, asks for it (`Edit this scheme...`,
 //! `New scheme...`), and it is the shell's because it is put over the window like the import is, and because the colours it makes are worn by the
 //! window in front: the sheet hands each whole colour up as it is typed (`ThemeEditorEvent::Preview`) and the shell has that workspace wear it, the way
-//! the picker of schemes has it try one on (`workspace/look_editor.rs`). Closing puts the window back in the look it wore. Nothing is written by this
-//! file: what keeps a scheme comes after (`theme::custom::save`).
+//! the picker of schemes has it try one on (`workspace/look_editor.rs`). Closing puts the window back in the look it wore. A save is written by the sheet
+//! (`theme::custom::save`, a file of the folder of looks) and the shell only keeps the look it made as the window's own.
 
 use super::*;
 use crate::theme::Scheme;
@@ -52,7 +52,25 @@ impl Shell {
         match event {
             ThemeEditorEvent::Close => self.close_theme_editor(window, cx),
             ThemeEditorEvent::Preview(scheme) => self.wear_colours(scheme, window, cx),
+            ThemeEditorEvent::Saved(id) => self.keep_saved_scheme(id, window, cx),
         }
+    }
+
+    /// The sheet wrote a look: the folder of looks is read again, so that the look is in the list now and not a moment later when the listening to the folder
+    /// hears it, the window keeps the look as its own (written in the config, as a choice in the picker is), and the sheet is put away. Where the look
+    /// cannot be found after all (its file was taken away in the same moment) the window goes back to the look it wore.
+    fn keep_saved_scheme(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.schemes_woken(window, cx);
+        let Some(open) = self.theme_editor.take() else { return };
+        let kept = crate::theme::schemes::find(id).map(|scheme| scheme.id);
+        open.on.update(cx, |workspace, cx| {
+            match kept {
+                Some(id) => workspace.keep_scheme(id, window, cx),
+                None => workspace.put_colours_back(window, cx),
+            }
+            workspace.focus(window, cx);
+        });
+        cx.notify();
     }
 
     /// The window the sheet is for wears these colours, and the sheet, which is drawn in the window's colours, is told what they came to.

@@ -61,6 +61,7 @@ const UI: &[&str] = &[
     "src/theme_editor_ui.rs",
     "src/theme/custom/edit.rs",
     "src/theme/custom/edit/",
+    "src/theme/custom/save.rs",
     "src/region_ui.rs",
     "src/runs_inbox.rs",
     "src/schedule_words.rs",
