@@ -91,9 +91,10 @@ impl MacOnly {
 /// Whether a test has the pages drawn as Windows draws them.
 static PRETEND: AtomicBool = AtomicBool::new(false);
 
-/// Whether the system is Windows, as the pages ask it. A test that runs on a Mac says it is with `pretend_windows`; nothing else can.
+/// Whether the system is Windows, as the pages ask it. A test draws the pages as a Mac does whatever system runs it (the tests of a window are the Mac's on every system,
+/// as with `keymap::windows::windows_keys`), and a test that wants the pages of Windows says so with `pretend_windows`; nothing else can.
 pub(super) fn windows_here() -> bool {
-    cfg!(windows) || (cfg!(test) && PRETEND.load(Ordering::Relaxed))
+    if cfg!(test) { PRETEND.load(Ordering::Relaxed) } else { cfg!(windows) }
 }
 
 /// Has the pages of a window test drawn as Windows draws them. The window tests of one run share the one flag, so a test that sets it holds the
