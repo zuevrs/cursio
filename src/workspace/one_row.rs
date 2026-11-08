@@ -77,7 +77,15 @@ pub(super) const PANE_EDGE: f32 = 1.0;
 /// (the bar's own room, less the margin that the card has and the border `edge` that the head stands inside), or the head's own padding `own` in full screen, where
 /// there are none.
 pub(super) fn corner_padding(fullscreen: bool, scale: f32, own: f32, edge: f32) -> f32 {
-    if fullscreen { own } else { (left_room(false, scale) - INSET - edge / scale).max(own) }
+    // One row is a window of a Mac's or a Linux's (`one_row_allowed`), whose buttons are at the left: the room is theirs.
+    if fullscreen { own } else { (left_room_for(false, false, scale) - INSET - edge / scale).max(own) }
+}
+
+/// Whether a window of this system may be drawn in one row. A Windows window may not: its bar is its caption (`caption.rs`, `build199_win_one_row_native`), the three buttons stand
+/// at the right end of it, and a window with no bar would have them over the head of the pane at the top right, with nothing to keep that head clear. The list that is put away
+/// leaves the bar there, with the way back for the list first in it, as the browser's window has it.
+pub(super) fn one_row_allowed(windows: bool) -> bool {
+    !windows
 }
 
 /// What the corner takes from a head's room for its own words: the room of the window's buttons beyond the head's padding, and each button with the gap after it.
@@ -98,7 +106,7 @@ impl Workspace {
     /// Whether the window is drawn in one row now: the tabs are in a list at the side and the list is put away (`list_put_away`: a window under 480 points and a list
     /// that hides itself have their own ways), and the browser's window, which has all the room of the panes and a head of its own, is not open.
     pub(super) fn one_row(&self, window_width: f32) -> bool {
-        self.list_put_away(window_width) && !self.browser.window_open
+        one_row_allowed(cfg!(windows)) && self.list_put_away(window_width) && !self.browser.window_open
     }
 
     /// Where the cards (the panes and the panels beside them) begin from the top: under the bar, or in one row the rim's `INSET` below the window's edge, the same rim
@@ -145,7 +153,7 @@ impl Workspace {
     pub(super) fn corner_drag(&self, corner: Corner) -> Option<gpui_kit::AnyElement> {
         corner.lights.then(|| {
             probe::named(
-                div().absolute().top_0().left_0().w(px((corner.pad - 8.0).max(0.0))).h_full().on_mouse_down(MouseButton::Left, drag_window),
+                crate::caption::drags_the_window(div().absolute().top_0().left_0().w(px((corner.pad - 8.0).max(0.0))).h_full()),
                 || "one-row-drag".to_string(),
             )
             .into_any_element()
@@ -249,6 +257,12 @@ mod tests {
         assert!(!lines[0].enabled && lines[0].why_not == Some(TASKS_ON_THIS_MAC), "{:?}", lines[0].why_not);
         assert!(lines[1].enabled && lines[1].why_not.is_none(), "the Files line has no reason to give");
         assert_eq!(keys.last().copied(), Some("settings"), "Settings stays the last of the bar's lines");
+    }
+
+    #[test]
+    fn a_windows_window_keeps_its_bar_for_the_caption_and_has_no_one_row() {
+        assert!(!one_row_allowed(true), "the buttons stand at the right end of the bar: with no bar they would be over the head of the pane at the top right");
+        assert!(one_row_allowed(false), "a Mac's and a Linux's window have the one row, as they had");
     }
 
     #[test]

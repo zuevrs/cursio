@@ -68,13 +68,14 @@ impl Workspace {
             .right_0()
             .h(px(bar_h))
             .pl(px(pad_left))
-            .pr(px(INSET))
+            // The three buttons of a Windows window stand over the right end of this row (`caption.rs`), and the search keeps clear of them.
+            .pr(px(INSET + crate::caption::room(window)))
             .flex()
             .items_center()
             .gap(px(crate::design::rhythm::BETWEEN_THINGS))
             // The window has no title bar of its own to drag it by: the traffic lights' room and the free part of the bar do the job, as they do with tabs.
             .when(!window.is_fullscreen(), |this| {
-                this.child(div().absolute().top_0().left_0().w(px(pad_left - 8.0)).h_full().on_mouse_down(MouseButton::Left, drag_window))
+                this.child(crate::caption::drags_the_window(div().absolute().top_0().left_0().w(px(pad_left - 8.0)).h_full()))
             })
             .children(sessions)
             .children(plus)
@@ -83,7 +84,7 @@ impl Workspace {
                     .id("empty-bar-free")
                     .flex_1()
                     .h_full()
-                    .on_mouse_down(MouseButton::Left, drag_window)
+                    .map(crate::caption::drags_the_window)
                     // The free part of the bar is where the window is dressed: a right press opens Customize View, as it does with tabs.
                     .on_mouse_down(MouseButton::Right, self.customize_on_right_press(cx)),
                 || "empty-bar-free".to_string(),

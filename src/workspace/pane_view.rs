@@ -1807,7 +1807,7 @@ impl Workspace {
                     .whitespace_nowrap()
                     .text_size(px(12.5))
                     // The window has no title bar of its own to take it by: in one row the free part of a head in the top row does it, as the bar's did.
-                    .when(self.heads_the_window(id), |line| line.on_mouse_down(MouseButton::Left, drag_window))
+                    .when(self.heads_the_window(id), crate::caption::drags_the_window)
                     .when(!place.is_empty(), |line| {
                         line.child(
                             div()

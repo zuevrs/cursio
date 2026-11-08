@@ -1,80 +1,128 @@
-//! The caption of the window on Windows: a row along the top with the place that moves the window and the three buttons that a Mac draws as its traffic lights.
+//! The caption of the window on Windows: the three buttons that a Mac draws as its traffic lights, at the right end of the bar, and the free parts of the bar that move the window.
+//!
+//! One row (`build199_win_one_row_native`, the owner's «один ряд»): the bar IS the caption, as in every Windows window. Before, the caption was a row of 32 points of its own with the word
+//! `Cursio` in it, over the window's own bar, and a window that was to look like the Mac's looked like two bars. Now the three buttons stand at the right end of the bar, as
+//! tall as the bar, and over everything the window draws; the free parts of the bar, of the head of a list and of the heads of the panes are the place that moves the window; the bar keeps
+//! clear of the buttons (`room`); and the room that a Mac keeps for its traffic lights at the left is not kept here (`workspace::left_room`).
 //!
 //! GPUI's Windows window has no title bar of the system (it is made without `WS_CAPTION`, whatever the title bar options say), so these are the app's to draw.
 //! The platform answers for them as soon as an element says what it is for (`window_control_area`): the hit test of the window gives `HTCAPTION`,
 //! `HTMINBUTTON`, `HTMAXBUTTON` and `HTCLOSE` to the places, and the system moves the window, minimizes it, maximizes or restores it and closes it (a double press on
 //! the place that moves it maximizes, as in any Windows window). That is the kit's own way and takes no dependency and no call into the system of ours.
 //!
-//! The drag area and the buttons are separate places that do not overlap: the platform takes the first area that the pointer is over, in the order they were drawn,
-//! so a drag area under the buttons would take their presses.
+//! The platform takes the first area, in the order they were drawn, whose element the pointer reaches. The buttons are drawn last, over everything, in a container that blocks what
+//! is under it, so no place that moves the window, however it was drawn, takes a press that is theirs. The free parts of the bar say they move the window with `drags_the_window`,
+//! which on a Mac and a Linux is the press that asks the system for the move (`workspace::drag_window`), as it was; `start_window_move` does nothing on Windows, where the
+//! system does the move itself once the hit test has said `HTCAPTION`.
 //!
-//! A Mac and a Linux get no row and nothing under the content: `wrap` gives back what it was given. A Windows window has no glass behind it, so `wrap` lays the look's solid ground under
-//! everything (full screen too). What the row is made of, with no window, is in `rules`; what lies under the picture is read in `ground_tests`.
+//! A Mac and a Linux get no buttons and nothing under the content: `wrap` gives back what it was given. A Windows window has no glass behind it, so `wrap` lays the look's solid
+//! ground under everything (full screen too). What the buttons are made of, with no window, is in `rules`; what lies under the picture is read in `ground_tests`, and where the
+//! buttons stand in `buttons_tests`.
 
 mod rules;
 #[cfg(all(test, feature = "offscreen"))]
+mod buttons_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod ground_tests;
 
+use crate::scale::px;
 use crate::theme::Theme;
-use gpui_kit::{AnyElement, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Window, WindowControlArea, div, px};
-use rules::{BUTTON_WIDTH, Button};
+use gpui_kit::{AnyElement, InteractiveElement, IntoElement, MouseButton, ParentElement as _, Styled as _, Window, WindowControlArea, div};
+use rules::{BUTTON_WIDTH, Button, COVER_HEIGHT};
 
-/// The window's content, with the caption row over it where the window is a Windows one: the content is laid out below the row, and the row is drawn over everything the
-/// window draws, so that a sheet that covers the window leaves the buttons in reach. Anywhere else the content is what it was.
-pub(crate) fn wrap(content: impl IntoElement, theme: Theme, window: &Window) -> AnyElement {
-    wrap_as(cfg!(windows), content, theme, window)
+/// The window's content, with the three buttons over it where the window is a Windows one: the content takes the whole window, and the buttons are drawn over everything
+/// the window draws (`covered` says that a sheet is over the window, and then a strip along the top that moves the window stays over the sheet too). Anywhere else the
+/// content is what it was.
+pub(crate) fn wrap(content: impl IntoElement, theme: Theme, covered: bool, window: &Window) -> AnyElement {
+    wrap_as(cfg!(windows), content, theme, covered, window)
 }
 
 /// `wrap` for a window that is a Windows one (`windows`) or is not: the one choice that `cfg!(windows)` makes, as an argument, so that a window test draws either, whatever
 /// it is built for.
-pub(crate) fn wrap_as(windows: bool, content: impl IntoElement, theme: Theme, window: &Window) -> AnyElement {
+pub(crate) fn wrap_as(windows: bool, content: impl IntoElement, theme: Theme, covered: bool, window: &Window) -> AnyElement {
     if !windows {
         return content.into_any_element();
     }
     // A Mac puts a glass behind everything the app draws, so the bar is clear and a card keeps three quarters of its colour; a Windows window has nothing behind it, and
     // what has an alpha lets the desktop through (the first Windows look of 2026-11-08: the bar not to be seen, the cards see-through). The ground is the solid tone of the window.
-    let ground = div().size_full().relative().bg(theme.ground);
-    let row = rules::height(windows, window.is_fullscreen());
-    if row == 0.0 {
-        return ground.child(content).into_any_element();
+    let ground = div().size_full().relative().bg(theme.ground).child(content);
+    let room = rules::room(windows, window.is_fullscreen());
+    if room == 0.0 {
+        return ground.into_any_element();
     }
-    ground
-        .child(div().absolute().top(px(row)).left_0().right_0().bottom_0().child(content))
-        .child(caption(theme, row, window.is_maximized()))
-        .into_any_element()
+    let ground = if covered { ground.child(cover_strip(room)) } else { ground };
+    ground.child(buttons(theme, window.is_maximized())).into_any_element()
 }
 
-/// The row: the place that moves the window with the name of the app in it, and the three buttons at the right.
-fn caption(theme: Theme, row: f32, maximized: bool) -> impl IntoElement {
+/// How much of the right end of the top row the three buttons take in this window, in design points: nothing where the window is not a Windows one or is in full screen.
+/// The bar, the head of a list at the right and the bar of a window with no tab keep this much clear.
+pub(crate) fn room(window: &Window) -> f32 {
+    rules::room(cfg!(windows), window.is_fullscreen())
+}
+
+/// A place that takes the window by a press: the free part of the bar, of a list's head, of a pane's head. On a Windows window it says what it is (the caption) and the system
+/// moves the window and maximizes it on a double press; anywhere else a press asks the system for the move. It must not be under a button or another control that is pressed:
+/// the platform gives the press to the first place that was drawn.
+pub(crate) fn drags_the_window<E: InteractiveElement>(element: E) -> E {
+    drags_the_window_as(cfg!(windows), element)
+}
+
+/// `drags_the_window` for a window that is a Windows one (`windows`) or is not.
+fn drags_the_window_as<E: InteractiveElement>(windows: bool, element: E) -> E {
+    if windows {
+        element.window_control_area(WindowControlArea::Drag)
+    } else {
+        element.on_mouse_down(MouseButton::Left, crate::workspace::drag_window)
+    }
+}
+
+/// The place that takes the window by a press under the controls of a row, on a Mac and a Linux: the whole row, drawn first, with the controls over it. A Windows window has
+/// none: the platform gives the press to the first place that was drawn, and a place under a control would take the control's presses (`drag_between` is the Windows way).
+pub(crate) fn drag_under_row() -> Option<gpui_kit::Div> {
+    drag_under_row_as(cfg!(windows))
+}
+
+fn drag_under_row_as(windows: bool) -> Option<gpui_kit::Div> {
+    (!windows).then(|| drags_the_window_as(false, div().absolute().top_0().left_0().size_full()))
+}
+
+/// The place that takes the window by a press between the controls of a row, as a child of its own that takes the room the controls leave: on a Windows window only (a
+/// Mac's and a Linux's is the one under the row, `drag_under_row`).
+pub(crate) fn drag_between() -> Option<gpui_kit::Div> {
+    drag_between_as(cfg!(windows))
+}
+
+fn drag_between_as(windows: bool) -> Option<gpui_kit::Div> {
+    windows.then(|| drags_the_window_as(true, div().flex_1().h_full()))
+}
+
+/// The strip that moves the window while a sheet covers it: along the top, 28 points high, clear of the buttons. The sheets of a Mac have one of their own, which
+/// stops the press (a press that is stopped does not reach the system's move on Windows); this is over them, takes what is under it, and is the one that moves the window.
+fn cover_strip(room: f32) -> impl IntoElement {
+    crate::probe::named(
+        drags_the_window_as(true, div().absolute().top_0().left_0().right(px(room)).h(px(COVER_HEIGHT)).occlude()),
+        || "caption-cover".to_string(),
+    )
+}
+
+/// The three buttons, at the right end of the top row, as tall as the bar. Nothing is behind them but what the bar draws, so they have no ground of their own; the container takes the
+/// pointer from what is under it, so that the press of a button is not the press of a place that moves the window.
+fn buttons(theme: Theme, maximized: bool) -> impl IntoElement {
     div()
         .absolute()
         .top_0()
-        .left_0()
         .right_0()
-        .h(px(row))
+        .h(px(crate::design::top_row().bar))
         .flex()
-        .items_center()
-        .bg(theme.bar)
-        .child(
-            div()
-                .flex_1()
-                .h_full()
-                .pl(px(12.0))
-                .flex()
-                .items_center()
-                .window_control_area(WindowControlArea::Drag)
-                .text_size(px(12.0))
-                .text_color(theme.text_faint)
-                .child("Cursio"),
-        )
-        .child(div().flex().h_full().children(Button::ALL.into_iter().map(|button| button_of(button, theme, maximized))))
+        .occlude()
+        .children(Button::ALL.into_iter().map(|button| button_of(button, theme, maximized)))
 }
 
 /// One button: the system's picture in the system's width, with the wash that a button of the window has when it is pointed at (the close button's is the red of
 /// what ends something).
 fn button_of(button: Button, theme: Theme, maximized: bool) -> impl IntoElement {
     let (wash, ink) = if button == Button::Close { (theme.danger, theme.on_fill) } else { (theme.pill_hover, theme.text) };
-    div()
+    let element = div()
         .id(button.id())
         .flex()
         .items_center()
@@ -90,5 +138,6 @@ fn button_of(button: Button, theme: Theme, maximized: bool) -> impl IntoElement 
         .text_size(px(10.0))
         .text_color(theme.text_dim)
         .hover(move |style| style.bg(wash).text_color(ink))
-        .child(button.glyph(maximized))
+        .child(button.glyph(maximized));
+    crate::probe::named(element, move || button.id().to_string())
 }

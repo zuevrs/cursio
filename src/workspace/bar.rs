@@ -848,6 +848,9 @@ impl Workspace {
         } else {
             left_room(window.is_fullscreen(), crate::scale::factor())
         };
+        // The three buttons of a Windows window stand at the right end of this row, over it (`caption.rs`): the bar is the caption, and what it draws keeps clear of them. A list at
+        // the right holds that corner (its head keeps clear: `side_column`), and the bar ends short of it.
+        let caption = bar_caption_room(edges.right, crate::caption::room(window));
         // What stands to the left of the right side and does not give way: the traffic lights' room, the sessions' toggle, the layout
         // button (where the strip has it), the least of the tabs (the list of them and the plus), and the gap that the free space between
         // them and the right side has on its far side (it has none of its own when there is no room, but the bar's gap is there on both
@@ -860,11 +863,12 @@ impl Workspace {
             + if new_tab_drawn { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             // The mark that a newer Cursio or agent is out (`update_notice`): a dot and a word, or the dot alone in a window under 480 points.
             + update_notice::mark_room(self.update_mark_count(), window_width)
-            + controls::SM;
+            + controls::SM
+            + caption;
         // The heads that stand in this row take what the strip's tabs take along the top: the cards before the last head and its least (`head_row::HEAD_LEAST`), so that the buttons at
         // the right give way before that head does.
         let taken = if merged {
-            self.heads_take(left) + update_notice::mark_room(self.update_mark_count(), window_width) + controls::SM
+            self.heads_take(left) + update_notice::mark_room(self.update_mark_count(), window_width) + controls::SM + caption
         } else {
             taken
         };
@@ -875,7 +879,7 @@ impl Workspace {
         let draws = bar_draws(window_width - edges.list() - taken, &bar_hidden_now, alerts.total() > 0, !self.dock_drawn(files_panel::Side::Left, window));
         // The last head of the row stops short of where the buttons begin: the place the last frame measured, or until there is one what their slots say (`head_row.rs`).
         if merged {
-            self.note_group_left(window_width, &draws, update_notice::mark_room(self.update_mark_count(), window_width));
+            self.note_group_left(window_width, &draws, update_notice::mark_room(self.update_mark_count(), window_width) + caption);
         }
         // What is not drawn is a line of the one menu: the right side's, and what the person hid on the left (where the button would stand).
         let away: Vec<&'static str> = chrome_buttons::buttons(chrome_buttons::Place::Bar)
@@ -902,7 +906,7 @@ impl Workspace {
             .right(px(edges.right))
             .h(px(bar_height))
             .pl(px(pad_left))
-            .pr(px(INSET))
+            .pr(px(INSET + caption))
             .flex()
             .items_center()
             .gap(px(design::rhythm::BETWEEN_THINGS))
@@ -911,15 +915,7 @@ impl Workspace {
             // The window has no title bar of its own to drag it by, so the
             // empty parts of this one do the job. (With a sidebar, the traffic lights are on that.)
             .when(left == 0.0 && !window.is_fullscreen(), |this| {
-                this.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .w(px(pad_left - 8.0))
-                        .h_full()
-                        .on_mouse_down(MouseButton::Left, drag_window),
-                )
+                this.child(crate::caption::drags_the_window(div().absolute().top_0().left_0().w(px(pad_left - 8.0)).h_full()))
             })
             // The way back for a list that was put away stands first, where the head of the list had the button that put it away.
             .children(show_toggle)
@@ -986,10 +982,7 @@ impl Workspace {
             // With nothing named here the free part of the bar is a place to take the window by, as the strip's free end is.
             .when(vertical && !top.front_in_bar && !merged, |this| {
                 this.child(
-                    div()
-                        .flex_1()
-                        .h_full()
-                        .on_mouse_down(MouseButton::Left, drag_window)
+                    crate::caption::drags_the_window(div().flex_1().h_full())
                         .on_mouse_down(MouseButton::Right, self.customize_on_right_press(cx)),
                 )
             })
@@ -1063,7 +1056,7 @@ impl Workspace {
                             .rounded(px(design::R_SMALL))
                             .when(tab_drop::script_drag_over_strip(), |el| el.bg(design::selected(&theme, Tone::Ground)))
                             .hover(|style| style)
-                            .on_mouse_down(MouseButton::Left, drag_window)
+                            .map(crate::caption::drags_the_window)
                             // The free part of the bar is where the window is dressed: a right press opens Customize View.
                             .on_mouse_down(MouseButton::Right, self.customize_on_right_press(cx))
                             // A tab carried to the free space of the strip goes to the end, as on the plus, and the gap of the row is there.
@@ -1593,6 +1586,13 @@ pub const MAX_STRIP_THUMB_CARDS: usize = 16;
 /// Returns the height of the horizontal top bar (`44pt` at rest, `38pt` in the compact look (`design::top_row`), `116pt` when expanded).
 pub fn strip_bar_height(expanded: bool) -> f32 {
     if expanded { STRIP_EXPANDED_HEIGHT } else { bar_row() }
+}
+
+/// How much of the bar's right end the window's three buttons take (`caption::room`, in design points), given how far a list at the right of the window holds the corner
+/// (`edges_right`, nothing without one): a list that stands at the right edge has the buttons over its own head (`side_column` keeps that clear), and the bar ends short
+/// of it, so the bar keeps nothing of its own clear there.
+pub(super) fn bar_caption_room(edges_right: f32, caption: f32) -> f32 {
+    if edges_right > 0.0 { 0.0 } else { caption }
 }
 
 /// Builds up to `MAX_STRIP_THUMB_CARDS` (`168x96pt`) live thumbnail cards around `active` for the horizontal tab strip

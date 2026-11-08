@@ -37,6 +37,13 @@ pub(super) fn head_has_sessions(column: f32, left: f32) -> bool {
     column >= left + 4.0 * crate::design::rhythm::CONTROL + 3.0 * crate::design::rhythm::BETWEEN_THINGS + HEAD_RIGHT
 }
 
+/// Whether the head of a column `column` wide keeps the eye: always for a list at the left, and for a list at the right edge (`at_right`) when the head, with `left` and `right` kept clear
+/// (the right is where the three buttons of a Windows window stand over the head: `caption.rs`), has room for the eye after the two buttons that the list keeps there (the one that puts
+/// the list away, and the layout button). At 240 points and with the buttons' 138 it has none, and the eye is a line of the palette and of the View menu; a wider column has it.
+pub(super) fn head_has_eye(column: f32, left: f32, right: f32, at_right: bool) -> bool {
+    !at_right || column >= left + 3.0 * crate::design::rhythm::CONTROL + 2.0 * crate::design::rhythm::BETWEEN_THINGS + right
+}
+
 /// How often the ages are painted again while the window is in front.
 const AGES_EVERY: Duration = Duration::from_secs(60);
 /// The size of the branch that a tab has before its title when another pane began it.
@@ -1880,6 +1887,10 @@ impl Workspace {
         // in it (its panel opens at the left, and its button stays in the bar), and its drawer has no door button: the bar's own, at the left, is not covered.
         let at_right = self.list_at_right();
         let head_left = if at_right { HEAD_RIGHT } else { left_room(window.is_fullscreen(), crate::scale::factor()) };
+        // The three buttons of a Windows window stand over the right end of the top row (`caption.rs`): the head of a list at the right edge keeps clear of them, and a column
+        // too narrow for all three of its buttons beside them drops the eye (`head_has_eye`).
+        let head_right = HEAD_RIGHT + if at_right { crate::caption::room(window) } else { 0.0 };
+        let eye = eye.filter(|_| head_has_eye(width, head_left, head_right, at_right));
         let hide_button = (!in_drawer).then(|| self.hide_toggle(cx));
         let sessions_button = (!at_right && (in_drawer || head_has_sessions(width, head_left))).then(|| self.sessions_toggle(cx));
         let door_button = if in_drawer {
@@ -1893,13 +1904,13 @@ impl Workspace {
             .h(px(bar_row()))
             .flex_none()
             .pl(px(head_left))
-            .pr(px(HEAD_RIGHT))
+            .pr(px(head_right))
             .flex()
             .when(at_right, |this| this.flex_row_reverse())
             .items_center()
             .justify_between()
-            // The window has no title bar of its own to drag it by: the empty part of this row does the job.
-            .child(div().absolute().top_0().left_0().size_full().on_mouse_down(MouseButton::Left, drag_window))
+            // The window has no title bar of its own to drag it by: the empty part of this row does the job (under the buttons on a Mac, between them on Windows).
+            .children(crate::caption::drag_under_row())
             // Rex's first row: the button that puts the list away at the left, the button of the sessions after it, the layout button after that
             // (the way back to the tabs along the top, in the place where the strip has the way here) and the eye at the right, so that the bar over
             // the panes has none of them. In the drawer of a hidden list the second button is the one that puts the drawer away: it stands where the
@@ -1914,6 +1925,7 @@ impl Workspace {
                     .children(sessions_button)
                     .children(door_button),
             )
+            .children(crate::caption::drag_between())
             .children(eye);
         let foot = div().flex_none().h(px(FOOT)).px(px(14.0)).flex().items_center().child(probe::named(
             controls::bar_button("new-tab", assets::PLUS, theme)
@@ -2066,7 +2078,7 @@ impl Workspace {
                     .items_center()
                     .gap(px(8.0))
                     // Empty parts of the bar drag the window; so does the name of the tab.
-                    .on_mouse_down(MouseButton::Left, drag_window)
+                    .map(crate::caption::drags_the_window)
                     .child(self.side_face_small(row))
                     // The name and its folder are one line in one size (`name_and_rest`): the folder was 11.5 points beside a name of 12.5.
                     .child(super::name_and_rest::name_and_rest(
