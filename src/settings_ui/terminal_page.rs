@@ -562,6 +562,14 @@ impl SettingsView {
                 "clipboard osc 52 paste copy program programs tmux vim ssh remote write off allow escape sequence",
                 programs_copy,
             ),
+            // What a program's link may do on this Mac stands with what a program may copy to it: a card of its own over one row is not a card
+            // (`terminal_calm.rs`), so the row is the last of this one and the kinds that were said Always for (`trusted_links.rs`) follow it.
+            self.row("Links that open apps", super::trusted_links::APP_LINKS.0, super::trusted_links::APP_LINKS.1, app_links),
+            Item::Block {
+                label: "Trusted links",
+                words: super::trusted_links::TRUSTED_LINKS_WORDS,
+                body: self.trusted_links_block(cx).into_any_element(),
+            },
             Item::Heading("Keyboard"),
             self.row("Option as Meta", OPTION_KEY.0, OPTION_KEY.1, meta),
             self.row(
@@ -598,14 +606,6 @@ impl SettingsView {
                 "history lines buffer scroll back memory output each pane keeps more lines use more memory",
                 scrollback,
             ),
-            // A link in the output that opens another program: whether it asks, and the kinds that were said Always for (`trusted_links.rs`).
-            Item::Heading("Links"),
-            self.row("Links that open apps", super::trusted_links::APP_LINKS.0, super::trusted_links::APP_LINKS.1, app_links),
-            Item::Block {
-                label: "Trusted links",
-                words: super::trusted_links::TRUSTED_LINKS_WORDS,
-                body: self.trusted_links_block(cx).into_any_element(),
-            },
             Item::Heading("Commands"),
             // The `cursio` command on the PATH, which a terminal outside Cursio and the panes inside it run (`command_row`).
             self.command_line_item(cx),

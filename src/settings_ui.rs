@@ -3902,6 +3902,8 @@ impl SettingsView {
                     "clipboard osc 52 paste copy program programs tmux vim ssh remote write off allow escape sequence",
                     None,
                 ),
+                ("Links that open apps", trusted_links::APP_LINKS.0.to_string(), trusted_links::APP_LINKS.1, None),
+                ("Trusted links", String::new(), trusted_links::TRUSTED_LINKS_WORDS, None),
                 ("Option as Meta", terminal_page::OPTION_KEY.0.to_string(), terminal_page::OPTION_KEY.1, None),
                 (
                     "Secure Keyboard Entry",
@@ -3935,8 +3937,6 @@ impl SettingsView {
                     "history lines buffer scroll back memory output each pane keeps more lines use more memory",
                     None,
                 ),
-                ("Links that open apps", trusted_links::APP_LINKS.0.to_string(), trusted_links::APP_LINKS.1, None),
-                ("Trusted links", String::new(), trusted_links::TRUSTED_LINKS_WORDS, None),
                 (
                     command_row::COMMAND_LINE_TITLE,
                     self.command_line.view().detail,
