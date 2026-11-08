@@ -196,6 +196,16 @@ pub const SPEC: VendorSpec = VendorSpec {
         home_file: "settings.json",
         folder_files: &[".claude/settings.local.json", ".claude/settings.json"],
         settings_name: "Claude",
+        // What outranks that file is the settings of the flag layer: claude-agent-acp 0.99.0 reads them from `_meta.claudeCode.options.settings` of the requests that open a session and
+        // starts its program again when they change (`.par/ref/claude_effort/`: the proof, with the adapter's own source named); an adapter before it reads none (build196, e1). The
+        // adapter's own choice of levels is `default` and the key's word for no level is `unset`.
+        door: Some(super::forced_effort::LevelDoor {
+            adapter: "claude-agent-acp",
+            since: "0.99.0",
+            env_at: &["claudeCode", "options", "settings", "env"],
+            own_choice: "default",
+            no_level: "unset",
+        }),
     }),
     // The plan's table (section 4): native on Windows. Its places are those of `claude_setup.html:1748-1793` of the plan's saved pages: the installer
     // puts `claude.exe` under `.local\bin` and the versions of the program under `.local\share\claude`; the agent keeps `.claude` and `.claude.json`.

@@ -23,6 +23,7 @@ mod own_files;
 mod change_hold;
 mod tray;
 mod model_wait;
+mod level_door;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -749,6 +750,8 @@ pub struct Engine {
     /// The agent takes more folders for a session than the one it works in (`sessionCapabilities.additionalDirectories`): the git folders of
     /// a Worktree are told to it that way (`session.rs`, `extra_dirs`).
     can_extra_dirs: bool,
+    /// The door for the level that the person's own settings force on an agent that has one, and what is told through it (`level_door.rs`).
+    level: level_door::Level,
     can_image: bool,
     /// The agent takes the text of a file in the message itself (`promptCapabilities.embeddedContext`), as an embedded resource.
     can_embed: bool,
@@ -949,6 +952,7 @@ impl Engine {
             can_load: false,
             can_resume: false,
             can_extra_dirs: false,
+            level: level_door::Level::default(),
             can_image: false,
             can_embed: false,
             replaying: false,
