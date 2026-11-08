@@ -35,7 +35,7 @@ fn an_at_offers_more_than_files_and_what_is_chosen_goes_along_with_the_message_a
         assert_eq!((pill.kind, pill.label.as_str()), (context::Kind::Terminal, "zsh"));
         let kept = std::fs::read_to_string(&view.files[0].path).unwrap();
         assert!(kept.starts_with("# Terminal: zsh\n") && kept.ends_with("$ cargo test\nok\n"), "{kept}");
-        assert!(view.files[0].path.contains("cursio-context/terminal-"), "{}", view.files[0].path);
+        assert!(crate::os_paths::with_slashes(&view.files[0].path).contains("cursio-context/terminal-"), "{}", view.files[0].path);
     });
     // A function is named by `@symbol:`: the source is read once, and what is chosen is the function with its comment.
     write(cx, "and @symbol:offer");
