@@ -34,7 +34,7 @@ pub(super) struct MoreFacts {
     pub remote: bool,
     /// The tabs are in the list at the left (the layout button's line says where it goes).
     pub vertical: bool,
-    /// The list at the side shows only what the agents do (the eye is lit): the eye's line says where a press goes, as its button's tip does.
+    /// The list at the side shows only what the agents do (the eye is lit): the filter's line has a check at its right, and its words stay (`build201_tabs_calm` t5, A671).
     pub activity: bool,
 }
 
@@ -52,6 +52,9 @@ pub(super) struct MoreLine {
     pub detail: Option<String>,
     /// The keys that do the same, as the keymap says them now (a line of a pane's menu takes the same words, `one_row.rs`).
     pub keys: Option<&'static str>,
+    /// A check stands at the right of the line: it is a switch, and it is on (the filter's line while the list shows only what the agents do). The words of such a line do
+    /// not change with it; the layout's line is not a switch but a place to go to, and its words say where.
+    pub checked: bool,
 }
 
 /// Why a new task is greyed in a window that is on another computer: said beside the line here, and as the tip of the line when a pane's menu has it.
@@ -86,20 +89,24 @@ pub(super) fn more_lines(facts: &MoreFacts) -> Vec<MoreLine> {
         enabled,
         detail,
         keys,
+        checked: false,
     };
     let mut lines = Vec::new();
     for id in facts.away.iter().copied() {
         let Some(button) = crate::chrome_buttons::button(id) else { continue };
-        // The layout and the eye say where a press takes the list, in the words of their buttons' tips.
+        // The layout says where a press takes the list, in the words of its button's tip. The filter is a switch and keeps ONE word, `Only what the agents do`, whichever way it
+        // stands: a check at the right says that it is on (A671: the flip to `Every tab` read as a second row, and nothing said which of the two the list was in).
         let label = match id {
             "tabs-layout" => bar::layout_button_face(facts.vertical).1,
-            "side-eye" => sidebar::eye_words(facts.activity),
+            "side-eye" => sidebar::eye_words(false),
             _ => button.words,
         };
         let blocked = id == "bar-new-task" && facts.remote;
         let keys = if button.key.is_empty() { None } else { crate::keymap::live::hint(button.key) };
         let detail = blocked.then(|| TASKS_ON_THIS_MAC.to_string());
-        lines.push(line(label, id, MoreDo::Button(id), away_icon(id, facts.vertical), !blocked, detail, keys));
+        let mut made = line(label, id, MoreDo::Button(id), away_icon(id, facts.vertical), !blocked, detail, keys);
+        made.checked = id == "side-eye" && facts.activity;
+        lines.push(made);
     }
     let mut rest = vec![
         line("Browser", "bar-browser", MoreDo::Browser, assets::GLOBE, true, None, None),
@@ -151,9 +158,12 @@ impl Workspace {
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
                         let look = controls::MenuLook { icon: Some(line.icon), keys: line.keys.map(Into::into), ..Default::default() };
-                        let row = controls::menu_line(line.label, look, enabled, theme).children(line.detail.clone().map(|detail| {
-                            div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(detail))
-                        }));
+                        let row = controls::menu_line(line.label, look, enabled, theme)
+                            .children(line.detail.clone().map(|detail| {
+                                div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(detail))
+                            }))
+                            // The check of a switch that is on, at the right end as the check of a choice in a list (`select-NAME-tick`).
+                            .children(line.checked.then(|| probe::named(div().flex_none().child(glyph(assets::CHECK, controls::ICON_SMALL, theme.text)), move || format!("{key}-check"))));
                         probe::named(row, move || key.to_string())
                     })
                     .disabled(!enabled)
@@ -291,11 +301,12 @@ mod tests {
         assert_eq!((line(true).label, line(true).icon), ("Horizontal tabs", bar::layout_button_face(true).0));
     }
 
+    // Mended to the new fact (`build201_tabs_calm` t5, A671): the filter's line keeps its one word and a check says that it is on; it was `Every tab` while the list was filtered.
     #[test]
-    fn the_eye_line_says_where_it_goes_as_its_button_does_and_shares_no_picture_with_customize_view() {
+    fn the_eye_line_keeps_its_one_word_and_shares_no_picture_with_customize_view() {
         let line = |activity| more_lines(&MoreFacts { away: vec!["side-eye"], activity, ..facts() })[0].clone();
         assert_eq!((line(false).label, line(false).what), ("Only what the agents do", MoreDo::Button("side-eye")));
-        assert_eq!((line(true).label, line(true).what), ("Every tab", MoreDo::Button("side-eye")));
+        assert_eq!((line(true).label, line(true).what), ("Only what the agents do", MoreDo::Button("side-eye")));
         // The eye's own picture is Customize View's line, and no two lines of this menu share one.
         let all = more_lines(&MoreFacts { away: vec!["tabs-layout", "side-eye", "new-tab"], computers: true, ..facts() });
         let mut icons: Vec<&str> = all.iter().map(|line| line.icon).collect();
@@ -303,5 +314,18 @@ mod tests {
         icons.sort_unstable();
         icons.dedup();
         assert_eq!(icons.len(), count, "no two lines share a picture: {all:?}");
+    }
+
+    /// A press on the filter's line flips the list, and the line does not change its words with it (A671, `build201_tabs_calm` t5): `Only what the agents do` before and after,
+    /// and the layout line, whose words say where a press goes, keeps its flip.
+    #[test]
+    fn the_filter_line_keeps_one_word_whether_the_list_is_filtered_or_not_and_the_layout_line_keeps_its_flip() {
+        let eye = |activity| more_lines(&MoreFacts { away: vec!["side-eye"], activity, ..facts() })[0].clone();
+        assert_eq!(eye(false).label, "Only what the agents do");
+        assert_eq!(eye(true).label, "Only what the agents do", "the words stay, and a check at the right of the line says that the list is filtered");
+        assert!(!eye(false).checked && eye(true).checked, "the check is there exactly while the list is filtered");
+        let layout = |vertical| more_lines(&MoreFacts { away: vec!["tabs-layout"], vertical, ..facts() })[0].clone();
+        assert_ne!(layout(false).label, layout(true).label, "the layout line says where a press goes, so it flips");
+        assert!(!layout(false).checked && !layout(true).checked, "and it is no switch: no check");
     }
 }

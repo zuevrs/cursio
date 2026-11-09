@@ -97,6 +97,7 @@ pub(super) fn corner_room(pad: f32, head_left: f32, buttons: usize, gap: f32) ->
 fn window_line(line: MoreLine) -> MenuLine {
     MenuLine {
         enabled: line.enabled,
+        checked: line.checked,
         why_not: (!line.enabled).then_some(super::bar_menu::TASKS_ON_THIS_MAC),
         ..MenuLine::new(line.label, line.key, line.keys.unwrap_or(""), LineDo::Bar(line.what)).with_icon(line.icon)
     }

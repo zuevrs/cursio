@@ -61,11 +61,13 @@ pub(super) struct MenuLine {
     pub icon: Option<&'static str>,
     /// It ends the pane: the words and the picture are in the red of the theme.
     pub destructive: bool,
+    /// A check stands at the right end of the line: a switch of the bar's menu that is on (`bar_menu::MoreLine::checked`).
+    pub checked: bool,
 }
 
 impl MenuLine {
     pub(super) fn new(label: impl Into<String>, key: impl Into<String>, shortcut: &'static str, what: LineDo) -> MenuLine {
-        MenuLine { label: label.into(), key: key.into(), shortcut, what, enabled: true, why_not: None, why_title: "", note: "", icon: None, destructive: false }
+        MenuLine { label: label.into(), key: key.into(), shortcut, what, enabled: true, why_not: None, why_title: "", note: "", icon: None, destructive: false, checked: false }
     }
 
     /// The same line with a picture before its words.
@@ -286,7 +288,7 @@ pub(super) fn drawn_as(windows: bool, line: &MenuLine) -> bool {
 /// a mark that it does. `aligned` says that some line of the menu has a picture: one that has none keeps the place empty. A line that cannot
 /// be used is greyed, takes no click, and says why when it is rested on.
 fn line_item(line: MenuLine, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, this: WeakEntity<Workspace>, theme: Theme, aligned: bool) -> PopupMenuItem {
-    let MenuLine { label, key, shortcut, what, enabled, why_not, why_title, note, icon, destructive } = line;
+    let MenuLine { label, key, shortcut, what, enabled, why_not, why_title, note, icon, destructive, checked } = line;
     let opens_list = matches!(what, LineDo::Tabs);
     PopupMenuItem::element(move |_, _| {
         let keys = (!shortcut.is_empty()).then(|| shortcut.into());
@@ -295,6 +297,7 @@ fn line_item(line: MenuLine, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, 
         let row = controls::menu_line(label.clone(), look, enabled, theme)
             .id(SharedString::from(key.clone()))
             .when(opens_list, |row| row.child(div().text_color(theme.text_dim).child("\u{203a}")))
+            .when(checked, |row| row.child(div().flex_none().child(glyph(assets::CHECK, controls::ICON_SMALL, theme.text))))
             .when_some(why_not, |row, why| {
                 if why_title.is_empty() {
                     row.tooltip(widgets::tip(why, None, None, theme))
