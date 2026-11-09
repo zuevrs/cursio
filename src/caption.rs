@@ -27,8 +27,8 @@ mod ground_tests;
 
 use crate::scale::px;
 use crate::theme::Theme;
-use gpui_kit::{AnyElement, InteractiveElement, IntoElement, MouseButton, ParentElement as _, Styled as _, Window, WindowControlArea, div};
-use rules::{BUTTON_WIDTH, Button, COVER_HEIGHT};
+use gpui_kit::{AnyElement, InteractiveElement, IntoElement, MouseButton, ParentElement as _, StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, WindowControlArea, div};
+use rules::{BUTTON_WIDTH, Button, COVER_HEIGHT, Look, Pointer};
 
 /// Whether the window is drawn as a Windows one: in the program on Windows. The tests of the window itself are the Mac's on every system (the gate reads a Mac's numbers, and a
 /// Windows or a Linux machine that runs them reads the same ones: `keymap::windows::windows_keys` is the same rule for the keys), so a window that a test draws is a Mac's one
@@ -58,7 +58,7 @@ pub(crate) fn wrap_as(windows: bool, content: impl IntoElement, theme: Theme, co
         return ground.into_any_element();
     }
     let ground = if covered { ground.child(cover_strip(room)) } else { ground };
-    ground.child(buttons(theme, window.is_maximized())).into_any_element()
+    ground.child(buttons(theme, window.is_maximized(), crate::notify::window_active(window))).into_any_element()
 }
 
 /// How much of the right end of the top row the three buttons take in this window, in design points: nothing where the window is not a Windows one or is in full screen.
@@ -113,8 +113,8 @@ fn cover_strip(room: f32) -> impl IntoElement {
 }
 
 /// The three buttons, at the right end of the top row, as tall as the bar. Nothing is behind them but what the bar draws, so they have no ground of their own; the container takes the
-/// pointer from what is under it, so that the press of a button is not the press of a place that moves the window.
-fn buttons(theme: Theme, maximized: bool) -> impl IntoElement {
+/// pointer from what is under it, so that the press of a button is not the press of a place that moves the window. `active` is whether the window is the one in front.
+fn buttons(theme: Theme, maximized: bool, active: bool) -> impl IntoElement {
     div()
         .absolute()
         .top_0()
@@ -122,13 +122,15 @@ fn buttons(theme: Theme, maximized: bool) -> impl IntoElement {
         .h(px(crate::design::top_row().bar))
         .flex()
         .occlude()
-        .children(Button::ALL.into_iter().map(|button| button_of(button, theme, maximized)))
+        .children(Button::ALL.into_iter().map(|button| button_of(button, theme, maximized, active)))
 }
 
 /// One button: the system's picture in the system's width, with the wash that a button of the window has when it is pointed at (the close button's is the red of
-/// what ends something).
-fn button_of(button: Button, theme: Theme, maximized: bool) -> impl IntoElement {
-    let (wash, ink) = if button == Button::Close { (theme.danger, theme.on_fill) } else { (theme.pill_hover, theme.text) };
+/// what ends something), the press that it has while the pointer is down on it, and a quieter picture while the window is not the one in front. What each of them is
+/// lies in `Button::look`, so that one table says it and a test reads it.
+fn button_of(button: Button, theme: Theme, maximized: bool, active: bool) -> impl IntoElement {
+    let look = move |pointer| button.look(&theme, pointer, active);
+    let (rest, over, down) = (look(Pointer::Away), look(Pointer::Over), look(Pointer::Down));
     let element = div()
         .id(button.id())
         .flex()
@@ -143,8 +145,18 @@ fn button_of(button: Button, theme: Theme, maximized: bool) -> impl IntoElement 
         })
         .font_family("Segoe MDL2 Assets")
         .text_size(px(10.0))
-        .text_color(theme.text_dim)
-        .hover(move |style| style.bg(wash).text_color(ink))
+        .text_color(rest.ink)
+        .hover(move |style| worn(style, over))
+        .active(move |style| worn(style, down))
         .child(button.glyph(maximized));
     crate::probe::named(element, move || button.id().to_string())
+}
+
+/// A look put on a style: its ink, and its fill where it has one.
+fn worn(style: StyleRefinement, look: Look) -> StyleRefinement {
+    let style = style.text_color(look.ink);
+    match look.fill {
+        Some(fill) => style.bg(fill),
+        None => style,
+    }
 }
