@@ -19,7 +19,9 @@ use crate::notify::{self, Notifier};
 use crate::session::{Held, Session};
 use crate::settings_ui::{SettingsEvent, SettingsView};
 use crate::widgets::{self, Kind};
-use crate::summon::{self, Command, Frame};
+use crate::summon::{Command, Frame};
+#[cfg(target_os = "macos")]
+use crate::summon;
 use crate::voice::{Senses, Voice};
 use crate::welcome;
 use crate::welcome_ui::{WelcomeEvent, WelcomeView};
@@ -197,9 +199,11 @@ pub struct Shell {
     style: SummonStyle,
     shown_at: Instant,
     /// Where the ordinary window was while the other kind is on show.
+    #[cfg(target_os = "macos")]
     normal_frame: Option<Frame>,
     /// A slide in progress.
     motion: Option<Task<()>>,
+    #[cfg(target_os = "macos")]
     hotkey: Option<Hotkey>,
     /// Why the shortcut is not in use, when it is wanted and could not be had.
     hotkey_problem: Option<String>,
@@ -209,15 +213,18 @@ pub struct Shell {
     notifier: Notifier,
     /// Dictation: the microphone, the words, and the pill that shows them.
     voice: Voice,
+    #[cfg(target_os = "macos")]
     voice_hotkey: Option<Hotkey>,
     voice_problem: Option<String>,
     /// The key that brings the card of the agent that wants the user most.
+    #[cfg(target_os = "macos")]
     inbox_hotkey: Option<Hotkey>,
     inbox_problem: Option<String>,
     /// The key that has the user draw a frame round something on the screen.
     region_hotkey: Option<Hotkey>,
     region_problem: Option<String>,
     /// The key that goes to the agent that has waited longest, and where it went last.
+    #[cfg(target_os = "macos")]
     waiting_hotkey: Option<Hotkey>,
     waiting_problem: Option<String>,
     waiting_jumped: rail::Jumped,
@@ -428,19 +435,24 @@ impl Shell {
             visible: true,
             style: SummonStyle::Window,
             shown_at: Instant::now(),
+            #[cfg(target_os = "macos")]
             normal_frame: None,
             motion: None,
+            #[cfg(target_os = "macos")]
             hotkey: None,
             hotkey_problem: None,
             over_fullscreen: state.fullscreen.unwrap_or(config_over_fullscreen),
             notifier: Notifier::new(!scripted),
             voice,
+            #[cfg(target_os = "macos")]
             voice_hotkey: None,
             voice_problem: None,
+            #[cfg(target_os = "macos")]
             inbox_hotkey: None,
             inbox_problem: None,
             region_hotkey: None,
             region_problem: None,
+            #[cfg(target_os = "macos")]
             waiting_hotkey: None,
             waiting_problem: None,
             waiting_jumped: rail::Jumped::default(),
@@ -2077,6 +2089,7 @@ impl Shell {
         match command {
             Command::Toggle => self.toggle(window, cx),
             Command::Show => self.show(window, cx),
+            #[cfg(any(not(windows), test))]
             Command::NewTab => {
                 self.show(window, cx);
                 let workspace = match self.workspace() {
@@ -2088,16 +2101,20 @@ impl Shell {
                 };
                 workspace.update(cx, |workspace, cx| workspace.open_new_tab_at_start(window, cx));
             }
+            #[cfg(any(not(windows), test))]
             Command::ToggleFullscreen => {
                 self.set_over_fullscreen(!self.over_fullscreen, window, cx);
             }
+            #[cfg(any(not(windows), test))]
             Command::VoiceDown => self.voice_key(true, window, cx),
+            #[cfg(any(not(windows), test))]
             Command::VoiceUp => self.voice_key(false, window, cx),
             // From the menu: a tap, which listens until it is done or told.
             Command::Dictate => {
                 self.voice_key(true, window, cx);
                 self.voice_key(false, window, cx);
             }
+            #[cfg(any(not(windows), test))]
             Command::ToggleDropdown => {
                 let style = match self.style {
                     SummonStyle::Window => SummonStyle::Dropdown,
@@ -2118,15 +2135,20 @@ impl Shell {
                 }
                 self.refresh_rail(window, cx);
             }
+            #[cfg(any(not(windows), test))]
             Command::Inbox => self.open_inbox(window, cx),
             Command::PointAtScreen => self.point_at_screen(window, cx),
+            #[cfg(any(not(windows), test))]
             Command::NextWaiting => self.go_to_next_waiting(window, cx),
+            #[cfg(any(not(windows), test))]
             Command::Settings => {
                 self.show(window, cx);
                 self.open_settings(window, cx);
             }
+            #[cfg(any(not(windows), test))]
             Command::Quit => self.quit(window, cx),
             Command::QuickEntry => self.toggle_quick_entry(window, cx),
+            #[cfg(any(not(windows), test))]
             Command::SystemLook => self.system_look_changed(window, cx),
         }
     }

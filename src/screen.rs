@@ -491,6 +491,7 @@ fn name_of(key: &Key) -> String {
 
 /// What typing a text is: runs of characters that are given as they are, and
 /// the Return and Tab that a line break and a tab stand for.
+#[cfg(any(not(windows), test))]
 #[derive(Debug, PartialEq, Eq)]
 enum Typed {
     Chars(String),
@@ -500,6 +501,7 @@ enum Typed {
 
 /// The text as it is typed. A character event holds a few characters at most,
 /// and all of one character: runs are cut to `most` characters.
+#[cfg(any(not(windows), test))]
 fn typing(text: &str, most: usize) -> Vec<Typed> {
     let mut parts = Vec::new();
     let mut run = String::new();
@@ -552,6 +554,7 @@ fn scale_of(pixels: u32, points: f64) -> u32 {
 // ---- the mouse in steps ----------------------------------------------------------------------------
 
 /// The way a scroll is done: a few lines at a time, so that none is lost.
+#[cfg(any(not(windows), test))]
 fn scroll_steps(lines: i32) -> Vec<i32> {
     const AT_A_TIME: i32 = 3;
     let mut steps = Vec::new();
@@ -565,6 +568,7 @@ fn scroll_steps(lines: i32) -> Vec<i32> {
 }
 
 /// The points a drag goes through, from where it starts to where it ends.
+#[cfg(any(not(windows), test))]
 fn drag_path(from: (f64, f64), to: (f64, f64)) -> Vec<(f64, f64)> {
     let distance = ((to.0 - from.0).powi(2) + (to.1 - from.1).powi(2)).sqrt();
     let steps = ((distance / 15.0).ceil() as usize).clamp(4, 60);

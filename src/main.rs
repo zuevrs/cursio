@@ -256,7 +256,7 @@ mod guide;
 mod harness;
 #[cfg(feature = "gui")]
 mod hotkey;
-#[cfg(feature = "gui")]
+#[cfg(all(feature = "gui", any(not(windows), test)))]
 mod hud;
 #[cfg(feature = "gui")]
 mod import_ui;

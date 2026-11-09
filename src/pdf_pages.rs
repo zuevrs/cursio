@@ -210,7 +210,8 @@ pub fn is_pdf_name(path: &std::path::Path) -> bool {
 /// Why a file that is named as a PDF is not shown as pages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trouble {
-    /// It wants a password (the file is encrypted and the empty password does not open it).
+    /// It wants a password (the file is encrypted and the empty password does not open it). Only CoreGraphics says so.
+    #[cfg(any(target_os = "macos", test))]
     Locked,
     /// It is not a PDF that the system can read, or it has no page.
     Damaged,

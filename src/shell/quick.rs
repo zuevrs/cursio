@@ -31,6 +31,7 @@ pub(super) struct Quick {
     /// What the bar has handed away for a moment: the screen (a frame is drawn on it) and the microphone (its words are typed in the field).
     pub(super) capture: Capture,
     /// The key that opens the bar from anywhere, as the system has given it, or what is wrong with it (`register_quick_entry_key`).
+    #[cfg(target_os = "macos")]
     pub(super) hotkey: Option<Hotkey>,
     pub(super) problem: Option<String>,
     #[cfg(target_os = "macos")]

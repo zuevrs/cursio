@@ -188,6 +188,7 @@ fn an_agent_reads(name: &str) -> bool {
 
 /// Takes out of what a program is started with, of the variables named, those
 /// that are about whatever started Cursio.
+#[cfg(any(not(windows), test))]
 fn forget_the_starter(command: &mut Command, names: impl IntoIterator<Item = std::ffi::OsString>) {
     for name in names {
         if name.to_str().is_some_and(belongs_to_the_starter) {

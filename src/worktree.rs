@@ -725,10 +725,25 @@ pub struct Carried {
 /// Outcome of attempting an APFS Copy-on-Write clone (`clonefile(2)` / `cp -cR`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CowOutcome {
-    /// Cloned instantaneously with Copy-on-Write.
+    /// Cloned instantaneously with Copy-on-Write. Only a Mac makes one, so no other system has this to say.
+    #[cfg(any(target_os = "macos", test))]
     Cloned,
     /// Cross-device (`EXDEV`), non-APFS (`ENOTSUP`), or disabled; caller falls back or skips.
     Unsupported,
+}
+
+impl CowOutcome {
+    /// Whether the clone was made.
+    fn was_cloned(self) -> bool {
+        #[cfg(any(target_os = "macos", test))]
+        {
+            self == CowOutcome::Cloned
+        }
+        #[cfg(not(any(target_os = "macos", test)))]
+        {
+            false
+        }
+    }
 }
 
 #[cfg(test)]
@@ -865,7 +880,7 @@ fn carry_one(top: &Path, new: &Path, relative: &Path, cow: bool) -> Result<(), S
         return Err("it is there already".to_string());
     }
     let mode = meta.permissions().mode() & 0o7777;
-    if cow && matches!(try_clonefile(&from, &to), Ok(CowOutcome::Cloned)) {
+    if cow && try_clonefile(&from, &to).is_ok_and(CowOutcome::was_cloned) {
         if let Err(error) = crate::os_fs::set_mode(&to, mode) {
             let _ = fs::remove_file(&to);
             return Err(crate::io_words::why(&error));
@@ -942,7 +957,7 @@ pub fn clone_caches(project: &Project, new: &Path, cow: bool, stop: &Stop) -> Ve
         if fs::symlink_metadata(&to).is_ok() {
             continue;
         }
-        if matches!(try_clonefile(&real, &to), Ok(CowOutcome::Cloned)) {
+        if try_clonefile(&real, &to).is_ok_and(CowOutcome::was_cloned) {
             cloned.push(name.clone());
         }
     }

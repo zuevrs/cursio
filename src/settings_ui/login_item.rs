@@ -29,6 +29,7 @@ pub enum LoginItemStatus {
 
 impl LoginItemStatus {
     /// Maps the raw `SMAppServiceStatus` integer (`NSInteger`) to [`LoginItemStatus`].
+    #[cfg(any(not(windows), test))]
     pub fn from_raw(raw: isize) -> Self {
         match raw {
             0 => Self::NotRegistered,

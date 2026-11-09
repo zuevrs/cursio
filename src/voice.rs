@@ -46,6 +46,7 @@ pub struct Voice {
     /// The system's questions are on the screen.
     asking: bool,
     /// Nothing outside the window is touched: there is no pill.
+    #[cfg(target_os = "macos")]
     scripted: bool,
     #[cfg(target_os = "macos")]
     hud: Option<crate::hud::Hud>,
@@ -65,10 +66,13 @@ impl Voice {
             caption: None,
             hide_at: None,
             asking: false,
+            #[cfg(target_os = "macos")]
             scripted,
             #[cfg(target_os = "macos")]
             hud: None,
         };
+        #[cfg(not(target_os = "macos"))]
+        let _ = scripted;
         (voice, heard)
     }
 
@@ -207,7 +211,9 @@ impl Voice {
             match effect {
                 Effect::Listen => {
                     let settings = Settings {
+                        #[cfg(any(target_os = "macos", test))]
                         language: self.config.language.clone(),
+                        #[cfg(any(target_os = "macos", test))]
                         on_device: self.config.on_device,
                     };
                     match (self.senses.listen)(&settings, self.sink.clone()) {
