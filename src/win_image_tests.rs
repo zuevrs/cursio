@@ -36,3 +36,4 @@ mod resources;
 // too, to try the script that it makes on every system (the build script's own call of the resource compiler is left out of them).
 #[path = "../release/windows/resource.rs"]
 mod resource_script;
+mod manifest;

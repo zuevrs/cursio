@@ -1219,6 +1219,37 @@ mod tests {
         assert!(!is_private_folder_of(&std::fs::metadata(&file).unwrap(), 0), "a file is no folder");
     }
 
+    /// A folder of more than 300 letters. Windows takes such a place only with `\\?\` in front of it where its limit of 259 letters is on, as it is on a
+    /// computer that has not turned `LongPathsEnabled` on, whatever the manifest of the program says. No call of this module hands a path to the system by
+    /// itself: they go through the standard library, which writes the `\\?\` for a long path, so none of them has to, and this says that they work there.
+    #[cfg(windows)]
+    #[test]
+    fn the_calls_of_this_module_work_in_a_folder_of_three_hundred_letters_with_no_long_mark_of_their_own() {
+        let root = Scratch::new("os-fs-long");
+        root.create();
+        let mut deep = root.path().to_path_buf();
+        for part in 0..6 {
+            deep.push(format!("{part:0>49}x"));
+        }
+        assert!(deep.as_os_str().len() > 300, "the folder has {} letters", deep.as_os_str().len());
+        std::fs::create_dir_all(&deep).unwrap();
+        let file = deep.join("a.txt");
+        std::fs::write(&file, "hello").unwrap();
+        assert_eq!(read_text(&file).unwrap(), "hello");
+        assert!(can_write_into(&deep, true));
+        let moved = deep.join("b.txt");
+        rename_over(&file, &moved).unwrap();
+        assert!(!file.exists() && moved.is_file());
+        let long_ago = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        set_modified(&moved, long_ago).unwrap();
+        assert_eq!(std::fs::metadata(&moved).unwrap().modified().unwrap(), long_ago);
+        // The real path of a place of 248 letters or more stays in the long spelling, which no shorter one can name, and it is the same place for the calls
+        // that compare words.
+        let real = canonical(&deep).unwrap();
+        assert!(real.to_string_lossy().starts_with(r"\\?\"), "{}", real.display());
+        assert!(same_place(&real, &deep) && is_within(&moved, &real) && same_file(&moved, &real.join("b.txt")));
+    }
+
     #[cfg(windows)]
     #[test]
     fn on_windows_the_bytes_of_a_name_are_read_as_text_and_a_byte_that_is_not_is_a_replacement() {
