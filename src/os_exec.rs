@@ -308,7 +308,8 @@ mod tests {
     fn a_helper_has_a_console_of_its_own_with_no_window_however_it_is_started() {
         let own = "CONSOLE window=false programs=1";
         let exe = std::env::current_exe().unwrap();
-        let ways: [(&str, fn(&Path) -> Command); 4] = [
+        type Start = fn(&Path) -> Command;
+        let ways: [(&str, Start); 4] = [
             ("command", |exe| command(exe)),
             ("quiet", |exe| {
                 let mut started = Command::new(exe);

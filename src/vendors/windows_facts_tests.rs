@@ -9,6 +9,9 @@ use std::path::Path;
 /// One row of the table below: the card, how the agent is had on Windows, the folders of its program, its own files, and what it asks of the computer.
 type Page = (VendorId, Way, &'static [&'static str], &'static [&'static str], Option<&'static str>);
 
+/// A row of the table: the agent, the way it is had on Windows, the folders of its programs, the places of its files and what it asks of the machine.
+type Page = (VendorId, Way, &'static [&'static str], &'static [&'static str], Option<&'static str>);
+
 /// The nine cards by the plan's table (section 4 of `research23_windows_native_plan/report.md`: Claude Code native, Codex and OpenCode partly through
 /// WSL2, Cursor Agent native, omp native, Pi native with Node 22.19, Gemini CLI, Grok and dsh not checked) and, for Claude Code, by the page
 /// `claude_setup.html:1748-1793` of the saved pages (`.local\bin\claude.exe`, `.local\share\claude`, `.claude`, `.claude.json`). Nothing else is known, so
