@@ -170,19 +170,18 @@ fn table(found: &[Past]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::codex_fixture::{Fixture, SESSIONS};
+    use super::super::codex_fixture::{Fixture, PROJECT, SESSIONS, at};
     use super::*;
 
     fn said(fixture: &Fixture, args: &[&str]) -> Result<String, String> {
         let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
-        list(&args, &fixture.homes(), fixture.now, || Ok(PathBuf::from("/w/app")))
+        list(&args, &fixture.homes(), fixture.now, || Ok(PathBuf::from(PROJECT)))
     }
 
     fn json_of(text: &str) -> Vec<Value> {
         serde_json::from_str(text).unwrap()
     }
 
-    #[cfg_attr(windows, ignore = "the folder of the session is written /w/app, which is not a whole path on Windows (no drive), so the listing leaves the session out")]
     #[test]
     fn all_lists_the_sessions_of_codex_of_every_folder_with_what_each_is_called_and_where_it_was() {
         let fixture = Fixture::new("cli-all");
@@ -203,7 +202,7 @@ mod tests {
         }
         // As lines: the id, the agent, the folder, the time and the title last; and with the ones put away, which says so.
         let text = said(&fixture, &["--all", "--archived", "--limit", "100"]).unwrap();
-        assert!(text.lines().any(|line| line.starts_with("x1 ") && line.ends_with("(archived)") && line.contains("codex") && line.contains("/w/app")), "{text}");
+        assert!(text.lines().any(|line| line.starts_with("x1 ") && line.ends_with("(archived)") && line.contains("codex") && line.contains(PROJECT)), "{text}");
         let first = text.lines().next().unwrap();
         assert!(first.starts_with("a1 ") && first.ends_with("Widget rename"), "{first}");
         // Limited, and by how lately.
@@ -211,7 +210,6 @@ mod tests {
         assert_eq!(json_of(&said(&fixture, &["--all", "--json", "--within", "4"]).unwrap()).len(), 3);
     }
 
-    #[cfg_attr(windows, ignore = "the folder of the session is written /w/app, which is not a whole path on Windows (no drive), so the listing leaves the session out")]
     #[test]
     fn without_all_it_lists_the_sessions_of_the_project_and_not_the_ones_of_other_folders() {
         let fixture = Fixture::new("cli-project");
@@ -219,7 +217,7 @@ mod tests {
         let here = json_of(&said(&fixture, &["--json"]).unwrap());
         let ids: Vec<&str> = here.iter().map(|row| row["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["a1", "a2", "a3", "a4", "a5"]);
-        let crate_only = said(&fixture, &["--root", "/w/app/crate", "--json", "--product", "codex"]).unwrap();
+        let crate_only = said(&fixture, &["--root", at::APP_CRATE, "--json", "--product", "codex"]).unwrap();
         assert_eq!(json_of(&crate_only).iter().map(|row| row["id"].as_str().unwrap()).collect::<Vec<_>>(), ["a2"]);
         // Another agent has none here; and nothing at all is said so.
         assert_eq!(said(&fixture, &["--product", "claude"]).unwrap(), "no sessions\n");
