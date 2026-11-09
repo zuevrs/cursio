@@ -201,9 +201,10 @@ pub(super) const MODEL_ROWS_ABOUT: &str = "The agent and its model under the nam
 
 /// The line under `Menu bar icon`, in the words of the system (`os_words::system_words`): the Mac's Option-click on the icon, which shows or hides the window at once (`statusbar.rs`),
 /// and on a PC, where the row says that it is not here (`mac_only`), the line that does not name the Mac's Option key. The page and the index of its search both read this, so that
-/// a row is not found by one line and shown with another.
+/// a row is not found by one line and shown with another. It asks `windows_keys`, which is the program on Windows and, in a test, the body that says it is a PC's (`as_a_pc`):
+/// `system_words` alone is the program's and would leave the Mac's glyph in a test of a PC's window (the two lines of work met in r232).
 pub(super) fn menu_bar_about() -> &'static str {
-    crate::os_words::system_words("\u{2325}-click shows or hides the window")
+    crate::os_words::system_words_as(crate::keymap::windows::windows_keys(), "\u{2325}-click shows or hides the window")
 }
 /// The word of the file that a press on the switch of the row `Model under Threads` writes: on is `with_model`, off is `title`.
 fn model_rows_pick(on: bool) -> Pick {

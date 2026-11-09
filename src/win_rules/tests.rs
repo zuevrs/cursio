@@ -121,7 +121,7 @@ const MAC_KEYS: Table = Table {
     rows: &[
         ("src/hotkey.rs", 2, "the keys that work from any program are a Mac's alone (the Settings of a PC says so in place of their rows: `settings_ui::mac_only`), and the refusal of one with no modifier tells the person to hold the Mac's Control or Command"),
         ("src/os_words.rs", 1, "`system_words_as` is the one function that knows the line of the Menu bar icon row that says the Mac's Option, and the form of it on Windows"),
-        ("src/settings_ui/terminal_page.rs", 1, "`menu_bar_about` says the Mac's Option once, for the Menu bar icon row and for the entry of its search, and asks `os_words::system_words` for the form of it on Windows"),
+        ("src/settings_ui/terminal_page.rs", 1, "`menu_bar_about` says the Mac's Option once, for the Menu bar icon row and for the entry of its search, and asks `os_words::system_words_as` (with `windows_keys`, so that a test that says it is a PC's gets the form of it on Windows too)"),
     ],
 };
 
@@ -1144,6 +1144,40 @@ fn a_name_of_a_macs_key_in_a_string_is_a_place_and_the_line_given_to_a_call_that
     assert_eq!(found_in("src/a.rs", text, &MAC_KEY_WORDS), vec![2, 3, 3, 7], "{:?}", blanked(text).0);
 }
 
+/// The words of a string as the program has them, from the text between its quotes in the source: `\u{2019}` is the character, which is how the table of `os_words` has the line
+/// (a line written with an escape is the same line, and read as raw text it matched no form).
+fn unescaped(source: &str) -> String {
+    let (mut out, mut chars) = (String::new(), source.chars());
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            out.push(ch);
+            continue;
+        }
+        match chars.next() {
+            Some('u') if chars.clone().next() == Some('{') => {
+                chars.next();
+                let hex: String = chars.by_ref().take_while(|ch| *ch != '}').collect();
+                out.extend(u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32));
+            }
+            Some(other @ ('\\' | '\'')) => out.push(other),
+            Some(other) => {
+                out.push('\\');
+                out.push(other);
+            }
+            None => out.push('\\'),
+        }
+    }
+    out
+}
+
+#[test]
+fn a_line_written_with_a_unicode_escape_is_read_as_its_character() {
+    assert_eq!(unescaped("Mac\\u{2019}s idle sleep"), "Mac\u{2019}s idle sleep");
+    assert_eq!(unescaped("\\u{2325}-click it"), "\u{2325}-click it");
+    assert_eq!(unescaped("plain, a \\\\ and a \\' stay"), "plain, a \\ and a ' stay");
+    assert_eq!(unescaped("broken \\u{zz} and \\u12 and an end \\"), "broken  and \\u12 and an end \\");
+}
+
 /// A line that a place gives `system_words` has a form for Windows: the function says a line that it does not know as it was, and that would leave a Mac's word in a Windows window.
 #[test]
 fn every_line_that_a_place_gives_system_words_has_a_form_for_windows() {
@@ -1154,7 +1188,8 @@ fn every_line_that_a_place_gives_system_words_has_a_form_for_windows() {
                 continue;
             }
             for (found, _) in line.match_indices(call) {
-                let words = line[found + call.len()..].split('"').next().unwrap_or_default();
+                let words = unescaped(line[found + call.len()..].split('"').next().unwrap_or_default());
+                let words = words.as_str();
                 if code.as_bytes().get(found) == line.as_bytes().get(found) && crate::os_words::system_words_as(true, words) == words {
                     same.push(format!("{}:{}: `{words}` has no form for Windows (src/os_words.rs, `system_words_as`)", source.name, at + 1));
                 }

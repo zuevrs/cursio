@@ -19,10 +19,12 @@ fn the_row_of_the_tab_numbers_tells_a_person_to_hold_the_key_of_the_system() {
     });
 }
 
+/// The PC's line is the one that `os_words` has for it (`s6` of the system look, which met this test in r232): the click on the icon, with no Option key in it. This pin said
+/// "nothing" before; the line is there and names no Mac key, which `the_keys_that_settings_tells_on_a_pc_are_a_pcs_words` pins for every line.
 #[test]
-fn the_menu_bar_icon_row_says_the_option_click_on_a_mac_and_nothing_on_a_pc() {
+fn the_menu_bar_icon_row_says_the_option_click_on_a_mac_and_a_plain_click_on_a_pc() {
     assert_eq!(menu_bar_about(), "\u{2325}-click shows or hides the window");
-    as_a_pc(|| assert_eq!(menu_bar_about(), ""));
+    as_a_pc(|| assert_eq!(menu_bar_about(), "A click on it shows or hides the window"));
 }
 
 #[test]
