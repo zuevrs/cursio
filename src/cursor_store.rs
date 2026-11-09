@@ -626,7 +626,7 @@ pub fn md5_hex(data: &[u8]) -> String {
     for block in message.as_chunks::<64>().0 {
         let mut words = [0u32; 16];
         for (word, bytes) in words.iter_mut().zip(block.as_chunks::<4>().0) {
-            *word = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+            *word = u32::from_le_bytes(*bytes);
         }
         let [mut a, mut b, mut c, mut d] = state;
         for step in 0..64 {
