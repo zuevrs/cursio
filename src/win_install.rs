@@ -69,7 +69,8 @@ pub fn read_pointer(bytes: &[u8]) -> Option<String> {
 
 /// The launcher, as the file `LAUNCHER` is written: it runs the program of the build that `CURRENT` names, beside it. Given words (a verb) it runs
 /// the program in place, in the console it was started from, with the words as they were given, and ends with the program's own code. Given none
-/// (a double-click, the shortcut: the window) it starts the program apart with `start`, which gives it a console of its own, minimised (the window
+/// (the window: a double-click on this file itself; the shortcut and the zip name `cursio-launch.exe` for that, a program of the window subsystem
+/// that does the same with no console of its own) it starts the program apart with `start`, which gives it a console of its own, minimised (the window
 /// itself still opens as it asks: `os_console` sees to that), and ends at once with 0. The program lets go of that console when it is alone in it,
 /// and the launcher's own console goes when the launcher ends, so no console stays beside the window for a person to close, which would end the
 /// app with no word in its log. It says in words, on the error output, when no build is current or the one that is has no program (9009 is what

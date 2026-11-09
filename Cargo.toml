@@ -7,6 +7,15 @@ rust-version = "1.95"
 description = "A minimal, pure-Rust terminal workspace for coding agents, always at hand."
 license = "MIT OR Apache-2.0"
 publish = false
+# `cargo run` runs the app: the package has a second program below.
+default-run = "cursio"
+
+# What a double-click starts on Windows (release/windows/cursio_launch.rs): a program of the window subsystem that starts `cursio.exe` and
+# ends, so that no console window is seen before the window of the app. It uses none of this package's sources, dependencies or features.
+# The app itself is still found where Cargo looks for it, at src/main.rs, with nothing declared for it here.
+[[bin]]
+name = "cursio-launch"
+path = "release/windows/cursio_launch.rs"
 
 [dependencies]
 alacritty_terminal = "0.26"

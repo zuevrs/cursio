@@ -5,9 +5,10 @@ Makes the zip of Cursio for Windows (x64) from the commit that is checked out, U
 .DESCRIPTION
 The Windows twin of bundle.sh. It builds the app the way a release is built (cargo build --locked --release, the build stamped with
 the commit in CURSIO_BUILD, the C runtime linked in, the cargo folder written as /cargo), checks that the program needs no
-redistributable, and writes under <OutDir>\<version>\:
+redistributable and that cursio-launch.exe (the small program a double-click starts, built by the same command) is of the window
+subsystem, and writes under <OutDir>\<version>\:
 
-  cursio-<version>-windows-x64.zip          the install tree: cursio.cmd, current, <version>\cursio.exe and its licences
+  cursio-<version>-windows-x64.zip          the install tree: cursio.cmd, cursio-launch.exe, current, <version>\cursio.exe and its licences
   cursio-<version>-windows-x64.zip.sha256   "<sha-256>  <name of the zip>", the line that sha256sum -c reads
   stage\                                    the tree that was zipped (release\windows\cursio.iss makes the installer from it)
 
@@ -100,8 +101,10 @@ if ($ReleaseRepo) {
 $target = $env:CARGO_TARGET_DIR
 if (-not $target) { $target = 'target' }
 $Exe = [IO.Path]::GetFullPath([IO.Path]::Combine($Root, $target, 'release', 'cursio.exe'))
+# The second program of the package (release\windows\cursio_launch.rs): the same build command makes it.
+$Stub = [IO.Path]::GetFullPath([IO.Path]::Combine($Root, $target, 'release', 'cursio-launch.exe'))
 if ($SkipBuild) {
-    Say "no build: $Exe as it is"
+    Say "no build: $Exe and $Stub as they are"
 } else {
     Say 'cargo build --locked --release'
     Push-Location $Root
@@ -109,6 +112,7 @@ if ($SkipBuild) {
     if ($LASTEXITCODE -ne 0) { Fail "cargo build failed (exit $LASTEXITCODE)" }
 }
 if (-not (Test-Path -LiteralPath $Exe)) { Fail "$Exe is not there" }
+if (-not (Test-Path -LiteralPath $Stub)) { Fail "$Stub is not there" }
 
 # The program says which build it is; it must be this one.
 $said = "$(Run { & $Exe --build })".Trim()
@@ -127,23 +131,33 @@ function Find-Dumpbin {
     return $null
 }
 $dumpbin = Find-Dumpbin
-if ($dumpbin) {
-    $dependents = @(Run { & $dumpbin /nologo /dependents $Exe })
+# The libraries that one program needs and the subsystem it is of, read from the file. It is refused when it needs the C runtime.
+function Read-Program([string]$Program) {
+    $dependents = @(Run { & $dumpbin /nologo /dependents $Program })
     $start = -1
     for ($i = 0; $i -lt $dependents.Count; $i++) { if ("$($dependents[$i])" -match 'following dependencies') { $start = $i; break } }
     if ($start -lt 0) { Fail 'dumpbin /dependents gave no list of dependencies: its answer was not understood' }
     $dlls = @($dependents | Select-Object -Skip ($start + 1) | ForEach-Object { "$_".Trim() } | Where-Object { $_ -match '\.dll$' })
     if ($dlls.Count -eq 0) { Fail 'dumpbin /dependents listed no library: its answer was not understood' }
     $runtime = @($dlls | Where-Object { $_ -match '^(vcruntime|msvcp|msvcr|vcomp|concrt|vccorlib|ucrtbase|api-ms-win-crt-)' })
-    if ($runtime.Count -gt 0) { Fail "the program needs the C runtime from the system: $($runtime -join ', ')" }
-    $headers = (@(Run { & $dumpbin /nologo /headers $Exe }) | ForEach-Object { "$_" }) -join "`n"
+    if ($runtime.Count -gt 0) { Fail "$Program needs the C runtime from the system: $($runtime -join ', ')" }
+    $headers = (@(Run { & $dumpbin /nologo /headers $Program }) | ForEach-Object { "$_" }) -join "`n"
     $subsystem = [regex]::Match($headers, 'subsystem \(([^)]*)\)')
-    Say ("needs only: " + ($dlls -join ', ') + "; " + $(if ($subsystem.Success) { $subsystem.Value } else { 'subsystem not read' }))
+    return @{ Dlls = $dlls; Subsystem = $(if ($subsystem.Success) { $subsystem.Value } else { '' }) }
+}
+if ($dumpbin) {
+    $app = Read-Program $Exe
+    Say ("needs only: " + ($app.Dlls -join ', ') + "; " + $(if ($app.Subsystem) { $app.Subsystem } else { 'subsystem not read' }))
+    # The small program is of the window subsystem: of the console one, Windows would make a console window for it, which is what it is there for.
+    $small = Read-Program $Stub
+    if ($small.Subsystem -ne 'subsystem (Windows GUI)') { Fail "$Stub is not of the window subsystem (it says '$($small.Subsystem)'): a double-click would show a console window" }
+    Say ("cursio-launch.exe needs only: " + ($small.Dlls -join ', ') + "; " + $small.Subsystem)
 } else {
-    Say 'not measured: dumpbin is not here, so what the program needs from the system was not read'
+    Say 'not measured: dumpbin is not here, so what the programs need from the system and the subsystem of cursio-launch.exe were not read'
 }
 
-# The tree: the launcher and the pointer beside one folder for the build, which holds the program and the licences.
+# The tree: the launcher, the small program a double-click starts and the pointer, beside one folder for the build, which holds the program and
+# the licences.
 $Dest = [IO.Path]::GetFullPath((Join-Path $OutDir $Version))
 $Stage = Join-Path $Dest 'stage'
 if (Test-Path -LiteralPath $Stage) { Remove-Item -LiteralPath $Stage -Recurse -Force }
@@ -157,6 +171,7 @@ function Write-Crlf([string]$From, [string]$To) {
 Write-Crlf (Join-Path $PSScriptRoot 'cursio.cmd') (Join-Path $Stage 'cursio.cmd')
 Write-Crlf (Join-Path $PSScriptRoot 'Read me first.txt') (Join-Path $Stage 'Read me first.txt')
 [IO.File]::WriteAllText((Join-Path $Stage 'current'), "$Version`r`n", $ascii)
+Copy-Item -LiteralPath $Stub -Destination (Join-Path $Stage 'cursio-launch.exe')
 Copy-Item -LiteralPath $Exe -Destination (Join-Path $Folder 'cursio.exe')
 foreach ($name in 'LICENSE-APACHE', 'LICENSE-MIT', 'NOTICES.md') {
     Copy-Item -LiteralPath (Join-Path $Root $name) -Destination (Join-Path $Folder $name)

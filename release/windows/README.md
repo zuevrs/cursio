@@ -19,7 +19,8 @@ people who write code are in [../../docs/WINDOWS.md](../../docs/WINDOWS.md).
 | `GATE.md` | The lines that put the check into `par gate` and the round, and what each repository variable of the Windows CI does |
 | `setup_pc.ps1` | Makes the small Windows 11 PC ready; [../../docs/WINDOWS_PC.md](../../docs/WINDOWS_PC.md) says how |
 | `package.ps1` | Makes the unsigned zip of Cursio for Windows: `cursio-VERSION-windows-x64.zip` and its `.sha256` (see "The Windows image" below) |
-| `cursio.cmd` | The launcher in the zip: it runs the build that the file `current` names, in place when it is given words and apart (so that no console stays beside the window) when it is given none, as "The launcher and the console" says. `win_install::launcher_text` writes the same text, and a test holds the two together |
+| `cursio.cmd` | The launcher in the zip, for a terminal: it runs the build that the file `current` names, in place when it is given words and apart (so that no console stays beside the window) when it is given none, as "The launcher and the console" says. `win_install::launcher_text` writes the same text, and a test holds the two together |
+| `cursio_launch.rs` | The second program of the package, `cursio-launch.exe`, which a double-click starts: a program of the window subsystem that starts the build that `current` names and ends, so that Windows shows no console of ours (see "The launcher and the console"). It is built by `Cargo.toml`, put in the zip by `package.ps1` and installed by `cursio.iss` |
 | `Read me first.txt` | The short text in the zip: the SmartScreen steps, how to start, what Cursio needs |
 | `cursio.iss` | The Inno Setup script of the installer (one person, no administrator), made from the tree that `package.ps1` leaves in `stage\` |
 
@@ -92,7 +93,7 @@ The CI job installs the target with rustup. A worker whose machine refuses `rust
 
 ## The Windows image
 
-`package.ps1`, `cursio.cmd`, `Read me first.txt` and `cursio.iss` make what a person downloads to run Cursio on a PC. Nothing in them is signed, and no workflow runs them: one PC does, on the orchestrator's word.
+`package.ps1`, `cursio.cmd`, `cursio_launch.rs`, `Read me first.txt` and `cursio.iss` make what a person downloads to run Cursio on a PC. Nothing in them is signed, and no workflow runs them: one PC does, on the orchestrator's word.
 
 ### What `package.ps1` makes
 
@@ -100,11 +101,11 @@ The CI job installs the target with rustup. A worker whose machine refuses `rust
 powershell -NoProfile -ExecutionPolicy Bypass -File release\windows\package.ps1 [-OutDir C:\cp\out] [-ReleaseRepo OWNER/NAME] [-Python PATH]
 ```
 
-It wants a tree with no change that was not committed (`-AllowDirty` stamps the build `COMMIT+7 digits` instead), Rust, git and, for `THIRD-PARTY-LICENSES.txt`, a python (`-Python`; `-NoThirdParty` makes a zip that is no release). It builds with `cargo build --locked --release` under the one set of flags of a release (the C runtime linked in, cargo's folder written as `/cargo`), stamps the build with the commit in `CURSIO_BUILD` (the program says it back with `cursio --build`, and the script refuses one that says another), reads the program's imports with `dumpbin` when it is there and stops at a library of the C runtime, and writes under `OutDir\VERSION\`:
+It wants a tree with no change that was not committed (`-AllowDirty` stamps the build `COMMIT+7 digits` instead), Rust, git and, for `THIRD-PARTY-LICENSES.txt`, a python (`-Python`; `-NoThirdParty` makes a zip that is no release). It builds with `cargo build --locked --release` under the one set of flags of a release (the C runtime linked in, cargo's folder written as `/cargo`), stamps the build with the commit in `CURSIO_BUILD` (the program says it back with `cursio --build`, and the script refuses one that says another), reads the imports of the program and of the stub `cursio-launch.exe` (the same command builds both) with `dumpbin` when it is there and stops at a library of the C runtime, or at a stub that is not of the window subsystem, and writes under `OutDir\VERSION\`:
 
 | File | What it is |
 | --- | --- |
-| `cursio-VERSION-windows-x64.zip` | `cursio.cmd`, `current`, `Read me first.txt` and the folder `VERSION\` with `cursio.exe`, `LICENSE-APACHE`, `LICENSE-MIT`, `NOTICES.md` and `THIRD-PARTY-LICENSES.txt`: the layout that `src/win_install.rs` keeps in `%LOCALAPPDATA%\Programs\Cursio` |
+| `cursio-VERSION-windows-x64.zip` | `cursio.cmd`, `cursio-launch.exe`, `current`, `Read me first.txt` and the folder `VERSION\` with `cursio.exe`, `LICENSE-APACHE`, `LICENSE-MIT`, `NOTICES.md` and `THIRD-PARTY-LICENSES.txt`: the layout that `src/win_install.rs` keeps in `%LOCALAPPDATA%\Programs\Cursio` |
 | `cursio-VERSION-windows-x64.zip.sha256` | `HEX  NAME`, the line that `sha256sum -c` reads and that `read_sum` of the updater takes |
 | `stage\` | The tree that was zipped, which `cursio.iss` makes the installer from |
 
@@ -123,7 +124,7 @@ Nothing in `.github/workflows` makes or uploads a Windows file. `release.yml` is
 
 ### The installer
 
-`cursio.iss` is the script of an Inno Setup installer for one person. It installs into `%LOCALAPPDATA%\Programs\Cursio`, asks for no administrator, adds an entry to the Start menu and (if it is left ticked) the folder to the person's PATH, keeps what was current as `previous`, and has an uninstaller that takes both away. It is made from the stage folder, with Inno Setup 6.3 or newer:
+`cursio.iss` is the script of an Inno Setup installer for one person. It installs into `%LOCALAPPDATA%\Programs\Cursio`, asks for no administrator, adds an entry to the Start menu (it and the start after the setup run `cursio-launch.exe`) and (if it is left ticked) the folder to the person's PATH, keeps what was current as `previous`, and has an uninstaller that takes both away. It is made from the stage folder, with Inno Setup 6.3 or newer:
 
 ```
 ISCC.exe /DVersion=0.1.0-alpha.2 /DSource=C:\cp\out\0.1.0-alpha.2\stage /DOutput=C:\cp\out\0.1.0-alpha.2 release\windows\cursio.iss
@@ -133,12 +134,13 @@ That writes `cursio-VERSION-windows-x64-setup.exe`, unsigned. It has not been bu
 
 ### The launcher and the console
 
-`cursio.exe` is the window and every verb (`cursio doctor`, `cursio.cmd --kill-server`, the hooks that agents call), so it is a console program, and a verb prints to the console it is run in. Started apart from any terminal (a double-click, the shortcut), Windows makes a console for such a program, or for the launcher that runs it in place, and a console window would stand beside Cursio for as long as it ran: closing that one ends the app, and the log has no line for it. Two things prevent it, and neither changes a verb:
+`cursio.exe` is the window and every verb (`cursio doctor`, `cursio.cmd --kill-server`, the hooks that agents call), so it is a console program, and a verb prints to the console it is run in. Started apart from any terminal (a double-click, the shortcut), Windows makes a console for such a program, or for the launcher that runs it in place, and a console window would stand beside Cursio for as long as it ran: closing that one ends the app, and the log has no line for it. Three things prevent it, and none of them changes a verb:
 
 - **The window lets go of its console when it is alone in it.** First thing at its start (`src/os_console.rs`), `GetConsoleProcessList` says how many programs share the console. One means that Windows made it for this program, and `FreeConsole` lets it go. More means that a shell is in it (a PowerShell that stays, a `cmd` window), and it is left as it is: the terminal stays the terminal. After `FreeConsole` the standard handles that pointed into the console are stale, and a child that is given the program's own input and output would not start ("the handle is invalid", error 6; `println!` does not panic, it ignores that error). So the handles that were a console's are set to none, as a program of the window subsystem has them, and a handle that was a file or a pipe is kept.
 - **The launcher starts the window apart.** Given words it runs the program in place, as it always did: the output is in the terminal and the exit code comes back. Given none it runs `start "" /min` of the program and ends at once with 0. A program run in place shares the console of the launcher (two programs, so it keeps it); a program that `start` starts has a console of its own with itself alone in it, which it lets go of. The `/min` is there so that this console opens minimised and is not on the screen while the program starts and lets it go (seen: a minimised console window for 0.05 s with it; Windows Terminal showed the console of a start without it for under 0.1 s, so the gain is for a PC with the classic console host, which was not tried). It reaches the window too, because the first window that a program shows takes the show command of its start-up information, and the window opened minimised. So the window spends that first call on a window that cannot be seen (`src/os_console.rs`) and opens as it asks.
+- **A double-click starts `cursio-launch.exe`, which is of the window subsystem.** It is the second program of the package (`release/windows/cursio_launch.rs`, a second `[[bin]]` of `Cargo.toml`, with `default-run` keeping `cargo run` on the app), so Windows makes no console for it at all. It stands where `cursio.cmd` stands, reads the file `current`, starts `VERSION\cursio.exe` from the folder beside it with the words it was given and `CREATE_NO_WINDOW` (the console that Windows still makes for the program has no window of its own to be seen, and the program lets it go), and ends at once without waiting. It shares no code with the app: it is small, and it has to start whatever is wrong with the app. What goes wrong (no `current`, no such build) it says in a message box, in the words of `cursio.cmd`, and ends with 9009. The zip says to double-click it (`Read me first.txt`), and the shortcut of the installer and its start after the setup run it, with no `runminimized`: there is no console to keep in the taskbar. A verb never goes through it: `cursio.cmd` stays for a terminal, and runs the program in place.
 
-What stays is the console that Windows makes for a batch file that is double-clicked: the launcher's own, there for a moment and gone when the launcher ends. The shortcut of the installer is `runminimized`, which keeps even that in the taskbar. A program of the window subsystem that starts `cursio.exe` would remove it; that is the next step and is not built.
+What stays, for a person who double-clicks `cursio.cmd` itself, is the console that Windows makes for a batch file: the launcher's own, there for a moment and gone when the launcher ends. That is why the zip and the installer name the stub and not the launcher.
 
 Tried on a Windows 11 PC whose default terminal is Windows Terminal, one start at a time in a throwaway home, counting the console windows that were not there before, 5 seconds after the start (something else on that PC opened a pair of terminal windows every 17 seconds, so each start waited for a pair to go and began in the quiet after it): the launcher started as a double-click does, 0; `cursio.exe` started by `Start-Process` as Explorer does, 0; `cursio.exe` typed into a PowerShell that stays, 1 (that terminal's own). In the first two the window was not minimised and `CloseMainWindow()` left `ended as it should` as the last line of `window.log`. The launcher of the version before, with the same program, left 1.
 

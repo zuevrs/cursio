@@ -22,7 +22,7 @@ fn the_readme_of_the_folder_says_how_pcrun_package_makes_the_zip_and_where_it_en
         assert!(text.contains(needle), "{FOLDER_README} does not say `{needle}`");
     }
     // Every file that the section names is in the folder, and the table of the folder lists it.
-    for file in ["package.ps1", "cursio.cmd", "Read me first.txt", "cursio.iss"] {
+    for file in ["package.ps1", "cursio.cmd", "cursio_launch.rs", "Read me first.txt", "cursio.iss"] {
         assert!(text.contains(&format!("| `{file}` |")), "{FOLDER_README} has no row for {file}");
         assert!(Path::new(env!("CARGO_MANIFEST_DIR")).join("release/windows").join(file).is_file(), "{file} is not in release/windows");
     }
