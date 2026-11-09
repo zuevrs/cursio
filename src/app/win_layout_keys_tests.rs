@@ -218,6 +218,55 @@ fn the_panes_copy_and_paste_keys_are_met_on_the_russian_layout_first_and_on_the_
     }
 }
 
+/// AltGr (k4 of `build205_win_native_keys`): Windows sends Control and Alt together for a keyboard's Alt Gr, and the layouts that have one (the Polish, German and French ones among the
+/// fixtures) type a character with it, so a command bound to Control-Alt and a character would be hit by a person typing `@` or `ł`, and could not be hit the other way (the Polish `ł`
+/// is `ctrl-alt-l` to GPUI, which is Select last output on a Mac's `ctrl-alt-` chord of the same letter). The check is over what is bound with the twins of every layout, the Russian first:
+/// no command of the window has Control and Alt with a character, and the ones that have both are the arrows (which no layout types) and a named key.
+#[gpui_kit::test]
+fn no_command_of_the_window_is_control_and_alt_with_a_character_on_any_layout(cx: &mut TestAppContext) {
+    let library = bound(cx);
+    for (who, _, layout) in russian_first() {
+        cx.update(|cx| install(cx, library, Some(&layout)));
+        let typed: Vec<String> = commands(cx, library)
+            .into_iter()
+            .filter(|(chord, _, _)| chord.mods.ctrl && chord.mods.alt && chord.is_char_key())
+            .map(|(chord, action, context)| format!("{} -> {} in {context:?}", chord.unparse(), action.name()))
+            .collect();
+        assert!(typed.is_empty(), "{who}: a person types these with AltGr: {typed:?}");
+    }
+    // What is bound with both, and so what AltGr can reach: the arrows, which are the window's and are not typed (go back and forward, the panes moved, the output selected).
+    let mut both: Vec<String> = commands(cx, library).into_iter().filter(|(chord, _, _)| chord.mods.ctrl && chord.mods.alt).map(|(chord, _, _)| chord.unparse()).collect();
+    both.sort();
+    assert_eq!(
+        both,
+        ["ctrl-alt-down", "ctrl-alt-left", "ctrl-alt-right", "ctrl-alt-shift-down", "ctrl-alt-shift-left", "ctrl-alt-shift-right", "ctrl-alt-shift-up", "ctrl-alt-up"],
+        "the commands with Control and Alt are the arrows of Select output, Back and Forward and Move pane"
+    );
+}
+
+/// The component library's own Control-Alt chords on Windows (k4): two, the arrows that add a cursor above and below in a text field (`gpui-base`, `input/base/state.rs`, line 211 and
+/// line 215 of 0.7.3; lines 220 and 224 of 0.8.1). An arrow types nothing, so AltGr cannot reach them. A chord of a letter in a later version of the library is cured here with an `Unbind` in
+/// `field_keys_as`, as the shell keys of a text field are, and never by a copy of the crate: this test is the one to fail when the library adds one.
+#[cfg(windows)]
+#[gpui_kit::test]
+fn the_component_library_binds_control_and_alt_on_windows_only_with_the_two_arrows_that_add_a_cursor(cx: &mut TestAppContext) {
+    let library = bound(cx);
+    let kit: Vec<String> = cx.update(|cx| {
+        cx.key_bindings()
+            .borrow()
+            .bindings()
+            .take(library)
+            .filter_map(|binding| {
+                let [stroke] = binding.keystrokes() else { return None };
+                let held = stroke.modifiers();
+                (held.control && held.alt).then(|| format!("{} -> {}", stroke.inner().unparse(), binding.action().name()))
+            })
+            .collect()
+    });
+    assert_eq!(kit.len(), 2, "the library's chords with Control and Alt: {kit:?}");
+    assert!(kit.iter().all(|chord| chord.starts_with("ctrl-alt-up ->") || chord.starts_with("ctrl-alt-down ->")), "{kit:?}");
+}
+
 /// What a window that hears the actions of some commands is told, in words.
 struct Probe {
     told: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
